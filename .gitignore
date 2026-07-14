@@ -1,0 +1,51 @@
+# .NET
+bin/
+obj/
+publish/
+*.user
+*.suo
+*.userprefs
+.vs/
+project.lock.json
+artifacts/
+
+# NativeAOT / self-contained publish output
+*.pdb
+*.dll.config
+
+# Test output
+TestResults/
+[Tt]est[Rr]esults/
+coverage/
+*.coverage
+*.trx
+
+# Node / Vite (report build pipeline)
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Tailwind standalone CLI binary (vendored per-machine)
+tailwindcss
+tailwindcss-*
+
+# IDE
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local secrets / signing material — never commit
+*.pfx
+*.snk
+license-private-key*
+*.pem
+
+# Real case data must never be committed
+/case-data/
+/samples-real/

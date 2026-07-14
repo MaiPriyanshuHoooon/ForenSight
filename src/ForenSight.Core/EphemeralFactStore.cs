@@ -1,0 +1,87 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace ForenSight.Core;
+
+/// <summary>
+/// Run-scoped fact store backed by an in-memory SQLite database. Holds every collected
+/// fact for one scan and is WIPED on <see cref="Dispose"/> / process exit — nothing persists
+/// but the exported report folder (Planning.md §3 ephemeral state). Never written to the target.
+///
+/// The connection is kept open for the store's lifetime: a "Data Source=:memory:" database
+/// exists only while at least one connection is open, so disposing the store destroys it.
+/// </summary>
+public sealed class EphemeralFactStore : IDisposable
+{
+    private readonly SqliteConnection _connection;
+
+    public EphemeralFactStore()
+    {
+        _connection = new SqliteConnection("Data Source=:memory:");
+        _connection.Open();
+
+        using var create = _connection.CreateCommand();
+        create.CommandText =
+            """
+            CREATE TABLE facts (
+                seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+                module_id    TEXT NOT NULL,
+                sub_artifact TEXT NOT NULL,
+                classification TEXT NOT NULL,
+                fields_json  TEXT NOT NULL
+            );
+            """;
+        create.ExecuteNonQuery();
+    }
+
+    /// <summary>Persist one fact for the current run.</summary>
+    public void Add(Fact fact)
+    {
+        ArgumentNullException.ThrowIfNull(fact);
+
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText =
+            """
+            INSERT INTO facts (module_id, sub_artifact, classification, fields_json)
+            VALUES ($module, $sub, $class, $fields);
+            """;
+        cmd.Parameters.AddWithValue("$module", fact.ModuleId);
+        cmd.Parameters.AddWithValue("$sub", fact.SubArtifact);
+        cmd.Parameters.AddWithValue("$class", fact.Classification.ToString());
+        // string? and string are the identical runtime type; STJ's source generator erases
+        // the nullable annotation, so bridge to the generated (non-nullable) typeinfo.
+        var fields = (Dictionary<string, string>)(object)new Dictionary<string, string?>(fact.Fields);
+        cmd.Parameters.AddWithValue(
+            "$fields",
+            JsonSerializer.Serialize(fields, ForenSightJsonContext.Default.DictionaryStringString));
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>All facts collected so far, in insertion order.</summary>
+    public IReadOnlyList<Fact> All()
+    {
+        var results = new List<Fact>();
+
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = "SELECT module_id, sub_artifact, classification, fields_json FROM facts ORDER BY seq;";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var raw = JsonSerializer.Deserialize(
+                          reader.GetString(3),
+                          ForenSightJsonContext.Default.DictionaryStringString)
+                      ?? new Dictionary<string, string>();
+            var fields = (IReadOnlyDictionary<string, string?>)(object)raw;
+
+            results.Add(new Fact(
+                reader.GetString(0),
+                reader.GetString(1),
+                Enum.Parse<FactClassification>(reader.GetString(2)),
+                fields));
+        }
+
+        return results;
+    }
+
+    public void Dispose() => _connection.Dispose();
+}
