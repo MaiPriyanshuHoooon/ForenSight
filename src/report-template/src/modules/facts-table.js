@@ -32,7 +32,7 @@ function fieldCell(key, value) {
   // Cleartext credential (Wi-Fi passwords etc. pulled from Keychain/netsh) —
   // masked by default, explicit reveal control, per-row toggle only.
   const revealed = el("span", { class: "hidden mono" }, value);
-  const masked = el("span", {}, "•".repeat(Math.min(String(value).length, 14) || 8));
+  const masked = el("span", {}, "•".repeat(8));
   const toggle = el(
     "button",
     {
@@ -77,7 +77,9 @@ function buildSubArtifactTable(moduleId, subArtifact, facts) {
     "tbody",
     {},
     facts.map((fact) => {
-      const searchText = [subArtifact, ...columns.map((c) => fact.Fields?.[c] ?? "")].join(" ").toLowerCase();
+      const searchText = [subArtifact, ...columns.filter((c) => !SENSITIVE_KEY_PATTERN.test(c)).map((c) => fact.Fields?.[c] ?? "")]
+        .join(" ")
+        .toLowerCase();
       return el(
         "tr",
         { class: "border-b border-border-rest/60 hover:bg-bg-tertiary/30 fact-row", dataset: { search: searchText, module: moduleId } },

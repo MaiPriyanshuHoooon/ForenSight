@@ -12,6 +12,8 @@ export function el(tag, attrs = {}, children = []) {
       for (const [dk, dv] of Object.entries(value)) node.dataset[dk] = dv;
     } else if (key.startsWith("on") && typeof value === "function") {
       node.addEventListener(key.slice(2).toLowerCase(), value);
+    } else if (key.startsWith("on")) {
+      continue;
     } else if (key === "style") {
       node.setAttribute("style", value);
     } else {
@@ -28,10 +30,6 @@ export function el(tag, attrs = {}, children = []) {
     }
   }
   return node;
-}
-
-export function text(str) {
-  return document.createTextNode(str == null ? "" : String(str));
 }
 
 export function clear(node) {

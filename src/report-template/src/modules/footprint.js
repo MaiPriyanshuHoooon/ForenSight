@@ -17,7 +17,7 @@ function kindBadge(kind) {
       class: "text-[10px] font-medium uppercase tracking-[0.5px] px-2 py-0.5 rounded-full inline-flex items-center gap-1.5",
       style: `color:${color}; background:${color}22; border:1px solid ${color}55;`,
     },
-    KIND_LABEL[kind] ?? kind
+    Object.hasOwn(KIND_LABEL, kind) ? KIND_LABEL[kind] : kind
   );
 }
 

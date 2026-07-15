@@ -47,6 +47,24 @@ public sealed class ReportGeneratorTests
         using var doc = JsonDocument.Parse(IslandJson(html)); // throws if the island isn't valid JSON
         Assert.Equal("1.0.0",
             doc.RootElement.GetProperty("ScanMetadata").GetProperty("ToolVersion").GetString());
+        // Enums MUST serialize as their string names (JsonStringEnumConverter), not ints — the
+        // frontend parses the string form. This locks the converter against silent removal.
+        Assert.Equal("MacOS",
+            doc.RootElement.GetProperty("ScanMetadata").GetProperty("HostOs").GetString());
+        Assert.Equal("SystemContextMetric",
+            doc.RootElement.GetProperty("Facts")[0].GetProperty("Classification").GetString());
+    }
+
+    [Fact]
+    public void Embedded_template_contains_injection_token_exactly_once()
+    {
+        using var stream = typeof(ReportGenerator).Assembly
+            .GetManifestResourceStream("ForenSight.Core.Resources.template.html");
+        Assert.NotNull(stream);
+        using var reader = new StreamReader(stream!);
+        var template = reader.ReadToEnd();
+        // Guards against a future npm rebuild shipping a duplicated (or absent) token.
+        Assert.Equal(1, template.Split(ReportGenerator.DataToken).Length - 1);
     }
 
     [Fact]

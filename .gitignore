@@ -49,3 +49,5 @@ license-private-key*
 # Real case data must never be committed
 /case-data/
 /samples-real/
+
+.fake

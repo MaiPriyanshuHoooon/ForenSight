@@ -49,6 +49,13 @@ public static class ReportGenerator
     public static async Task WriteAsync(string outputDirectory, ReportPayload payload, CancellationToken cancellationToken)
     {
         var template = LoadTemplate();
+        // The token must occur exactly once: 0 means a broken/stale template (injection
+        // silently no-ops), 2+ means a duplicated island (two data blobs, undefined frontend).
+        var tokenCount = template.Split(DataToken).Length - 1;
+        if (tokenCount != 1)
+            throw new InvalidOperationException(
+                $"Report template must contain '{DataToken}' exactly once but found {tokenCount}. " +
+                "Rebuild it per Resources/README.md.");
         var json = JsonSerializer.Serialize(payload, ForenSightJsonContext.Default.ReportPayload);
         // Single replace: the token appears exactly once in the template.
         var html = template.Replace(DataToken, json);
