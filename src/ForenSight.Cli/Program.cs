@@ -87,13 +87,16 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         if (!module.SupportedOs.Contains(HostOsDetector.Current))
             Console.Error.WriteLine($"Note: '{module.Id}' does not apply to {HostOsDetector.Current}; it will return no facts.");
 
+        var scanStart = DateTimeOffset.UtcNow;
         var facts = await module.CollectAsync(context, cancellationToken);
+        var scanEnd = DateTimeOffset.UtcNow;
         foreach (var fact in facts)
             store.Add(fact);
 
         progress.SetPhase("Report Generation");
         var factsPath = Path.Combine(output, "facts.json");
         var footprintPath = Path.Combine(output, "footprint.json");
+        var reportPath = Path.Combine(output, "report.html");
         await File.WriteAllTextAsync(
             factsPath,
             JsonSerializer.Serialize(store.All().ToList(), ForenSightJsonContext.Default.ListFact),
@@ -103,10 +106,22 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             JsonSerializer.Serialize(footprint.Snapshot().ToList(), ForenSightJsonContext.Default.ListFootprintEntry),
             cancellationToken);
 
+        var metadata = new ScanMetadata(
+            ToolVersion: "1.0.0",
+            ScanStartUtc: scanStart,
+            ScanEndUtc: scanEnd,
+            HostOs: HostOsDetector.Current,
+            // Real privilege state, phrased to match the elevation wording in FootprintEntry.Detail.
+            PrivilegeLevel: Environment.IsPrivilegedProcess ? "Elevated (root)" : "Standard (unprivileged)",
+            ModulesRun: new List<ModuleRun> { new(module.Id, module.DisplayName) });
+        var payload = new ReportPayload(metadata, store.All().ToList(), footprint.Snapshot().ToList());
+        await ReportGenerator.WriteAsync(output, payload, cancellationToken);
+
         var snapshot = progress.Snapshot;
         Console.WriteLine($"Done: {facts.Count} fact(s), {snapshot.Hits} hit(s).");
         Console.WriteLine($"  {factsPath}");
         Console.WriteLine($"  {footprintPath}");
+        Console.WriteLine($"  {reportPath}");
         return 0;
     }
     catch (Exception ex)

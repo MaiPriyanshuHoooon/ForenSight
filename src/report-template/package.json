@@ -1,0 +1,27 @@
+{
+  "name": "forensight-report-template",
+  "version": "1.0.0",
+  "description": "ForenSight static HTML report — single-file offline build",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && mv dist/index.html dist/template.html",
+    "preview": "vite preview"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "private": "true",
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.2",
+    "tailwindcss": "^4.3.2",
+    "vite": "^8.1.4",
+    "vite-plugin-singlefile": "^2.3.3"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.2.8",
+    "@fontsource/jetbrains-mono": "^5.2.8",
+    "chart.js": "^4.5.1"
+  }
+}

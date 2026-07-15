@@ -13,4 +13,11 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
   </ItemGroup>
 
+  <!-- Static HTML report shell, built manually from src/report-template (npm run build)
+       and checked in at Resources/template.html so `dotnet build` never depends on npm.
+       Regeneration steps: Resources/README.md. Embedded as ForenSight.Core.Resources.template.html. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\template.html" />
+  </ItemGroup>
+
 </Project>

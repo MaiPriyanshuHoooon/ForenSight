@@ -83,9 +83,11 @@ public sealed class CliScanIntegrityTests : IClassFixture<CliScanIntegrityFixtur
         Assert.True(newWorkingDirEntries.Count == 0,
             $"Unexpected new entries in {_fixture.WorkingDir}: {string.Join(", ", newWorkingDirEntries)}");
 
-        // The output directory contains exactly the two declared report artifacts — nothing
-        // resembling a stray log file.
+        // The output directory contains exactly the declared report artifacts — nothing
+        // resembling a stray log file. report.html is the injected static HTML report; it is
+        // a legitimate --output artifact (the only permitted persistent write), so it belongs
+        // in this allowlist alongside the JSON dumps.
         var outputEntries = Directory.GetFiles(_fixture.OutputDir).Select(Path.GetFileName).ToHashSet();
-        Assert.Equal(new HashSet<string?> { "facts.json", "footprint.json" }, outputEntries);
+        Assert.Equal(new HashSet<string?> { "facts.json", "footprint.json", "report.html" }, outputEntries);
     }
 }

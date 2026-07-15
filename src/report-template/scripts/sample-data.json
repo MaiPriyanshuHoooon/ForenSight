@@ -1,0 +1,42 @@
+{
+  "ScanMetadata": {
+    "ToolVersion": "1.0.0",
+    "ScanStartUtc": "2026-07-15T14:30:00.0000000+00:00",
+    "ScanEndUtc": "2026-07-15T14:34:12.0000000+00:00",
+    "HostOs": "MacOS",
+    "PrivilegeLevel": "Elevated (root)",
+    "ModulesRun": [
+      { "Id": "crossplatform.osmetrics", "DisplayName": "OS Artifacts / Operating System Metrics" }
+    ]
+  },
+  "Facts": [
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "USB Device History", "Classification": "SystemContextMetric", "Fields": { "name": "SanDisk Ultra USB 3.0", "vendor_id": "0x0781", "product_id": "0x5591", "manufacturer": "SanDisk", "serial_num": "4C531001471130117031", "scope": "current-session snapshot" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "USB Device History", "Classification": "SystemContextMetric", "Fields": { "name": "Apple Internal Keyboard", "vendor_id": "0x05ac", "product_id": "0x027e", "manufacturer": "Apple Inc.", "serial_num": null, "scope": "current-session snapshot" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "Recently Logged-On Users", "Classification": "SystemContextMetric", "Fields": { "user": "j.doe", "tty_or_source": "console", "raw_entry": "j.doe console Tue Jul 14 09:12 still logged in" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "Recently Logged-On Users", "Classification": "SystemContextMetric", "Fields": { "user": "j.doe", "tty_or_source": "ttys001", "raw_entry": "j.doe ttys001 Mon Jul 13 22:04 - 22:47 (00:43)" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "Installed Applications", "Classification": "SystemContextMetric", "Fields": { "name": "Signal", "version": "7.34.0", "obtained_from": "identified developer", "last_modified": "2026-06-02", "path": "/Applications/Signal.app" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "Installed Applications", "Classification": "SystemContextMetric", "Fields": { "name": "Tor Browser", "version": "13.5.1", "obtained_from": "unidentified developer", "last_modified": "2026-05-11", "path": "/Applications/Tor Browser.app" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "Installed Applications", "Classification": "SystemContextMetric", "Fields": { "name": "VeraCrypt", "version": "1.26.7", "obtained_from": "identified developer", "last_modified": "2026-04-20", "path": "/Applications/VeraCrypt.app" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "Active Network Connections", "Classification": "SystemContextMetric", "Fields": { "proto": "tcp4", "local_address": "192.168.1.42.51334", "foreign_address": "104.16.85.20.443", "state": "ESTABLISHED" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "Mapped Network Drives", "Classification": "SystemContextMetric", "Fields": { "source": "//guest@192.168.1.5/Shared", "mount_point": "/Volumes/Shared", "fs_type": "smbfs" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "Saved Wi-Fi Networks", "Classification": "SystemContextMetric", "Fields": { "ssid": "CorpGuest", "interface": "en0" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "Saved Wi-Fi Networks", "Classification": "SystemContextMetric", "Fields": { "ssid": "HomeNet_5G", "interface": "en0" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "Saved Wi-Fi Passwords", "Classification": "SystemContextMetric", "Fields": { "ssid": "CorpGuest", "password": "guestPass!2026" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "Saved Wi-Fi Passwords", "Classification": "SystemContextMetric", "Fields": { "ssid": "HomeNet_5G", "password": "correcthorsebatterystaple9" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "User Accounts", "Classification": "SystemContextMetric", "Fields": { "username": "j.doe" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "User Accounts", "Classification": "SystemContextMetric", "Fields": { "username": "admin" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "OS Install Info", "Classification": "SystemContextMetric", "Fields": { "os_version": "14.6.1", "computer_name": "jdoe-macbook-pro", "owner_user_name": "J. Doe", "boot_volume": "Macintosh HD", "time_zone": "America/New_York", "install_date_utc": "2024-02-11T00:00:00Z", "install_date_source": "/var/db/.AppleSetupDone creation time (proxy)" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "Hardware Footprint", "Classification": "SystemContextMetric", "Fields": { "platform_uuid": "4F3A2B1C-9D8E-4F5A-B6C7-D8E9F0A1B2C3", "serial_number": "C02XG2JYQ6L3", "model_name": "MacBook Pro", "model_identifier": "MacBookPro18,3", "physical_memory": "32 GB", "cpu_type": "Apple M1 Pro" } },
+    { "ModuleId": "crossplatform.osmetrics", "SubArtifact": "External IP", "Classification": "SystemContextMetric", "Fields": { "external_ip": "203.0.113.44" } }
+  ],
+  "FootprintEntries": [
+    { "TimestampUtc": "2026-07-15T14:30:01.1000000+00:00", "Kind": "Elevation", "ModuleId": "crossplatform.osmetrics", "Detail": "Process privilege at scan start = elevated (root)." },
+    { "TimestampUtc": "2026-07-15T14:30:02.4000000+00:00", "Kind": "CliChild", "ModuleId": "crossplatform.osmetrics", "Detail": "Spawned /usr/sbin/system_profiler SPUSBDataType -json (PID 4821)." },
+    { "TimestampUtc": "2026-07-15T14:30:15.2000000+00:00", "Kind": "Other", "ModuleId": "crossplatform.osmetrics", "Detail": "Recently Logged-On Users: `last` opens the utmpx/wtmp login records (read-only)." },
+    { "TimestampUtc": "2026-07-15T14:31:03.7000000+00:00", "Kind": "CliChild", "ModuleId": "crossplatform.osmetrics", "Detail": "Spawned /usr/sbin/system_profiler SPApplicationsDataType -json (PID 4830) — may update file atime and generate Unified Log entries." },
+    { "TimestampUtc": "2026-07-15T14:32:07.4210000+00:00", "Kind": "Elevation", "ModuleId": "crossplatform.osmetrics", "Detail": "Saved Wi-Fi Passwords: privilege at time of attempt = elevated (root)." },
+    { "TimestampUtc": "2026-07-15T14:32:08.9000000+00:00", "Kind": "CliChild", "ModuleId": "crossplatform.osmetrics", "Detail": "Spawned /usr/bin/security find-generic-password -D 'AirPort network password' -a CorpGuest -w (PID 4901)." },
+    { "TimestampUtc": "2026-07-15T14:33:40.0000000+00:00", "Kind": "Network", "ModuleId": "crossplatform.osmetrics", "Detail": "External IP: GET https://api.ipify.org succeeded." },
+    { "TimestampUtc": "2026-07-15T14:34:11.0000000+00:00", "Kind": "Other", "ModuleId": "crossplatform.osmetrics", "Detail": "OS Install Info: install-date marker read via stat() only, no content read (no atime mutation)." }
+  ]
+}

@@ -1,0 +1,67 @@
+using System.Reflection;
+using System.Text.Json;
+
+namespace ForenSight.Core;
+
+/// <summary>One collector module that ran, for the report header. See report-data-contract.md.</summary>
+public sealed record ModuleRun(string Id, string DisplayName);
+
+/// <summary>
+/// Scan header block. Field shapes are fixed by docs/report-data-contract.md (§ScanMetadata) —
+/// the report frontend parses these names verbatim. <see cref="HostOs"/> serializes as its
+/// string name via the converter on the enum; the DateTimeOffsets serialize in ISO-8601 "O"
+/// round-trip form (the same form <see cref="FootprintEntry.TimestampUtc"/> already uses).
+/// </summary>
+public sealed record ScanMetadata(
+    string ToolVersion,
+    DateTimeOffset ScanStartUtc,
+    DateTimeOffset ScanEndUtc,
+    HostOs HostOs,
+    string PrivilegeLevel,
+    List<ModuleRun> ModulesRun);
+
+/// <summary>Root object injected into the report's data island. PascalCase per the contract.</summary>
+public sealed record ReportPayload(
+    ScanMetadata ScanMetadata,
+    List<Fact> Facts,
+    List<FootprintEntry> FootprintEntries);
+
+/// <summary>
+/// Injects a scan's data into the embedded single-file HTML report shell
+/// (Resources/template.html, built from src/report-template — see Resources/README.md) and
+/// writes report.html into the scan's --output directory (the only permitted persistent write).
+///
+/// The template carries exactly one placeholder token; injection is a single plain string
+/// replace with the System.Text.Json serialization of <see cref="ReportPayload"/>, using the
+/// DEFAULT JavaScriptEncoder (via <see cref="ForenSightJsonContext"/>). The default encoder
+/// escapes '&lt;' as <, so an attacker-controlled fact value containing "&lt;/script&gt;"
+/// cannot break out of the data island — do NOT switch this to UnsafeRelaxedJsonEscaping
+/// (report-data-contract.md §"The injection token").
+/// </summary>
+public static class ReportGenerator
+{
+    /// <summary>Placeholder token, occurring exactly once in the built template.</summary>
+    public const string DataToken = "__FORENSIGHT_DATA_JSON__";
+
+    private const string ResourceName = "ForenSight.Core.Resources.template.html";
+
+    /// <summary>Render <paramref name="payload"/> into report.html inside <paramref name="outputDirectory"/>.</summary>
+    public static async Task WriteAsync(string outputDirectory, ReportPayload payload, CancellationToken cancellationToken)
+    {
+        var template = LoadTemplate();
+        var json = JsonSerializer.Serialize(payload, ForenSightJsonContext.Default.ReportPayload);
+        // Single replace: the token appears exactly once in the template.
+        var html = template.Replace(DataToken, json);
+        await File.WriteAllTextAsync(Path.Combine(outputDirectory, "report.html"), html, cancellationToken);
+    }
+
+    private static string LoadTemplate()
+    {
+        var assembly = typeof(ReportGenerator).Assembly;
+        using var stream = assembly.GetManifestResourceStream(ResourceName)
+            ?? throw new InvalidOperationException(
+                $"Embedded report template '{ResourceName}' not found. Rebuild it per Resources/README.md.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+}

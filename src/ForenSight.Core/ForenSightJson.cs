@@ -12,6 +12,9 @@ namespace ForenSight.Core;
 [JsonSerializable(typeof(List<Fact>))]
 [JsonSerializable(typeof(List<FootprintEntry>))]
 [JsonSerializable(typeof(Dictionary<string, string?>))]
+// Root object injected into the HTML report's data island (report-data-contract.md).
+// Pulls in ScanMetadata, ModuleRun and the HostOs string converter transitively.
+[JsonSerializable(typeof(ReportPayload))]
 public partial class ForenSightJsonContext : JsonSerializerContext
 {
 }
