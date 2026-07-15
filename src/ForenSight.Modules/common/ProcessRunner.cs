@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using ForenSight.Core;
 
 namespace ForenSight.Modules.Common;
@@ -13,6 +14,13 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class ProcessRunner
 {
+    // Hard cap on captured stdout+stderr per child. An adversarial artifact (e.g. a crafted
+    // Info.plist inflating system_profiler JSON) could otherwise balloon the buffer and OOM the
+    // whole scan; exceeding the cap kills that one child and throws a contained exception so
+    // only its sub-artifact degrades. Measured in chars (~1 byte each for the ASCII/JSON output
+    // these tools emit).
+    private const int MaxCaptureChars = 64 * 1024 * 1024;
+
     /// <summary>
     /// Run <paramref name="fileName"/> with <paramref name="args"/>, capture stdout/stderr,
     /// and record the spawn to <paramref name="footprint"/>. Honors <paramref name="timeout"/>
@@ -51,24 +59,70 @@ internal static class ProcessRunner
         if (timeout is { } t)
             timeoutCts.CancelAfter(t);
 
-        var stdOutTask = proc.StandardOutput.ReadToEndAsync(ct);
-        var stdErrTask = proc.StandardError.ReadToEndAsync(ct);
+        // Reads observe timeoutCts.Token (not the caller ct) so the timeout actually covers
+        // them; a read that hits the capture cap flips capExceeded and cancels the same source
+        // to unblock WaitForExit, so an over-producing child is killed at once, not after the
+        // full timeout.
+        var capExceeded = false;
+        void OnCap() { capExceeded = true; timeoutCts.Cancel(); }
+        var stdOutTask = ReadCappedAsync(proc.StandardOutput, OnCap, timeoutCts.Token);
+        var stdErrTask = ReadCappedAsync(proc.StandardError, OnCap, timeoutCts.Token);
 
         try
         {
             await proc.WaitForExitAsync(timeoutCts.Token);
+            var stdOut = await stdOutTask;
+            var stdErr = await stdErrTask;
+            return (proc.ExitCode, stdOut, stdErr);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            // Timed out (not caller-cancelled) — kill rather than leave a hung child,
-            // e.g. a Keychain GUI prompt that will never be answered headlessly.
+            // Either the timeout fired or a read hit the capture cap (which cancels
+            // timeoutCts). Either way we forcibly kill the child tree — a real action on the
+            // host, so record it to the footprint BEFORE the kill.
+            var reason = capExceeded
+                ? $"stdout/stderr exceeded the {MaxCaptureChars / (1024 * 1024)} MB capture cap"
+                : $"timed out after {timeout}";
+            footprint.Record(
+                FootprintKind.CliChild,
+                moduleId,
+                $"{subArtifact}: forcibly killed pid {proc.Id} (entire process tree) — {reason}.");
             TryKill(proc);
+            // Observe the read tasks after the kill so their cancellation/cap faults aren't
+            // left unobserved.
+            await ObserveAsync(stdOutTask);
+            await ObserveAsync(stdErrTask);
+
+            if (capExceeded)
+                throw new InvalidOperationException(
+                    $"'{fileName}' output exceeded the {MaxCaptureChars / (1024 * 1024)} MB capture cap.");
             throw new TimeoutException($"'{fileName}' timed out after {timeout}.");
         }
+    }
 
-        var stdOut = await stdOutTask;
-        var stdErr = await stdErrTask;
-        return (proc.ExitCode, stdOut, stdErr);
+    /// <summary>Reads a stream to end, aborting (via <paramref name="onCapExceeded"/>) once the
+    /// capture cap would be crossed rather than buffering unbounded adversarial output.</summary>
+    private static async Task<string> ReadCappedAsync(StreamReader reader, Action onCapExceeded, CancellationToken ct)
+    {
+        var sb = new StringBuilder();
+        var buffer = new char[16 * 1024];
+        int n;
+        while ((n = await reader.ReadAsync(buffer, ct)) > 0)
+        {
+            if (sb.Length + n > MaxCaptureChars)
+            {
+                onCapExceeded();
+                throw new OperationCanceledException(ct);
+            }
+            sb.Append(buffer, 0, n);
+        }
+        return sb.ToString();
+    }
+
+    private static async Task ObserveAsync(Task task)
+    {
+        try { await task; }
+        catch { /* fault/cancellation already handled by the kill path; just observe it */ }
     }
 
     private static void TryKill(Process proc)

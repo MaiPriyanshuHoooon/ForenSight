@@ -25,6 +25,7 @@ public sealed class CollectionContext
     /// used, raw-volume handle, and CLI child so the report can embed it (§4).</summary>
     public required FootprintLog Footprint { get; init; }
 
-    /// <summary>The detected host OS, for convenience inside a collector.</summary>
-    public HostOs HostOs => HostOsDetector.Current;
+    /// <summary>The detected host OS, for convenience inside a collector. Defaults to the
+    /// live-detected host; init-settable so tests can pin a specific OS without a real host.</summary>
+    public HostOs HostOs { get; init; } = HostOsDetector.Current;
 }

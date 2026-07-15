@@ -23,6 +23,7 @@ public sealed class EphemeralFactStore : IDisposable
         using var create = _connection.CreateCommand();
         create.CommandText =
             """
+            PRAGMA temp_store = MEMORY;
             CREATE TABLE facts (
                 seq          INTEGER PRIMARY KEY AUTOINCREMENT,
                 module_id    TEXT NOT NULL,
@@ -48,8 +49,9 @@ public sealed class EphemeralFactStore : IDisposable
         cmd.Parameters.AddWithValue("$module", fact.ModuleId);
         cmd.Parameters.AddWithValue("$sub", fact.SubArtifact);
         cmd.Parameters.AddWithValue("$class", fact.Classification.ToString());
-        // string? and string are the identical runtime type; STJ's source generator erases
-        // the nullable annotation, so bridge to the generated (non-nullable) typeinfo.
+        // NativeAOT constraint: string? and string are the identical runtime type and STJ's
+        // source generator only emits a non-nullable DictionaryStringString typeinfo, so we
+        // bridge the nullable-valued dictionary to it via (object). Same reason at All().
         var fields = (Dictionary<string, string>)(object)new Dictionary<string, string?>(fact.Fields);
         cmd.Parameters.AddWithValue(
             "$fields",
@@ -71,6 +73,7 @@ public sealed class EphemeralFactStore : IDisposable
                           reader.GetString(3),
                           ForenSightJsonContext.Default.DictionaryStringString)
                       ?? new Dictionary<string, string>();
+            // Same NativeAOT source-gen nullability bridge as Add() (see comment there).
             var fields = (IReadOnlyDictionary<string, string?>)(object)raw;
 
             results.Add(new Fact(

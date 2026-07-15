@@ -34,6 +34,12 @@ internal static class MacOsMetricsCollector
 
         var facts = new List<Fact>();
 
+        // Record the privilege the whole scan runs at once, up front — elevation gates several
+        // sub-artifacts, and a host with no Wi-Fi interface would otherwise leave no privilege
+        // record at all (that entry only fired inside the Wi-Fi sub-artifact).
+        context.Footprint.Record(FootprintKind.Elevation, moduleId,
+            $"Process privilege at scan start = {(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")}.");
+
         await RunSubArtifactAsync(moduleId, context, facts, "USB Device History",
             () => CollectUsbDevicesAsync(moduleId, context, ct), ct);
         await RunSubArtifactAsync(moduleId, context, facts, "Recently Logged-On Users",
@@ -139,6 +145,8 @@ internal static class MacOsMetricsCollector
     // ---- Recently logged-on users (wtmp via `last`, read-only) ----------------------------
     private static async Task<IReadOnlyList<Fact>> CollectLoggedOnUsersAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "Recently Logged-On Users: `last` opens the utmpx/wtmp login records (read-only).");
         var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
             "/usr/bin/last", Array.Empty<string>(),
             moduleId, "Recently Logged-On Users", context.Footprint, ct, DefaultTimeout);
@@ -171,6 +179,10 @@ internal static class MacOsMetricsCollector
     // ---- Installed applications ------------------------------------------------------------
     private static async Task<IReadOnlyList<Fact>> CollectInstalledApplicationsAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "Installed Applications: `system_profiler SPApplicationsDataType` walks /Applications " +
+            "reading each bundle's Info.plist and validating its code signature — may update file " +
+            "atime and generate Unified Log entries.");
         var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
             "/usr/sbin/system_profiler", new[] { "SPApplicationsDataType", "-json" },
             moduleId, "Installed Applications", context.Footprint, ct, InstalledAppsTimeout);
@@ -484,7 +496,7 @@ internal static class MacOsMetricsCollector
                     new Dictionary<string, string?> { ["external_ip"] = ip.Trim() }),
             };
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException) && !ct.IsCancellationRequested)
         {
             context.Footprint.Record(FootprintKind.Network, moduleId,
                 $"External IP: attempted and failed — {ex.GetType().Name}: {ex.Message}");

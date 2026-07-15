@@ -13,4 +13,8 @@
     <ProjectReference Include="..\ForenSight.Core\ForenSight.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="ForenSight.Tests" />
+  </ItemGroup>
+
 </Project>

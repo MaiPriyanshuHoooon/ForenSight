@@ -50,62 +50,73 @@ scanCommand.Options.Add(labOption);
 
 scanCommand.SetAction(async (parseResult, cancellationToken) =>
 {
-    var moduleId = parseResult.GetValue(moduleOption)!;
-    var target = parseResult.GetValue(targetOption)!;
-    var output = parseResult.GetValue(outputOption)!;
-    var lab = parseResult.GetValue(labOption);
-
-    var module = registry.Find(moduleId);
-    if (module is null)
+    try
     {
-        Console.Error.WriteLine($"Unknown module '{moduleId}'. Run 'list-modules' to see available ids.");
+        var moduleId = parseResult.GetValue(moduleOption)!;
+        var target = parseResult.GetValue(targetOption)!;
+        var output = parseResult.GetValue(outputOption)!;
+        var lab = parseResult.GetValue(labOption);
+
+        var module = registry.Find(moduleId);
+        if (module is null)
+        {
+            Console.Error.WriteLine($"Unknown module '{moduleId}'. Run 'list-modules' to see available ids.");
+            return 1;
+        }
+
+        // Output dir is the ONLY location we may write to.
+        Directory.CreateDirectory(output);
+
+        var progress = new ProgressBroadcaster();
+        progress.Updated += p =>
+            Console.Error.WriteLine($"[{p.Phase}] items={p.ItemsProcessed} hits={p.Hits}");
+
+        var footprint = new FootprintLog();
+        using var store = new EphemeralFactStore();
+
+        var context = new CollectionContext
+        {
+            TargetPath = target,
+            OutputDirectory = output,
+            LabMode = lab,
+            Progress = progress,
+            Footprint = footprint,
+        };
+
+        progress.SetPhase("Initialization");
+        if (!module.SupportedOs.Contains(HostOsDetector.Current))
+            Console.Error.WriteLine($"Note: '{module.Id}' does not apply to {HostOsDetector.Current}; it will return no facts.");
+
+        var facts = await module.CollectAsync(context, cancellationToken);
+        foreach (var fact in facts)
+            store.Add(fact);
+
+        progress.SetPhase("Report Generation");
+        var factsPath = Path.Combine(output, "facts.json");
+        var footprintPath = Path.Combine(output, "footprint.json");
+        await File.WriteAllTextAsync(
+            factsPath,
+            JsonSerializer.Serialize(store.All().ToList(), ForenSightJsonContext.Default.ListFact),
+            cancellationToken);
+        await File.WriteAllTextAsync(
+            footprintPath,
+            JsonSerializer.Serialize(footprint.Snapshot().ToList(), ForenSightJsonContext.Default.ListFootprintEntry),
+            cancellationToken);
+
+        var snapshot = progress.Snapshot;
+        Console.WriteLine($"Done: {facts.Count} fact(s), {snapshot.Hits} hit(s).");
+        Console.WriteLine($"  {factsPath}");
+        Console.WriteLine($"  {footprintPath}");
+        return 0;
+    }
+    catch (Exception ex)
+    {
+        // Contain any failure to stderr + non-zero exit. An unhandled exception would abort
+        // the process and let the OS crash reporter (e.g. macOS CrashReporter) write an .ips
+        // file onto the target machine — a forbidden write. Write NOTHING but stderr here.
+        Console.Error.WriteLine($"scan failed: {ex.GetType().Name}: {ex.Message}");
         return 1;
     }
-
-    // Output dir is the ONLY location we may write to.
-    Directory.CreateDirectory(output);
-
-    var progress = new ProgressBroadcaster();
-    progress.Updated += p =>
-        Console.Error.WriteLine($"[{p.Phase}] items={p.ItemsProcessed} hits={p.Hits}");
-
-    var footprint = new FootprintLog();
-    using var store = new EphemeralFactStore();
-
-    var context = new CollectionContext
-    {
-        TargetPath = target,
-        OutputDirectory = output,
-        LabMode = lab,
-        Progress = progress,
-        Footprint = footprint,
-    };
-
-    progress.SetPhase("Initialization");
-    if (!module.SupportedOs.Contains(HostOsDetector.Current))
-        Console.Error.WriteLine($"Note: '{module.Id}' does not apply to {HostOsDetector.Current}; it will return no facts.");
-
-    var facts = await module.CollectAsync(context, cancellationToken);
-    foreach (var fact in facts)
-        store.Add(fact);
-
-    progress.SetPhase("Report Generation");
-    var factsPath = Path.Combine(output, "facts.json");
-    var footprintPath = Path.Combine(output, "footprint.json");
-    await File.WriteAllTextAsync(
-        factsPath,
-        JsonSerializer.Serialize(store.All().ToList(), ForenSightJsonContext.Default.ListFact),
-        cancellationToken);
-    await File.WriteAllTextAsync(
-        footprintPath,
-        JsonSerializer.Serialize(footprint.Snapshot().ToList(), ForenSightJsonContext.Default.ListFootprintEntry),
-        cancellationToken);
-
-    var snapshot = progress.Snapshot;
-    Console.WriteLine($"Done: {facts.Count} fact(s), {snapshot.Hits} hit(s).");
-    Console.WriteLine($"  {factsPath}");
-    Console.WriteLine($"  {footprintPath}");
-    return 0;
 });
 root.Subcommands.Add(scanCommand);
 

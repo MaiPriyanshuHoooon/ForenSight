@@ -1,6 +1,6 @@
 # RESUME HERE — ForenSight progress checkpoint
 
-> Last updated: 2026-07-15. Read this first when resuming (this session or a fresh one), then the linked docs.
+> Last updated: 2026-07-15 (evening — Phase 2 pipeline complete). Read this first when resuming (this session or a fresh one), then the linked docs.
 
 ## How to resume
 - **Same conversation:** terminal `claude --continue` (or `--resume` to pick), or the VSCode extension's history/resume control.
@@ -14,13 +14,17 @@ Main session = **planner/orchestrator only**; all coding is delegated to the 12 
 - **Phase 1 — Gateway Review #1 (OS Artifacts/Metrics): APPROVED.** Blueprint: `docs/gateways/os-artifacts-metrics.md` (Option C — hybrid artifact-typed routing). Locked decisions in its §5: raw-volume NTFS hive read (never VSS); external-IP attempt-if-online-else-skip; normal-vs-admin elevation split; macOS CLI shell-out for v1.
 - **Phase 2 part 1 — Core skeleton (built, verified):** `ForenSight.sln` at repo root, `net8.0`. Projects: `src/ForenSight.Core/` (ICollectorModule contract, Fact model w/ §6.1 classification, in-memory SQLite EphemeralFactStore, real-telemetry ProgressBroadcaster, FootprintLog), `src/ForenSight.Cli/` (`triage` CLI: `scan`, `list-modules`). Built by `core-backend` (opus).
 - **Phase 2 part 2 — OS Metrics module (built, ran, NOT yet reviewed):** `src/ForenSight.Modules/` with parent `crossplatform.osmetrics` → per-OS sub-collectors. **macOS fully implemented** (9 sub-artifacts, 587 real facts on test run, footprint log correct, timestamp integrity spot-checked). **Windows/Linux are compile-verified stubs** with planned-mechanism comments. Built by `collector-dev` (sonnet).
-  - ⚠️ NOTE: module files were found already present on disk (untracked) in a built state; verified/built/ran, not written from scratch — so this code still needs the independent review gates below.
+- **Phase 2 part 3 — full quality pipeline: COMPLETE (2026-07-15).**
+  - `test-engineer` (sonnet): `tests/ForenSight.Tests/` — 14 xUnit tests, all passing. Functional (store round-trip/wipe, registry OS-filtering, ProcessRunner argv integrity) + forensic-integrity (real out-of-process CLI scan: zero target writes, zero atime/mtime/ctime mutation, no stray files). Dev runs need `DOTNET_ROLL_FORWARD=LatestMajor`.
+  - `code-reviewer` (opus): **accept-with-fixes** — no non-negotiables violated; found latent ProcessRunner read-timeout gap + cleanups.
+  - `security-auditor` (**Fable 5**, per user's critical-path model override — recorded in `docs/agent-map.md`): **pass-with-fixes** — crash-report-on-target risk (M1), unbounded child-stdout OOM (M2), SQLite temp spill (M3), disclosure gaps (L1/L2), cancellation swallow (L3), unlogged kill (L4). Verified footprint accounting honest, offline path clean, injection posture solid.
+  - `core-backend` (opus): **all 12 agreed fixes applied**, build clean, 14/14 tests still pass. Includes: top-level CLI catch, 64 MB capped child-output reads + timeout-token fix + kill footprint entry, `PRAGMA temp_store=MEMORY`, privilege logged at scan start, enriched `last`/SPApplications disclosure, Ctrl-C propagation, NoOpModule removed from prod registry, dead FootprintKind members deleted, stub doc-comments collapsed to gateway pointer, `InternalsVisibleTo`, injectable `CollectionContext.HostOs`.
 
 ## Mid-flight / NEXT STEP
-**`test-engineer` was about to run and was paused.** Resume Phase 2 by:
-1. Launch **`test-engineer`** — xUnit tests in `tests/ForenSight.Tests/`: functional (store round-trip/wipe, registry OS-filtering, ProcessRunner argument-array) + forensic-integrity (no writes to target, no atime/mtime mutation, no logs, no shell-string spawns). Dev runs need `DOTNET_ROLL_FORWARD=LatestMajor` (only .NET 9 runtime installed; product ships self-contained).
-2. Then **`code-reviewer`** + **`security-auditor`** in parallel on the module diff (they'll scrutinize the "already present" code).
-3. Report results to user. Commit only if user says so (`git-ops`, one-line message).
+**Phase 2 is done and awaiting user commit decision.** The post-fix working tree is NOT committed (last commit `ed3471b` predates tests + fixes).
+1. Ask/await user: commit Phase 2 (tests + fixes) via `git-ops`, one-line message.
+2. Then start **Phase 3**: `report-frontend` builds the Vite single-file HTML report; `core-backend` wires JSON injection. ⚠️ Carry-over requirement from the audit: the report generator MUST escape fact strings (app names/SSIDs are attacker-controlled — stored-XSS in the evidence report otherwise) and flag cleartext Wi-Fi passwords as sensitive.
+3. Release-packaging gate (audit M4, later): verify single-file publish extracts no native libs to target temp — NativeAOT static linking avoids it.
 
 ## Then (later phases)
 - Phase 3: `report-frontend` builds the Vite single-file HTML report; `core-backend` wires JSON injection.
@@ -29,4 +33,4 @@ Main session = **planner/orchestrator only**; all coding is delegated to the 12 
 
 ## Env facts
 - Host: macOS (only macOS collector is runtime-testable here). .NET SDK 9.0.203 installed (builds net8.0 fine).
-- Nothing committed to git yet — `git status` shows all work as untracked.
+- Git: core skeleton + module committed as `ed3471b agents and backend execution`; the test suite and the 12 post-review fixes are uncommitted working-tree changes awaiting the user's commit command.

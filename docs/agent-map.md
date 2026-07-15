@@ -21,6 +21,8 @@ Governance: no module is coded until its **Gateway Review** (`Planning.md` §0.1
 
 **Session-level (not an agent):** claude-mem plugin (cross-session orchestrator memory); ponytail (session-wide laziness discipline).
 
+**Fable 5 override (user-directed, 2026-07-15):** when the orchestrator session runs on Fable 5, pass `model: fable` on Agent calls for critical-logic work — `heavy-modules` (all §7/§8/§9/§15 gated modules), `security-auditor`, and `core-backend` architectural changes. Other agents keep the models above.
+
 ## Per-task pipeline
 dev agent → `test-engineer` → `code-reviewer` → `security-auditor` → report to user → `git-ops` (only when the user says commit/push).
 

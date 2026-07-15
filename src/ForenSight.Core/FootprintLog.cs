@@ -7,9 +7,7 @@ namespace ForenSight.Core;
 [JsonConverter(typeof(JsonStringEnumConverter<FootprintKind>))]
 public enum FootprintKind
 {
-    ProcessSpawn = 0,
     CliChild,
-    RawVolumeHandle,
     Elevation,
     Network,
     Other,

@@ -38,17 +38,11 @@ public sealed class ModuleRegistry
         _modules.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Base registry, pre-seeded with the modules that live inside Core itself (currently
-    /// just the smoke-test placeholder). Real collector modules live in ForenSight.Modules,
-    /// which references Core for the contract types — Core cannot reference them back
-    /// without a circular project reference, so the actual composition root (registering
-    /// every shipped module onto this instance) is ForenSight.Cli's Program.cs, shared
-    /// identically by the future GUI (§19 CLI-first, no divergent code paths).
+    /// Base registry. Real collector modules live in ForenSight.Modules, which references Core
+    /// for the contract types — Core cannot reference them back without a circular project
+    /// reference, so the actual composition root (registering every shipped module onto this
+    /// instance) is ForenSight.Cli's Program.cs, shared identically by the future GUI
+    /// (§19 CLI-first, no divergent code paths). Nothing lives inside Core to pre-seed.
     /// </summary>
-    public static ModuleRegistry CreateDefault()
-    {
-        var registry = new ModuleRegistry();
-        registry.Register(new NoOpModule());
-        return registry;
-    }
+    public static ModuleRegistry CreateDefault() => new();
 }
