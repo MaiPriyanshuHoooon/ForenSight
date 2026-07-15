@@ -1,0 +1,30 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ForenSight.Gui.App"
+             RequestedThemeVariant="Dark">
+  <!-- v2 "Dark Glass" is a single locked dark theme (UI.md) — RequestedThemeVariant is
+       pinned to Dark, not left to follow the OS light/dark setting. -->
+
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <!-- UI.md §1 --accent-cyan drives every native FluentTheme "accent" visual
+             (ToggleSwitch on-fill, CheckBox checked, focus rings) app-wide — rung 4 native
+             theming instead of guessing internal control-template part names per control. -->
+        <ColorPaletteResources x:Key="Dark" Accent="#06b6d4" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <StyleInclude Source="avares://ForenSight.Gui/Styles/Theme.axaml" />
+  </Application.Styles>
+
+  <Application.Resources>
+    <!-- Self-hosted Inter + JetBrains Mono TTFs (UI.md §2/§10 — never Google Fonts, never a
+         system fallback). Referenced by family name via the avares:// asset protocol; the
+         three Inter-*.ttf / two JetBrainsMono-*.ttf files share one typographic family per
+         their OpenType name table (verified: name ID 16/17), so Avalonia resolves
+         FontWeight="Medium"/"SemiBold" to the matching embedded face automatically. -->
+    <FontFamily x:Key="InterFontFamily">avares://ForenSight.Gui/Assets/Fonts#Inter</FontFamily>
+    <FontFamily x:Key="JetBrainsMonoFontFamily">avares://ForenSight.Gui/Assets/Fonts#JetBrains Mono</FontFamily>
+  </Application.Resources>
+
+</Application>

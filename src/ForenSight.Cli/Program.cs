@@ -1,18 +1,13 @@
 using System.CommandLine;
-using System.Text.Json;
 using ForenSight.Core;
-using ForenSight.Modules.Crossplatform;
+using ForenSight.Modules;
 
 // ForenSight CLI — headless entry point. Every module is invocable here before any GUI
-// wiring; the GUI is a thin shell over this same registry (Planning.md §19 CLI-first).
+// wiring; the GUI is a thin shell over this same registry + ScanRunner (Planning.md §19
+// CLI-first — see ForenSight.Modules.ModuleRegistration and ForenSight.Core.ScanRunner,
+// both shared verbatim with ForenSight.Gui, not reimplemented there).
 
-var registry = ModuleRegistry.CreateDefault();
-// Real collector modules live in ForenSight.Modules, which references ForenSight.Core for
-// the contract types (ICollectorModule, Fact, ...). Core.ModuleRegistry.CreateDefault()
-// cannot register them directly without a circular project reference (Core -> Modules ->
-// Core), so the CLI — the actual composition root, per Planning.md §19 "CLI-first" — wires
-// the default module set here. The GUI will do the same against this identical registry.
-registry.Register(new OsMetricsModule());
+var registry = ModuleRegistry.CreateDefault().RegisterDefaults();
 
 var root = new RootCommand("ForenSight — on-scene DFIR triage (read-only, offline-first).");
 
@@ -64,64 +59,23 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             return 1;
         }
 
-        // Output dir is the ONLY location we may write to.
-        Directory.CreateDirectory(output);
-
         var progress = new ProgressBroadcaster();
         progress.Updated += p =>
             Console.Error.WriteLine($"[{p.Phase}] items={p.ItemsProcessed} hits={p.Hits}");
 
         var footprint = new FootprintLog();
-        using var store = new EphemeralFactStore();
 
-        var context = new CollectionContext
-        {
-            TargetPath = target,
-            OutputDirectory = output,
-            LabMode = lab,
-            Progress = progress,
-            Footprint = footprint,
-        };
-
-        progress.SetPhase("Initialization");
         if (!module.SupportedOs.Contains(HostOsDetector.Current))
             Console.Error.WriteLine($"Note: '{module.Id}' does not apply to {HostOsDetector.Current}; it will return no facts.");
 
-        var scanStart = DateTimeOffset.UtcNow;
-        var facts = await module.CollectAsync(context, cancellationToken);
-        var scanEnd = DateTimeOffset.UtcNow;
-        foreach (var fact in facts)
-            store.Add(fact);
+        // Shared with ForenSight.Gui — the actual scan execution lives in ForenSight.Core.ScanRunner,
+        // not here, so there is exactly one implementation of "collect, persist facts, render report".
+        var result = await ScanRunner.RunAsync(module, target, output, lab, progress, footprint, cancellationToken);
 
-        progress.SetPhase("Report Generation");
-        var factsPath = Path.Combine(output, "facts.json");
-        var footprintPath = Path.Combine(output, "footprint.json");
-        var reportPath = Path.Combine(output, "report.html");
-        await File.WriteAllTextAsync(
-            factsPath,
-            JsonSerializer.Serialize(store.All().ToList(), ForenSightJsonContext.Default.ListFact),
-            cancellationToken);
-        await File.WriteAllTextAsync(
-            footprintPath,
-            JsonSerializer.Serialize(footprint.Snapshot().ToList(), ForenSightJsonContext.Default.ListFootprintEntry),
-            cancellationToken);
-
-        var metadata = new ScanMetadata(
-            ToolVersion: "1.0.0",
-            ScanStartUtc: scanStart,
-            ScanEndUtc: scanEnd,
-            HostOs: HostOsDetector.Current,
-            // Real privilege state, phrased to match the elevation wording in FootprintEntry.Detail.
-            PrivilegeLevel: Environment.IsPrivilegedProcess ? "Elevated (root)" : "Standard (unprivileged)",
-            ModulesRun: new List<ModuleRun> { new(module.Id, module.DisplayName) });
-        var payload = new ReportPayload(metadata, store.All().ToList(), footprint.Snapshot().ToList());
-        await ReportGenerator.WriteAsync(output, payload, cancellationToken);
-
-        var snapshot = progress.Snapshot;
-        Console.WriteLine($"Done: {facts.Count} fact(s), {snapshot.Hits} hit(s).");
-        Console.WriteLine($"  {factsPath}");
-        Console.WriteLine($"  {footprintPath}");
-        Console.WriteLine($"  {reportPath}");
+        Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
+        Console.WriteLine($"  {result.FactsPath}");
+        Console.WriteLine($"  {result.FootprintPath}");
+        Console.WriteLine($"  {result.ReportPath}");
         return 0;
     }
     catch (Exception ex)

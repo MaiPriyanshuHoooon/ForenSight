@@ -1,0 +1,56 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ForenSight.Gui.ViewModels"
+             x:Class="ForenSight.Gui.Views.LiveScanView"
+             x:DataType="vm:LiveScanViewModel">
+  <Grid RowDefinitions="Auto,Auto,Auto,*">
+
+    <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,16">
+      <TextBlock Text="Live scan" Classes="sectionHeading" />
+      <TextBlock Text="Real telemetry only — this progress bar has no percentage because the total item count isn't known up front." Classes="body" />
+    </StackPanel>
+
+    <!-- Indeterminate marquee — native ProgressBar, no fake percentage (Planning.md §13.2). -->
+    <StackPanel Grid.Row="1" Spacing="10" Margin="0,0,0,16">
+      <ProgressBar Classes="scanProgress" IsIndeterminate="{Binding IsRunning}" Value="0" Minimum="0" Maximum="1" />
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Grid.Column="0" Text="{Binding Phase}" Classes="cardHeading" Foreground="{StaticResource AccentCyanBrush}" />
+        <Button Grid.Column="1" Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsRunning}" />
+      </Grid>
+    </StackPanel>
+
+    <!-- Live counters — solid fill surfaces, explicitly no blur (UI.md §3/§10 perf rule). -->
+    <Grid Grid.Row="2" ColumnDefinitions="*,*" Margin="0,0,0,16" >
+      <Border Grid.Column="0" Classes="liveSurface" Padding="18" Margin="0,0,8,0">
+        <StackPanel Spacing="4">
+          <TextBlock Text="ITEMS PROCESSED" Classes="microLabel" />
+          <TextBlock Text="{Binding ItemsProcessed}" Classes="heroMetric" />
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="1" Classes="liveSurface" Padding="18" Margin="8,0,0,0">
+        <StackPanel Spacing="4">
+          <TextBlock Text="HITS" Classes="microLabel" />
+          <TextBlock Text="{Binding Hits}" Classes="heroMetric" Foreground="{StaticResource WarningAmberBrush}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Log stream — live-updating, solid fill, no blur. -->
+    <Border Grid.Row="3" Classes="liveSurface" Padding="0">
+      <Grid RowDefinitions="Auto,*">
+        <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+          <TextBlock Text="LOG" Classes="microLabel" />
+        </Border>
+        <ScrollViewer Grid.Row="1" Padding="14">
+          <ItemsControl ItemsSource="{Binding LogLines}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding}" Classes="mono caption" Foreground="{StaticResource TextSecondaryBrush}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

@@ -32,7 +32,7 @@ Main session = **planner/orchestrator only**; all coding is delegated to the 12 
   - Code-reviewer process caveat: no Gateway Review record exists for the report pipeline itself (docs/gateways/ has only os-artifacts-metrics.md). The Vite/Tailwind/Chart.js report stack is a settled Planning.md §12/§14 decision, but flag to user for final sign-off.
 
 ## Mid-flight / NEXT STEP
-**Phase 3 is functionally DONE. Fix-round changes are uncommitted on the working tree — awaiting user commit decision.** Then Phase 4 (desktop-gui, Avalonia screens per UI.md §9) — remember `desktop-gui` agent, thin shell over the CLI-callable registry.
+**Phase 3 DONE & committed by user (`108bcb5 fix: fixed bugs and ran tests`). Phase 4 (desktop-gui, Avalonia screens per UI.md §9) IN PROGRESS — `desktop-gui` agent launched 2026-07-15, thin shell over the CLI-callable registry.** Pipeline after dev: test-engineer → code-reviewer → security-auditor → report to user.
 - Release-packaging gate (audit M4, later): verify single-file publish extracts no native libs to target temp — NativeAOT static linking avoids it.
 - Analyzer-phase follow-up (from audit): `SENSITIVE_KEY_PATTERN` masks "password"-shaped keys only — `pin`/`token`/`credential` won't mask; revisit when analyzers land.
 

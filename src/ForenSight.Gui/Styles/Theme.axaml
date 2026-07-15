@@ -1,0 +1,289 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    ForenSight "v2 Dark Glass" theme (UI.md — LOCKED). Every color/blur/timing value below is
+    copied verbatim from UI.md §1/§3/§5; nothing here is invented ad hoc (UI.md is a locked
+    token source per CLAUDE.md).
+  -->
+  <Styles.Resources>
+    <ResourceDictionary>
+
+      <!-- ==================== §1 Color tokens ==================== -->
+      <Color x:Key="BgBaseColor">#0f172a</Color>
+      <Color x:Key="BgSurfaceColor">#1e293b</Color>
+      <Color x:Key="BgTertiaryColor">#334155</Color>
+
+      <SolidColorBrush x:Key="BgBaseBrush" Color="{StaticResource BgBaseColor}" />
+      <SolidColorBrush x:Key="BgSurfaceBrush" Color="{StaticResource BgSurfaceColor}" />
+      <SolidColorBrush x:Key="BgTertiaryBrush" Color="{StaticResource BgTertiaryColor}" />
+
+      <!-- Glass surfaces -->
+      <SolidColorBrush x:Key="GlassBgBrush" Color="rgba(30,41,59,0.5)" />
+      <SolidColorBrush x:Key="GlassBorderBrush" Color="rgba(100,116,139,0.2)" />
+
+      <!-- Live-updating surfaces (§3/§10): solid-ish fill, no blur. Same tint, opaque-enough
+           to read cleanly without backdrop-filter cost. -->
+      <SolidColorBrush x:Key="LiveSurfaceBrush" Color="rgba(30,41,59,0.92)" />
+
+      <!-- Borders (non-glass) -->
+      <SolidColorBrush x:Key="BorderRestBrush" Color="rgba(100,116,139,0.15)" />
+      <SolidColorBrush x:Key="BorderHoverGlowBrush" Color="rgba(59,130,246,0.65)" />
+
+      <!-- Brand + severity -->
+      <SolidColorBrush x:Key="AccentCyanBrush" Color="#06b6d4" />
+      <SolidColorBrush x:Key="GlowBlueBrush" Color="#3b82f6" />
+      <SolidColorBrush x:Key="GlowBlueLightBrush" Color="#60a5fa" />
+      <SolidColorBrush x:Key="GlowBlueLighterBrush" Color="#93c5fd" />
+      <SolidColorBrush x:Key="SecondaryVioletBrush" Color="#a78bfa" />
+      <SolidColorBrush x:Key="SuccessEmeraldBrush" Color="#10b981" />
+      <SolidColorBrush x:Key="WarningAmberBrush" Color="#f59e0b" />
+      <SolidColorBrush x:Key="HighRoseBrush" Color="#f43f5e" />
+      <SolidColorBrush x:Key="CriticalRedBrush" Color="#ef4444" />
+      <SolidColorBrush x:Key="LowSlateBrush" Color="#64748b" />
+      <SolidColorBrush x:Key="LowSlateFillBrush" Color="rgba(100,116,139,0.4)" />
+
+      <!-- Text -->
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#f8fafc" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#cbd5e1" />
+      <SolidColorBrush x:Key="TextMutedBrush" Color="#64748b" />
+
+      <!-- §3 page gradient (135deg dark navy -> slate -> navy) -->
+      <LinearGradientBrush x:Key="PageGradientBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#0f172a" />
+        <GradientStop Offset="0.5" Color="#1e293b" />
+        <GradientStop Offset="1" Color="#0f172a" />
+      </LinearGradientBrush>
+
+      <!-- §3 faint dotted grid overlay, tiled every 60px — native DrawingBrush tiling
+           (UI.md §6: "no built-in one-liner... tiled DrawingBrush", this is that brush). -->
+      <DrawingBrush x:Key="GridOverlayBrush" TileMode="Tile" Stretch="None"
+                    DestinationRect="0,0,60,60" SourceRect="0,0,60,60">
+        <DrawingBrush.Drawing>
+          <GeometryDrawing Brush="rgba(255,255,255,0.03)">
+            <GeometryDrawing.Geometry>
+              <EllipseGeometry Center="1,1" RadiusX="1" RadiusY="1" />
+            </GeometryDrawing.Geometry>
+          </GeometryDrawing>
+        </DrawingBrush.Drawing>
+      </DrawingBrush>
+
+      <!-- §5 signature hover-glow easing: cubic-bezier(0.4,0,0.2,1), 0.35s, everywhere. -->
+      <SplineEasing x:Key="HoverGlowEasing" X1="0.4" Y1="0" X2="0.2" Y2="1.0" />
+
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <!-- ==================== App-wide typography (UI.md §2) ==================== -->
+  <!-- Self-hosted Inter/JetBrains Mono TTFs loaded via avares:// — never a system fallback.
+       FontFamily is inherited (TextElement attached property), so setting it once on Window
+       covers every descendant TextBlock/Button/etc. unless locally overridden. -->
+  <Style Selector="Window">
+    <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#Inter" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+
+  <Style Selector="TextBlock.mono, TextBox.mono">
+    <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#JetBrains Mono" />
+  </Style>
+
+  <Style Selector="TextBlock.pageTitle">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+
+  <Style Selector="TextBlock.sectionHeading">
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+
+  <Style Selector="TextBlock.cardHeading">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+
+  <Style Selector="TextBlock.caption">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+  </Style>
+
+  <Style Selector="TextBlock.microLabel">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="LetterSpacing" Value="0.5" />
+    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+  </Style>
+
+  <Style Selector="TextBlock.heroMetric">
+    <Setter Property="FontSize" Value="30" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+
+  <Style Selector="TextBlock.body">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+  </Style>
+
+  <!-- ==================== §3 Glass card (STATIC chrome only) ==================== -->
+  <Style Selector="Border.glassCard">
+    <Setter Property="Background" Value="{StaticResource GlassBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource GlassBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+  </Style>
+
+  <!-- Backdrop-blur layer: a content-free Border stacked BEHIND the glass card's real
+       content so BlurEffect (which blurs its own subtree, not what's behind it in Avalonia —
+       verified against current docs, this is not literal CSS backdrop-filter) blurs only the
+       page background bleeding through the semi-transparent fill, never any text. Used by
+       sidebar/header/modals per §3; never on live-updating surfaces. -->
+  <Style Selector="Border.glassBlurLayer">
+    <Setter Property="Background" Value="{StaticResource GlassBgBrush}" />
+    <Setter Property="Effect">
+      <BlurEffect Radius="10" />
+    </Setter>
+  </Style>
+
+  <!-- Live-updating surfaces (§3/§10): solid-ish fill, explicitly NO Effect. -->
+  <Style Selector="Border.liveSurface">
+    <Setter Property="Background" Value="{StaticResource LiveSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderRestBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+  </Style>
+
+  <!-- ==================== §5 Signature hover-glow ==================== -->
+  <!-- Applies uniformly to buttons, sidebar items, and selectable stat/module/template
+       cards — the ONE hover treatment in the app, never a one-off (§10). -->
+  <Style Selector="Border.hoverGlow">
+    <Setter Property="BorderBrush" Value="{StaticResource BorderRestBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="RenderTransform" Value="translateY(0)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
+        <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.hoverGlow:pointerover">
+    <Setter Property="BorderBrush" Value="{StaticResource BorderHoverGlowBrush}" />
+    <Setter Property="RenderTransform" Value="translateY(-2px)" />
+    <Setter Property="BoxShadow" Value="0 0 20 0 rgba(59,130,246,0.45), 0 0 32 0 rgba(59,130,246,0.25)" />
+  </Style>
+
+  <!-- Active/selected =/= hovering: cyan accent, not the blue hover-glow (§5). -->
+  <Style Selector="Border.hoverGlow.selected">
+    <Setter Property="BorderBrush" Value="{StaticResource AccentCyanBrush}" />
+    <Setter Property="Background" Value="rgba(6,182,212,0.08)" />
+  </Style>
+
+  <!-- ==================== Buttons ==================== -->
+  <Style Selector="Button.cyanAction">
+    <Setter Property="Background" Value="{StaticResource AccentCyanBrush}" />
+    <Setter Property="Foreground" Value="#0f172a" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Padding" Value="18,10" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
+        <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.cyanAction:pointerover">
+    <Setter Property="RenderTransform" Value="translateY(-2px)" />
+    <Setter Property="BoxShadow" Value="0 0 20 0 rgba(59,130,246,0.45), 0 0 32 0 rgba(59,130,246,0.25)" />
+  </Style>
+  <Style Selector="Button.cyanAction:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+
+  <Style Selector="Button.ghost">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderRestBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="16,9" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.ghost:pointerover">
+    <Setter Property="BorderBrush" Value="{StaticResource BorderHoverGlowBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+
+  <!-- ==================== Sidebar nav item ==================== -->
+  <Style Selector="Border.navItem">
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12,9" />
+    <Setter Property="BorderThickness" Value="0,0,0,0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.navItem:pointerover">
+    <Setter Property="Background" Value="rgba(59,130,246,0.10)" />
+  </Style>
+  <!-- Active parent/child: cyan left-border accent + tint (§4) — distinct from hover. -->
+  <Style Selector="Border.navItem.active">
+    <Setter Property="Background" Value="rgba(6,182,212,0.12)" />
+    <Setter Property="BorderThickness" Value="2,0,0,0" />
+    <Setter Property="BorderBrush" Value="{StaticResource AccentCyanBrush}" />
+  </Style>
+
+  <!-- ==================== §8 indeterminate marquee progress bar ==================== -->
+  <!-- Native ProgressBar IsIndeterminate="True" already renders a looping marquee (Fluent
+       theme) — no custom control, no fake percentage (Planning.md §13.2). Recolored cyan. -->
+  <Style Selector="ProgressBar.scanProgress">
+    <Setter Property="Height" Value="6" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
+    <Setter Property="Background" Value="{StaticResource BgTertiaryBrush}" />
+  </Style>
+
+  <!-- ToggleSwitch "on" fill: NOT restyled here via guessed template parts (fragile across
+       Avalonia versions) — App.axaml sets FluentTheme's Accent palette color to
+       --accent-cyan globally, so ToggleSwitch/CheckBox/ProgressBar-accent/focus rings all
+       pick up cyan natively (rung 4: native theming feature, not a template-part hack). -->
+
+  <!-- ==================== Severity badges (§1 — fixed mapping, never recolored) ========= -->
+  <Style Selector="Border.severity-low">
+    <Setter Property="Background" Value="{StaticResource LowSlateFillBrush}" />
+  </Style>
+  <Style Selector="Border.severity-medium">
+    <Setter Property="Background" Value="rgba(245,158,11,0.18)" />
+  </Style>
+  <Style Selector="Border.severity-high">
+    <Setter Property="Background" Value="rgba(244,63,94,0.18)" />
+  </Style>
+  <Style Selector="Border.severity-critical">
+    <Setter Property="Background" Value="rgba(239,68,68,0.25)" />
+  </Style>
+
+  <!-- ==================== Status pills (licensing tab) ==================== -->
+  <Style Selector="Border.statusPill">
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="12,4" />
+  </Style>
+  <Style Selector="Border.statusPill.active">
+    <Setter Property="Background" Value="rgba(16,185,129,0.18)" />
+  </Style>
+  <Style Selector="Border.statusPill.inactive">
+    <Setter Property="Background" Value="rgba(244,63,94,0.18)" />
+  </Style>
+
+</Styles>

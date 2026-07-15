@@ -1,0 +1,43 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ForenSight.Gui.ViewModels"
+             xmlns:conv="using:Avalonia.Data.Converters"
+             x:Class="ForenSight.Gui.Views.ResultHandoffView"
+             x:DataType="vm:ResultHandoffViewModel">
+  <StackPanel Spacing="20">
+    <StackPanel Spacing="4">
+      <TextBlock Text="Scan complete" Classes="sectionHeading" />
+      <TextBlock Text="The report was written to the folder below — this is the only thing this scan wrote to disk." Classes="body" />
+    </StackPanel>
+
+    <Grid ColumnDefinitions="*,*">
+      <Border Grid.Column="0" Classes="glassCard" Padding="18" Margin="0,0,8,0">
+        <StackPanel Spacing="4">
+          <TextBlock Text="FACTS COLLECTED" Classes="microLabel" />
+          <TextBlock Text="{Binding FactCount}" Classes="heroMetric" />
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="1" Classes="glassCard" Padding="18" Margin="8,0,0,0">
+        <StackPanel Spacing="4">
+          <TextBlock Text="HITS" Classes="microLabel" />
+          <TextBlock Text="{Binding HitCount}" Classes="heroMetric" Foreground="{StaticResource WarningAmberBrush}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <Border Classes="glassCard" Padding="18">
+      <StackPanel Spacing="10">
+        <TextBlock Text="REPORT" Classes="microLabel" />
+        <TextBlock Text="{Binding ReportPath}" Classes="mono body" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,6,0,0">
+          <Button Classes="cyanAction" Content="Open report" Command="{Binding OpenReportCommand}" />
+          <Button Classes="ghost" Content="Open output folder" Command="{Binding OpenOutputFolderCommand}" />
+        </StackPanel>
+        <TextBlock Text="{Binding StatusMessage}" Classes="caption" Foreground="{StaticResource HighRoseBrush}"
+                   IsVisible="{Binding StatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
+    </Border>
+
+    <Button Classes="ghost" Content="Start a new scan" Command="{Binding StartNewScanCommand}" HorizontalAlignment="Left" />
+  </StackPanel>
+</UserControl>

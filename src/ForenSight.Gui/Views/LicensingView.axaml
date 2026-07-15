@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ForenSight.Gui.ViewModels"
+             x:Class="ForenSight.Gui.Views.LicensingView"
+             x:DataType="vm:LicensingViewModel">
+  <StackPanel Spacing="20">
+    <StackPanel Spacing="4">
+      <TextBlock Text="Licensing" Classes="sectionHeading" />
+      <TextBlock Text="{Binding GateNotice}" Classes="body" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <Border Classes="glassCard" Padding="20">
+      <StackPanel Spacing="16">
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <Border Classes="statusPill inactive">
+            <TextBlock Text="{Binding StatusLabel}" Foreground="{StaticResource HighRoseBrush}" FontWeight="SemiBold" FontSize="12" />
+          </Border>
+        </StackPanel>
+
+        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
+          <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4" Margin="0,0,0,16">
+            <TextBlock Text="FEATURE TIER" Classes="microLabel" />
+            <TextBlock Text="{Binding Tier}" Classes="cardHeading" />
+          </StackPanel>
+          <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4" Margin="0,0,0,16">
+            <TextBlock Text="EXPIRY" Classes="microLabel" />
+            <TextBlock Text="{Binding ExpiryLabel}" Classes="cardHeading" />
+          </StackPanel>
+          <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
+            <TextBlock Text="DEVICE FINGERPRINT" Classes="microLabel" />
+            <TextBlock Text="{Binding DeviceFingerprintPlaceholder}" Classes="mono body" />
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <Border Classes="glassCard" Padding="20">
+      <StackPanel Spacing="10">
+        <TextBlock Text="Activate license" Classes="cardHeading" />
+        <TextBox Watermark="License key" IsEnabled="False" />
+        <Button Classes="cyanAction" Content="Activate" IsEnabled="False" HorizontalAlignment="Left"
+                ToolTip.Tip="{Binding GateNotice}" />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

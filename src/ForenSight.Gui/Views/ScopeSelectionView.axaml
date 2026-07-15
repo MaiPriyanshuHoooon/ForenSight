@@ -1,0 +1,63 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ForenSight.Gui.ViewModels"
+             x:Class="ForenSight.Gui.Views.ScopeSelectionView"
+             x:DataType="vm:ScopeSelectionViewModel">
+  <ScrollViewer>
+    <StackPanel Spacing="20">
+      <StackPanel Spacing="4">
+        <TextBlock Text="OS &amp; scope" Classes="sectionHeading" />
+        <TextBlock Text="Host OS is detected automatically — this tool never asks you to pick one." Classes="body" />
+      </StackPanel>
+
+      <!-- Detected OS: locked cyan badge, not editable (registry does the OS filtering). -->
+      <Border Classes="glassCard" Padding="16" HorizontalAlignment="Left">
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <Border Background="rgba(6,182,212,0.15)" BorderBrush="{StaticResource AccentCyanBrush}" BorderThickness="1" CornerRadius="999" Padding="14,6">
+            <TextBlock Text="{Binding DetectedOs}" Foreground="{StaticResource AccentCyanBrush}" FontWeight="SemiBold" />
+          </Border>
+          <TextBlock Text="Detected host OS — locked, cannot be overridden" Classes="caption" VerticalAlignment="Center" />
+        </StackPanel>
+      </Border>
+
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0" Text="Volumes in scope" Classes="cardHeading" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="ghost" Content="Select all" Command="{Binding ToggleSelectAllCommand}" />
+        </Grid>
+
+        <ItemsControl ItemsSource="{Binding Drives}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="8" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="glassCard" Padding="14,12">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Label}" Classes="body" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Text="{Binding SizeLabel}" Classes="caption" VerticalAlignment="Center" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+
+      <StackPanel Spacing="8">
+        <TextBlock Text="Report output folder" Classes="cardHeading" />
+        <TextBlock Text="The only location this scan ever writes to." Classes="caption" />
+        <Grid ColumnDefinitions="*,Auto">
+          <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
+            <TextBlock Text="{Binding OutputDirectory}" Classes="mono body" TextWrapping="Wrap" />
+          </Border>
+          <Button Grid.Column="1" Classes="ghost" Content="Browse…" Click="OnBrowseClicked" />
+        </Grid>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

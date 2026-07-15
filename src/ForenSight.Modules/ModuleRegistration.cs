@@ -1,0 +1,21 @@
+using ForenSight.Core;
+using ForenSight.Modules.Crossplatform;
+
+namespace ForenSight.Modules;
+
+/// <summary>
+/// The one place the shipped module set is registered onto a <see cref="ModuleRegistry"/>.
+/// <see cref="ForenSight.Core.ModuleRegistry.CreateDefault"/> can't pre-seed this itself
+/// (Core can't reference Modules without a circular project reference), so both the CLI and
+/// the GUI call this identical extension method as their composition root — the actual
+/// "no divergent code paths" guarantee from Planning.md §19: there is exactly one list of
+/// modules to fall out of sync, and it lives here, not copy-pasted per caller.
+/// </summary>
+public static class ModuleRegistration
+{
+    public static ModuleRegistry RegisterDefaults(this ModuleRegistry registry)
+    {
+        registry.Register(new OsMetricsModule());
+        return registry;
+    }
+}

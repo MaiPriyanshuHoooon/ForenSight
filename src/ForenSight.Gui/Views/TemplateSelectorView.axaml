@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ForenSight.Gui.ViewModels"
+             x:Class="ForenSight.Gui.Views.TemplateSelectorView"
+             x:DataType="vm:TemplateSelectorViewModel">
+  <StackPanel Spacing="16">
+    <StackPanel Spacing="4">
+      <TextBlock Text="Choose a scan template" Classes="sectionHeading" />
+      <TextBlock Text="Every template runs the same read-only collectors — this only controls how deep the analysis goes." Classes="body" />
+    </StackPanel>
+
+    <ItemsControl ItemsSource="{Binding Templates}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Horizontal" Spacing="16" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsSelected}"
+                  Width="280" Padding="20" Cursor="Hand"
+                  Tapped="OnTemplateTapped">
+            <StackPanel Spacing="10">
+              <TextBlock Text="{Binding Title}" Classes="cardHeading" />
+              <TextBlock Text="{Binding Description}" Classes="body" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

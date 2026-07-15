@@ -1,0 +1,110 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ForenSight.Gui.ViewModels"
+        xmlns:views="using:ForenSight.Gui.Views"
+        x:Class="ForenSight.Gui.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="ForenSight"
+        Width="1180" Height="760" MinWidth="960" MinHeight="640"
+        Background="{StaticResource PageGradientBrush}">
+
+  <Window.DataTemplates>
+    <DataTemplate DataType="vm:TemplateSelectorViewModel">
+      <views:TemplateSelectorView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:ScopeSelectionViewModel">
+      <views:ScopeSelectionView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:ModuleSelectionViewModel">
+      <views:ModuleSelectionView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:LiveScanViewModel">
+      <views:LiveScanView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:ResultHandoffViewModel">
+      <views:ResultHandoffView />
+    </DataTemplate>
+  </Window.DataTemplates>
+
+  <Panel>
+    <!-- §3 faint dotted grid overlay over the page gradient. -->
+    <Border Background="{StaticResource GridOverlayBrush}" IsHitTestVisible="False" />
+
+    <Grid ColumnDefinitions="240,*">
+
+      <!-- ==================== Sidebar (STATIC chrome — blurred) ==================== -->
+      <Panel Grid.Column="0">
+        <Border Classes="glassBlurLayer" CornerRadius="0" />
+        <Grid RowDefinitions="Auto,*,Auto" Margin="16">
+          <StackPanel Grid.Row="0" Spacing="2" Margin="4,12,4,24">
+            <TextBlock Text="ForenSight" Classes="pageTitle" />
+            <TextBlock Text="Digital evidence triage" Classes="caption" />
+          </StackPanel>
+
+          <StackPanel Grid.Row="1" Spacing="4">
+            <TextBlock Text="SCAN" Classes="microLabel" Margin="12,0,0,4" />
+
+            <Border Classes="navItem" Classes.active="{Binding IsScanSectionActive}" Tapped="OnScanSectionTapped">
+              <TextBlock Text="New scan" Classes="cardHeading" />
+            </Border>
+
+            <StackPanel Margin="16,4,0,0" Spacing="2" IsVisible="{Binding IsScanSectionActive}">
+              <Border Classes="navItem" Classes.active="{Binding IsTemplateStepActive}">
+                <TextBlock Text="1. Template" Classes="body" />
+              </Border>
+              <Border Classes="navItem" Classes.active="{Binding IsScopeStepActive}">
+                <TextBlock Text="2. OS &amp; scope" Classes="body" />
+              </Border>
+              <Border Classes="navItem" Classes.active="{Binding IsModulesStepActive}">
+                <TextBlock Text="3. Modules" Classes="body" />
+              </Border>
+              <Border Classes="navItem" Classes.active="{Binding IsLiveScanStepActive}">
+                <TextBlock Text="4. Live scan" Classes="body" />
+              </Border>
+              <Border Classes="navItem" Classes.active="{Binding IsResultStepActive}">
+                <TextBlock Text="5. Result" Classes="body" />
+              </Border>
+            </StackPanel>
+
+            <TextBlock Text="ACCOUNT" Classes="microLabel" Margin="12,20,0,4" />
+            <Border Classes="navItem" Classes.active="{Binding IsLicensingSectionActive}" Tapped="OnLicensingTapped">
+              <TextBlock Text="Licensing" Classes="cardHeading" />
+            </Border>
+          </StackPanel>
+
+          <Border Grid.Row="2" Classes="glassCard" Padding="12" Margin="0,0,0,4">
+            <StackPanel Spacing="2">
+              <TextBlock Text="HOST OS" Classes="microLabel" />
+              <TextBlock Text="{Binding ScopeStep.DetectedOs}" Classes="cardHeading" Foreground="{StaticResource AccentCyanBrush}" />
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Panel>
+
+      <!-- ==================== Content ==================== -->
+      <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" Margin="32,24,32,24">
+
+        <!-- Header (STATIC chrome — blurred) -->
+        <Panel Grid.Row="0" Margin="0,0,0,20">
+          <Border Classes="glassBlurLayer" CornerRadius="12" />
+          <Border Padding="20,14">
+            <TextBlock Classes="sectionHeading" Text="{Binding CurrentSection}" />
+          </Border>
+        </Panel>
+
+        <!-- Body: scan wizard step OR licensing -->
+        <Grid Grid.Row="1">
+          <ContentControl Content="{Binding CurrentStepViewModel}" IsVisible="{Binding IsScanSectionActive}" />
+          <views:LicensingView DataContext="{Binding Licensing}" IsVisible="{Binding IsLicensingSectionActive}" />
+        </Grid>
+
+        <!-- Footer wizard nav (Template..Modules only — Live Scan advances itself, Result has its own actions) -->
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" Margin="0,20,0,0"
+                    IsVisible="{Binding ShowWizardNav}">
+          <Button Classes="ghost" Content="Back" Command="{Binding BackCommand}" IsEnabled="{Binding CanGoBack}" />
+          <Button Classes="cyanAction" Content="Next" Command="{Binding NextCommand}" IsEnabled="{Binding CanGoNext}" />
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Panel>
+</Window>

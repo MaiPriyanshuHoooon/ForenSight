@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ForenSight.Gui.ViewModels"
+             x:Class="ForenSight.Gui.Views.ModuleSelectionView"
+             x:DataType="vm:ModuleSelectionViewModel">
+  <StackPanel Spacing="16">
+    <StackPanel Spacing="4">
+      <TextBlock Text="Modules" Classes="sectionHeading" />
+      <TextBlock Text="Filtered to what the module registry exposes for this host OS — nothing here is hardcoded per platform." Classes="body" />
+    </StackPanel>
+
+    <ItemsControl ItemsSource="{Binding Modules}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Spacing="10" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsEnabled}" Padding="18,14">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
+                <TextBlock Text="{Binding Id}" Classes="mono caption" />
+                <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1" Classes="moduleToggle" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center"
+                             OnContent="On" OffContent="Off" />
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>
