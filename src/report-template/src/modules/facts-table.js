@@ -2,7 +2,8 @@ import { el } from "./dom.js";
 import { chartCard } from "./kebab.js";
 import { statTile } from "./widgets.js";
 import { SENSITIVE_KEY_PATTERN, pickComponentStripField } from "./data.js";
-import { renderFactsBar, renderCategoryDonut } from "./charts.js";
+import { renderFactsBar, renderCategoryDonut, renderCategoryTreemap } from "./charts.js";
+import { categoricalColorMap } from "./theme.js";
 
 function classificationBadge(classification) {
   // Fact.cs has no per-anomaly severity field yet (docs/report-data-contract.md
@@ -78,20 +79,27 @@ function componentStrip(container, facts) {
 
   if (!picked) return;
   const fieldLabel = picked.field.replace(/_/g, " ");
-  const chart =
-    picked.counts.length <= 5
-      ? chartCard({
-          title: `${fieldLabel} breakdown`,
-          heightPx: 200,
-          structures: [{ id: "donut", label: "Donut" }],
-          render: (id, canvas) => renderCategoryDonut(canvas, picked.counts),
-        })
-      : chartCard({
-          title: `Top ${fieldLabel}`,
-          heightPx: Math.min(260, Math.max(140, picked.counts.length * 24)),
-          structures: [{ id: "bar", label: "Bar" }],
-          render: (id, canvas) => renderFactsBar(canvas, picked.counts),
-        });
+  // UI.md §8 v2.3: every chart gets the ⋮ switcher, and the component-strip
+  // pairing is doughnut (default) ↔ bar ↔ treemap regardless of category
+  // count (v2.2 only offered a single fixed structure here, so small/large
+  // fields never even showed a kebab button — chartCard hides it below 2
+  // structures). `colorMap` keeps a category's color identical across all
+  // three structures (§8 v2.3 categorical color rule).
+  const colorMap = categoricalColorMap(picked.counts.map(([label]) => label));
+  const chart = chartCard({
+    title: `${fieldLabel} breakdown`,
+    heightPx: Math.min(280, Math.max(200, picked.counts.length * 26)),
+    structures: [
+      { id: "donut", label: "Donut" },
+      { id: "bar", label: "Bar" },
+      { id: "treemap", label: "Treemap" },
+    ],
+    render: (id, canvas) => {
+      if (id === "bar") return renderFactsBar(canvas, picked.counts, colorMap);
+      if (id === "treemap") return renderCategoryTreemap(canvas, picked.counts, colorMap);
+      return renderCategoryDonut(canvas, picked.counts, colorMap);
+    },
+  });
   container.appendChild(el("div", { class: "mb-4" }, [chart.el]));
   chart.mount();
 }

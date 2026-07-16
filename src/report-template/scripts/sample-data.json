@@ -6,7 +6,7 @@
     "HostOs": "MacOS",
     "PrivilegeLevel": "Elevated (root)",
     "ModulesRun": [
-      { "Id": "crossplatform.osmetrics", "DisplayName": "OS Artifacts / Operating System Metrics" }
+      { "Id": "crossplatform.osmetrics", "DisplayName": "OS Artifacts" }
     ]
   },
   "Facts": [

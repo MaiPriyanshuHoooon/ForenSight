@@ -132,10 +132,23 @@ body {
 /* ---------------------------------------------------------------------------
  * §4 app shell — top app bar spans full width; sidebar + content pane
  * partition BELOW it.
+ *
+ * v2.3: full-bleed square top bar. Overridden here with ID selectors rather
+ * than Tailwind's `rounded-none`/`border-*-0` utilities on the element:
+ * .glass-card's `border-radius`/`border` are unlayered plain CSS, and per
+ * the cascade-layers spec an unlayered declaration always beats a LAYERED
+ * one (Tailwind utilities ship inside `@layer utilities`) regardless of
+ * order or specificity — the exact reason `rounded-none`/`border-x-0` never
+ * actually took effect on the v2.2 top bar/sidebar (the "corner gap" bug).
+ * An ID selector here is unlayered too, so it wins on specificity instead.
  * ------------------------------------------------------------------------ */
 #topbar {
-  height: 60px;
+  height: 72px;
   flex: 0 0 auto;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-top: none;
 }
 
 #shell {
@@ -146,6 +159,10 @@ body {
 #sidebar {
   width: 264px;
   flex: 0 0 auto;
+  border-radius: 0;
+  border-top: none;
+  border-bottom: none;
+  border-left: none;
   transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
 #sidebar.sidebar-collapsed {
@@ -157,10 +174,26 @@ body {
 }
 #sidebar.sidebar-collapsed .nav-parent-btn,
 #sidebar.sidebar-collapsed .nav-child-link,
-#sidebar.sidebar-collapsed .nav-integrity-link {
+#sidebar.sidebar-collapsed .nav-flat-link {
   justify-content: center;
   padding-left: 0;
   padding-right: 0;
+}
+/* Dashboard row (v2.3): the inline collapse-icon button lives on this row
+   now (the standalone full-width collapse button from v2.1/v2.2 is gone).
+   When the rail is collapsed, the Dashboard link's own label hides (via the
+   .nav-label rule above) but this button stays visible and centered — it is
+   the ONLY way to re-expand the rail, so it must never disappear. */
+#sidebar.sidebar-collapsed .nav-dashboard-row {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+#sidebar.sidebar-collapsed .nav-dashboard-row .nav-flat-link {
+  flex: 0 0 0;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
 }
 
 #content-pane {

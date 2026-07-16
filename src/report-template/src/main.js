@@ -4,6 +4,7 @@ import { readInjectedData, groupFacts, resolveModules } from "./modules/data.js"
 import { renderTopbar } from "./modules/topbar.js";
 import { renderSidebar } from "./modules/sidebar.js";
 import { renderDashboard, renderModuleDashboard } from "./modules/dashboard.js";
+import { renderModulesOverview } from "./modules/modules-overview.js";
 import { renderSubModuleView } from "./modules/facts-table.js";
 import { renderScanIntegrity } from "./modules/scan-integrity.js";
 import { initRouter } from "./modules/router.js";
@@ -49,10 +50,17 @@ function renderTemplatePreviewState(root) {
  * rule), so this order must stay in sync with sidebar.js's own
  * module/sub-artifact walk. */
 function buildViews(contentPane, { modules, factsByModule, facts, footprintEntries, scanMetadata, totalFacts, subArtifactCount, footprintCount, elevationCount }) {
-  const viewIds = new Set(["dashboard", "scan-integrity"]);
+  const viewIds = new Set(["dashboard", "modules-overview", "scan-integrity"]);
 
   const dashboardView = el("section", { id: "view-dashboard", class: "view" });
   contentPane.appendChild(dashboardView);
+
+  // Level 1b — Modules overview (UI.md §4 v2.3, NEW): module tiles, then
+  // every module's summary charts stacked below. Sits right after Dashboard
+  // in DOM/print order, ahead of the per-module dashboards it summarizes.
+  const modulesOverviewView = el("section", { id: "view-modules-overview", class: "view" });
+  contentPane.appendChild(modulesOverviewView);
+  renderModulesOverview(modulesOverviewView, { modules, factsByModule });
 
   modules.forEach((mod) => {
     const subArtifacts = factsByModule.get(mod.Id);
@@ -107,7 +115,7 @@ function renderReport(root, payload) {
   // §4 app shell: top app bar full-width, sidebar + content pane below it.
   const shell = el("div", { class: "h-screen flex flex-col" });
   const body = el("div", { id: "shell", class: "flex" });
-  const sidebar = el("aside", { id: "sidebar", class: "glass-card rounded-none border-y-0 border-l-0" });
+  const sidebar = el("aside", { id: "sidebar", class: "glass-card" });
   const contentPane = el("main", { id: "content-pane", tabindex: "-1", class: "flex-1 overflow-y-auto p-6 lg:p-8" });
 
   const skipLink = el("a", { href: "#content-pane", class: "skip-link" }, "Skip to report content");
@@ -115,7 +123,7 @@ function renderReport(root, payload) {
   root.appendChild(skipLink);
   root.appendChild(shell);
 
-  renderTopbar(shell, scanMetadata);
+  renderTopbar(shell, { scanMetadata, payload, facts });
   body.appendChild(sidebar);
   body.appendChild(contentPane);
   shell.appendChild(body);

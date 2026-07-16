@@ -3,6 +3,7 @@ import { chartCard, emptyChartCard } from "./kebab.js";
 import { statTile, statTileLink, widgetCard, rankedList } from "./widgets.js";
 import { countFactsBySubArtifact, factsByModuleTotal, factsBySubArtifactGrouped, severityMixCounts, severityMixByModule } from "./data.js";
 import { renderFactsBar, renderFactsSunburst, renderFactsTreemap, renderSeverityStackedBar, renderSeverityDoughnut } from "./charts.js";
+import { categoricalColorMap } from "./theme.js";
 
 /** Dashboard view (Planning.md §12.2 / UI.md §4 v2.1): leads with KPIs +
  * summary charts only. All meta-prose (disclosure, footprint log, elevation
@@ -30,6 +31,10 @@ export function renderDashboard(container, { modules, factsByModule, facts, tota
   const moduleTotals = factsByModuleTotal(facts, modules);
   const subArtifactRows = factsBySubArtifactGrouped(facts, modules, factsByModule);
   const factsChartHeight = Math.min(420, Math.max(240, factsCounts.length * 24));
+  // UI.md §8 v2.3 categorical color rule: one label -> color map, built from
+  // the module-grouped (canonical) order, shared by all three structures so
+  // a sub-artifact's color never changes when the ⋮ menu switches structure.
+  const factsColorMap = categoricalColorMap(subArtifactRows.map((r) => r.subArtifact));
 
   const factsCard =
     factsCounts.length === 0
@@ -43,9 +48,9 @@ export function renderDashboard(container, { modules, factsByModule, facts, tota
             { id: "treemap", label: "Treemap" },
           ],
           render: (id, canvas) => {
-            if (id === "sunburst") return renderFactsSunburst(canvas, { moduleTotals, subArtifactRows });
-            if (id === "treemap") return renderFactsTreemap(canvas, { rows: subArtifactRows, moduleOrder: moduleTotals.map(([label]) => label) });
-            return renderFactsBar(canvas, factsCounts);
+            if (id === "sunburst") return renderFactsSunburst(canvas, { moduleTotals, subArtifactRows, colorMap: factsColorMap });
+            if (id === "treemap") return renderFactsTreemap(canvas, { rows: subArtifactRows, moduleOrder: moduleTotals.map(([label]) => label), colorMap: factsColorMap });
+            return renderFactsBar(canvas, factsCounts, factsColorMap);
           },
         });
 
@@ -72,15 +77,72 @@ export function renderDashboard(container, { modules, factsByModule, facts, tota
   severityCard.mount?.();
 }
 
+/** A module's summary chart grid (UI.md §4/§8 v2.2): the same locked facts
+ * bar/sunburst/treemap switcher, a classification breakdown (severity-mix
+ * stacked-bar/doughnut switcher), and a data-driven "most active
+ * sub-artifacts" ranked-list widget, all scoped to one module's own
+ * sub-artifacts. Extracted from renderModuleDashboard so it can be reused
+ * as-is by the Level 1b Modules overview (v2.3), which stacks every module's
+ * summary charts below the module tile grid — same widget-grid structure,
+ * never sub-module raw tables. */
+function renderModuleSummaryCharts(container, { module, subArtifacts }) {
+  const allFacts = [...subArtifacts.values()].flat();
+  const factsCounts = [...subArtifacts.entries()].map(([sub, facts]) => [sub, facts.length]).sort((a, b) => b[1] - a[1]);
+  const factsChartHeight = Math.min(420, Math.max(200, factsCounts.length * 28));
+  const subArtifactRows = factsCounts.map(([subArtifact, count]) => ({ module: module.DisplayName, subArtifact, count }));
+  const moduleTotals = [[module.DisplayName, allFacts.length]];
+  // Canonical color order is the sub-artifacts' own (registry/collector)
+  // insertion order — NOT `subArtifactRows`, which is sorted by count for
+  // the bar chart's display ranking. The global Dashboard's facts chart
+  // (renderDashboard, above) also derives its colorMap from insertion order
+  // via factsBySubArtifactGrouped, so a sub-artifact keeps the same color
+  // whether it's showing in the global Dashboard, the Modules overview, or
+  // this module's own dashboard — not just across one chart's ⋮ structures.
+  const factsColorMap = categoricalColorMap([...subArtifacts.keys()]);
+
+  const factsCard = chartCard({
+    title: "Facts per sub-artifact",
+    heightPx: factsChartHeight,
+    structures: [
+      { id: "bar", label: "Bar" },
+      { id: "sunburst", label: "Sunburst" },
+      { id: "treemap", label: "Treemap" },
+    ],
+    render: (id, canvas) => {
+      if (id === "sunburst") return renderFactsSunburst(canvas, { moduleTotals, subArtifactRows, colorMap: factsColorMap });
+      if (id === "treemap") return renderFactsTreemap(canvas, { rows: subArtifactRows, moduleOrder: moduleTotals.map(([label]) => label), colorMap: factsColorMap });
+      return renderFactsBar(canvas, factsCounts, factsColorMap);
+    },
+  });
+
+  const severityByModule = severityMixByModule(allFacts, [module]);
+  const severityCounts = severityMixCounts(allFacts);
+  const severityCard = chartCard({
+    title: "Classification breakdown",
+    heightPx: 240,
+    structures: [
+      { id: "stacked-bar", label: "Stacked bar" },
+      { id: "doughnut", label: "Doughnut" },
+    ],
+    render: (id, canvas) => (id === "doughnut" ? renderSeverityDoughnut(canvas, severityCounts) : renderSeverityStackedBar(canvas, severityByModule)),
+  });
+
+  const topList = widgetCard("Most active sub-artifacts", rankedList(factsCounts.slice(0, 5), factsColorMap));
+
+  container.appendChild(el("div", { class: "grid grid-cols-1 lg:grid-cols-3 gap-4 mt-5" }, [factsCard.el, severityCard.el, topList]));
+
+  factsCard.mount();
+  severityCard.mount();
+}
+
+export { renderModuleSummaryCharts };
+
 /** Module dashboard (Level 2, UI.md §4/§8 v2.2): clicking a parent module
  * navigates here — a widget grid aggregating ALL of that module's
  * sub-artifacts. One clickable stat tile per sub-artifact (name + big count,
- * linking through to its Level-3 view), the same locked facts
- * bar/sunburst/treemap switcher as the global dashboard but scoped to this
- * module's own sub-artifacts, a classification breakdown (severity-mix
- * stacked-bar/doughnut switcher, same scope), and a data-driven "most active
- * sub-artifacts" ranked-list widget. Everything here is derived from the
- * module's real facts — nothing invented. */
+ * linking through to its Level-3 view) followed by the module's summary
+ * chart grid (renderModuleSummaryCharts, above). Everything here is derived
+ * from the module's real facts — nothing invented. */
 export function renderModuleDashboard(container, { module, subArtifacts }) {
   const moduleSlug = slug(module.Id);
   const allFacts = [...subArtifacts.values()].flat();
@@ -102,42 +164,5 @@ export function renderModuleDashboard(container, { module, subArtifacts }) {
     )
   );
 
-  const factsCounts = [...subArtifacts.entries()].map(([sub, facts]) => [sub, facts.length]).sort((a, b) => b[1] - a[1]);
-  const factsChartHeight = Math.min(420, Math.max(200, factsCounts.length * 28));
-  const subArtifactRows = factsCounts.map(([subArtifact, count]) => ({ module: module.DisplayName, subArtifact, count }));
-  const moduleTotals = [[module.DisplayName, allFacts.length]];
-
-  const factsCard = chartCard({
-    title: "Facts per sub-artifact",
-    heightPx: factsChartHeight,
-    structures: [
-      { id: "bar", label: "Bar" },
-      { id: "sunburst", label: "Sunburst" },
-      { id: "treemap", label: "Treemap" },
-    ],
-    render: (id, canvas) => {
-      if (id === "sunburst") return renderFactsSunburst(canvas, { moduleTotals, subArtifactRows });
-      if (id === "treemap") return renderFactsTreemap(canvas, { rows: subArtifactRows, moduleOrder: moduleTotals.map(([label]) => label) });
-      return renderFactsBar(canvas, factsCounts);
-    },
-  });
-
-  const severityByModule = severityMixByModule(allFacts, [module]);
-  const severityCounts = severityMixCounts(allFacts);
-  const severityCard = chartCard({
-    title: "Classification breakdown",
-    heightPx: 240,
-    structures: [
-      { id: "stacked-bar", label: "Stacked bar" },
-      { id: "doughnut", label: "Doughnut" },
-    ],
-    render: (id, canvas) => (id === "doughnut" ? renderSeverityDoughnut(canvas, severityCounts) : renderSeverityStackedBar(canvas, severityByModule)),
-  });
-
-  const topList = widgetCard("Most active sub-artifacts", rankedList(factsCounts.slice(0, 5)));
-
-  container.appendChild(el("div", { class: "grid grid-cols-1 lg:grid-cols-3 gap-4 mt-5" }, [factsCard.el, severityCard.el, topList]));
-
-  factsCard.mount();
-  severityCard.mount();
+  renderModuleSummaryCharts(container, { module, subArtifacts });
 }

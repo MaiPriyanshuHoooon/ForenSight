@@ -1,14 +1,20 @@
 import { el } from "./dom.js";
+import { categoricalColorFor } from "./theme.js";
 
 /** UI.md §8 v2.2 — OpenCTI-style widget grid vocabulary. Every widget card is
  * headed by a small 12px UPPERCASE muted label (kebab.js's chartCard uses the
  * same header treatment for chart widgets; this file covers the non-chart
  * widget shapes: stat tiles and ranked lists). Shared between dashboard.js
- * (Level 1 + Level 2 dashboards) and facts-table.js (Level 3 component
- * strip) so the two don't drift into separate stat-tile markup. */
+ * (Level 1 + Level 2 dashboards), modules-overview.js (Level 1b), and
+ * facts-table.js (Level 3 component strip) so they don't drift into separate
+ * stat-tile markup.
+ *
+ * v2.3: every widget/card carries the §5 glow (ambient rest glow + hover
+ * glow), not just "key surfaces" — `hover-glow ambient-glow` is on every
+ * card-producing helper in this file now, not just statTile(Link). */
 
 export function widgetCard(title, body) {
-  return el("div", { class: "glass-card p-4 flex flex-col" }, [
+  return el("div", { class: "glass-card hover-glow ambient-glow p-4 flex flex-col" }, [
     el("h3", { class: "text-[12px] uppercase tracking-[0.5px] font-medium text-text-muted mb-3" }, title),
     body,
   ]);
@@ -31,24 +37,47 @@ export function statTileLink(label, value, href, accentClass = "text-text-primar
   ]);
 }
 
+/** Module tile — Modules overview's "name + fact count + sub-artifact count,
+ * clickable through to the module dashboard" (UI.md §4 Level 1b, v2.3). */
+export function moduleTile(name, factCount, subArtifactCount, href) {
+  return el("a", { href, class: "glass-card hover-glow ambient-glow p-4 flex flex-col gap-3 block" }, [
+    el("span", { class: "text-[13px] font-medium text-text-primary truncate" }, name),
+    el("div", { class: "flex items-baseline gap-5" }, [
+      el("div", { class: "flex flex-col gap-0.5" }, [
+        el("span", { class: "text-[24px] leading-none font-semibold text-accent-cyan" }, String(factCount)),
+        el("span", { class: "text-[10px] uppercase tracking-[0.5px] text-text-muted" }, "facts"),
+      ]),
+      el("div", { class: "flex flex-col gap-0.5" }, [
+        el("span", { class: "text-[24px] leading-none font-semibold text-text-primary" }, String(subArtifactCount)),
+        el("span", { class: "text-[10px] uppercase tracking-[0.5px] text-text-muted" }, "sub-artifacts"),
+      ]),
+    ]),
+  ]);
+}
+
 /** Ranked list widget (UI.md §8: "rows of label + count, top-N") — a
  * distinct widget shape from a bar chart: compact rows with an inline mini
- * bar for relative scale, no axis/legend/canvas. */
-export function rankedList(entriesDesc) {
+ * bar for relative scale, no axis/legend/canvas. UI.md §8 v2.3 categorical
+ * color rule applies here too ("bar-list rows" is named explicitly): each
+ * row's mini bar gets its category's color from the shared `colorMap` when
+ * the caller has one (keeping it in sync with a sibling chart plotting the
+ * same categories), falling back to plain index-cycling otherwise. */
+export function rankedList(entriesDesc, colorMap) {
   if (entriesDesc.length === 0) return el("p", { class: "text-[12px] text-text-muted" }, "No data.");
   const max = Math.max(...entriesDesc.map(([, n]) => n), 1);
   return el(
     "div",
     { class: "space-y-2" },
-    entriesDesc.map(([label, count], i) =>
-      el("div", { class: "flex items-center gap-3" }, [
+    entriesDesc.map(([label, count], i) => {
+      const color = colorMap?.get(label) ?? categoricalColorFor(i);
+      return el("div", { class: "flex items-center gap-3" }, [
         el("span", { class: "mono text-[11px] text-text-muted w-4 shrink-0" }, String(i + 1)),
         el("span", { class: "text-[13px] text-text-secondary truncate flex-1 min-w-0" }, label),
         el("div", { class: "h-1.5 rounded-full bg-bg-tertiary w-16 shrink-0 overflow-hidden" }, [
-          el("div", { class: "h-full bg-accent-cyan rounded-full", style: `width:${Math.round((count / max) * 100)}%` }),
+          el("div", { class: "h-full rounded-full", style: `width:${Math.round((count / max) * 100)}%; background:${color}` }),
         ]),
         el("span", { class: "mono text-[12px] text-text-primary w-8 text-right shrink-0" }, String(count)),
-      ])
-    )
+      ]);
+    })
   );
 }

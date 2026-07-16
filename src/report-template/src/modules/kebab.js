@@ -1,22 +1,5 @@
 import { el } from "./dom.js";
-
-let openPanel = null;
-function closeOpenPanel() {
-  if (!openPanel) return;
-  openPanel.panel.hidden = true;
-  openPanel.btn.setAttribute("aria-expanded", "false");
-  openPanel = null;
-}
-document.addEventListener("click", (e) => {
-  if (openPanel && !openPanel.root.contains(e.target)) closeOpenPanel();
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && openPanel) {
-    const { btn } = openPanel;
-    closeOpenPanel();
-    btn.focus();
-  }
-});
+import { toggleMenu, closeMenu } from "./menu.js";
 
 /**
  * A glass chart card with a ⋮ (kebab) structure-switcher menu (UI.md §8
@@ -71,15 +54,7 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
       "aria-expanded": "false",
       "aria-controls": menuId,
       "aria-label": `Change ${title} chart structure`,
-      onClick: () => {
-        const isOpen = panel.hidden === false;
-        closeOpenPanel();
-        if (!isOpen) {
-          panel.hidden = false;
-          btn.setAttribute("aria-expanded", "true");
-          openPanel = { root, panel, btn };
-        }
-      },
+      onClick: () => toggleMenu(root, btn, panel),
     },
     "⋮"
   );
@@ -94,7 +69,7 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
         "aria-checked": s.id === defaultId ? "true" : "false",
         class: "kebab-item",
         onClick: () => {
-          closeOpenPanel();
+          closeMenu();
           btn.focus();
           setActive(s.id);
           draw(s.id);
@@ -110,7 +85,8 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
 
   // UI.md §8 v2.2 — widget cards are headed by a small UPPERCASE muted label
   // (12px, 0.5px tracking), not the earlier 16px sentence-case card heading.
-  const card = el("div", { class: "glass-card p-4 flex flex-col" }, [
+  // v2.3: every chart card also carries the §5 glow, not just key surfaces.
+  const card = el("div", { class: "glass-card hover-glow ambient-glow p-4 flex flex-col" }, [
     el("div", { class: "flex items-center justify-between mb-3" }, [
       el("h3", { class: "text-[12px] uppercase tracking-[0.5px] font-medium text-text-muted" }, title),
       structures.length > 1 ? root : null,
@@ -134,7 +110,7 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
  * when a dataset is empty — Web Interface Guidelines: handle empty states,
  * don't render a broken/blank axis. */
 export function emptyChartCard(title, message) {
-  return el("div", { class: "glass-card p-4 flex flex-col" }, [
+  return el("div", { class: "glass-card hover-glow ambient-glow p-4 flex flex-col" }, [
     el("h3", { class: "text-[12px] uppercase tracking-[0.5px] font-medium text-text-muted mb-3" }, title),
     el("div", { class: "flex items-center justify-center text-[12px] text-text-muted", style: "height:160px" }, message),
   ]);

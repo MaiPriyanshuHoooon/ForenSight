@@ -44,6 +44,57 @@ export function categoricalSeriesColors() {
   return [c.accentCyan, c.secondaryViolet, c.warningAmber, c.successEmerald, c.lowSlate];
 }
 
+/** Mixes a hex color toward white (amount 0-1) — one step of the §8 v2.3
+ * "lightened/darkened steps" extension once the 5-color base palette repeats. */
+function lightenHex(hex, amount) {
+  const n = hex.replace("#", "");
+  const r = parseInt(n.slice(0, 2), 16);
+  const g = parseInt(n.slice(2, 4), 16);
+  const b = parseInt(n.slice(4, 6), 16);
+  const mix = (c) => Math.round(c + (255 - c) * amount);
+  return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`;
+}
+
+/** Mixes a hex color toward black (amount 0-1) — the alternating "darkened"
+ * step, so the palette doesn't just fade to white as categories pile up. */
+function darkenHex(hex, amount) {
+  const n = hex.replace("#", "");
+  const r = parseInt(n.slice(0, 2), 16);
+  const g = parseInt(n.slice(2, 4), 16);
+  const b = parseInt(n.slice(4, 6), 16);
+  const mix = (c) => Math.round(c * (1 - amount));
+  return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`;
+}
+
+/** UI.md §8 v2.3 categorical color rule: each category (index in a chart's
+ * own category order) gets a DISTINCT color, cycling the 5-color series order
+ * and then lightened/darkened steps of it once the base palette repeats — a
+ * chart with >5 categories no longer collapses back to solid cyan. */
+export function categoricalColorFor(index) {
+  const base = categoricalSeriesColors();
+  const cycle = Math.floor(index / base.length);
+  const color = base[index % base.length];
+  if (cycle === 0) return color;
+  const step = Math.min(0.18 * cycle, 0.6);
+  return cycle % 2 === 1 ? lightenHex(color, step) : darkenHex(color, step);
+}
+
+/** Stable label -> color map for a categorical chart family that can be
+ * re-rendered in multiple structures (e.g. facts-per-sub-artifact's
+ * bar/sunburst/treemap trio, UI.md §8 v2.3's chart ⋮ switcher). Callers on
+ * every structure pass the SAME canonical label order in, so a given
+ * category's color never changes when the user switches structures — order
+ * within `labelsInCanonicalOrder` need not match a particular chart's own
+ * sort (e.g. the bar chart sorts by count, the treemap groups by module),
+ * only the mapping matters. */
+export function categoricalColorMap(labelsInCanonicalOrder) {
+  const map = new Map();
+  labelsInCanonicalOrder.forEach((label, i) => {
+    if (!map.has(label)) map.set(label, categoricalColorFor(i));
+  });
+  return map;
+}
+
 /** UI.md §1 fixed severity mapping — same color everywhere, never reused for
  * anything else. */
 export function severityColor(tier) {

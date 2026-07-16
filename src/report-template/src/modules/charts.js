@@ -16,7 +16,7 @@ import {
   Title,
 } from "chart.js";
 import { TreemapController, TreemapElement } from "chartjs-chart-treemap";
-import { readThemeColors, categoricalSeriesColors, severityPalette } from "./theme.js";
+import { readThemeColors, categoricalSeriesColors, categoricalColorFor, severityPalette } from "./theme.js";
 
 Chart.register(
   BarController,
@@ -88,33 +88,22 @@ function legendConfig(colors, extra = {}) {
   };
 }
 
-/** Mixes a hex color toward white by `amount` (0 = unchanged, 1 = white) —
- * used so a sunburst's outer-ring (sub-artifact) segments read as a lighter
- * shade of their parent module's inner-ring hue, without a second palette. */
-function lightenHex(hex, amount) {
-  const n = hex.replace("#", "");
-  const r = parseInt(n.slice(0, 2), 16);
-  const g = parseInt(n.slice(2, 4), 16);
-  const b = parseInt(n.slice(4, 6), 16);
-  const mix = (c) => Math.round(c + (255 - c) * amount);
-  return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`;
-}
-
-/** Facts collected per sub-artifact — a magnitude comparison across many
- * categories, so per dataviz's form heuristic this is a single-hue sequential
- * bar chart (not categorical: the bars aren't "identities" to tell apart by
- * color, they're one measure sorted high→low), horizontal because
- * sub-artifact names ("Saved Wi-Fi Passwords") run long. Single series →
- * no legend box needed (the card title already says what's plotted). */
-export function renderFactsBar(canvas, countsDesc) {
+/** Facts collected per sub-artifact — horizontal bar because sub-artifact
+ * names ("Saved Wi-Fi Passwords") run long. UI.md §8 v2.3: sub-artifacts are
+ * this chart family's plotted categories (it switches bar↔sunburst↔treemap
+ * via the ⋮ menu), so each bar gets its category's color from the shared
+ * `colorMap` — falls back to solid cyan when no map is given (a caller that
+ * only ever renders the bar structure, e.g. a component-strip "Top N" list). */
+export function renderFactsBar(canvas, countsDesc, colorMap) {
   const colors = readThemeColors();
   const labels = countsDesc.map(([label]) => label);
   const values = countsDesc.map(([, count]) => count);
+  const barColors = colorMap ? labels.map((label, i) => colorMap.get(label) ?? categoricalColorFor(i)) : colors.accentCyan;
   return new Chart(canvas, {
     type: "bar",
     data: {
       labels,
-      datasets: [{ data: values, backgroundColor: colors.accentCyan, borderRadius: 4, maxBarThickness: 16, categoryPercentage: 0.7, barPercentage: 0.9 }],
+      datasets: [{ data: values, backgroundColor: barColors, borderRadius: 4, maxBarThickness: 16, categoryPercentage: 0.7, barPercentage: 0.9 }],
     },
     options: {
       indexAxis: "y",
@@ -138,25 +127,21 @@ export function renderFactsBar(canvas, countsDesc) {
  * doughnut — inner ring = module totals, outer ring = each module's
  * sub-artifacts, colored as lighter shades of the parent module's hue so the
  * parent/child relationship reads without a second palette. Chart.js draws
- * dataset[0] as the outer-most ring, so sub-artifacts (leaves) go first. */
-export function renderFactsSunburst(canvas, { moduleTotals, subArtifactRows }) {
+ * dataset[0] as the outer-most ring, so sub-artifacts (leaves) go first.
+ *
+ * UI.md §8 v2.3 categorical color rule: the outer ring's sub-artifacts are
+ * this chart family's real categories (shared with the bar/treemap
+ * structures), so they take their color from the shared `colorMap` — a
+ * single-module scan (this codebase's most common real scan) previously
+ * lightened ONE parent hue across all its leaves, reading as an all-cyan
+ * sunburst; that defect is gone once leaves get distinct colors instead of
+ * shades of their parent. The inner (module) ring still gets its own
+ * distinct color per module so the parent/child grouping stays legible. */
+export function renderFactsSunburst(canvas, { moduleTotals, subArtifactRows, colorMap }) {
   const colors = readThemeColors();
-  const palette = categoricalSeriesColors();
   const moduleIndex = new Map(moduleTotals.map(([label], i) => [label, i]));
-  const moduleCounts = new Map();
-  for (const row of subArtifactRows) moduleCounts.set(row.module, (moduleCounts.get(row.module) ?? 0) + 1);
-  const seenPerModule = new Map();
 
-  const outerColors = subArtifactRows.map((row) => {
-    const idx = moduleIndex.get(row.module) ?? 0;
-    const seen = seenPerModule.get(row.module) ?? 0;
-    seenPerModule.set(row.module, seen + 1);
-    const siblingCount = moduleCounts.get(row.module) ?? 1;
-    // Spread lightness across siblings so adjacent leaves of the same parent
-    // stay visually distinguishable (0.15 - 0.55 mix-to-white range).
-    const amount = siblingCount > 1 ? 0.15 + (0.4 * seen) / (siblingCount - 1) : 0.3;
-    return lightenHex(palette[idx % palette.length], amount);
-  });
+  const outerColors = subArtifactRows.map((row, i) => colorMap?.get(row.subArtifact) ?? categoricalColorFor(i));
 
   return new Chart(canvas, {
     type: "doughnut",
@@ -174,7 +159,7 @@ export function renderFactsSunburst(canvas, { moduleTotals, subArtifactRows }) {
         {
           label: "Module",
           data: moduleTotals.map(([, n]) => n),
-          backgroundColor: moduleTotals.map(([label]) => palette[moduleIndex.get(label) % palette.length]),
+          backgroundColor: moduleTotals.map(([label]) => categoricalColorFor(moduleIndex.get(label) ?? 0)),
           borderColor: colors.bgSurface,
           borderWidth: 2,
           weight: 2,
@@ -198,10 +183,11 @@ export function renderFactsSunburst(canvas, { moduleTotals, subArtifactRows }) {
 
 /** Facts per sub-artifact, treemap structure (UI.md §8): vendored
  * chartjs-chart-treemap, two-level tree (module → sub-artifact), rect area =
- * fact count, colored by parent module like the sunburst. */
-export function renderFactsTreemap(canvas, { rows, moduleOrder }) {
+ * fact count. UI.md §8 v2.3: each sub-artifact cell takes its color from the
+ * shared `colorMap` — the same category keeps the same color whether it's
+ * showing as a bar, a sunburst leaf, or a treemap cell. */
+export function renderFactsTreemap(canvas, { rows, moduleOrder, colorMap }) {
   const colors = readThemeColors();
-  const palette = categoricalSeriesColors();
   const moduleIndex = new Map(moduleOrder.map((label, i) => [label, i]));
 
   return new Chart(canvas, {
@@ -217,10 +203,11 @@ export function renderFactsTreemap(canvas, { rows, moduleOrder }) {
           borderColor: colors.bgSurface,
           backgroundColor(ctx) {
             const raw = ctx.raw;
-            if (!raw) return categoricalSeriesColors()[0];
+            if (!raw) return categoricalColorFor(0);
+            const subArtifactLabel = raw._data?.subArtifact;
+            if (colorMap?.has(subArtifactLabel)) return colorMap.get(subArtifactLabel);
             const moduleLabel = Array.isArray(raw.g) ? raw.g[0] : raw.g;
-            const idx = moduleIndex.get(moduleLabel) ?? 0;
-            return palette[idx % palette.length];
+            return categoricalColorFor(moduleIndex.get(moduleLabel) ?? 0);
           },
           labels: {
             display: true,
@@ -252,19 +239,25 @@ export function renderFactsTreemap(canvas, { rows, moduleOrder }) {
 
 const FOOTPRINT_KIND_LABELS = ["CliChild", "Elevation", "Network", "Other"];
 
-/** Shared doughnut body for any small categorical breakdown (fixed set of
- * real identities → UI.md §8's general series order, one color per
- * category). `unit` only changes the tooltip's trailing noun so a footprint
- * chart reads "entrie(s)" and a fact-field breakdown reads "fact(s)" without
- * duplicating the chart config twice. */
-function categoricalDoughnut(canvas, countsInOrder, unit) {
+/** Shared doughnut body for any small categorical breakdown (UI.md §8 v2.3:
+ * one distinct color per category, cycling the series order then
+ * lightened/darkened steps once it repeats). `colorMap`, when given, keeps
+ * this in sync with sibling bar/treemap structures of the same data (e.g. a
+ * component-strip mini-chart's donut↔bar↔treemap trio) — falls back to
+ * plain index-cycling otherwise (e.g. the footprint-by-kind doughnut, whose
+ * fixed kind order is already stable across its own doughnut/polar/bar
+ * structures without needing a shared map). `unit` only changes the
+ * tooltip's trailing noun so a footprint chart reads "entrie(s)" and a
+ * fact-field breakdown reads "fact(s)" without duplicating the chart config
+ * twice. */
+function categoricalDoughnut(canvas, countsInOrder, unit, colorMap) {
   const colors = readThemeColors();
-  const palette = categoricalSeriesColors();
   const labels = countsInOrder.map(([label]) => label);
   const values = countsInOrder.map(([, count]) => count);
+  const sliceColors = labels.map((label, i) => colorMap?.get(label) ?? categoricalColorFor(i));
   return new Chart(canvas, {
     type: "doughnut",
-    data: { labels, datasets: [{ data: values, backgroundColor: labels.map((_, i) => palette[i % palette.length]), borderColor: colors.bgSurface, borderWidth: 2 }] },
+    data: { labels, datasets: [{ data: values, backgroundColor: sliceColors, borderColor: colors.bgSurface, borderWidth: 2 }] },
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -285,18 +278,68 @@ export function renderFootprintDoughnut(canvas, countsInOrder) {
 
 /** Same categorical doughnut, for a sub-module component strip's data-driven
  * field breakdown (UI.md §4 v2.2 Level 3 — e.g. connection-state donut). */
-export function renderCategoryDonut(canvas, countsInOrder) {
-  return categoricalDoughnut(canvas, countsInOrder, "fact");
+export function renderCategoryDonut(canvas, countsInOrder, colorMap) {
+  return categoricalDoughnut(canvas, countsInOrder, "fact", colorMap);
+}
+
+/** Flat categorical treemap — the component-strip mini-chart's third
+ * structure (UI.md §8 v2.3: "component-strip mini-charts get doughnut↔bar↔
+ * treemap"), one cell per category (no module grouping, unlike
+ * renderFactsTreemap's two-level tree). Colored from the same shared
+ * `colorMap` as that strip's donut/bar structures. */
+export function renderCategoryTreemap(canvas, countsInOrder, colorMap) {
+  const colors = readThemeColors();
+  return new Chart(canvas, {
+    type: "treemap",
+    data: {
+      datasets: [
+        {
+          tree: countsInOrder.map(([label, count]) => ({ label, count })),
+          key: "count",
+          groups: ["label"],
+          spacing: 1,
+          borderWidth: 1,
+          borderColor: colors.bgSurface,
+          backgroundColor(ctx) {
+            const label = ctx.raw?._data?.label;
+            return colorMap?.get(label) ?? categoricalColorFor(ctx.dataIndex ?? 0);
+          },
+          labels: {
+            display: true,
+            color: colors.bgBase,
+            font: { family: FONT, size: 11, weight: "500" },
+            formatter: (ctx) => ctx.raw?._data?.label ?? "",
+          },
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          ...glassTooltip(colors),
+          callbacks: { label: (ctx) => `${ctx.raw?._data?.label ?? ""}: ${ctx.raw?.v ?? 0} fact(s)` },
+        },
+      },
+    },
+  });
 }
 
 export function renderFootprintPolar(canvas, countsInOrder) {
   const colors = readThemeColors();
-  const palette = categoricalSeriesColors();
   const labels = countsInOrder.map(([label]) => label);
   const values = countsInOrder.map(([, count]) => count);
+  // ponytail: FootprintKind is a closed 4-value enum (data.js's
+  // FOOTPRINT_KIND_ORDER), so `i` never exceeds the 5-color base palette and
+  // categoricalColorFor(i) always returns a plain hex string here — the "+99
+  // alpha suffix" trick below only works for hex. If a 6th kind is ever
+  // added, switch to a real rgba() helper instead of string-concat alpha.
+  const sliceColors = labels.map((_, i) => categoricalColorFor(i));
   return new Chart(canvas, {
     type: "polarArea",
-    data: { labels, datasets: [{ data: values, backgroundColor: labels.map((_, i) => `${palette[i % palette.length]}99`), borderColor: labels.map((_, i) => palette[i % palette.length]) }] },
+    data: { labels, datasets: [{ data: values, backgroundColor: sliceColors.map((c) => `${c}99`), borderColor: sliceColors }] },
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -318,10 +361,9 @@ export function renderFootprintPolar(canvas, countsInOrder) {
 
 export function renderFootprintBar(canvas, countsInOrder) {
   const colors = readThemeColors();
-  const palette = categoricalSeriesColors();
   const labels = countsInOrder.map(([label]) => label);
   const values = countsInOrder.map(([, count]) => count);
-  const barColors = countsInOrder.map((_, i) => palette[i % palette.length]);
+  const barColors = countsInOrder.map((_, i) => categoricalColorFor(i));
 
   return new Chart(canvas, {
     type: "bar",
