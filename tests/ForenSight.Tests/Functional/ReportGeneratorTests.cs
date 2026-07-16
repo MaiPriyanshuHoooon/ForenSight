@@ -67,6 +67,36 @@ public sealed class ReportGeneratorTests
         Assert.Equal(1, template.Split(ReportGenerator.DataToken).Length - 1);
     }
 
+    /// <summary>
+    /// v2.3 added a client-side Export menu (src/report-template/src/modules/export.js) whose
+    /// CSV path is a new leak/attack surface: sensitive fields (Wi-Fi passwords etc.) must stay
+    /// masked in the export, and every cell must be defused against CSV/formula injection
+    /// (OWASP "CSV Injection" — a leading =, +, -, @, tab, or CR is a live formula in
+    /// Excel/Sheets over forensic evidence values like SSIDs and raw command output). There is
+    /// no JS test harness in this repo (Ponytail: no new framework for one check), so this
+    /// asserts the built, minified template.html — the artifact that actually ships — still
+    /// contains both the defusing regex and the mask, byte for byte, rather than trusting the
+    /// source file was rebuilt correctly.
+    /// </summary>
+    [Fact]
+    public void Embedded_template_still_contains_csv_export_defusing_and_masking()
+    {
+        using var stream = typeof(ReportGenerator).Assembly
+            .GetManifestResourceStream("ForenSight.Core.Resources.template.html");
+        Assert.NotNull(stream);
+        using var reader = new StreamReader(stream!);
+        var template = reader.ReadToEnd();
+
+        // Formula-injection defusing: leading-character test regex survives esbuild minification
+        // (regex/string literals aren't renamed), same source as export.js's csvCell().
+        Assert.Contains("[=+\\-@\\t\\r]", template);
+        // Sensitive-field masking: 8-dot mask (matches the on-screen reveal-toggle mask).
+        Assert.Contains("repeat(8)", template);
+        Assert.Contains("•", template); // the mask character itself, U+2022 BULLET
+        // The CSV export filename suffix, confirming the export path itself was actually built in.
+        Assert.Contains("facts.csv", template);
+    }
+
     [Fact]
     public async Task Attacker_controlled_field_cannot_break_out_of_the_data_island()
     {

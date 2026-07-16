@@ -51,6 +51,15 @@ public sealed class ModuleRegistryTests
         Assert.Throws<ArgumentException>(() => registry.Register(new OsMetricsModule()));
     }
 
+    [Fact]
+    public void OsMetricsModule_display_name_matches_v2_3_sidebar_label()
+    {
+        // v2.3 redesign renamed the sidebar/GUI label from "OS Metrics" to "OS Artifacts"
+        // (UI.md v2.3); the registry/CLI/GUI all render whatever this property says, so a
+        // silent revert here would desync the shipped label from the design doc.
+        Assert.Equal("OS Artifacts", new OsMetricsModule().DisplayName);
+    }
+
     // ---- wrong-platform collectors return empty, never throw -----------------------------
     // WindowsOsMetricsCollector / LinuxOsMetricsCollector are `internal static` and are never
     // registered as their own registry entries (OsMetricsModule routes to exactly one of them

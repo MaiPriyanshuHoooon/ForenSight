@@ -1,6 +1,6 @@
 # RESUME HERE — ForenSight progress checkpoint
 
-> Last updated: 2026-07-16 evening (user stepped away MID-BUILD: two background agents were still running a v2.2 design rebuild of report + GUI when this session paused — see "IN FLIGHT" below for how to pick up their state in a fresh chat). Read this first when resuming, then the linked docs.
+> Last updated: 2026-07-17 (Phase D review pipeline COMPLETE on the v2.1→v2.3 redesign — test 19/19 / code-review ACCEPT / security PASS, all advisories non-blocking. NOTE: user had already committed the redesign as 33b625d..3e40638 before the reviews ran, so gates ran on the commit range. Uncommitted now: this file + 2 new test files. NEXT STEP: user commits the test additions, then Phase 5 gateway reviews — Browser module first.) Read this first when resuming, then the linked docs.
 
 ## How to resume
 - **Same conversation:** terminal `claude --continue` (or `--resume` to pick), or the VSCode extension's history/resume control.
@@ -58,7 +58,17 @@ Verified: npm build clean; copied to Core/Resources, token exactly once; **17/17
 
 **Status timeline:** v2.2 done → user "fine, but minor issues" → UI.md v2.3 (changelog at top of UI.md) → v2.3 implemented & verified (block above).
 
-**NEXT:** user reviews v2.3 (~/Desktop/ForenSight-Reports/report.html has it; user said "then I'll see what further changes we can make") → iterate or Phase D pipeline (`test-engineer` → `code-reviewer` → `security-auditor`) on full uncommitted diff → user decides commit.
+**USER VERDICT ON v2.3 (2026-07-17): APPROVED — "for now it is good. Rest minor corrections will be done after we have added all the modules."** UI iteration is CLOSED until the remaining modules exist; do not restyle unprompted. UI.md v2.3 is the locked spec for all new UI work (new modules' report views must follow §4 three-level nav + §8 widget grid/⋮ switcher/categorical colors automatically — the machinery is data-driven, new collectors should just show up).
+
+**Phase D — review pipeline: ✅ COMPLETE (2026-07-17).** User had already committed the redesign (4 commits `89d902a`..`3e40638`, 57 files) before the gates ran, so all three gates ran on range `33b625d..HEAD`:
+- `test-engineer` (sonnet): build clean, **19/19 tests** (2 added, tests-only: `OsMetricsModule.DisplayName=="OS Artifacts"` in ModuleRegistryTests.cs; CSV defusing-regex + 8-dot-mask + facts.csv literals survive minification into embedded template.html, in ReportGeneratorTests.cs). Forensic-integrity subset 4/4 green. The 2 test files are UNCOMMITTED.
+- `code-reviewer` (opus): **ACCEPT**, zero blockers. Advisories (all deferred): (1) per-module categorical color map restarts at 0 → colors diverge global-vs-module dashboard once a 2nd collector exists (dashboard.js:101 — fix when Browser module lands); (2) sidebar accordion clip on manual chevron expand (visual); (3) router.js:16 decodeURIComponent throws on `#%` hash → blank report; (4) overview re-renders per-module charts (perf nit); (5) SENSITIVE_KEY_PATTERN gap (tracked below). Nit: ReportGeneratorTests.cs:34 sample payload still says "OS Metrics" (harmless).
+- `security-auditor` (fable): **PASS**. CSV masking shares the ONE pattern with screen/search (no drift); defuse-before-quote order correct vs formula injection (full OWASP prefix set); JSON export = verbatim data island, no new exposure; export via Blob+a[download], zero network/storage APIs repo-wide in template src; XSS closed (el()/textContent only, on* guard survives minification); offline verified on shipped artifact (Vite modulepreload fetch confirmed dead); GUI fonts genuine embedded IBM TTFs, no writes/telemetry. Low advisories: L1 = same router.js decode throw ("blank evidence report from mangled link" — cheap try/catch, do with Browser-module round); L2 = revokeObjectURL immediately after click() can race and silently kill the download (defer revoke); L3 = `key\b` misses plurals (`ssh_keys`) — folded into the analyzer-phase mask follow-up below.
+
+**NEXT (in order):**
+1. **User commits** the 2 test files + this checkpoint (`git-ops` only on explicit user command).
+2. **Phase 5+ — remaining modules, ONE Gateway Review each** (`gateway-researcher` BEFORE any code, Planning.md §0.1 sequence + verbatim stop phrase): Browser → File Category → Keyword/Hash → Encryption → Live/IoC → per-OS RAM (§8) → CSAM (§7) → Licensing (§15). Per-module pipeline after approval: dev agent → test-engineer → code-reviewer → security-auditor → user commit.
+3. **Small-fix backlog to bundle into the Browser-module round** (not worth their own round): router.js decode try/catch (L1), deferred revokeObjectURL (L2), per-module color-map global offset (advisory 1), "OS Metrics" test-sample nit.
 
 **User gotcha noted:** user opened stale ~/Desktop/ForenSight-Reports/report.html mid-build and thought the redesign hadn't happened — after ANY template change, regenerate that file with a real scan before asking for a design verdict.
 
@@ -70,7 +80,7 @@ Verified: npm build clean; copied to Core/Resources, token exactly once; **17/17
 ## Session-ops notes (user-directed)
 - Orchestrator session runs on **Fable 5** = planner only; ALL coding in subagents (models per `docs/agent-map.md`, incl. the Fable-override rule for critical paths).
 - Update THIS file after every completed milestone (user can't be warned at exactly 95% usage — keep the checkpoint ≤1 step stale).
-- Committed through `33b625d feat: avalonia gui` (Phase 3 fix round went in via `108bcb5`). Uncommitted working tree right now is LARGE: this file, UI.md (v2.2), the four earlier GUI fixes, PLUS the in-progress v2.2 redesign across `src/report-template/` (Plex fonts, router/topbar/dashboard/scan-integrity/kebab modules, deleted summary.js+footprint.js+Inter woff2s) and `src/ForenSight.Gui/` (font swap, shell restructure, deleted Inter/JBMono TTFs). `git status` is the source of truth. Commit only on the user's explicit command, after verification passes and the user approves the v2.2 design.
+- Committed through `3e40638 feat: charts update + sidebar updated + Export dropdown` (user committed the whole v2.1→v2.3 redesign as `89d902a`+`6f514ce`+`6b2e90e`+`3e40638` — note `89d902a "license bug"` is the LicensingView XAML overlay fix, NOT §15 licensing code). Uncommitted: this file + tests/ForenSight.Tests/Functional/{ModuleRegistryTests,ReportGeneratorTests}.cs (Phase D additions). `git status` is the source of truth. Commit only on the user's explicit command.
 
 ## Then (later phases)
 - Phase 4: `desktop-gui` builds Avalonia screens (UI.md v2 Dark Glass, cyan/blue).
@@ -78,6 +88,6 @@ Verified: npm build clean; copied to Core/Resources, token exactly once; **17/17
 
 ## Env facts
 - Host: macOS (only macOS collector is runtime-testable here). .NET SDK 9.0.203 installed (builds net8.0 fine).
-- Git: history through `33b625d feat: avalonia gui`; only uncommitted changes are the Phase 4 XAML compile fixes + this checkpoint (see Session-ops note above).
+- Git: history through `3e40638` (see Session-ops note above for what's uncommitted).
 - NuGet: packages fully restored and cached locally — `dotnet restore` is instant/offline now; the NU1301 stall saga is over unless the cache is cleared.
 - Gotcha: `grep` is aliased to ugrep here and misparses `--include`; use `find ... -exec grep -Hn -F -e '<pattern>'` for literal searches.
