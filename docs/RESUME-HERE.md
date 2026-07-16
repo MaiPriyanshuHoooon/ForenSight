@@ -1,6 +1,6 @@
 # RESUME HERE — ForenSight progress checkpoint
 
-> Last updated: 2026-07-15 (late evening — Phase 3 review gates + fix round complete). Read this first when resuming (this session or a fresh one), then the linked docs.
+> Last updated: 2026-07-16 (GUI verification pass COMPLETE — build clean, 17/17 tests, real scan + report verified, fonts/theme/§10 checklist pass, in-process Core call confirmed; one new GUI fix on disk. Awaiting user design verdict before Phase 4 review pipeline). Read this first when resuming, then the linked docs.
 
 ## How to resume
 - **Same conversation:** terminal `claude --continue` (or `--resume` to pick), or the VSCode extension's history/resume control.
@@ -32,14 +32,24 @@ Main session = **planner/orchestrator only**; all coding is delegated to the 12 
   - Code-reviewer process caveat: no Gateway Review record exists for the report pipeline itself (docs/gateways/ has only os-artifacts-metrics.md). The Vite/Tailwind/Chart.js report stack is a settled Planning.md §12/§14 decision, but flag to user for final sign-off.
 
 ## Mid-flight / NEXT STEP
-**Phase 3 DONE & committed by user (`108bcb5 fix: fixed bugs and ran tests`). Phase 4 (desktop-gui, Avalonia screens per UI.md §9) IN PROGRESS — `desktop-gui` agent launched 2026-07-15, thin shell over the CLI-callable registry.** Pipeline after dev: test-engineer → code-reviewer → security-auditor → report to user.
+**Phase 4 GUI VERIFICATION PASS COMPLETE (2026-07-16, fresh `desktop-gui` agent).** Results:
+
+- **Build clean (0 warn/0 err), 17/17 tests pass** (`DOTNET_ROLL_FORWARD=LatestMajor`).
+- **Prior uncommitted XAML fixes confirmed correct** (App.axaml/Theme.axaml `--`-comment rewording, Button BoxShadow removal + hover-lift kept, mono selector split).
+- **NEW FIX on disk, uncommitted — `src/ForenSight.Gui/Views/MainWindow.axaml`:** LicensingView had `DataContext` + `IsVisible` on the same element → `IsVisible` bound against LicensingViewModel (no `IsLicensingSectionActive` there) → silent binding failure → defaulted visible → **Licensing screen rendered on top of every wizard step** (this overlap is what made the user's demo look broken/bad). Fixed by wrapping in `<Panel IsVisible=...>` bound to the outer MainWindowViewModel. Verified visually; rebuild + 17/17 after.
+- **Real e2e scan from GUI:** 590 facts, live log streaming from real ProgressBroadcaster telemetry, report.html (593 KB) self-contained/offline (only network: gateway-approved external-IP lookup, footprint-logged). Output left at `~/Desktop/ForenSight-Reports/` (user to keep/delete).
+- **Fonts verified rendering** (Inter + JetBrains Mono, screenshots in session scratchpad), Dark Glass cyan theme correct. **§10 checklist pass:** blur only static chrome, live surfaces solid, progress genuinely indeterminate, severity tiers defined once. **In-process confirmed:** GUI calls `ScanRunner.RunAsync` + `ModuleRegistry.CreateDefault()` directly, no CLI shell-out.
+- ⚠️ Side effect: agent's `brew install cliclick` autoremoved user's `node` + `mongosh` — user must reinstall.
+
+**NEXT:** user was shown before/after screenshots (their "demo looked bad" complaint = the LicensingView overlap bug, now fixed). **Awaiting user verdict on the fixed design** (GUI screenshot + report.html on Desktop): if design OK → run standard pipeline on Phase 4 diff: `test-engineer` → `code-reviewer` → `security-auditor` → report → user decides commit. If not OK → UI.md design revision first, then reskin.
+- Open user sign-off (carried from Phase 3 review): no gateway record exists for the report pipeline stack (settled §12/§14 decision; retroactive gateway doc optional — user hasn't answered yet).
 - Release-packaging gate (audit M4, later): verify single-file publish extracts no native libs to target temp — NativeAOT static linking avoids it.
 - Analyzer-phase follow-up (from audit): `SENSITIVE_KEY_PATTERN` masks "password"-shaped keys only — `pin`/`token`/`credential` won't mask; revisit when analyzers land.
 
 ## Session-ops notes (user-directed)
 - Orchestrator session runs on **Fable 5** = planner only; ALL coding in subagents (models per `docs/agent-map.md`, incl. the Fable-override rule for critical paths).
 - Update THIS file after every completed milestone (user can't be warned at exactly 95% usage — keep the checkpoint ≤1 step stale).
-- Phases 2–3 build committed by the user (`393575b feat: report ui`). The Phase 3 review-gate FIX ROUND is uncommitted on the working tree.
+- Committed through `33b625d feat: avalonia gui` (Phase 3 fix round went in via `108bcb5`). Uncommitted working tree right now: this file + the three XAML compile fixes in `src/ForenSight.Gui/` (App.axaml `--`-comment, Theme.axaml `--`-comment + BoxShadow removal + mono-selector split) + the LicensingView visibility fix in `src/ForenSight.Gui/Views/MainWindow.axaml`. Commit only on the user's explicit command, after verification passes.
 
 ## Then (later phases)
 - Phase 4: `desktop-gui` builds Avalonia screens (UI.md v2 Dark Glass, cyan/blue).
@@ -47,4 +57,6 @@ Main session = **planner/orchestrator only**; all coding is delegated to the 12 
 
 ## Env facts
 - Host: macOS (only macOS collector is runtime-testable here). .NET SDK 9.0.203 installed (builds net8.0 fine).
-- Git: core skeleton + module committed as `ed3471b agents and backend execution`; the test suite and the 12 post-review fixes are uncommitted working-tree changes awaiting the user's commit command.
+- Git: history through `33b625d feat: avalonia gui`; only uncommitted changes are the Phase 4 XAML compile fixes + this checkpoint (see Session-ops note above).
+- NuGet: packages fully restored and cached locally — `dotnet restore` is instant/offline now; the NU1301 stall saga is over unless the cache is cleared.
+- Gotcha: `grep` is aliased to ugrep here and misparses `--include`; use `find ... -exec grep -Hn -F -e '<pattern>'` for literal searches.

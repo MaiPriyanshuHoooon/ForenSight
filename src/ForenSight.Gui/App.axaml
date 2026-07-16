@@ -8,7 +8,7 @@
   <Application.Styles>
     <FluentTheme>
       <FluentTheme.Palettes>
-        <!-- UI.md §1 --accent-cyan drives every native FluentTheme "accent" visual
+        <!-- UI.md §1 accent-cyan token drives every native FluentTheme "accent" visual
              (ToggleSwitch on-fill, CheckBox checked, focus rings) app-wide — rung 4 native
              theming instead of guessing internal control-template part names per control. -->
         <ColorPaletteResources x:Key="Dark" Accent="#06b6d4" />

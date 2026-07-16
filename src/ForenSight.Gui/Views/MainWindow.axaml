@@ -95,7 +95,17 @@
         <!-- Body: scan wizard step OR licensing -->
         <Grid Grid.Row="1">
           <ContentControl Content="{Binding CurrentStepViewModel}" IsVisible="{Binding IsScanSectionActive}" />
-          <views:LicensingView DataContext="{Binding Licensing}" IsVisible="{Binding IsLicensingSectionActive}" />
+          <!-- IsVisible lives on this outer Panel, not on LicensingView itself: LicensingView
+               overrides its own DataContext to Licensing (LicensingViewModel), and a binding
+               on the SAME element resolves against that new DataContext — so
+               IsVisible="{Binding IsLicensingSectionActive}" directly on LicensingView silently
+               fails (LicensingViewModel has no such property) and falls back to its default
+               (true), leaving the licensing screen permanently rendered on top of every wizard
+               step. Wrapping keeps IsVisible bound to MainWindowViewModel while the inner
+               DataContext override still applies only to LicensingView's own bindings. -->
+          <Panel IsVisible="{Binding IsLicensingSectionActive}">
+            <views:LicensingView DataContext="{Binding Licensing}" />
+          </Panel>
         </Grid>
 
         <!-- Footer wizard nav (Template..Modules only — Live Scan advances itself, Result has its own actions) -->

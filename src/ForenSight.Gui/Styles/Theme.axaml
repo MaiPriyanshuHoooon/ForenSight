@@ -83,7 +83,10 @@
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
   </Style>
 
-  <Style Selector="TextBlock.mono, TextBox.mono">
+  <Style Selector="TextBlock.mono">
+    <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#JetBrains Mono" />
+  </Style>
+  <Style Selector="TextBox.mono">
     <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#JetBrains Mono" />
   </Style>
 
@@ -193,16 +196,21 @@
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Cursor" Value="Hand" />
+    <!-- BoxShadow is a Border-only property in Avalonia (MC3073 if set on Button) — the glow
+         layer of §5's hover treatment is dropped here; the translateY(-2px) lift (the other
+         half of the same spec) is kept so cyanAction still participates in the identity
+         motion. See UI.md §5 note in CLAUDE.md verification pass: wrapping every cyanAction
+         Button in a Border.hoverGlow would restore the shadow too, but touches 3 view files
+         for a cosmetic delta on buttons that are already the filled-cyan / high-contrast
+         affordance — smallest-diff fix chosen instead. -->
     <Setter Property="Transitions">
       <Transitions>
         <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
-        <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
       </Transitions>
     </Setter>
   </Style>
   <Style Selector="Button.cyanAction:pointerover">
     <Setter Property="RenderTransform" Value="translateY(-2px)" />
-    <Setter Property="BoxShadow" Value="0 0 20 0 rgba(59,130,246,0.45), 0 0 32 0 rgba(59,130,246,0.25)" />
   </Style>
   <Style Selector="Button.cyanAction:disabled">
     <Setter Property="Opacity" Value="0.4" />
@@ -257,7 +265,7 @@
 
   <!-- ToggleSwitch "on" fill: NOT restyled here via guessed template parts (fragile across
        Avalonia versions) — App.axaml sets FluentTheme's Accent palette color to
-       --accent-cyan globally, so ToggleSwitch/CheckBox/ProgressBar-accent/focus rings all
+       the accent-cyan token globally, so ToggleSwitch/CheckBox/ProgressBar-accent/focus rings all
        pick up cyan natively (rung 4: native theming feature, not a template-part hack). -->
 
   <!-- ==================== Severity badges (§1 — fixed mapping, never recolored) ========= -->
