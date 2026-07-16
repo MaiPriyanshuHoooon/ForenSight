@@ -1,22 +1,16 @@
 import "./style.css";
-import { el, clear } from "./modules/dom.js";
-import { readInjectedData, groupFacts, resolveModules, countFactsBySubArtifact, countFootprintByKind, footprintElapsedMinutes } from "./modules/data.js";
+import { el, clear, slug } from "./modules/dom.js";
+import { readInjectedData, groupFacts, resolveModules } from "./modules/data.js";
+import { renderTopbar } from "./modules/topbar.js";
 import { renderSidebar } from "./modules/sidebar.js";
-import { renderHeader, renderKpiRow } from "./modules/summary.js";
-import { renderFactsExplorer } from "./modules/facts-table.js";
-import { renderFootprintLog, renderFootprintDisclosure } from "./modules/footprint.js";
-import { renderFactsPerSubArtifactChart, renderFootprintByKindChart, renderFootprintTimelineChart } from "./modules/charts.js";
-
-function chartCard(title, canvasId, heightPx = 224) {
-  return el("div", { class: "glass-card p-4 flex flex-col" }, [
-    el("h3", { class: "text-[13px] font-medium text-text-primary mb-3" }, title),
-    el("div", { class: "relative", style: `height:${heightPx}px` }, [el("canvas", { id: canvasId })]),
-  ]);
-}
+import { renderDashboard, renderModuleDashboard } from "./modules/dashboard.js";
+import { renderSubModuleView } from "./modules/facts-table.js";
+import { renderScanIntegrity } from "./modules/scan-integrity.js";
+import { initRouter } from "./modules/router.js";
 
 function renderTemplatePreviewState(root) {
   clear(root);
-  const swatch = (label, cls) => el("div", { class: "flex items-center gap-2" }, [el("span", { class: `w-3 h-3 rounded-full ${cls}` }), el("span", { class: "text-[11px] text-text-secondary" }, label)]);
+  const swatch = (label, cls) => el("div", { class: "flex items-center gap-2" }, [el("span", { class: `w-3 h-3 rounded-full ${cls}` }), el("span", { class: "text-[12px] text-text-secondary" }, label)]);
 
   root.appendChild(
     el("div", { class: "min-h-screen flex items-center justify-center p-6" }, [
@@ -40,12 +34,63 @@ function renderTemplatePreviewState(root) {
           swatch("Critical / CSAM", "bg-critical-red"),
         ]),
         el("div", { class: "pt-3 border-t border-border-rest space-y-1" }, [
-          el("p", { class: "font-sans text-[15px] text-text-primary" }, "Inter — the quick brown fox jumps over 0123456789"),
-          el("p", { class: "mono text-[13px] text-text-secondary" }, "JetBrains Mono — SHA256 a3f9…c02e · 192.168.1.1 · 0O1lI"),
+          el("p", { class: "font-sans text-[15px] text-text-primary" }, "IBM Plex Sans — the quick brown fox jumps over 0123456789"),
+          el("p", { class: "mono text-[13px] text-text-secondary" }, "IBM Plex Mono — SHA256 a3f9…c02e · 192.168.1.1 · 0O1lI"),
         ]),
       ]),
     ])
   );
+}
+
+/** Builds one hidden `<section class="view">` per view — Dashboard (Level 1),
+ * one per parent module's dashboard (Level 2), one per sub-artifact (Level
+ * 3), and Scan Integrity — in exactly sidebar order. Print relies on this DOM
+ * order to render every view sequentially (UI.md §7 v2.1 print-completeness
+ * rule), so this order must stay in sync with sidebar.js's own
+ * module/sub-artifact walk. */
+function buildViews(contentPane, { modules, factsByModule, facts, footprintEntries, scanMetadata, totalFacts, subArtifactCount, footprintCount, elevationCount }) {
+  const viewIds = new Set(["dashboard", "scan-integrity"]);
+
+  const dashboardView = el("section", { id: "view-dashboard", class: "view" });
+  contentPane.appendChild(dashboardView);
+
+  modules.forEach((mod) => {
+    const subArtifacts = factsByModule.get(mod.Id);
+    if (!subArtifacts) return;
+    const moduleSlug = slug(mod.Id);
+
+    // Level 2 — module dashboard, aggregating all of this module's
+    // sub-artifacts (UI.md §4 v2.2).
+    const moduleViewId = `module-${moduleSlug}`;
+    viewIds.add(moduleViewId);
+    const moduleSection = el("section", { id: `view-${moduleViewId}`, class: "view" });
+    contentPane.appendChild(moduleSection);
+    renderModuleDashboard(moduleSection, { module: mod, subArtifacts });
+
+    // Level 3 — one view per sub-artifact.
+    for (const [sub, list] of subArtifacts.entries()) {
+      const viewId = `sub-${moduleSlug}-${slug(sub)}`;
+      viewIds.add(viewId);
+      const section = el("section", { id: `view-${viewId}`, class: "view" });
+      contentPane.appendChild(section);
+      renderSubModuleView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list });
+    }
+  });
+
+  const integrityView = el("section", { id: "view-scan-integrity", class: "view" });
+  contentPane.appendChild(integrityView);
+  renderScanIntegrity(integrityView, { scanMetadata, footprintEntries });
+
+  renderDashboard(dashboardView, { modules, factsByModule, facts, totalFacts, subArtifactCount, footprintCount, elevationCount });
+
+  // All views start hidden; the router (below) unhides exactly one. Class-
+  // based, not the `hidden` attribute — see router.js's apply() for why.
+  contentPane.querySelectorAll(".view").forEach((v) => {
+    v.classList.add("view-hidden");
+    v.setAttribute("aria-hidden", "true");
+  });
+
+  return viewIds;
 }
 
 function renderReport(root, payload) {
@@ -59,79 +104,40 @@ function renderReport(root, payload) {
   const subArtifactCount = [...factsByModule.values()].reduce((n, m) => n + m.size, 0);
   const elevationCount = footprintEntries.filter((e) => e.Kind === "Elevation").length;
 
-  // Computed up front (not after the DOM is built) so the facts-per-sub-artifact
-  // chart card can size itself to the real category count — a fixed height with
-  // a growing category list is what caused Chart.js to smash bars together
-  // (see charts.js's maxBarThickness note).
-  const factsCounts = countFactsBySubArtifact(facts);
-  const factsChartHeight = Math.min(560, Math.max(224, factsCounts.length * 26));
-  const footprintCounts = countFootprintByKind(footprintEntries);
+  // §4 app shell: top app bar full-width, sidebar + content pane below it.
+  const shell = el("div", { class: "h-screen flex flex-col" });
+  const body = el("div", { id: "shell", class: "flex" });
+  const sidebar = el("aside", { id: "sidebar", class: "glass-card rounded-none border-y-0 border-l-0" });
+  const contentPane = el("main", { id: "content-pane", tabindex: "-1", class: "flex-1 overflow-y-auto p-6 lg:p-8" });
 
-  const skipLink = el("a", { href: "#main", class: "skip-link" }, "Skip to report content");
-  const sidebar = el("aside", { id: "sidebar", class: "glass-card fixed left-0 top-0 h-screen w-64 flex flex-col z-40 rounded-none border-r border-glass-border no-print" });
-  const main = el("main", { id: "main", tabindex: "-1", class: "ml-64 min-h-screen p-6 lg:p-8 space-y-8 max-w-[1400px]" });
-
-  main.appendChild(el("div", { id: "report-header" }));
-  main.appendChild(
-    el("section", { "aria-labelledby": "overview-heading", class: "space-y-4" }, [
-      el("h2", { id: "overview-heading", class: "sr-only" }, "Scan overview"),
-      el("div", { id: "report-kpis" }),
-      el("div", { class: "grid grid-cols-1 lg:grid-cols-2 gap-4" }, [
-        chartCard("Facts collected per sub-artifact", "chart-facts", factsChartHeight),
-        chartCard("Footprint entries by kind", "chart-footprint-kind"),
-      ]),
-      chartCard("Footprint timeline (elapsed minutes since scan start)", "chart-timeline"),
-    ])
-  );
-  main.appendChild(el("section", { id: "report-facts" }));
-  main.appendChild(el("section", { id: "report-footprint" }));
-  main.appendChild(el("section", { id: "report-disclosure" }));
-  main.appendChild(
-    el("footer", { class: "text-[11px] text-text-muted pt-4 border-t border-border-rest" }, "ForenSight — static offline report. Generated on-scene; contains no external references.")
-  );
+  const skipLink = el("a", { href: "#content-pane", class: "skip-link" }, "Skip to report content");
 
   root.appendChild(skipLink);
-  root.appendChild(sidebar);
-  root.appendChild(main);
+  root.appendChild(shell);
 
-  renderSidebar(sidebar, { modules, factsByModule });
-  renderHeader(document.getElementById("report-header"), scanMetadata);
-  renderKpiRow(document.getElementById("report-kpis"), {
+  renderTopbar(shell, scanMetadata);
+  body.appendChild(sidebar);
+  body.appendChild(contentPane);
+  shell.appendChild(body);
+
+  const viewIds = buildViews(contentPane, {
+    modules,
+    factsByModule,
+    facts,
+    footprintEntries,
+    scanMetadata,
     totalFacts: facts.length,
     subArtifactCount,
     footprintCount: footprintEntries.length,
     elevationCount,
   });
-  renderFactsExplorer(document.getElementById("report-facts"), { modules, factsByModule });
-  renderFootprintLog(document.getElementById("report-footprint"), footprintEntries);
-  renderFootprintDisclosure(document.getElementById("report-disclosure"), footprintEntries.length);
 
-  // Charts drawn last, once their canvases exist in the DOM. An empty dataset
-  // renders a plain "nothing collected" message instead of a blank/confusing
-  // axis (Web Interface Guidelines: handle empty states, don't render broken UI).
-  renderOrEmpty(document.getElementById("chart-facts"), factsCounts.length, "No facts collected this scan.", () =>
-    renderFactsPerSubArtifactChart(document.getElementById("chart-facts"), factsCounts)
-  );
-  renderOrEmpty(document.getElementById("chart-footprint-kind"), footprintCounts.filter(([, n]) => n > 0).length, "No footprint entries this scan.", () =>
-    renderFootprintByKindChart(document.getElementById("chart-footprint-kind"), footprintCounts)
-  );
+  const { setActiveView } = renderSidebar(sidebar, { modules, factsByModule });
 
-  const startUtc = scanMetadata.ScanStartUtc ?? footprintEntries[0]?.TimestampUtc;
-  const endUtc = scanMetadata.ScanEndUtc ?? footprintEntries.at(-1)?.TimestampUtc ?? startUtc;
-  const durationMinutes = startUtc && endUtc ? Math.max((new Date(endUtc) - new Date(startUtc)) / 60000, 0.5) : 1;
-  const elapsedEntries = footprintElapsedMinutes(footprintEntries, startUtc);
-  renderOrEmpty(document.getElementById("chart-timeline"), footprintEntries.length, "No footprint entries to plot.", () =>
-    renderFootprintTimelineChart(document.getElementById("chart-timeline"), elapsedEntries, durationMinutes)
-  );
-}
-
-function renderOrEmpty(canvas, count, emptyMessage, draw) {
-  if (count > 0) {
-    draw();
-    return;
-  }
-  const container = canvas.parentElement;
-  container.replaceChildren(el("p", { class: "flex items-center justify-center h-full text-[12px] text-text-muted" }, emptyMessage));
+  // View-switching, not scroll anchors (§4): the router shows exactly one
+  // `.view` and keeps the sidebar's active-link styling in sync. #hash deep
+  // links work because it reads location.hash on load, same as any click.
+  initRouter({ viewIds, defaultViewId: "dashboard", onChange: setActiveView });
 }
 
 function boot() {

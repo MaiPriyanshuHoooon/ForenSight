@@ -18,13 +18,15 @@
   </Application.Styles>
 
   <Application.Resources>
-    <!-- Self-hosted Inter + JetBrains Mono TTFs (UI.md §2/§10 — never Google Fonts, never a
-         system fallback). Referenced by family name via the avares:// asset protocol; the
-         three Inter-*.ttf / two JetBrainsMono-*.ttf files share one typographic family per
-         their OpenType name table (verified: name ID 16/17), so Avalonia resolves
-         FontWeight="Medium"/"SemiBold" to the matching embedded face automatically. -->
-    <FontFamily x:Key="InterFontFamily">avares://ForenSight.Gui/Assets/Fonts#Inter</FontFamily>
-    <FontFamily x:Key="JetBrainsMonoFontFamily">avares://ForenSight.Gui/Assets/Fonts#JetBrains Mono</FontFamily>
+    <!-- Self-hosted IBM Plex Sans + IBM Plex Mono TTFs (UI.md v2.1 §2/§10 — replaces
+         Inter/JetBrains Mono; never Google Fonts, never a system fallback). Referenced by
+         family name via the avares:// asset protocol; the three IBMPlexSans-*.ttf / three
+         IBMPlexMono-*.ttf files share one typographic family per their OpenType name table
+         (verified via fc-scan: name ID 16 is "IBM Plex Sans"/"IBM Plex Mono" across all three
+         weights each), so Avalonia resolves FontWeight="Medium"/"SemiBold" to the matching
+         embedded face automatically. -->
+    <FontFamily x:Key="PlexSansFontFamily">avares://ForenSight.Gui/Assets/Fonts#IBM Plex Sans</FontFamily>
+    <FontFamily x:Key="PlexMonoFontFamily">avares://ForenSight.Gui/Assets/Fonts#IBM Plex Mono</FontFamily>
   </Application.Resources>
 
 </Application>

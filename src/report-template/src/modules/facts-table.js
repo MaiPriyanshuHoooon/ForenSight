@@ -1,6 +1,8 @@
-import { el, slug } from "./dom.js";
-
-const SENSITIVE_KEY_PATTERN = /password|passphrase|secret|key\b/i;
+import { el } from "./dom.js";
+import { chartCard } from "./kebab.js";
+import { statTile } from "./widgets.js";
+import { SENSITIVE_KEY_PATTERN, pickComponentStripField } from "./data.js";
+import { renderFactsBar, renderCategoryDonut } from "./charts.js";
 
 function classificationBadge(classification) {
   // Fact.cs has no per-anomaly severity field yet (docs/report-data-contract.md
@@ -27,7 +29,7 @@ function sensitiveBadge() {
 function fieldCell(key, value) {
   if (value == null || value === "") return el("td", { class: "px-3 py-1.5 text-text-muted" }, "—");
   if (!SENSITIVE_KEY_PATTERN.test(key)) {
-    return el("td", { class: "px-3 py-1.5 mono text-[12px] text-text-secondary break-all" }, value);
+    return el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary break-all" }, value);
   }
   // Cleartext credential (Wi-Fi passwords etc. pulled from Keychain/netsh) —
   // masked by default, explicit reveal control, per-row toggle only.
@@ -37,7 +39,7 @@ function fieldCell(key, value) {
     "button",
     {
       type: "button",
-      class: "ml-2 text-[10px] text-accent-cyan hover:text-glow-blue-light underline underline-offset-2",
+      class: "ml-2 text-[11px] text-accent-cyan hover:text-glow-blue-light underline underline-offset-2",
       onClick: (e) => {
         const btn = e.currentTarget;
         const showing = !revealed.classList.contains("hidden");
@@ -48,11 +50,61 @@ function fieldCell(key, value) {
     },
     "Reveal"
   );
-  return el("td", { class: "px-3 py-1.5 text-[12px] text-warning-amber" }, [masked, revealed, toggle]);
+  return el("td", { class: "px-3 py-1.5 text-[13px] text-warning-amber" }, [masked, revealed, toggle]);
 }
 
-function buildSubArtifactTable(moduleId, subArtifact, facts) {
-  const anchorId = `sub-${slug(moduleId)}-${slug(subArtifact)}`;
+/** UI.md §4 v2.2 Level 3 — sub-module views open with a component strip (2-4
+ * stat tiles and/or one mini-chart specific to THIS sub-artifact's data)
+ * before the full table, never a bare table dump. The mini-chart's field is
+ * picked generically (data.js's pickComponentStripField) rather than
+ * hardcoded per sub-artifact name, so this same function produces a
+ * connection-state donut for network connections, a per-user breakdown for
+ * logged-on users, a top-obtained_from bar for installed apps, etc. — driven
+ * entirely by whatever low-cardinality field the real facts happen to have. */
+function componentStrip(container, facts) {
+  const anomalyCount = facts.filter((f) => f.Classification === "ThreatAnomaly").length;
+  const picked = pickComponentStripField(facts);
+
+  const tiles = [
+    statTile("Total facts", facts.length),
+    statTile("Anomalies flagged", anomalyCount, anomalyCount > 0 ? "text-high-rose" : "text-success-emerald"),
+  ];
+  if (picked) {
+    const fieldLabel = picked.field.replace(/_/g, " ");
+    tiles.push(statTile(fieldLabel, `${picked.counts.length} distinct`));
+    tiles.push(statTile(`Top ${fieldLabel}`, picked.counts[0][0], "text-accent-cyan"));
+  }
+  container.appendChild(el("div", { class: "grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4" }, tiles));
+
+  if (!picked) return;
+  const fieldLabel = picked.field.replace(/_/g, " ");
+  const chart =
+    picked.counts.length <= 5
+      ? chartCard({
+          title: `${fieldLabel} breakdown`,
+          heightPx: 200,
+          structures: [{ id: "donut", label: "Donut" }],
+          render: (id, canvas) => renderCategoryDonut(canvas, picked.counts),
+        })
+      : chartCard({
+          title: `Top ${fieldLabel}`,
+          heightPx: Math.min(260, Math.max(140, picked.counts.length * 24)),
+          structures: [{ id: "bar", label: "Bar" }],
+          render: (id, canvas) => renderFactsBar(canvas, picked.counts),
+        });
+  container.appendChild(el("div", { class: "mb-4" }, [chart.el]));
+  chart.mount();
+}
+
+/** One sub-module's data — table + count strip (UI.md §4 v2.1: the content
+ * pane renders exactly one sub-module's data at a time, never every
+ * sub-module stacked on one scroll). Every value rendered here comes from
+ * `fieldCell`/`el`, which only ever set `textContent` — no `innerHTML` path
+ * exists for fact-derived data anywhere in this module. Sensitive columns
+ * (password/passphrase/secret/key) are excluded from the search index below,
+ * matching the masking rule — search must not be a way to exfiltrate a
+ * masked value. */
+export function renderSubModuleView(container, { moduleName, subArtifact, facts }) {
   const columns = [];
   const seen = new Set();
   for (const fact of facts) {
@@ -65,113 +117,66 @@ function buildSubArtifactTable(moduleId, subArtifact, facts) {
   }
   const hasSensitive = columns.some((c) => SENSITIVE_KEY_PATTERN.test(c));
 
-  const thead = el("thead", {}, [
-    el(
-      "tr",
-      { class: "text-left border-b border-border-rest" },
-      columns.map((c) => el("th", { class: "px-3 py-2 text-[11px] uppercase tracking-[0.5px] text-text-muted font-medium" }, c))
-    ),
-  ]);
-
-  const tbody = el(
-    "tbody",
-    {},
-    facts.map((fact) => {
-      const searchText = [subArtifact, ...columns.filter((c) => !SENSITIVE_KEY_PATTERN.test(c)).map((c) => fact.Fields?.[c] ?? "")]
-        .join(" ")
-        .toLowerCase();
-      return el(
-        "tr",
-        { class: "border-b border-border-rest/60 hover:bg-bg-tertiary/30 fact-row", dataset: { search: searchText, module: moduleId } },
-        columns.map((c) => fieldCell(c, fact.Fields?.[c]))
-      );
-    })
+  container.appendChild(
+    el("div", { class: "mb-1 flex items-center gap-2 text-[13px] text-text-secondary" }, [
+      el("span", { class: "w-1.5 h-1.5 rounded-full bg-accent-cyan" }),
+      moduleName,
+    ])
   );
-
-  return el("div", { id: anchorId, class: "fact-subgroup scroll-mt-6", dataset: { module: moduleId } }, [
-    el("div", { class: "flex items-center gap-2 mb-2" }, [
-      el("h3", { class: "text-[13px] font-medium text-text-primary" }, subArtifact),
+  container.appendChild(
+    el("div", { class: "flex flex-wrap items-center gap-2 mb-4" }, [
+      el("h1", { class: "text-[24px] font-semibold text-text-primary" }, subArtifact),
       classificationBadge(facts[0]?.Classification),
       hasSensitive ? sensitiveBadge() : null,
-      el("span", { class: "text-[11px] text-text-muted ml-auto" }, `${facts.length} fact(s)`),
-    ]),
-    el("div", { class: "overflow-x-auto rounded-lg border border-border-rest" }, [el("table", { class: "w-full text-[12px]" }, [thead, tbody])]),
-  ]);
-}
+      el("span", { class: "text-[13px] text-text-muted ml-auto" }, `${facts.length} fact(s)`),
+    ])
+  );
 
-/** Facts explorer — filterable/searchable table grouped by module → sub-artifact
- * (Planning.md §12.2). Every value rendered here comes from `fieldCell`/`el`,
- * which only ever set `textContent` — no `innerHTML` path exists for
- * fact-derived data anywhere in this module. */
-export function renderFactsExplorer(container, { modules, factsByModule }) {
+  if (facts.length === 0) {
+    container.appendChild(el("p", { class: "text-[13px] text-text-muted" }, "No facts collected for this sub-artifact."));
+    return;
+  }
+
+  componentStrip(container, facts);
+
   const searchInput = el("input", {
     type: "search",
     name: "fact-search",
     autocomplete: "off",
-    placeholder: "Search facts (app names, SSIDs, paths, users…)",
-    "aria-label": "Search facts",
+    placeholder: "Search this table…",
+    "aria-label": `Search ${subArtifact} facts`,
     class:
-      "hover-glow flex-1 min-w-[220px] bg-bg-tertiary/40 border border-border-rest rounded-lg px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted",
+      "hover-glow no-print w-full sm:w-80 bg-bg-tertiary/40 border border-border-rest rounded-lg px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted mb-3",
   });
-  const moduleSelect = el(
-    "select",
-    {
-      name: "module-filter",
-      "aria-label": "Filter by module",
-      class: "hover-glow bg-bg-tertiary/40 border border-border-rest rounded-lg px-3 py-2 text-[13px] text-text-primary",
-    },
-    [
-      el("option", { value: "" }, "All modules"),
-      ...modules.map((m) => el("option", { value: m.Id }, m.DisplayName)),
-    ]
+  const resultSummary = el("p", { class: "sr-only", "aria-live": "polite" }, "");
+  container.appendChild(el("div", { class: "flex items-center gap-3" }, [searchInput, resultSummary]));
+
+  const thead = el("thead", {}, [
+    el(
+      "tr",
+      { class: "text-left border-b border-border-rest" },
+      columns.map((c) => el("th", { class: "px-3 py-2 text-[12px] uppercase tracking-[0.5px] text-text-muted font-medium" }, c))
+    ),
+  ]);
+
+  const rows = facts.map((fact) => {
+    const searchText = [subArtifact, ...columns.filter((c) => !SENSITIVE_KEY_PATTERN.test(c)).map((c) => fact.Fields?.[c] ?? "")].join(" ").toLowerCase();
+    return el("tr", { class: "border-b border-border-rest/60 hover:bg-bg-tertiary/30 fact-row", dataset: { search: searchText } }, columns.map((c) => fieldCell(c, fact.Fields?.[c])));
+  });
+  const tbody = el("tbody", {}, rows);
+
+  container.appendChild(
+    el("div", { class: "overflow-x-auto rounded-lg border border-border-rest" }, [el("table", { class: "w-full text-[14px]" }, [thead, tbody])])
   );
 
-  const resultSummary = el("p", { class: "sr-only", "aria-live": "polite" }, "");
-
-  const toolbar = el("div", { class: "flex flex-wrap gap-3 mb-4 no-print" }, [searchInput, moduleSelect, resultSummary]);
-
-  const groupsWrap = el("div", { class: "space-y-8" });
-  modules.forEach((mod) => {
-    const subArtifacts = factsByModule.get(mod.Id);
-    if (!subArtifacts || subArtifacts.size === 0) return;
-    const section = el("section", { id: `module-${slug(mod.Id)}`, class: "scroll-mt-6 space-y-5", dataset: { moduleSection: mod.Id } }, [
-      el("h2", { class: "text-[16px] font-semibold text-text-primary flex items-center gap-2" }, [
-        el("span", { class: "w-1.5 h-1.5 rounded-full bg-accent-cyan" }),
-        mod.DisplayName,
-      ]),
-      ...[...subArtifacts.entries()].map(([sub, facts]) => buildSubArtifactTable(mod.Id, sub, facts)),
-    ]);
-    groupsWrap.appendChild(section);
-  });
-
-  function applyFilters() {
+  searchInput.addEventListener("input", () => {
     const q = searchInput.value.trim().toLowerCase();
-    const moduleFilter = moduleSelect.value;
-    let totalVisible = 0;
-    groupsWrap.querySelectorAll(".fact-subgroup").forEach((group) => {
-      const groupModule = group.dataset.module;
-      const moduleOk = !moduleFilter || moduleFilter === groupModule;
-      let anyRowVisible = false;
-      group.querySelectorAll(".fact-row").forEach((row) => {
-        const matches = moduleOk && (!q || row.dataset.search.includes(q));
-        row.classList.toggle("hidden", !matches);
-        if (matches) {
-          anyRowVisible = true;
-          totalVisible += 1;
-        }
-      });
-      group.classList.toggle("hidden", !anyRowVisible);
+    let visible = 0;
+    rows.forEach((row) => {
+      const matches = !q || row.dataset.search.includes(q);
+      row.classList.toggle("hidden", !matches);
+      if (matches) visible += 1;
     });
-    groupsWrap.querySelectorAll("[data-module-section]").forEach((section) => {
-      const anyVisible = [...section.querySelectorAll(".fact-subgroup")].some((g) => !g.classList.contains("hidden"));
-      section.classList.toggle("hidden", !anyVisible);
-    });
-    resultSummary.textContent = q || moduleFilter ? `${totalVisible} fact(s) match.` : "";
-  }
-
-  searchInput.addEventListener("input", applyFilters);
-  moduleSelect.addEventListener("change", applyFilters);
-
-  container.appendChild(toolbar);
-  container.appendChild(groupsWrap);
+    resultSummary.textContent = q ? `${visible} of ${facts.length} fact(s) match.` : "";
+  });
 }

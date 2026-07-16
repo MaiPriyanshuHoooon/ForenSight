@@ -34,6 +34,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private ViewModelBase _currentStepViewModel;
 
+    /// <summary>UI.md v2.1 §4 — sidebar collapses to a slim icon-only rail; the collapse
+    /// control itself is icon-only too (never a text "Collapse" button, §10).</summary>
+    [ObservableProperty]
+    private bool _isSidebarCollapsed;
+
+    /// <summary>Chevron glyph for the icon-only collapse button — « when expanded (collapses
+    /// left), » when collapsed (expands right).</summary>
+    public string SidebarToggleGlyph => IsSidebarCollapsed ? "»" : "«";
+
+    partial void OnIsSidebarCollapsedChanged(bool value) => OnPropertyChanged(nameof(SidebarToggleGlyph));
+
+    [RelayCommand]
+    private void ToggleSidebar() => IsSidebarCollapsed = !IsSidebarCollapsed;
+
     public MainWindowViewModel()
     {
         ModuleStep = new ModuleSelectionViewModel(_registry);

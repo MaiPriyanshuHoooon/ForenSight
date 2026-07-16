@@ -1,8 +1,12 @@
-# ForenSight — Design System & UI Generation Spec (v2 — Dark Glass)
+# ForenSight — Design System & UI Generation Spec (v2.1 — Dark Glass)
 
 > **Purpose:** Single source of truth for the visual design of both surfaces — the **Avalonia desktop GUI** and the **HTML report**. Paste this into any Claude editor before it builds a screen. It removes guessing: every color, blur value, and interaction is fixed here.
 >
 > **v2 changelog:** Replaces the flat teal/amber theme with a dark glassmorphic theme (cyan/blue), refined from a draft spec. Changes made during review: (1) fixed the CDN/font-loading issues so the app stays genuinely air-gapped, (2) added a print/export fallback for the report so evidence-document exports stay professional, (3) restricted live backdrop-blur to static chrome only, for scan performance, (4) split severity into four tiers instead of three, separating ordinary "High" from "Critical/CSAM".
+>
+> **v2.1 changelog (2026-07-16, user design review of the first built report/GUI):** (1) layout is now a **top-app-bar shell** — brand bar across the top, sidebar + content partitioned below it, on both surfaces (§4); (2) navigation is **view-switching master-detail** — Dashboard / one view per sub-module / Scan Integrity, never one long scroll of stacked sub-module data (§4); (3) fonts switched **Inter → IBM Plex Sans** and **JetBrains Mono → IBM Plex Mono**, whole type scale enlarged (§2); (4) hover/selection **glow intensified** — bigger radius, stronger blue (§5); (5) charts gain a **⋮ structure-switcher menu** incl. sunburst (§8); (6) disclosure/footprint/integrity prose moved out of the main flow into a dedicated **Scan Integrity** view (§4); (7) sidebar collapse control is **icon-only**, never a text "Collapse" button (§4).
+>
+> **v2.2 changelog (2026-07-16, user review round 2 — reference screenshots: OpenCTI dashboard + user's prior "LEA Forensic Triage" build):** (1) the report's design language becomes an **OpenCTI-style widget grid** — dense multi-column card grid, each widget headed by a small UPPERCASE muted label, thin horizontal bars / donuts-with-legends / big-number stat tiles / ranked lists (§8); (2) navigation gains a **middle level**: clicking a **parent module** opens that module's own **dashboard view** (widget grid aggregating all its sub-artifacts), clicking a **sub-module** opens its data view (§4); (3) sub-module views open with **data components** (stat tiles + a mini-chart relevant to that data) before the table — never a bare table dump (§4); (4) typography confirmed: IBM Plex Sans is OpenCTI's own UI font (keep), sizes benchmarked to the LEA build's scale = the §2 v2.1 scale (keep).
 
 ---
 
@@ -62,13 +66,13 @@
 
 ---
 
-## 2. Typography
+## 2. Typography (v2.1 — IBM Plex, larger scale)
 
-- **UI font:** Inter — **self-hosted**. Bundle the `.woff2` files as embedded resources and declare `@font-face` with a local path (CSS) / embedded `FontFamily` resource (Avalonia). Verify the font actually renders in Inter, not a system fallback — this was a real bug in the prior build (font declared but never loaded).
-- **Monospace font:** JetBrains Mono — self-hosted the same way. Used for hashes, file paths, IPs, and log/console output.
-- **Weights:** 400 regular, 500 medium, 600 semibold (600 reserved for hero/metric numbers only — a deliberate exception for this data-dense theme).
-- **Scale:** page title 20px · section heading 16px · card heading 14px · body 13–14px · label/caption 11–12px. Hero metric numbers 28–32px/600.
-- **Case:** sentence case for headings/labels/buttons. ALL CAPS only for 11px metric micro-labels with `letter-spacing: 0.5px`.
+- **UI font:** **IBM Plex Sans** — **self-hosted** (replaces Inter as of v2.1; enterprise-tool typography benchmarked against tier-one DFIR products). Bundle the `.woff2` files as embedded resources and declare `@font-face` with a local path (CSS) / embedded `FontFamily` resource (Avalonia). Verify the font actually renders in Plex, not a system fallback — a declared-but-never-loaded font was a real bug in a prior build.
+- **Monospace font:** **IBM Plex Mono** — self-hosted the same way (replaces JetBrains Mono; keeps the family consistent). Used for hashes, file paths, IPs, and log/console output.
+- **Weights:** 400 regular, 500 medium, 600 semibold (600 reserved for hero/metric numbers and the top-bar brand only).
+- **Scale (v2.1 — enlarged; the v2 scale read too small on real reports):** page title 24px · section heading 18px · card heading 16px · body 14–15px · label/caption 12–13px. Hero metric numbers 32–36px/600. Data-table cells 14px (mono cells 13px). Nothing interactive below 12px.
+- **Case:** sentence case for headings/labels/buttons. ALL CAPS only for 12px metric micro-labels with `letter-spacing: 0.5px`.
 
 ---
 
@@ -94,13 +98,25 @@ border-radius: 0.75rem; /* 12px */
 
 ---
 
-## 4. Navigation Structure
+## 4. App Shell & Navigation (v2.1 — top bar + view-switching master-detail)
 
-- **Left sidebar**, not top tabs — matches the parent-module → child-sub-artifact structure directly.
-- Parent modules are **collapsible accordion groups**. Clicking a parent expands/collapses its children inline (no navigation away).
-- The **active parent stays visually distinct even when collapsed** (subtle background tint + left accent), so the investigator always knows which section they're in.
-- The **active child** gets a cyan (`--accent-cyan`) left-border accent + subtle background tint.
-- Sidebar is **collapsible to an icon-only rail** for smaller screens / more canvas space.
+**Shell layout (both surfaces):**
+- A **top app bar** spans the full width: left = ForenSight brand + "Digital evidence triage" tagline; center/right = scan metadata summary (host, scan time) and page-level actions (report: print/export; GUI: window chrome area). Glass treatment per §3 (static chrome — blur allowed). Height ~56–64px.
+- **Below the top bar**, the page partitions into **left sidebar (nav) + right content pane**. The sidebar never carries the brand and never spans past the top bar — it starts under it.
+
+**Sidebar structure:**
+- Entries, in order: **Dashboard** (always first) → parent modules as **collapsible accordion groups** with their sub-artifact children → **Scan Integrity** (always last).
+- Clicking a parent expands/collapses its children inline. The **active parent stays visually distinct even when collapsed** (subtle background tint + left accent). The **active child** gets a cyan (`--accent-cyan`) left-border accent + subtle background tint.
+- Sidebar is **collapsible to an icon-only rail**. The collapse control is a small **icon-only button** (chevron `«`/`»` or equivalent glyph) at the sidebar's bottom or edge — **never a text button that says "Collapse"**.
+
+**Navigation model — view switching, not scroll anchors (v2.2: three view levels):**
+- The content pane renders **exactly one view at a time**. Clicking a sidebar entry swaps the view; it does not scroll a long page.
+- **Level 1 — Global Dashboard** (sidebar: "Dashboard"): scan-wide KPIs + overview charts as an OpenCTI-style widget grid (§8).
+- **Level 2 — Module Dashboard** (clicking a **parent module**, e.g. "OS Artifacts"): expands the accordion AND navigates to that module's own dashboard — a §8 widget grid aggregating **all of its sub-artifacts**: a stat tile per sub-artifact (name + big count, clickable through to the sub-module view), facts-per-sub-artifact bars, classification/breakdown donuts, and data-driven top-N list widgets derived from the module's actual facts.
+- **Level 3 — Sub-module view** (clicking a **child**): ONLY that sub-artifact's data. Opens with a **component strip** — 2–4 stat tiles and/or one mini-chart relevant to that specific data (e.g. connection-state donut for Network Connections, per-user login counts for Logged-On Users, top-sources bar for Installed Applications) — followed by the full data table. Never a bare table dump, never another sub-module's data.
+- **Never stack every sub-module's data on one scrolling page** — that was the v2 report's core failure. Each sub-module's data ends with that sub-module.
+- Views are deep-linkable (`#hash` in the report) so an evidence reference can point at a specific module or sub-module.
+- **Scan Integrity view** owns all meta-prose: honest-disclosure statement, footprint log table/charts, integrity statement, elevation notes. None of this prose appears inline in dashboard or sub-module views.
 
 ---
 
@@ -113,14 +129,15 @@ box-shadow: none;
 transform: translateY(0);
 transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
 
-/* Hover state */
+/* Hover state (v2.1 — intensified per user review) */
 border-color: var(--border-hover-glow);
-box-shadow: 0 0 20px rgba(59,130,246,0.45), 0 0 32px rgba(59,130,246,0.25);
+box-shadow: 0 0 32px rgba(59,130,246,0.60), 0 0 56px rgba(59,130,246,0.35);
 transform: translateY(-2px);
 ```
-- Any icon inside scales to `1.1x` on hover with its own glow: `filter: drop-shadow(0 0 6px rgba(59,130,246,0.6))`.
+- Any icon inside scales to `1.1x` on hover with its own glow: `filter: drop-shadow(0 0 8px rgba(59,130,246,0.7))`.
 - Applied consistently — not a one-off button treatment. Rest of the app inherits this exact timing/easing curve for any hover transition.
-- **Refinement from the original draft:** blur/spread trimmed slightly (20px/32px vs. 25px/40px) so the effect reads as "premium security software" rather than "neon sign" at a glance — same identity, marginally tighter. Adjust back up if you want it more dramatic; this is a starting point, not a hard limit.
+- **v2.1 ambient glow at rest:** key surfaces (primary action buttons, the active sidebar item, selected cards, KPI stat cards) carry a subtle resting glow — `box-shadow: 0 0 18px rgba(6,182,212,0.20)` — so the Dark Glass identity is visible before any hover. Ordinary cards stay glow-free at rest.
+- **v2.1 note:** the v2 draft deliberately trimmed the glow (20px/32px) toward "premium-tight"; user review found it too faint. 32px/56px at higher opacity is the locked value now — bigger area, stronger blue. Do not trim it back down.
 - **Active/selected ≠ hovering.** A selected sidebar item uses the cyan accent treatment from §4, not the blue hover-glow — so the user can tell "currently open" apart from "currently hovering" at a glance.
 
 ---
@@ -151,6 +168,8 @@ The static HTML report may be printed or screenshotted into a case file or evide
 }
 ```
 
+**v2.1 — print completeness rule:** on screen the report shows one view at a time (§4), but a printed evidence document must contain **everything**: print renders Dashboard, then every sub-module's data in sidebar order, then Scan Integrity, sequentially — regardless of which view was on screen. View-switching must never hide data from the printed exhibit.
+
 ---
 
 ## 8. Data Visualization
@@ -160,11 +179,29 @@ The static HTML report may be printed or screenshotted into a case file or evide
 - Chart series color order: `--accent-cyan` → `--secondary-violet` → `--warning-amber` → `--success-emerald` → `--low-slate`. Severity-specific charts always use the fixed severity mapping from §1, not this general order.
 - Smooth enter/transition animations on chart load; hover tooltips styled as a small glass panel matching §3.
 
+**v2.2 — OpenCTI-style widget grid (the report's dashboard design language; reference: OpenCTI dashboard):**
+- Dashboard views (global + per-module) are a **dense multi-column grid** of widget cards (3–4 columns on desktop, CSS grid, cards of varying spans), not a few large sparse cards.
+- Every widget card is headed by a **small UPPERCASE muted label** (12px, `letter-spacing: 0.5px`, `--text-muted`) naming the widget — e.g. "FACTS PER SUB-ARTIFACT", "CONNECTION STATES" — with the widget's chart/content below.
+- Widget vocabulary (pick per data shape): **stat tile** (big 28–32px number + label, optional accent color), **thin horizontal bar list** (compact bars with value labels at bar end), **donut with legend** (legend below or beside, dot + label + count), **ranked list** (rows of label + count, top-N), **timeline/line**, **table widget** (small, few rows).
+- Cards keep the §3 glass treatment and §1 palette (this is OpenCTI's *layout language* on ForenSight's Dark Glass theme — do not copy OpenCTI's colors).
+- Widgets are data-driven from the actual facts — never invent placeholder metrics.
+
+**v2.1 — chart structure switcher (⋮ menu):**
+- Every chart card carries a **⋮ (kebab) menu button** in its top-right corner. Opening it lists 2–3 alternative structures for the *same* data; picking one re-renders the chart in place. The active structure is check-marked. Menu panel = small glass card per §3.
+- Locked pairings:
+  - **Facts per sub-artifact:** horizontal bar (default) ↔ **sunburst** (module → sub-artifact rings; implement as a nested multi-ring doughnut in Chart.js — no new dependency) ↔ treemap (vendored `chartjs-chart-treemap` plugin, bundled offline like everything else).
+  - **Footprint by kind:** doughnut (default) ↔ polar area ↔ bar.
+  - **Footprint timeline:** scatter (default) ↔ cumulative stepped line.
+  - **Severity mix** (dashboard; meaningful once analyzers land): stacked bar (default) ↔ doughnut.
+- The switcher changes structure only — never the data, never the colors (severity charts keep the fixed §1 mapping in every structure).
+- The user's chosen structure per chart is remembered for the session (in-memory only — no localStorage writes; the report stays side-effect-free).
+- **Print renders every chart in its default structure** — deterministic evidence output regardless of on-screen toggles.
+
 ---
 
-## 9. Desktop GUI — Workflow Screens (unchanged structure, new theme)
+## 9. Desktop GUI — Workflow Screens
 
-Same screens as before, restyled to this system:
+**v2.1:** the GUI adopts the §4 shell — top app bar with brand + host-OS badge, sidebar (wizard steps + Licensing) and content pane partitioned **below** it. Same screens, same wizard flow, restyled to this system:
 1. **Template selector / case setup** — glass cards, hover-glow on selection.
 2. **OS + scope selection** — detected OS as a locked cyan-accented badge; drive/volume checklist with cyan checkmarks; "select all" master toggle.
 3. **Module selection** — toggle switches (on = cyan) per module, filtered by OS + license tier.
@@ -182,6 +219,10 @@ Same screens as before, restyled to this system:
 - ❌ No mixing severity colors — Low/Medium/High/Critical map to fixed colors everywhere, never reused for anything else.
 - ❌ No skipping the print/export fallback on the report — the glass theme must degrade cleanly for evidence documents.
 - ❌ No random one-off hover treatments — every interactive element uses the exact §5 timing/easing/glow spec.
+- ❌ No stacking multiple sub-modules' data on one scrolling page — one view per sub-module, always (§4).
+- ❌ No print output that omits data hidden by the on-screen view switch — print renders every view (§7).
+- ❌ No text-labeled "Collapse" button — the sidebar collapse control is icon-only (§4).
+- ❌ No disclosure/footprint/integrity prose inline in data views — all of it lives in the Scan Integrity view (§4).
 
 ---
 

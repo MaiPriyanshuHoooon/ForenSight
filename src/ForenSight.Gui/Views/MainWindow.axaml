@@ -30,90 +30,116 @@
     <!-- §3 faint dotted grid overlay over the page gradient. -->
     <Border Background="{StaticResource GridOverlayBrush}" IsHitTestVisible="False" />
 
-    <Grid ColumnDefinitions="240,*">
+    <Grid RowDefinitions="Auto,*">
 
-      <!-- ==================== Sidebar (STATIC chrome — blurred) ==================== -->
-      <Panel Grid.Column="0">
-        <Border Classes="glassBlurLayer" CornerRadius="0" />
-        <Grid RowDefinitions="Auto,*,Auto" Margin="16">
-          <StackPanel Grid.Row="0" Spacing="2" Margin="4,12,4,24">
-            <TextBlock Text="ForenSight" Classes="pageTitle" />
-            <TextBlock Text="Digital evidence triage" Classes="caption" />
-          </StackPanel>
-
-          <StackPanel Grid.Row="1" Spacing="4">
-            <TextBlock Text="SCAN" Classes="microLabel" Margin="12,0,0,4" />
-
-            <Border Classes="navItem" Classes.active="{Binding IsScanSectionActive}" Tapped="OnScanSectionTapped">
-              <TextBlock Text="New scan" Classes="cardHeading" />
-            </Border>
-
-            <StackPanel Margin="16,4,0,0" Spacing="2" IsVisible="{Binding IsScanSectionActive}">
-              <Border Classes="navItem" Classes.active="{Binding IsTemplateStepActive}">
-                <TextBlock Text="1. Template" Classes="body" />
-              </Border>
-              <Border Classes="navItem" Classes.active="{Binding IsScopeStepActive}">
-                <TextBlock Text="2. OS &amp; scope" Classes="body" />
-              </Border>
-              <Border Classes="navItem" Classes.active="{Binding IsModulesStepActive}">
-                <TextBlock Text="3. Modules" Classes="body" />
-              </Border>
-              <Border Classes="navItem" Classes.active="{Binding IsLiveScanStepActive}">
-                <TextBlock Text="4. Live scan" Classes="body" />
-              </Border>
-              <Border Classes="navItem" Classes.active="{Binding IsResultStepActive}">
-                <TextBlock Text="5. Result" Classes="body" />
-              </Border>
+      <!-- ==================== §4 Top app bar (v2.1 shell) — full width, static chrome ==== -->
+      <!-- Brand + tagline left, host-OS badge right. Sidebar/content partition BELOW this;
+           the sidebar never carries the brand and never spans past this bar. -->
+      <Panel Grid.Row="0">
+        <Border Classes="glassBlurLayer topBar" CornerRadius="0" />
+        <Border Classes="topBar" Background="Transparent" Padding="24,0">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+              <TextBlock Text="ForenSight" Classes="pageTitle" VerticalAlignment="Center" />
+              <TextBlock Text="Digital evidence triage" Classes="caption" VerticalAlignment="Center" Margin="0,3,0,0" />
             </StackPanel>
 
-            <TextBlock Text="ACCOUNT" Classes="microLabel" Margin="12,20,0,4" />
-            <Border Classes="navItem" Classes.active="{Binding IsLicensingSectionActive}" Tapped="OnLicensingTapped">
-              <TextBlock Text="Licensing" Classes="cardHeading" />
+            <!-- Detected host OS — locked cyan badge (UI.md §9.2), promoted to the top bar
+                 in v2.1 rather than a sidebar footer card. -->
+            <Border Grid.Column="1" Background="rgba(6,182,212,0.15)" BorderBrush="{StaticResource AccentCyanBrush}"
+                    BorderThickness="1" CornerRadius="999" Padding="14,6" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="HOST OS" Classes="microLabel" Foreground="{StaticResource AccentCyanBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding ScopeStep.DetectedOs}" Foreground="{StaticResource AccentCyanBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </StackPanel>
             </Border>
-          </StackPanel>
-
-          <Border Grid.Row="2" Classes="glassCard" Padding="12" Margin="0,0,0,4">
-            <StackPanel Spacing="2">
-              <TextBlock Text="HOST OS" Classes="microLabel" />
-              <TextBlock Text="{Binding ScopeStep.DetectedOs}" Classes="cardHeading" Foreground="{StaticResource AccentCyanBrush}" />
-            </StackPanel>
-          </Border>
-        </Grid>
+          </Grid>
+        </Border>
       </Panel>
 
-      <!-- ==================== Content ==================== -->
-      <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" Margin="32,24,32,24">
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
 
-        <!-- Header (STATIC chrome — blurred) -->
-        <Panel Grid.Row="0" Margin="0,0,0,20">
-          <Border Classes="glassBlurLayer" CornerRadius="12" />
-          <Border Padding="20,14">
-            <TextBlock Classes="sectionHeading" Text="{Binding CurrentSection}" />
-          </Border>
+        <!-- ==================== Sidebar (STATIC chrome — blurred) ==================== -->
+        <Panel Grid.Column="0" Classes="sidebar" Classes.collapsed="{Binding IsSidebarCollapsed}">
+          <Border Classes="glassBlurLayer" CornerRadius="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,1,0" />
+          <Grid RowDefinitions="*,Auto" Margin="16">
+            <StackPanel Grid.Row="0" Spacing="4" IsVisible="{Binding !IsSidebarCollapsed}">
+              <TextBlock Text="SCAN" Classes="microLabel" Margin="12,12,0,4" />
+
+              <Border Classes="navItem" Classes.active="{Binding IsScanSectionActive}" Tapped="OnScanSectionTapped">
+                <TextBlock Text="New scan" Classes="cardHeading" />
+              </Border>
+
+              <StackPanel Margin="16,4,0,0" Spacing="2" IsVisible="{Binding IsScanSectionActive}">
+                <Border Classes="navItem" Classes.active="{Binding IsTemplateStepActive}">
+                  <TextBlock Text="1. Template" Classes="body" />
+                </Border>
+                <Border Classes="navItem" Classes.active="{Binding IsScopeStepActive}">
+                  <TextBlock Text="2. OS &amp; scope" Classes="body" />
+                </Border>
+                <Border Classes="navItem" Classes.active="{Binding IsModulesStepActive}">
+                  <TextBlock Text="3. Modules" Classes="body" />
+                </Border>
+                <Border Classes="navItem" Classes.active="{Binding IsLiveScanStepActive}">
+                  <TextBlock Text="4. Live scan" Classes="body" />
+                </Border>
+                <Border Classes="navItem" Classes.active="{Binding IsResultStepActive}">
+                  <TextBlock Text="5. Result" Classes="body" />
+                </Border>
+              </StackPanel>
+
+              <TextBlock Text="ACCOUNT" Classes="microLabel" Margin="12,20,0,4" />
+              <Border Classes="navItem" Classes.active="{Binding IsLicensingSectionActive}" Tapped="OnLicensingTapped">
+                <TextBlock Text="Licensing" Classes="cardHeading" />
+              </Border>
+            </StackPanel>
+
+            <!-- Collapse affordance — icon-only chevron, never a text "Collapse" button
+                 (UI.md §4/§10, hard rule). -->
+            <Button Grid.Row="1" Classes="iconChevron" Content="{Binding SidebarToggleGlyph}"
+                    Command="{Binding ToggleSidebarCommand}" HorizontalAlignment="Right"
+                    ToolTip.Tip="Collapse sidebar" />
+          </Grid>
         </Panel>
 
-        <!-- Body: scan wizard step OR licensing -->
-        <Grid Grid.Row="1">
-          <ContentControl Content="{Binding CurrentStepViewModel}" IsVisible="{Binding IsScanSectionActive}" />
-          <!-- IsVisible lives on this outer Panel, not on LicensingView itself: LicensingView
-               overrides its own DataContext to Licensing (LicensingViewModel), and a binding
-               on the SAME element resolves against that new DataContext — so
-               IsVisible="{Binding IsLicensingSectionActive}" directly on LicensingView silently
-               fails (LicensingViewModel has no such property) and falls back to its default
-               (true), leaving the licensing screen permanently rendered on top of every wizard
-               step. Wrapping keeps IsVisible bound to MainWindowViewModel while the inner
-               DataContext override still applies only to LicensingView's own bindings. -->
-          <Panel IsVisible="{Binding IsLicensingSectionActive}">
-            <views:LicensingView DataContext="{Binding Licensing}" />
-          </Panel>
-        </Grid>
+        <!-- ==================== Content ==================== -->
+        <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" Margin="32,24,32,24">
 
-        <!-- Footer wizard nav (Template..Modules only — Live Scan advances itself, Result has its own actions) -->
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" Margin="0,20,0,0"
-                    IsVisible="{Binding ShowWizardNav}">
-          <Button Classes="ghost" Content="Back" Command="{Binding BackCommand}" IsEnabled="{Binding CanGoBack}" />
-          <Button Classes="cyanAction" Content="Next" Command="{Binding NextCommand}" IsEnabled="{Binding CanGoNext}" />
-        </StackPanel>
+          <!-- Header (STATIC chrome — blurred) -->
+          <Panel Grid.Row="0" Margin="0,0,0,20">
+            <Border Classes="glassBlurLayer" CornerRadius="12" />
+            <Border Padding="20,14">
+              <TextBlock Classes="sectionHeading" Text="{Binding CurrentSection}" />
+            </Border>
+          </Panel>
+
+          <!-- Body: scan wizard step OR licensing -->
+          <Grid Grid.Row="1">
+            <ContentControl Content="{Binding CurrentStepViewModel}" IsVisible="{Binding IsScanSectionActive}" />
+            <!-- IsVisible lives on this outer Panel, not on LicensingView itself: LicensingView
+                 overrides its own DataContext to Licensing (LicensingViewModel), and a binding
+                 on the SAME element resolves against that new DataContext — so
+                 IsVisible="{Binding IsLicensingSectionActive}" directly on LicensingView silently
+                 fails (LicensingViewModel has no such property) and falls back to its default
+                 (true), leaving the licensing screen permanently rendered on top of every wizard
+                 step. Wrapping keeps IsVisible bound to MainWindowViewModel while the inner
+                 DataContext override still applies only to LicensingView's own bindings. -->
+            <Panel IsVisible="{Binding IsLicensingSectionActive}">
+              <views:LicensingView DataContext="{Binding Licensing}" />
+            </Panel>
+          </Grid>
+
+          <!-- Footer wizard nav (Template..Modules only — Live Scan advances itself, Result has its own actions) -->
+          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" Margin="0,20,0,0"
+                      IsVisible="{Binding ShowWizardNav}">
+            <Button Classes="ghost" Content="Back" Command="{Binding BackCommand}" IsEnabled="{Binding CanGoBack}" />
+            <!-- Wrapped in a plain Border for the v2.1 ambient rest glow (§5) — Button itself
+                 can't take a BoxShadow in Avalonia (MC3073), see Theme.axaml's cyanAction note. -->
+            <Border Classes="ambientGlow" CornerRadius="8">
+              <Button Classes="cyanAction" Content="Next" Command="{Binding NextCommand}" IsEnabled="{Binding CanGoNext}" />
+            </Border>
+          </StackPanel>
+        </Grid>
       </Grid>
     </Grid>
   </Panel>

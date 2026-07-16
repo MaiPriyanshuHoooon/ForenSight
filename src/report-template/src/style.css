@@ -2,13 +2,14 @@
 @import "./fonts.css";
 
 /* ---------------------------------------------------------------------------
- * UI.md v2 "Dark Glass" — LOCKED token set. Values copied verbatim from UI.md
- * §1/§2. Do not invent new colors/blur/spacing here; extend this file only by
- * adding a *use* of an existing token, never a new hex value.
+ * UI.md v2.1 "Dark Glass" — LOCKED token set. Color values are unchanged from
+ * v2 (only typography/layout/glow/charts changed in v2.1 — see UI.md's
+ * changelog note). Do not invent new colors/blur/spacing here; extend this
+ * file only by adding a *use* of an existing token, never a new hex value.
  * ------------------------------------------------------------------------ */
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
   /* Backgrounds */
   --color-bg-base: #0f172a;
@@ -50,12 +51,13 @@ body {
   background-size: 60px 60px, 100% 100%;
   color: var(--color-text-primary);
   font-family: var(--font-sans);
+  font-size: 14px;
   -webkit-font-smoothing: antialiased;
 }
 
-/* §3 standard glass card — static chrome only (sidebar, header, modals,
-   non-live summary cards). This report has no live-updating surfaces (it is
-   a finished static document), so it is safe to use everywhere here. */
+/* §3 standard glass card — static chrome only (top bar, sidebar, modals/
+   menus, dashboard summary cards). This report has no live-updating surfaces
+   (it is a finished static document), so it is safe to use everywhere here. */
 .glass-card {
   background: var(--color-glass-bg);
   backdrop-filter: blur(10px);
@@ -65,24 +67,31 @@ body {
 }
 
 /* §5 signature hover-glow — identity interaction, applied consistently to
-   buttons, sidebar items, and stat/module cards. Exact timing/easing/spread
-   from UI.md, not a one-off. `transition: all` is deliberately avoided in
-   favor of the exact three properties that actually change — same visual
-   result as UI.md's spec, without animating properties that never move. */
+   buttons, sidebar items, and stat/module cards. v2.1: intensified radius
+   (32px/56px) and opacity — do not trim back to the v2 20px/32px value. */
 .hover-glow {
   border: 1px solid var(--color-border-rest);
   box-shadow: none;
   transform: translateY(0);
   transition: border-color 0.35s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.35s cubic-bezier(0.4, 0, 0.2, 1), transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.hover-glow:hover {
+.hover-glow:hover,
+.hover-glow:focus-visible {
   border-color: var(--color-border-hover-glow);
-  box-shadow: 0 0 20px rgba(59, 130, 246, 0.45), 0 0 32px rgba(59, 130, 246, 0.25);
+  box-shadow: 0 0 32px rgba(59, 130, 246, 0.6), 0 0 56px rgba(59, 130, 246, 0.35);
   transform: translateY(-2px);
 }
 .hover-glow:hover .hover-glow-icon {
   transform: scale(1.1);
-  filter: drop-shadow(0 0 6px rgba(59, 130, 246, 0.6));
+  filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.7));
+}
+
+/* v2.1 ambient rest glow — key surfaces (KPI stat cards, active nav item,
+   selected cards, primary action buttons) carry a subtle glow before any
+   hover, so the Dark Glass identity reads immediately. Ordinary cards stay
+   glow-free at rest — this is NOT applied to every .glass-card. */
+.ambient-glow {
+  box-shadow: 0 0 18px rgba(6, 182, 212, 0.2);
 }
 
 /* Web Interface Guidelines: visible keyboard focus everywhere, prefer
@@ -95,7 +104,7 @@ body {
 }
 
 /* Skip link — hidden until keyboard-focused, lets a keyboard/screen-reader
-   user bypass the sidebar nav straight to the report content. */
+   user bypass the top bar + sidebar straight to the active view. */
 .skip-link {
   position: absolute;
   left: -9999px;
@@ -120,15 +129,130 @@ body {
   }
 }
 
-/* §4 sidebar nav — active parent / active child treatment */
+/* ---------------------------------------------------------------------------
+ * §4 app shell — top app bar spans full width; sidebar + content pane
+ * partition BELOW it.
+ * ------------------------------------------------------------------------ */
+#topbar {
+  height: 60px;
+  flex: 0 0 auto;
+}
+
+#shell {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+#sidebar {
+  width: 264px;
+  flex: 0 0 auto;
+  transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+#sidebar.sidebar-collapsed {
+  width: 56px;
+}
+#sidebar.sidebar-collapsed .nav-label,
+#sidebar.sidebar-collapsed .sidebar-section-label {
+  display: none;
+}
+#sidebar.sidebar-collapsed .nav-parent-btn,
+#sidebar.sidebar-collapsed .nav-child-link,
+#sidebar.sidebar-collapsed .nav-integrity-link {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+#content-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* §4 sidebar nav — active parent / active child treatment. Active ≠ hovering
+   (§5): this is the cyan accent, never the blue hover-glow. */
 .nav-parent-active {
   background: rgba(6, 182, 212, 0.08);
   border-left: 2px solid var(--color-accent-cyan);
 }
-.nav-child-active {
+.nav-child-active,
+.nav-integrity-active {
   background: rgba(6, 182, 212, 0.12);
   border-left: 2px solid var(--color-accent-cyan);
   color: var(--color-text-primary);
+}
+
+/* View-switching content pane (§4): exactly one view renders on screen at a
+   time. Print overrides this — see @media print below. A plain class, not
+   `[hidden]`: Tailwind Preflight's `[hidden]{display:none!important}` (in
+   its `base` @layer) would otherwise permanently beat any unlayered
+   `!important` override we write for print, regardless of specificity —
+   see router.js's apply() for the full explanation. */
+.view.view-hidden {
+  display: none;
+}
+
+/* ---------------------------------------------------------------------------
+ * §8 chart kebab (⋮) structure-switcher menu — small glass panel.
+ * ------------------------------------------------------------------------ */
+.kebab {
+  position: relative;
+}
+.kebab-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.5rem;
+  color: var(--color-text-muted);
+  border: 1px solid transparent;
+  transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+.kebab-btn:hover,
+.kebab-btn[aria-expanded="true"] {
+  color: var(--color-text-primary);
+  border-color: var(--color-border-rest);
+  background: var(--color-bg-tertiary);
+}
+.kebab-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 190px;
+  z-index: 30;
+  padding: 0.25rem;
+  background: var(--color-bg-surface);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--color-glass-border);
+  border-radius: 0.625rem;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.kebab-panel[hidden] {
+  display: none;
+}
+.kebab-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.4rem;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.kebab-item:hover {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+}
+.kebab-item[aria-checked="true"] {
+  color: var(--color-accent-cyan);
+}
+.kebab-item-check {
+  width: 14px;
+  flex: 0 0 auto;
+  text-align: center;
 }
 
 /* Severity tokens — four fixed tiers, used identically everywhere (badges,
@@ -145,10 +269,25 @@ body {
 ::-webkit-scrollbar-thumb { background: var(--color-bg-tertiary); border-radius: 999px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--color-low-slate); }
 
+/* Dual-canvas print strategy (§7/§8): each chart card renders a "screen"
+   canvas (whatever structure is active on screen) and a "print" canvas
+   (always the chart's default structure, rendered once at load). Only one
+   is visible at a time, flipped by @media print — this guarantees the
+   printed exhibit always shows the deterministic default structure, and
+   never omits a chart that was never toggled into view on screen.
+   !important is required here: Chart.js's responsive mode sets an inline
+   `style="display:block"` on every canvas it manages, which otherwise beats
+   this class rule and leaves both canvases stacked visible on screen. */
+.chart-print-only {
+  display: none !important;
+}
+
 /* ---------------------------------------------------------------------------
  * UI.md §7 — print/export fallback. Flattens glass/blur/glow so an exported
  * evidence document reads as a clean professional exhibit, without touching
- * the on-screen experience.
+ * the on-screen experience. v2.1 print-completeness rule: every view
+ * (Dashboard, every sub-module, Scan Integrity) prints sequentially in
+ * sidebar order, regardless of which view was on screen.
  * ------------------------------------------------------------------------ */
 @media print {
   body {
@@ -162,12 +301,31 @@ body {
     border: 1px solid var(--color-border-rest) !important;
     box-shadow: none !important;
   }
-  .hover-glow {
+  .hover-glow,
+  .ambient-glow {
     box-shadow: none !important;
     transform: none !important;
   }
   * { box-shadow: none !important; }
+
   .no-print { display: none !important; }
   #sidebar { display: none !important; }
-  #main { margin-left: 0 !important; }
+  #topbar-actions { display: none !important; }
+  #shell { display: block !important; height: auto !important; }
+  #content-pane { overflow: visible !important; height: auto !important; }
+
+  /* Every view prints, in DOM order (Dashboard → module dashboards →
+     sub-modules → Scan Integrity, sidebar order), regardless of the
+     on-screen view switch. */
+  .view.view-hidden {
+    display: block !important;
+  }
+  .view + .view {
+    break-before: page;
+  }
+
+  /* Print always renders the chart's default structure, never the
+     on-screen-selected one. */
+  .chart-screen-only { display: none !important; }
+  .chart-print-only { display: block !important; }
 }

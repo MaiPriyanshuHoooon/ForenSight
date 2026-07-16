@@ -1,0 +1,141 @@
+import { el } from "./dom.js";
+
+let openPanel = null;
+function closeOpenPanel() {
+  if (!openPanel) return;
+  openPanel.panel.hidden = true;
+  openPanel.btn.setAttribute("aria-expanded", "false");
+  openPanel = null;
+}
+document.addEventListener("click", (e) => {
+  if (openPanel && !openPanel.root.contains(e.target)) closeOpenPanel();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && openPanel) {
+    const { btn } = openPanel;
+    closeOpenPanel();
+    btn.focus();
+  }
+});
+
+/**
+ * A glass chart card with a ⋮ (kebab) structure-switcher menu (UI.md §8
+ * v2.1). Renders two canvases per card: a "screen" canvas that re-renders
+ * whenever the user picks a different structure, and a "print" canvas
+ * rendered once, up front, with the structure list's first (default) entry —
+ * CSS (style.css's dual-canvas print rule) shows only one at a time, so the
+ * printed exhibit always contains the deterministic default structure
+ * regardless of what was toggled on screen (UI.md §7 print-completeness).
+ *
+ * The active structure is kept in a plain closure variable — in-memory only,
+ * no localStorage/cookie, so the report stays side-effect-free (UI.md §8).
+ *
+ * @param {object} opts
+ * @param {string} opts.title
+ * @param {{id: string, label: string}[]} opts.structures - first entry is the default/print structure.
+ * @param {(structureId: string, canvas: HTMLCanvasElement) => (import("chart.js").Chart|null)} opts.render
+ * @param {number} [opts.heightPx]
+ */
+export function chartCard({ title, structures, render, heightPx = 240 }) {
+  const defaultId = structures[0].id;
+  let screenChart = null;
+
+  const screenCanvas = el("canvas", { class: "chart-screen-only" });
+  const printCanvas = el("canvas", { class: "chart-print-only" });
+  const canvasWrap = el("div", { class: "relative", style: `height:${heightPx}px` }, [screenCanvas, printCanvas]);
+
+  function draw(structureId) {
+    if (screenChart) {
+      screenChart.destroy();
+      screenChart = null;
+    }
+    screenChart = render(structureId, screenCanvas) ?? null;
+  }
+
+  const menuButtons = new Map();
+  function setActive(structureId) {
+    for (const [id, itemBtn] of menuButtons) {
+      const checked = id === structureId;
+      itemBtn.setAttribute("aria-checked", String(checked));
+      itemBtn.querySelector(".kebab-item-check").textContent = checked ? "✓" : "";
+    }
+  }
+
+  const menuId = `kebab-menu-${title.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${Math.random().toString(36).slice(2, 7)}`;
+  const btn = el(
+    "button",
+    {
+      type: "button",
+      class: "kebab-btn no-print",
+      "aria-haspopup": "menu",
+      "aria-expanded": "false",
+      "aria-controls": menuId,
+      "aria-label": `Change ${title} chart structure`,
+      onClick: () => {
+        const isOpen = panel.hidden === false;
+        closeOpenPanel();
+        if (!isOpen) {
+          panel.hidden = false;
+          btn.setAttribute("aria-expanded", "true");
+          openPanel = { root, panel, btn };
+        }
+      },
+    },
+    "⋮"
+  );
+
+  const panel = el("div", { id: menuId, class: "kebab-panel", role: "menu", "aria-label": `${title} chart structures`, hidden: true });
+  structures.forEach((s) => {
+    const item = el(
+      "button",
+      {
+        type: "button",
+        role: "menuitemradio",
+        "aria-checked": s.id === defaultId ? "true" : "false",
+        class: "kebab-item",
+        onClick: () => {
+          closeOpenPanel();
+          btn.focus();
+          setActive(s.id);
+          draw(s.id);
+        },
+      },
+      [el("span", { class: "kebab-item-check", "aria-hidden": "true" }, s.id === defaultId ? "✓" : ""), el("span", {}, s.label)]
+    );
+    menuButtons.set(s.id, item);
+    panel.appendChild(item);
+  });
+
+  const root = el("div", { class: "kebab" }, [btn, panel]);
+
+  // UI.md §8 v2.2 — widget cards are headed by a small UPPERCASE muted label
+  // (12px, 0.5px tracking), not the earlier 16px sentence-case card heading.
+  const card = el("div", { class: "glass-card p-4 flex flex-col" }, [
+    el("div", { class: "flex items-center justify-between mb-3" }, [
+      el("h3", { class: "text-[12px] uppercase tracking-[0.5px] font-medium text-text-muted" }, title),
+      structures.length > 1 ? root : null,
+    ]),
+    canvasWrap,
+  ]);
+
+  return {
+    el: card,
+    /** Draw both canvases: print always with the default structure, screen
+     * with whichever is active (initially also the default). Call once the
+     * card is attached to the DOM (canvas needs real layout size). */
+    mount() {
+      render(defaultId, printCanvas);
+      draw(defaultId);
+    },
+  };
+}
+
+/** Renders a plain "nothing collected" message in place of a chart card body
+ * when a dataset is empty — Web Interface Guidelines: handle empty states,
+ * don't render a broken/blank axis. */
+export function emptyChartCard(title, message) {
+  return el("div", { class: "glass-card p-4 flex flex-col" }, [
+    el("h3", { class: "text-[12px] uppercase tracking-[0.5px] font-medium text-text-muted mb-3" }, title),
+    el("div", { class: "flex items-center justify-center text-[12px] text-text-muted", style: "height:160px" }, message),
+  ]);
+}

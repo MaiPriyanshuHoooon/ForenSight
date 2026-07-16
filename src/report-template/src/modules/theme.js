@@ -61,3 +61,14 @@ export function severityColor(tier) {
       return c.lowSlate;
   }
 }
+
+/** Fixed severity order + colors, Low -> Critical (UI.md §1). Severity charts
+ * always use this, never `categoricalSeriesColors()`. */
+export function severityPalette() {
+  return [
+    { tier: "Low", color: severityColor("low") },
+    { tier: "Medium", color: severityColor("medium") },
+    { tier: "High", color: severityColor("high") },
+    { tier: "Critical", color: severityColor("critical") },
+  ];
+}

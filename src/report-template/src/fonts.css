@@ -1,44 +1,56 @@
-/* Self-hosted fonts (UI.md §2 / §10 — no Google Fonts <link>, ever).
-   Vite inlines these woff2 files as base64 data: URIs at build time
+/* Self-hosted fonts (UI.md v2.1 §2 / §10 — no Google Fonts <link>, ever).
+   IBM Plex Sans / IBM Plex Mono replace Inter / JetBrains Mono as of v2.1.
+   woff2 files are copied from @fontsource/ibm-plex-sans + @fontsource/ibm-plex-mono
+   into ./fonts (see src/report-template/package.json) — NOT imported at
+   runtime as an npm package, just the source of the raw font bytes. Vite
+   inlines these woff2 files as base64 data: URIs at build time
    (vite-plugin-singlefile forces assetsInlineLimit on), so the shipped
    template.html carries the font bytes itself — zero network requests. */
 
 @font-face {
-  font-family: "Inter";
-  src: url("./fonts/inter-400.woff2") format("woff2");
+  font-family: "IBM Plex Sans";
+  src: url("./fonts/plex-sans-400.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "Inter";
-  src: url("./fonts/inter-500.woff2") format("woff2");
+  font-family: "IBM Plex Sans";
+  src: url("./fonts/plex-sans-500.woff2") format("woff2");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "Inter";
-  src: url("./fonts/inter-600.woff2") format("woff2");
+  font-family: "IBM Plex Sans";
+  src: url("./fonts/plex-sans-600.woff2") format("woff2");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
-  src: url("./fonts/jbmono-400.woff2") format("woff2");
+  font-family: "IBM Plex Mono";
+  src: url("./fonts/plex-mono-400.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
-  src: url("./fonts/jbmono-500.woff2") format("woff2");
+  font-family: "IBM Plex Mono";
+  src: url("./fonts/plex-mono-500.woff2") format("woff2");
   font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("./fonts/plex-mono-600.woff2") format("woff2");
+  font-weight: 600;
   font-style: normal;
   font-display: swap;
 }

@@ -18,10 +18,11 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
   </ItemGroup>
 
-  <!-- Self-hosted Inter + JetBrains Mono TTFs, vendored straight from the official upstream
-       releases (same provenance as src/report-template/src/fonts) — UI.md §2/§10: no
-       Google Fonts, no Avalonia.Fonts.Inter package substitute, no system-font fallback.
-       Loaded via the avares:// asset protocol in App.axaml. -->
+  <!-- Self-hosted IBM Plex Sans + IBM Plex Mono TTFs, vendored straight from the official
+       IBM/plex GitHub release zips (ibm-plex-sans@1.1.0 / ibm-plex-mono@1.1.0,
+       fonts/complete/ttf) — UI.md v2.1 §2/§10: no Google Fonts, no system-font fallback.
+       Network was only used at build/vendoring time; the shipped binary embeds these TTFs
+       and stays fully offline. Loaded via the avares:// asset protocol in App.axaml. -->
   <ItemGroup>
     <AvaloniaResource Include="Assets\Fonts\*.ttf" />
   </ItemGroup>

@@ -55,6 +55,47 @@ export function resolveModules(scanMetadata, factsByModule) {
   return [...factsByModule.keys()].map((id) => ({ Id: id, DisplayName: id }));
 }
 
+// Shared with facts-table.js (masking rule + sensitive-column search
+// exclusion) so the two never drift out of sync on what counts as sensitive.
+export const SENSITIVE_KEY_PATTERN = /password|passphrase|secret|key\b/i;
+
+/** Picks one low-cardinality, non-sensitive field from a sub-artifact's facts
+ * to drive its component-strip mini-chart (UI.md §4 v2.2 Level 3 — "one
+ * mini-chart relevant to that specific data", e.g. connection-state donut,
+ * per-user counts, top obtained_from bar). Deliberately generic/data-driven
+ * rather than hardcoded per sub-artifact name: any field with 2-8 distinct
+ * non-empty values, where not every value is unique (which naturally
+ * excludes IDs/hashes/timestamps), qualifies. First qualifying field in
+ * field-declaration order wins. Returns null if nothing qualifies — callers
+ * fall back to a stat-tile-only strip. */
+export function pickComponentStripField(facts) {
+  const columns = [];
+  const seen = new Set();
+  for (const fact of facts) {
+    for (const key of Object.keys(fact.Fields ?? {})) {
+      if (!seen.has(key)) {
+        seen.add(key);
+        columns.push(key);
+      }
+    }
+  }
+  for (const col of columns) {
+    if (SENSITIVE_KEY_PATTERN.test(col)) continue;
+    const counts = new Map();
+    let nonEmpty = 0;
+    for (const fact of facts) {
+      const value = fact.Fields?.[col];
+      if (value == null || value === "") continue;
+      nonEmpty += 1;
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+    if (counts.size >= 2 && counts.size <= 8 && counts.size < nonEmpty) {
+      return { field: col, counts: [...counts.entries()].sort((a, b) => b[1] - a[1]) };
+    }
+  }
+  return null;
+}
+
 export function countFactsBySubArtifact(facts) {
   const counts = new Map();
   for (const fact of facts) {
@@ -80,4 +121,84 @@ export function footprintElapsedMinutes(entries, scanStartUtc) {
     const elapsed = Number.isFinite(startMs) && Number.isFinite(t) ? Math.max(0, (t - startMs) / 60000) : 0;
     return { ...entry, elapsedMinutes: elapsed };
   });
+}
+
+/** Cumulative footprint-entry count over elapsed time, for the "cumulative
+ * stepped line" chart structure (UI.md §8, footprint-timeline pairing). Entry
+ * order is scan-chronological already (data contract — never re-sorted), so a
+ * running count is just an index+1 at each entry's elapsed-minute position. */
+export function footprintCumulative(elapsedEntries) {
+  return elapsedEntries.map((entry, i) => ({ x: entry.elapsedMinutes, y: i + 1 }));
+}
+
+/** Facts grouped by module, for the sunburst's inner ring (module) and outer
+ * ring (sub-artifact) — see charts.js's renderFactsSunburst. Preserves the
+ * `modules` array's own order (registry order), not a recount/resort. */
+export function factsByModuleTotal(facts, modules) {
+  const perModule = new Map(modules.map((m) => [m.Id, 0]));
+  for (const fact of facts) {
+    perModule.set(fact.ModuleId, (perModule.get(fact.ModuleId) ?? 0) + 1);
+  }
+  return modules.map((m) => [m.DisplayName, perModule.get(m.Id) ?? 0]).filter(([, n]) => n > 0);
+}
+
+/** Facts grouped by module → sub-artifact with per-module ordering preserved,
+ * for the sunburst outer ring and the treemap's two-level tree. */
+export function factsBySubArtifactGrouped(facts, modules, factsByModule) {
+  const rows = [];
+  for (const mod of modules) {
+    const subArtifacts = factsByModule.get(mod.Id);
+    if (!subArtifacts) continue;
+    for (const [sub, list] of subArtifacts.entries()) {
+      rows.push({ module: mod.DisplayName, subArtifact: sub, count: list.length });
+    }
+  }
+  return rows;
+}
+
+/** Fact.cs has no per-fact Severity field yet (docs/report-data-contract.md
+ * "known schema gap") — only the two-way Classification split. The same
+ * conservative mapping already used for the classification badge
+ * (facts-table.js) is reused here for the dashboard's severity-mix chart:
+ * SystemContextMetric -> Low/informational, ThreatAnomaly -> High. Medium and
+ * Critical/CSAM always read 0 until the analyzer layer starts emitting a real
+ * scored severity tier — rendered honestly rather than invented client-side. */
+/** Per-module breakdown of the same conservative severity mapping, for the
+ * severity-mix chart's stacked-bar structure (one bar per module). */
+export function severityMixByModule(facts, modules) {
+  const perModule = new Map(modules.map((m) => [m.Id, { low: 0, high: 0 }]));
+  for (const fact of facts) {
+    const bucket = perModule.get(fact.ModuleId);
+    if (!bucket) continue;
+    if (fact.Classification === "ThreatAnomaly") bucket.high += 1;
+    else bucket.low += 1;
+  }
+  const present = modules.filter((m) => {
+    const b = perModule.get(m.Id);
+    return b && (b.low > 0 || b.high > 0);
+  });
+  return {
+    moduleLabels: present.map((m) => m.DisplayName),
+    seriesByTier: {
+      Low: present.map((m) => perModule.get(m.Id).low),
+      Medium: present.map(() => 0),
+      High: present.map((m) => perModule.get(m.Id).high),
+      Critical: present.map(() => 0),
+    },
+  };
+}
+
+export function severityMixCounts(facts) {
+  let low = 0;
+  let high = 0;
+  for (const fact of facts) {
+    if (fact.Classification === "ThreatAnomaly") high += 1;
+    else low += 1;
+  }
+  return [
+    ["Low", low],
+    ["Medium", 0],
+    ["High", high],
+    ["Critical", 0],
+  ];
 }
