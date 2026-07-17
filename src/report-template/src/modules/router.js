@@ -13,7 +13,15 @@
  */
 export function initRouter({ viewIds, defaultViewId, onChange }) {
   function resolveId() {
-    const raw = decodeURIComponent(location.hash.replace(/^#/, ""));
+    let raw;
+    try {
+      raw = decodeURIComponent(location.hash.replace(/^#/, ""));
+    } catch {
+      // A mangled percent-escape (e.g. a lone "%" or "%zz") makes
+      // decodeURIComponent throw URIError — fall back to the default view
+      // instead of blanking the whole report.
+      raw = "";
+    }
     return viewIds.has(raw) ? raw : defaultViewId;
   }
 

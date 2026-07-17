@@ -1,0 +1,588 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+
+namespace ForenSight.Modules.Crossplatform;
+
+/// <summary>
+/// Chromium-family sub-collector for Browser Artifacts (docs/gateways/browser-artifacts.md,
+/// approval rider: Chrome, Edge, Brave, Opera, Opera GX, Vivaldi — same on-disk format,
+/// different profile roots per §4). Genuinely cross-platform: the acquisition and parsing code
+/// is identical on every OS (Microsoft.Data.Sqlite + System.Text.Json), only the profile-root
+/// resolution differs, so this lives as one file rather than three near-duplicate per-OS stubs.
+///
+/// Row caps on every SQL query are a deliberate Live Triage scope guard (§5 #8 — metadata +
+/// parse only, minutes budget, not exhaustive reconstruction); Lab Mode paging/streaming is the
+/// upgrade path if a profile's history genuinely exceeds the cap.
+/// </summary>
+internal static class ChromiumBrowserCollector
+{
+    private const int RowCap = 10_000;
+
+    private const string SubHistory = "Browsing History";
+    private const string SubDownloads = "Downloads";
+    private const string SubSearchTerms = "Search Terms";
+    private const string SubBookmarks = "Bookmarks";
+    private const string SubCookies = "Cookies (Metadata)";
+    private const string SubAutofill = "Autofill (Metadata)";
+    private const string SubLogins = "Saved Logins (Metadata)";
+    private const string SubExtensions = "Extensions";
+    private const string SubSessions = "Open Tabs / Sessions";
+    private const string SubCache = "Cache (Metadata)";
+    private const string SubDisclosure = "Recoverability Disclosure";
+
+    /// <summary>
+    /// <see cref="CacheBase"/> is set only where the OS keeps browser cache OUTSIDE the profile
+    /// directory (macOS ~/Library/Caches, Linux ~/.cache) — discovered against real Chrome/Brave
+    /// installs on this Mac (§7's "cache metadata only" was returning zero facts because
+    /// ReadCacheMetadata originally only ever looked under the profile dir; Windows genuinely
+    /// keeps Cache nested under User Data\&lt;Profile&gt;\Cache so needs no separate base there).
+    /// </summary>
+    private readonly record struct ChromiumRoot(string Browser, string Path, bool MultiProfile, string? CacheBase = null);
+
+    public static async Task<IReadOnlyList<Fact>> CollectAsync(
+        string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+        var homes = BrowserHomes.ResolveHomeDirectories(moduleId, context);
+        var anyProfile = false;
+
+        foreach (var home in homes)
+        {
+            foreach (var root in DiscoverRoots(context.HostOs, home))
+            {
+                // DiscoverProfileDirs itself now absorbs EPERM/IO failures enumerating the
+                // profile root (see its own try/catch). This is a second, cheap layer at the
+                // one call site that actually holds a FootprintLog — belt-and-suspenders so a
+                // future change to the pure discovery function can't silently regress into
+                // aborting the whole scan over one bad browser root, and so the skip gets a
+                // footprint entry (matching SubArtifactRunner's skip-and-log pattern one level
+                // down, for individual sub-artifacts).
+                List<(string Browser, string ProfileDir, string? CacheDir)> profiles;
+                try
+                {
+                    profiles = DiscoverProfileDirs(root).ToList();
+                }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+                {
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"{root.Browser} profile discovery: skipped root '{root.Path}' — {ex.GetType().Name}: {ex.Message}");
+                    continue;
+                }
+
+                foreach (var (browser, profileDir, cacheDir) in profiles)
+                {
+                    anyProfile = true;
+                    await CollectProfileAsync(moduleId, browser, profileDir, cacheDir, scratchDir, facts, context, ct);
+                }
+            }
+        }
+
+        if (anyProfile)
+            facts.Add(DisclosureFact(moduleId, "Chromium-family"));
+
+        return facts;
+    }
+
+    // ---- Profile discovery (gateway §4) ----------------------------------------------------
+    private static IEnumerable<ChromiumRoot> DiscoverRoots(HostOs os, string home)
+    {
+        switch (os)
+        {
+            case HostOs.Windows:
+                var local = System.IO.Path.Combine(home, "AppData", "Local");
+                var roaming = System.IO.Path.Combine(home, "AppData", "Roaming");
+                yield return new ChromiumRoot("Chrome", System.IO.Path.Combine(local, "Google", "Chrome", "User Data"), true);
+                yield return new ChromiumRoot("Edge", System.IO.Path.Combine(local, "Microsoft", "Edge", "User Data"), true);
+                yield return new ChromiumRoot("Brave", System.IO.Path.Combine(local, "BraveSoftware", "Brave-Browser", "User Data"), true);
+                yield return new ChromiumRoot("Vivaldi", System.IO.Path.Combine(local, "Vivaldi", "User Data"), true);
+                yield return new ChromiumRoot("Opera", System.IO.Path.Combine(roaming, "Opera Software", "Opera Stable"), false);
+                yield return new ChromiumRoot("Opera GX", System.IO.Path.Combine(roaming, "Opera Software", "Opera GX Stable"), false);
+                break;
+            case HostOs.MacOS:
+                var support = System.IO.Path.Combine(home, "Library", "Application Support");
+                var macCaches = System.IO.Path.Combine(home, "Library", "Caches");
+                yield return new ChromiumRoot("Chrome", System.IO.Path.Combine(support, "Google", "Chrome"), true, System.IO.Path.Combine(macCaches, "Google", "Chrome"));
+                yield return new ChromiumRoot("Edge", System.IO.Path.Combine(support, "Microsoft Edge"), true, System.IO.Path.Combine(macCaches, "Microsoft Edge"));
+                yield return new ChromiumRoot("Brave", System.IO.Path.Combine(support, "BraveSoftware", "Brave-Browser"), true, System.IO.Path.Combine(macCaches, "BraveSoftware", "Brave-Browser"));
+                yield return new ChromiumRoot("Vivaldi", System.IO.Path.Combine(support, "Vivaldi"), true, System.IO.Path.Combine(macCaches, "Vivaldi"));
+                yield return new ChromiumRoot("Opera", System.IO.Path.Combine(support, "com.operasoftware.Opera"), false);
+                yield return new ChromiumRoot("Opera GX", System.IO.Path.Combine(support, "com.operasoftware.OperaGX"), false);
+                break;
+            case HostOs.Linux:
+                var config = System.IO.Path.Combine(home, ".config");
+                var linuxCache = System.IO.Path.Combine(home, ".cache");
+                yield return new ChromiumRoot("Chrome", System.IO.Path.Combine(config, "google-chrome"), true, System.IO.Path.Combine(linuxCache, "google-chrome"));
+                yield return new ChromiumRoot("Edge", System.IO.Path.Combine(config, "microsoft-edge"), true, System.IO.Path.Combine(linuxCache, "microsoft-edge"));
+                yield return new ChromiumRoot("Brave", System.IO.Path.Combine(config, "BraveSoftware", "Brave-Browser"), true, System.IO.Path.Combine(linuxCache, "BraveSoftware", "Brave-Browser"));
+                yield return new ChromiumRoot("Vivaldi", System.IO.Path.Combine(config, "vivaldi"), true, System.IO.Path.Combine(linuxCache, "vivaldi"));
+                yield return new ChromiumRoot("Opera", System.IO.Path.Combine(config, "opera"), false);
+                break;
+        }
+    }
+
+    private static IEnumerable<(string Browser, string ProfileDir, string? CacheDir)> DiscoverProfileDirs(ChromiumRoot root)
+    {
+        if (!Directory.Exists(root.Path))
+            yield break;
+
+        if (!root.MultiProfile)
+        {
+            if (LooksLikeProfile(root.Path))
+                yield return (root.Browser, root.Path, root.CacheBase);
+            yield break;
+        }
+
+        // Materialized (not deferred) and try/caught here — a `yield return` may not appear
+        // inside a try block with a catch clause, so the EPERM/IO failure has to be absorbed
+        // before any yielding starts. A permission-denied or otherwise unreadable profile ROOT
+        // (e.g. a "User Data" folder the current user can't list) must skip that root, never
+        // throw out of profile discovery and abort the whole scan (gateway §4/§5).
+        string[] entries;
+        try
+        {
+            entries = Directory.GetDirectories(root.Path);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            entries = Array.Empty<string>();
+        }
+
+        foreach (var dir in entries)
+        {
+            var name = System.IO.Path.GetFileName(dir);
+            if ((name == "Default" || name.StartsWith("Profile ", StringComparison.Ordinal)) && LooksLikeProfile(dir))
+                yield return (root.Browser, dir, root.CacheBase is null ? null : System.IO.Path.Combine(root.CacheBase, name));
+        }
+    }
+
+    private static bool LooksLikeProfile(string dir) =>
+        File.Exists(System.IO.Path.Combine(dir, "Preferences")) || File.Exists(System.IO.Path.Combine(dir, "History"));
+
+    // ---- Per-profile collection -------------------------------------------------------------
+    private static async Task CollectProfileAsync(
+        string moduleId, string browser, string profileDir, string? cacheDir, string scratchDir,
+        List<Fact> facts, CollectionContext context, CancellationToken ct)
+    {
+        using (var historyConn = await BrowserSqliteAcquisition.OpenAsync(
+                   System.IO.Path.Combine(profileDir, "History"), scratchDir, moduleId, SubHistory, context.Footprint, ct))
+        {
+            if (historyConn is not null)
+            {
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubHistory,
+                    () => Task.FromResult(ReadHistory(historyConn, moduleId, browser, profileDir)), ct);
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDownloads,
+                    () => Task.FromResult(ReadDownloads(historyConn, moduleId, browser, profileDir)), ct);
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSearchTerms,
+                    () => Task.FromResult(ReadSearchTerms(historyConn, moduleId, browser, profileDir)), ct);
+            }
+        }
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, SubBookmarks,
+            () => Task.FromResult(ReadBookmarks(moduleId, browser, profileDir)), ct);
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, SubExtensions,
+            () => Task.FromResult(ReadExtensions(moduleId, browser, profileDir)), ct);
+
+        // Cookies live under Network/Cookies since Chrome ~96; fall back to the legacy path.
+        var cookiesPath = System.IO.Path.Combine(profileDir, "Network", "Cookies");
+        if (!File.Exists(cookiesPath))
+            cookiesPath = System.IO.Path.Combine(profileDir, "Cookies");
+        using (var cookiesConn = await BrowserSqliteAcquisition.OpenAsync(
+                   cookiesPath, scratchDir, moduleId, SubCookies, context.Footprint, ct))
+        {
+            if (cookiesConn is not null)
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
+                    () => Task.FromResult(ReadCookies(cookiesConn, moduleId, browser, profileDir)), ct);
+        }
+
+        using (var webDataConn = await BrowserSqliteAcquisition.OpenAsync(
+                   System.IO.Path.Combine(profileDir, "Web Data"), scratchDir, moduleId, SubAutofill, context.Footprint, ct))
+        {
+            if (webDataConn is not null)
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubAutofill,
+                    () => Task.FromResult(ReadAutofill(webDataConn, moduleId, browser, profileDir)), ct);
+        }
+
+        using (var loginConn = await BrowserSqliteAcquisition.OpenAsync(
+                   System.IO.Path.Combine(profileDir, "Login Data"), scratchDir, moduleId, SubLogins, context.Footprint, ct))
+        {
+            if (loginConn is not null)
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubLogins,
+                    () => Task.FromResult(ReadLogins(loginConn, moduleId, browser, profileDir)), ct);
+        }
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSessions,
+            () => Task.FromResult(ReadSessionMetadata(moduleId, browser, profileDir)), ct);
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCache,
+            () => Task.FromResult(ReadCacheMetadata(moduleId, browser, profileDir, cacheDir)), ct);
+    }
+
+    // ---- History / Downloads / Search terms (History DB) ------------------------------------
+    private static IReadOnlyList<Fact> ReadHistory(SqliteConnection conn, string moduleId, string browser, string profileDir)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT url, title, visit_count, last_visit_time FROM urls ORDER BY last_visit_time DESC LIMIT {RowCap};";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            facts.Add(new Fact(moduleId, SubHistory, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = browser,
+                    ["profile"] = System.IO.Path.GetFileName(profileDir),
+                    ["url"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                    ["title"] = reader.IsDBNull(1) ? null : reader.GetString(1),
+                    ["visit_count"] = reader.IsDBNull(2) ? null : reader.GetInt64(2).ToString(),
+                    ["last_visit_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
+                }));
+        }
+        return facts;
+    }
+
+    private static IReadOnlyList<Fact> ReadDownloads(SqliteConnection conn, string moduleId, string browser, string profileDir)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT target_path, tab_url, start_time, end_time, received_bytes, total_bytes, danger_type, state FROM downloads LIMIT {RowCap};";
+        try
+        {
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                facts.Add(new Fact(moduleId, SubDownloads, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["browser"] = browser,
+                        ["profile"] = System.IO.Path.GetFileName(profileDir),
+                        ["target_path"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                        ["source_url"] = reader.IsDBNull(1) ? null : reader.GetString(1),
+                        ["start_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))?.ToString("O"),
+                        ["end_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
+                        ["received_bytes"] = reader.IsDBNull(4) ? null : reader.GetInt64(4).ToString(),
+                        ["total_bytes"] = reader.IsDBNull(5) ? null : reader.GetInt64(5).ToString(),
+                        ["danger_type"] = reader.IsDBNull(6) ? null : reader.GetInt64(6).ToString(),
+                        ["state"] = reader.IsDBNull(7) ? null : reader.GetInt64(7).ToString(),
+                    }));
+            }
+        }
+        catch (SqliteException)
+        {
+            // Older/newer schema without this exact column set — skip this sub-artifact only.
+        }
+        return facts;
+    }
+
+    private static IReadOnlyList<Fact> ReadSearchTerms(SqliteConnection conn, string moduleId, string browser, string profileDir)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT kst.term, u.url FROM keyword_search_terms kst JOIN urls u ON u.id = kst.url_id LIMIT {RowCap};";
+        try
+        {
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                facts.Add(new Fact(moduleId, SubSearchTerms, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["browser"] = browser,
+                        ["profile"] = System.IO.Path.GetFileName(profileDir),
+                        ["term"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                        ["url"] = reader.IsDBNull(1) ? null : reader.GetString(1),
+                    }));
+            }
+        }
+        catch (SqliteException)
+        {
+        }
+        return facts;
+    }
+
+    // ---- Cookies / Autofill / Logins (metadata only, §5 #4) ---------------------------------
+    private static IReadOnlyList<Fact> ReadCookies(SqliteConnection conn, string moduleId, string browser, string profileDir)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT host_key, name, path, creation_utc, expires_utc, is_secure, is_httponly FROM cookies LIMIT {RowCap};";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            facts.Add(new Fact(moduleId, SubCookies, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = browser,
+                    ["profile"] = System.IO.Path.GetFileName(profileDir),
+                    ["host"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                    ["name"] = reader.IsDBNull(1) ? null : reader.GetString(1),
+                    ["path"] = reader.IsDBNull(2) ? null : reader.GetString(2),
+                    ["created_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
+                    ["expires_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(4) ? null : reader.GetInt64(4))?.ToString("O"),
+                    ["secure"] = reader.IsDBNull(5) ? null : (reader.GetInt64(5) != 0).ToString(),
+                    ["http_only"] = reader.IsDBNull(6) ? null : (reader.GetInt64(6) != 0).ToString(),
+                    ["value"] = "not collected (metadata only — §5 #4)",
+                }));
+        }
+        return facts;
+    }
+
+    private static IReadOnlyList<Fact> ReadAutofill(SqliteConnection conn, string moduleId, string browser, string profileDir)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT name, count, date_created, date_last_used FROM autofill LIMIT {RowCap};";
+        try
+        {
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                facts.Add(new Fact(moduleId, SubAutofill, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["browser"] = browser,
+                        ["profile"] = System.IO.Path.GetFileName(profileDir),
+                        ["field_name"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                        ["times_used"] = reader.IsDBNull(1) ? null : reader.GetInt64(1).ToString(),
+                        ["date_created_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))?.ToString("O"),
+                        ["date_last_used_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
+                        ["value"] = "not collected (metadata only — §5 #4)",
+                    }));
+            }
+        }
+        catch (SqliteException)
+        {
+        }
+        return facts;
+    }
+
+    private static IReadOnlyList<Fact> ReadLogins(SqliteConnection conn, string moduleId, string browser, string profileDir)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT origin_url, username_value, date_created, length(password_value) FROM logins LIMIT {RowCap};";
+        try
+        {
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                facts.Add(new Fact(moduleId, SubLogins, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["browser"] = browser,
+                        ["profile"] = System.IO.Path.GetFileName(profileDir),
+                        ["origin_url"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                        ["username_present"] = (!reader.IsDBNull(1) && reader.GetString(1).Length > 0).ToString(),
+                        ["date_created_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))?.ToString("O"),
+                        ["password_blob_present"] = (!reader.IsDBNull(3) && reader.GetInt64(3) > 0).ToString(),
+                    }));
+            }
+        }
+        catch (SqliteException)
+        {
+            // Login Data is frequently locked more aggressively than History; a query-level
+            // failure here degrades just this sub-artifact.
+        }
+        return facts;
+    }
+
+    // ---- Bookmarks (JSON) --------------------------------------------------------------------
+    private static IReadOnlyList<Fact> ReadBookmarks(string moduleId, string browser, string profileDir)
+    {
+        var path = System.IO.Path.Combine(profileDir, "Bookmarks");
+        if (!File.Exists(path))
+            return Array.Empty<Fact>();
+
+        // Read-only, share-permissive — the profile may be open in a running browser.
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var doc = JsonDocument.Parse(stream);
+        var facts = new List<Fact>();
+        if (doc.RootElement.TryGetProperty("roots", out var roots))
+            foreach (var root in roots.EnumerateObject())
+                WalkBookmarkNode(root.Value, root.Name, moduleId, browser, profileDir, facts);
+        return facts;
+    }
+
+    private static void WalkBookmarkNode(JsonElement node, string folderPath, string moduleId, string browser, string profileDir, List<Fact> facts)
+    {
+        if (facts.Count >= RowCap)
+            return;
+
+        var type = JsonHelpers.GetString(node, "type");
+        if (type == "url")
+        {
+            facts.Add(new Fact(moduleId, SubBookmarks, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = browser,
+                    ["profile"] = System.IO.Path.GetFileName(profileDir),
+                    ["name"] = JsonHelpers.GetString(node, "name"),
+                    ["url"] = JsonHelpers.GetString(node, "url"),
+                    ["folder"] = folderPath,
+                    ["date_added_utc"] = ParseChromeTimeString(JsonHelpers.GetString(node, "date_added"))?.ToString("O"),
+                }));
+        }
+        else if (type == "folder" && node.TryGetProperty("children", out var children))
+        {
+            var name = JsonHelpers.GetString(node, "name") ?? folderPath;
+            foreach (var child in children.EnumerateArray())
+                WalkBookmarkNode(child, $"{folderPath}/{name}", moduleId, browser, profileDir, facts);
+        }
+    }
+
+    private static DateTimeOffset? ParseChromeTimeString(string? value) =>
+        long.TryParse(value, out var micros) ? BrowserSqliteAcquisition.FromChromeTime(micros) : null;
+
+    // ---- Extensions (from Preferences JSON) --------------------------------------------------
+    private static IReadOnlyList<Fact> ReadExtensions(string moduleId, string browser, string profileDir)
+    {
+        // Chrome writes per-extension settings (manifest, install state, from_webstore) into
+        // "Secure Preferences", not "Preferences" — "Preferences" only carries a thin
+        // extensions.{alerts,pinned_extensions,...} summary with no per-extension settings map.
+        // Fall back to "Preferences" for older/rarer profiles that still keep it there.
+        var path = System.IO.Path.Combine(profileDir, "Secure Preferences");
+        if (!File.Exists(path))
+            path = System.IO.Path.Combine(profileDir, "Preferences");
+        if (!File.Exists(path))
+            return Array.Empty<Fact>();
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var doc = JsonDocument.Parse(stream);
+        var facts = new List<Fact>();
+        if (doc.RootElement.TryGetProperty("extensions", out var extensions) &&
+            extensions.TryGetProperty("settings", out var settings))
+        {
+            foreach (var entry in settings.EnumerateObject())
+            {
+                var manifest = entry.Value.TryGetProperty("manifest", out var m) ? m : (JsonElement?)null;
+                facts.Add(new Fact(moduleId, SubExtensions, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["browser"] = browser,
+                        ["profile"] = System.IO.Path.GetFileName(profileDir),
+                        ["extension_id"] = entry.Name,
+                        ["name"] = manifest is { } man ? JsonHelpers.GetString(man, "name") : null,
+                        ["version"] = manifest is { } man2 ? JsonHelpers.GetString(man2, "version") : null,
+                        ["from_webstore"] = JsonHelpers.GetBool(entry.Value, "from_webstore")?.ToString(),
+                        ["state"] = entry.Value.TryGetProperty("state", out var st) ? st.ToString() : null,
+                    }));
+            }
+        }
+        return facts;
+    }
+
+    // ---- Sessions/open tabs — directory metadata only (SNSS command parsing deferred) --------
+    private static IReadOnlyList<Fact> ReadSessionMetadata(string moduleId, string browser, string profileDir)
+    {
+        // ponytail: full SNSS command-level parsing (extracting each tab's navigation URL)
+        // is a meaningful binary-format investment beyond this round's "where cheaply
+        // parseable" bar (gateway §"Freely-readable facts"); file-level metadata (which
+        // session files exist, when they last changed) is the cheap slice and is what's
+        // collected here. Upgrade path: SNSS command-stream parser if tab-level URLs become
+        // a real triage need.
+        var sessionsDir = System.IO.Path.Combine(profileDir, "Sessions");
+        if (!Directory.Exists(sessionsDir))
+            return Array.Empty<Fact>();
+
+        var facts = new List<Fact>();
+        foreach (var file in Directory.EnumerateFiles(sessionsDir).Take(RowCap))
+        {
+            FileInfo info;
+            try { info = new FileInfo(file); }
+            catch (IOException) { continue; }
+
+            facts.Add(new Fact(moduleId, SubSessions, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = browser,
+                    ["profile"] = System.IO.Path.GetFileName(profileDir),
+                    ["session_file"] = System.IO.Path.GetFileName(file),
+                    ["size_bytes"] = info.Length.ToString(),
+                    ["last_write_utc"] = info.LastWriteTimeUtc.ToString("O"),
+                }));
+        }
+        return facts;
+    }
+
+    // ---- Cache — directory-level metadata only, never carved blob content -------------------
+    private static IReadOnlyList<Fact> ReadCacheMetadata(string moduleId, string browser, string profileDir, string? externalCacheDir)
+    {
+        // externalCacheDir (when set) is the profile-named directory under the OS's real cache
+        // root (macOS ~/Library/Caches/<vendor>/<product>/Default, Linux ~/.cache/...) — the
+        // SAME shape as profileDir, just rooted differently. Chrome nests actual cache entries
+        // one or two levels under THAT: <base>/Cache/Cache_Data/<entries> (Simple Cache, current
+        // format) or <base>/Cache/<entries> (older block-file format). Confirmed against a real
+        // ~27k-entry Cache_Data on this Mac — the base directory itself only ever holds a stray
+        // .DS_Store, never the entries.
+        var bases = new[] { externalCacheDir, profileDir }.Where(b => b is not null).Cast<string>();
+        var candidates = bases.SelectMany(b => new[]
+        {
+            System.IO.Path.Combine(b, "Cache", "Cache_Data"),
+            System.IO.Path.Combine(b, "Cache"),
+        });
+        var cacheDir = candidates.FirstOrDefault(Directory.Exists);
+        if (cacheDir is null)
+            return Array.Empty<Fact>();
+
+        // A real Simple Cache directory routinely holds tens of thousands of entries (e.g.
+        // ~27k on a normal daily-driver profile) — cap the walk so this stays a Live Triage
+        // "minutes not hours" stat, not an unbounded directory crawl. Beyond the cap the
+        // aggregate is an honest sample, not a full count (RowCap-consistent with every other
+        // sub-artifact's row limit).
+        long entryCount = 0, totalSize = 0;
+        var sampled = false;
+        DateTime mostRecent = DateTime.MinValue;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(cacheDir))
+            {
+                if (entryCount >= RowCap)
+                {
+                    sampled = true;
+                    break;
+                }
+                entryCount++;
+                var info = new FileInfo(file);
+                totalSize += info.Length;
+                if (info.LastWriteTimeUtc > mostRecent)
+                    mostRecent = info.LastWriteTimeUtc;
+            }
+        }
+        catch (IOException)
+        {
+            return Array.Empty<Fact>();
+        }
+
+        if (entryCount == 0)
+            return Array.Empty<Fact>();
+
+        return new List<Fact>
+        {
+            new(moduleId, SubCache, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = browser,
+                    ["profile"] = System.IO.Path.GetFileName(profileDir),
+                    ["entry_count"] = sampled ? $"{entryCount}+ (sampled)" : entryCount.ToString(),
+                    ["total_size_bytes"] = sampled ? $"{totalSize}+ (sampled)" : totalSize.ToString(),
+                    ["most_recent_write_utc"] = mostRecent == DateTime.MinValue ? null : mostRecent.ToString("O"),
+                    ["note"] = "directory-level metadata only — cache blob content never carved on-scene",
+                }),
+        };
+    }
+
+    private static Fact DisclosureFact(string moduleId, string family) =>
+        new(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["browser_family"] = family,
+                ["statement"] = "Deleted browsing history and private/incognito sessions leave no on-disk " +
+                                 "record in the profile stores this collector reads and are generally " +
+                                 "unrecoverable without WAL/unallocated-space carving (Lab Mode / AXIOM-class " +
+                                 "tooling). Not collected on-scene; flagged rather than silently omitted " +
+                                 "(docs/gateways/browser-artifacts.md §7).",
+            });
+
+}

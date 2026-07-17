@@ -79,18 +79,34 @@ export function categoricalColorFor(index) {
   return cycle % 2 === 1 ? lightenHex(color, step) : darkenHex(color, step);
 }
 
+// Assignment is process-wide (module-level state, not per-call), keyed by
+// label and first-seen order — so a sub-artifact keeps the same color
+// everywhere it's drawn: the global Dashboard's chart, the Modules overview,
+// and every individual module's own dashboard all call categoricalColorMap
+// with their own local label order, and once >1 module exists those orders
+// disagree (module A's sub-artifacts interleave with module B's). Resetting
+// the index to 0 on every call (the old behavior) made colors diverge
+// between those call sites; a shared registry that only ever grows fixes it.
+const globalColorAssignments = new Map();
+let nextGlobalColorIndex = 0;
+
 /** Stable label -> color map for a categorical chart family that can be
  * re-rendered in multiple structures (e.g. facts-per-sub-artifact's
- * bar/sunburst/treemap trio, UI.md §8 v2.3's chart ⋮ switcher). Callers on
- * every structure pass the SAME canonical label order in, so a given
- * category's color never changes when the user switches structures — order
- * within `labelsInCanonicalOrder` need not match a particular chart's own
- * sort (e.g. the bar chart sorts by count, the treemap groups by module),
- * only the mapping matters. */
+ * bar/sunburst/treemap trio, UI.md §8 v2.3's chart ⋮ switcher) AND across
+ * different call sites (global Dashboard vs. Modules overview vs. a single
+ * module's own dashboard). Colors are assigned once per label, in first-seen
+ * order across the whole report render, and never reassigned — order within
+ * `labelsInCanonicalOrder` need not match a particular chart's own sort
+ * (e.g. the bar chart sorts by count, the treemap groups by module), only
+ * the mapping matters. */
 export function categoricalColorMap(labelsInCanonicalOrder) {
   const map = new Map();
-  labelsInCanonicalOrder.forEach((label, i) => {
-    if (!map.has(label)) map.set(label, categoricalColorFor(i));
+  labelsInCanonicalOrder.forEach((label) => {
+    if (!globalColorAssignments.has(label)) {
+      globalColorAssignments.set(label, categoricalColorFor(nextGlobalColorIndex));
+      nextGlobalColorIndex += 1;
+    }
+    map.set(label, globalColorAssignments.get(label));
   });
   return map;
 }

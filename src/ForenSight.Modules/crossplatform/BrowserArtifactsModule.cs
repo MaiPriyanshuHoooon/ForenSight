@@ -1,0 +1,73 @@
+using ForenSight.Core;
+using ForenSight.Modules.MacOS;
+
+namespace ForenSight.Modules.Crossplatform;
+
+/// <summary>
+/// Browser Artifacts — Gateway Review #2 (docs/gateways/browser-artifacts.md), approved
+/// 2026-07-17, Option C (hybrid per-OS access tier + artifact-typed routing), approval rider
+/// adding Opera/Opera GX/Vivaldi to the Chromium family. One registry-visible parent module
+/// fanning out to per-browser sub-collectors (Chromium family + Firefox run on every OS; Safari
+/// is macOS-only and internally OS-gated) — mirrors OsMetricsModule's parent/sub-collector shape.
+/// </summary>
+public sealed class BrowserArtifactsModule : ICollectorModule
+{
+    public string Id => "crossplatform.browser";
+    public string DisplayName => "Browser Artifacts";
+
+    public IReadOnlySet<HostOs> SupportedOs { get; } =
+        new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
+
+    public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
+    {
+        // Runtime OS gate (§4): return empty cleanly on an unsupported host, never throw.
+        if (!SupportedOs.Contains(context.HostOs))
+            return Array.Empty<Fact>();
+
+        context.Progress.SetPhase("Command Execution");
+
+        // Gateway §5 #2: locked-DB byte copies live in a scratch-scoped temp location — never
+        // the target volume, never in-memory-only (SQLite needs a real file path to replay a
+        // WAL against). Created fresh per scan, deleted before this method returns regardless
+        // of outcome — nothing survives the run (§3 ephemeral state).
+        var scratchDir = Path.Combine(Path.GetTempPath(), "forensight-browser-scratch-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(scratchDir);
+
+        context.Footprint.Record(FootprintKind.Other, Id,
+            "macOS/Linux profile reads use a read-only shared FileStream handle (no raw-volume " +
+            "reader exists on Unix in v1 — Gateway #1 did not build one). atime is preserved on " +
+            "the default relatime/noatime mount policy most macOS/Linux volumes use; a possible " +
+            "atime touch on a strictatime-mounted volume is disclosed here rather than hidden " +
+            "(gateway §5 #2). Windows has no raw-volume NTFS reader either (same unbuilt Gateway " +
+            "#1 machinery) — EVERY Windows read (the immutable SQLite open, and every FileStream " +
+            "read of Bookmarks/Preferences/Local State/sessionstore-style files) goes through the " +
+            "standard file API, not a raw sector read, and may therefore update atime unless the " +
+            "volume/host has NtfsDisableLastAccessUpdate set; disclosed here for the same reason " +
+            "as the Unix case, not hidden. A hard exclusive lock on Windows would additionally " +
+            "require that same unbuilt raw-volume reader to recover and is skipped-and-logged per " +
+            "profile instead (see BrowserSqliteAcquisition).");
+
+        var facts = new List<Fact>();
+        try
+        {
+            var chromium = await ChromiumBrowserCollector.CollectAsync(Id, scratchDir, context, cancellationToken);
+            facts.AddRange(chromium);
+
+            var firefox = await FirefoxBrowserCollector.CollectAsync(Id, scratchDir, context, cancellationToken);
+            facts.AddRange(firefox);
+
+            // Safari is internally OS-gated (returns empty cleanly on Windows/Linux) — called
+            // unconditionally here, same pattern as OsMetricsModule's per-OS routing.
+            var safari = await SafariBrowserCollector.CollectAsync(Id, scratchDir, context, cancellationToken);
+            facts.AddRange(safari);
+        }
+        finally
+        {
+            try { Directory.Delete(scratchDir, recursive: true); }
+            catch (IOException) { /* best-effort scratch cleanup; nothing here is target data */ }
+            catch (UnauthorizedAccessException) { /* same */ }
+        }
+
+        return facts;
+    }
+}

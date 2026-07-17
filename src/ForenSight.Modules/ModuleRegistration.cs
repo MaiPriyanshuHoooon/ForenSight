@@ -16,6 +16,7 @@ public static class ModuleRegistration
     public static ModuleRegistry RegisterDefaults(this ModuleRegistry registry)
     {
         registry.Register(new OsMetricsModule());
+        registry.Register(new BrowserArtifactsModule());
         return registry;
     }
 }

@@ -1,0 +1,417 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+
+namespace ForenSight.Modules.Crossplatform;
+
+/// <summary>
+/// Firefox sub-collector for Browser Artifacts (docs/gateways/browser-artifacts.md §"Firefox").
+/// profiles.ini discovery → places.sqlite (history/downloads/bookmarks), cookies.sqlite
+/// (metadata), formhistory.sqlite (metadata), extensions.json, sessionstore.jsonlz4 (Mozilla
+/// LZ4 — decoded in-process via <see cref="MozLz4"/>, no new NuGet dependency). Cross-platform
+/// like the Chromium collector: only the profiles.ini root differs by OS.
+/// </summary>
+internal static class FirefoxBrowserCollector
+{
+    private const int RowCap = 10_000;
+    private const int DownloadVisitType = 7; // moz_historyvisits.visit_type == TRANSITION_DOWNLOAD
+
+    private const string SubHistory = "Browsing History";
+    private const string SubDownloads = "Downloads";
+    private const string SubBookmarks = "Bookmarks";
+    private const string SubCookies = "Cookies (Metadata)";
+    private const string SubFormHistory = "Autofill (Metadata)";
+    private const string SubExtensions = "Extensions";
+    private const string SubSessions = "Open Tabs / Sessions";
+    private const string SubDisclosure = "Recoverability Disclosure";
+
+    public static async Task<IReadOnlyList<Fact>> CollectAsync(
+        string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+        var homes = BrowserHomes.ResolveHomeDirectories(moduleId, context);
+        var anyProfile = false;
+
+        foreach (var home in homes)
+        {
+            var root = FirefoxRoot(context.HostOs, home);
+            if (root is null)
+                continue;
+
+            foreach (var profileDir in DiscoverProfileDirs(root, moduleId, context.Footprint))
+            {
+                anyProfile = true;
+                await CollectProfileAsync(moduleId, profileDir, scratchDir, facts, context, ct);
+            }
+        }
+
+        if (anyProfile)
+            facts.Add(DisclosureFact(moduleId));
+
+        return facts;
+    }
+
+    // ---- Profile discovery (gateway §4 — profiles.ini) --------------------------------------
+    private static string? FirefoxRoot(HostOs os, string home) => os switch
+    {
+        HostOs.Windows => Path.Combine(home, "AppData", "Roaming", "Mozilla", "Firefox"),
+        HostOs.MacOS => Path.Combine(home, "Library", "Application Support", "Firefox"),
+        HostOs.Linux => Path.Combine(home, ".mozilla", "firefox"),
+        _ => null,
+    };
+
+    private static IEnumerable<string> DiscoverProfileDirs(string firefoxRoot, string moduleId, FootprintLog footprint)
+    {
+        var iniPath = Path.Combine(firefoxRoot, "profiles.ini");
+        if (!File.Exists(iniPath))
+            yield break;
+
+        string[] lines;
+        try { lines = File.ReadAllLines(iniPath); }
+        catch (IOException) { yield break; }
+        catch (UnauthorizedAccessException) { yield break; }
+
+        // profiles.ini is suspect-controlled data (§0.2 untrusted input), not our own state. A
+        // planted "IsRelative=0" absolute Path=, or a relative Path= containing "../", would
+        // otherwise let the ini point discovery at ANY readable directory (/etc, another user's
+        // profile) — which the report would then misattribute as "the current user's Firefox
+        // profile" and which quietly bypasses the elevation split. Every resolved candidate must
+        // stay under firefoxRoot; anything that escapes it is rejected and logged, never followed.
+        var normalizedRoot = Path.GetFullPath(firefoxRoot);
+        var rootPrefix = normalizedRoot.EndsWith(Path.DirectorySeparatorChar)
+            ? normalizedRoot
+            : normalizedRoot + Path.DirectorySeparatorChar;
+
+        var inProfileSection = false;
+        string? path = null;
+        var isRelative = true;
+
+        foreach (var raw in lines.Append("[__end__]"))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith('[') && line.EndsWith(']'))
+            {
+                if (inProfileSection && path is not null)
+                {
+                    var candidate = isRelative ? Path.Combine(firefoxRoot, path) : path;
+                    string? fullPath;
+                    try { fullPath = Path.GetFullPath(candidate); }
+                    catch (ArgumentException) { fullPath = null; } // malformed Path= value
+
+                    var inTree = fullPath is not null &&
+                        (fullPath == normalizedRoot || fullPath.StartsWith(rootPrefix, StringComparison.Ordinal));
+
+                    if (inTree)
+                    {
+                        if (Directory.Exists(fullPath))
+                            yield return fullPath!;
+                    }
+                    else
+                    {
+                        footprint.Record(FootprintKind.Other, moduleId,
+                            $"Firefox profile discovery: rejected profiles.ini Path '{path}' — resolves outside " +
+                            $"'{firefoxRoot}' (possible path-traversal / profile-provenance spoof), not followed.");
+                    }
+                }
+                inProfileSection = line.StartsWith("[Profile", StringComparison.Ordinal);
+                path = null;
+                isRelative = true;
+                continue;
+            }
+
+            if (!inProfileSection)
+                continue;
+
+            var eq = line.IndexOf('=');
+            if (eq < 0)
+                continue;
+            var key = line[..eq].Trim();
+            var value = line[(eq + 1)..].Trim();
+            if (key.Equals("Path", StringComparison.OrdinalIgnoreCase))
+                path = value;
+            else if (key.Equals("IsRelative", StringComparison.OrdinalIgnoreCase))
+                isRelative = value == "1";
+        }
+    }
+
+    // ---- Per-profile collection -------------------------------------------------------------
+    private static async Task CollectProfileAsync(
+        string moduleId, string profileDir, string scratchDir,
+        List<Fact> facts, CollectionContext context, CancellationToken ct)
+    {
+        using (var placesConn = await BrowserSqliteAcquisition.OpenAsync(
+                   Path.Combine(profileDir, "places.sqlite"), scratchDir, moduleId, SubHistory, context.Footprint, ct))
+        {
+            if (placesConn is not null)
+            {
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubHistory,
+                    () => Task.FromResult(ReadHistory(placesConn, moduleId, profileDir)), ct);
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDownloads,
+                    () => Task.FromResult(ReadDownloads(placesConn, moduleId, profileDir)), ct);
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubBookmarks,
+                    () => Task.FromResult(ReadBookmarks(placesConn, moduleId, profileDir)), ct);
+            }
+        }
+
+        using (var cookiesConn = await BrowserSqliteAcquisition.OpenAsync(
+                   Path.Combine(profileDir, "cookies.sqlite"), scratchDir, moduleId, SubCookies, context.Footprint, ct))
+        {
+            if (cookiesConn is not null)
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
+                    () => Task.FromResult(ReadCookies(cookiesConn, moduleId, profileDir)), ct);
+        }
+
+        using (var formConn = await BrowserSqliteAcquisition.OpenAsync(
+                   Path.Combine(profileDir, "formhistory.sqlite"), scratchDir, moduleId, SubFormHistory, context.Footprint, ct))
+        {
+            if (formConn is not null)
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubFormHistory,
+                    () => Task.FromResult(ReadFormHistory(formConn, moduleId, profileDir)), ct);
+        }
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, SubExtensions,
+            () => Task.FromResult(ReadExtensions(moduleId, profileDir)), ct);
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSessions,
+            () => Task.FromResult(ReadSessionTabs(moduleId, profileDir, context)), ct);
+    }
+
+    // ---- History / Downloads / Bookmarks (places.sqlite) ------------------------------------
+    private static IReadOnlyList<Fact> ReadHistory(SqliteConnection conn, string moduleId, string profileDir)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT url, title, visit_count, last_visit_date FROM moz_places WHERE last_visit_date IS NOT NULL ORDER BY last_visit_date DESC LIMIT {RowCap};";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            facts.Add(new Fact(moduleId, SubHistory, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = "Firefox",
+                    ["profile"] = Path.GetFileName(profileDir),
+                    ["url"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                    ["title"] = reader.IsDBNull(1) ? null : reader.GetString(1),
+                    ["visit_count"] = reader.IsDBNull(2) ? null : reader.GetInt64(2).ToString(),
+                    ["last_visit_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
+                }));
+        }
+        return facts;
+    }
+
+    private static IReadOnlyList<Fact> ReadDownloads(SqliteConnection conn, string moduleId, string profileDir)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            $"""
+            SELECT p.url, p.title, h.visit_date FROM moz_historyvisits h
+            JOIN moz_places p ON p.id = h.place_id
+            WHERE h.visit_type = {DownloadVisitType}
+            LIMIT {RowCap};
+            """;
+        try
+        {
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                facts.Add(new Fact(moduleId, SubDownloads, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["browser"] = "Firefox",
+                        ["profile"] = Path.GetFileName(profileDir),
+                        ["source_url"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                        ["title"] = reader.IsDBNull(1) ? null : reader.GetString(1),
+                        ["visit_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))?.ToString("O"),
+                    }));
+            }
+        }
+        catch (SqliteException)
+        {
+        }
+        return facts;
+    }
+
+    private static IReadOnlyList<Fact> ReadBookmarks(SqliteConnection conn, string moduleId, string profileDir)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            $"""
+            SELECT b.title, p.url, b.dateAdded FROM moz_bookmarks b
+            JOIN moz_places p ON p.id = b.fk
+            WHERE b.type = 1
+            LIMIT {RowCap};
+            """;
+        try
+        {
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                facts.Add(new Fact(moduleId, SubBookmarks, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["browser"] = "Firefox",
+                        ["profile"] = Path.GetFileName(profileDir),
+                        ["name"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                        ["url"] = reader.IsDBNull(1) ? null : reader.GetString(1),
+                        ["date_added_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))?.ToString("O"),
+                    }));
+            }
+        }
+        catch (SqliteException)
+        {
+        }
+        return facts;
+    }
+
+    // ---- Cookies (metadata only, §5 #4) ------------------------------------------------------
+    private static IReadOnlyList<Fact> ReadCookies(SqliteConnection conn, string moduleId, string profileDir)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT host, name, path, creationTime, expiry, isSecure, isHttpOnly FROM moz_cookies LIMIT {RowCap};";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            facts.Add(new Fact(moduleId, SubCookies, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = "Firefox",
+                    ["profile"] = Path.GetFileName(profileDir),
+                    ["host"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                    ["name"] = reader.IsDBNull(1) ? null : reader.GetString(1),
+                    ["path"] = reader.IsDBNull(2) ? null : reader.GetString(2),
+                    ["created_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
+                    // expiry is seconds (not microseconds) since the Unix epoch in Firefox's schema.
+                    ["expires_utc"] = reader.IsDBNull(4) ? null : DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(4)).ToString("O"),
+                    ["secure"] = reader.IsDBNull(5) ? null : (reader.GetInt64(5) != 0).ToString(),
+                    ["http_only"] = reader.IsDBNull(6) ? null : (reader.GetInt64(6) != 0).ToString(),
+                    ["value"] = "not collected (metadata only — §5 #4)",
+                }));
+        }
+        return facts;
+    }
+
+    // ---- Form history / autofill (metadata only) ---------------------------------------------
+    private static IReadOnlyList<Fact> ReadFormHistory(SqliteConnection conn, string moduleId, string profileDir)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT fieldname, timesUsed, firstUsed, lastUsed FROM moz_formhistory LIMIT {RowCap};";
+        try
+        {
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                facts.Add(new Fact(moduleId, SubFormHistory, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["browser"] = "Firefox",
+                        ["profile"] = Path.GetFileName(profileDir),
+                        ["field_name"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                        ["times_used"] = reader.IsDBNull(1) ? null : reader.GetInt64(1).ToString(),
+                        ["first_used_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))?.ToString("O"),
+                        ["last_used_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
+                        ["value"] = "not collected (metadata only — §5 #4)",
+                    }));
+            }
+        }
+        catch (SqliteException)
+        {
+        }
+        return facts;
+    }
+
+    // ---- Extensions (extensions.json) --------------------------------------------------------
+    private static IReadOnlyList<Fact> ReadExtensions(string moduleId, string profileDir)
+    {
+        var path = Path.Combine(profileDir, "extensions.json");
+        if (!File.Exists(path))
+            return Array.Empty<Fact>();
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var doc = JsonDocument.Parse(stream);
+        var facts = new List<Fact>();
+        if (doc.RootElement.TryGetProperty("addons", out var addons) && addons.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var addon in addons.EnumerateArray())
+            {
+                facts.Add(new Fact(moduleId, SubExtensions, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["browser"] = "Firefox",
+                        ["profile"] = Path.GetFileName(profileDir),
+                        ["extension_id"] = JsonHelpers.GetString(addon, "id"),
+                        ["name"] = JsonHelpers.GetString(addon, "defaultLocale") ?? JsonHelpers.GetString(addon, "id"),
+                        ["version"] = JsonHelpers.GetString(addon, "version"),
+                        ["active"] = JsonHelpers.GetBool(addon, "active")?.ToString(),
+                        ["source_uri"] = JsonHelpers.GetString(addon, "sourceURI"),
+                    }));
+            }
+        }
+        return facts;
+    }
+
+    // ---- Open tabs (sessionstore.jsonlz4 — Mozilla LZ4) --------------------------------------
+    private static IReadOnlyList<Fact> ReadSessionTabs(string moduleId, string profileDir, CollectionContext context)
+    {
+        var path = Path.Combine(profileDir, "sessionstore-backups", "recovery.jsonlz4");
+        if (!File.Exists(path))
+            path = Path.Combine(profileDir, "sessionstore.jsonlz4");
+        if (!File.Exists(path))
+            return Array.Empty<Fact>();
+
+        byte[] raw;
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            raw = BoundedFileReader.ReadAllBytesCapped(stream);
+        }
+
+        var json = MozLz4.Decompress(raw);
+        using var doc = JsonDocument.Parse(json);
+        var facts = new List<Fact>();
+
+        if (!doc.RootElement.TryGetProperty("windows", out var windows) || windows.ValueKind != JsonValueKind.Array)
+            return facts;
+
+        foreach (var window in windows.EnumerateArray())
+        {
+            if (!window.TryGetProperty("tabs", out var tabs) || tabs.ValueKind != JsonValueKind.Array)
+                continue;
+            foreach (var tab in tabs.EnumerateArray())
+            {
+                if (facts.Count >= RowCap)
+                    return facts;
+                if (!tab.TryGetProperty("entries", out var entries) || entries.ValueKind != JsonValueKind.Array)
+                    continue;
+                var entryList = entries.EnumerateArray().ToList();
+                if (entryList.Count == 0)
+                    continue;
+                var last = entryList[^1]; // the active navigation entry = the tab's current URL
+                facts.Add(new Fact(moduleId, SubSessions, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["browser"] = "Firefox",
+                        ["profile"] = Path.GetFileName(profileDir),
+                        ["url"] = JsonHelpers.GetString(last, "url"),
+                        ["title"] = JsonHelpers.GetString(last, "title"),
+                    }));
+            }
+        }
+        return facts;
+    }
+
+    private static Fact DisclosureFact(string moduleId) =>
+        new(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["browser_family"] = "Firefox",
+                ["statement"] = "Deleted browsing history and private-browsing sessions leave no on-disk " +
+                                 "record in places.sqlite/cookies.sqlite and are generally unrecoverable " +
+                                 "without WAL/unallocated-space carving (Lab Mode / AXIOM-class tooling). Not " +
+                                 "collected on-scene; flagged rather than silently omitted " +
+                                 "(docs/gateways/browser-artifacts.md §7).",
+            });
+}

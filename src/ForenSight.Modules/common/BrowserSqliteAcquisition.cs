@@ -1,0 +1,129 @@
+using Microsoft.Data.Sqlite;
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Common;
+
+/// <summary>
+/// Shared browser-DB acquisition, locked by docs/gateways/browser-artifacts.md §5 decisions
+/// #1–#3: the on-target path is NEVER opened read-write, under any branch.
+///
+/// - No "-wal" companion (browser closed / cleanly checkpointed) → immutable, read-only URI
+///   open directly against the target path. SQLite takes no locks, performs no checkpoint,
+///   creates nothing on the target (Option A "closed-browser fast path").
+/// - "-wal" present (browser live) → byte-copy the main+wal(+shm) triad into a scratch-scoped
+///   temp location (never the target volume; deleted before this collector returns) and open
+///   THAT copy read-write, so SQLite legitimately replays/checkpoints the WAL against the
+///   copy — never the target. Captures WAL-pending rows a pure immutable-open would miss.
+///
+/// Copies use a read-only, share-permissive FileStream (FileShare.ReadWrite|Delete) so a live
+/// browser holding the file open does not block the read. If even that is denied (a hard
+/// exclusive lock — chiefly a Windows possibility), the caller's sub-artifact is skipped and
+/// logged rather than thrown: the raw-volume NTFS reader that could recover a hard-locked file
+/// is Gateway #1 machinery that does not exist in code yet (§5 note; not built this round).
+/// </summary>
+internal static class BrowserSqliteAcquisition
+{
+    /// <summary>
+    /// Opens <paramref name="dbPath"/> per the rules above. Returns null (and logs why) if the
+    /// file doesn't exist or acquisition fails for any reason — callers treat that as "skip
+    /// this one artifact", never a module-aborting exception.
+    /// </summary>
+    public static async Task<SqliteConnection?> OpenAsync(
+        string dbPath,
+        string scratchDir,
+        string moduleId,
+        string subArtifact,
+        FootprintLog footprint,
+        CancellationToken ct)
+    {
+        if (!File.Exists(dbPath))
+            return null;
+
+        var walPath = dbPath + "-wal";
+        var shmPath = dbPath + "-shm";
+
+        try
+        {
+            if (File.Exists(walPath))
+            {
+                var scratchMain = Path.Combine(scratchDir, Guid.NewGuid().ToString("N") + "_" + SafeFileName(dbPath));
+                await CopyReadOnlyAsync(dbPath, scratchMain, ct);
+                await CopyReadOnlyAsync(walPath, scratchMain + "-wal", ct);
+                if (File.Exists(shmPath))
+                    await CopyReadOnlyAsync(shmPath, scratchMain + "-shm", ct);
+
+                footprint.Record(FootprintKind.Other, moduleId,
+                    $"{subArtifact}: live WAL-mode DB '{Path.GetFileName(dbPath)}' — byte-copied the main+wal(+shm) " +
+                    "triad into ephemeral scratch and opened the COPY read-write so SQLite checkpoints the WAL " +
+                    "there; the on-target path was only ever read, never opened read-write.");
+
+                // Pooling=False: Microsoft.Data.Sqlite pools connections by default, so Dispose()
+                // would return the native handle to the pool instead of closing it. The scratch
+                // file this handle points at gets deleted by BrowserArtifactsModule right after
+                // this collector returns — a pooled, still-open handle keeps that delete from
+                // ever succeeding on Windows (no FILE_SHARE_DELETE), leaving copies of the
+                // suspect's browser DBs behind in %TEMP% (an ephemeral-state violation, §3).
+                var conn = new SqliteConnection($"Data Source={scratchMain};Pooling=False");
+                await conn.OpenAsync(ct);
+                return conn;
+            }
+            else
+            {
+                // Closed-browser fast path: immutable=1 tells SQLite the file cannot and will
+                // not change — no locks, no checkpoint, no -wal/-shm creation on the target.
+                // Pooling=False here too: a pooled handle on the ON-TARGET file would otherwise
+                // stay open for the rest of the process's life, well past this collector's own
+                // scope, which is its own quiet integrity smell even though it isn't the
+                // scratch-cleanup failure the WAL-copy branch above has.
+                var uri = new Uri(dbPath).AbsoluteUri;
+                var conn = new SqliteConnection($"Data Source={uri}?mode=ro&immutable=1;Pooling=False");
+                await conn.OpenAsync(ct);
+                return conn;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"{subArtifact}: skipped '{Path.GetFileName(dbPath)}' — {ex.GetType().Name}: {ex.Message}. " +
+                "A hard exclusive lock (Windows) would require the raw-volume NTFS reader (Gateway #1 " +
+                "machinery, not yet built) to recover; not attempted this round.");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Read-only, share-permissive copy of one file into the ephemeral scratch area. Never
+    /// opens the source read-write; the destination is our own scratch file, not the target.
+    /// </summary>
+    private static async Task CopyReadOnlyAsync(string source, string destination, CancellationToken ct)
+    {
+        await using var src = new FileStream(source, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete, bufferSize: 81920, useAsync: true);
+        await using var dst = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None,
+            bufferSize: 81920, useAsync: true);
+        await src.CopyToAsync(dst, ct);
+    }
+
+    private static string SafeFileName(string path) =>
+        string.Concat(Path.GetFileName(path).Where(c => !Path.GetInvalidFileNameChars().Contains(c)));
+
+    /// <summary>Chrome/Chromium epoch (microseconds since 1601-01-01 UTC — the WebKit/FILETIME
+    /// epoch) → UTC. Returns null for the sentinel 0/negative "never" value.</summary>
+    public static DateTimeOffset? FromChromeTime(long? microsecondsSince1601)
+    {
+        if (microsecondsSince1601 is null or <= 0)
+            return null;
+        var epoch1601 = new DateTimeOffset(1601, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        try { return epoch1601.AddTicks(microsecondsSince1601.Value * 10); }
+        catch (ArgumentOutOfRangeException) { return null; } // malformed/adversarial value
+    }
+
+    /// <summary>Firefox epoch (microseconds since 1970-01-01 UTC) → UTC.</summary>
+    public static DateTimeOffset? FromFirefoxTime(long? microsecondsSince1970)
+    {
+        if (microsecondsSince1970 is null or <= 0)
+            return null;
+        try { return DateTimeOffset.UnixEpoch.AddTicks(microsecondsSince1970.Value * 10); }
+        catch (ArgumentOutOfRangeException) { return null; }
+    }
+}

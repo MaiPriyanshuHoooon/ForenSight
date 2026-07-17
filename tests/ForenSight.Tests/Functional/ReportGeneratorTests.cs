@@ -31,7 +31,7 @@ public sealed class ReportGeneratorTests
             new ScanMetadata(
                 "1.0.0", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, HostOs.MacOS,
                 "Standard (unprivileged)",
-                new List<ModuleRun> { new("crossplatform.osmetrics", "OS Metrics") }),
+                new List<ModuleRun> { new("crossplatform.osmetrics", "OS Artifacts") }),
             new List<Fact> { new("crossplatform.osmetrics", "Test", FactClassification.SystemContextMetric, fields) },
             new List<FootprintEntry>());
 

@@ -14,7 +14,11 @@ function downloadBlob(filename, content, mime) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  // Deferred, not immediate: revoking synchronously right after click() can
+  // race the browser's own download-start handling (most visible in
+  // Firefox) and kill the download before it reads the blob. A macrotask
+  // delay lets the click's download kick off first.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 function reportFileStem(scanMetadata) {
