@@ -172,7 +172,11 @@ body {
 #sidebar.sidebar-collapsed .sidebar-section-label {
   display: none;
 }
-#sidebar.sidebar-collapsed .nav-parent-btn,
+#sidebar.sidebar-collapsed .nav-parent-btn {
+  justify-content: center;
+  padding-right: 0;
+}
+#sidebar.sidebar-collapsed .nav-row-link,
 #sidebar.sidebar-collapsed .nav-child-link,
 #sidebar.sidebar-collapsed .nav-flat-link {
   justify-content: center;
@@ -201,12 +205,14 @@ body {
   min-width: 0;
 }
 
-/* §4 sidebar nav — active parent / active child treatment. Active ≠ hovering
-   (§5): this is the cyan accent, never the blue hover-glow. */
-.nav-parent-active {
-  background: rgba(6, 182, 212, 0.08);
-  border-left: 2px solid var(--color-accent-cyan);
-}
+/* §4 sidebar nav — active-row treatment. Active ≠ hovering (§5): this is the
+   cyan accent, never the blue hover-glow. v2.4 (item 2): ONE wash, applied
+   to exactly one element per row — a selected parent module used to get this
+   background on its row AND a second, slightly-darker copy on the link
+   inside it (nested pill-in-a-pill); sidebar.js's setActiveView now
+   guarantees only one of these classes ever lands on a given row, so one
+   rule covers every case (parent row, child link, flat top-level link). */
+.nav-parent-active,
 .nav-child-active,
 .nav-integrity-active {
   background: rgba(6, 182, 212, 0.12);
@@ -297,6 +303,45 @@ body {
 
 .mono { font-family: var(--font-mono); }
 
+/* §4 v2.4 item 10 — draggable column resize handle (resizable-table.js).
+   Sits on the trailing edge of a <th>; a thin hit target visually, a wider
+   pointer hit area via the transparent border so it's easy to grab. */
+.col-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+.col-resize-handle:hover,
+.col-resize-handle:active {
+  background: rgba(6, 182, 212, 0.35);
+}
+
+/* §4 v2.4 item 7 — filter-bar categorical chips (facts-table.js). Selected
+   state reuses the locked cyan accent, not a one-off color. */
+.filter-chip {
+  font-size: 12px;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-rest);
+  color: var(--color-text-secondary);
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+.filter-chip:hover { color: var(--color-text-primary); border-color: var(--color-border-hover-glow); }
+.filter-chip[aria-pressed="true"] {
+  color: var(--color-accent-cyan);
+  border-color: var(--color-accent-cyan);
+  background: rgba(6, 182, 212, 0.1);
+}
+
+/* §4 v2.4 item 8 — row click-to-expand detail area. */
+.fact-row { cursor: pointer; }
+.fact-detail-row td { background: rgba(15, 23, 42, 0.4); }
+
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--color-bg-tertiary); border-radius: 999px; }
@@ -361,4 +406,27 @@ body {
      on-screen-selected one. */
   .chart-screen-only { display: none !important; }
   .chart-print-only { display: block !important; }
+
+  /* §4 v2.4 items 8-10 — the fact tables' screen-only mechanics don't
+     survive to print sensibly as-is: ellipsis truncation would silently
+     drop evidence text from the printed exhibit, table-layout:fixed's
+     explicit pixel widths (sized for an on-screen resize handle to grab)
+     have no reason to hold on a print page, and the click-to-expand detail
+     row would duplicate every field a second time right below its already-
+     visible row. Print instead: lets the table size itself to content
+     (auto layout, no fixed width), un-truncates every cell so the full
+     value wraps and prints, and never shows the (now redundant) detail
+     rows regardless of their on-screen expand/collapse state. */
+  /* `width: 100%` (not `auto`) matters: auto-layout only wraps a cell's
+     `white-space: normal` content once the table's own width is actually
+     capped — left at `auto` inside the `.overflow-x-auto` wrapper, the
+     table just grows to its content's preferred (unwrapped) width instead
+     of wrapping, running URLs off the printed page edge. */
+  table { table-layout: auto !important; width: 100% !important; }
+  /* `overflow-wrap` (not just `white-space: normal`) matters: a URL has no
+     spaces, so it's one unbreakable "word" — `normal` white-space only
+     wraps at existing whitespace, so without this the table still expands
+     to fit that one long token instead of actually wrapping it. */
+  .truncate { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: anywhere !important; }
+  .fact-detail-row { display: none !important; }
 }

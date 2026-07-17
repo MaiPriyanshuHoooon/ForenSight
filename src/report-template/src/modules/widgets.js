@@ -13,8 +13,8 @@ import { categoricalColorFor } from "./theme.js";
  * glow), not just "key surfaces" — `hover-glow ambient-glow` is on every
  * card-producing helper in this file now, not just statTile(Link). */
 
-export function widgetCard(title, body) {
-  return el("div", { class: "glass-card hover-glow ambient-glow p-4 flex flex-col" }, [
+export function widgetCard(title, body, extraClass = "") {
+  return el("div", { class: `glass-card hover-glow ambient-glow p-4 flex flex-col ${extraClass}` }, [
     el("h3", { class: "text-[12px] uppercase tracking-[0.5px] font-medium text-text-muted mb-3" }, title),
     body,
   ]);

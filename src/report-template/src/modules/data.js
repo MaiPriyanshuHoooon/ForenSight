@@ -59,16 +59,10 @@ export function resolveModules(scanMetadata, factsByModule) {
 // exclusion) so the two never drift out of sync on what counts as sensitive.
 export const SENSITIVE_KEY_PATTERN = /password|passphrase|secret|key\b/i;
 
-/** Picks one low-cardinality, non-sensitive field from a sub-artifact's facts
- * to drive its component-strip mini-chart (UI.md §4 v2.2 Level 3 — "one
- * mini-chart relevant to that specific data", e.g. connection-state donut,
- * per-user counts, top obtained_from bar). Deliberately generic/data-driven
- * rather than hardcoded per sub-artifact name: any field with 2-8 distinct
- * non-empty values, where not every value is unique (which naturally
- * excludes IDs/hashes/timestamps), qualifies. First qualifying field in
- * field-declaration order wins. Returns null if nothing qualifies — callers
- * fall back to a stat-tile-only strip. */
-export function pickComponentStripField(facts) {
+/** Every field key that appears on any of `facts`, in first-seen
+ * (field-declaration) order — the same walk facts-table.js's column headers
+ * and every categorical-field picker below need, so it lives in one place. */
+export function collectColumns(facts) {
   const columns = [];
   const seen = new Set();
   for (const fact of facts) {
@@ -79,7 +73,20 @@ export function pickComponentStripField(facts) {
       }
     }
   }
-  for (const col of columns) {
+  return columns;
+}
+
+/** Every non-sensitive, low-cardinality field on `facts` that's a genuine
+ * category rather than free text or an identifier — 2-8 distinct non-empty
+ * values, where not every value is unique (excludes IDs/hashes/timestamps).
+ * Shared by the component-strip mini-chart picker (needs exactly the first
+ * match) and the sub-module filter bar (UI.md §4 v2.4 item 7 — "if the
+ * module exposes a profile-like second categorical field cheaply, include
+ * it": needs up to two). Field-declaration order, first-qualifying-first. */
+export function qualifyingCategoricalFields(facts, max = Infinity) {
+  const out = [];
+  for (const col of collectColumns(facts)) {
+    if (out.length >= max) break;
     if (SENSITIVE_KEY_PATTERN.test(col)) continue;
     const counts = new Map();
     let nonEmpty = 0;
@@ -90,8 +97,41 @@ export function pickComponentStripField(facts) {
       counts.set(value, (counts.get(value) ?? 0) + 1);
     }
     if (counts.size >= 2 && counts.size <= 8 && counts.size < nonEmpty) {
-      return { field: col, counts: [...counts.entries()].sort((a, b) => b[1] - a[1]) };
+      out.push({ field: col, counts: [...counts.entries()].sort((a, b) => b[1] - a[1]) });
     }
+  }
+  return out;
+}
+
+/** Up to two qualifying categorical fields for the sub-module filter bar
+ * (UI.md §4 v2.4 item 7): the first is always the component strip's own
+ * field (chip clicks from item 6 apply this same filter), the second — when
+ * one exists — is whatever OTHER low-cardinality field the real facts
+ * happen to have (e.g. a browser sub-artifact's "profile" alongside
+ * "browser"). Never hardcoded to a field name. */
+export function pickFilterFields(facts) {
+  return qualifyingCategoricalFields(facts, 2);
+}
+
+// A column counts as "the primary timestamp column" when its key ends in
+// `_utc` (every collector already names ISO-8601 fields this way — see
+// docs/report-data-contract.md's FootprintEntry.TimestampUtc and e.g.
+// ChromiumBrowserCollector's last_visit_utc/created_utc) and at least one of
+// its values actually parses as a date. Generic and data-driven rather than
+// a hardcoded per-sub-artifact column name.
+const TIMESTAMP_KEY_PATTERN = /_utc$/i;
+
+/** The sub-module table's primary timestamp column, if it has one (UI.md §4
+ * v2.4 item 7c — the date-range filter "shown only when the view has one").
+ * Returns the column key, or null. */
+export function pickTimestampField(facts) {
+  for (const col of collectColumns(facts)) {
+    if (!TIMESTAMP_KEY_PATTERN.test(col)) continue;
+    const hasParsableValue = facts.some((f) => {
+      const v = f.Fields?.[col];
+      return v != null && v !== "" && !Number.isNaN(new Date(v).getTime());
+    });
+    if (hasParsableValue) return col;
   }
   return null;
 }

@@ -44,6 +44,13 @@ export function initRouter({ viewIds, defaultViewId, onChange }) {
       section.classList.toggle("view-hidden", !isActive);
       section.setAttribute("aria-hidden", String(!isActive));
     }
+    // A newly-shown view starts in normal document flow at its own top — but
+    // the scroll container's scrollTop carries over from whatever view was
+    // showing before (e.g. deep in a long table). Left alone, that stranded
+    // scroll position renders as a "dead band" of empty content-pane
+    // background above the new view's heading, sometimes pushing the
+    // heading below the fold entirely. Every view swap resets to the top.
+    document.getElementById("content-pane")?.scrollTo(0, 0);
     onChange(activeId);
   }
 
