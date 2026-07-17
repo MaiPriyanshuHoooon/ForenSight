@@ -116,7 +116,10 @@ function renderReport(root, payload) {
   const shell = el("div", { class: "h-screen flex flex-col" });
   const body = el("div", { id: "shell", class: "flex" });
   const sidebar = el("aside", { id: "sidebar", class: "glass-card" });
-  const contentPane = el("main", { id: "content-pane", tabindex: "-1", class: "flex-1 overflow-y-auto p-6 lg:p-8" });
+  // v2.5.1: top padding restored to HALF the original p-6/lg:p-8 (v2.5 had
+  // removed it entirely — user review wanted a little breathing room back,
+  // just not the full original amount). Side/bottom padding unchanged.
+  const contentPane = el("main", { id: "content-pane", tabindex: "-1", class: "flex-1 overflow-y-auto px-6 pb-6 pt-3 lg:px-8 lg:pb-8 lg:pt-4" });
 
   const skipLink = el("a", { href: "#content-pane", class: "skip-link" }, "Skip to report content");
 

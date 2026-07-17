@@ -36,11 +36,21 @@ import { el, slug } from "./dom.js";
 
 // Top-level rows (Dashboard, Modules, Scan Integrity) and parent-module rows
 // share one text treatment (UI.md §4 v2.4 — "same LARGER size"); sub-module
-// rows step down exactly to UI.md §2's floor for interactive text ("nothing
-// interactive below 12px") — 12px is as far down as that step is allowed to
-// go, not an arbitrary choice.
-const NAV_ROW_TEXT = "text-[13px] font-medium text-text-primary";
-const NAV_CHILD_TEXT = "text-[12px] text-text-secondary hover:text-text-primary";
+// rows step down one size from that. v2.5: bumped a step up across the board
+// (13px -> 15px parents, 12px -> 13px children) — the v2.4 sizes read too
+// small in the built report; 13px is the new floor for sidebar interactive
+// text, still comfortably above UI.md §2's absolute 12px minimum.
+const NAV_ROW_TEXT = "text-[15px] font-medium text-text-primary";
+const NAV_CHILD_TEXT = "text-[13px] text-text-secondary hover:text-text-primary";
+
+// v2.5.1 item 3: a thin rule between the Dashboard / Modules / Scan Integrity
+// sections — `nav`'s own `space-y-1` still supplies a small gap around it, so
+// the divider's own margin stays minimal (my-1) rather than stacking on top
+// of the section rows' old mb-2/mt-2 (removed at both call sites below, for
+// a slightly tighter net gap than the v2.5 spacing).
+function sectionDivider() {
+  return el("hr", { class: "border-t border-border-rest mx-3 my-1" });
+}
 
 export function renderSidebar(container, { modules, factsByModule }) {
   container.classList.add("flex", "flex-col", "overflow-hidden");
@@ -103,8 +113,9 @@ export function renderSidebar(container, { modules, factsByModule }) {
     },
     "«"
   );
-  const dashboardRow = el("div", { class: "nav-dashboard-row flex items-center gap-1 mx-2 mb-2" }, [dashboardLink, collapseBtn]);
+  const dashboardRow = el("div", { class: "nav-dashboard-row flex items-center gap-1 mx-2" }, [dashboardLink, collapseBtn]);
   nav.appendChild(dashboardRow);
+  nav.appendChild(sectionDivider());
 
   // --- Modules: a real nav entry (label navigates to the overview view; its
   // own chevron expands/collapses the parent-module -> sub-artifact tree).
@@ -142,6 +153,7 @@ export function renderSidebar(container, { modules, factsByModule }) {
   // per-module accordions below for consistency, not a separate widget.
   const modulesTree = el("div", { id: "modules-tree", class: "child-list overflow-hidden transition-[max-height] duration-300 ease-out" });
   nav.appendChild(el("div", { class: "px-2" }, [modulesRow, modulesTree]));
+  nav.appendChild(sectionDivider());
 
   const parentEntries = [];
   const childLinks = [];
@@ -234,7 +246,7 @@ export function renderSidebar(container, { modules, factsByModule }) {
     "a",
     {
       href: "#scan-integrity",
-      class: `nav-flat-link flex items-center gap-2 mx-2 mt-2 px-3 py-2 rounded-lg transition-colors duration-200 shrink-0 ${NAV_ROW_TEXT}`,
+      class: `nav-flat-link flex items-center gap-2 mx-2 px-3 py-2 rounded-lg transition-colors duration-200 shrink-0 ${NAV_ROW_TEXT}`,
       dataset: { role: "view-link", view: "scan-integrity" },
     },
     [el("span", { class: "nav-label" }, "Scan Integrity")]

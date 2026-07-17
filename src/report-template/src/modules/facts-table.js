@@ -187,20 +187,43 @@ function labeledFilterRow(control, opts) {
  * v2.4 item 6: the old "N distinct" count tile + single "Top X" tile are
  * replaced by the actual value names and counts — data-driven, not
  * hardcoded to any field. The chips ARE `primaryControl`'s filter chips
- * (item 7a), just rendered without the "All" reset chip. */
+ * (item 7a), just rendered without the "All" reset chip.
+ *
+ * v2.5 (item 6, packing grid): the old fixed `grid-cols-2 lg:grid-cols-4`
+ * forced the chips card to `col-span-4` (always full-width, mostly empty)
+ * and put the mini-chart in its own separate full-width block below —
+ * OpenCTI's own strip packs cards by actual content width instead. `flex
+ * flex-wrap` reproduces that generically for any sub-artifact: the two stat
+ * tiles get a fixed-ish basis so several sit on one row, the chips card and
+ * chart card get a wide flexible basis so they either share a row with
+ * whatever fits or wrap to their own full-width row when the row is already
+ * full — no per-sub-artifact layout logic, same code path for every module. */
 function componentStrip(container, facts, primaryControl, primaryPick) {
   const anomalyCount = facts.filter((f) => f.Classification === "ThreatAnomaly").length;
 
-  const tiles = [
-    statTile("Total facts", facts.length),
-    statTile("Anomalies flagged", anomalyCount, anomalyCount > 0 ? "text-high-rose" : "text-success-emerald"),
-  ];
+  // v2.5.1: back to the flex default `stretch` (not `items-start`) — user
+  // review found the short stat tiles left a visible hole under them next to
+  // the taller chart/chips cards. Every card here is already `flex flex-col`
+  // with its own background/border, so stretching the flex item just makes
+  // that background fill the full row height — no per-card height math.
+  const strip = el("div", { class: "flex flex-wrap gap-3 mb-4 items-stretch" });
+
+  const tileClass = "flex-1 basis-[150px] min-w-[150px] max-w-[220px]";
+  const wideClass = "flex-[2] basis-[300px] min-w-[280px]";
+
+  const totalTile = statTile("Total facts", facts.length);
+  totalTile.classList.add(...tileClass.split(" "));
+  const anomalyTile = statTile("Anomalies flagged", anomalyCount, anomalyCount > 0 ? "text-high-rose" : "text-success-emerald");
+  anomalyTile.classList.add(...tileClass.split(" "));
+  strip.append(totalTile, anomalyTile);
+
   if (primaryControl) {
-    const chipsCard = widgetCard(primaryControl.fieldLabel, primaryControl.render({ includeAll: false }), "col-span-2 lg:col-span-4");
-    container.appendChild(el("div", { class: "grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4" }, [...tiles, chipsCard]));
-  } else {
-    container.appendChild(el("div", { class: "grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4" }, tiles));
+    const chipsCard = widgetCard(primaryControl.fieldLabel, primaryControl.render({ includeAll: false }));
+    chipsCard.classList.add(...wideClass.split(" "));
+    strip.appendChild(chipsCard);
   }
+
+  container.appendChild(strip);
 
   if (!primaryPick) return;
   const picked = primaryPick;
@@ -226,7 +249,8 @@ function componentStrip(container, facts, primaryControl, primaryPick) {
       return renderCategoryDonut(canvas, picked.counts, colorMap);
     },
   });
-  container.appendChild(el("div", { class: "mb-4" }, [chart.el]));
+  chart.el.classList.add(...wideClass.split(" "));
+  strip.appendChild(chart.el);
   chart.mount();
 }
 
@@ -275,18 +299,22 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts 
   const columns = collectColumns(facts);
   const hasSensitive = columns.some((c) => SENSITIVE_KEY_PATTERN.test(c));
 
+  // v2.5: order inverted — the sub-artifact title leads (and is enlarged
+  // past the standard 24px page-title size, since this is the thing the
+  // user actually navigated to), the parent module name drops to a small
+  // line underneath it instead of sitting above as the more prominent line.
   container.appendChild(
-    el("div", { class: "mb-1 flex items-center gap-2 text-[13px] text-text-secondary" }, [
-      el("span", { class: "w-1.5 h-1.5 rounded-full bg-accent-cyan" }),
-      moduleName,
-    ])
-  );
-  container.appendChild(
-    el("div", { class: "flex flex-wrap items-center gap-2 mb-4" }, [
-      el("h1", { class: "text-[24px] font-semibold text-text-primary" }, subArtifact),
+    el("div", { class: "flex flex-wrap items-center gap-2 mb-1" }, [
+      el("h1", { class: "text-[30px] font-semibold text-text-primary" }, subArtifact),
       classificationBadge(facts[0]?.Classification),
       hasSensitive ? sensitiveBadge() : null,
       el("span", { class: "text-[13px] text-text-muted ml-auto" }, `${facts.length} fact(s)`),
+    ])
+  );
+  container.appendChild(
+    el("div", { class: "mb-4 flex items-center gap-2 text-[12px] text-text-muted" }, [
+      el("span", { class: "w-1.5 h-1.5 rounded-full bg-accent-cyan" }),
+      moduleName,
     ])
   );
 

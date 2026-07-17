@@ -142,8 +142,12 @@ body {
  * actually took effect on the v2.2 top bar/sidebar (the "corner gap" bug).
  * An ID selector here is unlayered too, so it wins on specificity instead.
  * ------------------------------------------------------------------------ */
+/* v2.5: brand doubled to 48px + a proportionally-scaled 24px tagline no
+   longer fit a fixed 72px bar — min-height (not height) lets the bar grow to
+   fit the stacked brand cleanly while keeping the full-bleed square-corner
+   treatment; topbar.js supplies its own vertical padding now. */
 #topbar {
-  height: 72px;
+  min-height: 96px;
   flex: 0 0 auto;
   border-radius: 0;
   border-left: none;
@@ -319,6 +323,26 @@ body {
 .col-resize-handle:hover,
 .col-resize-handle:active {
   background: rgba(6, 182, 212, 0.35);
+}
+/* v2.5: the handle's 8px pointer hit-area was functional but visually
+   invisible at rest — a real bug, not a deliberate "hidden until hover"
+   choice. A thin centered line (via ::after, so it sits on the actual column
+   boundary regardless of the wider invisible hit-area around it) makes every
+   handle discoverable; brighter/thicker on hover/drag. */
+.col-resize-handle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 20%;
+  bottom: 20%;
+  width: 1px;
+  background: var(--color-border-rest);
+  transform: translateX(-50%);
+}
+.col-resize-handle:hover::after,
+.col-resize-handle:active::after {
+  width: 2px;
+  background: var(--color-accent-cyan);
 }
 
 /* §4 v2.4 item 7 — filter-bar categorical chips (facts-table.js). Selected

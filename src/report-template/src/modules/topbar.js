@@ -58,10 +58,15 @@ function exportDropdown({ payload, facts, scanMetadata }) {
 export function renderTopbar(container, { scanMetadata, payload, facts }) {
   const meta = scanMetadata ?? {};
 
-  const bar = el("header", { id: "topbar", class: "glass-card flex items-center justify-between gap-4 px-4 lg:px-6" }, [
-    el("div", { class: "flex flex-col justify-center gap-0.5 min-w-0" }, [
-      el("span", { class: "text-[24px] font-semibold text-accent-cyan tracking-tight leading-none" }, "ForenSight"),
-      el("span", { class: "text-[12px] text-text-secondary truncate leading-none" }, "Digital evidence triage"),
+  // v2.5.1: brand dialed back from v2.5's 48px to 42px, and the tagline no
+  // longer scales with the brand — it now matches the sidebar's top-level
+  // entry size (15px, sidebar.js's NAV_ROW_TEXT) instead of being a fixed
+  // proportion of the brand. The bar itself still has no fixed height
+  // (#topbar in style.css uses min-height) so it grows to fit.
+  const bar = el("header", { id: "topbar", class: "glass-card flex items-center justify-between gap-4 px-4 lg:px-6 py-3" }, [
+    el("div", { class: "flex flex-col justify-center gap-1 min-w-0" }, [
+      el("span", { class: "text-[42px] font-semibold text-accent-cyan tracking-tight leading-none" }, "ForenSight"),
+      el("span", { class: "text-[15px] text-text-secondary truncate leading-none" }, "Digital evidence triage"),
     ]),
     el("div", { id: "topbar-actions", class: "flex items-center gap-4 shrink-0" }, [
       el("div", { class: "hidden md:flex items-center gap-5 text-[12px]" }, [
