@@ -97,6 +97,64 @@ public sealed class ReportGeneratorTests
         Assert.Contains("facts.csv", template);
     }
 
+    /// <summary>
+    /// v2.4 added click-to-expand row detail (facts-table.js's <c>detailRow</c>), which renders
+    /// every field full-length — a second rendering path for the same sensitive values the
+    /// truncated table cell (<c>fieldCell</c>) already masks. Both call the SAME
+    /// <c>sensitiveValueNode</c> helper gated by the SAME <c>SENSITIVE_KEY_PATTERN</c> regex
+    /// (src/report-template/src/modules/facts-table.js, data.js) rather than each having its own
+    /// copy — so there is exactly one place a sensitive field could slip through unmasked, not
+    /// two independently-drifting ones. This is a string-level proxy, not proof of correctness in
+    /// itself, but it does pin the shared-mechanism shape: the built bundle has exactly as many
+    /// masking sites as the source does (one shared cell/detail masker in facts-table.js, one
+    /// separate CSV masker in export.js — already covered above), and exactly one canonical
+    /// sensitive-field regex. If a future change gave the detail row its own unmasked rendering,
+    /// or its own duplicate/looser pattern, these counts would move and this test would catch it.
+    /// </summary>
+    [Fact]
+    public void Embedded_template_detail_expansion_shares_masking_with_table_cell()
+    {
+        using var stream = typeof(ReportGenerator).Assembly
+            .GetManifestResourceStream("ForenSight.Core.Resources.template.html");
+        Assert.NotNull(stream);
+        using var reader = new StreamReader(stream!);
+        var template = reader.ReadToEnd();
+
+        // Exactly one canonical "is this field sensitive" test in the whole bundle: the
+        // cell renderer and the new detail renderer both call it, rather than each carrying
+        // (or worse, drifting on) their own copy.
+        Assert.Equal(1, CountOccurrences(template, "password|passphrase|secret|key\\b/i"));
+        // Exactly two mask sites: the shared cell/detail masker (facts-table.js) and the CSV
+        // export masker (export.js, already pinned above). A third occurrence would mean the
+        // detail row grew its own separate (and unverified) masking copy.
+        Assert.Equal(2, CountOccurrences(template, "repeat(8)"));
+        Assert.Equal(2, CountOccurrences(template, "•")); // U+2022 BULLET, the mask glyph
+    }
+
+    /// <summary>
+    /// Every fact field rendered anywhere in the report (table cell, the new v2.4 detail-expansion
+    /// row, chips, tooltips) is attacker-controlled seized-device data. dom.js's <c>el()</c> is the
+    /// sole chokepoint and only ever uses textContent/createTextNode — this pins that no rebuild
+    /// reintroduces an innerHTML-family sink anywhere in the shipped, minified bundle.
+    /// </summary>
+    [Fact]
+    public void Embedded_template_contains_no_innerHtml_style_sinks()
+    {
+        using var stream = typeof(ReportGenerator).Assembly
+            .GetManifestResourceStream("ForenSight.Core.Resources.template.html");
+        Assert.NotNull(stream);
+        using var reader = new StreamReader(stream!);
+        var template = reader.ReadToEnd();
+
+        Assert.DoesNotContain("innerHTML", template);
+        Assert.DoesNotContain("outerHTML", template);
+        Assert.DoesNotContain("insertAdjacentHTML", template);
+        Assert.DoesNotContain("document.write", template);
+    }
+
+    private static int CountOccurrences(string haystack, string needle) =>
+        haystack.Split(needle, StringSplitOptions.None).Length - 1;
+
     [Fact]
     public async Task Attacker_controlled_field_cannot_break_out_of_the_data_island()
     {
