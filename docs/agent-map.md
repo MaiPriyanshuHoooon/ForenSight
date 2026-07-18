@@ -23,6 +23,8 @@ Governance: no module is coded until its **Gateway Review** (`Planning.md` §0.1
 
 **Fable 5 override (user-directed, 2026-07-15):** when the orchestrator session runs on Fable 5, pass `model: fable` on Agent calls for critical-logic work — `heavy-modules` (all §7/§8/§9/§15 gated modules), `security-auditor`, and `core-backend` architectural changes. Other agents keep the models above.
 
+**Opus substitution (user-directed, 2026-07-18):** Fable 5 is over its usage limit and unavailable. Until it's back, use **Opus (high effort)** everywhere Fable 5 was used — the orchestrator session itself and every `model: fable` critical-path Agent call above (pass `model: opus`). All other agents keep their assigned models. Revert to the Fable override when Fable 5 access returns.
+
 ## Per-task pipeline
 dev agent → `test-engineer` → `code-reviewer` → `security-auditor` → report to user → `git-ops` (only when the user says commit/push).
 

@@ -1,0 +1,462 @@
+using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Common;
+
+/// <summary>
+/// The File Category Scanner walk engine (docs/gateways/file-category.md §4 Option C, §5 —
+/// LOCKED decisions). Resolves catalog rules to concrete directory roots (never a hardcoded
+/// absolute path — <see cref="BrowserHomes"/> home discovery + a handful of fixed OS-level
+/// system locations), collapses every rule sharing an exact (directory, recursion, entry-kind)
+/// shape into ONE enumeration pass (gateway §5 #2 — KAPE's "one pass, not one pass per mask"),
+/// and only opens a file body for the small Stage-1 candidate set whose rule declares a
+/// magic-number signature (§5 #1). Facts only — no scoring (§6.1 collector/analyzer split).
+/// </summary>
+internal static class FileCategoryEngine
+{
+    // Bounded depth (gateway §5 #2) — a targeted app/profile tree or a removable volume never
+    // legitimately needs unbounded recursion; this also caps worst-case walk time on an unknown
+    // removable filesystem.
+    private const int MaxRecursionDepth = 6;
+
+    // ponytail: a flat per-group cap, not a true "sampled like RowCap" accounting (browser
+    // module's ReadCacheMetadata tracks a running total past its cap) — file-category hits are
+    // expected to be sparse (a handful of wallets/apps per category, not tens of thousands of
+    // cache entries), so silently stopping at the cap with a footprint note is enough for v1.
+    // Upgrade path: report a "N+ (capped)" style count like ReadCacheMetadata if a real target
+    // ever produces enough hits in one group to need it.
+    private const int MaxMatchesPerWalkTarget = 2000;
+
+    private readonly record struct WalkTarget(
+        string Directory,
+        bool Recursive,
+        RuleEntryKind EntryKind,
+        IReadOnlyList<(FileCategoryRule Rule, Regex Pattern)> Rules,
+        bool OnRemovableMedia,
+        string? SourceVolume);
+
+    public static async Task<IReadOnlyList<Fact>> ScanAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        var allRules = FileCategoryCatalog.Load(moduleId, context);
+        var applicable = allRules.Where(r => MatchesHost(r.Os, context.HostOs)).ToList();
+        if (applicable.Count == 0)
+            return Array.Empty<Fact>();
+
+        RecordDisclosure(moduleId, context);
+
+        // Reused verbatim from Browser Artifacts (docs/gateways/browser-artifacts.md §4/§5 #7) —
+        // same elevation-split home discovery, same footprint entry, not reinvented here.
+        var homes = BrowserHomes.ResolveHomeDirectories(moduleId, context);
+
+        var presenceChecks = new List<(FileCategoryRule Rule, string Directory, bool OnRemovableMedia, string? SourceVolume)>();
+        var walkGroups = new Dictionary<(string Dir, bool Rec, RuleEntryKind Kind), List<(FileCategoryRule Rule, Regex Pattern)>>();
+
+        foreach (var rule in applicable.Where(r => r.Root != RuleRoot.Removable))
+        {
+            foreach (var baseDir in ResolveBaseDirs(rule, context.HostOs, homes))
+            {
+                var dir = CombineRelative(baseDir, rule.RelativePath);
+                if (dir is null)
+                {
+                    // L2: relativePath resolved outside baseDir — only reachable via a Lab-Mode
+                    // external override (the embedded catalog never does this). Skip this one
+                    // rule/root pairing, never the whole walk.
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"File Categories: rejected rule '{rule.App}' ({rule.Category}) — relativePath " +
+                        $"'{rule.RelativePath}' resolves outside its base directory '{baseDir}'.");
+                    continue;
+                }
+
+                if (rule.FileMask is null)
+                {
+                    presenceChecks.Add((rule, dir, false, null));
+                    continue;
+                }
+
+                var key = (dir, rule.Recursive, rule.EntryKind);
+                if (!walkGroups.TryGetValue(key, out var list))
+                    walkGroups[key] = list = new List<(FileCategoryRule, Regex)>();
+                list.Add((rule, CompilePattern(rule.FileMask)));
+            }
+        }
+
+        var targets = walkGroups
+            .Select(kv => new WalkTarget(kv.Key.Dir, kv.Key.Rec, kv.Key.Kind, kv.Value, OnRemovableMedia: false, SourceVolume: null))
+            .ToList();
+
+        // ---- removable/external volume intake (gateway §5 #2, §7.1) ------------------------
+        var removableRoots = ResolveRemovableRoots(context.HostOs).ToList();
+        if (removableRoots.Count > 0)
+        {
+            var removableRules = applicable.Where(r => r.Root == RuleRoot.Removable || r.RemovableEligible).ToList();
+            var removableMatchRules = removableRules.Where(r => r.FileMask is not null).ToList();
+            var removablePresenceRules = removableRules.Where(r => r.FileMask is null).ToList();
+
+            foreach (var root in removableRoots)
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"File Categories: removable/external volume intake — scanning '{root}' (bounded depth {MaxRecursionDepth}).");
+
+                // Still one pass per (recursive, entry-kind) SHAPE on this volume, not one per rule.
+                foreach (var shape in removableMatchRules.GroupBy(r => (r.Recursive, r.EntryKind)))
+                {
+                    var rulesWithPatterns = shape.Select(r => (r, CompilePattern(r.FileMask!))).ToList();
+                    targets.Add(new WalkTarget(root, shape.Key.Recursive, shape.Key.EntryKind, rulesWithPatterns, OnRemovableMedia: true, SourceVolume: root));
+                }
+
+                foreach (var rule in removablePresenceRules)
+                    presenceChecks.Add((rule, root, true, root));
+            }
+        }
+
+        var facts = new ConcurrentBag<Fact>();
+
+        // ---- dir-presence checks: cheap stat() calls, no enumeration cost, sequential -------
+        foreach (var (rule, dir, onRemovable, sourceVolume) in presenceChecks)
+        {
+            var fact = TryPresenceFact(moduleId, rule, dir, onRemovable, sourceVolume);
+            if (fact is null)
+                continue;
+            facts.Add(fact);
+            context.Progress.ReportItems(1);
+        }
+
+        // ---- filename/extension/directory-glob walks, single pass per target group ----------
+        await Parallel.ForEachAsync(targets, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Environment.ProcessorCount },
+            (target, token) =>
+            {
+                var matched = WalkOne(moduleId, target, context, token);
+                if (matched.Count > 0)
+                {
+                    foreach (var fact in matched)
+                        facts.Add(fact);
+                    context.Progress.ReportItems(matched.Count);
+                }
+                return ValueTask.CompletedTask;
+            });
+
+        return facts.ToList();
+    }
+
+    // ---- one enumeration pass over one resolved directory, matched against every rule that
+    // shares its (directory, recursion, entry-kind) shape ------------------------------------
+    private static List<Fact> WalkOne(string moduleId, WalkTarget target, CollectionContext context, CancellationToken ct)
+    {
+        var results = new List<Fact>();
+        if (!Directory.Exists(target.Directory))
+            return results;
+
+        var options = new EnumerationOptions
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = target.Recursive,
+            // Skip reparse points/symlinks (gateway §5 #2) — avoids cycles and OneDrive/Box
+            // placeholder recursion traps, and stops a walk escaping its intended tree.
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            MaxRecursionDepth = MaxRecursionDepth,
+        };
+
+        IEnumerable<string> entries;
+        try
+        {
+            entries = target.EntryKind == RuleEntryKind.Directory
+                ? Directory.EnumerateDirectories(target.Directory, "*", options)
+                : Directory.EnumerateFiles(target.Directory, "*", options);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"File Categories: skipped root '{target.Directory}' — {ex.GetType().Name}: {ex.Message}");
+            return results;
+        }
+
+        var matchCount = 0;
+        try
+        {
+            foreach (var entry in entries)
+            {
+                if (ct.IsCancellationRequested)
+                    break;
+
+                if (matchCount >= MaxMatchesPerWalkTarget)
+                {
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"File Categories: '{target.Directory}' hit the {MaxMatchesPerWalkTarget}-match cap for this walk — remaining entries not scanned.");
+                    break;
+                }
+
+                var name = Path.GetFileName(entry);
+                foreach (var (rule, pattern) in target.Rules)
+                {
+                    bool isMatch;
+                    try
+                    {
+                        isMatch = pattern.IsMatch(name);
+                    }
+                    catch (RegexMatchTimeoutException)
+                    {
+                        // M2: a pathological pattern (only reachable via a Lab-Mode override —
+                        // the embedded catalog's masks are all simple/bounded) hit its 1s match
+                        // timeout against this entry. Treat as "doesn't match" and move on —
+                        // never hang the walk thread, never abort the group.
+                        context.Footprint.Record(FootprintKind.Other, moduleId,
+                            $"File Categories: pattern for rule '{rule.App}' timed out matching '{name}' — treated as no match.");
+                        continue;
+                    }
+
+                    if (!isMatch)
+                        continue;
+
+                    var fact = BuildFact(moduleId, rule, entry, target.EntryKind, target.OnRemovableMedia, target.SourceVolume);
+                    if (fact is not null)
+                    {
+                        results.Add(fact);
+                        matchCount++;
+                    }
+                    break; // one category fact per matched entry, even if two rules in this group both match it
+                }
+            }
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            // A subdirectory became inaccessible mid-walk despite IgnoreInaccessible=true (rare
+            // race, e.g. permissions changing under us) — keep whatever this pass already found
+            // rather than losing the whole group (§4 graceful degradation).
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"File Categories: walk of '{target.Directory}' ended early — {ex.GetType().Name}: {ex.Message}");
+        }
+
+        return results;
+    }
+
+    private static Fact? TryPresenceFact(string moduleId, FileCategoryRule rule, string directory, bool onRemovable, string? sourceVolume)
+    {
+        if (!Directory.Exists(directory))
+            return null;
+        return BuildFact(moduleId, rule, directory, RuleEntryKind.Directory, onRemovable, sourceVolume);
+    }
+
+    private static Fact? BuildFact(string moduleId, FileCategoryRule rule, string path, RuleEntryKind entryKind, bool onRemovable, string? sourceVolume)
+    {
+        DateTime created, modified, accessed;
+        long? sizeBytes = null;
+        try
+        {
+            if (entryKind == RuleEntryKind.Directory)
+            {
+                var info = new DirectoryInfo(path);
+                created = info.CreationTimeUtc;
+                modified = info.LastWriteTimeUtc;
+                accessed = info.LastAccessTimeUtc;
+            }
+            else
+            {
+                var info = new FileInfo(path);
+                created = info.CreationTimeUtc;
+                modified = info.LastWriteTimeUtc;
+                accessed = info.LastAccessTimeUtc;
+                sizeBytes = info.Length;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null; // vanished/inaccessible between enumerate and stat — skip this one candidate
+        }
+
+        // Stage-2 (§5 #1): only for the candidates whose rule declares a signature — untrusted
+        // target file, bounded header read, never the whole file (see FileSignatures).
+        bool? signatureVerified = rule.SignatureId is null ? null : FileSignatures.Verify(rule.SignatureId, path);
+
+        return new Fact(moduleId, rule.Category, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+        {
+            ["category"] = rule.Category,
+            ["app"] = rule.App,
+            ["matched_name"] = Path.GetFileName(path),
+            ["path"] = path,
+            ["size_bytes"] = sizeBytes?.ToString(),
+            ["created_utc"] = created.ToString("O"),
+            ["modified_utc"] = modified.ToString("O"),
+            ["accessed_utc"] = accessed.ToString("O"),
+            ["matchType"] = rule.MatchType,
+            ["signatureVerified"] = signatureVerified?.ToString(),
+            ["onRemovableMedia"] = onRemovable.ToString(),
+            ["sourceVolume"] = sourceVolume,
+        });
+    }
+
+    // ---- root resolution — SpecialFolder / home enumeration only, never a literal C:\Users\... ----
+    private static IEnumerable<string> ResolveBaseDirs(FileCategoryRule rule, HostOs hostOs, IReadOnlyList<string> homes)
+    {
+        switch (rule.Root)
+        {
+            case RuleRoot.Home:
+                foreach (var home in homes)
+                    yield return home;
+                break;
+            case RuleRoot.System:
+                var baseDir = ResolveSystemBase(rule.SystemBase, hostOs);
+                if (baseDir is not null)
+                    yield return baseDir;
+                break;
+        }
+    }
+
+    // Fixed OS-level (not per-user) locations. "/Applications", "/opt" and
+    // "/usr/share/applications" are stable OS conventions, not target-specific — the same class
+    // of fixed system literal MacOsMetricsCollector already uses for e.g. "/usr/sbin/system_profiler"
+    // and "/var/db/.AppleSetupDone"; §4's "no hardcoded absolute paths" targets per-USER paths
+    // (C:\Users\...), not fixed OS install roots.
+    private static string? ResolveSystemBase(string? key, HostOs os) => key switch
+    {
+        // GetFolderPath returns "" (never throws) on a non-Windows CLR, not just when the
+        // folder is genuinely absent — e.g. a test that forces context.HostOs=Windows while
+        // actually running on macOS/Linux would otherwise get "" here, and Path.Combine("",
+        // "VeraCrypt") silently produces the RELATIVE path "VeraCrypt" (resolved against the
+        // process's current working directory, not a real Program Files root). Treat an empty
+        // result as "unresolvable" rather than a valid base — matches the RuleOs filter's own
+        // intent that a Windows-rooted rule never actually walks on a non-Windows runtime.
+        "programFiles" when os == HostOs.Windows => NullIfEmpty(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)),
+        "programFilesX86" when os == HostOs.Windows => NullIfEmpty(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)),
+        "applications" when os == HostOs.MacOS => "/Applications",
+        "opt" when os is HostOs.MacOS or HostOs.Linux => "/opt",
+        "usrShareApplications" when os == HostOs.Linux => "/usr/share/applications",
+        _ => null,
+    };
+
+    private static string? NullIfEmpty(string value) => string.IsNullOrEmpty(value) ? null : value;
+
+    // L2: relativePath is a trust boundary — the embedded catalog is ours, but a Lab-Mode
+    // external override file is operator-supplied and merged in verbatim (FileCategoryCatalog).
+    // A "../../../etc" style relativePath must never resolve outside baseDir. Returns null when
+    // it would escape; the caller skips that rule and logs a footprint note rather than walking
+    // wherever the traversal landed.
+    private static string? CombineRelative(string baseDir, string? relativePath)
+    {
+        if (string.IsNullOrEmpty(relativePath))
+            return baseDir;
+        // Catalog paths always use '/' regardless of authoring OS — Path.Combine applies the
+        // running host's real separator, so this resolves correctly cross-platform.
+        var segments = relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var combined = Path.Combine(new[] { baseDir }.Concat(segments).ToArray());
+
+        var fullBase = Path.GetFullPath(baseDir);
+        var fullCombined = Path.GetFullPath(combined);
+        var isBaseItself = string.Equals(fullCombined, fullBase, StringComparison.OrdinalIgnoreCase);
+        var isDescendant = fullCombined.StartsWith(fullBase, StringComparison.OrdinalIgnoreCase)
+            && fullCombined.Length > fullBase.Length
+            && fullCombined[fullBase.Length] == Path.DirectorySeparatorChar;
+        return isBaseItself || isDescendant ? combined : null;
+    }
+
+    // A pathological Lab-Mode override regex (e.g. "^(a+)+$") matched against a crafted
+    // filename can catastrophically backtrack — bound every match with a timeout so it can
+    // never hang a walk thread (M2); the embedded v1 catalog's own masks are all simple/bounded
+    // and never hit this.
+    private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
+
+    // Cache by mask string — ~133 rules recombined across every resolved home/volume would
+    // otherwise recompile the same handful of distinct masks over and over (A5).
+    private static readonly ConcurrentDictionary<string, Regex> PatternCache = new();
+
+    // KAPE-style FileMask: "regex:<pattern>" for a full custom regex (used for multi-extension
+    // VM disk masks), otherwise a simple glob ('*'/'?') anchored to the whole entry name.
+    // RegexOptions.Compiled dropped (A5): it's a documented no-op under NativeAOT and pure
+    // JIT-warmup cost otherwise for patterns this small and this infrequently hit — the
+    // filesystem walk, not regex evaluation, is the actual cost driver here.
+    private static Regex CompilePattern(string mask) => PatternCache.GetOrAdd(mask, static m =>
+    {
+        if (m.StartsWith("regex:", StringComparison.OrdinalIgnoreCase))
+            return new Regex(m["regex:".Length..], RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout);
+
+        var escaped = "^" + Regex.Escape(m).Replace(@"\*", ".*").Replace(@"\?", ".") + "$";
+        return new Regex(escaped, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout);
+    });
+
+    private static bool MatchesHost(RuleOs os, HostOs hostOs) => os switch
+    {
+        RuleOs.Windows => hostOs == HostOs.Windows,
+        RuleOs.MacOS => hostOs == HostOs.MacOS,
+        RuleOs.Linux => hostOs == HostOs.Linux,
+        _ => true, // RuleOs.Any
+    };
+
+    // ---- removable/external volume discovery -------------------------------------------------
+    private static IEnumerable<string> ResolveRemovableRoots(HostOs hostOs)
+    {
+        // ponytail: DriveInfo.DriveType is well-known unreliable for "is this actually
+        // removable/external media" on macOS/Linux — a USB/Thunderbolt external disk normally
+        // reports Fixed there, not Removable (confirmed against this dev Mac's real DriveInfo
+        // output, which returns nothing but Fixed/Ram/Network for every mount including a real
+        // externally-mounted "/Volumes/*" test volume). Falling back to the conventional
+        // external-mount-point prefix each OS uses for anything that isn't the boot volume
+        // mirrors what UAC/AutoMacTC-style tools already assume for "other mounted volumes".
+        // Upgrade path: native disk-arbitration (macOS DiskArbitration, Linux udev/lsblk --json)
+        // if precise removable-vs-internal-secondary discrimination becomes a real need.
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            if (!TryIsReady(drive))
+                continue;
+
+            // L1/A2: never treat a mounted network share (SMB/AFP/NFS — DriveInfo correctly
+            // reports these as DriveType.Network on every OS this runs on) or the boot volume
+            // itself as "removable" — walking + Stage-2-reading a remote share touches atime on
+            // off-target/remote files with no forensic upside, and "/" can never legitimately be
+            // the removable-intake target.
+            if (drive.DriveType == DriveType.Network)
+                continue;
+
+            var root = drive.RootDirectory.FullName;
+            if (root == "/")
+                continue;
+
+            var eligible = hostOs switch
+            {
+                HostOs.Windows => drive.DriveType == DriveType.Removable,
+                HostOs.MacOS => root.StartsWith("/Volumes/", StringComparison.Ordinal),
+                HostOs.Linux => root.StartsWith("/media/", StringComparison.Ordinal)
+                                 || root.StartsWith("/run/media/", StringComparison.Ordinal)
+                                 || root.StartsWith("/mnt/", StringComparison.Ordinal),
+                _ => false,
+            };
+
+            if (eligible)
+                yield return root;
+        }
+    }
+
+    private static bool TryIsReady(DriveInfo drive)
+    {
+        try { return drive.IsReady; }
+        catch (IOException) { return false; }
+    }
+
+    // M1: EnumerationOptions.IgnoreInaccessible=true (WalkOne) means the OS-level enumerator
+    // silently drops any SUBdirectory it can't read mid-walk — it is never surfaced as an
+    // exception, so WalkOne's own catch block never sees it, never counts it, never logs it
+    // individually. Without this disclosure the report could imply a walk covered a tree
+    // completely when an access-denied branch was actually skipped without a trace.
+    // ponytail: per-directory logging (wrapping each subdirectory's own access check so a
+    // denial is individually named in the footprint, not just disclosed as a blanket
+    // possibility) is the fuller fix — EnumerationOptions doesn't expose a callback for this,
+    // so it would need a hand-rolled recursive walk instead of Directory.EnumerateFiles/
+    // EnumerateDirectories. Upgrade path if per-directory denial provenance becomes a real need.
+    private static void RecordDisclosure(string moduleId, CollectionContext context) =>
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "File Categories: Stage-1 name/path matching enumerates directory entries only " +
+            "(filename, size, timestamps read from directory metadata) and never opens a file " +
+            "body — atime is never touched by Stage-1. Stage-2 magic-number confirmation opens " +
+            "only the small set of Stage-1 candidates whose catalog rule declares a signature, " +
+            "reading a capped 32-byte header. No raw-volume/$MFT reader exists yet in this " +
+            "codebase (Gateway #1 did not build one — the same unbuilt-machinery gap the Browser " +
+            "Artifacts module already discloses), so on Windows this Stage-2 read goes through " +
+            "the standard file API and may update atime unless NtfsDisableLastAccessUpdate is " +
+            "set on the host; on macOS/Linux it uses a read-only shared handle and atime is " +
+            "preserved under the default relatime/noatime mount policy, with a possible touch " +
+            "only on a strictatime-mounted volume. Disclosed here rather than hidden, per " +
+            "docs/gateways/file-category.md §5 #4. Additionally: recursive walks use " +
+            "EnumerationOptions.IgnoreInaccessible=true, so any subdirectory this process cannot " +
+            "read is silently skipped by the .NET enumerator during the walk — it is NOT " +
+            "individually named in this footprint log, so this report cannot claim exhaustive " +
+            "coverage of every subdirectory under a walked root.");
+}

@@ -1,0 +1,1089 @@
+{
+  "categories": [
+    {
+      "category": "Crypto Wallet Files",
+      "rules": [
+        {
+          "app": "Bitcoin Core",
+          "os": "windows",
+          "root": "home",
+          "matchType": "filename",
+          "relativePath": "AppData/Roaming/Bitcoin",
+          "fileMask": "wallet.dat",
+          "signature": "walletDb"
+        },
+        {
+          "app": "Bitcoin Core",
+          "os": "macos",
+          "root": "home",
+          "matchType": "filename",
+          "relativePath": "Library/Application Support/Bitcoin",
+          "fileMask": "wallet.dat",
+          "signature": "walletDb"
+        },
+        {
+          "app": "Bitcoin Core",
+          "os": "linux",
+          "root": "home",
+          "matchType": "filename",
+          "relativePath": ".bitcoin",
+          "fileMask": "wallet.dat",
+          "signature": "walletDb"
+        },
+        {
+          "app": "Electrum",
+          "os": "windows",
+          "root": "home",
+          "matchType": "filename",
+          "relativePath": "AppData/Roaming/Electrum/wallets",
+          "fileMask": "*"
+        },
+        {
+          "app": "Electrum",
+          "os": "macos",
+          "root": "home",
+          "matchType": "filename",
+          "relativePath": ".electrum/wallets",
+          "fileMask": "*"
+        },
+        {
+          "app": "Electrum",
+          "os": "linux",
+          "root": "home",
+          "matchType": "filename",
+          "relativePath": ".electrum/wallets",
+          "fileMask": "*"
+        },
+        {
+          "app": "Exodus",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/Exodus/exodus.wallet"
+        },
+        {
+          "app": "Exodus",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Library/Application Support/Exodus/exodus.wallet"
+        },
+        {
+          "app": "Exodus",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/Exodus/exodus.wallet"
+        },
+        {
+          "app": "Ethereum Keystore",
+          "os": "windows",
+          "root": "home",
+          "matchType": "filename",
+          "relativePath": "AppData/Roaming/Ethereum/keystore",
+          "fileMask": "UTC--*"
+        },
+        {
+          "app": "Ethereum Keystore",
+          "os": "macos",
+          "root": "home",
+          "matchType": "filename",
+          "relativePath": "Library/Ethereum/keystore",
+          "fileMask": "UTC--*"
+        },
+        {
+          "app": "Ethereum Keystore",
+          "os": "linux",
+          "root": "home",
+          "matchType": "filename",
+          "relativePath": ".ethereum/keystore",
+          "fileMask": "UTC--*"
+        },
+        {
+          "app": "Wallet File (removable)",
+          "os": "any",
+          "root": "removable",
+          "matchType": "filename",
+          "fileMask": "wallet.dat",
+          "recursive": true,
+          "signature": "walletDb"
+        },
+        {
+          "app": "Ethereum Keystore (removable)",
+          "os": "any",
+          "root": "removable",
+          "matchType": "filename",
+          "fileMask": "UTC--*",
+          "recursive": true
+        }
+      ]
+    },
+    {
+      "category": "Crypto Wallet Apps",
+      "rules": [
+        {
+          "app": "Exodus",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Local/exodus"
+        },
+        {
+          "app": "Atomic Wallet",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Local/Programs/atomic"
+        },
+        {
+          "app": "Wasabi Wallet",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Local/WasabiWallet"
+        },
+        {
+          "app": "Bitcoin Core (Bitcoin-Qt)",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFiles",
+          "relativePath": "Bitcoin"
+        },
+        {
+          "app": "Exodus",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Exodus.app"
+        },
+        {
+          "app": "Atomic Wallet",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Atomic Wallet.app"
+        },
+        {
+          "app": "Wasabi Wallet",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Wasabi Wallet.app"
+        },
+        {
+          "app": "Bitcoin Core (Bitcoin-Qt)",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Bitcoin-Qt.app"
+        },
+        {
+          "app": "Electrum",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Electrum.app"
+        },
+        {
+          "app": "Exodus (desktop entry)",
+          "os": "linux",
+          "root": "system",
+          "matchType": "filename",
+          "systemBase": "usrShareApplications",
+          "fileMask": "exodus.desktop"
+        },
+        {
+          "app": "Electrum (desktop entry)",
+          "os": "linux",
+          "root": "system",
+          "matchType": "filename",
+          "systemBase": "usrShareApplications",
+          "fileMask": "electrum.desktop"
+        },
+        {
+          "app": "Atomic Wallet",
+          "os": "linux",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "opt",
+          "relativePath": "atomicwallet"
+        },
+        {
+          "app": "Exodus (opt install)",
+          "os": "linux",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "opt",
+          "relativePath": "Exodus"
+        }
+      ]
+    },
+    {
+      "category": "Cloud-Sync",
+      "rules": [
+        {
+          "app": "OneDrive",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "OneDrive"
+        },
+        {
+          "app": "Dropbox",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Dropbox"
+        },
+        {
+          "app": "Dropbox (app data)",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Local/Dropbox"
+        },
+        {
+          "app": "Google Drive",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Local/Google/DriveFS"
+        },
+        {
+          "app": "Box",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Local/Box"
+        },
+        {
+          "app": "iCloud Drive",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "iCloudDrive"
+        },
+        {
+          "app": "Nextcloud",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Nextcloud"
+        },
+        {
+          "app": "iCloud Drive",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Library/Mobile Documents/com~apple~CloudDocs"
+        },
+        {
+          "app": "Dropbox",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Dropbox"
+        },
+        {
+          "app": "Nextcloud",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Nextcloud"
+        },
+        {
+          "app": "Cloud Storage Provider (CloudStorage container)",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Library/CloudStorage",
+          "fileMask": "*",
+          "entryKind": "directory",
+          "recursive": false
+        },
+        {
+          "app": "Dropbox",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Dropbox"
+        },
+        {
+          "app": "Insync (Google Drive client)",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/Insync"
+        },
+        {
+          "app": "Nextcloud",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Nextcloud"
+        }
+      ]
+    },
+    {
+      "category": "Dark-Web Apps",
+      "rules": [
+        {
+          "app": "Tor Browser (Desktop portable)",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Desktop/Tor Browser"
+        },
+        {
+          "app": "Tor Browser",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFiles",
+          "relativePath": "Tor Browser"
+        },
+        {
+          "app": "I2P",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFiles",
+          "relativePath": "i2p"
+        },
+        {
+          "app": "Tor Browser",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Tor Browser.app"
+        },
+        {
+          "app": "Tor Browser (profile data)",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Library/Application Support/TorBrowser-Data"
+        },
+        {
+          "app": "I2P",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "i2p.app"
+        },
+        {
+          "app": "Tor Browser",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".local/share/torbrowser"
+        },
+        {
+          "app": "Tor Browser (Desktop portable)",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Desktop/tor-browser"
+        },
+        {
+          "app": "I2P",
+          "os": "linux",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "opt",
+          "relativePath": "i2p"
+        },
+        {
+          "app": "Tor Browser (portable, any location)",
+          "os": "any",
+          "root": "removable",
+          "matchType": "path",
+          "fileMask": "Tor Browser",
+          "entryKind": "directory",
+          "recursive": true
+        }
+      ]
+    },
+    {
+      "category": "P2P Apps",
+      "rules": [
+        {
+          "app": "uTorrent",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/uTorrent"
+        },
+        {
+          "app": "qBittorrent",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/qBittorrent"
+        },
+        {
+          "app": "BitTorrent",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/BitTorrent"
+        },
+        {
+          "app": "eMule",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/eMule"
+        },
+        {
+          "app": "Shareaza",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/Shareaza"
+        },
+        {
+          "app": "Transmission",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Library/Application Support/Transmission"
+        },
+        {
+          "app": "qBittorrent",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Library/Application Support/qBittorrent"
+        },
+        {
+          "app": "uTorrent",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Library/Application Support/uTorrent"
+        },
+        {
+          "app": "Transmission",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/transmission"
+        },
+        {
+          "app": "qBittorrent",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/qBittorrent"
+        }
+      ]
+    },
+    {
+      "category": "VPN Apps",
+      "rules": [
+        {
+          "app": "NordVPN",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Local/NordVPN"
+        },
+        {
+          "app": "ProtonVPN",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/ProtonVPN"
+        },
+        {
+          "app": "ExpressVPN",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/ExpressVPN"
+        },
+        {
+          "app": "Mullvad VPN",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Local/Mullvad VPN"
+        },
+        {
+          "app": "OpenVPN",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFiles",
+          "relativePath": "OpenVPN"
+        },
+        {
+          "app": "WireGuard",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFiles",
+          "relativePath": "WireGuard"
+        },
+        {
+          "app": "NordVPN",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "NordVPN.app"
+        },
+        {
+          "app": "ProtonVPN",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "ProtonVPN.app"
+        },
+        {
+          "app": "ExpressVPN",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "ExpressVPN.app"
+        },
+        {
+          "app": "Mullvad VPN",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Mullvad VPN.app"
+        },
+        {
+          "app": "WireGuard",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "WireGuard.app"
+        },
+        {
+          "app": "Tunnelblick (OpenVPN GUI)",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Tunnelblick.app"
+        },
+        {
+          "app": "NordVPN",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/nordvpn"
+        },
+        {
+          "app": "ProtonVPN",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/protonvpn"
+        },
+        {
+          "app": "OpenVPN3",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/openvpn3"
+        }
+      ]
+    },
+    {
+      "category": "Messaging Apps",
+      "rules": [
+        {
+          "app": "Signal",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/Signal"
+        },
+        {
+          "app": "Telegram Desktop",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/Telegram Desktop"
+        },
+        {
+          "app": "Discord",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/discord"
+        },
+        {
+          "app": "WhatsApp",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Local/WhatsApp"
+        },
+        {
+          "app": "Wickr",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Local/Wickr"
+        },
+        {
+          "app": "Session",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/Session"
+        },
+        {
+          "app": "Signal",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Library/Application Support/Signal"
+        },
+        {
+          "app": "Telegram Desktop",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Library/Application Support/Telegram Desktop"
+        },
+        {
+          "app": "Discord",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Library/Application Support/discord"
+        },
+        {
+          "app": "WhatsApp",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "WhatsApp.app"
+        },
+        {
+          "app": "Session",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Library/Application Support/Session"
+        },
+        {
+          "app": "Signal",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/Signal"
+        },
+        {
+          "app": "Telegram Desktop",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".local/share/TelegramDesktop"
+        },
+        {
+          "app": "Discord",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/discord"
+        },
+        {
+          "app": "Session",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/Session"
+        }
+      ]
+    },
+    {
+      "category": "Encryption & Anti-Forensics",
+      "rules": [
+        {
+          "app": "VeraCrypt",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFiles",
+          "relativePath": "VeraCrypt"
+        },
+        {
+          "app": "TrueCrypt",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFiles",
+          "relativePath": "TrueCrypt"
+        },
+        {
+          "app": "Cryptomator",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Local/Cryptomator"
+        },
+        {
+          "app": "CCleaner",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFiles",
+          "relativePath": "CCleaner"
+        },
+        {
+          "app": "BleachBit",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFiles",
+          "relativePath": "BleachBit"
+        },
+        {
+          "app": "Eraser",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFiles",
+          "relativePath": "Eraser"
+        },
+        {
+          "app": "Gpg4win",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFilesX86",
+          "relativePath": "GNU/GnuPG"
+        },
+        {
+          "app": "VeraCrypt",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "VeraCrypt.app"
+        },
+        {
+          "app": "Cryptomator",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Cryptomator.app"
+        },
+        {
+          "app": "CCleaner",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "CCleaner.app"
+        },
+        {
+          "app": "BleachBit",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "BleachBit.app"
+        },
+        {
+          "app": "GPG Suite",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "GPG Keychain.app"
+        },
+        {
+          "app": "Cryptomator",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/Cryptomator"
+        },
+        {
+          "app": "VeraCrypt (desktop entry)",
+          "os": "linux",
+          "root": "system",
+          "matchType": "filename",
+          "systemBase": "usrShareApplications",
+          "fileMask": "veracrypt.desktop"
+        },
+        {
+          "app": "BleachBit (desktop entry)",
+          "os": "linux",
+          "root": "system",
+          "matchType": "filename",
+          "systemBase": "usrShareApplications",
+          "fileMask": "bleachbit.desktop"
+        }
+      ]
+    },
+    {
+      "category": "Gaming Apps",
+      "rules": [
+        {
+          "app": "Steam",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFilesX86",
+          "relativePath": "Steam"
+        },
+        {
+          "app": "Epic Games Launcher",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFiles",
+          "relativePath": "Epic Games"
+        },
+        {
+          "app": "Battle.net",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFilesX86",
+          "relativePath": "Battle.net"
+        },
+        {
+          "app": "GOG Galaxy",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFilesX86",
+          "relativePath": "GOG Galaxy"
+        },
+        {
+          "app": "Origin",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFilesX86",
+          "relativePath": "Origin"
+        },
+        {
+          "app": "Steam",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Steam.app"
+        },
+        {
+          "app": "Epic Games Launcher",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Epic Games Launcher.app"
+        },
+        {
+          "app": "Battle.net",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Battle.net.app"
+        },
+        {
+          "app": "Steam",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".steam"
+        },
+        {
+          "app": "Steam (local share)",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".local/share/Steam"
+        },
+        {
+          "app": "Heroic Games Launcher (Epic)",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/heroic"
+        }
+      ]
+    },
+    {
+      "category": "Virtual Machine Apps",
+      "rules": [
+        {
+          "app": "VMware Workstation",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFilesX86",
+          "relativePath": "VMware/VMware Workstation"
+        },
+        {
+          "app": "Oracle VirtualBox",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFiles",
+          "relativePath": "Oracle/VirtualBox"
+        },
+        {
+          "app": "QEMU",
+          "os": "windows",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "programFiles",
+          "relativePath": "qemu"
+        },
+        {
+          "app": "VMware Fusion",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "VMware Fusion.app"
+        },
+        {
+          "app": "Oracle VirtualBox",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "VirtualBox.app"
+        },
+        {
+          "app": "UTM (QEMU front-end)",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "UTM.app"
+        },
+        {
+          "app": "Parallels Desktop",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Parallels Desktop.app"
+        },
+        {
+          "app": "Oracle VirtualBox",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/VirtualBox"
+        },
+        {
+          "app": "virt-manager (libvirt/QEMU-KVM)",
+          "os": "linux",
+          "root": "system",
+          "matchType": "filename",
+          "systemBase": "usrShareApplications",
+          "fileMask": "virt-manager.desktop"
+        }
+      ]
+    },
+    {
+      "category": "Virtual Machine Disk Files",
+      "rules": [
+        {
+          "app": "VM Disk Image",
+          "os": "windows",
+          "root": "home",
+          "matchType": "extension",
+          "relativePath": "VirtualBox VMs",
+          "fileMask": "regex:\\.(vmdk|vhd|vhdx|vdi|qcow2|ova)$",
+          "recursive": true,
+          "signature": "vmDisk",
+          "removableEligible": true
+        },
+        {
+          "app": "VM Disk Image",
+          "os": "windows",
+          "root": "home",
+          "matchType": "extension",
+          "relativePath": "Documents/Virtual Machines",
+          "fileMask": "regex:\\.(vmdk|vhd|vhdx|vdi|qcow2|ova)$",
+          "recursive": true,
+          "signature": "vmDisk",
+          "removableEligible": true
+        },
+        {
+          "app": "VM Disk Image",
+          "os": "macos",
+          "root": "home",
+          "matchType": "extension",
+          "relativePath": "VirtualBox VMs",
+          "fileMask": "regex:\\.(vmdk|vhd|vhdx|vdi|qcow2|ova)$",
+          "recursive": true,
+          "signature": "vmDisk",
+          "removableEligible": true
+        },
+        {
+          "app": "VM Disk Image",
+          "os": "macos",
+          "root": "home",
+          "matchType": "extension",
+          "relativePath": "Documents/Virtual Machines.localized",
+          "fileMask": "regex:\\.(vmdk|vhd|vhdx|vdi|qcow2|ova)$",
+          "recursive": true,
+          "signature": "vmDisk",
+          "removableEligible": true
+        },
+        {
+          "app": "VM Disk Image",
+          "os": "linux",
+          "root": "home",
+          "matchType": "extension",
+          "relativePath": "VirtualBox VMs",
+          "fileMask": "regex:\\.(vmdk|vhd|vhdx|vdi|qcow2|ova)$",
+          "recursive": true,
+          "signature": "vmDisk",
+          "removableEligible": true
+        },
+        {
+          "app": "VM Disk Image",
+          "os": "linux",
+          "root": "home",
+          "matchType": "extension",
+          "relativePath": ".local/share/libvirt/images",
+          "fileMask": "regex:\\.(vmdk|vhd|vhdx|vdi|qcow2|ova)$",
+          "recursive": true,
+          "signature": "vmDisk",
+          "removableEligible": true
+        },
+        {
+          "app": "VM Disk Image (removable)",
+          "os": "any",
+          "root": "removable",
+          "matchType": "extension",
+          "fileMask": "regex:\\.(vmdk|vhd|vhdx|vdi|qcow2|ova)$",
+          "recursive": true,
+          "signature": "vmDisk"
+        }
+      ]
+    }
+  ]
+}

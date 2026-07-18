@@ -17,6 +17,7 @@ public static class ModuleRegistration
     {
         registry.Register(new OsMetricsModule());
         registry.Register(new BrowserArtifactsModule());
+        registry.Register(new FileCategoryModule());
         return registry;
     }
 }

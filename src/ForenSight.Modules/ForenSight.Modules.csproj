@@ -13,6 +13,13 @@
     <ProjectReference Include="..\ForenSight.Core\ForenSight.Core.csproj" />
   </ItemGroup>
 
+  <!-- File Category Scanner's embedded catalog (docs/gateways/file-category.md §5 #3) — Live
+       Triage uses this compiled-in copy only; Lab Mode may merge an external override on top
+       (see FileCategoryCatalog). Embedded as ForenSight.Modules.Resources.file-categories.json. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\file-categories.json" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="ForenSight.Tests" />
   </ItemGroup>
