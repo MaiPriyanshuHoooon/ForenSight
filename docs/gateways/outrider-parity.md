@@ -15,8 +15,8 @@
 | Predefined user templates | Scan Templates (§13.1) | ☐ | — |
 | Memory-card / external-media intake | DriveInfo external-media detection (§7.1) | gateway approved (2026-07-17) — *`DriveInfo` removable/external intake first architected here; shared §7.1 capability* | [`file-category.md`](./file-category.md) |
 | Filter search utility | Avalonia + LINQ reactive filtering (§7.1) | ☐ | — |
-| Keyword hits | Keyword Hits module (§7) | ☐ | — |
-| Hash matching | Hash Matching module (§7) | ☐ | — |
+| Keyword hits | Keyword Hits module (§7) — analyzer engine + YARA content tier + vendored default lists (Gateway #4) | **gateway approved** (2026-07-18, Option C + YARA/pre-packaged-DB rider) | [`keyword-hash.md`](./keyword-hash.md) |
+| Hash matching | Hash Matching module (§7) — analyzer engine + collection-time size-prefiltered hash provider + NSRL/abuse.ch sidecar DBs (Gateway #4) | **gateway approved** (2026-07-18, Option C + YARA/pre-packaged-DB rider) | [`keyword-hash.md`](./keyword-hash.md) |
 | Live system artifacts | Live System Artifacts & IoC Radar (§7) | ☐ | — |
 | OS metrics / hardware footprint | OS Artifacts / OS Metrics (§7) | **gateway approved** (2026-07-15) | [`os-artifacts-metrics.md`](./os-artifacts-metrics.md) |
 | Browser artifacts (history, downloads, cookies, logins) | Browser Artifacts (§7) | **verified** (2026-07-17 — module built, all gates passed, committed f8eafd2) | [`browser-artifacts.md`](./browser-artifacts.md) |

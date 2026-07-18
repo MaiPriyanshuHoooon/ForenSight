@@ -15,6 +15,11 @@ public sealed class ScanSession
     public string TargetPath { get; set; } = "";
     public string OutputDirectory { get; set; } = "";
     public ICollectorModule? SelectedModule { get; set; }
+
+    /// <summary>The registry's OS-unfiltered analyzer list, copied in by the shell so the scan
+    /// runs the identical collector→analyzer pipeline the CLI runs (§19 no divergent paths).</summary>
+    public IReadOnlyList<IAnalyzerModule> Analyzers { get; set; } = Array.Empty<IAnalyzerModule>();
+
     public ScanRunResult? Result { get; set; }
 
     /// <summary>ScanRunResult doesn't carry the live Hits counter (that lives on the

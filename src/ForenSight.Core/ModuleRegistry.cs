@@ -8,6 +8,7 @@ namespace ForenSight.Core;
 public sealed class ModuleRegistry
 {
     private readonly List<ICollectorModule> _modules = new();
+    private readonly List<IAnalyzerModule> _analyzers = new();
 
     /// <summary>Register a collector. Duplicate ids are rejected.</summary>
     public ModuleRegistry Register(ICollectorModule module)
@@ -19,8 +20,27 @@ public sealed class ModuleRegistry
         return this;
     }
 
-    /// <summary>All registered modules, regardless of host OS.</summary>
+    /// <summary>Register an analyzer. Duplicate ids are rejected. Analyzers are OS-agnostic
+    /// (docs/gateways/keyword-hash.md §5 #1) — no host-OS filtering exists for this list, unlike
+    /// <see cref="ForHost"/> for collectors.</summary>
+    public ModuleRegistry RegisterAnalyzer(IAnalyzerModule analyzer)
+    {
+        ArgumentNullException.ThrowIfNull(analyzer);
+        if (_analyzers.Any(a => string.Equals(a.Id, analyzer.Id, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException($"Duplicate analyzer id '{analyzer.Id}'.", nameof(analyzer));
+        _analyzers.Add(analyzer);
+        return this;
+    }
+
+    /// <summary>All registered collector modules, regardless of host OS.</summary>
     public IReadOnlyList<ICollectorModule> All => _modules;
+
+    /// <summary>All registered analyzers.</summary>
+    public IReadOnlyList<IAnalyzerModule> Analyzers => _analyzers;
+
+    /// <summary>Find an analyzer by exact (case-insensitive) id, or null.</summary>
+    public IAnalyzerModule? FindAnalyzer(string id) =>
+        _analyzers.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Modules applicable to the given host OS (defaults to the detected host).

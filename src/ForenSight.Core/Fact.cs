@@ -19,16 +19,37 @@ public enum FactClassification
 }
 
 /// <summary>
-/// One structured fact emitted by a collector. Carries the named sub-artifact it
-/// came from (e.g. "USB History"), its §6.1 classification, and free-form
-/// key/value fields. No scoring, no severity — facts only.
+/// The four fixed UI.md severity tiers. Collectors never set this (they only ever produce
+/// <see cref="FactClassification.SystemContextMetric"/> facts); the analyzer layer assigns it
+/// when promoting a fact to <see cref="FactClassification.ThreatAnomaly"/>. Fixed set — never
+/// add a tier ad hoc (UI.md §1). <see cref="CriticalCsam"/> is reserved for the separately
+/// gated §7 CSAM module; no other analyzer may ever emit it (docs/gateways/keyword-hash.md §0.3).
 /// </summary>
-/// <param name="ModuleId">Id of the collector that produced this (e.g. "crossplatform.osmetrics").</param>
+[JsonConverter(typeof(JsonStringEnumConverter<Severity>))]
+public enum Severity
+{
+    Low = 0,
+    Medium,
+    High,
+    CriticalCsam,
+}
+
+/// <summary>
+/// One structured fact emitted by a collector or analyzer. Carries the named sub-artifact it
+/// came from (e.g. "USB History"), its §6.1 classification, and free-form key/value fields.
+/// Collectors never score — <paramref name="Severity"/> stays null for every collector-emitted
+/// fact. The first analyzer (docs/gateways/keyword-hash.md) is what actually sets it, only ever
+/// alongside <see cref="FactClassification.ThreatAnomaly"/> (docs/report-data-contract.md
+/// "Known schema gap" note — this is that follow-up).
+/// </summary>
+/// <param name="ModuleId">Id of the collector/analyzer that produced this (e.g. "crossplatform.osmetrics").</param>
 /// <param name="SubArtifact">Named sub-artifact within the parent module (e.g. "USB History", "Installed Apps").</param>
 /// <param name="Classification">§6.1 raw category. Collectors default to <see cref="FactClassification.SystemContextMetric"/>.</param>
 /// <param name="Fields">Ordered key/value fields for this fact. Values may be null.</param>
+/// <param name="Severity">Null for every collector fact. Set only by an analyzer's scored finding.</param>
 public sealed record Fact(
     string ModuleId,
     string SubArtifact,
     FactClassification Classification,
-    IReadOnlyDictionary<string, string?> Fields);
+    IReadOnlyDictionary<string, string?> Fields,
+    Severity? Severity = null);

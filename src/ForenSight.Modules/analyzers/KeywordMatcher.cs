@@ -1,0 +1,218 @@
+using System.Text.RegularExpressions;
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Analyzers;
+
+/// <summary>One keyword/regex hit against one text field.</summary>
+internal readonly record struct KeywordHit(string MatchedValue, int Offset);
+
+/// <summary>
+/// One compiled, case-insensitive keyword list (docs/gateways/keyword-hash.md §4/§5 #3/#5) —
+/// flat `.txt`, one keyword per line, per-list whole-word (`\b…\b`) vs substring toggle. Both
+/// modes compile the entire list into ONE alternation <see cref="Regex"/> — a KAPE/Aho-Corasick-
+/// equivalent single text pass regardless of list size (gateway §2), the whole-word mode wrapping
+/// the alternation in strict `\b` boundaries and the substring mode leaving it unanchored. This
+/// stays .NET 8 BCL-only (gateway §5 #11) without reaching for <c>SearchValues&lt;string&gt;</c>,
+/// whose multi-string overloads only shipped in .NET 9 — not available on this repo's net8.0
+/// target framework.
+/// </summary>
+internal sealed class CompiledKeywordList
+{
+    // Bounds a hostile alternation pattern the same way FileCategoryEngine bounds its own
+    // regexes (M2) — a huge/adversarial keyword list must degrade to "no match", never hang a
+    // matcher thread.
+    private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
+
+    // A single text field is capped in how many hits one list can contribute — an adversarial
+    // text repeating a keyword thousands of times must not balloon findings.
+    private const int MaxHitsPerListPerText = 50;
+
+    public required string Name { get; init; }
+    public required bool WholeWord { get; init; }
+    public required Severity Severity { get; init; }
+
+    private Regex _pattern = null!;
+
+    public static CompiledKeywordList Compile(string name, IReadOnlyList<string> keywords, bool wholeWord, Severity severity)
+    {
+        var alternation = string.Join('|', keywords.Select(Regex.Escape));
+        var patternText = wholeWord ? $@"\b(?:{alternation})\b" : $"(?:{alternation})";
+        return new CompiledKeywordList
+        {
+            Name = name,
+            WholeWord = wholeWord,
+            Severity = severity,
+            _pattern = new Regex(patternText, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout),
+        };
+    }
+
+    public IReadOnlyList<KeywordHit> FindMatches(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return Array.Empty<KeywordHit>();
+
+        // NOT an iterator: Regex.Matches() returns a LAZILY-evaluated MatchCollection — the
+        // actual matching (and any RegexMatchTimeoutException) happens during enumeration, not
+        // at the Matches() call itself. A try/catch that only wraps the Matches() call (and lets
+        // a yield-returning foreach run after it, unguarded) never actually catches a timeout —
+        // this eager materialization inside the try is what makes the ReDoS containment real.
+        var hits = new List<KeywordHit>();
+        try
+        {
+            foreach (Match m in _pattern.Matches(text))
+            {
+                if (hits.Count >= MaxHitsPerListPerText)
+                    break;
+                hits.Add(new KeywordHit(m.Value, m.Index));
+            }
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return Array.Empty<KeywordHit>(); // pathological text degrades to "no match", never a hang
+        }
+        return hits;
+    }
+}
+
+/// <summary>
+/// One compiled user-supplied regex list (docs/gateways/keyword-hash.md §4 "keywords-regex/"
+/// folder). Each pattern is compiled and matched independently (unlike the literal keyword list,
+/// user regexes may carry capture groups/backreferences that don't compose safely under one
+/// shared alternation) — every pattern still carries its own hard <see cref="Regex.MatchTimeout"/>
+/// so a hostile/pathological operator-supplied pattern degrades to a skipped pattern, never a
+/// hang (§0.2 ReDoS discipline, same M2 fix File Category already applies).
+/// </summary>
+internal sealed class CompiledRegexList
+{
+    private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
+    private const int MaxHitsPerListPerText = 50;
+
+    public required string Name { get; init; }
+    public required Severity Severity { get; init; }
+    private readonly List<Regex> _patterns = new();
+
+    public int PatternCount => _patterns.Count;
+
+    public static CompiledRegexList Compile(string name, IReadOnlyList<string> patterns, Severity severity)
+    {
+        var list = new CompiledRegexList { Name = name, Severity = severity };
+        foreach (var p in patterns)
+        {
+            try
+            {
+                list._patterns.Add(new Regex(p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout));
+            }
+            catch (ArgumentException)
+            {
+                // Malformed operator-supplied pattern — skip just this one line, never abort the
+                // whole list load (§4 graceful degradation).
+            }
+        }
+        return list;
+    }
+
+    public IReadOnlyList<KeywordHit> FindMatches(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return Array.Empty<KeywordHit>();
+
+        var hits = new List<KeywordHit>();
+        foreach (var pattern in _patterns)
+        {
+            // See CompiledKeywordList.FindMatches: MatchCollection enumeration is where a timeout
+            // actually fires, so the whole foreach must sit inside the try, not just the call
+            // that returns the (lazy) collection.
+            try
+            {
+                var countForThisPattern = 0;
+                foreach (Match m in pattern.Matches(text))
+                {
+                    if (countForThisPattern++ >= MaxHitsPerListPerText)
+                        break;
+                    hits.Add(new KeywordHit(m.Value, m.Index));
+                }
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                // ReDoS containment — this one pattern degrades to "no match", the rest of the
+                // list still runs.
+            }
+        }
+        return hits;
+    }
+}
+
+/// <summary>Loads keyword and regex sidecar lists (docs/gateways/keyword-hash.md §5 #3).
+/// A missing sidecar folder yields an empty list, never a throw.</summary>
+internal static class KeywordListLoader
+{
+    /// <summary>Naming convention (no separate manifest file needed — one less format to invent):
+    /// "&lt;name&gt;.substr.txt" loads in substring mode; every other "*.txt" loads whole-word
+    /// (the safer default — "IRS" should not fire on "SHIRT").</summary>
+    private const string SubstringSuffix = ".substr";
+
+    public static IReadOnlyList<CompiledKeywordList> LoadKeywordLists(AnalysisContext context, string moduleId)
+    {
+        var lists = new List<CompiledKeywordList>();
+        foreach (var file in SidecarPaths.ListFiles(SidecarPaths.KeywordsDir(context)))
+        {
+            if (!file.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var lines = ReadLines(file);
+            if (lines.Count == 0)
+                continue;
+
+            var stem = Path.GetFileNameWithoutExtension(file);
+            var wholeWord = !stem.EndsWith(SubstringSuffix, StringComparison.OrdinalIgnoreCase);
+            var name = wholeWord ? stem : stem[..^SubstringSuffix.Length];
+
+            lists.Add(CompiledKeywordList.Compile(name, lines, wholeWord, Severity.Medium));
+            SidecarPaths.DisclosureLoad(context, moduleId, "keyword list", file, lines.Count);
+        }
+        return lists;
+    }
+
+    public static IReadOnlyList<CompiledRegexList> LoadRegexLists(AnalysisContext context, string moduleId)
+    {
+        var lists = new List<CompiledRegexList>();
+        foreach (var file in SidecarPaths.ListFiles(SidecarPaths.KeywordsRegexDir(context)))
+        {
+            if (!file.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var lines = ReadLines(file);
+            if (lines.Count == 0)
+                continue;
+
+            var compiled = CompiledRegexList.Compile(Path.GetFileNameWithoutExtension(file), lines, Severity.Medium);
+            if (compiled.PatternCount == 0)
+                continue;
+
+            lists.Add(compiled);
+            SidecarPaths.DisclosureLoad(context, moduleId, "regex list", file, compiled.PatternCount);
+        }
+        return lists;
+    }
+
+    internal static List<string> ReadLines(string path)
+    {
+        var result = new List<string>();
+        try
+        {
+            foreach (var raw in File.ReadLines(path))
+            {
+                var line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith('#'))
+                    continue;
+                result.Add(line);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A sidecar file that vanished/became unreadable between enumerate and read degrades
+            // to "this one list is empty", never a module-wide failure.
+        }
+        return result;
+    }
+}

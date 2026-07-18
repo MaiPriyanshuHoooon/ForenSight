@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Analyzers;
 using ForenSight.Modules.Crossplatform;
 
 namespace ForenSight.Modules;
@@ -18,6 +19,7 @@ public static class ModuleRegistration
         registry.Register(new OsMetricsModule());
         registry.Register(new BrowserArtifactsModule());
         registry.Register(new FileCategoryModule());
+        registry.RegisterAnalyzer(new KeywordHashAnalyzerModule());
         return registry;
     }
 }

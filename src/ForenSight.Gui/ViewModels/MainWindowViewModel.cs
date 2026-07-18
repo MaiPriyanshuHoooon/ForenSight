@@ -106,6 +106,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.TargetPath = ScopeStep.PrimaryTargetPath ?? Environment.CurrentDirectory;
             _session.OutputDirectory = ScopeStep.OutputDirectory;
             _session.SelectedModule = ModuleStep.SelectedModule;
+            _session.Analyzers = _registry.Analyzers;
             LiveScanStep.Start();
         }
 

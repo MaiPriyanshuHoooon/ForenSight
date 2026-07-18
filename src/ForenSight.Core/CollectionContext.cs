@@ -28,4 +28,10 @@ public sealed class CollectionContext
     /// <summary>The detected host OS, for convenience inside a collector. Defaults to the
     /// live-detected host; init-settable so tests can pin a specific OS without a real host.</summary>
     public HostOs HostOs { get; init; } = HostOsDetector.Current;
+
+    /// <summary>Base directory of the tool's own sidecar data (keywords/, hashsets/, yara/ …) —
+    /// the USB-sidecar model, same default and meaning as <see cref="AnalysisContext.SidecarBaseDirectory"/>.
+    /// A collector consults this ONLY for read-only tool-media lookups (e.g. the MAG24 size
+    /// prefilter derived from loaded known-bad hashsets); it is never a target path.</summary>
+    public string SidecarBaseDirectory { get; init; } = AppContext.BaseDirectory;
 }

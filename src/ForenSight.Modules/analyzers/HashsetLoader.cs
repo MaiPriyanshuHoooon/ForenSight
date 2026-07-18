@@ -1,0 +1,324 @@
+using System.Text;
+using System.Text.Json;
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+
+namespace ForenSight.Modules.Analyzers;
+
+internal enum HashAlgoKind { Unknown, Md5, Sha256 }
+
+/// <summary>One hashset entry: the raw hash bytes and, when the source format carries it, the
+/// file size (the MAG24 prefilter signal, docs/gateways/keyword-hash.md §3/§5 #6/#7).</summary>
+internal readonly record struct HashsetEntry(byte[] Hash, long? SizeBytes);
+
+/// <summary>One loaded, named hashset with its known-good/known-bad tag, detected algorithm, and
+/// default severity (gateway §5 #3 "Per-list/set metadata: kind, algo, default severity").
+/// <see cref="DefaultSeverity"/> is meaningless for a known-good set (a hit there suppresses,
+/// never scores).</summary>
+internal sealed record LoadedHashset(string Name, bool KnownGood, HashAlgoKind Algo, IReadOnlyList<HashsetEntry> Entries, Severity DefaultSeverity);
+
+/// <summary>Result of the known-bad size-prefilter scan (gateway §5 #6/#7): the distinct sizes
+/// to prefilter on, plus whether any loaded known-bad set carried NO sizes at all (a plain
+/// hash-per-line list — the common abuse.ch/MalwareBazaar MD5 export shape). A sizeless set can't
+/// be prefiltered, so its presence is the collector's signal to fall back to hashing every
+/// category-matched candidate instead of silently matching nothing (fix B1).</summary>
+internal readonly record struct KnownBadSizeIndexResult(IReadOnlySet<long> Sizes, bool HasSizelessSet)
+{
+    /// <summary>True the instant ANY known-bad set was loaded (sized or sizeless) — false means
+    /// the known-bad folder is empty/absent, the only case that stays a zero-read no-op.</summary>
+    public bool AnySetLoaded => Sizes.Count > 0 || HasSizelessSet;
+}
+
+/// <summary>
+/// Loads USB-sidecar hashsets (docs/gateways/keyword-hash.md §4/§5 #3): plain hash-per-line,
+/// `hash,size` CSV, an NSRL-RDS-shaped quoted CSV (header carries "SHA-256"/"MD5"/"FileSize"
+/// columns), and a Project VIC-shaped JSON array (crypto-hash fields only — PhotoDNA/perceptual
+/// fields are read never, per the §0.3 CSAM boundary). Kind (known-good vs known-bad) comes from
+/// which sidecar subfolder a file lives in (<c>hashsets/known-good/</c> vs
+/// <c>hashsets/known-bad/</c>) rather than a separate manifest — one less format to invent, and
+/// mirrors the keyword engine's filename-convention approach.
+///
+/// Every format is bounded by <see cref="MaxHashsetFileBytes"/> (whole file, checked before any
+/// read) and <see cref="MaxHashsetEntries"/> (parsed entry count, checked while reading) — a
+/// hostile or corrupt sidecar file cannot OOM the process. Both caps are a safety backstop for
+/// THIS round's in-memory loader, not a real NSRL-scale (~14 GB / ~879 M hash) capability — the
+/// USB-file-backed memory-mapped store that would actually serve a set that large is deferred
+/// (H1, docs/gateways/keyword-hash.md "deferred/known ceilings"). The CSV/plain-text formats
+/// still stream line-by-line (no whole-file buffering of raw TEXT), but every parsed row is kept
+/// as a <see cref="HashsetEntry"/> in the returned list — that list itself IS fully materialized
+/// in memory for every format, JSON included; the caps above are what keeps that bounded.
+/// </summary>
+internal static class HashsetLoader
+{
+    // internal + mutable (not `const`) purely as a test seam: KeywordHashFixRoundTests
+    // temporarily lowers these to prove the truncation/footprint-logging path deterministically
+    // and fast, without materializing a real 5M-line/256MB fixture file. Production callers never
+    // touch these — same "env-var/field override for testability" spirit as the Lab-Mode catalog
+    // override seam in FileCategoryCatalog.
+    internal static long MaxHashsetFileBytes = 256 * 1024 * 1024;
+    internal static int MaxHashsetEntries = 5_000_000;
+
+    public static IReadOnlyList<LoadedHashset> LoadAll(AnalysisContext context, string moduleId)
+    {
+        var baseDir = SidecarPaths.HashsetsDir(context);
+        var results = new List<LoadedHashset>();
+        results.AddRange(LoadFolder(Path.Combine(baseDir, "known-good"), knownGood: true, context, moduleId));
+        results.AddRange(LoadFolder(Path.Combine(baseDir, "known-bad"), knownGood: false, context, moduleId));
+        return results;
+    }
+
+    /// <summary>
+    /// The collector-side MAG24 prefilter's input (docs/gateways/keyword-hash.md §0.1/§3):
+    /// every distinct file size that appears in a KNOWN-BAD sidecar set, plus whether a sizeless
+    /// known-bad set was loaded (fix B1 — see <see cref="KnownBadSizeIndexResult"/>). Known-good
+    /// (NSRL-class) sets never drive this index — per gateway §5 #7 they are "a lookup on
+    /// already-computed hashes," never a reason to read a new file. Takes a plain directory path
+    /// (not <see cref="AnalysisContext"/>) so the collector layer, which has no analyzer context,
+    /// can call it too — see <c>FileHashProvider</c>/<c>FileCategoryModule</c> in
+    /// ForenSight.Modules (Common/Crossplatform).
+    /// </summary>
+    public static KnownBadSizeIndexResult LoadKnownBadSizeIndex(string sidecarBaseDirectory, string moduleId, FootprintLog footprint)
+    {
+        var dir = Path.Combine(sidecarBaseDirectory, "hashsets", "known-bad");
+        var sizes = new HashSet<long>();
+        var hasSizeless = false;
+
+        foreach (var file in SidecarPaths.ListFiles(dir))
+        {
+            var (entries, truncated) = ParseFile(file);
+            if (truncated)
+            {
+                footprint.Record(FootprintKind.Other, moduleId,
+                    $"Keyword/Hash: known-bad hashset '{Path.GetFileName(file)}' exceeded the loader's " +
+                    $"{MaxHashsetFileBytes / (1024 * 1024)}MB/{MaxHashsetEntries:N0}-entry safety cap — " +
+                    "truncated (some entries not loaded; the size-prefilter built from this file is incomplete).");
+            }
+            if (entries.Count == 0)
+                continue;
+
+            var sizedCount = 0;
+            foreach (var entry in entries)
+            {
+                if (entry.SizeBytes is { } s)
+                {
+                    sizes.Add(s);
+                    sizedCount++;
+                }
+            }
+            if (sizedCount == 0)
+                hasSizeless = true; // B1: a plain hash-per-line file — can't be size-prefiltered
+        }
+
+        return new KnownBadSizeIndexResult(sizes, hasSizeless);
+    }
+
+    private static IEnumerable<LoadedHashset> LoadFolder(string dir, bool knownGood, AnalysisContext context, string moduleId)
+    {
+        var results = new List<LoadedHashset>();
+        foreach (var file in SidecarPaths.ListFiles(dir))
+        {
+            var (entries, truncated) = ParseFile(file);
+            if (truncated)
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Keyword/Hash: {(knownGood ? "known-good" : "known-bad")} hashset '{Path.GetFileName(file)}' " +
+                    $"exceeded the loader's {MaxHashsetFileBytes / (1024 * 1024)}MB/{MaxHashsetEntries:N0}-entry " +
+                    "safety cap — truncated (some entries not loaded). This is a corrupt/hostile-file backstop, " +
+                    "not real NSRL-scale support — that needs the deferred USB-mmap-backed store.");
+            }
+            if (entries.Count == 0)
+                continue;
+
+            var algo = entries[0].Hash.Length switch { 16 => HashAlgoKind.Md5, 32 => HashAlgoKind.Sha256, _ => HashAlgoKind.Unknown };
+
+            // Optional per-set severity override via filename suffix ("<name>.high.txt" etc.) —
+            // same lightweight filename-convention approach as the keyword engine's ".substr"
+            // suffix (one less manifest format to invent). Defaults to High for known-bad
+            // (gateway §4/§5 #4); irrelevant for known-good (suppression only, never scores).
+            var stem = Path.GetFileNameWithoutExtension(file);
+            var (name, severity) = ParseSeveritySuffix(stem, Severity.High);
+
+            results.Add(new LoadedHashset(name, knownGood, algo, entries, severity));
+            SidecarPaths.DisclosureLoad(context, moduleId, knownGood ? "known-good hashset" : "known-bad hashset", file, entries.Count);
+        }
+        return results;
+    }
+
+    /// <summary>Parses one sidecar hashset file. Returns the parsed entries (capped at
+    /// <see cref="MaxHashsetEntries"/>) and whether the cap (file-size OR entry-count) was hit —
+    /// callers footprint-log a truncation, never silently under-load.</summary>
+    internal static (List<HashsetEntry> Entries, bool Truncated) ParseFile(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists)
+                return (new List<HashsetEntry>(), false);
+            if (info.Length > MaxHashsetFileBytes)
+                return (new List<HashsetEntry>(), true); // whole file skipped — too large to safely buffer
+
+            using var reader = new StreamReader(path);
+            var firstLine = reader.ReadLine();
+            if (firstLine is null)
+                return (new List<HashsetEntry>(), false);
+
+            var trimmed = firstLine.TrimStart();
+            if (trimmed.StartsWith('[') || trimmed.StartsWith('{'))
+                return ParseJson(path); // re-reads the file itself (needs the full JSON text); already size-capped above
+
+            if (LooksLikeNsrlHeader(firstLine))
+                return ParseCsvWithHeader(firstLine, reader);
+
+            var entries = new List<HashsetEntry>();
+            var truncated = false;
+            TryAddPlainOrSizeCsvLine(firstLine, entries);
+            string? line;
+            while (!truncated && (line = reader.ReadLine()) is not null)
+            {
+                TryAddPlainOrSizeCsvLine(line, entries);
+                if (entries.Count >= MaxHashsetEntries)
+                    truncated = true;
+            }
+            return (entries, truncated);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (new List<HashsetEntry>(), false);
+        }
+    }
+
+    private static (string Name, Severity Severity) ParseSeveritySuffix(string stem, Severity fallback)
+    {
+        var lastDot = stem.LastIndexOf('.');
+        if (lastDot < 0)
+            return (stem, fallback);
+
+        var suffix = stem[(lastDot + 1)..];
+        return suffix.ToLowerInvariant() switch
+        {
+            "low" => (stem[..lastDot], Severity.Low),
+            "medium" => (stem[..lastDot], Severity.Medium),
+            "high" => (stem[..lastDot], Severity.High),
+            _ => (stem, fallback),
+        };
+    }
+
+    private static bool LooksLikeNsrlHeader(string line) =>
+        line.Contains("SHA-256", StringComparison.OrdinalIgnoreCase) || line.Contains("\"MD5\"", StringComparison.OrdinalIgnoreCase);
+
+    private static void TryAddPlainOrSizeCsvLine(string raw, List<HashsetEntry> entries)
+    {
+        var line = raw.Trim();
+        if (line.Length == 0 || line.StartsWith('#'))
+            return;
+
+        var parts = line.Split(',', 2);
+        if (!TryParseHex(parts[0].Trim().Trim('"'), out var hash))
+            return;
+
+        long? size = null;
+        if (parts.Length > 1 && long.TryParse(parts[1].Trim().Trim('"'), out var s))
+            size = s;
+
+        entries.Add(new HashsetEntry(hash, size));
+    }
+
+    private static (List<HashsetEntry> Entries, bool Truncated) ParseCsvWithHeader(string headerLine, StreamReader reader)
+    {
+        var headers = SplitCsvLine(headerLine);
+        var sha256Idx = headers.FindIndex(h => h.Trim('"').Equals("SHA-256", StringComparison.OrdinalIgnoreCase));
+        var md5Idx = headers.FindIndex(h => h.Trim('"').Equals("MD5", StringComparison.OrdinalIgnoreCase));
+        var sizeIdx = headers.FindIndex(h => h.Trim('"').Equals("FileSize", StringComparison.OrdinalIgnoreCase));
+        var hashIdx = sha256Idx >= 0 ? sha256Idx : md5Idx;
+
+        var entries = new List<HashsetEntry>();
+        if (hashIdx < 0)
+            return (entries, false);
+
+        var truncated = false;
+        string? line;
+        while (!truncated && (line = reader.ReadLine()) is not null)
+        {
+            if (line.Length == 0)
+                continue;
+            var fields = SplitCsvLine(line);
+            if (hashIdx >= fields.Count || !TryParseHex(fields[hashIdx].Trim('"'), out var hash))
+                continue;
+
+            long? size = null;
+            if (sizeIdx >= 0 && sizeIdx < fields.Count && long.TryParse(fields[sizeIdx].Trim('"'), out var s))
+                size = s;
+
+            entries.Add(new HashsetEntry(hash, size));
+            if (entries.Count >= MaxHashsetEntries)
+                truncated = true;
+        }
+        return (entries, truncated);
+    }
+
+    private static List<string> SplitCsvLine(string line)
+    {
+        var fields = new List<string>();
+        var sb = new StringBuilder();
+        var inQuotes = false;
+        foreach (var c in line)
+        {
+            if (c == '"') { inQuotes = !inQuotes; continue; }
+            if (c == ',' && !inQuotes) { fields.Add(sb.ToString()); sb.Clear(); continue; }
+            sb.Append(c);
+        }
+        fields.Add(sb.ToString());
+        return fields;
+    }
+
+    private static (List<HashsetEntry> Entries, bool Truncated) ParseJson(string path)
+    {
+        var entries = new List<HashsetEntry>();
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        var root = doc.RootElement;
+        var items = root.ValueKind == JsonValueKind.Array
+            ? root.EnumerateArray()
+            : root.ValueKind == JsonValueKind.Object && root.TryGetProperty("hashes", out var arr) && arr.ValueKind == JsonValueKind.Array
+                ? arr.EnumerateArray()
+                : Enumerable.Empty<JsonElement>();
+
+        var truncated = false;
+        foreach (var item in items)
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+                continue;
+
+            // Crypto-hash fields only — PhotoDNA/perceptual fields are never read here (§0.3
+            // CSAM boundary: fuzzy matching belongs solely to the separately gated CSAM module).
+            var hashText = JsonHelpers.GetString(item, "sha256") ?? JsonHelpers.GetString(item, "SHA256")
+                ?? JsonHelpers.GetString(item, "md5") ?? JsonHelpers.GetString(item, "MD5");
+            if (hashText is null || !TryParseHex(hashText, out var hash))
+                continue;
+
+            long? size = null;
+            if (item.TryGetProperty("size", out var sizeEl) && sizeEl.ValueKind == JsonValueKind.Number && sizeEl.TryGetInt64(out var s))
+                size = s;
+
+            entries.Add(new HashsetEntry(hash, size));
+            if (entries.Count >= MaxHashsetEntries)
+            {
+                truncated = true;
+                break;
+            }
+        }
+        return (entries, truncated);
+    }
+
+    // Accepts MD5 (32 hex chars) and SHA256 (64 hex chars); a 40-char SHA1 value is recognized
+    // as valid hex but intentionally not modeled as its own HashAlgoKind — Planning.md §10.1
+    // scopes this engine to MD5/SHA256, matching FileCategoryEngine's own signature-only scope.
+    private static bool TryParseHex(string text, out byte[] bytes)
+    {
+        bytes = Array.Empty<byte>();
+        if (text.Length is not (32 or 40 or 64) || !text.All(Uri.IsHexDigit))
+            return false;
+        bytes = Convert.FromHexString(text);
+        return true;
+    }
+}

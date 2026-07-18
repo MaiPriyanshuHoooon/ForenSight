@@ -36,12 +36,19 @@ var moduleOption = new Option<string>("--module", "-m") { Description = "Module 
 var targetOption = new Option<string>("--target", "-t") { Description = "Target path/volume to read (read-only).", Required = true };
 var outputOption = new Option<string>("--output", "-o") { Description = "Report output directory (the only path written to).", Required = true };
 var labOption = new Option<bool>("--lab", "-l") { Description = "Lab Mode: unlock heavy analysis (default is fast Live Triage)." };
+var sidecarOption = new Option<string?>("--sidecar")
+{
+    Description = "Base directory holding the keywords/, keywords-regex/, hashsets/, yara/ and " +
+                  "yara-rules/ sidecar folders (keyword lists, hashsets, YARA rules — always local " +
+                  "tool media, never the target or the network). Default: the binary's own directory.",
+};
 
 var scanCommand = new Command("scan", "Run a module against a target and write collected facts.");
 scanCommand.Options.Add(moduleOption);
 scanCommand.Options.Add(targetOption);
 scanCommand.Options.Add(outputOption);
 scanCommand.Options.Add(labOption);
+scanCommand.Options.Add(sidecarOption);
 
 scanCommand.SetAction(async (parseResult, cancellationToken) =>
 {
@@ -51,6 +58,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var target = parseResult.GetValue(targetOption)!;
         var output = parseResult.GetValue(outputOption)!;
         var lab = parseResult.GetValue(labOption);
+        var sidecar = parseResult.GetValue(sidecarOption);
 
         var module = registry.Find(moduleId);
         if (module is null)
@@ -69,8 +77,10 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             Console.Error.WriteLine($"Note: '{module.Id}' does not apply to {HostOsDetector.Current}; it will return no facts.");
 
         // Shared with ForenSight.Gui — the actual scan execution lives in ForenSight.Core.ScanRunner,
-        // not here, so there is exactly one implementation of "collect, persist facts, render report".
-        var result = await ScanRunner.RunAsync(module, target, output, lab, progress, footprint, cancellationToken);
+        // not here, so there is exactly one implementation of "collect, analyze, persist facts,
+        // render report". Analyzers come from the registry OS-unfiltered (they are OS-agnostic).
+        var result = await ScanRunner.RunAsync(
+            module, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

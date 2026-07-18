@@ -29,7 +29,8 @@ public sealed class EphemeralFactStore : IDisposable
                 module_id    TEXT NOT NULL,
                 sub_artifact TEXT NOT NULL,
                 classification TEXT NOT NULL,
-                fields_json  TEXT NOT NULL
+                fields_json  TEXT NOT NULL,
+                severity     TEXT NULL
             );
             """;
         create.ExecuteNonQuery();
@@ -43,8 +44,8 @@ public sealed class EphemeralFactStore : IDisposable
         using var cmd = _connection.CreateCommand();
         cmd.CommandText =
             """
-            INSERT INTO facts (module_id, sub_artifact, classification, fields_json)
-            VALUES ($module, $sub, $class, $fields);
+            INSERT INTO facts (module_id, sub_artifact, classification, fields_json, severity)
+            VALUES ($module, $sub, $class, $fields, $severity);
             """;
         cmd.Parameters.AddWithValue("$module", fact.ModuleId);
         cmd.Parameters.AddWithValue("$sub", fact.SubArtifact);
@@ -56,6 +57,7 @@ public sealed class EphemeralFactStore : IDisposable
         cmd.Parameters.AddWithValue(
             "$fields",
             JsonSerializer.Serialize(fields, ForenSightJsonContext.Default.DictionaryStringString));
+        cmd.Parameters.AddWithValue("$severity", (object?)fact.Severity?.ToString() ?? DBNull.Value);
         cmd.ExecuteNonQuery();
     }
 
@@ -65,7 +67,7 @@ public sealed class EphemeralFactStore : IDisposable
         var results = new List<Fact>();
 
         using var cmd = _connection.CreateCommand();
-        cmd.CommandText = "SELECT module_id, sub_artifact, classification, fields_json FROM facts ORDER BY seq;";
+        cmd.CommandText = "SELECT module_id, sub_artifact, classification, fields_json, severity FROM facts ORDER BY seq;";
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
@@ -75,12 +77,14 @@ public sealed class EphemeralFactStore : IDisposable
                       ?? new Dictionary<string, string>();
             // Same NativeAOT source-gen nullability bridge as Add() (see comment there).
             var fields = (IReadOnlyDictionary<string, string?>)(object)raw;
+            var severity = reader.IsDBNull(4) ? (Severity?)null : Enum.Parse<Severity>(reader.GetString(4));
 
             results.Add(new Fact(
                 reader.GetString(0),
                 reader.GetString(1),
                 Enum.Parse<FactClassification>(reader.GetString(2)),
-                fields));
+                fields,
+                severity));
         }
 
         return results;

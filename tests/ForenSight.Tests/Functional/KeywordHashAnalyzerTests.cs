@@ -1,0 +1,298 @@
+using System.Security.Cryptography;
+using ForenSight.Core;
+using ForenSight.Modules.Analyzers;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>
+/// Minimal self-checks for the Keyword Hits + Hash Matching analyzer
+/// (docs/gateways/keyword-hash.md, Gateway Review #4) — one runnable check per non-trivial path,
+/// per the build task's own scope note (full xUnit/forensic-integrity suites are test-engineer's
+/// job in the next gate). Synthetic fixtures only, never real case data.
+/// </summary>
+public sealed class KeywordHashAnalyzerTests
+{
+    // ---- keyword matching: whole-word vs substring ------------------------------------------
+    [Fact]
+    public void WholeWord_list_does_not_match_a_keyword_embedded_inside_a_longer_word()
+    {
+        var list = CompiledKeywordList.Compile("terms", new[] { "IRS" }, wholeWord: true, Severity.Medium);
+
+        Assert.Empty(list.FindMatches("I bought a new shirt today"));
+        Assert.Single(list.FindMatches("Contact the IRS about a refund"));
+    }
+
+    [Fact]
+    public void Substring_list_matches_a_keyword_embedded_inside_a_longer_word()
+    {
+        var list = CompiledKeywordList.Compile("terms", new[] { "irs" }, wholeWord: false, Severity.Medium);
+
+        Assert.Single(list.FindMatches("mypassword-irsrefund-2024"));
+    }
+
+    // ---- Step-2 checksum validation / Medium -> High promotion (Planning.md §10.1) ----------
+    [Fact]
+    public void PiiEngine_promotes_a_Luhn_valid_card_to_High_and_leaves_an_invalid_one_at_Medium()
+    {
+        // 4111111111111111 is the standard Luhn-valid Visa test number.
+        var validHits = PiiEngine.FindMatches("card on file: 4111111111111111 expires soon");
+        var validCard = Assert.Single(validHits, h => h.Kind == PiiKind.CreditCard);
+        Assert.True(validCard.ChecksumValid);
+
+        var invalidHits = PiiEngine.FindMatches("card on file: 4111111111111112 expires soon");
+        var invalidCard = Assert.Single(invalidHits, h => h.Kind == PiiKind.CreditCard);
+        Assert.False(invalidCard.ChecksumValid);
+    }
+
+    [Fact]
+    public void PiiEngine_finds_emails_UPI_ids_and_distinguishes_between_them()
+    {
+        var hits = PiiEngine.FindMatches("pay me at ramesh@oksbi or email ramesh@example.com");
+
+        Assert.Contains(hits, h => h.Kind == PiiKind.UpiId && h.MatchedValue == "ramesh@oksbi");
+        Assert.Contains(hits, h => h.Kind == PiiKind.Email && h.MatchedValue == "ramesh@example.com");
+        // The email's own "handle@domain"-shaped prefix must not also be double-counted as UPI.
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.UpiId && h.MatchedValue.StartsWith("ramesh@example", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Checksums_validate_known_good_and_reject_tampered_crypto_addresses()
+    {
+        // Well-known Bitcoin genesis-block donation address (legacy Base58Check).
+        Assert.True(Checksums.Base58CheckBitcoin("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"));
+        Assert.False(Checksums.Base58CheckBitcoin("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb")); // last char tampered
+
+        // A real bech32 native-SegWit address and a same-length tampered variant.
+        Assert.True(Checksums.Bech32Checksum("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"));
+        Assert.False(Checksums.Bech32Checksum("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5"));
+
+        // EIP-55 canonical example address from the spec (mixed-case checksum) vs. an all-lower
+        // rendering of the same address (present but not eligible for promotion) and a corrupted
+        // mixed-case variant (checksum fails).
+        Assert.True(Checksums.Eip55("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"));
+        Assert.False(Checksums.Eip55("0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed")); // no case info -> not eligible
+        Assert.False(Checksums.Eip55("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAee")); // wrong checksum casing/char
+
+        Assert.True(Checksums.Luhn("4111111111111111"));
+        Assert.False(Checksums.Luhn("4111111111111112"));
+    }
+
+    [Fact]
+    public void Keccak256_matches_the_known_empty_input_test_vector()
+    {
+        // Canonical Keccak-256("") — NOT SHA3-256(""), which is a different digest entirely.
+        // (go-ethereum's well-known EmptyCodeHash / crypto.Keccak256Hash(nil) constant.)
+        var hash = Convert.ToHexString(Keccak256.Hash(Array.Empty<byte>())).ToLowerInvariant();
+        Assert.Equal("c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470", hash);
+    }
+
+    // ---- ReDoS containment (§0.2) — a hostile user regex must degrade, never hang -----------
+    [Fact]
+    public void CompiledRegexList_bounds_a_catastrophic_backtracking_pattern_with_a_match_timeout()
+    {
+        var list = CompiledRegexList.Compile("hostile", new[] { "^(a+)+$" }, Severity.Medium);
+        var pathological = new string('a', 40) + "!";
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var hits = list.FindMatches(pathological).ToList();
+        sw.Stop();
+
+        Assert.Empty(hits); // timeout -> treated as no match
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"regex match took {sw.Elapsed} — timeout not applied.");
+    }
+
+    // ---- tiered hash store: mapped/Bloom tier correctness (gateway §5 #7) -------------------
+    [Fact]
+    public void MappedSortedHashSetStore_finds_every_member_and_never_false_positives_a_real_answer()
+    {
+        var rng = new Random(1234);
+        var members = Enumerable.Range(0, 500).Select(_ => RandomHash(rng, 32)).ToList();
+        using var store = MappedSortedHashSetStore.Build(members, width: 32);
+
+        Assert.All(members, m => Assert.True(store.Contains(m)));
+
+        // A Bloom filter can produce a false "might contain" internally, but the binary search
+        // over the real sorted data must still resolve every genuine non-member to false — the
+        // Bloom front is a fast-path prefilter, never the source of truth.
+        var nonMembers = Enumerable.Range(0, 2000).Select(_ => RandomHash(rng, 32))
+            .Where(candidate => !members.Any(m => m.AsSpan().SequenceEqual(candidate)))
+            .ToList();
+        Assert.All(nonMembers, n => Assert.False(store.Contains(n)));
+    }
+
+    private static byte[] RandomHash(Random rng, int width)
+    {
+        var bytes = new byte[width];
+        rng.NextBytes(bytes);
+        return bytes;
+    }
+
+    // ---- YARA output parsing (gateway §4A) ---------------------------------------------------
+    [Fact]
+    public void YaraRunner_parses_rule_hits_with_metadata_and_skips_blank_lines()
+    {
+        // ScanAsync never passes "-s", so real output never carries indented string-match detail
+        // lines — just "RuleName [meta] path" per hit, optionally separated by blank lines.
+        var stdout =
+            "TrojanGeneric [family=Trojan.Generic,source=signature-base] /evidence/sample.exe\n" +
+            "\n" +
+            "RansomwareDropper /evidence/other.exe\n";
+
+        var hits = YaraRunner.ParseOutput(stdout);
+
+        Assert.Equal(2, hits.Count);
+        var first = hits[0];
+        Assert.Equal("TrojanGeneric", first.RuleName);
+        Assert.Equal("/evidence/sample.exe", first.FilePath);
+        Assert.Equal("Trojan.Generic", first.Meta["family"]);
+        Assert.Equal("signature-base", first.Meta["source"]);
+
+        var second = hits[1];
+        Assert.Equal("RansomwareDropper", second.RuleName);
+        Assert.Equal("/evidence/other.exe", second.FilePath);
+        Assert.Empty(second.Meta);
+    }
+
+    [Fact]
+    public async Task YaraRunner_skips_and_footprint_logs_when_the_binary_is_absent_rather_than_throwing()
+    {
+        var footprint = new FootprintLog();
+        var hits = await YaraRunner.ScanAsync(
+            "/does/not/exist/yara", "/does/not/exist/rules.yar",
+            new[] { "/some/candidate" }, "test.keywordhash", footprint, CancellationToken.None);
+
+        Assert.Empty(hits);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("tier skipped"));
+    }
+
+    // ---- end-to-end: severity mapping, known-good suppression, streaming counters -----------
+    [Fact]
+    public async Task AnalyzeAsync_maps_every_finding_kind_to_its_locked_severity_and_suppresses_known_good_hashes()
+    {
+        using var sidecar = new TempDirectory();
+        Directory.CreateDirectory(Path.Combine(sidecar.Path, "keywords"));
+        Directory.CreateDirectory(Path.Combine(sidecar.Path, "hashsets", "known-good"));
+        Directory.CreateDirectory(Path.Combine(sidecar.Path, "hashsets", "known-bad"));
+
+        File.WriteAllText(Path.Combine(sidecar.Path, "keywords", "terms.txt"), "ransomware\n");
+
+        var goodHashBytes = SHA256.HashData("known-good-file-contents"u8.ToArray());
+        var goodHashHex = Convert.ToHexString(goodHashBytes).ToLowerInvariant();
+        File.WriteAllText(Path.Combine(sidecar.Path, "hashsets", "known-good", "nsrl-sample.txt"), goodHashHex + "\n");
+
+        var badHashBytes = SHA256.HashData("known-bad-malware-contents"u8.ToArray());
+        var badHashHex = Convert.ToHexString(badHashBytes).ToLowerInvariant();
+        File.WriteAllText(Path.Combine(sidecar.Path, "hashsets", "known-bad", "malware.txt"), badHashHex + "\n");
+
+        var facts = new List<Fact>
+        {
+            // Keyword hit -> Medium.
+            new("crossplatform.filecategory", "Notes", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?> { ["path"] = "/home/user/notes.txt", ["content"] = "planning a ransomware deployment" }),
+            // PII (email, no checksum step) -> Medium.
+            new("crossplatform.browser", "Search Terms", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?> { ["searchTerm"] = "contact suspect@example.com now" }),
+            // PII with Step-2 checksum pass (valid card) -> High.
+            new("crossplatform.filecategory", "Notes", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?> { ["content"] = "card 4111111111111111 charged" }),
+            // Known-bad hash -> High.
+            new("crossplatform.filehash", "File Hash", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?> { ["path"] = "/evidence/malware.bin", ["sha256"] = badHashHex }),
+            // Known-good hash -> suppressed, no finding.
+            new("crossplatform.filehash", "File Hash", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?> { ["path"] = "/windows/system32/known.dll", ["sha256"] = goodHashHex }),
+        };
+
+        var progress = new ProgressBroadcaster();
+        var footprint = new FootprintLog();
+        var context = new AnalysisContext
+        {
+            Facts = facts,
+            Progress = progress,
+            Footprint = footprint,
+            SidecarBaseDirectory = sidecar.Path,
+        };
+
+        var analyzer = new KeywordHashAnalyzerModule();
+        var findings = await analyzer.AnalyzeAsync(context, CancellationToken.None);
+
+        // Every finding is a scored ThreatAnomaly; none ever reaches Critical (§0.3 boundary —
+        // reserved for the separately gated CSAM module).
+        Assert.All(findings, f => Assert.Equal(FactClassification.ThreatAnomaly, f.Classification));
+        Assert.All(findings, f => Assert.NotEqual(Severity.CriticalCsam, f.Severity));
+
+        Assert.Contains(findings, f => f.SubArtifact == "Keyword Hit" && f.Severity == Severity.Medium);
+        Assert.Contains(findings, f => f.SubArtifact == "PII Hit" && f.Fields["matchKind"] == "pii:Email" && f.Severity == Severity.Medium);
+        Assert.Contains(findings, f => f.SubArtifact == "PII Hit" && f.Fields["matchKind"] == "pii:CreditCard" && f.Severity == Severity.High);
+        Assert.Contains(findings, f => f.SubArtifact == "Hash Match" && f.Fields["sha256"] == badHashHex && f.Severity == Severity.High);
+
+        // The known-good hash never produced a "Hash Match" finding for that fact.
+        Assert.DoesNotContain(findings, f => f.SubArtifact == "Hash Match" && f.Fields["sha256"] == goodHashHex);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("known-good suppression matched 1 fact"));
+
+        // Streaming counters actually moved (§5 #2 — live hit counters as facts are processed).
+        Assert.Equal(facts.Count, progress.Snapshot.ItemsProcessed);
+        Assert.True(progress.Snapshot.Hits >= findings.Count);
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_returns_empty_and_never_throws_when_no_sidecar_data_is_provisioned()
+    {
+        using var emptySidecar = new TempDirectory();
+        var context = new AnalysisContext
+        {
+            Facts = new List<Fact>
+            {
+                new("crossplatform.filecategory", "Notes", FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?> { ["content"] = "nothing interesting here" }),
+            },
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            SidecarBaseDirectory = emptySidecar.Path,
+        };
+
+        var findings = await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
+
+        Assert.Empty(findings); // absent sidecar dirs -> no lists/sets loaded -> nothing to match, never a throw
+    }
+
+    // ---- collector-side hash hook (separable — see FileHashProvider) ------------------------
+    [Fact]
+    public void FileHashProvider_only_hashes_size_prefiltered_candidates_and_computes_correct_digests()
+    {
+        using var dir = new TempDirectory();
+        var wantedPath = Path.Combine(dir.Path, "wanted.bin");
+        var skippedPath = Path.Combine(dir.Path, "skipped.bin");
+        File.WriteAllBytes(wantedPath, "the wanted content"u8.ToArray());
+        File.WriteAllBytes(skippedPath, "a totally different size of content that will not match"u8.ToArray());
+
+        var wantedSize = new FileInfo(wantedPath).Length;
+        var sizeIndex = new HashSet<long> { wantedSize }; // only "wanted.bin"'s size is in scope
+
+        var context = new CollectionContext
+        {
+            TargetPath = dir.Path,
+            OutputDirectory = dir.Path,
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+        };
+
+        var candidates = new (string, long?)[]
+        {
+            (wantedPath, wantedSize),
+            (skippedPath, new FileInfo(skippedPath).Length),
+        };
+
+        var facts = ForenSight.Modules.Common.FileHashProvider.ComputeHashFacts("test.filehash", candidates, sizeIndex, context);
+
+        var fact = Assert.Single(facts);
+        Assert.Equal(wantedPath, fact.Fields["path"]);
+        var expectedMd5 = Convert.ToHexString(MD5.HashData("the wanted content"u8.ToArray())).ToLowerInvariant();
+        var expectedSha256 = Convert.ToHexString(SHA256.HashData("the wanted content"u8.ToArray())).ToLowerInvariant();
+        Assert.Equal(expectedMd5, fact.Fields["md5"]);
+        Assert.Equal(expectedSha256, fact.Fields["sha256"]);
+        Assert.Equal(FactClassification.SystemContextMetric, fact.Classification); // collector fact — never pre-scored
+        Assert.Null(fact.Severity);
+    }
+}
