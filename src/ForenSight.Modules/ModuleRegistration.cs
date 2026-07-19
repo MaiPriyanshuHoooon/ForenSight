@@ -19,7 +19,9 @@ public static class ModuleRegistration
         registry.Register(new OsMetricsModule());
         registry.Register(new BrowserArtifactsModule());
         registry.Register(new FileCategoryModule());
+        registry.Register(new EncryptionDetectionModule());
         registry.RegisterAnalyzer(new KeywordHashAnalyzerModule());
+        registry.RegisterAnalyzer(new EncryptionSeverityAnalyzer());
         return registry;
     }
 }

@@ -10,8 +10,8 @@
 | Fuzzy/altered-image matching | CSAM fuzzy block-hashing (§7) | ☐ | — |
 | Ultra-fast scan (500 GB in minutes) | Targeted enumeration + parallelism (§7.1) | gateway approved (2026-07-17) — *single-pass targeted parallel walk first architected here; shared §7.1 capability* | [`file-category.md`](./file-category.md) |
 | Critical Hits UI + thumbnail previews | Report dashboard + ImageSharp thumbnails | ☐ | — |
-| Encrypted volume detection (BitLocker/FileVault/VeraCrypt/PGP) | Encryption Detection (§9) | ☐ | — |
-| BitLocker recovery-key extraction (Win-only) | Encryption Detection (§7.1) | ☐ | — |
+| Encrypted volume detection (BitLocker/FileVault/VeraCrypt/PGP) | Encryption Detection (§9) — FDE state-query + raw-header signatures + encryptor-process dict + entropy container heuristic (Gateway #5) | gateway approved (2026-07-19, Option C — Q1–Q5 decided & locked) | [`encryption-fde.md`](./encryption-fde.md) |
+| BitLocker recovery-key extraction (Win-only) | Encryption Detection (§7.1) — opt-in read-only `manage-bde`/WMI protector read (Gateway #5) | gateway approved (2026-07-19, Option C — Q1–Q5 decided & locked) | [`encryption-fde.md`](./encryption-fde.md) |
 | Predefined user templates | Scan Templates (§13.1) | ☐ | — |
 | Memory-card / external-media intake | DriveInfo external-media detection (§7.1) | gateway approved (2026-07-17) — *`DriveInfo` removable/external intake first architected here; shared §7.1 capability* | [`file-category.md`](./file-category.md) |
 | Filter search utility | Avalonia + LINQ reactive filtering (§7.1) | ☐ | — |

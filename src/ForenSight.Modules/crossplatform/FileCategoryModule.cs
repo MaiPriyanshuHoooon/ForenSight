@@ -34,7 +34,14 @@ public sealed class FileCategoryModule : ICollectorModule
 
         context.Progress.SetPhase("Artifact Carving");
 
-        var facts = await FileCategoryEngine.ScanAsync(Id, context, cancellationToken);
+        // Encryption/FDE §9.2 file-triage (docs/gateways/encryption-fde.md §4 Option C): only when
+        // the operator opted in do we ask the walk to also collect its unclassified residue — the
+        // sink stays null otherwise, so the walk is byte-identical to a plain File Category scan.
+        var residueSink = context.EncryptionFileTriageEnabled
+            ? new System.Collections.Concurrent.ConcurrentBag<string>()
+            : null;
+
+        var facts = await FileCategoryEngine.ScanAsync(Id, context, cancellationToken, residueSink);
 
         // ---- opt-in collection-time hashing (docs/gateways/keyword-hash.md §0.1/§3 MAG24, §5 #6) ----
         // OFF by default: this stays a zero-read no-op unless the operator actually loaded a
@@ -43,9 +50,23 @@ public sealed class FileCategoryModule : ICollectorModule
         // MODULE, after the engine's metadata-only walk, rather than inside the walk itself — the
         // walk's facts already carry path + size_bytes, so the prefilter needs zero extra target
         // reads and the engine stays untouched.
+        // Encryption/FDE §9.2 file-triage rides here, AFTER the metadata walk, the same way the
+        // hash provider does — EFS bit on matched files + archive-encryption bit / entropy on the
+        // residue. Additive: it appends neutral facts, never mutates the walk's own facts.
+        var encryptionFacts = new List<Fact>();
+        if (residueSink is not null)
+        {
+            var matchedFiles = facts
+                .Select(f => f.Fields.GetValueOrDefault("path"))
+                .Where(p => p is not null)
+                .Select(p => p!)
+                .ToList();
+            encryptionFacts.AddRange(EncryptionFileTriage.Run(Id, matchedFiles, residueSink.ToArray(), context));
+        }
+
         var knownBad = HashsetLoader.LoadKnownBadSizeIndex(context.SidecarBaseDirectory, Id, context.Footprint);
         if (!knownBad.AnySetLoaded)
-            return facts; // no known-bad set at all — the only case that stays a true zero-read
+            return encryptionFacts.Count == 0 ? facts : facts.Concat(encryptionFacts).ToList();
 
         var candidates = facts
             .Select(f => (
@@ -89,6 +110,6 @@ public sealed class FileCategoryModule : ICollectorModule
             hashFacts.AddRange(FileHashProvider.ComputeHashFacts(Id, remaining, sizeIndex: null, context));
         }
 
-        return hashFacts.Count == 0 ? facts : facts.Concat(hashFacts).ToList();
+        return facts.Concat(encryptionFacts).Concat(hashFacts).ToList();
     }
 }

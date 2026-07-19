@@ -19,11 +19,18 @@ public enum FactClassification
 }
 
 /// <summary>
-/// The four fixed UI.md severity tiers. Collectors never set this (they only ever produce
-/// <see cref="FactClassification.SystemContextMetric"/> facts); the analyzer layer assigns it
-/// when promoting a fact to <see cref="FactClassification.ThreatAnomaly"/>. Fixed set — never
-/// add a tier ad hoc (UI.md §1). <see cref="CriticalCsam"/> is reserved for the separately
-/// gated §7 CSAM module; no other analyzer may ever emit it (docs/gateways/keyword-hash.md §0.3).
+/// The four fixed UI.md severity TIERS (Low / Medium / High / Critical). Collectors never set
+/// this (they only ever produce <see cref="FactClassification.SystemContextMetric"/> facts); the
+/// analyzer layer assigns it when promoting a fact to <see cref="FactClassification.ThreatAnomaly"/>.
+/// Fixed set — never add a fifth tier ad hoc (UI.md §1).
+///
+/// <see cref="CriticalCsam"/> and <see cref="CriticalFde"/> are two distinct FINDING CLASSES on
+/// the SAME (fourth) Critical UI tier — not a fifth tier (docs/gateways/encryption-fde.md §6 Q4,
+/// UI.md §1): both render with the Critical color, but keep the two Critical populations
+/// separable in the report/charts. <see cref="CriticalCsam"/> stays reserved for the separately
+/// gated §7 CSAM module (docs/gateways/keyword-hash.md §0.3); <see cref="CriticalFde"/> is emitted
+/// only by the Encryption/FDE severity layer for active full-disk encryption / a running
+/// encryptor on-scene (docs/gateways/encryption-fde.md §5 #5). No other analyzer may emit either.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<Severity>))]
 public enum Severity
@@ -32,6 +39,7 @@ public enum Severity
     Medium,
     High,
     CriticalCsam,
+    CriticalFde,
 }
 
 /// <summary>

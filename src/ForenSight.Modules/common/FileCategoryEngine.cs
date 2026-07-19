@@ -36,7 +36,17 @@ internal static class FileCategoryEngine
         bool OnRemovableMedia,
         string? SourceVolume);
 
-    public static async Task<IReadOnlyList<Fact>> ScanAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    // Encryption/FDE §9.2 (docs/gateways/encryption-fde.md §4 Option C): the residue = files this
+    // walk enumerated but that matched NO category rule. When the encryption file-triage stage is
+    // enabled the caller passes a sink here; WalkOne drops unclassified FILE paths into it so the
+    // entropy/archive-bit heuristic can ride this single walk instead of a second traversal. A null
+    // sink (the default, and always when the stage is disabled) makes residue capture a total no-op
+    // — the walk's behaviour is byte-identical, so existing File Category behaviour never changes.
+    private const int MaxResiduePerWalkTarget = 5000;
+
+    public static async Task<IReadOnlyList<Fact>> ScanAsync(
+        string moduleId, CollectionContext context, CancellationToken ct,
+        System.Collections.Concurrent.ConcurrentBag<string>? residueSink = null)
     {
         var allRules = FileCategoryCatalog.Load(moduleId, context);
         var applicable = allRules.Where(r => MatchesHost(r.Os, context.HostOs)).ToList();
@@ -126,7 +136,7 @@ internal static class FileCategoryEngine
         await Parallel.ForEachAsync(targets, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Environment.ProcessorCount },
             (target, token) =>
             {
-                var matched = WalkOne(moduleId, target, context, token);
+                var matched = WalkOne(moduleId, target, context, token, residueSink);
                 if (matched.Count > 0)
                 {
                     foreach (var fact in matched)
@@ -141,8 +151,11 @@ internal static class FileCategoryEngine
 
     // ---- one enumeration pass over one resolved directory, matched against every rule that
     // shares its (directory, recursion, entry-kind) shape ------------------------------------
-    private static List<Fact> WalkOne(string moduleId, WalkTarget target, CollectionContext context, CancellationToken ct)
+    private static List<Fact> WalkOne(string moduleId, WalkTarget target, CollectionContext context, CancellationToken ct,
+        System.Collections.Concurrent.ConcurrentBag<string>? residueSink = null)
     {
+        var residueCount = 0;
+        var residueDropped = 0;
         var results = new List<Fact>();
         if (!Directory.Exists(target.Directory))
             return results;
@@ -187,6 +200,7 @@ internal static class FileCategoryEngine
                 }
 
                 var name = Path.GetFileName(entry);
+                var matchedThisEntry = false;
                 foreach (var (rule, pattern) in target.Rules)
                 {
                     bool isMatch;
@@ -213,8 +227,29 @@ internal static class FileCategoryEngine
                     {
                         results.Add(fact);
                         matchCount++;
+                        matchedThisEntry = true;
                     }
                     break; // one category fact per matched entry, even if two rules in this group both match it
+                }
+
+                // Encryption/FDE §9.2 residue capture — an unclassified FILE this walk touched but
+                // no category rule claimed. No-op unless the encryption file-triage stage passed a
+                // sink (guarded, so disabled = byte-identical behaviour). Bounded per walk target.
+                // ponytail: flat per-walk-target cap, not size-ranked sampling — the entropy stage's
+                // own size gate keeps the promoted-read set small, so dropping surplus small-file
+                // residue past the cap is fine for v1; upgrade to a size-prioritized residue queue
+                // only if a real target ever overruns the cap with genuinely large unclassified files.
+                if (!matchedThisEntry && residueSink is not null && target.EntryKind == RuleEntryKind.File)
+                {
+                    if (residueCount < MaxResiduePerWalkTarget)
+                    {
+                        residueSink.Add(entry);
+                        residueCount++;
+                    }
+                    else
+                    {
+                        residueDropped++;
+                    }
                 }
             }
         }
@@ -226,6 +261,14 @@ internal static class FileCategoryEngine
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"File Categories: walk of '{target.Directory}' ended early — {ex.GetType().Name}: {ex.Message}");
         }
+
+        // M2: the residue cap silently dropped surplus unclassified files — disclose the count once
+        // per walk target (mirrors HashsetLoader's truncation disclosure) so the report can't imply
+        // the entropy stage saw every unclassified file under this root.
+        if (residueDropped > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"File Categories: '{target.Directory}' hit the {MaxResiduePerWalkTarget}-file Encryption/FDE " +
+                $"residue cap — {residueDropped} additional unclassified file(s) were NOT entropy-scanned this walk.");
 
         return results;
     }

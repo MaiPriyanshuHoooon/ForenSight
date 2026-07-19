@@ -34,4 +34,17 @@ public sealed class CollectionContext
     /// A collector consults this ONLY for read-only tool-media lookups (e.g. the MAG24 size
     /// prefilter derived from loaded known-bad hashsets); it is never a target path.</summary>
     public string SidecarBaseDirectory { get; init; } = AppContext.BaseDirectory;
+
+    /// <summary>Opt-in for the Encryption/FDE §9.2 file-triage stage (docs/gateways/encryption-fde.md
+    /// §4 Option C): when true, the File Category walk additionally reads the EFS/attribute bit,
+    /// archive encryption bit, and Shannon-entropy of its unclassified large residue. OFF by
+    /// default so File Category's behaviour (and its no-atime posture) is byte-identical unless the
+    /// operator explicitly enables it (CLI <c>--encryption-file-triage</c>).</summary>
+    public bool EncryptionFileTriageEnabled { get; init; }
+
+    /// <summary>Opt-in for the Encryption/FDE §9.3 BitLocker recovery-key read (Windows-only,
+    /// docs/gateways/encryption-fde.md §5 #7 / §6 Q2): reads a REAL secret the OS already holds
+    /// (never cracks). OFF by default → protector presence/type only. Elevation is a runtime
+    /// requirement disclosed in the report, not enforced here (CLI <c>--bitlocker-recovery-key</c>).</summary>
+    public bool BitLockerRecoveryKeyOptIn { get; init; }
 }

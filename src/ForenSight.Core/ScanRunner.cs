@@ -35,7 +35,9 @@ public static class ScanRunner
         ProgressBroadcaster progress,
         FootprintLog footprint,
         CancellationToken cancellationToken,
-        string? sidecarBaseDirectory = null)
+        string? sidecarBaseDirectory = null,
+        bool encryptionFileTriage = false,
+        bool bitLockerRecoveryKey = false)
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -57,6 +59,8 @@ public static class ScanRunner
             Progress = progress,
             Footprint = footprint,
             SidecarBaseDirectory = sidecar,
+            EncryptionFileTriageEnabled = encryptionFileTriage,
+            BitLockerRecoveryKeyOptIn = bitLockerRecoveryKey,
         };
 
         progress.SetPhase("Initialization");

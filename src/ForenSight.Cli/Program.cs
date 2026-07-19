@@ -38,9 +38,22 @@ var outputOption = new Option<string>("--output", "-o") { Description = "Report 
 var labOption = new Option<bool>("--lab", "-l") { Description = "Lab Mode: unlock heavy analysis (default is fast Live Triage)." };
 var sidecarOption = new Option<string?>("--sidecar")
 {
-    Description = "Base directory holding the keywords/, keywords-regex/, hashsets/, yara/ and " +
-                  "yara-rules/ sidecar folders (keyword lists, hashsets, YARA rules — always local " +
-                  "tool media, never the target or the network). Default: the binary's own directory.",
+    Description = "Base directory holding the keywords/, keywords-regex/, hashsets/, yara/, " +
+                  "yara-rules/ and encryption/ sidecar folders (keyword lists, hashsets, YARA rules, " +
+                  "encryptor-process dictionary + thresholds — always local tool media, never the " +
+                  "target or the network). Default: the binary's own directory.",
+};
+var encryptionFileTriageOption = new Option<bool>("--encryption-file-triage")
+{
+    Description = "Enable the Encryption/FDE §9.2 file-triage stage on the File Category walk — EFS " +
+                  "bit + archive encryption bit + Shannon-entropy of unclassified large residue. Off " +
+                  "by default (no extra file-body reads without it).",
+};
+var bitlockerKeyOption = new Option<bool>("--bitlocker-recovery-key")
+{
+    Description = "OPT-IN: read the BitLocker recovery key/protectors the OS already holds (Windows-" +
+                  "only, needs elevation, reads a real secret disclosed in the footprint log + report). " +
+                  "Off by default → protector presence/type only.",
 };
 
 var scanCommand = new Command("scan", "Run a module against a target and write collected facts.");
@@ -49,6 +62,8 @@ scanCommand.Options.Add(targetOption);
 scanCommand.Options.Add(outputOption);
 scanCommand.Options.Add(labOption);
 scanCommand.Options.Add(sidecarOption);
+scanCommand.Options.Add(encryptionFileTriageOption);
+scanCommand.Options.Add(bitlockerKeyOption);
 
 scanCommand.SetAction(async (parseResult, cancellationToken) =>
 {
@@ -59,6 +74,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var output = parseResult.GetValue(outputOption)!;
         var lab = parseResult.GetValue(labOption);
         var sidecar = parseResult.GetValue(sidecarOption);
+        var encryptionFileTriage = parseResult.GetValue(encryptionFileTriageOption);
+        var bitlockerKey = parseResult.GetValue(bitlockerKeyOption);
 
         var module = registry.Find(moduleId);
         if (module is null)
@@ -80,7 +97,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         // not here, so there is exactly one implementation of "collect, analyze, persist facts,
         // render report". Analyzers come from the registry OS-unfiltered (they are OS-agnostic).
         var result = await ScanRunner.RunAsync(
-            module, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar);
+            module, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
+            encryptionFileTriage, bitlockerKey);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");
