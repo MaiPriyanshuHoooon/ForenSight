@@ -15,6 +15,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// fixture. Skips cleanly (not fail) on Windows, where this fixture's chmod/symlink-cycle
 /// techniques and its HOME-env injection seam don't apply.
 /// </summary>
+[Collection("CliIntegrity")]
 public sealed class FileCategoryCliIntegrityTests : IClassFixture<FileCategoryCliIntegrityFixture>
 {
     private readonly FileCategoryCliIntegrityFixture _fixture;

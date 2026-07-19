@@ -142,17 +142,16 @@ public sealed class EncryptionFileTriageCliIntegrityFixture : IAsyncLifetime
 
     private static async Task<string> ReadIfExists(string path) => File.Exists(path) ? await File.ReadAllTextAsync(path) : "";
 
-    /// <summary>Same exclusion discipline as the sibling CLI integrity fixtures' outer-temp
-    /// snapshot — filters our own scratch root, every sibling fixture's "forensight-"-prefixed
-    /// scratch dirs, and the .NET runtime's own diagnostics IPC artifacts, none of which this
-    /// module can cause.</summary>
+    /// <summary>Excludes only this fixture's OWN scratch root and the .NET runtime's diagnostics IPC
+    /// artifacts. No blanket "forensight-" filter: every CLI-integrity fixture now shares
+    /// [Collection("CliIntegrity")] and runs serially, so the sibling temp race that once justified
+    /// it is gone — a leaked tool scratch dir must stay VISIBLE to fail the zero-footprint assertion.</summary>
     private HashSet<string> SnapshotOuterTemp() =>
         Directory.EnumerateFileSystemEntries(Path.GetTempPath())
             .Select(Path.GetFileName)
             .Where(n => n is not null)
             .Select(n => n!)
             .Where(n => !string.Equals(n, Path.GetFileName(_scratchRoot), StringComparison.Ordinal))
-            .Where(n => !n.StartsWith("forensight-", StringComparison.Ordinal))
             .Where(n => !n.StartsWith("clr-debug-pipe-", StringComparison.Ordinal))
             .Where(n => !n.StartsWith("dotnet-diagnostic-", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);

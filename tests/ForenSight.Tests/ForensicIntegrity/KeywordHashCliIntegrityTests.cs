@@ -12,6 +12,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// every promoted read is footprint-disclosed with nothing written to the synthetic volume.
 /// Skips cleanly (not fail) on Windows, where this fixture's HOME-env injection seam doesn't apply.
 /// </summary>
+[Collection("CliIntegrity")]
 public sealed class KeywordHashCliIntegrityTests : IClassFixture<KeywordHashCliIntegrityFixture>
 {
     private readonly KeywordHashCliIntegrityFixture _f;

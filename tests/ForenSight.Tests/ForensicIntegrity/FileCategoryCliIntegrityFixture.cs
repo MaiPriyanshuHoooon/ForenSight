@@ -207,21 +207,18 @@ public sealed class FileCategoryCliIntegrityFixture : IAsyncLifetime
     }
 
     /// <summary>
-    /// Top-level names under the shared OS temp dir, excluding OUR OWN scratch root and two
-    /// classes of environmental noise this module cannot possibly cause: (a) every sibling
-    /// ForenSight test fixture's OWN scratch-dir naming convention ("forensight-tests-" from
-    /// <see cref="TempDirectory"/>, "forensight-integrity-" from
-    /// <see cref="CliScanIntegrityFixture"/>, "forensight-browser-scratch-" from
-    /// BrowserSqliteAcquisition — every scratch helper in this suite uses a
-    /// "forensight-"-prefixed name), since xUnit runs test CLASSES in parallel by default; and
-    /// (b) the .NET runtime's own diagnostics IPC artifacts ("clr-debug-pipe-&lt;pid&gt;-*",
-    /// "dotnet-diagnostic-&lt;pid&gt;-socket") that ANY "dotnet" process on the machine —
-    /// including our own spawned triage.dll child, the `dotnet test` host itself, or a wholly
-    /// unrelated concurrent dotnet invocation — creates and tears down in this same shared temp
-    /// dir purely as part of normal CLR startup, independent of anything File Category Scanner
-    /// does. Confirmed empirically flaky without this filter (observed both sibling-scratch-dir
-    /// and CLR-diagnostic-pipe collisions on repeated runs). What's left after filtering is
-    /// exactly what the check exists to catch: a genuine stray write this module caused.
+    /// Top-level names under the shared OS temp dir, excluding OUR OWN scratch root and ONE class
+    /// of environmental noise this module cannot possibly cause: the .NET runtime's own diagnostics
+    /// IPC artifacts ("clr-debug-pipe-&lt;pid&gt;-*", "dotnet-diagnostic-&lt;pid&gt;-socket") that
+    /// ANY "dotnet" process — our spawned triage.dll child, the `dotnet test` host, or an unrelated
+    /// concurrent dotnet invocation — creates and tears down in this same shared temp dir purely as
+    /// part of normal CLR startup, independent of anything File Category Scanner does.
+    ///
+    /// It deliberately does NOT filter "forensight-": every CLI-integrity fixture now shares
+    /// [Collection("CliIntegrity")] and runs serially, so the sibling-scratch temp race a blanket
+    /// filter used to hide is gone — and that filter also blinded this check to the tool's OWN
+    /// leaked scratch dirs (forensight-browser-scratch-* etc.), i.e. exactly the stray write this
+    /// assertion exists to catch. What's left after filtering is a genuine stray write.
     /// </summary>
     private HashSet<string> SnapshotOuterTemp() =>
         Directory.EnumerateFileSystemEntries(Path.GetTempPath())
@@ -229,7 +226,6 @@ public sealed class FileCategoryCliIntegrityFixture : IAsyncLifetime
             .Where(n => n is not null)
             .Select(n => n!)
             .Where(n => !string.Equals(n, Path.GetFileName(_scratchRoot), StringComparison.Ordinal))
-            .Where(n => !n.StartsWith("forensight-", StringComparison.Ordinal))
             .Where(n => !n.StartsWith("clr-debug-pipe-", StringComparison.Ordinal))
             .Where(n => !n.StartsWith("dotnet-diagnostic-", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);

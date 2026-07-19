@@ -15,6 +15,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// the kind of "collector quietly started reading the target path" regression this suite
 /// exists to catch before it reaches a court-facing report.
 /// </summary>
+[Collection("CliIntegrity")]
 public sealed class CliScanIntegrityTests : IClassFixture<CliScanIntegrityFixture>
 {
     private readonly CliScanIntegrityFixture _fixture;

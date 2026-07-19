@@ -104,13 +104,16 @@ public sealed class EncryptionCliIntegrityFixture : IAsyncLifetime
 
     private static async Task<string> ReadIfExists(string path) => File.Exists(path) ? await File.ReadAllTextAsync(path) : "";
 
+    // Excludes only this fixture's OWN scratch root (via <paramref name="exclude"/>) and the .NET
+    // runtime's diagnostics IPC artifacts. No blanket "forensight-" filter: [Collection("CliIntegrity")]
+    // serializes every CLI-integrity fixture, so the sibling temp race that once justified it is gone
+    // and a leaked tool scratch dir must stay VISIBLE to fail the zero-footprint assertion.
     private static HashSet<string> SnapshotTopLevel(string dir, string? exclude = null) =>
         Directory.EnumerateFileSystemEntries(dir)
             .Where(e => exclude is null || !string.Equals(e, exclude, StringComparison.Ordinal))
             .Select(Path.GetFileName)
             .Where(n => n is not null)
             .Select(n => n!)
-            .Where(n => !n.StartsWith("forensight-", StringComparison.Ordinal))
             .Where(n => !n.StartsWith("clr-debug-pipe-", StringComparison.Ordinal))
             .Where(n => !n.StartsWith("dotnet-diagnostic-", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);

@@ -17,9 +17,9 @@
 | Filter search utility | Avalonia + LINQ reactive filtering (§7.1) | ☐ | — |
 | Keyword hits | Keyword Hits module (§7) — analyzer engine + YARA content tier + vendored default lists (Gateway #4) | **gateway approved** (2026-07-18, Option C + YARA/pre-packaged-DB rider) | [`keyword-hash.md`](./keyword-hash.md) |
 | Hash matching | Hash Matching module (§7) — analyzer engine + collection-time size-prefiltered hash provider + NSRL/abuse.ch sidecar DBs (Gateway #4) | **gateway approved** (2026-07-18, Option C + YARA/pre-packaged-DB rider) | [`keyword-hash.md`](./keyword-hash.md) |
-| Live system artifacts | Live System Artifacts & IoC Radar (§7) | ☐ | — |
+| Live system artifacts | Live System Artifacts & IoC Radar (§7) — per-OS live process/socket(+PID)/ARP + persistence enumeration, path-evasion/binary-integrity heuristics, IoC-list match reusing Gateway #4 engine (Gateway #6) | **gateway APPROVED (2026-07-19, Option C; Q1–Q7 locked in doc §6)** — build in progress | [`live-ioc.md`](./live-ioc.md) |
 | OS metrics / hardware footprint | OS Artifacts / OS Metrics (§7) | **gateway approved** (2026-07-15) | [`os-artifacts-metrics.md`](./os-artifacts-metrics.md) |
 | Browser artifacts (history, downloads, cookies, logins) | Browser Artifacts (§7) | **verified** (2026-07-17 — module built, all gates passed, committed f8eafd2) | [`browser-artifacts.md`](./browser-artifacts.md) |
 | RAM capture | Per-OS memory modules (§8) | ☐ | — |
-| Desktop screenshot / live capture | Live System Artifacts (§7) | ☐ | — |
+| Desktop screenshot / live capture | Live System Artifacts (§7) — desktop screenshot to output folder only (Gateway #6, pending Q5) | **gateway APPROVED (2026-07-19; Q5 locked: included in Gateway #6)** — build in progress | [`live-ioc.md`](./live-ioc.md) |
 | Crypto wallet / encrypted file detection | File Category Scanner + Encryption (§7, §9) | gateway approved (2026-07-17) — *File-Category half (wallet/app/cloud/dark-web/AF by name·path·signature); encryption/entropy/FDE half deferred to §9 gateway* | [`file-category.md`](./file-category.md) |

@@ -14,6 +14,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// from this stage. Skips cleanly (not fail) on Windows, where this fixture's HOME-env injection
 /// seam doesn't apply.
 /// </summary>
+[Collection("CliIntegrity")]
 public sealed class EncryptionFileTriageCliIntegrityTests : IClassFixture<EncryptionFileTriageCliIntegrityFixture>
 {
     private readonly EncryptionFileTriageCliIntegrityFixture _f;

@@ -12,6 +12,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// EncryptionDetectionTests (which cover the Windows/Linux/Unknown paths this Mac can't run for
 /// real) with a genuine macOS runtime execution of the FileVault path.
 /// </summary>
+[Collection("CliIntegrity")]
 public sealed class EncryptionCliIntegrityTests : IClassFixture<EncryptionCliIntegrityFixture>
 {
     private readonly EncryptionCliIntegrityFixture _f;

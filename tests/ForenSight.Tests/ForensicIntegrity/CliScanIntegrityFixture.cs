@@ -86,12 +86,19 @@ public sealed class CliScanIntegrityFixture : IAsyncLifetime
     private Dictionary<string, FileStat> CaptureTargetSnapshot() =>
         SyntheticFiles.ToDictionary(f => f, FileStat.Capture);
 
+    // Excludes only this fixture's OWN scratch root (via <paramref name="exclude"/>) and the .NET
+    // runtime's diagnostics IPC artifacts (clr-debug-pipe-/dotnet-diagnostic-, which the tool never
+    // emits). The sibling-fixture temp race that once justified a blanket "forensight-" filter is
+    // gone — every CLI-integrity fixture now shares [Collection("CliIntegrity")] and runs serially —
+    // so no "forensight-" filter here: a leaked tool scratch dir must stay VISIBLE and fail the test.
     private static HashSet<string> SnapshotTopLevel(string dir, string? exclude = null) =>
         Directory.EnumerateFileSystemEntries(dir)
             .Where(e => exclude is null || !string.Equals(e, exclude, StringComparison.Ordinal))
             .Select(Path.GetFileName)
             .Where(n => n is not null)
             .Select(n => n!)
+            .Where(n => !n.StartsWith("clr-debug-pipe-", StringComparison.Ordinal))
+            .Where(n => !n.StartsWith("dotnet-diagnostic-", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);
 
     /// <summary>

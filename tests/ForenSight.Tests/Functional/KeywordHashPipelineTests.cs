@@ -57,6 +57,100 @@ public sealed class KeywordHashPipelineTests
     }
 
     [Fact]
+    public async Task ScanRunner_runs_multiple_collectors_into_one_store_with_one_ModuleRun_entry_each()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+
+        // Two distinct collectors, each emitting one fact tagged with its own id.
+        var collectorA = new MarkerCollectorModule("test.collectorA", "Collector A");
+        var collectorB = new MarkerCollectorModule("test.collectorB", "Collector B");
+
+        var result = await ScanRunner.RunAsync(
+            new ICollectorModule[] { collectorA, collectorB }, Array.Empty<IAnalyzerModule>(),
+            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), new FootprintLog(),
+            CancellationToken.None);
+
+        // Both collectors' facts land in the SAME store / result.
+        Assert.Equal(2, result.Facts.Count);
+        Assert.Contains(result.Facts, f => f.ModuleId == "test.collectorA");
+        Assert.Contains(result.Facts, f => f.ModuleId == "test.collectorB");
+
+        // One ModuleRun entry per collector, in registry order — the report lists both modules.
+        Assert.Equal(
+            new[] { "test.collectorA", "test.collectorB" },
+            result.Metadata.ModulesRun.Select(m => m.Id));
+
+        // The written report.html actually carries both module runs.
+        var reportHtml = await File.ReadAllTextAsync(result.ReportPath);
+        Assert.Contains("Collector A", reportHtml);
+        Assert.Contains("Collector B", reportHtml);
+    }
+
+    // ---- collector containment: mirrors the M3 per-analyzer containment (see
+    // KeywordHashFixRoundTests) one layer earlier — a collector throwing mid multi-collector run
+    // must not lose facts already collected by ITS SIBLINGS, must not stop a LATER collector in
+    // the same run, must be footprint-disclosed (not swallowed), and gets no ModuleRun credit. ----
+
+    [Fact]
+    public async Task ScanRunner_contains_a_throwing_collector_footprint_logs_it_and_keeps_running_the_rest()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+
+        var before = new MarkerCollectorModule("test.before", "Before Collector");
+        var throwing = new ThrowingCollectorModule();
+        var after = new MarkerCollectorModule("test.after", "After Collector");
+        var footprint = new FootprintLog();
+
+        var result = await ScanRunner.RunAsync(
+            new ICollectorModule[] { before, throwing, after }, Array.Empty<IAnalyzerModule>(),
+            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), footprint, CancellationToken.None);
+
+        // Both the collector BEFORE and the collector AFTER the failure ran and contributed facts
+        // to the SAME store — one collector throwing does not take out its siblings on either side.
+        Assert.Equal(2, result.Facts.Count);
+        Assert.Contains(result.Facts, f => f.ModuleId == "test.before");
+        Assert.Contains(result.Facts, f => f.ModuleId == "test.after");
+
+        // The failure is disclosed to the footprint log, not swallowed silently.
+        Assert.Contains(footprint.Snapshot(), e =>
+            e.ModuleId == throwing.Id && e.Detail.Contains("failed and was skipped") && e.Detail.Contains("InvalidOperationException"));
+
+        // ModulesRun credits both healthy collectors, in registry order, but never the failed one.
+        Assert.Equal(
+            new[] { "test.before", "test.after" },
+            result.Metadata.ModulesRun.Select(m => m.Id));
+        Assert.DoesNotContain(result.Metadata.ModulesRun, m => m.Id == throwing.Id);
+
+        // The report still generates — a mid-run collector failure must never cost the operator
+        // the facts already safely collected by the rest of the run.
+        Assert.True(File.Exists(result.ReportPath));
+        Assert.True(File.Exists(result.FactsPath));
+    }
+
+    [Fact]
+    public async Task ScanRunner_still_runs_the_analysis_phase_over_facts_from_collectors_that_survived_a_sibling_failure()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+
+        var throwing = new ThrowingCollectorModule();
+        var after = new MarkerCollectorModule("test.after", "After Collector");
+        var analyzer = new RecordingAnalyzerModule("test.analyzer", "Analyzer");
+
+        var result = await ScanRunner.RunAsync(
+            new ICollectorModule[] { throwing, after }, new IAnalyzerModule[] { analyzer },
+            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), new FootprintLog(), CancellationToken.None);
+
+        // The analyzer phase still runs and sees exactly the surviving collector's fact — a
+        // collector failure earlier in the run must not skip analysis entirely.
+        Assert.Equal(1, analyzer.FactsSeenCount);
+        Assert.Contains("test.after", analyzer.ModuleIdsSeen);
+        Assert.Contains(result.Metadata.ModulesRun, m => m.Id == analyzer.Id);
+    }
+
+    [Fact]
     public async Task ScanRunner_skips_the_analysis_phase_cleanly_when_no_analyzers_are_registered()
     {
         using var target = new TempDirectory();
@@ -197,6 +291,43 @@ public sealed class KeywordHashPipelineTests
                 new(Id, "Fixture Fact", FactClassification.SystemContextMetric,
                     new Dictionary<string, string?> { ["marker"] = "collected" }),
             });
+    }
+
+    /// <summary>A minimal collector emitting exactly one fact tagged with its own id — used to
+    /// prove several collectors feed one shared store, each credited once in ModulesRun.</summary>
+    private sealed class MarkerCollectorModule : ICollectorModule
+    {
+        public MarkerCollectorModule(string id, string displayName)
+        {
+            Id = id;
+            DisplayName = displayName;
+        }
+
+        public string Id { get; }
+        public string DisplayName { get; }
+        public IReadOnlySet<HostOs> SupportedOs { get; } =
+            new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
+
+        public Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Fact>>(new List<Fact>
+            {
+                new(Id, "Marker Fact", FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?> { ["marker"] = Id }),
+            });
+    }
+
+    /// <summary>A collector that always throws — simulates a broken per-OS query (e.g. a missing
+    /// native binary) mid multi-collector run, to prove ScanRunner contains it the same way it
+    /// contains a throwing analyzer (M3, see KeywordHashFixRoundTests).</summary>
+    private sealed class ThrowingCollectorModule : ICollectorModule
+    {
+        public string Id => "test.throwingcollector";
+        public string DisplayName => "Throwing Collector (test fixture — simulates a broken per-OS query)";
+        public IReadOnlySet<HostOs> SupportedOs { get; } =
+            new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
+
+        public Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("simulated collector failure (e.g. a missing native query binary)");
     }
 
     /// <summary>Records how many facts it saw and which module ids they came from, then emits one

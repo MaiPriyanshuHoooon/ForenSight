@@ -26,7 +26,9 @@ public sealed record ScanRunResult(
 /// </summary>
 public static class ScanRunner
 {
-    public static async Task<ScanRunResult> RunAsync(
+    /// <summary>Single-collector convenience overload — a thin wrapper over the multi-collector
+    /// path so existing single-module callers (GUI, tests) are unchanged.</summary>
+    public static Task<ScanRunResult> RunAsync(
         ICollectorModule module,
         IReadOnlyList<IAnalyzerModule> analyzers,
         string target,
@@ -40,6 +42,24 @@ public static class ScanRunner
         bool bitLockerRecoveryKey = false)
     {
         ArgumentNullException.ThrowIfNull(module);
+        return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
+            cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey);
+    }
+
+    public static async Task<ScanRunResult> RunAsync(
+        IReadOnlyList<ICollectorModule> modules,
+        IReadOnlyList<IAnalyzerModule> analyzers,
+        string target,
+        string output,
+        bool labMode,
+        ProgressBroadcaster progress,
+        FootprintLog footprint,
+        CancellationToken cancellationToken,
+        string? sidecarBaseDirectory = null,
+        bool encryptionFileTriage = false,
+        bool bitLockerRecoveryKey = false)
+    {
+        ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
 
         // Output dir is the ONLY location this may write to (§3).
@@ -66,15 +86,40 @@ public static class ScanRunner
         progress.SetPhase("Initialization");
 
         var scanStart = DateTimeOffset.UtcNow;
-        var facts = await module.CollectAsync(context, cancellationToken);
-        foreach (var fact in facts)
-            store.Add(fact);
+
+        // Collection phase — every selected collector feeds the SAME store in registry order,
+        // each credited as its own ModuleRun. A collector throwing must not kill the rest of the
+        // run (mirrors the per-analyzer M3 containment below): footprint-log it, drop its (absent)
+        // facts, keep going; a genuine cancellation still propagates. A failed collector is not
+        // credited in ModulesRun, exactly like a failed analyzer.
+        var modulesRun = new List<ModuleRun>();
+        foreach (var module in modules)
+        {
+            progress.SetPhase($"Collecting: {module.DisplayName}");
+            try
+            {
+                var facts = await module.CollectAsync(context, cancellationToken);
+                foreach (var fact in facts)
+                    store.Add(fact);
+                modulesRun.Add(new(module.Id, module.DisplayName));
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                footprint.Record(FootprintKind.Other, module.Id,
+                    $"Collector '{module.DisplayName}' failed and was skipped for the rest of this run — " +
+                    $"{ex.GetType().Name}: {ex.Message}. Facts from other collectors are unaffected; " +
+                    "the report still generates.");
+            }
+        }
 
         // Phase 2 — analyzers over the collected facts. Deliberately a plain "collectors then
         // analyzers" sequence, not a DAG: every analyzer sees the same immutable snapshot of
         // collector facts (never each other's findings), so ordering between analyzers can
         // never matter. Analyzers have zero target access by construction (IAnalyzerModule).
-        var modulesRun = new List<ModuleRun> { new(module.Id, module.DisplayName) };
         if (analyzers.Count > 0)
         {
             progress.SetPhase("Analysis");

@@ -32,7 +32,13 @@ listCommand.SetAction(_ =>
 root.Subcommands.Add(listCommand);
 
 // ---- triage scan ----------------------------------------------------------------------
-var moduleOption = new Option<string>("--module", "-m") { Description = "Module id to run.", Required = true };
+var moduleOption = new Option<string>("--module", "-m")
+{
+    Description = "Module id to run. Accepts a single id, a comma-separated list, or 'all' " +
+                  "(every module the registry exposes for this host OS, in registry order). " +
+                  "'all' is standalone — it cannot be combined with explicit ids.",
+    Required = true,
+};
 var targetOption = new Option<string>("--target", "-t") { Description = "Target path/volume to read (read-only).", Required = true };
 var outputOption = new Option<string>("--output", "-o") { Description = "Report output directory (the only path written to).", Required = true };
 var labOption = new Option<bool>("--lab", "-l") { Description = "Lab Mode: unlock heavy analysis (default is fast Live Triage)." };
@@ -69,7 +75,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
 {
     try
     {
-        var moduleId = parseResult.GetValue(moduleOption)!;
+        var moduleSpec = parseResult.GetValue(moduleOption)!;
         var target = parseResult.GetValue(targetOption)!;
         var output = parseResult.GetValue(outputOption)!;
         var lab = parseResult.GetValue(labOption);
@@ -77,10 +83,40 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var encryptionFileTriage = parseResult.GetValue(encryptionFileTriageOption);
         var bitlockerKey = parseResult.GetValue(bitlockerKeyOption);
 
-        var module = registry.Find(moduleId);
-        if (module is null)
+        // 'all' = every collector the registry exposes for this host, in registry order; otherwise
+        // a single id or a comma-separated list. Any unknown id fails the whole run (same error
+        // path as a single unknown id always did).
+        List<ICollectorModule> modules;
+        if (string.Equals(moduleSpec, "all", StringComparison.OrdinalIgnoreCase))
         {
-            Console.Error.WriteLine($"Unknown module '{moduleId}'. Run 'list-modules' to see available ids.");
+            modules = registry.ForHost(HostOsDetector.Current).ToList();
+        }
+        else
+        {
+            modules = new List<ICollectorModule>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in moduleSpec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var m = registry.Find(id);
+                if (m is null)
+                {
+                    Console.Error.WriteLine($"Unknown module '{id}'. Run 'list-modules' to see available ids.");
+                    return 1;
+                }
+                // A comma-list may name the same collector twice ('a,a' or 'A,a') — dedupe on the
+                // RESOLVED id (registry.Find is case-insensitive), preserving first-seen order.
+                // Running it twice would silently double its facts and its ModuleRun entry.
+                if (seen.Add(m.Id))
+                    modules.Add(m);
+            }
+        }
+
+        // One shared empty guard for BOTH branches: 'all' on a host with no applicable modules,
+        // and a separator-only spec ('-m ","' / '-m " "') that resolves to zero ids. Either way
+        // there is nothing to run — fail loudly rather than emit a silent, successful 0-fact report.
+        if (modules.Count == 0)
+        {
+            Console.Error.WriteLine("No modules to run. Run 'list-modules' to see available ids.");
             return 1;
         }
 
@@ -90,14 +126,15 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
 
         var footprint = new FootprintLog();
 
-        if (!module.SupportedOs.Contains(HostOsDetector.Current))
-            Console.Error.WriteLine($"Note: '{module.Id}' does not apply to {HostOsDetector.Current}; it will return no facts.");
+        foreach (var m in modules)
+            if (!m.SupportedOs.Contains(HostOsDetector.Current))
+                Console.Error.WriteLine($"Note: '{m.Id}' does not apply to {HostOsDetector.Current}; it will return no facts.");
 
         // Shared with ForenSight.Gui — the actual scan execution lives in ForenSight.Core.ScanRunner,
         // not here, so there is exactly one implementation of "collect, analyze, persist facts,
         // render report". Analyzers come from the registry OS-unfiltered (they are OS-agnostic).
         var result = await ScanRunner.RunAsync(
-            module, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
+            modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
             encryptionFileTriage, bitlockerKey);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
