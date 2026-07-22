@@ -76,7 +76,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, list.Severity));
                 }
 
-                foreach (var hit in PiiEngine.FindMatches(value))
+                foreach (var hit in PiiEngine.FindMatches(fieldName, value))
                 {
                     var severity = hit.ChecksumValid ? Severity.High : Severity.Medium;
                     findings.Add(BuildPiiFinding(fact, fieldName, hit, severity));

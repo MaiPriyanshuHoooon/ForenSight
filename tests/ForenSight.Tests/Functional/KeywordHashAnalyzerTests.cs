@@ -36,11 +36,11 @@ public sealed class KeywordHashAnalyzerTests
     public void PiiEngine_promotes_a_Luhn_valid_card_to_High_and_leaves_an_invalid_one_at_Medium()
     {
         // 4111111111111111 is the standard Luhn-valid Visa test number.
-        var validHits = PiiEngine.FindMatches("card on file: 4111111111111111 expires soon");
+        var validHits = PiiEngine.FindMatches("content", "card on file: 4111111111111111 expires soon");
         var validCard = Assert.Single(validHits, h => h.Kind == PiiKind.CreditCard);
         Assert.True(validCard.ChecksumValid);
 
-        var invalidHits = PiiEngine.FindMatches("card on file: 4111111111111112 expires soon");
+        var invalidHits = PiiEngine.FindMatches("content", "card on file: 4111111111111112 expires soon");
         var invalidCard = Assert.Single(invalidHits, h => h.Kind == PiiKind.CreditCard);
         Assert.False(invalidCard.ChecksumValid);
     }
@@ -48,7 +48,7 @@ public sealed class KeywordHashAnalyzerTests
     [Fact]
     public void PiiEngine_finds_emails_UPI_ids_and_distinguishes_between_them()
     {
-        var hits = PiiEngine.FindMatches("pay me at ramesh@oksbi or email ramesh@example.com");
+        var hits = PiiEngine.FindMatches("content", "pay me at ramesh@oksbi or email ramesh@example.com");
 
         Assert.Contains(hits, h => h.Kind == PiiKind.UpiId && h.MatchedValue == "ramesh@oksbi");
         Assert.Contains(hits, h => h.Kind == PiiKind.Email && h.MatchedValue == "ramesh@example.com");
