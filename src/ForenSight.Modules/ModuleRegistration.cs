@@ -20,8 +20,10 @@ public static class ModuleRegistration
         registry.Register(new BrowserArtifactsModule());
         registry.Register(new FileCategoryModule());
         registry.Register(new EncryptionDetectionModule());
+        registry.Register(new LiveIocModule());
         registry.RegisterAnalyzer(new KeywordHashAnalyzerModule());
         registry.RegisterAnalyzer(new EncryptionSeverityAnalyzer());
+        registry.RegisterAnalyzer(new LiveIocAnalyzer());
         return registry;
     }
 }

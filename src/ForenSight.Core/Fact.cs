@@ -24,13 +24,18 @@ public enum FactClassification
 /// analyzer layer assigns it when promoting a fact to <see cref="FactClassification.ThreatAnomaly"/>.
 /// Fixed set — never add a fifth tier ad hoc (UI.md §1).
 ///
-/// <see cref="CriticalCsam"/> and <see cref="CriticalFde"/> are two distinct FINDING CLASSES on
-/// the SAME (fourth) Critical UI tier — not a fifth tier (docs/gateways/encryption-fde.md §6 Q4,
-/// UI.md §1): both render with the Critical color, but keep the two Critical populations
-/// separable in the report/charts. <see cref="CriticalCsam"/> stays reserved for the separately
-/// gated §7 CSAM module (docs/gateways/keyword-hash.md §0.3); <see cref="CriticalFde"/> is emitted
-/// only by the Encryption/FDE severity layer for active full-disk encryption / a running
-/// encryptor on-scene (docs/gateways/encryption-fde.md §5 #5). No other analyzer may emit either.
+/// <see cref="CriticalCsam"/>, <see cref="CriticalFde"/>, and <see cref="CriticalIoc"/> are three
+/// distinct FINDING CLASSES on the SAME (fourth) Critical UI tier — not a fifth tier
+/// (docs/gateways/encryption-fde.md §6 Q4, docs/gateways/live-ioc.md §6 Q3, UI.md §1): all three
+/// render with the Critical color, but stay separable in the report/charts. <see cref="CriticalCsam"/>
+/// stays reserved for the separately gated §7 CSAM module (docs/gateways/keyword-hash.md §0.3);
+/// <see cref="CriticalFde"/> is emitted only by the Encryption/FDE severity layer for active
+/// full-disk encryption / a running encryptor on-scene (docs/gateways/encryption-fde.md §5 #5);
+/// <see cref="CriticalIoc"/> is emitted only by the Live IoC severity layer for a LIVE, ESTABLISHED
+/// indicator match — a known-bad process image hash that is CURRENTLY RUNNING, or a socket
+/// connection to a known-bad C2 endpoint whose state is ESTABLISHED (docs/gateways/live-ioc.md §6
+/// Q3). A dormant/on-disk-only indicator match stays High, never CriticalIoc. No other analyzer
+/// may emit any of the three.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<Severity>))]
 public enum Severity
@@ -40,6 +45,7 @@ public enum Severity
     High,
     CriticalCsam,
     CriticalFde,
+    CriticalIoc,
 }
 
 /// <summary>

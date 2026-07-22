@@ -302,21 +302,29 @@ internal static class EncryptorProcessScan
         return facts;
     }
 
-    private static IReadOnlySet<string> LoadDictionary(string moduleId, CollectionContext context)
+    /// <summary>Result of <see cref="LoadMergedDictionary"/> — the merged built-in+sidecar name
+    /// set plus enough about the load to let a caller disclose it however its own context type
+    /// requires (this method itself takes no <see cref="CollectionContext"/>/<see cref="AnalysisContext"/>
+    /// so both a collector AND an analyzer can call it — docs/gateways/live-ioc.md task instruction
+    /// "reuse Gateway #5's encryptor-process dictionary for the process-signature match").</summary>
+    internal readonly record struct EncryptorDictionaryLoad(
+        IReadOnlySet<string> Names, string? FilePath, int AddedFromFile, bool Truncated, bool ExceededCap);
+
+    /// <summary>The pure "merge built-in signatures with the sidecar override file" step, with NO
+    /// context-type dependency — <see cref="LoadDictionary"/> (the collector-side caller) wraps
+    /// this with <see cref="CollectionContext"/> footprint disclosure; <c>LiveIocAnalyzer</c> wraps
+    /// the exact same load with its own <see cref="AnalysisContext"/> disclosure. One dictionary,
+    /// one merge rule, two disclosure call sites — never two copies of the merge logic itself.</summary>
+    internal static EncryptorDictionaryLoad LoadMergedDictionary(string sidecarBaseDirectory)
     {
         var set = new HashSet<string>(BuiltIn, StringComparer.OrdinalIgnoreCase);
-        var file = System.IO.Path.Combine(EncryptionSidecar.Dir(context), "encryptor-processes.txt");
+        var file = System.IO.Path.Combine(sidecarBaseDirectory, "encryption", "encryptor-processes.txt");
         if (!File.Exists(file))
-            return set;
+            return new EncryptorDictionaryLoad(set, null, 0, false, false);
 
         var read = EncryptionSidecar.ReadCappedLines(file);
         if (read is null)
-        {
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Encryption/FDE: encryptor-process dictionary '{System.IO.Path.GetFileName(file)}' exceeded the " +
-                "1MB sidecar cap — NOT loaded; built-in defaults only.");
-            return set;
-        }
+            return new EncryptorDictionaryLoad(set, file, 0, false, true); // over the 1MB cap — NOT loaded
 
         var (lines, truncated) = read.Value;
         int added = 0;
@@ -330,11 +338,27 @@ internal static class EncryptorProcessScan
             if (set.Add(line.ToLowerInvariant()))
                 added++;
         }
+        return new EncryptorDictionaryLoad(set, file, added, truncated, false);
+    }
+
+    private static IReadOnlySet<string> LoadDictionary(string moduleId, CollectionContext context)
+    {
+        var load = LoadMergedDictionary(context.SidecarBaseDirectory);
+        if (load.ExceededCap)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Encryption/FDE: encryptor-process dictionary '{System.IO.Path.GetFileName(load.FilePath)}' exceeded the " +
+                "1MB sidecar cap — NOT loaded; built-in defaults only.");
+            return load.Names;
+        }
+        if (load.FilePath is null)
+            return load.Names; // no sidecar override file present — built-in defaults only, nothing to disclose
 
         // L6: disclose whenever the file was opened/used, even on a partial/truncated read.
         EncryptionSidecar.DiscloseFile(moduleId, context,
-            truncated ? "encryptor-process dictionary (partial/truncated at cap)" : "encryptor-process dictionary", file, added);
-        return set;
+            load.Truncated ? "encryptor-process dictionary (partial/truncated at cap)" : "encryptor-process dictionary",
+            load.FilePath, load.AddedFromFile);
+        return load.Names;
     }
 }
 

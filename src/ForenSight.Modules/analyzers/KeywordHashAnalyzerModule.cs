@@ -18,21 +18,6 @@ namespace ForenSight.Modules.Analyzers;
 /// unless overridden); YARA rule hit -> High; known-good hash hit -> suppression, no finding.
 /// Critical (CSAM) is never emitted here (§0.3) — reserved for the separately gated CSAM module.
 /// </summary>
-/// <summary>
-/// The resolved cross-algorithm hash verdict for one fact (fix A2). <see cref="Conflict"/> true
-/// means sha256 and md5 disagreed (one known-good, the other known-bad) — <see cref="Outcome"/>
-/// is then always <see cref="HashMatchOutcome.KnownBad"/> and <see cref="SetName"/> is null
-/// (deliberately: neither single set "owns" a conflicting verdict), with <see cref="Note"/>
-/// carrying the human-readable "conflicting hashset verdicts (...)" explanation.
-/// </summary>
-internal readonly record struct HashVerdict(
-    HashMatchOutcome Outcome,
-    string? SetName,
-    Severity? Severity,
-    HashAlgoKind? Algo,
-    bool Conflict,
-    string? Note);
-
 public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 {
     public string Id => "analyzers.keywordhash";
@@ -103,7 +88,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             // md5 known-good (or vice versa) without the conflict surfacing. ---------------------
             if (hashMatcher.HasAnySets)
             {
-                var verdict = MatchFactHashes(hashMatcher, fact);
+                var verdict = hashMatcher.MatchFact(fact);
                 if (verdict.Conflict)
                 {
                     findings.Add(BuildHashFinding(fact, verdict));
@@ -186,52 +171,6 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
         return findings;
     }
-
-    /// <summary>
-    /// A2 (locked precedence, docs/gateways/keyword-hash.md §5): both algorithms present on a
-    /// fact are ALWAYS evaluated — never short-circuit on the first hit. When exactly one
-    /// algorithm has a verdict, that verdict wins. When both have a verdict and AGREE, SHA256
-    /// takes precedence (the stronger, less collision-prone algorithm) for which named set gets
-    /// credited. When both have a verdict and DISAGREE (one known-good, the other known-bad),
-    /// neither is trusted silently — this is a <see cref="HashVerdict.Conflict"/>, always
-    /// surfaced as a High finding so a human examiner adjudicates rather than the engine picking
-    /// a side.
-    /// </summary>
-    private static HashVerdict MatchFactHashes(HashMatcher matcher, Fact fact)
-    {
-        fact.Fields.TryGetValue("sha256", out var sha256);
-        fact.Fields.TryGetValue("md5", out var md5);
-        var hasSha256 = !string.IsNullOrEmpty(sha256);
-        var hasMd5 = !string.IsNullOrEmpty(md5);
-
-        var sha256Result = hasSha256 ? matcher.Match(sha256!) : (HashMatchResult?)null;
-        var md5Result = hasMd5 ? matcher.Match(md5!) : (HashMatchResult?)null;
-        var availableAlgo = hasSha256 ? HashAlgoKind.Sha256 : hasMd5 ? HashAlgoKind.Md5 : (HashAlgoKind?)null;
-
-        var sha256Hit = sha256Result is { Outcome: not HashMatchOutcome.NoMatch };
-        var md5Hit = md5Result is { Outcome: not HashMatchOutcome.NoMatch };
-
-        if (sha256Hit && md5Hit && sha256Result!.Value.Outcome != md5Result!.Value.Outcome)
-        {
-            var note = $"conflicting hashset verdicts (md5 {DescribeOutcome(md5Result.Value.Outcome)} / " +
-                       $"sha256 {DescribeOutcome(sha256Result.Value.Outcome)})";
-            return new HashVerdict(HashMatchOutcome.KnownBad, null, Severity.High, HashAlgoKind.Sha256, Conflict: true, note);
-        }
-
-        if (sha256Hit)
-            return new HashVerdict(sha256Result!.Value.Outcome, sha256Result.Value.SetName, sha256Result.Value.Severity, HashAlgoKind.Sha256, false, null);
-        if (md5Hit)
-            return new HashVerdict(md5Result!.Value.Outcome, md5Result.Value.SetName, md5Result.Value.Severity, HashAlgoKind.Md5, false, null);
-
-        return new HashVerdict(HashMatchOutcome.NoMatch, null, null, availableAlgo, false, null);
-    }
-
-    private static string DescribeOutcome(HashMatchOutcome outcome) => outcome switch
-    {
-        HashMatchOutcome.Suppressed => "known-good",
-        HashMatchOutcome.KnownBad => "known-bad",
-        _ => "no match",
-    };
 
     private static string? ResolveYaraBinary(AnalysisContext context)
     {

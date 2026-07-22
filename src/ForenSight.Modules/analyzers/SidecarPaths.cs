@@ -20,6 +20,17 @@ internal static class SidecarPaths
     public static string YaraRulesDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "yara-rules");
     public static string YaraBinaryDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "yara");
 
+    // Live IoC (docs/gateways/live-ioc.md task instruction #1): process-image/persistence-target
+    // HASH indicators deliberately reuse the SAME hashsets/known-bad|known-good folders as the
+    // Gateway #4 file engine above — a malicious hash is a malicious hash whether it was found on
+    // disk or as a running process image, so one shared set is the smaller, honest design (no
+    // "ioc/hashsets/" duplicate folder an operator would have to keep in sync). Only the fact TYPES
+    // that have no Gateway #4 analog — C2 IPs, C2 domains, filename patterns — get a new "ioc/"
+    // folder-per-kind, mirroring the keywords/hashsets folder-per-kind convention already in use.
+    public static string IocC2IpsDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "ioc", "c2-ips");
+    public static string IocC2DomainsDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "ioc", "c2-domains");
+    public static string IocFilenamePatternsDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "ioc", "filename-patterns");
+
     /// <summary>Every regular file directly under <paramref name="dir"/>, or empty if the folder
     /// doesn't exist — never throws (a bare sidecar tree, or none at all, is a normal shape).</summary>
     public static IReadOnlyList<string> ListFiles(string dir)

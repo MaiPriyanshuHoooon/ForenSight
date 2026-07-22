@@ -61,6 +61,18 @@ var bitlockerKeyOption = new Option<bool>("--bitlocker-recovery-key")
                   "only, needs elevation, reads a real secret disclosed in the footprint log + report). " +
                   "Off by default → protector presence/type only.",
 };
+var activeNetworkSweepOption = new Option<bool>("--active-network-sweep")
+{
+    Description = "OPT-IN: active subnet device discovery for Live/IoC (docs/gateways/live-ioc.md §6 " +
+                  "Q2). v1 NOTE: the flag lands INERT — accepted and footprint-logged, but the sweep " +
+                  "itself is not implemented; the passive ARP-cache read still runs regardless.",
+};
+var screenshotOption = new Option<bool>("--screenshot")
+{
+    Description = "OPT-IN: capture a desktop screenshot for Live/IoC (docs/gateways/live-ioc.md §6 " +
+                  "Q5), written to --output only. macOS-implemented in v1; Windows/Linux accept the " +
+                  "flag but disclose it as inert.",
+};
 
 var scanCommand = new Command("scan", "Run a module against a target and write collected facts.");
 scanCommand.Options.Add(moduleOption);
@@ -70,6 +82,8 @@ scanCommand.Options.Add(labOption);
 scanCommand.Options.Add(sidecarOption);
 scanCommand.Options.Add(encryptionFileTriageOption);
 scanCommand.Options.Add(bitlockerKeyOption);
+scanCommand.Options.Add(activeNetworkSweepOption);
+scanCommand.Options.Add(screenshotOption);
 
 scanCommand.SetAction(async (parseResult, cancellationToken) =>
 {
@@ -82,6 +96,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var sidecar = parseResult.GetValue(sidecarOption);
         var encryptionFileTriage = parseResult.GetValue(encryptionFileTriageOption);
         var bitlockerKey = parseResult.GetValue(bitlockerKeyOption);
+        var activeNetworkSweep = parseResult.GetValue(activeNetworkSweepOption);
+        var screenshot = parseResult.GetValue(screenshotOption);
 
         // 'all' = every collector the registry exposes for this host, in registry order; otherwise
         // a single id or a comma-separated list. Any unknown id fails the whole run (same error
@@ -135,7 +151,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         // render report". Analyzers come from the registry OS-unfiltered (they are OS-agnostic).
         var result = await ScanRunner.RunAsync(
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
-            encryptionFileTriage, bitlockerKey);
+            encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

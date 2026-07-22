@@ -1,0 +1,367 @@
+using System.Runtime.Versioning;
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+using Microsoft.Win32;
+
+namespace ForenSight.Modules.Windows;
+
+/// <summary>
+/// Windows sub-collector for Live System Artifacts &amp; IoC Radar (docs/gateways/live-ioc.md,
+/// Gateway #6, Option C). §6 Q6/Q7 LOCKED: IPHLPAPI P/Invoke for the socket→PID join (the whole
+/// reason this module can't be pure-BCL, §0) and Toolhelp32 for the process snapshot — REAL native
+/// code, but this OS is FIXTURE-TESTED only (the dev host is macOS; see
+/// <c>tests/ForenSight.Tests/Functional/WindowsLiveIocParsersTests.cs</c> for the byte-buffer
+/// round-trip coverage) — never claim a real-Windows run happened.
+///
+/// Every P/Invoke/registry call is gated by both the runtime <see cref="CollectionContext.HostOs"/>
+/// check AND <c>OperatingSystem.IsWindows()</c> (the framework-recognized CA1416 guard, so this
+/// compiles warning-free on macOS/Linux too) — defense in depth, matching every other collector's
+/// "never blindly executes off-host" discipline (§4).
+///
+/// KNOWN v1 CEILINGS (disclosed, not silently missing): process command-line and owning-user are
+/// NOT populated — Toolhelp32 doesn't expose either, and the real fix (PEB/ReadProcessMemory for
+/// cmdline, OpenProcessToken+LookupAccountSid for user) is meaningfully riskier native code than
+/// the rest of this collector; deferred rather than shipped half-verified. IPv6 TCP/UDP tables are
+/// also deferred (IPv4 OWNER_PID tables only). Screenshot capture is inert on Windows in v1 (§6 Q5
+/// only specifies the macOS `screencapture` path).
+/// </summary>
+// NOTE ON CA1416: the whole class is [SupportedOSPlatform("windows")]-attributed rather than
+// guard-clause-based, because several sub-artifact calls below are wrapped in lambdas passed to
+// the shared SubArtifactRunner helper — the platform-compat analyzer's guard-flow recognition does
+// NOT extend into lambda/local-function bodies (a documented Roslyn limitation), so an
+// OperatingSystem.IsWindows() check in CollectAsync would not suppress warnings for calls made
+// from inside those closures. The type-level attribute IS lexically recognized inside nested
+// lambdas, so this is the correct fix. The ONE remaining external call site — LiveIocModule's
+// HostOs switch — carries its own explicit OperatingSystem.IsWindows() guard (a direct, unwrapped
+// call, where guard-flow recognition DOES work).
+[SupportedOSPlatform("windows")]
+internal static class WindowsLiveIocCollector
+{
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
+
+    public static async Task<IReadOnlyList<Fact>> CollectAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        // Runtime OS gate (§4) — still enforced at runtime for defense in depth even though the
+        // class-level attribute is what satisfies the analyzer.
+        if (context.HostOs != HostOs.Windows || !OperatingSystem.IsWindows())
+            return Array.Empty<Fact>();
+
+        var facts = new List<Fact>();
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Process Snapshot",
+            () => Task.FromResult(CollectProcessSnapshot(moduleId)), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Network Connections",
+            () => Task.FromResult(CollectNetworkConnections(moduleId, context)), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Connected Devices (ARP)",
+            () => Task.FromResult(CollectArp(moduleId, context)), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "External IP",
+            () => CollectExternalIpAsync(moduleId, context, ct), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Persistence",
+            () => CollectPersistenceAsync(moduleId, context, ct), ct);
+
+        if (context.ActiveNetworkSweepOptIn)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: --active-network-sweep flag accepted but active subnet discovery is NOT " +
+                "implemented in v1 — passive ARP-cache read only ran (§6 Q2).");
+
+        var integrityCandidates = facts
+            .Where(f => f.SubArtifact is "Process Snapshot" or "Persistence")
+            .Select(f => f.Fields.GetValueOrDefault("image") ?? f.Fields.GetValueOrDefault("target"))
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => NormalizeCandidatePath(p!))
+            .Where(p => p is not null)
+            .Select(p => p!)
+            .ToList();
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Binary Integrity",
+            () => Task.FromResult(BinaryIntegrityScan.Scan(moduleId, integrityCandidates, context)), ct);
+
+        if (context.ScreenshotOptIn)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: --screenshot flag accepted but Windows desktop-capture is NOT implemented " +
+                "in v1 (§6 Q5 specifies the macOS `screencapture` path only) — no image written.");
+
+        return facts;
+    }
+
+    /// <summary>A persistence "target" may carry quoted paths + arguments (e.g.
+    /// <c>"C:\Program Files\App\app.exe" -flag</c>) — strip to just the leading path token so
+    /// Binary Integrity Mapping opens a real file, not a whole command line.</summary>
+    private static string? NormalizeCandidatePath(string raw)
+    {
+        var trimmed = raw.Trim();
+        if (trimmed.StartsWith('"'))
+        {
+            var close = trimmed.IndexOf('"', 1);
+            return close > 0 ? trimmed[1..close] : null;
+        }
+        var space = trimmed.IndexOf(' ');
+        return space > 0 ? trimmed[..space] : trimmed;
+    }
+
+    // ---- Process Snapshot (Toolhelp32 + QueryFullProcessImageName) --------------------------
+
+    private static IReadOnlyList<Fact> CollectProcessSnapshot(string moduleId)
+    {
+        var facts = new List<Fact>();
+        foreach (var p in WindowsLiveIocInterop.SnapshotProcesses())
+        {
+            var fullPath = WindowsLiveIocInterop.TryGetFullImagePath(p.Pid);
+            facts.Add(new Fact(moduleId, "Process Snapshot", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["pid"] = p.Pid.ToString(),
+                    ["ppid"] = p.Ppid.ToString(),
+                    ["image"] = fullPath ?? p.ExeFile,
+                    ["image_path_source"] = fullPath is not null ? "QueryFullProcessImageNameW" : "Toolhelp32 short name (full path unavailable — likely a protected process)",
+                    ["cmdline"] = null,
+                    ["user"] = null,
+                    ["ceiling"] = "cmdline/user not populated in v1 — see class doc",
+                }));
+        }
+        return facts;
+    }
+
+    // ---- Network Connections (IPHLPAPI GetExtendedTcpTable/UdpTable, IPv4 OWNER_PID) --------
+
+    private static IReadOnlyList<Fact> CollectNetworkConnections(string moduleId, CollectionContext context)
+    {
+        var facts = new List<Fact>();
+
+        var tcp = WindowsLiveIocInterop.TryGetTcpTableV4();
+        if (tcp is not null)
+        {
+            foreach (var row in WindowsLiveIocParsers.ParseTcpOwnerPidTable(tcp))
+                facts.Add(new Fact(moduleId, "Network Connections", FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["proto"] = "TCP",
+                        ["local_address"] = row.LocalAddress,
+                        ["remote_address"] = row.RemoteAddress,
+                        ["state"] = row.State,
+                        ["pid"] = row.OwningPid.ToString(),
+                        ["owner_status"] = "resolved",
+                    }));
+        }
+        else
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: GetExtendedTcpTable failed — TCP surface degraded/unknown, not silently 'no connections'.");
+        }
+
+        var udp = WindowsLiveIocInterop.TryGetUdpTableV4();
+        if (udp is not null)
+        {
+            foreach (var row in WindowsLiveIocParsers.ParseUdpOwnerPidTable(udp))
+                facts.Add(new Fact(moduleId, "Network Connections", FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["proto"] = "UDP",
+                        ["local_address"] = row.LocalAddress,
+                        ["remote_address"] = null,
+                        ["state"] = null,
+                        ["pid"] = row.OwningPid.ToString(),
+                        ["owner_status"] = "resolved",
+                    }));
+        }
+        else
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: GetExtendedUdpTable failed — UDP surface degraded/unknown, not silently 'no connections'.");
+        }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "Live/IoC: IPv4 OWNER_PID tables only in v1 — IPv6 TCP/UDP socket tables are a disclosed ceiling.");
+
+        return facts;
+    }
+
+    // ---- Connected Devices (ARP) — passive read only (§6 Q2) --------------------------------
+
+    private static IReadOnlyList<Fact> CollectArp(string moduleId, CollectionContext context)
+    {
+        var raw = WindowsLiveIocInterop.TryGetIpNetTable();
+        if (raw is null)
+            return Array.Empty<Fact>();
+
+        var oui = OuiLookup.Load(moduleId, context);
+        var facts = new List<Fact>();
+        foreach (var row in WindowsLiveIocParsers.ParseIpNetTable(raw))
+        {
+            if (row.Mac is null)
+                continue;
+            facts.Add(new Fact(moduleId, "Connected Devices (ARP)", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["ip"] = row.Ip,
+                    ["mac"] = row.Mac,
+                    ["manufacturer"] = OuiLookup.Resolve(oui, row.Mac),
+                    ["arp_entry_type"] = row.Type switch { 3 => "dynamic", 4 => "static", 2 => "invalid", _ => "other" },
+                }));
+        }
+        return facts;
+    }
+
+    private static async Task<IReadOnlyList<Fact>> CollectExternalIpAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        var ip = await ExternalIpProbe.TryGetAsync(moduleId, "External IP", context, ct);
+        if (ip is null)
+            return Array.Empty<Fact>();
+        return new List<Fact>
+        {
+            new(moduleId, "External IP", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?> { ["external_ip"] = ip }),
+        };
+    }
+
+    // ---- Persistence (§6 Q1: Run keys + services registry + scheduled tasks) ----------------
+
+    private static readonly (RegistryHive Hive, string Path)[] RunKeyRoots =
+    {
+        (RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"),
+        (RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce"),
+        (RegistryHive.CurrentUser, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"),
+        (RegistryHive.CurrentUser, @"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce"),
+    };
+
+    private static async Task<IReadOnlyList<Fact>> CollectPersistenceAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+        facts.AddRange(ScanRunKeys(moduleId, context));
+        facts.AddRange(ScanServices(moduleId, context));
+        facts.AddRange(await ScanScheduledTasksAsync(moduleId, context, ct));
+        return facts;
+    }
+
+    private static IEnumerable<Fact> ScanRunKeys(string moduleId, CollectionContext context)
+    {
+        foreach (var (hive, path) in RunKeyRoots)
+        {
+            RegistryKey? key = null;
+            try
+            {
+                using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Default);
+                key = baseKey.OpenSubKey(path);
+                if (key is null)
+                    continue;
+
+                foreach (var valueName in key.GetValueNames())
+                {
+                    var data = key.GetValue(valueName)?.ToString();
+                    yield return new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
+                        new Dictionary<string, string?>
+                        {
+                            ["type"] = "Registry Run Key",
+                            ["name"] = valueName,
+                            ["target"] = data,
+                            ["launch_dir"] = $"{hive}\\{path}",
+                            ["reconcile_with"] = "OS Artifacts: none in this build — no Run-key catalog is " +
+                                                  "enumerated there; safe to keep here without double-count risk.",
+                        });
+                }
+            }
+            finally
+            {
+                key?.Dispose();
+            }
+        }
+    }
+
+    private static IEnumerable<Fact> ScanServices(string moduleId, CollectionContext context)
+    {
+        const string servicesPath = @"SYSTEM\CurrentControlSet\Services";
+        using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Default);
+        using var services = hklm.OpenSubKey(servicesPath);
+        if (services is null)
+            yield break;
+
+        string[] subKeyNames;
+        try { subKeyNames = services.GetSubKeyNames(); }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: '{servicesPath}' enumeration denied ({ex.GetType().Name}) — services surface skipped.");
+            yield break;
+        }
+
+        foreach (var name in subKeyNames)
+        {
+            using var svc = services.OpenSubKey(name);
+            var imagePath = svc?.GetValue("ImagePath")?.ToString();
+            if (string.IsNullOrWhiteSpace(imagePath))
+                continue; // most subkeys here have no ImagePath at all (driver params etc.) — not a service
+
+            yield return new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["type"] = "Service",
+                    ["name"] = name,
+                    ["target"] = imagePath,
+                    ["launch_dir"] = $@"HKLM\{servicesPath}\{name}",
+                    ["start_type"] = svc?.GetValue("Start")?.ToString(),
+                    ["reconcile_with"] = "OS Artifacts: 'scheduled tasks/services (Win)' is textually listed " +
+                                          "there per §7 but not yet enumerated by that module in this build — " +
+                                          "tag exists so a future OS-Artifacts service list reconciles against " +
+                                          "this one instead of double-counting.",
+                });
+        }
+    }
+
+    private static async Task<IReadOnlyList<Fact>> ScanScheduledTasksAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        var schtasks = System.IO.Path.Combine(Environment.SystemDirectory, "schtasks.exe");
+        if (!File.Exists(schtasks))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: schtasks.exe not found at the trusted System32 path — scheduled-task surface skipped " +
+                "(no PATH/CWD fallback, H1 discipline).");
+            return Array.Empty<Fact>();
+        }
+
+        string stdOut;
+        try
+        {
+            var (exit, output, _) = await ProcessRunner.RunAsync(
+                schtasks, new[] { "/Query", "/FO", "CSV", "/V" }, moduleId, "Persistence", context.Footprint, ct, DefaultTimeout);
+            if (exit != 0)
+                return Array.Empty<Fact>();
+            stdOut = output;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or TimeoutException or InvalidOperationException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: schtasks.exe could not be run ({ex.GetType().Name}) — scheduled-task surface skipped.");
+            return Array.Empty<Fact>();
+        }
+
+        var lines = stdOut.Split('\n').Where(l => l.Trim().Length > 0).ToList();
+        if (lines.Count < 2)
+            return Array.Empty<Fact>();
+
+        var header = WindowsLiveIocParsers.ParseCsvLine(lines[0]);
+        var taskNameIdx = header.FindIndex(h => h.Equals("TaskName", StringComparison.OrdinalIgnoreCase));
+        var taskToRunIdx = header.FindIndex(h => h.Equals("Task To Run", StringComparison.OrdinalIgnoreCase));
+        if (taskNameIdx < 0)
+            return Array.Empty<Fact>();
+
+        var facts = new List<Fact>();
+        foreach (var line in lines.Skip(1))
+        {
+            var fields = WindowsLiveIocParsers.ParseCsvLine(line);
+            if (taskNameIdx >= fields.Count)
+                continue;
+
+            facts.Add(new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["type"] = "Scheduled Task",
+                    ["name"] = fields[taskNameIdx],
+                    ["target"] = taskToRunIdx >= 0 && taskToRunIdx < fields.Count ? fields[taskToRunIdx] : null,
+                    ["launch_dir"] = "Task Scheduler",
+                    ["reconcile_with"] = "OS Artifacts: 'scheduled tasks/services (Win)' textually listed there " +
+                                          "per §7 but not yet enumerated by that module in this build — tagged " +
+                                          "for future reconciliation, no current double-count.",
+                }));
+        }
+        return facts;
+    }
+}

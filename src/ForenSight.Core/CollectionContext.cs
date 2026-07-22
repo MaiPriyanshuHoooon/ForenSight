@@ -47,4 +47,15 @@ public sealed class CollectionContext
     /// (never cracks). OFF by default → protector presence/type only. Elevation is a runtime
     /// requirement disclosed in the report, not enforced here (CLI <c>--bitlocker-recovery-key</c>).</summary>
     public bool BitLockerRecoveryKeyOptIn { get; init; }
+
+    /// <summary>Opt-in flag for the Live/IoC §0.2 active subnet discovery (docs/gateways/live-ioc.md
+    /// §6 Q2). LOCKED v1 posture: the flag is accepted and footprint-logged but the sweep itself is
+    /// NOT implemented — passive ARP-cache read is the only connected-device surface this build
+    /// ships. Never emits extra LAN packets regardless of this flag (CLI <c>--active-network-sweep</c>).</summary>
+    public bool ActiveNetworkSweepOptIn { get; init; }
+
+    /// <summary>Opt-in for the Live/IoC §0.2 desktop screenshot (docs/gateways/live-ioc.md §6 Q5).
+    /// OFF by default. macOS is the only v1-implemented capture path (`screencapture`, output-folder
+    /// only); Windows/Linux accept the flag but disclose it as inert in v1 (CLI <c>--screenshot</c>).</summary>
+    public bool ScreenshotOptIn { get; init; }
 }

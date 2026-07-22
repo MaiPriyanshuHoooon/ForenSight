@@ -1,5 +1,3 @@
-using System.Net.Http;
-using System.Net.NetworkInformation;
 using System.Text.Json;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
@@ -25,7 +23,6 @@ internal static class MacOsMetricsCollector
     // system_profiler data type on machines with a large /Applications tree.
     private static readonly TimeSpan InstalledAppsTimeout = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan KeychainTimeout = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan ExternalIpTimeout = TimeSpan.FromSeconds(4);
 
     public static async Task<IReadOnlyList<Fact>> CollectAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
@@ -474,34 +471,20 @@ internal static class MacOsMetricsCollector
     }
 
     // ---- External IP (the sole network-touching sub-artifact) -----------------------------
+    // Locked decision #2: attempt if online, else skip-and-log. Never blocks the module. Shared
+    // with the Live/IoC collector via ExternalIpProbe (docs/gateways/live-ioc.md §0.2 row 3) so
+    // there is exactly one "attempt-if-online-else-skip" implementation, not two.
     private static async Task<IReadOnlyList<Fact>> CollectExternalIpAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
-        // Locked decision #2: attempt if online, else skip-and-log. Never blocks the module.
-        if (!NetworkInterface.GetIsNetworkAvailable())
-        {
-            context.Footprint.Record(FootprintKind.Network, moduleId,
-                "External IP: skipped — no network interface available (offline-first).");
+        var ip = await ExternalIpProbe.TryGetAsync(moduleId, "External IP", context, ct);
+        if (ip is null)
             return Array.Empty<Fact>();
-        }
 
-        using var http = new HttpClient { Timeout = ExternalIpTimeout };
-        try
+        return new List<Fact>
         {
-            var ip = await http.GetStringAsync("https://api.ipify.org", ct);
-            context.Footprint.Record(FootprintKind.Network, moduleId,
-                "External IP: GET https://api.ipify.org succeeded.");
-            return new List<Fact>
-            {
-                new(moduleId, "External IP", FactClassification.SystemContextMetric,
-                    new Dictionary<string, string?> { ["external_ip"] = ip.Trim() }),
-            };
-        }
-        catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException) && !ct.IsCancellationRequested)
-        {
-            context.Footprint.Record(FootprintKind.Network, moduleId,
-                $"External IP: attempted and failed — {ex.GetType().Name}: {ex.Message}");
-            return Array.Empty<Fact>();
-        }
+            new(moduleId, "External IP", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?> { ["external_ip"] = ip }),
+        };
     }
 
     private static string? GetString(JsonElement element, string property) =>

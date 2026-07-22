@@ -7,6 +7,24 @@ internal enum HashMatchOutcome { NoMatch, Suppressed, KnownBad }
 internal readonly record struct HashMatchResult(HashMatchOutcome Outcome, string? SetName, Severity? Severity);
 
 /// <summary>
+/// The resolved cross-algorithm hash verdict for one fact (fix A2, docs/gateways/keyword-hash.md
+/// §5 #12). <see cref="Conflict"/> true means sha256 and md5 disagreed (one known-good, the other
+/// known-bad) — <see cref="Outcome"/> is then always <see cref="HashMatchOutcome.KnownBad"/> and
+/// <see cref="SetName"/> is null (deliberately: neither single set "owns" a conflicting verdict),
+/// with <see cref="Note"/> carrying the human-readable "conflicting hashset verdicts (...)"
+/// explanation. Shared by every analyzer that matches a fact's md5/sha256 fields against the
+/// loaded hashsets (<c>KeywordHashAnalyzerModule</c>, <c>LiveIocAnalyzer</c> — docs/gateways/
+/// live-ioc.md task instruction "reuse the existing hashset loader/store machinery").
+/// </summary>
+internal readonly record struct HashVerdict(
+    HashMatchOutcome Outcome,
+    string? SetName,
+    Severity? Severity,
+    HashAlgoKind? Algo,
+    bool Conflict,
+    string? Note);
+
+/// <summary>
 /// Hash-first tiering (docs/gateways/keyword-hash.md §4A/§5 #8): known-good suppression checked
 /// BEFORE known-bad can fire (FTK KFF Ignore-then-Alert discipline, gateway §4 "known-good
 /// checked first"). Owns one <see cref="IHashSetStore"/> per loaded hashset (tiered per-set by
@@ -60,6 +78,53 @@ internal sealed class HashMatcher : IDisposable
 
         return new HashMatchResult(HashMatchOutcome.NoMatch, null, null);
     }
+
+    /// <summary>
+    /// A2 (locked precedence, docs/gateways/keyword-hash.md §5): both algorithms present on a
+    /// fact are ALWAYS evaluated — never short-circuit on the first hit. When exactly one
+    /// algorithm has a verdict, that verdict wins. When both have a verdict and AGREE, SHA256
+    /// takes precedence (the stronger, less collision-prone algorithm) for which named set gets
+    /// credited. When both have a verdict and DISAGREE (one known-good, the other known-bad),
+    /// neither is trusted silently — this is a <see cref="HashVerdict.Conflict"/>, always
+    /// surfaced as a High finding so a human examiner adjudicates rather than the engine picking
+    /// a side. Reads a fact's "md5"/"sha256" fields directly — the same two field names every
+    /// hash-carrying fact in this codebase uses (File Category, Binary Integrity).
+    /// </summary>
+    public HashVerdict MatchFact(Fact fact)
+    {
+        fact.Fields.TryGetValue("sha256", out var sha256);
+        fact.Fields.TryGetValue("md5", out var md5);
+        var hasSha256 = !string.IsNullOrEmpty(sha256);
+        var hasMd5 = !string.IsNullOrEmpty(md5);
+
+        var sha256Result = hasSha256 ? Match(sha256!) : (HashMatchResult?)null;
+        var md5Result = hasMd5 ? Match(md5!) : (HashMatchResult?)null;
+        var availableAlgo = hasSha256 ? HashAlgoKind.Sha256 : hasMd5 ? HashAlgoKind.Md5 : (HashAlgoKind?)null;
+
+        var sha256Hit = sha256Result is { Outcome: not HashMatchOutcome.NoMatch };
+        var md5Hit = md5Result is { Outcome: not HashMatchOutcome.NoMatch };
+
+        if (sha256Hit && md5Hit && sha256Result!.Value.Outcome != md5Result!.Value.Outcome)
+        {
+            var note = $"conflicting hashset verdicts (md5 {DescribeOutcome(md5Result.Value.Outcome)} / " +
+                       $"sha256 {DescribeOutcome(sha256Result.Value.Outcome)})";
+            return new HashVerdict(HashMatchOutcome.KnownBad, null, Severity.High, HashAlgoKind.Sha256, Conflict: true, note);
+        }
+
+        if (sha256Hit)
+            return new HashVerdict(sha256Result!.Value.Outcome, sha256Result.Value.SetName, sha256Result.Value.Severity, HashAlgoKind.Sha256, false, null);
+        if (md5Hit)
+            return new HashVerdict(md5Result!.Value.Outcome, md5Result.Value.SetName, md5Result.Value.Severity, HashAlgoKind.Md5, false, null);
+
+        return new HashVerdict(HashMatchOutcome.NoMatch, null, null, availableAlgo, false, null);
+    }
+
+    private static string DescribeOutcome(HashMatchOutcome outcome) => outcome switch
+    {
+        HashMatchOutcome.Suppressed => "known-good",
+        HashMatchOutcome.KnownBad => "known-bad",
+        _ => "no match",
+    };
 
     /// <summary>
     /// M2(b) — the memory-utilization/entry-count range gateway §0.2 requires in the footprint
