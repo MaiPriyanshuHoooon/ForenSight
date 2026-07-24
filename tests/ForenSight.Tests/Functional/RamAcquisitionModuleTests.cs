@@ -1,4 +1,6 @@
+using System.Reflection;
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 using ForenSight.Modules.Crossplatform;
 using Xunit;
 
@@ -49,43 +51,196 @@ public sealed class RamAcquisitionModuleTests
     }
 
     [Fact]
-    public async Task Windows_forced_with_no_acquirer_provisioned_degrades_honestly_never_throws()
+    public async Task Windows_forced_extracts_embedded_winpmem_but_cannot_exec_on_this_host_degrades_honestly()
     {
         using var target = new TempDirectory();
         using var output = new TempDirectory();
-        using var sidecar = new TempDirectory(); // empty — no acquirers/winpmem.exe anywhere
+        using var sidecar = new TempDirectory();
         var footprint = new FootprintLog();
         var module = new RamAcquisitionModule();
 
+        // The embedded WinPmem is a Windows x86-64 PE — it extracts but cannot exec on macOS arm64,
+        // so the full capture degrades honestly. The §8.3 minidump fallback is Windows-runtime-gated,
+        // so on this non-Windows host it is NEVER entered (mechanism stays WinPmem, not the PARTIAL
+        // minidump label) — proving OS-gating.
         var facts = await module.CollectAsync(Context(target, output, sidecar, footprint, HostOs.Windows, captureRam: true), CancellationToken.None);
 
         var manifest = Assert.Single(facts, f => f.SubArtifact == "RAM Capture Manifest");
         Assert.Equal("true", manifest.Fields["degraded"]);
         Assert.Equal("false", manifest.Fields["driver_or_module_loaded"]);
-        Assert.Contains("not provisioned", manifest.Fields["degraded_reason"]);
+        Assert.Contains("run failed", manifest.Fields["degraded_reason"]);
+        Assert.DoesNotContain("PARTIAL", manifest.Fields["mechanism"]!); // minidump path never entered off-Windows
+        Assert.Null(manifest.Fields["partial_dumps"]);
         Assert.Null(manifest.Fields["destination_path"]);
-        Assert.Null(manifest.Fields["byte_count"]);
         Assert.Null(manifest.Fields["sha256"]);
-        // Never a throw, never a fake image — nothing landed under --output.
+        // Never a throw, never a fake image — the extracted binary + any partial image are purged.
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
+        // Confirms this took the REAL extract-and-run path (not the "acquirer not provisioned"
+        // skip) — the key new risk this round: a real ~5MB PE gets written to disk then purged.
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("not provisioned"));
     }
 
     [Fact]
-    public async Task Linux_forced_with_no_acquirer_provisioned_degrades_honestly_never_throws()
+    public async Task Linux_forced_extracts_embedded_avml_but_cannot_exec_on_this_host_degrades_honestly()
     {
         using var target = new TempDirectory();
         using var output = new TempDirectory();
-        using var sidecar = new TempDirectory(); // empty — no acquirers/avml anywhere
+        using var sidecar = new TempDirectory();
         var footprint = new FootprintLog();
         var module = new RamAcquisitionModule();
 
+        // Embedded AVML is a Linux x86-64 ELF — extracts but cannot exec on macOS arm64 → honest degrade.
         var facts = await module.CollectAsync(Context(target, output, sidecar, footprint, HostOs.Linux, captureRam: true), CancellationToken.None);
 
         var manifest = Assert.Single(facts, f => f.SubArtifact == "RAM Capture Manifest");
         Assert.Equal("true", manifest.Fields["degraded"]);
         Assert.Equal("false", manifest.Fields["driver_or_module_loaded"]);
-        Assert.Contains("not provisioned", manifest.Fields["degraded_reason"]);
+        Assert.Contains("run failed", manifest.Fields["degraded_reason"]);
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("not provisioned"));
+    }
+
+    [Fact]
+    public void Embedded_avml_and_winpmem_resources_resolve_and_are_not_empty_placeholders()
+    {
+        // Sanity guard for the whole "extraction of a real binary" risk this round covers: if the
+        // embedded resource were ever accidentally swapped for a 0-byte/stub placeholder, every
+        // extract-then-fail test above would still pass for the wrong reason (exec fails either
+        // way). Pinning a realistic minimum size (1 MiB) catches that silently-wrong state.
+        var asm = Assembly.GetAssembly(typeof(RamAcquisitionModule))!;
+        using var avml = asm.GetManifestResourceStream("ForenSight.Modules.Resources.avml");
+        using var winpmem = asm.GetManifestResourceStream("ForenSight.Modules.Resources.winpmem.exe");
+
+        Assert.NotNull(avml);
+        Assert.NotNull(winpmem);
+        Assert.True(avml!.Length > 1024 * 1024, $"embedded avml is only {avml.Length} bytes — looks like a placeholder.");
+        Assert.True(winpmem!.Length > 1024 * 1024, $"embedded winpmem.exe is only {winpmem.Length} bytes — looks like a placeholder.");
+    }
+
+    [Theory]
+    [InlineData(HostOs.MacOS, "Volatile Memory")]
+    [InlineData(HostOs.Windows, "RAM Acquisition")]
+    [InlineData(HostOs.Linux, "RAM Acquisition")]
+    [InlineData(HostOs.Unknown, "RAM Acquisition")]
+    public void ResolveDisplayName_labels_macOS_as_volatile_memory_and_every_other_os_as_ram_acquisition(HostOs os, string expected)
+    {
+        // DisplayName itself takes no parameter (ICollectorModule contract) and reads the
+        // process-wide HostOsDetector.Current, which is fixed for the life of this test run — so
+        // the pure ResolveDisplayName(HostOs) is the only way to exercise the Windows/Linux/Unknown
+        // branches on a single (macOS) dev host, per docs/gateways/ram-acquisition.md §6 Q3.
+        Assert.Equal(expected, RamAcquisitionModule.ResolveDisplayName(os));
+    }
+
+    [Fact]
+    public void DisplayName_property_is_wired_to_the_real_HostOsDetector_signal()
+    {
+        // Links the pure helper back to the actual property so a future refactor can't silently
+        // decouple them (e.g. hardcoding a different literal in one place but not the other).
+        Assert.Equal(RamAcquisitionModule.ResolveDisplayName(HostOsDetector.Current), new RamAcquisitionModule().DisplayName);
+    }
+
+    [Fact]
+    public void ManifestFact_carries_the_full_report_contract_field_set_for_a_successful_capture()
+    {
+        // No real host in this build can produce a SUCCESSFUL capture (no AVML/WinPmem binary
+        // matches this dev machine's arch), so the success-shape of the manifest fact is otherwise
+        // completely untested end-to-end. Constructs the AcquireOutcome MemoryAcquirerRunner would
+        // return on a real successful run and asserts every field the report contract
+        // (src/report-template/src/modules/ram-manifest.js) reads.
+        using var output = new TempDirectory();
+        var module = new RamAcquisitionModule();
+        var imagePath = Path.Combine(output.Path, "memory-20260724T120000Z.lime");
+        var outcome = new AcquireOutcome(
+            HostOs.Linux, Mechanism: "AVML (MIT) — userspace, no kernel module", Format: "LiME",
+            DriverOrModuleLoaded: false, Degraded: false,
+            DestinationPath: imagePath, ByteCount: 123456, Sha256: "deadbeef", Md5: "cafebabe");
+        var start = new DateTimeOffset(2026, 7, 24, 12, 0, 0, TimeSpan.Zero);
+        var end = start.AddMinutes(3);
+
+        var fact = module.ManifestFact(outcome, start, end, output.Path);
+
+        Assert.Equal("crossplatform.ramacquisition", fact.ModuleId);
+        Assert.Equal("RAM Capture Manifest", fact.SubArtifact);
+        Assert.Equal(FactClassification.SystemContextMetric, fact.Classification);
+        Assert.Null(fact.Severity); // collectors never score (§0.1)
+
+        var f = fact.Fields;
+        Assert.Equal("Linux", f["os"]);
+        Assert.Equal(outcome.Mechanism, f["mechanism"]);
+        Assert.Equal("false", f["driver_or_module_loaded"]);
+        Assert.Equal("LiME", f["format"]);
+        Assert.Equal(imagePath, f["destination_path"]);
+        Assert.Equal("memory-20260724T120000Z.lime", f["filename"]);
+        Assert.Equal("memory-20260724T120000Z.lime", f["relative_path"]); // image sits directly under outputDir
+        Assert.Equal("123456", f["byte_count"]);
+        Assert.Equal("deadbeef", f["sha256"]);
+        Assert.Equal("cafebabe", f["md5"]);
+        Assert.Equal(start.ToString("O"), f["acquire_start_utc"]);
+        Assert.Equal(end.ToString("O"), f["acquire_end_utc"]);
+        Assert.Equal(Environment.IsPrivilegedProcess ? "true" : "false", f["elevated"]);
+        Assert.Equal("false", f["degraded"]);
+        Assert.Null(f["degraded_reason"]);
+        Assert.Null(f["partial_dumps"]);
+        Assert.Contains("no kernel module loaded", f["footprint_disclosure"]);
+    }
+
+    [Fact]
+    public void ManifestFact_degraded_outcome_nulls_every_capture_only_field()
+    {
+        using var output = new TempDirectory();
+        var module = new RamAcquisitionModule();
+        var outcome = new AcquireOutcome(
+            HostOs.Windows, Mechanism: "WinPmem", Format: "raw", DriverOrModuleLoaded: false, Degraded: true,
+            DegradedReason: "acquirer run failed: exit 1");
+        var start = DateTimeOffset.UtcNow;
+
+        var fact = module.ManifestFact(outcome, start, start, output.Path);
+
+        Assert.Equal("true", fact.Fields["degraded"]);
+        Assert.Equal("acquirer run failed: exit 1", fact.Fields["degraded_reason"]);
+        Assert.Null(fact.Fields["destination_path"]);
+        Assert.Null(fact.Fields["filename"]);
+        Assert.Null(fact.Fields["relative_path"]);
+        Assert.Null(fact.Fields["byte_count"]);
+        Assert.Null(fact.Fields["sha256"]);
+        Assert.Null(fact.Fields["md5"]);
+        Assert.Null(fact.Fields["partial_dumps"]);
+        Assert.Equal("DEGRADED — acquirer run failed: exit 1", fact.Fields["footprint_disclosure"]);
+    }
+
+    [Fact]
+    public void ManifestFact_carries_partial_dumps_and_kernel_loaded_disclosure_for_the_minidump_consolation()
+    {
+        using var output = new TempDirectory();
+        var module = new RamAcquisitionModule();
+        var dumps = new[] { "lsass(660) → minidump-lsass-660.dmp sha256=deadbeef" };
+        var outcome = MemoryAcquirerRunner.BuildMinidumpOutcome("WinPmem driver blocked by HVCI/VBS", dumps);
+        var start = DateTimeOffset.UtcNow;
+
+        var fact = module.ManifestFact(outcome, start, start, output.Path);
+
+        Assert.Equal("lsass(660) → minidump-lsass-660.dmp sha256=deadbeef", fact.Fields["partial_dumps"]);
+        Assert.Equal("true", fact.Fields["degraded"]);
+        Assert.Null(fact.Fields["destination_path"]); // a partial minidump is many files, never one image
+        Assert.Null(fact.Fields["byte_count"]);
+        Assert.Null(fact.Fields["sha256"]);
+    }
+
+    [Fact]
+    public void ManifestFact_discloses_kernel_code_loaded_when_driver_or_module_loaded_is_true()
+    {
+        using var output = new TempDirectory();
+        var module = new RamAcquisitionModule();
+        var outcome = new AcquireOutcome(
+            HostOs.Windows, Mechanism: "WinPmem", Format: "raw", DriverOrModuleLoaded: true, Degraded: false,
+            DestinationPath: Path.Combine(output.Path, "memory.raw"), ByteCount: 10, Sha256: "a", Md5: "b");
+
+        var fact = module.ManifestFact(outcome, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, output.Path);
+
+        Assert.Equal("true", fact.Fields["driver_or_module_loaded"]);
+        Assert.Contains("kernel code was loaded on the target", fact.Fields["footprint_disclosure"]);
     }
 
     [Fact]

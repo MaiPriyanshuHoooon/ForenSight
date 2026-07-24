@@ -152,6 +152,31 @@ public sealed class ReportGeneratorTests
         Assert.DoesNotContain("document.write", template);
     }
 
+    /// <summary>
+    /// Gateway #7's dedicated RAM Capture Manifest card (src/report-template/src/modules/
+    /// ram-manifest.js, wired into main.js's buildViews) is a new sub-module renderer this round —
+    /// no JS test harness exists in this repo (Ponytail: no new framework for one check), so this
+    /// pins distinctive strings from the built, minified template.html to guard against the module
+    /// silently failing to bundle (e.g. an import wired wrong in main.js) on a future npm rebuild.
+    /// </summary>
+    [Fact]
+    public void Embedded_template_still_bundles_the_ram_capture_manifest_card()
+    {
+        using var stream = typeof(ReportGenerator).Assembly
+            .GetManifestResourceStream("ForenSight.Core.Resources.template.html");
+        Assert.NotNull(stream);
+        using var reader = new StreamReader(stream!);
+        var template = reader.ReadToEnd();
+
+        Assert.Contains("RAM Capture Manifest", template);
+        Assert.Contains("Kernel code loaded", template);
+        Assert.Contains("Download memory image", template);
+        Assert.Contains("Footprint disclosure", template);
+        // The isRamManifestSubArtifact dispatch key — proves main.js actually branches into this
+        // dedicated renderer for the module rather than falling back to the generic table.
+        Assert.Contains("crossplatform.ramacquisition", template);
+    }
+
     private static int CountOccurrences(string haystack, string needle) =>
         haystack.Split(needle, StringSplitOptions.None).Length - 1;
 

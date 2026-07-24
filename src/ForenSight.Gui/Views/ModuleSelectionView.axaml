@@ -36,7 +36,7 @@
       <StackPanel Spacing="6">
         <CheckBox Content="Capture RAM (--capture-ram)" IsChecked="{Binding CaptureRam}" />
         <TextBlock Classes="caption"
-                   Text="Opt-in physical memory capture (§8). Slow and multi-GB; loads a kernel driver/module on Windows/Linux (fully disclosed in the report footprint) and writes the image only to the output destination. macOS has no physical image on Apple Silicon — it collects logical volatile state instead. Never runs unless checked." />
+                   Text="Opt-in memory capture (§8). Windows/Linux: physical RAM image (multi-GB, loads a kernel driver/module, fully disclosed in the report footprint), written only to the output destination. macOS (Apple Silicon): no physical RAM image is possible — collects logical volatile state instead. Never runs unless checked." />
       </StackPanel>
     </Border>
   </StackPanel>

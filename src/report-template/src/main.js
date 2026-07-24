@@ -7,6 +7,7 @@ import { renderDashboard, renderModuleDashboard } from "./modules/dashboard.js";
 import { renderModulesOverview } from "./modules/modules-overview.js";
 import { renderSubModuleView } from "./modules/facts-table.js";
 import { renderScanIntegrity } from "./modules/scan-integrity.js";
+import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
 import { initRouter } from "./modules/router.js";
 
 function renderTemplatePreviewState(root) {
@@ -81,7 +82,14 @@ function buildViews(contentPane, { modules, factsByModule, facts, footprintEntri
       viewIds.add(viewId);
       const section = el("section", { id: `view-${viewId}`, class: "view" });
       contentPane.appendChild(section);
-      renderSubModuleView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list });
+      // Gateway #7 §6 Q5 — the RAM Capture Manifest is one structured record
+      // (fixed fields), not a bag of same-schema facts, so it gets a
+      // dedicated detail card instead of the generic column-table view.
+      // Every other sub-artifact this module (or any other) emits — e.g. the
+      // macOS logical volatile-state facts this same module also produces —
+      // still goes through the normal generic renderer.
+      if (isRamManifestSubArtifact(mod.Id, sub)) renderRamManifestView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list });
+      else renderSubModuleView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list });
     }
   });
 

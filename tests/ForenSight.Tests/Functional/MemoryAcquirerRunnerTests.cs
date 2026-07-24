@@ -50,7 +50,7 @@ public sealed class MemoryAcquirerRunnerTests
     }
 
     [Fact]
-    public async Task Present_acquirer_that_succeeds_streams_hashes_on_write_and_purges_the_extracted_binary()
+    public async Task Present_acquirer_that_succeeds_hashes_the_persisted_file_and_purges_the_extracted_binary()
     {
         using var output = new TempDirectory();
         using var sidecar = new TempDirectory();
@@ -83,18 +83,25 @@ public sealed class MemoryAcquirerRunnerTests
         Assert.Equal(Convert.ToHexString(MD5.HashData(expectedBytes)).ToLowerInvariant(), outcome.Md5);
 
         var entries = Directory.GetFileSystemEntries(output.Path);
-        // ONLY the image + its .sha256 sidecar remain under --output — no leftover extracted
-        // binary, no leftover scratch work dir (the one place this module writes off-target).
-        Assert.Equal(2, entries.Length);
+        // ONLY the image + its TWO sidecars (.sha256, .md5) remain under --output — no leftover
+        // extracted binary, no leftover scratch work dir (the one place this module writes off-target).
+        Assert.Equal(3, entries.Length);
         Assert.Contains(outcome.DestinationPath, entries);
         Assert.Contains(outcome.DestinationPath + ".sha256", entries);
+        Assert.Contains(outcome.DestinationPath + ".md5", entries);
 
-        var sidecarText = await File.ReadAllTextAsync(outcome.DestinationPath + ".sha256");
-        Assert.Contains(outcome.Sha256!, sidecarText);
-        Assert.Contains(outcome.Md5!, sidecarText);
+        // Each sidecar is a single GNU-coreutils "<hex>  <filename>" line — independently
+        // `sha256sum -c` / `md5sum -c` parseable (the SHA file carries ONLY the sha, the MD5 file
+        // ONLY the md5), never the two mixed into one file that either -c would reject.
+        var name = Path.GetFileName(outcome.DestinationPath!);
+        Assert.Equal($"{outcome.Sha256}  {name}\n", await File.ReadAllTextAsync(outcome.DestinationPath + ".sha256"));
+        Assert.Equal($"{outcome.Md5}  {name}\n", await File.ReadAllTextAsync(outcome.DestinationPath + ".md5"));
 
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("KERNEL CODE")); // LoadsKernelCode disclosure
+        // M1 chain-of-custody: the extracted acquirer's own SHA-256 is footprint-logged before spawn.
+        var acquirerSha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(sidecar.Path, "acquirers", "fake-ram-acquirer")))).ToLowerInvariant();
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains($"sha256={acquirerSha}") && e.Detail.Contains("extracted the"));
     }
 
     [Fact]
@@ -133,7 +140,61 @@ public sealed class MemoryAcquirerRunnerTests
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
     }
 
+    [Fact]
+    public async Task Present_acquirer_that_exits_zero_but_writes_a_zero_byte_image_degrades_never_a_bogus_success()
+    {
+        // The exit-0-but-empty-file case (e.g. a mis-wired output arg) is a distinct failure mode
+        // from a non-zero exit — MemoryAcquirerRunner's 0-byte safety net (docs/gateways/
+        // ram-acquisition.md §4/§6 "never a fake/zero-byte image") must still degrade, not report a
+        // hashed "success" over an empty file.
+        using var output = new TempDirectory();
+        using var sidecar = new TempDirectory();
+        var footprint = new FootprintLog();
+        var ctx = Context(output, sidecar, footprint);
+        var spec = FakeSpecZeroByteImage(sidecar.Path);
+
+        var decision = PredictCapacity(output.Path);
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None);
+
+        Assert.True(outcome.Degraded);
+
+        if (decision.Verdict == CapacityVerdict.HardRefuse)
+        {
+            Assert.Contains("insufficient", outcome.DegradedReason);
+        }
+        else
+        {
+            Assert.Contains("0-byte", outcome.DegradedReason);
+            Assert.Null(outcome.DestinationPath);
+            Assert.Null(outcome.Sha256);
+            Assert.Null(outcome.ByteCount);
+        }
+
+        // Never a bogus success left on disk: the empty image (and any orphaned .sha256) is purged.
+        Assert.Empty(Directory.GetFileSystemEntries(output.Path));
+    }
+
     // ---- helpers ----
+
+    private static AcquirerSpec FakeSpecZeroByteImage(string sidecarBaseDir)
+    {
+        var full = Path.Combine(sidecarBaseDir, "acquirers", "fake-ram-acquirer");
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        // Creates the destination file but writes nothing to it, then exits 0 — the exit-0/
+        // 0-byte-file failure mode, distinct from a non-zero exit or a missing file entirely.
+        File.WriteAllText(full, "#!/bin/sh\n: > \"$1\"\nexit 0\n");
+
+        return new AcquirerSpec(
+            HostOs.Linux,
+            Mechanism: "Synthetic test-fixture acquirer (NOT AVML/WinPmem)",
+            Format: "raw",
+            EmbeddedResourceName: "ForenSight.Tests.Fixtures.DoesNotExist",
+            SidecarRelativePath: SidecarRelPath,
+            ImageFileName: "fixture-memory.raw",
+            LoadsKernelCode: true,
+            SupportsCompression: false,
+            BuildArgs: (dest, _) => new[] { dest });
+    }
 
     private static CapacityDecision PredictCapacity(string outputDir)
     {
@@ -158,8 +219,10 @@ public sealed class MemoryAcquirerRunnerTests
         {
             var full = Path.Combine(sidecarBaseDir, "acquirers", "fake-ram-acquirer");
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            // The acquirer WRITES THE IMAGE FILE ITSELF to the dest path ($1) — AVML/WinPmem are
+            // file-output tools, not stdout streamers. Runner then hashes the persisted file.
             var script = exitCode == 0
-                ? $"#!/bin/sh\nprintf '%s' '{FixtureContent}'\n"
+                ? $"#!/bin/sh\nprintf '%s' '{FixtureContent}' > \"$1\"\n"
                 : $"#!/bin/sh\nexit {exitCode}\n";
             File.WriteAllText(full, script);
         }
@@ -172,6 +235,26 @@ public sealed class MemoryAcquirerRunnerTests
             SidecarRelativePath: SidecarRelPath,
             ImageFileName: "fixture-memory.raw",
             LoadsKernelCode: true,
-            BuildArgs: output => new[] { output });
+            SupportsCompression: false,
+            BuildArgs: (dest, _) => new[] { dest });
+    }
+
+    [Fact]
+    public void BuildMinidumpOutcome_labels_the_windows_fallback_unmistakably_as_partial_never_a_full_image()
+    {
+        var dumps = new[] { "lsass(660) → minidump-lsass-660.dmp sha256=deadbeef", "chrome(1234) → minidump-chrome-1234.dmp sha256=cafef00d" };
+
+        var outcome = MemoryAcquirerRunner.BuildMinidumpOutcome("WinPmem driver blocked by HVCI/VBS", dumps);
+
+        Assert.True(outcome.Degraded);
+        Assert.Equal("Windows process minidump (PARTIAL — not full physical RAM)", outcome.Mechanism);
+        Assert.False(outcome.DriverOrModuleLoaded);
+        Assert.StartsWith("full physical RAM capture unavailable:", outcome.DegradedReason);
+        Assert.Contains("WinPmem driver blocked by HVCI/VBS", outcome.DegradedReason);
+        Assert.Equal(dumps, outcome.PartialDumps);
+        // A partial minidump is NEVER a single full image — no image filename/hash/byte count.
+        Assert.Null(outcome.DestinationPath);
+        Assert.Null(outcome.ByteCount);
+        Assert.Null(outcome.Sha256);
     }
 }

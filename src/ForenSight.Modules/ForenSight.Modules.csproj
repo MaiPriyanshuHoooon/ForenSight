@@ -20,6 +20,16 @@
     <EmbeddedResource Include="Resources\file-categories.json" />
   </ItemGroup>
 
+  <!-- Gateway #7 (docs/gateways/ram-acquisition.md §4 Option C + §6.1): the vendored physical-memory
+       acquirers, embedded so a single-file publish carries them (USB-sidecar override still honored).
+       avml = Linux x86-64 ELF (AVML, MIT); winpmem.exe = Windows x86-64 PE (WinPmem, Apache-2.0).
+       Logical names: ForenSight.Modules.Resources.avml / .winpmem.exe. Neither runs on macOS arm64
+       (this dev host) — extract-run there degrades honestly (wrong arch, exec fails cleanly). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\avml" />
+    <EmbeddedResource Include="Resources\winpmem.exe" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="ForenSight.Tests" />
   </ItemGroup>

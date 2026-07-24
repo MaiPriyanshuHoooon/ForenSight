@@ -12,7 +12,7 @@ namespace ForenSight.Modules.Common;
 /// <param name="SidecarRelativePath">USB-sidecar relative path (e.g. "acquirers/avml") to fall back to.</param>
 /// <param name="ImageFileName">Destination image file name written under --output.</param>
 /// <param name="LoadsKernelCode">True for a Windows .sys / LiME .ko path — an affirmative kernel-state change on the target.</param>
-/// <param name="BuildArgs">Given the resolved binary's stdout target, produce the argument array (never a shell string).</param>
+/// <param name="BuildArgs">Given the off-target destination PATH the acquirer should write to and whether to compress, produce the argument array (never a shell string).</param>
 internal sealed record AcquirerSpec(
     HostOs Os,
     string Mechanism,
@@ -21,9 +21,11 @@ internal sealed record AcquirerSpec(
     string SidecarRelativePath,
     string ImageFileName,
     bool LoadsKernelCode,
-    Func<string, IReadOnlyList<string>> BuildArgs);
+    bool SupportsCompression,
+    Func<string, bool, IReadOnlyList<string>> BuildArgs);
 
 /// <summary>Neutral outcome of one physical-capture attempt — the manifest fields (§0.2/§4).</summary>
+/// <param name="PartialDumps">For the Windows §8.3 minidump degraded consolation only: the per-process dumps produced ("name(pid) → file sha256=…"). Null on every full-image path.</param>
 internal sealed record AcquireOutcome(
     HostOs Os,
     string Mechanism,
@@ -34,16 +36,17 @@ internal sealed record AcquireOutcome(
     string? DestinationPath = null,
     long? ByteCount = null,
     string? Sha256 = null,
-    string? Md5 = null);
+    string? Md5 = null,
+    IReadOnlyList<string>? PartialDumps = null);
 
 /// <summary>
 /// Embed-extract-run-purge orchestration for a vendored physical-memory acquirer
 /// (docs/gateways/ram-acquisition.md §4 Option C + §6.1, LOCKED). Resolves the acquirer from EITHER
-/// an embedded resource OR the USB sidecar dir; if it is absent this SKIPS WITH FULL DISCLOSURE —
-/// an honest "acquirer not provisioned" degraded outcome, never a throw, never a faked image (the
-/// exact absent-binary posture of the Gateway #4 YARA CLI). We do not have AVML/WinPmem checked in
-/// and cannot fetch them offline, so on this build every path lands on the absent-skip; the run
-/// machinery below is the shape a provisioned USB would exercise.
+/// an embedded resource (AVML/WinPmem are now embedded, see the .csproj) OR the USB sidecar dir; if
+/// BOTH are somehow absent this SKIPS WITH FULL DISCLOSURE — an honest "acquirer not provisioned"
+/// degraded outcome, never a throw, never a faked image (the Gateway #4 YARA-CLI absent posture,
+/// kept for the missing-resource case). The embedded binaries are Linux x86-64 (avml) / Windows
+/// x86-64 (winpmem.exe): on a macOS arm64 host they extract but cannot exec, degrading honestly.
 ///
 /// The image is written ONLY to the operator's <c>--output</c>/external destination (LOCKED, §4),
 /// never the target disk. The EXTRACTED ACQUIRER lands off-target too — the output working dir by
@@ -98,7 +101,7 @@ internal static class MemoryAcquirerRunner
                 "destination free space undeterminable — capture refused pre-flight (§6 Q5)");
         }
 
-        var capacity = RamCapacityCheck.Decide(ramBytes, freeBytes, compressionAvailable: true);
+        var capacity = RamCapacityCheck.Decide(ramBytes, freeBytes, spec.SupportsCompression);
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"RAM: pre-flight capacity check — RAM≈{Gib(ramBytes)}, required≈{Gib(capacity.RequiredBytes)}, " +
             $"destination free={Gib(freeBytes)} → {capacity.Verdict} (§6 Q5).");
@@ -113,8 +116,9 @@ internal static class MemoryAcquirerRunner
                 $"insufficient destination free space (need ≈{Gib(capacity.RequiredBytes)} raw / ≈{Gib(capacity.CompressedEstimateBytes)} compressed, have {Gib(freeBytes)})");
         }
 
-        // (3) Extract → chmod +x → run → hash-on-write → validate → purge. Present-acquirer path;
-        // never exercised on this build (resolve always returns absent — no binary is checked in).
+        // (3) Extract → chmod +x → run (acquirer writes the file) → hash the persisted file →
+        // validate → purge. Real on Linux/Windows hosts; on macOS arm64 the extracted wrong-arch
+        // binary fails to exec and degrades honestly.
         return await ExtractRunPurgeAsync(moduleId, spec, context, resourceStream, sidecarPath, capacity, ct);
     }
 
@@ -164,9 +168,15 @@ internal static class MemoryAcquirerRunner
                         await src.CopyToAsync(dst, ct);
             }
 
+            // M1 chain-of-custody: record WHICH exact acquirer binary touched the evidence machine —
+            // its own SHA-256, before it is chmod'd/spawned (Gateway #4/#5 "log the tool's own
+            // name+hash" discipline). ponytail: disclosure only this round; a pinned expected-digest
+            // assert (refuse to exec a swapped resource) is §15 self-integrity, and §17 may re-vend
+            // these binaries — so the hash is LOGGED, the assert deferred.
+            var acquirerHash = await ImageHasher.HashFileAsync(extractedBinary, ct);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"RAM: extracted the '{spec.Mechanism}' acquirer to '{extractedBinary}' " +
-                $"({(usedTmpfs ? "RAM-backed tmpfs fallback — output media rejected exec" : "off-target output working dir")}, " +
+                $"RAM: extracted the '{spec.Mechanism}' acquirer '{binaryName}' sha256={acquirerHash.Sha256Hex} to " +
+                $"'{extractedBinary}' ({(usedTmpfs ? "RAM-backed tmpfs fallback — output media rejected exec" : "off-target output working dir")}, " +
                 "§6.1) — never the target's persistent disk; purged after the run.");
 
             if (!OperatingSystem.IsWindows())
@@ -179,46 +189,48 @@ internal static class MemoryAcquirerRunner
                     "change on the target (service/module registration + load/unload). Disclosed per §4 — this is " +
                     "the ONE module that cannot be zero-footprint on the target.");
 
-            var hash = await RunAndHashAsync(moduleId, spec, extractedBinary, workDir, imagePath, context, ct);
+            // The acquirer WRITES THE IMAGE FILE ITSELF to the off-target destination (AVML/WinPmem
+            // are file-output tools, not stdout streamers) — we then hash the persisted file (§6 Q4,
+            // resolves deferral-D). CWD is pinned to workDir so any relative-path write also stays
+            // off-target.
+            var compress = capacity.Verdict == CapacityVerdict.OkCompressed;
+            var (exit, stderr) = await RunAcquirerAsync(moduleId, spec, extractedBinary, workDir, imagePath, compress, context, ct);
 
-            // Zero-byte safety net (§4/§6 "never a fake/zero-byte image"): an acquirer that exits 0
-            // but produced no bytes (the deferred-D AVML-mis-wire failure mode: "-" treated as a
-            // filename → empty stdout → 0-byte image) must NOT be recorded as a successful capture.
-            // Degrade instead; the finally purges the empty file. ponytail: only a hard 0-byte floor
-            // here — a plausibility floor (real RAM images are GB-scale) needs the real binary's
-            // minimum-size behaviour to set, so it rides the §17 provisioning round (deferral D).
-            if (hash.ByteCount == 0)
-                throw new InvalidOperationException("acquirer exited 0 but produced a 0-byte image (empty capture)");
+            string? failure =
+                exit != 0 ? $"acquirer exited {exit} (on Windows: WinPmem driver likely blocked by HVCI/VBS/Secured-core){StderrSnippet(stderr)}"
+                : !File.Exists(imagePath) ? "acquirer exited 0 but wrote no image file"
+                : null;
 
-            // .sha256 sidecar alongside the image (§6 Q4).
-            await File.WriteAllTextAsync(imagePath + ".sha256",
-                StreamingHashWriter.SidecarText(spec.ImageFileName, hash), ct);
+            if (failure is null)
+            {
+                var hash = await ImageHasher.HashFileAsync(imagePath, ct);
+                // Zero-byte safety net (§4/§6 "never a fake/zero-byte image"): exit 0 but an empty
+                // image (e.g. a mis-wired output arg) must NOT be a success. ponytail: hard 0-byte
+                // floor only — a GB-scale plausibility floor needs the real binary's minimum-size
+                // behaviour, §17 provisioning round.
+                if (hash.ByteCount == 0)
+                    failure = "acquirer exited 0 but produced a 0-byte image (empty capture)";
+                else
+                {
+                    await ImageHasher.WriteSidecarsAsync(imagePath, hash, ct);
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"RAM: {spec.Os} physical image written by the acquirer to '{imagePath}' ({Gib(hash.ByteCount)}, {spec.Format}{degradedNote}) " +
+                        $"— hashed over the PERSISTED file (§6 Q4): sha256={hash.Sha256Hex}, md5={hash.Md5Hex}. External destination only.");
+                    captureSucceeded = true; // only now is the image a keeper — any failure above purges it
+                    return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, spec.LoadsKernelCode, Degraded: false,
+                        DestinationPath: imagePath, ByteCount: hash.ByteCount, Sha256: hash.Sha256Hex, Md5: hash.Md5Hex);
+                }
+            }
 
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"RAM: {spec.Os} physical image written to '{imagePath}' ({Gib(hash.ByteCount)}, {spec.Format}{degradedNote}) " +
-                $"— sha256={hash.Sha256Hex}, md5={hash.Md5Hex}. External destination only, hashed on write (§4/§6 Q4).");
-
-            captureSucceeded = true; // only now is the image a keeper — before this any exit>0/throw purges it
-            return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, spec.LoadsKernelCode, Degraded: false,
-                DestinationPath: imagePath, ByteCount: hash.ByteCount, Sha256: hash.Sha256Hex, Md5: hash.Md5Hex);
+            // Full physical capture failed — degrade (Windows: try the §8.3 minidump consolation).
+            return await FailureOutcomeAsync(moduleId, spec, context, failure, ct);
         }
         // Any non-cancellation failure degrades to a manifest fact (finally still purges) — a
         // facts-only reader must always see a manifest, never lose it to an unlisted exception type.
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"RAM: {spec.Os} physical capture DEGRADED — the acquirer could not be extracted/run " +
-                $"({ex.GetType().Name}: {ex.Message}). No usable image was produced. On Windows this is the " +
-                "expected HVCI/VBS/Secured-core driver-block shape; a selective-process minidump is the labeled " +
-                "degraded consolation, not the deliverable (out of this build's absent-binary scope).");
-            // Attribute an unprivileged failure to likely-missing-elevation (honest "likely", not
-            // certain) rather than the generic exception text — the most common cause of a physical
-            // capture failing is running without admin/root (§6 Q1).
-            var reason = Environment.IsPrivilegedProcess
-                ? $"acquirer run failed ({ex.GetType().Name})"
-                : $"acquirer run failed ({ex.GetType().Name}) — likely missing elevation (physical RAM capture requires admin/root; this process is not elevated)";
-            return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, spec.LoadsKernelCode, Degraded: true,
-                DegradedReason: reason);
+            return await FailureOutcomeAsync(moduleId, spec, context,
+                $"acquirer could not be extracted/run ({ex.GetType().Name}: {ex.Message})", ct);
         }
         finally
         {
@@ -233,58 +245,74 @@ internal static class MemoryAcquirerRunner
             {
                 TryDelete(imagePath);
                 TryDelete(imagePath + ".sha256");
+                TryDelete(imagePath + ".md5");
             }
         }
     }
 
-    /// <summary>Runs the acquirer with output to stdout and streams stdout through
-    /// <see cref="StreamingHashWriter"/> to the destination file — hash-on-write, no second read
-    /// (§6 Q4). Not <see cref="ProcessRunner"/>, which buffers stdout as a string (fine for the few
-    /// KB of a CLI tool, catastrophic for a multi-GB binary image). Arg-array only (§0.2).
-    /// ponytail: this streams the child's STDOUT and passes "-" as a stdout sentinel, but AVML treats
-    /// a positional "-" as an OUTPUT FILE PATH (writes a file named "-", never stdout → empty stdout →
-    /// 0-byte image), and WinPmem's `-o -`=stdout is unverified [TK]. Reconciling the real acquirers'
-    /// output wiring (FIFO vs capture-to-off-target-file + disclosed second-pass hash) needs the
-    /// binaries in hand — deferred to the §17 provisioning round (review defect D). The 0-byte guard
-    /// in ExtractRunPurgeAsync is the safety net so this deferral cannot cause silent evidence loss
-    /// meanwhile.</summary>
-    private static async Task<StreamingHashResult> RunAndHashAsync(
-        string moduleId, AcquirerSpec spec, string binaryPath, string workDir, string imagePath, CollectionContext context, CancellationToken ct)
+    /// <summary>Runs the acquirer arg-array (§0.2) with the off-target image path as its OUTPUT arg —
+    /// AVML/WinPmem write the file THEMSELVES (they are file-output tools, not stdout streamers, so
+    /// deferral-D's stdout ambiguity is gone). Via <see cref="ProcessRunner"/> for its arg-array +
+    /// footprint + kill hardening, with CWD pinned to the off-target work dir; no timeout (a real
+    /// multi-GB capture legitimately takes minutes). Returns exit code + stderr; the caller hashes the
+    /// persisted file.</summary>
+    private static async Task<(int Exit, string StdErr)> RunAcquirerAsync(
+        string moduleId, AcquirerSpec spec, string binaryPath, string workDir, string imagePath, bool compress, CollectionContext context, CancellationToken ct)
     {
-        var args = spec.BuildArgs("-"); // "-" = stream to stdout
-        var psi = new ProcessStartInfo
+        var args = spec.BuildArgs(imagePath, compress);
+        var (exit, _, stderr) = await ProcessRunner.RunAsync(
+            binaryPath, args, moduleId, "RAM Acquire", context.Footprint, ct, timeout: null, workingDirectory: workDir);
+        return (exit, stderr);
+    }
+
+    /// <summary>Degrade path for a failed full physical capture. On Windows (runtime-gated) it tries
+    /// the §8.3 process-minidump consolation; everywhere else it is an honest degraded manifest.
+    /// Never a full-capture-looking success.</summary>
+    private static async Task<AcquireOutcome> FailureOutcomeAsync(
+        string moduleId, AcquirerSpec spec, CollectionContext context, string why, CancellationToken ct)
+    {
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"RAM: {spec.Os} FULL physical capture DEGRADED — {why}. No usable full RAM image was produced.");
+
+        // Windows §8.3 minidump fallback — runtime-gated so non-Windows never enters the P/Invoke.
+        if (spec.Os == HostOs.Windows && OperatingSystem.IsWindows())
         {
-            FileName = binaryPath,
-            // Pin CWD to the off-target work dir (read-only-pillar guarantee): an acquirer that
-            // writes any relative-path file lands it here (purged with workDir), NEVER onto the
-            // target — whose disk could otherwise be ForenSight's inherited CWD in a live triage.
-            WorkingDirectory = workDir,
-            RedirectStandardOutput = true,
-            // stderr is NOT redirected: the acquirer's multi-minute progress/diagnostics go straight
-            // to the operator's console. Redirecting it without a concurrent drain would deadlock a
-            // real capture (a full stderr pipe stalls the child, which stalls the stdout image
-            // stream this loop is reading). The exit code is the authoritative success signal here.
-            RedirectStandardError = false,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var a in args)
-            psi.ArgumentList.Add(a);
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "RAM: falling back to a §8.3 selective-process MINIDUMP (PARTIAL — process memory only, " +
+                "NOT a full physical RAM image). This is a labeled degraded consolation, never the deliverable.");
+            var dumps = await Windows.WindowsMinidumpFallback.CaptureAsync(moduleId, context, ct);
+            return BuildMinidumpOutcome(why, dumps);
+        }
 
-        using var proc = new Process { StartInfo = psi };
-        proc.Start();
-        context.Footprint.Record(FootprintKind.CliChild, moduleId,
-            $"RAM: spawned acquirer '{binaryPath} {string.Join(' ', args)}' (pid {proc.Id}) — output streamed to " +
-            $"'{imagePath}' and hashed on write.");
+        // Attribute an unprivileged failure to likely-missing-elevation (honest "likely", not certain).
+        var reason = Environment.IsPrivilegedProcess
+            ? $"acquirer run failed: {why}"
+            : $"acquirer run failed: {why} — likely missing elevation (physical RAM capture requires admin/root; this process is not elevated)";
+        // DriverOrModuleLoaded=false: a FAILED capture confirms no successful driver/module load. The
+        // up-front "loads KERNEL CODE" footprint line already discloses the ATTEMPT (§4); this boolean
+        // never over-claims a kernel modification we couldn't confirm.
+        return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, DriverOrModuleLoaded: false, Degraded: true, DegradedReason: reason);
+    }
 
-        using var image = new FileStream(imagePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        var hash = await StreamingHashWriter.CopyAsync(proc.StandardOutput.BaseStream, image, ct);
-        await image.FlushAsync(ct);
-        await proc.WaitForExitAsync(ct);
+    /// <summary>Pure labeling for the Windows §8.3 minidump consolation (testable without the
+    /// P/Invoke): mechanism + degraded_reason make it UNMISTAKABLE this is not a full RAM image, and
+    /// the per-process dumps ride in <see cref="AcquireOutcome.PartialDumps"/>. No full-image
+    /// filename/hash/byte_count — a partial minidump is many files, not one image.</summary>
+    public static AcquireOutcome BuildMinidumpOutcome(string whyFullFailed, IReadOnlyList<string> dumps) =>
+        new(HostOs.Windows,
+            Mechanism: "Windows process minidump (PARTIAL — not full physical RAM)",
+            Format: "dmp",
+            DriverOrModuleLoaded: false,
+            Degraded: true,
+            DegradedReason: $"full physical RAM capture unavailable: {whyFullFailed}",
+            PartialDumps: dumps);
 
-        if (proc.ExitCode != 0)
-            throw new InvalidOperationException($"acquirer exited {proc.ExitCode}");
-        return hash;
+    private static string StderrSnippet(string stderr)
+    {
+        var s = stderr.Trim();
+        if (s.Length == 0)
+            return "";
+        return $" — stderr: '{(s.Length > 200 ? s[..200] + "…" : s)}'";
     }
 
     private static async Task ChmodExecAsync(string moduleId, string binaryPath, CollectionContext context, CancellationToken ct)

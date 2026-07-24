@@ -34,7 +34,8 @@ internal static class ProcessRunner
         string subArtifact,
         FootprintLog footprint,
         CancellationToken ct,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        string? workingDirectory = null)
     {
         var psi = new ProcessStartInfo
         {
@@ -43,6 +44,9 @@ internal static class ProcessRunner
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
+            // Pin CWD when the caller needs the child's relative-path writes confined off-target
+            // (RAM acquisition §6.1). Null → inherit ForenSight's CWD, the prior behaviour.
+            WorkingDirectory = workingDirectory ?? "",
         };
         foreach (var a in args)
             psi.ArgumentList.Add(a);

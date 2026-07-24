@@ -19,15 +19,29 @@ namespace ForenSight.Modules.Crossplatform;
 /// (CLI --capture-ram / GUI scan-config checkbox) — NEVER in the default fast pass. Per-OS (Option C):
 /// Linux = vendored AVML (userspace, no module) → LiME; Windows = vendored WinPmem (its own signed
 /// .sys driver) → raw; macOS = NO physical image (Apple Silicon ceiling) — the deliverable is the
-/// §8.2 logical volatile-state collector, with an honest "physical unsupported" fact. We do not have
-/// AVML/WinPmem checked in and cannot fetch them offline, so the physical paths land on an honest
-/// "acquirer not provisioned" degraded fact (never a throw, never a faked image); macOS is fully
-/// real on this Apple-Silicon host.
+/// §8.2 logical volatile-state collector, with an honest "physical unsupported" fact. AVML/WinPmem
+/// are embedded (see the .csproj); the acquirer writes its image file directly to the off-target
+/// destination and we hash the persisted file (§6 Q4). Their binaries are Linux/Windows x86-64, so
+/// on this macOS arm64 dev host the physical paths extract-then-fail-to-exec and degrade honestly;
+/// the macOS logical path is fully real here. On Windows a blocked full capture falls back to a
+/// clearly-labeled PARTIAL §8.3 process minidump.
 /// </summary>
 public sealed class RamAcquisitionModule : ICollectorModule
 {
     public string Id => "crossplatform.ramacquisition";
-    public string DisplayName => "RAM Acquisition";
+
+    // OS-aware report label (ModuleId/class/flag stay fixed): macOS can't produce a physical RAM
+    // image on Apple Silicon — its deliverable is the §8.2 logical volatile-state collection — so the
+    // honest label there is "Volatile Memory"; Windows/Linux do real physical RAM capture. Reuses the
+    // registry's single OS signal (HostOsDetector.Current), no new probe.
+    //
+    // Pulled into a pure static function (same testability move as
+    // MemoryAcquirerRunner.BuildMinidumpOutcome): HostOsDetector.Current is resolved ONCE at process
+    // start with no setter, so on any single dev host only one branch of the ternary is ever live —
+    // this lets a test exercise every HostOs branch without needing multiple physical/CI hosts.
+    public string DisplayName => ResolveDisplayName(HostOsDetector.Current);
+
+    internal static string ResolveDisplayName(HostOs os) => os == HostOs.MacOS ? "Volatile Memory" : "RAM Acquisition";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
@@ -54,18 +68,29 @@ public sealed class RamAcquisitionModule : ICollectorModule
             $"RAM: capture attempt on {context.HostOs}, snapshot timestamp = {DateTimeOffset.UtcNow:O}. A memory " +
             "image is a POINT-IN-TIME snapshot of a live machine — not reproducible by design (§3 non-repro note).");
 
-        return context.HostOs switch
+        var start = DateTimeOffset.UtcNow;
+        switch (context.HostOs)
         {
-            HostOs.MacOS => await CollectMacOsAsync(context, cancellationToken),
-            HostOs.Linux => new List<Fact> { ManifestFact(await AcquireLinuxAsync(context, cancellationToken)) },
-            HostOs.Windows => new List<Fact> { ManifestFact(await AcquireWindowsAsync(context, cancellationToken)) },
-            _ => Array.Empty<Fact>(),
-        };
+            case HostOs.MacOS:
+                return await CollectMacOsAsync(context, start, cancellationToken);
+            case HostOs.Linux:
+            {
+                var outcome = await AcquireLinuxAsync(context, cancellationToken);
+                return new List<Fact> { ManifestFact(outcome, start, DateTimeOffset.UtcNow, context.OutputDirectory) };
+            }
+            case HostOs.Windows:
+            {
+                var outcome = await AcquireWindowsAsync(context, cancellationToken);
+                return new List<Fact> { ManifestFact(outcome, start, DateTimeOffset.UtcNow, context.OutputDirectory) };
+            }
+            default:
+                return Array.Empty<Fact>();
+        }
     }
 
     // ---- macOS: honest physical-unsupported fact + §8.2 logical volatile state (real) ----------
 
-    private async Task<IReadOnlyList<Fact>> CollectMacOsAsync(CollectionContext context, CancellationToken ct)
+    private async Task<IReadOnlyList<Fact>> CollectMacOsAsync(CollectionContext context, DateTimeOffset start, CancellationToken ct)
     {
         context.Footprint.Record(FootprintKind.Other, Id,
             "RAM: macOS physical RAM image NOT supported on Apple Silicon — SIP + Secure Boot + kext deprecation " +
@@ -73,14 +98,12 @@ public sealed class RamAcquisitionModule : ICollectorModule
             "Cellebrite Digital Collector also fall back to logical state). Emitting an honest unsupported fact + " +
             "the §8.2 logical volatile-state collection; NO kext attempted, NO fake image (§6 Q3, LOCKED).");
 
-        var facts = new List<Fact>
-        {
-            ManifestFact(new AcquireOutcome(HostOs.MacOS,
-                Mechanism: "none — physical RAM image not supported on Apple Silicon (SIP/Secure Boot; OSXPmem dead)",
-                Format: "n/a", DriverOrModuleLoaded: false, Degraded: true,
-                DegradedReason: "physical RAM image not supported on this platform (Apple Silicon)")),
-        };
+        var unsupported = new AcquireOutcome(HostOs.MacOS,
+            Mechanism: "none — physical RAM image not supported on Apple Silicon (SIP/Secure Boot; OSXPmem dead)",
+            Format: "n/a", DriverOrModuleLoaded: false, Degraded: true,
+            DegradedReason: "physical RAM image not supported on this platform (Apple Silicon)");
 
+        var facts = new List<Fact> { ManifestFact(unsupported, start, DateTimeOffset.UtcNow, context.OutputDirectory) };
         facts.AddRange(await MacOsVolatileStateCollector.CollectAsync(Id, context, ct));
         return facts;
     }
@@ -103,7 +126,9 @@ public sealed class RamAcquisitionModule : ICollectorModule
             SidecarRelativePath: Path.Combine("acquirers", "avml"),
             ImageFileName: $"memory-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}.lime",
             LoadsKernelCode: false,
-            BuildArgs: output => new[] { output }); // AVML output is a positional path (file-only; see runner ceiling note)
+            SupportsCompression: true, // AVML --compress writes compressed LiME
+            // `avml [--compress] <dest>` — AVML writes the LiME image to the positional dest path itself.
+            BuildArgs: (dest, compress) => compress ? new[] { "--compress", dest } : new[] { dest });
         return await MemoryAcquirerRunner.AcquireAsync(Id, spec, context, ct);
     }
 
@@ -119,13 +144,25 @@ public sealed class RamAcquisitionModule : ICollectorModule
             SidecarRelativePath: Path.Combine("acquirers", "winpmem.exe"),
             ImageFileName: $"memory-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}.raw",
             LoadsKernelCode: true,
-            BuildArgs: output => new[] { "--format", "raw", "-o", output });
+            // WinPmem raw output is uncompressed — so the capacity check will hard-refuse (never
+            // start-and-fail) if a raw image won't fit, rather than promising a compression WinPmem
+            // raw can't do (AFF4 compresses, but Q2 LOCKED Windows=raw). ponytail: wire AFF4+compress
+            // if on-scene space pressure demands it — §17 provisioning round.
+            SupportsCompression: false,
+            // `winpmem.exe --format raw -o <dest>` — WinPmem writes the raw image to the -o path itself.
+            BuildArgs: (dest, _) => new[] { "--format", "raw", "-o", dest });
         return await MemoryAcquirerRunner.AcquireAsync(Id, spec, context, ct);
     }
 
-    // ---- neutral manifest fact (the §0.2/§4 fact shape) ----------------------------------------
+    // ---- neutral manifest fact (the §0.2/§4 fact shape; carries every field the report-frontend
+    // round needs — filename + output-relative path for a <a download> link, format, byte count,
+    // both hashes, acquire window, elevation, degradation, mechanism, and a short disclosure line) --
 
-    private Fact ManifestFact(AcquireOutcome o) =>
+    // internal (not private): lets tests construct a synthetic AcquireOutcome (a successful
+    // capture, or a PartialDumps minidump outcome) and assert the full manifest field-shape
+    // directly — no real host can produce a successful capture (no AVML/WinPmem binary matches
+    // this dev machine's arch), so this is the only way to test the report-contract field set.
+    internal Fact ManifestFact(AcquireOutcome o, DateTimeOffset start, DateTimeOffset end, string outputDir) =>
         new(Id, "RAM Capture Manifest", FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
@@ -134,11 +171,24 @@ public sealed class RamAcquisitionModule : ICollectorModule
                 ["driver_or_module_loaded"] = o.DriverOrModuleLoaded ? "true" : "false",
                 ["format"] = o.Format,
                 ["destination_path"] = o.DestinationPath,
+                ["filename"] = o.DestinationPath is null ? null : Path.GetFileName(o.DestinationPath),
+                // Path RELATIVE to --output so report.html (written to the same folder) can offer a
+                // `<a href="./<image>" download>` link (§6 Q5 report correction).
+                ["relative_path"] = o.DestinationPath is null ? null : Path.GetRelativePath(outputDir, o.DestinationPath),
                 ["byte_count"] = o.ByteCount?.ToString(),
                 ["sha256"] = o.Sha256,
                 ["md5"] = o.Md5,
+                ["acquire_start_utc"] = start.ToString("O"),
+                ["acquire_end_utc"] = end.ToString("O"),
                 ["elevated"] = Environment.IsPrivilegedProcess ? "true" : "false",
                 ["degraded"] = o.Degraded ? "true" : "false",
                 ["degraded_reason"] = o.DegradedReason,
+                ["partial_dumps"] = o.PartialDumps is { Count: > 0 } d ? string.Join("; ", d) : null,
+                ["footprint_disclosure"] = FootprintDisclosure(o),
             });
+
+    private static string FootprintDisclosure(AcquireOutcome o) => o.Degraded
+        ? $"DEGRADED — {o.DegradedReason}"
+        : $"{o.Mechanism}; image written to external media + hashed over the persisted file (SHA-256/MD5); " +
+          $"{(o.DriverOrModuleLoaded ? "kernel code was loaded on the target" : "no kernel module loaded")}.";
 }
