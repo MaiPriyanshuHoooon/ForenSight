@@ -22,6 +22,14 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
 {
     public ObservableCollection<ModuleToggleItem> Modules { get; } = new();
 
+    /// <summary>Opt-in for §8 RAM capture (docs/gateways/ram-acquisition.md §6 Q6) — the GUI mirror
+    /// of the CLI <c>--capture-ram</c> flag. OFF by default; NEVER part of the default fast pass.
+    /// Loads a kernel driver/module on Windows/Linux (fully disclosed) and writes the image only to
+    /// the output destination; macOS has no physical image (Apple Silicon) and collects logical
+    /// volatile state instead.</summary>
+    [ObservableProperty]
+    private bool _captureRam;
+
     public bool IsValid => Modules.Any(m => m.IsEnabled);
 
     /// <summary>ForenSight.Core.ScanRunner runs exactly one module per scan (the CLI's

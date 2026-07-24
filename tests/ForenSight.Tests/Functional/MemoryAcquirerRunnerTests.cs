@@ -1,0 +1,177 @@
+using System.Security.Cryptography;
+using System.Text;
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>
+/// Exercises <see cref="MemoryAcquirerRunner"/>'s embed-extract-run-purge machinery directly
+/// (docs/gateways/ram-acquisition.md §4 Option C + §6.1) against a SYNTHETIC vendored-acquirer
+/// stand-in — a tiny shell script that emits a fixed byte string to stdout — because no real
+/// AVML/WinPmem binary is checked into this repo (§17 lab-side USB provisioning, out of this
+/// build's scope). This is the only way to exercise the "acquirer present" code path at all:
+/// <see cref="RamAcquisitionModuleTests"/> covers the real, honest "absent" state of every
+/// deployed host right now.
+///
+/// The capacity gate (<see cref="RamCapacityCheck"/>) runs against this REAL machine's actual
+/// RAM/free-space — not mockable in-process — so each present-acquirer test first predicts the
+/// verdict the same way the runner will and asserts the invariants that hold for whichever branch
+/// actually fires, making the test deterministic across hosts instead of assuming a specific
+/// machine shape.
+/// </summary>
+public sealed class MemoryAcquirerRunnerTests
+{
+    private const string FixtureContent = "FORENSIGHT-SYNTHETIC-RAM-IMAGE-FIXTURE-0123456789ABCDEF";
+    private const string SidecarRelPath = "acquirers/fake-ram-acquirer";
+
+    [Fact]
+    public async Task Absent_acquirer_returns_a_disclosed_degraded_outcome_and_writes_nothing_under_output()
+    {
+        using var output = new TempDirectory();
+        using var sidecar = new TempDirectory(); // empty — no acquirers/ subfolder at all
+        var footprint = new FootprintLog();
+        var ctx = Context(output, sidecar, footprint);
+
+        var spec = FakeSpec(sidecar.Path, provision: false, exitCode: 0);
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None);
+
+        Assert.True(outcome.Degraded);
+        Assert.Contains("not provisioned", outcome.DegradedReason);
+        Assert.False(outcome.DriverOrModuleLoaded);
+        Assert.Null(outcome.DestinationPath);
+        Assert.Null(outcome.ByteCount);
+        Assert.Empty(Directory.GetFileSystemEntries(output.Path)); // nothing written anywhere under --output
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("not provisioned"));
+        // §6 Q1: physical capture discloses its elevation requirement up front, before any work.
+        Assert.Contains(footprint.Snapshot(), e =>
+            e.Kind == FootprintKind.Elevation && e.Detail.Contains("REQUIRES elevation"));
+    }
+
+    [Fact]
+    public async Task Present_acquirer_that_succeeds_streams_hashes_on_write_and_purges_the_extracted_binary()
+    {
+        using var output = new TempDirectory();
+        using var sidecar = new TempDirectory();
+        var footprint = new FootprintLog();
+        var ctx = Context(output, sidecar, footprint);
+        var spec = FakeSpec(sidecar.Path, provision: true, exitCode: 0);
+
+        var decision = PredictCapacity(output.Path);
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None);
+
+        if (decision.Verdict == CapacityVerdict.HardRefuse)
+        {
+            // This host's destination has less free space than even a compressed RAM-sized image
+            // — the pre-flight gate must refuse BEFORE the acquirer is ever extracted or run.
+            Assert.True(outcome.Degraded);
+            Assert.Contains("insufficient", outcome.DegradedReason);
+            Assert.Empty(Directory.GetFileSystemEntries(output.Path));
+            return;
+        }
+
+        // Happy path: the image landed under --output, hashed on write in one pass, extracted
+        // binary + its scratch work dir purged regardless of the successful outcome (§6.1).
+        Assert.False(outcome.Degraded);
+        Assert.NotNull(outcome.DestinationPath);
+        Assert.True(outcome.DriverOrModuleLoaded); // spec.LoadsKernelCode = true
+
+        var expectedBytes = Encoding.ASCII.GetBytes(FixtureContent);
+        Assert.Equal(expectedBytes.LongLength, outcome.ByteCount);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(expectedBytes)).ToLowerInvariant(), outcome.Sha256);
+        Assert.Equal(Convert.ToHexString(MD5.HashData(expectedBytes)).ToLowerInvariant(), outcome.Md5);
+
+        var entries = Directory.GetFileSystemEntries(output.Path);
+        // ONLY the image + its .sha256 sidecar remain under --output — no leftover extracted
+        // binary, no leftover scratch work dir (the one place this module writes off-target).
+        Assert.Equal(2, entries.Length);
+        Assert.Contains(outcome.DestinationPath, entries);
+        Assert.Contains(outcome.DestinationPath + ".sha256", entries);
+
+        var sidecarText = await File.ReadAllTextAsync(outcome.DestinationPath + ".sha256");
+        Assert.Contains(outcome.Sha256!, sidecarText);
+        Assert.Contains(outcome.Md5!, sidecarText);
+
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("KERNEL CODE")); // LoadsKernelCode disclosure
+    }
+
+    [Fact]
+    public async Task Present_acquirer_that_exits_nonzero_degrades_cleanly_and_leaves_nothing_under_output()
+    {
+        using var output = new TempDirectory();
+        using var sidecar = new TempDirectory();
+        var footprint = new FootprintLog();
+        var ctx = Context(output, sidecar, footprint);
+        var spec = FakeSpec(sidecar.Path, provision: true, exitCode: 7);
+
+        var decision = PredictCapacity(output.Path);
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None);
+
+        Assert.True(outcome.Degraded);
+
+        if (decision.Verdict == CapacityVerdict.HardRefuse)
+        {
+            Assert.Contains("insufficient", outcome.DegradedReason);
+        }
+        else
+        {
+            // Acquirer ran, exited non-zero (the HVCI/VBS-block analog) — never a fake/zero-byte
+            // image left behind, never a throw out of AcquireAsync.
+            Assert.Contains("run failed", outcome.DegradedReason);
+            // §6 Q1: an unprivileged failure is attributed to likely-missing-elevation, not just the
+            // generic exception type. (Test runs unprivileged; guard so it stays correct if elevated.)
+            if (!Environment.IsPrivilegedProcess)
+                Assert.Contains("likely missing elevation", outcome.DegradedReason);
+        }
+
+        // Whether the gate refused pre-flight or the acquirer ran and failed, the try/finally
+        // purge must leave --output with NOTHING orphaned — no extracted binary, no scratch dir,
+        // and (per docs/gateways/ram-acquisition.md §6 Q3/§4 "never a fake/zero-byte image") no
+        // partial image file either.
+        Assert.Empty(Directory.GetFileSystemEntries(output.Path));
+    }
+
+    // ---- helpers ----
+
+    private static CapacityDecision PredictCapacity(string outputDir)
+    {
+        var ram = RamCapacityCheck.EstimatePhysicalRamBytes();
+        var free = RamCapacityCheck.AvailableFreeBytes(outputDir);
+        return RamCapacityCheck.Decide(ram, free, compressionAvailable: true);
+    }
+
+    private static CollectionContext Context(TempDirectory output, TempDirectory sidecar, FootprintLog footprint) =>
+        new()
+        {
+            TargetPath = "/unused",
+            OutputDirectory = output.Path,
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            SidecarBaseDirectory = sidecar.Path,
+        };
+
+    private static AcquirerSpec FakeSpec(string sidecarBaseDir, bool provision, int exitCode)
+    {
+        if (provision)
+        {
+            var full = Path.Combine(sidecarBaseDir, "acquirers", "fake-ram-acquirer");
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            var script = exitCode == 0
+                ? $"#!/bin/sh\nprintf '%s' '{FixtureContent}'\n"
+                : $"#!/bin/sh\nexit {exitCode}\n";
+            File.WriteAllText(full, script);
+        }
+
+        return new AcquirerSpec(
+            HostOs.Linux,
+            Mechanism: "Synthetic test-fixture acquirer (NOT AVML/WinPmem)",
+            Format: "raw",
+            EmbeddedResourceName: "ForenSight.Tests.Fixtures.DoesNotExist", // never a real embedded resource
+            SidecarRelativePath: SidecarRelPath,
+            ImageFileName: "fixture-memory.raw",
+            LoadsKernelCode: true,
+            BuildArgs: output => new[] { output });
+    }
+}

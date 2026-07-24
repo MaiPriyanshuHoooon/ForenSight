@@ -73,19 +73,21 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         var target = _session.TargetPath;
         var output = _session.OutputDirectory;
         var labMode = _session.LabMode;
+        var captureRam = _session.CaptureRam;
         var token = _cts.Token;
 
-        _ = RunAsync(module, _session.Analyzers, target, output, labMode, progress, footprint, token);
+        _ = RunAsync(module, _session.Analyzers, target, output, labMode, captureRam, progress, footprint, token);
     }
 
     private async Task RunAsync(
         ICollectorModule module, IReadOnlyList<IAnalyzerModule> analyzers, string target, string output,
-        bool labMode, ProgressBroadcaster progress, FootprintLog footprint, CancellationToken token)
+        bool labMode, bool captureRam, ProgressBroadcaster progress, FootprintLog footprint, CancellationToken token)
     {
         try
         {
             var result = await Task.Run(
-                () => ScanRunner.RunAsync(module, analyzers, target, output, labMode, progress, footprint, token),
+                () => ScanRunner.RunAsync(module, analyzers, target, output, labMode, progress, footprint, token,
+                    captureRam: captureRam),
                 token);
             _session.Result = result;
             _session.FinalHits = Hits;

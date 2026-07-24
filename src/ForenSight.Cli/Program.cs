@@ -73,6 +73,14 @@ var screenshotOption = new Option<bool>("--screenshot")
                   "Q5), written to --output only. macOS-implemented in v1; Windows/Linux accept the " +
                   "flag but disclose it as inert.",
 };
+var captureRamOption = new Option<bool>("--capture-ram")
+{
+    Description = "OPT-IN: capture physical RAM for the §8 module (docs/gateways/ram-acquisition.md " +
+                  "§6 Q6). NEVER in the default pass — it is slow (multi-GB), loads a kernel driver/" +
+                  "module on Windows/Linux (fully disclosed in the footprint log), and writes the " +
+                  "image ONLY to --output/external media. macOS has no physical image (Apple Silicon) " +
+                  "— it collects logical volatile state instead. Off by default.",
+};
 
 var scanCommand = new Command("scan", "Run a module against a target and write collected facts.");
 scanCommand.Options.Add(moduleOption);
@@ -84,6 +92,7 @@ scanCommand.Options.Add(encryptionFileTriageOption);
 scanCommand.Options.Add(bitlockerKeyOption);
 scanCommand.Options.Add(activeNetworkSweepOption);
 scanCommand.Options.Add(screenshotOption);
+scanCommand.Options.Add(captureRamOption);
 
 scanCommand.SetAction(async (parseResult, cancellationToken) =>
 {
@@ -98,6 +107,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var bitlockerKey = parseResult.GetValue(bitlockerKeyOption);
         var activeNetworkSweep = parseResult.GetValue(activeNetworkSweepOption);
         var screenshot = parseResult.GetValue(screenshotOption);
+        var captureRam = parseResult.GetValue(captureRamOption);
 
         // 'all' = every collector the registry exposes for this host, in registry order; otherwise
         // a single id or a comma-separated list. Any unknown id fails the whole run (same error
@@ -151,7 +161,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         // render report". Analyzers come from the registry OS-unfiltered (they are OS-agnostic).
         var result = await ScanRunner.RunAsync(
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
-            encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot);
+            encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

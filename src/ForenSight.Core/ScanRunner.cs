@@ -41,12 +41,13 @@ public static class ScanRunner
         bool encryptionFileTriage = false,
         bool bitLockerRecoveryKey = false,
         bool activeNetworkSweep = false,
-        bool screenshot = false)
+        bool screenshot = false,
+        bool captureRam = false)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
-            activeNetworkSweep, screenshot);
+            activeNetworkSweep, screenshot, captureRam);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -62,7 +63,8 @@ public static class ScanRunner
         bool encryptionFileTriage = false,
         bool bitLockerRecoveryKey = false,
         bool activeNetworkSweep = false,
-        bool screenshot = false)
+        bool screenshot = false,
+        bool captureRam = false)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -88,6 +90,7 @@ public static class ScanRunner
             BitLockerRecoveryKeyOptIn = bitLockerRecoveryKey,
             ActiveNetworkSweepOptIn = activeNetworkSweep,
             ScreenshotOptIn = screenshot,
+            CaptureRamOptIn = captureRam,
         };
 
         progress.SetPhase("Initialization");

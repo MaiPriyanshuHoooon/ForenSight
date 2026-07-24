@@ -58,4 +58,13 @@ public sealed class CollectionContext
     /// OFF by default. macOS is the only v1-implemented capture path (`screencapture`, output-folder
     /// only); Windows/Linux accept the flag but disclose it as inert in v1 (CLI <c>--screenshot</c>).</summary>
     public bool ScreenshotOptIn { get; init; }
+
+    /// <summary>Opt-in for the §8 RAM Acquisition module (docs/gateways/ram-acquisition.md §6 Q6).
+    /// OFF by default — RAM capture NEVER runs in the default fast pass: it is slow (multi-GB), loads
+    /// a kernel driver/module on Windows/Linux, and needs a capacity-checked external destination.
+    /// When false the module returns empty; when true it captures a physical image (Windows/Linux,
+    /// via a vendored acquirer) or collects logical volatile state (macOS — no physical image on
+    /// Apple Silicon). This is the ONLY module that cannot be zero-footprint on the target, so §4
+    /// honest footprint disclosure governs it (CLI <c>--capture-ram</c>).</summary>
+    public bool CaptureRamOptIn { get; init; }
 }

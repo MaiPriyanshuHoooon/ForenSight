@@ -16,6 +16,10 @@ public sealed class ScanSession
     public string OutputDirectory { get; set; } = "";
     public ICollectorModule? SelectedModule { get; set; }
 
+    /// <summary>Opt-in §8 RAM capture (docs/gateways/ram-acquisition.md §6 Q6) — the GUI mirror of
+    /// the CLI <c>--capture-ram</c> flag, threaded to <see cref="ScanRunner.RunAsync"/>.</summary>
+    public bool CaptureRam { get; set; }
+
     /// <summary>The registry's OS-unfiltered analyzer list, copied in by the shell so the scan
     /// runs the identical collector→analyzer pipeline the CLI runs (§19 no divergent paths).</summary>
     public IReadOnlyList<IAnalyzerModule> Analyzers { get; set; } = Array.Empty<IAnalyzerModule>();
@@ -33,6 +37,7 @@ public sealed class ScanSession
         TargetPath = "";
         OutputDirectory = "";
         SelectedModule = null;
+        CaptureRam = false;
         Result = null;
     }
 }
