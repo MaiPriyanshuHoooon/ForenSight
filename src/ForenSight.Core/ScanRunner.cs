@@ -42,12 +42,13 @@ public static class ScanRunner
         bool bitLockerRecoveryKey = false,
         bool activeNetworkSweep = false,
         bool screenshot = false,
-        bool captureRam = false)
+        bool captureRam = false,
+        ILicenseGate? licenseGate = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
-            activeNetworkSweep, screenshot, captureRam);
+            activeNetworkSweep, screenshot, captureRam, licenseGate);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -64,10 +65,28 @@ public static class ScanRunner
         bool bitLockerRecoveryKey = false,
         bool activeNetworkSweep = false,
         bool screenshot = false,
-        bool captureRam = false)
+        bool captureRam = false,
+        ILicenseGate? licenseGate = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
+
+        // Q7 FAIL-CLOSED (docs/gateways/licensing.md §7 M2): a missing gate is NOT "no enforcement" —
+        // it is a refusal. A field caller that forgets the argument must run NOTHING, never everything
+        // unlicensed. The in-process legacy test harness opts out EXPLICITLY with the greppable
+        // UnenforcedLicenseGate.Instance sentinel; there is no silent default that runs modules.
+        if (licenseGate is null)
+            throw new InvalidOperationException(
+                "ScanRunner requires an explicit licence gate. Pass a verified ILicenseGate, or " +
+                "UnenforcedLicenseGate.Instance for the in-process test harness. A missing gate fails " +
+                "CLOSED — no module runs (Q7, strict).");
+
+        // Second site to the CLI's own launch-time refusal: an invalid gate is a hard stop before
+        // ScanRunner ever creates --output, so there is no path where an invalid-gate scan proceeds.
+        if (licenseGate.Decision is { IsValid: false })
+            throw new InvalidOperationException(
+                $"Licence gate rejected the run ({licenseGate.Decision.Status}: {licenseGate.Decision.FailureReason}). " +
+                "No module may execute under an invalid licence (Q7, strict).");
 
         // Output dir is the ONLY location this may write to (§3).
         Directory.CreateDirectory(output);
@@ -105,6 +124,20 @@ public static class ScanRunner
         var modulesRun = new List<ModuleRun>();
         foreach (var module in modules)
         {
+            // Q8 REDUNDANT re-verification at module dispatch (docs/gateways/licensing.md §7 Q8): not
+            // the launch site, a SECOND crypto check — the gate re-derives the entitlement key from the
+            // licence + live fingerprint and re-runs the AES-256-GCM decryption for THIS module id.
+            // There is no cached "isEntitled" boolean to patch; a jump that skips the launch gate still
+            // hits this per-module crypto gate. A non-entitled/failed module is skipped + disclosed,
+            // never a hard-crash of the whole run.
+            if (!licenseGate.ReVerifyEntitled(module.Id))
+            {
+                footprint.Record(FootprintKind.Other, module.Id,
+                    $"Licence gate: module '{module.Id}' is not entitled by the current licence (tier/LE gate, " +
+                    "re-verified at dispatch, Q8) — skipped. Its facts are absent from this report.");
+                continue;
+            }
+
             progress.SetPhase($"Collecting: {module.DisplayName}");
             try
             {

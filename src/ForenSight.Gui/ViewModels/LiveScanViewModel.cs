@@ -17,6 +17,13 @@ namespace ForenSight.Gui.ViewModels;
 /// </summary>
 public sealed partial class LiveScanViewModel : ViewModelBase
 {
+    // §15 launch gate (docs/gateways/licensing.md §7 Q7 / M1): the GUI scan path enforces the licence
+    // exactly like the CLI. Default licence sidecar location on the tool media — resolved from the
+    // running binary's own directory, never a hardcoded absolute path (§3). A polished refusal banner +
+    // an in-wizard licence-file picker are the DEFERRED GUI-UX follow-up (DEFERRED-FEATURES.md §Gateway-#8);
+    // this is the minimal fail-closed enforcement.
+    private static readonly string LicenseSidecarPath = System.IO.Path.Combine(AppContext.BaseDirectory, "license.forensight");
+
     private readonly ScanSession _session;
     private CancellationTokenSource? _cts;
 
@@ -85,9 +92,26 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     {
         try
         {
+            // Q7 FAIL-CLOSED: verify the licence BEFORE any module runs. An invalid/absent licence
+            // hard-refuses the scan (nothing is collected, nothing written). The same gate is passed
+            // into ScanRunner so its launch assert + per-dispatch ReVerifyEntitled (Q8) also run.
+            var gate = await ForenSight.Modules.Licensing.LicenseService.CreateGateAsync(
+                LicenseSidecarPath, footprint, token, scanTargetPath: target);
+            if (!gate.Decision.IsValid)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    IsRunning = false;
+                    ErrorMessage = $"Licence refused ({gate.Decision.Status}): {gate.Decision.FailureReason}";
+                    LogLines.Add($"LICENCE REFUSED — no module runs (§15 Q7). {ErrorMessage}");
+                    LogLines.Add($"Place a valid signed licence at '{LicenseSidecarPath}' and retry.");
+                });
+                return;
+            }
+
             var result = await Task.Run(
                 () => ScanRunner.RunAsync(module, analyzers, target, output, labMode, progress, footprint, token,
-                    captureRam: captureRam),
+                    captureRam: captureRam, licenseGate: gate),
                 token);
             _session.Result = result;
             _session.FinalHits = Hits;

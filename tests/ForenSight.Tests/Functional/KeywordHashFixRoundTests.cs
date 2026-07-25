@@ -164,7 +164,8 @@ public sealed class KeywordHashFixRoundTests
 
         var result = await ScanRunner.RunAsync(
             collector, new IAnalyzerModule[] { throwingAnalyzer },
-            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), footprint, CancellationToken.None);
+            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), footprint, CancellationToken.None,
+            licenseGate: UnenforcedLicenseGate.Instance);
 
         // The run completes (no exception escapes RunAsync) and the collector's fact survives.
         Assert.Single(result.Facts);
@@ -195,7 +196,8 @@ public sealed class KeywordHashFixRoundTests
 
         var result = await ScanRunner.RunAsync(
             collector, new IAnalyzerModule[] { throwingAnalyzer, healthyAnalyzer },
-            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), new FootprintLog(), CancellationToken.None);
+            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), new FootprintLog(), CancellationToken.None,
+            licenseGate: UnenforcedLicenseGate.Instance);
 
         // One analyzer failing must not stop a LATER analyzer in the same run from executing.
         Assert.Contains(result.Facts, f => f.ModuleId == healthyAnalyzer.Id);

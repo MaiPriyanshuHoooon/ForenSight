@@ -53,6 +53,23 @@ public sealed class ModuleRegistry
         return _modules.Where(m => m.SupportedOs.Contains(target)).ToArray();
     }
 
+    /// <summary>
+    /// Modules applicable to the host AND entitled by the verified licence (docs/gateways/licensing.md
+    /// §7 Q6, LOCKED). This is the single licence-tier/LE gate — the registry reads the entitlement,
+    /// nothing downstream adds a second ad-hoc check. FAIL-CLOSED (§7 M2): a null entitlement is a hard
+    /// error, NOT "no filtering" — a caller that forgets it must not silently expose every module. The
+    /// in-process test harness that genuinely wants no filtering passes
+    /// <see cref="UnenforcedLicenseGate.Instance"/> on purpose (its <see cref="IModuleEntitlement.Allows"/>
+    /// returns true), making that intent visible and greppable.
+    /// </summary>
+    public IReadOnlyList<ICollectorModule> ForHost(HostOs? os, IModuleEntitlement entitlement)
+    {
+        ArgumentNullException.ThrowIfNull(entitlement,
+            "A licence entitlement is required. Pass a verified entitlement, or UnenforcedLicenseGate.Instance " +
+            "for the in-process test harness — a null entitlement fails closed (Q6/M2).");
+        return ForHost(os).Where(m => entitlement.Allows(m.Id)).ToArray();
+    }
+
     /// <summary>Find a module by exact (case-insensitive) id, or null.</summary>
     public ICollectorModule? Find(string id) =>
         _modules.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));

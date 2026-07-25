@@ -174,9 +174,14 @@ public sealed class EncryptionFileTriageCliIntegrityFixture : IAsyncLifetime
         return candidates[0];
     }
 
+    // §15 launch gate: the CLI refuses to run any module without a valid licence. Mint one
+    // bound to this host once (lazily), in the scratch root (off target + off --output), and pass it.
+    private string? _licensePath;
+
     private async Task<(int ExitCode, string StdOut, string StdErr)> RunCliAsync(
         string triageDllPath, string workingDir, string outputDir, bool encryptionFileTriage)
     {
+        _licensePath ??= await DevLicense.IssueAsync(Path.Combine(_scratchRoot, "test.forensight"));
         var psi = new ProcessStartInfo("dotnet")
         {
             RedirectStandardOutput = true,
@@ -193,6 +198,8 @@ public sealed class EncryptionFileTriageCliIntegrityFixture : IAsyncLifetime
         psi.ArgumentList.Add(TargetDir);
         psi.ArgumentList.Add("--output");
         psi.ArgumentList.Add(outputDir);
+        psi.ArgumentList.Add("--license");
+        psi.ArgumentList.Add(_licensePath!);
         if (encryptionFileTriage)
             psi.ArgumentList.Add("--encryption-file-triage");
         psi.Environment["DOTNET_ROLL_FORWARD"] = "LatestMajor";

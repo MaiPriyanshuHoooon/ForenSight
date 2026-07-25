@@ -45,6 +45,12 @@ Thumbs.db
 *.snk
 license-private-key*
 *.pem
+# Gateway #8 (§15) DEV/TEST licence keypair: holds the Ed25519 private seed + AES
+# content key. Test-only, matches the committed DEV public artifacts; §17 swaps in
+# real lab keys. Never push the private material — the public bins (pubkey / sealed
+# entitlements / signed manifest) under Modules/Resources ARE safe to commit.
+dev-provisioning.json
+**/dev-provisioning.json
 
 # Real case data must never be committed
 /case-data/

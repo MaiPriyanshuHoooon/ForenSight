@@ -1,0 +1,116 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace ForenSight.Modules.Licensing;
+
+/// <summary>
+/// DEV / LAB provisioning tooling (docs/gateways/licensing.md §7 Q9, §17). This is the offline lab
+/// signing-station role, reduced to a dev helper: generate an Ed25519 keypair + a random entitlement
+/// content key, seal the tier→module table, and mint signed licences bound to a device fingerprint.
+///
+/// SECURITY: the private seed + content key produced here are the §17 lab secrets. This build commits
+/// NO private key — the dev bundle is written to an operator-chosen dir (kept off-repo), and the
+/// SHIPPING binary embeds only the PUBLIC key + the sealed (public-safe) entitlement blob. The real
+/// keys are generated + kept on the offline signing station at §17.
+/// </summary>
+internal static class DevProvisioning
+{
+    /// <summary>The dev provisioning secret bundle (seed + content key + the plaintext table it sealed).</summary>
+    internal sealed record Bundle(
+        [property: JsonPropertyName("ed25519_seed_b64")] string SeedB64,
+        [property: JsonPropertyName("ed25519_public_b64")] string PublicB64,
+        [property: JsonPropertyName("content_key_b64")] string ContentKeyB64);
+
+    // File names written by keygen-dev.
+    public const string BundleFile = "dev-provisioning.json";      // PRIVATE — never commit / never ship
+    public const string PublicKeyFile = "license-pubkey.bin";      // embed in the binary (public, safe)
+    public const string EntitlementsFile = "entitlements.bin";     // embed in the binary (sealed, safe)
+    public const string ManifestFile = AcquirerManifest.ManifestResourceName_Bare;      // acquirer manifest json
+    public const string ManifestSigFile = AcquirerManifest.SignatureResourceName_Bare;  // its Ed25519 signature
+
+    /// <summary>The default entitlement table: every shipped collector id, tiered. FULL unlocks all;
+    /// le_only_modules is the latent CSAM (§7) gate authority (Q6) — not built, but the registry gate
+    /// is wired to read it.</summary>
+    public static EntitlementTable DefaultTable()
+    {
+        var basic = new List<string> { "crossplatform.osmetrics", "crossplatform.filecategory" };
+        var standard = new List<string>(basic)
+            { "crossplatform.browser", "crossplatform.encryption", "crossplatform.liveioc" };
+        var full = new List<string>(standard) { "crossplatform.ramacquisition" };
+        return new EntitlementTable(
+            new Dictionary<string, List<string>>
+            {
+                ["BASIC"] = basic,
+                ["STANDARD"] = standard,
+                ["FULL"] = full,
+            },
+            LeOnlyModules: new List<string> { "crossplatform.csam" });
+    }
+
+    /// <summary>Generate a fresh provisioning bundle + the two embeddable artifacts (public key +
+    /// sealed entitlement blob), plus the signed acquirer manifest. Writes everything to
+    /// <paramref name="outDir"/>. Returns the human-readable public-key fingerprint for logging.</summary>
+    public static void GenerateToDirectory(string outDir, IReadOnlyDictionary<string, byte[]> acquirerBytes)
+    {
+        Directory.CreateDirectory(outDir);
+        var seed = RandomNumberGenerator.GetBytes(Ed25519Signing.PrivateSeedLen);
+        var pub = Ed25519Signing.PublicFromSeed(seed);
+        var contentKey = RandomNumberGenerator.GetBytes(LicenseCrypto.KeyLen);
+
+        var table = DefaultTable();
+        var tableBytes = JsonSerializer.SerializeToUtf8Bytes(table, LicensingJsonContext.Default.EntitlementTable);
+        var entitlementsBlob = LicenseCrypto.Seal(contentKey, tableBytes);
+
+        var bundle = new Bundle(Convert.ToBase64String(seed), Convert.ToBase64String(pub), Convert.ToBase64String(contentKey));
+
+        File.WriteAllText(Path.Combine(outDir, BundleFile),
+            JsonSerializer.Serialize(bundle, ProvisioningJsonContext.Default.Bundle));
+        File.WriteAllBytes(Path.Combine(outDir, PublicKeyFile), pub);
+        File.WriteAllBytes(Path.Combine(outDir, EntitlementsFile), entitlementsBlob);
+
+        // Signed acquirer manifest (folds the Gateway #7 M1 deferral): pin each vendored acquirer's
+        // SHA-256, signed with the SAME Ed25519 key as the licence.
+        var (manifestJson, manifestSig) = AcquirerManifest.Build(acquirerBytes, seed);
+        File.WriteAllText(Path.Combine(outDir, ManifestFile), manifestJson);
+        File.WriteAllBytes(Path.Combine(outDir, ManifestSigFile), manifestSig);
+    }
+
+    /// <summary>Mint a signed licence bound to <paramref name="fingerprint"/> (Q8: wrap the bundle's
+    /// content key under the KEK derived from this fingerprint + fresh per-licence key material).</summary>
+    public static string IssueLicense(
+        Bundle bundle, string tier, bool leVerified, string licensee, int validityDays,
+        string fingerprint, byte[] fingerprintBytes)
+    {
+        var seed = Convert.FromBase64String(bundle.SeedB64);
+        var contentKey = Convert.FromBase64String(bundle.ContentKeyB64);
+
+        var keyMaterial = RandomNumberGenerator.GetBytes(LicenseCrypto.KeyLen);
+        var kek = LicenseCrypto.DeriveKek(fingerprintBytes, keyMaterial);
+        var wrapped = LicenseCrypto.Seal(kek, contentKey);
+
+        var now = DateTimeOffset.UtcNow;
+        var payload = new LicensePayload(
+            Licensee: licensee,
+            FeatureTier: tier,
+            LeVerified: leVerified,
+            IssueUtc: now,
+            ExpiryUtc: now.AddDays(validityDays),
+            BoundFingerprint: fingerprint,
+            KeyMaterialB64: Convert.ToBase64String(keyMaterial),
+            WrappedContentKeyB64: Convert.ToBase64String(wrapped));
+
+        return LicenseCodec.WriteLicenseFile(payload, seed);
+    }
+
+    public static Bundle LoadBundle(string bundlePath) =>
+        JsonSerializer.Deserialize(File.ReadAllText(bundlePath), ProvisioningJsonContext.Default.Bundle)
+            ?? throw new JsonException("dev provisioning bundle deserialised to null");
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(DevProvisioning.Bundle))]
+internal partial class ProvisioningJsonContext : JsonSerializerContext
+{
+}

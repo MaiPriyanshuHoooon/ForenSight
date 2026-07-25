@@ -38,6 +38,11 @@ public sealed class CliScanIntegrityFixture : IAsyncLifetime
     public string StdOut { get; private set; } = "";
     public string StdErr { get; private set; } = "";
 
+    // §15 launch gate: the CLI now refuses to run any module without a valid licence. Mint one bound to
+    // this host in the scratch root (off the target and off --output, so integrity assertions are
+    // unaffected) and pass it via --license.
+    private string _licensePath = null!;
+
     public async Task InitializeAsync()
     {
         TargetDir = Path.Combine(_scratchRoot, "target");
@@ -63,6 +68,8 @@ public sealed class CliScanIntegrityFixture : IAsyncLifetime
         await Task.Delay(1100);
 
         TargetBefore = CaptureTargetSnapshot();
+
+        _licensePath = await DevLicense.IssueAsync(Path.Combine(_scratchRoot, "test.forensight"));
 
         var triageDllPath = FindTriageDll();
         WorkingDir = Path.GetDirectoryName(triageDllPath)!;
@@ -142,6 +149,8 @@ public sealed class CliScanIntegrityFixture : IAsyncLifetime
         psi.ArgumentList.Add(TargetDir);
         psi.ArgumentList.Add("--output");
         psi.ArgumentList.Add(OutputDir);
+        psi.ArgumentList.Add("--license");
+        psi.ArgumentList.Add(_licensePath);
         // Only the .NET 9 SDK is guaranteed installed on the grading box; the app targets
         // net8.0, so it needs an explicit roll-forward to run under the net9 runtime.
         psi.Environment["DOTNET_ROLL_FORWARD"] = "LatestMajor";

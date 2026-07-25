@@ -33,7 +33,8 @@ public sealed class KeywordHashPipelineTests
 
         var result = await ScanRunner.RunAsync(
             collector, new IAnalyzerModule[] { analyzerA, analyzerB },
-            target.Path, output.Path, labMode: false, progress, footprint, CancellationToken.None, sidecar.Path);
+            target.Path, output.Path, labMode: false, progress, footprint, CancellationToken.None, sidecar.Path,
+            licenseGate: UnenforcedLicenseGate.Instance);
 
         // Phase ordering: both analyzers ran AFTER the collector and each saw exactly the
         // collector's one fact — never their own or each other's emitted findings, proving the
@@ -69,7 +70,7 @@ public sealed class KeywordHashPipelineTests
         var result = await ScanRunner.RunAsync(
             new ICollectorModule[] { collectorA, collectorB }, Array.Empty<IAnalyzerModule>(),
             target.Path, output.Path, labMode: false, new ProgressBroadcaster(), new FootprintLog(),
-            CancellationToken.None);
+            CancellationToken.None, licenseGate: UnenforcedLicenseGate.Instance);
 
         // Both collectors' facts land in the SAME store / result.
         Assert.Equal(2, result.Facts.Count);
@@ -105,7 +106,8 @@ public sealed class KeywordHashPipelineTests
 
         var result = await ScanRunner.RunAsync(
             new ICollectorModule[] { before, throwing, after }, Array.Empty<IAnalyzerModule>(),
-            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), footprint, CancellationToken.None);
+            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), footprint, CancellationToken.None,
+            licenseGate: UnenforcedLicenseGate.Instance);
 
         // Both the collector BEFORE and the collector AFTER the failure ran and contributed facts
         // to the SAME store — one collector throwing does not take out its siblings on either side.
@@ -141,7 +143,8 @@ public sealed class KeywordHashPipelineTests
 
         var result = await ScanRunner.RunAsync(
             new ICollectorModule[] { throwing, after }, new IAnalyzerModule[] { analyzer },
-            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), new FootprintLog(), CancellationToken.None);
+            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), new FootprintLog(), CancellationToken.None,
+            licenseGate: UnenforcedLicenseGate.Instance);
 
         // The analyzer phase still runs and sees exactly the surviving collector's fact — a
         // collector failure earlier in the run must not skip analysis entirely.
@@ -159,7 +162,8 @@ public sealed class KeywordHashPipelineTests
         var collector = new RecordingCollectorModule();
         var result = await ScanRunner.RunAsync(
             collector, Array.Empty<IAnalyzerModule>(),
-            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), new FootprintLog(), CancellationToken.None);
+            target.Path, output.Path, labMode: false, new ProgressBroadcaster(), new FootprintLog(), CancellationToken.None,
+            licenseGate: UnenforcedLicenseGate.Instance);
 
         Assert.Single(result.Facts);
         Assert.Single(result.Metadata.ModulesRun); // collector only — no analyzer phase entries

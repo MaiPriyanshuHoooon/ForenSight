@@ -17,6 +17,14 @@
     </PackageReference>
   </ItemGroup>
 
+  <!-- Gateway #8 licensing tests: the DEV provisioning bundle (private, test-only — matches the
+       committed DEV public artifacts embedded in ForenSight.Modules). Copied to the test output so
+       DevLicense can mint host-bound licences for the out-of-process CLI integrity runs, which the
+       §15 launch gate now requires. NEVER shipped (test resource only). -->
+  <ItemGroup>
+    <None Include="Resources\dev-provisioning.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- Reference Core + Modules directly for the functional tests (EphemeralFactStore,
          ModuleRegistry, OsMetricsModule). Reference Cli too so `dotnet test` builds

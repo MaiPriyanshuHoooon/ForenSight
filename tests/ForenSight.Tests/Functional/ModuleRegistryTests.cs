@@ -51,6 +51,62 @@ public sealed class ModuleRegistryTests
         Assert.Throws<ArgumentException>(() => registry.Register(new OsMetricsModule()));
     }
 
+    // ---- Q6 licence tier gate (docs/gateways/licensing.md §7): the registry is the single ----
+    // authority ForHost(os, entitlement) is asked to consult — never a second ad-hoc gate.
+
+    [Fact]
+    public void ForHost_with_an_entitlement_withholds_modules_the_licence_does_not_allow()
+    {
+        var registry = new ModuleRegistry()
+            .Register(new OsMetricsModule())        // "crossplatform.osmetrics"
+            .Register(new FakeWindowsOnlyModule());  // "test.windows-only"
+
+        var downgraded = new FakeEntitlement(new HashSet<string> { "crossplatform.osmetrics" });
+        var withheld = registry.ForHost(HostOs.Windows, downgraded);
+
+        Assert.Contains(withheld, m => m.Id == "crossplatform.osmetrics");
+        Assert.DoesNotContain(withheld, m => m.Id == "test.windows-only");
+    }
+
+    [Fact]
+    public void ForHost_with_a_full_entitlement_returns_every_OS_applicable_module()
+    {
+        var registry = new ModuleRegistry()
+            .Register(new OsMetricsModule())
+            .Register(new FakeWindowsOnlyModule());
+
+        var full = new FakeEntitlement(new HashSet<string> { "crossplatform.osmetrics", "test.windows-only" });
+        var allowed = registry.ForHost(HostOs.Windows, full);
+
+        Assert.Contains(allowed, m => m.Id == "crossplatform.osmetrics");
+        Assert.Contains(allowed, m => m.Id == "test.windows-only");
+    }
+
+    [Fact]
+    public void ForHost_with_the_explicit_unenforced_sentinel_applies_no_licence_filtering()
+    {
+        // The in-process test harness opts OUT of filtering explicitly with the greppable sentinel
+        // (its Allows() returns true) — every SHIPPED entry point always passes a real entitlement.
+        var registry = new ModuleRegistry().Register(new OsMetricsModule()).Register(new FakeWindowsOnlyModule());
+        var unfiltered = registry.ForHost(HostOs.Windows, UnenforcedLicenseGate.Instance);
+        Assert.Equal(registry.ForHost(HostOs.Windows).Select(m => m.Id), unfiltered.Select(m => m.Id));
+    }
+
+    [Fact]
+    public void ForHost_with_a_null_entitlement_fails_closed_never_silently_unfiltered()
+    {
+        // M2 fail-closed (docs/gateways/licensing.md §7): a forgotten entitlement must NOT mean "no
+        // enforcement" — it throws, so no caller is one missing argument away from exposing everything.
+        var registry = new ModuleRegistry().Register(new OsMetricsModule());
+        Assert.Throws<ArgumentNullException>(() => registry.ForHost(HostOs.Windows, entitlement: null!));
+    }
+
+    private sealed record FakeEntitlement(HashSet<string> Allowed) : IModuleEntitlement
+    {
+        public bool Allows(string moduleId) => Allowed.Contains(moduleId);
+        public bool LeVerified => false;
+    }
+
     [Fact]
     public void OsMetricsModule_display_name_matches_v2_3_sidebar_label()
     {

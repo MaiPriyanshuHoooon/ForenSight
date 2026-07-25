@@ -26,6 +26,41 @@ public sealed class MemoryAcquirerRunnerTests
     private const string FixtureContent = "FORENSIGHT-SYNTHETIC-RAM-IMAGE-FIXTURE-0123456789ABCDEF";
     private const string SidecarRelPath = "acquirers/fake-ram-acquirer";
 
+    // Permissive stand-in for the Ed25519-signed acquirer manifest check, so the synthetic acquirer
+    // (which is not pinned in the shipped manifest) can reach the run/hash/purge path under test.
+    private static readonly Func<string, string, (bool Allowed, string Detail)> AllowAll =
+        (_, _) => (true, "test verifier: allowed");
+
+    [Fact]
+    public async Task Default_manifest_verifier_refuses_to_exec_an_unpinned_synthetic_acquirer()
+    {
+        // With the REAL default verifier (the embedded Ed25519-signed manifest, which pins only the
+        // shipped avml/winpmem), an unpinned synthetic acquirer must be REFUSED before exec — the
+        // folded Gateway #7 M1 refuse-to-exec. Nothing runs, nothing is left under --output.
+        using var output = new TempDirectory();
+        using var sidecar = new TempDirectory();
+        var footprint = new FootprintLog();
+        var ctx = Context(output, sidecar, footprint);
+        var spec = FakeSpec(sidecar.Path, provision: true, exitCode: 0);
+
+        var decision = PredictCapacity(output.Path);
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None);
+
+        Assert.True(outcome.Degraded);
+        if (decision.Verdict == CapacityVerdict.HardRefuse)
+        {
+            Assert.Contains("insufficient", outcome.DegradedReason); // never reached exec anyway
+        }
+        else
+        {
+            Assert.Contains("self-integrity refusal", outcome.DegradedReason);
+            Assert.False(outcome.DriverOrModuleLoaded);
+            Assert.Null(outcome.DestinationPath);
+            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("REFUSED") && e.Detail.Contains("self-integrity"));
+        }
+        Assert.Empty(Directory.GetFileSystemEntries(output.Path));
+    }
+
     [Fact]
     public async Task Absent_acquirer_returns_a_disclosed_degraded_outcome_and_writes_nothing_under_output()
     {
@@ -59,7 +94,10 @@ public sealed class MemoryAcquirerRunnerTests
         var spec = FakeSpec(sidecar.Path, provision: true, exitCode: 0);
 
         var decision = PredictCapacity(output.Path);
-        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None);
+        // Synthetic acquirer isn't in the shipped signed manifest, so pass a permissive verifier to
+        // reach the run/hash/purge path under test. The DEFAULT (real manifest) refusal is asserted
+        // separately in Default_manifest_verifier_refuses_to_exec_an_unpinned_synthetic_acquirer.
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None, AllowAll);
 
         if (decision.Verdict == CapacityVerdict.HardRefuse)
         {
@@ -114,7 +152,10 @@ public sealed class MemoryAcquirerRunnerTests
         var spec = FakeSpec(sidecar.Path, provision: true, exitCode: 7);
 
         var decision = PredictCapacity(output.Path);
-        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None);
+        // Synthetic acquirer isn't in the shipped signed manifest, so pass a permissive verifier to
+        // reach the run/hash/purge path under test. The DEFAULT (real manifest) refusal is asserted
+        // separately in Default_manifest_verifier_refuses_to_exec_an_unpinned_synthetic_acquirer.
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None, AllowAll);
 
         Assert.True(outcome.Degraded);
 
@@ -154,7 +195,10 @@ public sealed class MemoryAcquirerRunnerTests
         var spec = FakeSpecZeroByteImage(sidecar.Path);
 
         var decision = PredictCapacity(output.Path);
-        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None);
+        // Synthetic acquirer isn't in the shipped signed manifest, so pass a permissive verifier to
+        // reach the run/hash/purge path under test. The DEFAULT (real manifest) refusal is asserted
+        // separately in Default_manifest_verifier_refuses_to_exec_an_unpinned_synthetic_acquirer.
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None, AllowAll);
 
         Assert.True(outcome.Degraded);
 

@@ -60,8 +60,15 @@ internal static class MemoryAcquirerRunner
     private static readonly string[] ChmodPaths = { "/bin/chmod", "/usr/bin/chmod" };
     private const string TmpfsFallback = "/dev/shm";
 
+    // The default acquirer self-integrity check: the Ed25519-signed manifest (docs/gateways/licensing.md
+    // §7 Q8). Injectable so tests can exercise the run/hash/purge path with a synthetic acquirer that
+    // ISN'T in the shipped manifest; production always uses this default (real avml/winpmem pins).
+    private static readonly Func<string, string, (bool Allowed, string Detail)> DefaultIntegrityVerifier =
+        (name, sha256) => Licensing.AcquirerManifest.VerifyDigest(name, sha256);
+
     public static async Task<AcquireOutcome> AcquireAsync(
-        string moduleId, AcquirerSpec spec, CollectionContext context, CancellationToken ct)
+        string moduleId, AcquirerSpec spec, CollectionContext context, CancellationToken ct,
+        Func<string, string, (bool Allowed, string Detail)>? integrityVerifier = null)
     {
         // Up-front elevation disclosure (§6 Q1 "elevation-gated + disclosed"): physical RAM capture
         // needs admin/root to load the driver/module and read physical memory. Reuse the same
@@ -116,10 +123,11 @@ internal static class MemoryAcquirerRunner
                 $"insufficient destination free space (need ≈{Gib(capacity.RequiredBytes)} raw / ≈{Gib(capacity.CompressedEstimateBytes)} compressed, have {Gib(freeBytes)})");
         }
 
-        // (3) Extract → chmod +x → run (acquirer writes the file) → hash the persisted file →
-        // validate → purge. Real on Linux/Windows hosts; on macOS arm64 the extracted wrong-arch
-        // binary fails to exec and degrades honestly.
-        return await ExtractRunPurgeAsync(moduleId, spec, context, resourceStream, sidecarPath, capacity, ct);
+        // (3) Extract → verify self-integrity (signed manifest) → chmod +x → run (acquirer writes the
+        // file) → hash the persisted file → validate → purge. Real on Linux/Windows hosts; on macOS
+        // arm64 the extracted wrong-arch binary fails to exec and degrades honestly.
+        return await ExtractRunPurgeAsync(moduleId, spec, context, resourceStream, sidecarPath, capacity,
+            integrityVerifier ?? DefaultIntegrityVerifier, ct);
     }
 
     private static (Stream? Embedded, string? SidecarPath) ResolveAcquirer(AcquirerSpec spec, string sidecarBaseDir)
@@ -138,7 +146,8 @@ internal static class MemoryAcquirerRunner
 
     private static async Task<AcquireOutcome> ExtractRunPurgeAsync(
         string moduleId, AcquirerSpec spec, CollectionContext context,
-        Stream? embedded, string? sidecarPath, CapacityDecision capacity, CancellationToken ct)
+        Stream? embedded, string? sidecarPath, CapacityDecision capacity,
+        Func<string, string, (bool Allowed, string Detail)> integrityVerifier, CancellationToken ct)
     {
         var degradedNote = capacity.Verdict == CapacityVerdict.OkCompressed
             ? " (compression AUTO-ENABLED — raw did not fit; the hash covers the compressed artifact, §6 Q5)"
@@ -168,16 +177,26 @@ internal static class MemoryAcquirerRunner
                         await src.CopyToAsync(dst, ct);
             }
 
-            // M1 chain-of-custody: record WHICH exact acquirer binary touched the evidence machine —
-            // its own SHA-256, before it is chmod'd/spawned (Gateway #4/#5 "log the tool's own
-            // name+hash" discipline). ponytail: disclosure only this round; a pinned expected-digest
-            // assert (refuse to exec a swapped resource) is §15 self-integrity, and §17 may re-vend
-            // these binaries — so the hash is LOGGED, the assert deferred.
+            // M1 RESOLVED (§15 self-integrity, docs/gateways/licensing.md §7 Q8): compute the extracted
+            // acquirer's own SHA-256 and ENFORCE it against the Ed25519-signed acquirer manifest BEFORE
+            // any chmod/exec. A swapped/tampered resource fails the pinned-digest check and is REFUSED
+            // (degrade, never run) — not merely logged. Same Ed25519 verify path as the licence.
             var acquirerHash = await ImageHasher.HashFileAsync(extractedBinary, ct);
+            var (cleared, verifyDetail) = integrityVerifier(binaryName, acquirerHash.Sha256Hex);
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"RAM: extracted the '{spec.Mechanism}' acquirer '{binaryName}' sha256={acquirerHash.Sha256Hex} to " +
                 $"'{extractedBinary}' ({(usedTmpfs ? "RAM-backed tmpfs fallback — output media rejected exec" : "off-target output working dir")}, " +
-                "§6.1) — never the target's persistent disk; purged after the run.");
+                $"§6.1) — never the target's persistent disk; purged after the run. Manifest check: {verifyDetail}");
+            if (!cleared)
+            {
+                // Tamper/mismatch — refuse to exec the swapped binary. Plain degraded outcome (NOT the
+                // minidump consolation): a self-integrity refusal must read unmistakably as a refusal.
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"RAM: {spec.Os} physical capture REFUSED — {verifyDetail} The acquirer was NOT executed (§15 " +
+                    "self-integrity / Gateway #7 M1 folded).");
+                return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, DriverOrModuleLoaded: false,
+                    Degraded: true, DegradedReason: $"acquirer self-integrity refusal — {verifyDetail}");
+            }
 
             if (!OperatingSystem.IsWindows())
                 await ChmodExecAsync(moduleId, extractedBinary, context, ct);
