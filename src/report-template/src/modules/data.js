@@ -55,9 +55,15 @@ export function resolveModules(scanMetadata, factsByModule) {
   return [...factsByModule.keys()].map((id) => ({ Id: id, DisplayName: id }));
 }
 
-// Shared with facts-table.js (masking rule + sensitive-column search
-// exclusion) so the two never drift out of sync on what counts as sensitive.
-export const SENSITIVE_KEY_PATTERN = /password|passphrase|secret|key\b/i;
+// Product policy (locked): the on-screen report masks NOTHING — an
+// investigator must see every field, including extracted document content
+// and PII, in cleartext. Only the two EXPORT paths (CSV/JSON in export.js)
+// mask CREDENTIAL-shaped fields (Wi-Fi/recovery passwords etc.) — never
+// text_content, never PII. This pattern is therefore "credential", not
+// "sensitive": it drives export.js's masking and this file's own
+// categorical-field picker (a password/secret column is never a sane chart
+// category), and nothing else — facts-table.js has no masking left to share it with.
+export const CREDENTIAL_KEY_PATTERN = /password|passphrase|secret|key\b/i;
 
 /** Every field key that appears on any of `facts`, in first-seen
  * (field-declaration) order — the same walk facts-table.js's column headers
@@ -87,7 +93,7 @@ export function qualifyingCategoricalFields(facts, max = Infinity) {
   const out = [];
   for (const col of collectColumns(facts)) {
     if (out.length >= max) break;
-    if (SENSITIVE_KEY_PATTERN.test(col)) continue;
+    if (CREDENTIAL_KEY_PATTERN.test(col)) continue;
     const counts = new Map();
     let nonEmpty = 0;
     for (const fact of facts) {

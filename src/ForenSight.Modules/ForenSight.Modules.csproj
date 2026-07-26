@@ -18,7 +18,9 @@
        (pure-managed, NativeAOT-friendly — no libsodium native dep to break single-file publish)
        provides it. We do NOT hand-roll the curve. AES-GCM/HKDF/SHA-256 stay on the stdlib. -->
   <ItemGroup>
-    <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
+    <!-- Bumped 2.4.0 -> 2.6.2 so MimeKit 4.17.0 / NPOI's transitive (>= 2.6.2) don't trip a
+         package-downgrade error. 2.6.2 is API-compatible with the Ed25519 licensing code. -->
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
   </ItemGroup>
 
   <!-- File Category Scanner's embedded catalog (docs/gateways/file-category.md §5 #3) — Live
@@ -54,6 +56,52 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ForenSight.Tests" />
+  </ItemGroup>
+
+  <!-- Gateway #9 (docs/gateways/doc-ocr-content-extraction.md §6 LOCKED): Tier-1 managed document
+       parsers — all pure-managed, no native binaries, NativeAOT-friendly (§4 Option C). OCR/PDF
+       rasterization (Tier 2) is deliberately NOT an in-process native-lib dependency here — it
+       rides the USB sidecar as a CLI child process (OcrSidecarRunner), the same process-isolation
+       posture Gateway #4 locked for YARA and Gateway #7 locked for AVML/WinPmem. OOXML (DOCX/XLSX/
+       PPTX) text is read via raw ZIP+System.Xml (stdlib, zero extra dep) rather than
+       DocumentFormat.OpenXml, per the gateway's own AOT-trim-warning mitigation note. -->
+  <ItemGroup>
+    <!-- UglyToad.PdfPig (Apache-2.0) — born-digital PDF text extraction, pure managed (PDFBox port). -->
+    <PackageReference Include="UglyToad.PdfPig" Version="1.7.0-custom-5" />
+    <!-- MimeKit (MIT) — EML (MIME) body + attachment parsing. -->
+    <PackageReference Include="MimeKit" Version="4.17.0" />
+    <!-- MsgReader (MIT) — Outlook MSG (OLE2/CFB) body + attachment parsing.
+         PINNED to 5.5.0 (not 6.1.0): 6.x pulls .NET 10 preview servicing packages
+         (System.Security.Cryptography.Pkcs 10.0.9, System.Formats.Asn1 10.0.9) onto a
+         net8.0 target; 5.5.0 keeps the tree on the clean net6/7 servicing line. Same
+         Storage.Message API used here. -->
+    <PackageReference Include="MsgReader" Version="5.5.0" />
+    <!-- NPOI (Apache-2.0) — .XLS text extraction ONLY (NPOI.SS/HSSF.UserModel). Verified: the
+         modern NPOI NuGet package (both 2.7.1 and 2.8.0) ships NO HWPF/HSLF (Scratchpad) assembly
+         at all — there is no structured .doc/.ppt parser available from this dependency, gateway
+         Q1's "if it proves genuinely unshippable, disclose honestly and fall back" clause. PINNED
+         to 2.7.1 (not 2.8.0): 2.8.0 hard-depends on SkiaSharp + its native assets (Win32/macOS/
+         Linux) and Microsoft.Maui.Graphics — a native graphics rendering stack pulled in just to
+         read spreadsheet text, fighting the NativeAOT single-file/zero-footprint/offline pillars
+         (§3-4, §12/§14). 2.7.1 uses pure-managed SixLabors.ImageSharp instead — no native assets.
+         NativeAOT trim-compatibility still UNVERIFIED under `dotnet publish -p:PublishAot=true`
+         (§17 packaging item); builds/runs clean under normal JIT, which this module is verified against. -->
+    <PackageReference Include="NPOI" Version="2.7.1" />
+    <!-- OpenMcdf (MPL-2.0) — legacy .doc/.ppt fallback: opens the raw OLE2/CFB container READ-ONLY
+         (CFSUpdateMode.ReadOnly) so ContentExtraction can pull the WordDocument/PowerPoint Document
+         stream bytes for the bounded printable-run heuristic (see ContentExtraction.cs). Already
+         resolved transitively (NPOI depends on it for its own OOXML container handling); pinned
+         explicitly here because we call its API directly, not just through NPOI.
+         KNOWN GAP (disclosed, not silently dropped): `dotnet restore` flags NU1902 — OpenMcdf 2.3.0
+         has two moderate CFB-directory-cycle infinite-loop DoS advisories (GHSA-5qwm-7pvp-w988,
+         GHSA-jxpf-xq2m-q525), fixed in 3.1.3+/3.1.4. This is a REAL hostile-input concern for this
+         module's exact threat model (a crafted .doc/.ppt is untrusted target data). Attempted the
+         3.1.4 bump: that major version REMOVED CompoundFile/CFSUpdateMode/CFSConfiguration for a
+         different API shape — a real (if probably small) rewrite of ExtractLegacyDoc/Ppt, not a
+         drop-in, so it was reverted rather than shipped half-verified under this round's time
+         budget. Upgrade path: port ExtractLegacyDoc/ExtractLegacyPpt to OpenMcdf 3.x's API and
+         re-verify the .doc/.ppt hardening tests, next round. -->
+    <PackageReference Include="OpenMcdf" Version="2.3.0" />
   </ItemGroup>
 
 </Project>

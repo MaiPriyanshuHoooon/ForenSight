@@ -38,7 +38,9 @@ internal static class DevProvisioning
         var basic = new List<string> { "crossplatform.osmetrics", "crossplatform.filecategory" };
         var standard = new List<string>(basic)
             { "crossplatform.browser", "crossplatform.encryption", "crossplatform.liveioc" };
-        var full = new List<string>(standard) { "crossplatform.ramacquisition" };
+        // crossplatform.contentextraction (Gateway #9): a Lab-Mode-only, explicit-opt-in heavy
+        // module (document parsing + OCR) — same FULL-tier-only placement as RAM acquisition.
+        var full = new List<string>(standard) { "crossplatform.ramacquisition", "crossplatform.contentextraction" };
         return new EntitlementTable(
             new Dictionary<string, List<string>>
             {

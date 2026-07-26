@@ -67,4 +67,18 @@ public sealed class CollectionContext
     /// Apple Silicon). This is the ONLY module that cannot be zero-footprint on the target, so §4
     /// honest footprint disclosure governs it (CLI <c>--capture-ram</c>).</summary>
     public bool CaptureRamOptIn { get; init; }
+
+    /// <summary>Opt-in for the §9 Document + OCR Content Extraction module (docs/gateways/
+    /// doc-ocr-content-extraction.md §6, LOCKED). OFF by default — even in Lab Mode, this module is
+    /// a no-op unless explicitly enabled: it opens every supported document/image body under
+    /// <see cref="TargetPath"/> and, for OCR, shells out to a sidecar CLI (CLI <c>--content-extraction</c>).</summary>
+    public bool ContentExtractionEnabled { get; init; }
+
+    /// <summary>Per-RUN "already footprint-disclosed this run" set for the §9 OCR sidecar tier's
+    /// Gateway #7 M1 binary-hash disclosure (<c>OcrSidecarRunner</c>). Deliberately scoped to ONE
+    /// <see cref="CollectionContext"/> (one scan), not a process-static field — a GUI/test harness
+    /// that runs multiple scans in the same process must still disclose the sidecar binary's SHA-256
+    /// on EVERY scan, not just the first one in the process's lifetime. Lazily populated; nothing
+    /// outside the content-extraction OCR path touches it.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, bool> DisclosedSidecarBinaries { get; } = new();
 }

@@ -1,0 +1,255 @@
+using System.Collections.Concurrent;
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+
+namespace ForenSight.Modules.Crossplatform;
+
+/// <summary>
+/// Document + OCR Content Extraction — Gateway Review #9 (docs/gateways/doc-ocr-content-extraction.md,
+/// approved 2026-07-25, Option C, full build: managed Tier-1 parsers AND native Tier-2 OCR AND
+/// image-only-PDF rasterization, nothing deferred). A Lab-Mode-ONLY collector-tier layer (§0.1 —
+/// byte access is collector territory) that turns document/image bytes under
+/// <see cref="CollectionContext.TargetPath"/> into <c>text_content</c>-bearing facts. It emits facts
+/// only — no scoring, no severity (that stays with the EXISTING <c>analyzers.keywordhash</c>
+/// analyzer, Gateway #4, which already iterates every string field of every fact; this module needs
+/// ZERO analyzer changes to be reached by keyword/regex/PII matching).
+///
+/// Double-gated like the other heavy/opt-in modules in this registry (RAM capture, BitLocker
+/// recovery-key read, screenshot): <see cref="CollectionContext.LabMode"/> must be on AND the
+/// operator must pass <see cref="CollectionContext.ContentExtractionEnabled"/> (CLI
+/// <c>--content-extraction</c>) — Lab Mode alone does not turn on heavy parsing/OCR.
+///
+/// ponytail / design note: the gateway's §0.2 architecture describes this as a "third sibling pass"
+/// riding <see cref="Crossplatform.FileCategoryModule"/>'s already-enumerated candidates. That walk
+/// resolves fixed catalog roots (home/app directories) and deliberately IGNORES
+/// <see cref="CollectionContext.TargetPath"/> entirely (confirmed: FileCategoryEngine never reads
+/// it) — so piggybacking on it would make this module unable to content-extract an arbitrary
+/// evidence/case folder an operator points <c>--target</c> at, which is the module's actual Lab-Mode
+/// use case (and the CLI real-run scenario this module ships with, §6 deliverable). This module
+/// therefore does its OWN targeted, bounded-depth, extension-filtered walk of TargetPath instead —
+/// still "targeted enumeration, never a full-disk crawl" (bounded depth + a curated extension
+/// allowlist), just scoped to the operator-supplied target rather than the fixed catalog roots.
+/// </summary>
+public sealed class ContentExtractionModule : ICollectorModule
+{
+    public string Id => "crossplatform.contentextraction";
+    public string DisplayName => "Document & OCR Content";
+
+    public IReadOnlySet<HostOs> SupportedOs { get; } =
+        new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
+
+    // Same depth ceiling as FileCategoryEngine's own walk — a targeted evidence tree never
+    // legitimately needs unbounded recursion.
+    private const int MaxRecursionDepth = 8;
+    private const int MaxCandidates = 20_000; // ponytail: flat cap, disclosed on hit — mirrors FileCategoryEngine's per-target match cap
+
+    /// <summary>HIGH-1 hardening (security audit): a wall-clock deadline for ONE candidate's
+    /// WHOLE extraction (its entire attachment-recursion tree included) — bounds a crafted
+    /// OLE2/CFB directory-cycle hang (OpenMcdf 2.3.0, GHSA-5qwm-7pvp-w988 / GHSA-jxpf-xq2m-q525;
+    /// see ContentExtraction.cs's class-level residual-risk note) so ONE hostile file can never
+    /// stall the whole scan. This races the extraction Task against a timer — it cannot forcibly
+    /// stop a running SYNCHRONOUS parse underneath, so the scan moves on but the abandoned work may
+    /// keep one worker thread/core busy until process exit (documented residual, not hidden).</summary>
+    private static readonly TimeSpan PerFileExtractionDeadline = TimeSpan.FromSeconds(120);
+
+    public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
+    {
+        if (!SupportedOs.Contains(context.HostOs))
+            return Array.Empty<Fact>();
+
+        // Lab-Mode-ONLY gate (§6 hard constraint) — Live Triage never runs this module at all.
+        if (!context.LabMode)
+        {
+            // FIX (code-review #6): --content-extraction without --lab used to be a SILENT
+            // zero-output no-op — an operator who forgot --lab had no clue why nothing happened.
+            // Still a true no-op (zero facts, no document body ever opened); just disclosed now.
+            if (context.ContentExtractionEnabled)
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    "Content Extraction: --content-extraction was passed WITHOUT --lab — this module " +
+                    "requires Lab Mode and is a no-op for this run (Live Triage never opens a document " +
+                    "body). Pass --lab together with --content-extraction to enable it.");
+            return Array.Empty<Fact>();
+        }
+
+        // Explicit opt-in even within Lab Mode (mirrors CaptureRamOptIn/BitLockerRecoveryKeyOptIn):
+        // parsing every document + running OCR is heavy and reads file bodies far beyond the
+        // metadata-only Live Triage posture, so Lab Mode alone does not turn it on.
+        if (!context.ContentExtractionEnabled)
+        {
+            context.Footprint.Record(FootprintKind.Other, Id,
+                "Content Extraction: Lab Mode is active but --content-extraction was not passed — this " +
+                "module is a no-op for this run (opt-in, not automatic even in Lab Mode; document parsing " +
+                "and OCR read every file body under --target).");
+            return Array.Empty<Fact>();
+        }
+
+        context.Progress.SetPhase("Content Extraction");
+
+        var scratchDir = Path.Combine(Path.GetTempPath(), "forensight-content-scratch-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(scratchDir);
+
+        // Footprint completeness (gateway §3 a+c): this is the module that reads the MOST target
+        // file bodies, so disclose ONCE per run — (a) the read-only-shared-handle atime posture
+        // (every document/image body is opened FileAccess.Read; standard file APIs do touch atime
+        // on the read artifacts, the same posture already disclosed for File Category signature
+        // reads and File Hash content reads — mtime/ctime are never mutated), and (b) that an
+        // OFF-target ephemeral scratch dir is used for attachment materialization + PDF-raster
+        // spill and is purged on exit. A per-file line would flood the log across up to
+        // MaxCandidates files, so this is the blanket-posture disclosure (FileCategoryModule
+        // precedent) rather than one line per open.
+        context.Footprint.Record(FootprintKind.Other, Id,
+            $"Content Extraction: opening supported document/image bodies under '{context.TargetPath}' with " +
+            "read-only shared handles (FileAccess.Read) — reads touch atime on accessed artifacts (same " +
+            "posture as File Category/File Hash reads); mtime/ctime never mutated. Decoded attachment bytes " +
+            $"and rasterized page images spill ONLY to the off-target ephemeral scratch dir '{scratchDir}', " +
+            "purged (recursive) on exit regardless of outcome.");
+
+        try
+        {
+            var candidates = EnumerateCandidates(context.TargetPath, context.Footprint, Id);
+
+            var facts = new ConcurrentBag<Fact>();
+            await Parallel.ForEachAsync(candidates,
+                new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = cancellationToken },
+                async (path, ct) =>
+                {
+                    // Per-file containment (task requirement): a hostile/corrupt document must
+                    // never lose the facts already gathered from every other candidate. Extract.cs
+                    // itself already degrades most parse failures to an honest fact; this is the
+                    // outer backstop for anything that still escapes it (e.g. an I/O race).
+                    try
+                    {
+                        var fileFacts = await ExtractWithDeadlineAsync(Id, path, PerFileExtractionDeadline, context.Footprint,
+                            innerCt => ContentExtraction.ExtractAsync(Id, path, context, scratchDir, depth: 0, containerPath: null, innerCt), ct);
+                        foreach (var fact in fileFacts)
+                            facts.Add(fact);
+                        if (fileFacts.Count > 0)
+                            context.Progress.ReportItems(1);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        context.Footprint.Record(FootprintKind.Other, Id,
+                            $"Content Extraction: '{path}' skipped after an unhandled extractor failure — {ex.GetType().Name}: {ex.Message}.");
+                    }
+                });
+
+            return facts.ToList();
+        }
+        finally
+        {
+            // Ephemeral scratch purge regardless of outcome (§3/§6 — rasterization spill + attachment
+            // materialization must never survive past this module's own run).
+            PurgeScratchDir(scratchDir, context.Footprint, Id);
+        }
+    }
+
+    /// <summary>LOW-3 hardening (security audit): a failed purge used to be swallowed silently —
+    /// decoded attachment bytes and rendered page images can be real evidentiary content, so a
+    /// reader of the footprint log must be told the residual path survives, not left to assume the
+    /// "purged on exit" disclosure at the top of <see cref="CollectAsync"/> always holds. Split out
+    /// as its own unit (mirrors <see cref="ExtractWithDeadlineAsync"/>) so a test can force a real
+    /// delete failure and assert the disclosure directly.</summary>
+    internal static void PurgeScratchDir(string scratchDir, FootprintLog footprint, string moduleId)
+    {
+        try { Directory.Delete(scratchDir, recursive: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: FAILED to purge the ephemeral scratch dir '{scratchDir}' — " +
+                $"{ex.GetType().Name}: {ex.Message}. This path may still hold decoded attachment bytes " +
+                "and/or rendered page images and should be checked/removed manually.");
+        }
+    }
+
+    /// <summary>
+    /// HIGH-1 hardening (security audit): races <paramref name="extract"/> against
+    /// <paramref name="deadline"/>. Returns the real facts if extraction wins; otherwise abandons
+    /// the (uncancellable, synchronous-underneath) extraction Task, discloses the timeout, and
+    /// returns a single <see cref="ContentExtraction.TimeoutDegradedFact"/> so the caller's normal
+    /// fact/progress bookkeeping treats a timeout exactly like any other single-fact result. Split
+    /// out of <see cref="CollectAsync"/>'s per-file body as its own unit so a test can inject a
+    /// slow <paramref name="extract"/> factory + a short <paramref name="deadline"/> without
+    /// waiting on a REAL hang.
+    /// </summary>
+    internal static async Task<IReadOnlyList<Fact>> ExtractWithDeadlineAsync(
+        string moduleId, string path, TimeSpan deadline, FootprintLog footprint,
+        Func<CancellationToken, Task<IReadOnlyList<Fact>>> extract, CancellationToken ct)
+    {
+        var extractTask = extract(ct);
+        var winner = await Task.WhenAny(extractTask, Task.Delay(deadline, ct));
+        if (winner == extractTask)
+            return await extractTask;
+
+        // A genuine scan-wide cancellation ALSO makes the delay "win" (a cancelled Task is a
+        // completed Task for Task.WhenAny) — distinguish that from an actual per-file timeout so a
+        // real Ctrl-C/cancel still propagates as OperationCanceledException instead of being
+        // reported as a content-extraction timeout.
+        ct.ThrowIfCancellationRequested();
+
+        // HIGH-1: this is a genuine timeout. We CANNOT forcibly kill the underlying synchronous
+        // parse (OpenMcdf/NPOI/PdfPig observe no cancellation token) — abandon it and move the
+        // scan on. Observe its eventual fault so it never surfaces as an unobserved-task-exception
+        // process crash once it does finish (if ever).
+        _ = extractTask.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+
+        footprint.Record(FootprintKind.Other, moduleId,
+            $"Content Extraction: '{path}' exceeded the {deadline.TotalSeconds:0}s per-file wall-clock deadline — " +
+            "possible malformed/hostile container (a crafted OLE2 directory cycle can hang the underlying parser " +
+            "indefinitely; a known OpenMcdf 2.3.0 DoS shape, GHSA-5qwm-7pvp-w988/GHSA-jxpf-xq2m-q525). The scan " +
+            "moved on to the next file; the abandoned parse may continue running on its own worker thread until " +
+            "process exit (documented residual risk — §17 revisit).");
+        return new[] { ContentExtraction.TimeoutDegradedFact(moduleId, path, deadline) };
+    }
+
+    /// <summary>
+    /// Targeted, bounded-depth, extension-filtered enumeration of <paramref name="targetPath"/> —
+    /// never a sequential full-disk crawl (CLAUDE.md). A single supported FILE path is accepted
+    /// directly (useful for a one-document Lab-Mode run); a directory is walked with the same
+    /// IgnoreInaccessible/no-reparse-point posture <c>FileCategoryEngine</c> already uses.
+    /// </summary>
+    private static List<string> EnumerateCandidates(string targetPath, FootprintLog footprint, string moduleId)
+    {
+        var results = new List<string>();
+
+        if (File.Exists(targetPath))
+        {
+            if (ContentExtraction.FormatFor(targetPath) is not null)
+                results.Add(targetPath);
+            return results;
+        }
+
+        if (!Directory.Exists(targetPath))
+            return results;
+
+        var options = new EnumerationOptions
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            MaxRecursionDepth = MaxRecursionDepth,
+        };
+
+        try
+        {
+            foreach (var entry in Directory.EnumerateFiles(targetPath, "*", options))
+            {
+                if (ContentExtraction.FormatFor(entry) is null)
+                    continue;
+                if (results.Count >= MaxCandidates)
+                {
+                    footprint.Record(FootprintKind.Other, moduleId,
+                        $"Content Extraction: '{targetPath}' hit the {MaxCandidates}-candidate cap — remaining files NOT content-extracted this run.");
+                    break;
+                }
+                results.Add(entry);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: could not enumerate '{targetPath}' — {ex.GetType().Name}: {ex.Message}.");
+        }
+
+        return results;
+    }
+}

@@ -1,9 +1,10 @@
-import { SENSITIVE_KEY_PATTERN } from "./data.js";
+import { CREDENTIAL_KEY_PATTERN } from "./data.js";
 import { slug } from "./dom.js";
 
-/** UI.md §4 v2.3 Export dropdown — PDF (existing print pipeline), CSV (facts,
- * sensitive-masked), JSON (verbatim raw scan payload). All client-side Blob
- * downloads, zero network — the report never talks to anything but itself. */
+/** UI.md §4 v2.3 Export dropdown — PDF (existing print pipeline), CSV and
+ * JSON (facts, credential-masked — Wi-Fi/recovery passwords etc.; text_content
+ * and PII export in cleartext, same as the on-screen report). All client-side
+ * Blob downloads, zero network — the report never talks to anything but itself. */
 
 function downloadBlob(filename, content, mime) {
   const blob = new Blob([content], { type: mime });
@@ -36,10 +37,28 @@ export function exportPdf() {
 }
 
 export function exportJson(payload, scanMetadata) {
-  // The raw scan payload, byte-for-byte as injected — the verbatim evidence
-  // record, deliberately NOT masked (docs/report-data-contract.md: masking
-  // is a frontend display rule, not a data-fidelity one).
-  downloadBlob(`${reportFileStem(scanMetadata)}.json`, JSON.stringify(payload, null, 2), "application/json");
+  // Product policy (locked): exports mask CREDENTIAL-shaped fields only
+  // (Wi-Fi/recovery passwords etc., same CREDENTIAL_KEY_PATTERN as the CSV
+  // export below) — text_content and PII export in CLEARTEXT, same as the
+  // on-screen report. This is otherwise the verbatim scan payload.
+  const masked = {
+    ...payload,
+    Facts: (payload.Facts ?? []).map((fact) => {
+      const fields = fact.Fields ?? {};
+      const maskedFields = {};
+      let anyMasked = false;
+      for (const [key, value] of Object.entries(fields)) {
+        if (CREDENTIAL_KEY_PATTERN.test(key) && value) {
+          maskedFields[key] = "•".repeat(8);
+          anyMasked = true;
+        } else {
+          maskedFields[key] = value;
+        }
+      }
+      return anyMasked ? { ...fact, Fields: maskedFields } : fact;
+    }),
+  };
+  downloadBlob(`${reportFileStem(scanMetadata)}.json`, JSON.stringify(masked, null, 2), "application/json");
 }
 
 /** Escapes one CSV field per RFC 4180, and defuses CSV/formula injection
@@ -64,10 +83,10 @@ function csvRow(cells) {
  * schemas (Wi-Fi passwords vs. network connections vs. installed apps), so a
  * single wide sheet would be ragged/sparse across the whole scan — long
  * format stays a clean rectangular table for every row regardless of which
- * sub-artifact it came from. Sensitive fields (password/passphrase/secret/
- * key, same SENSITIVE_KEY_PATTERN as the on-screen reveal toggle) export
- * MASKED — CSV is a data export, not a reveal control, and must not become a
- * way to exfiltrate what the UI otherwise makes an explicit click to see. */
+ * sub-artifact it came from. Credential fields (password/passphrase/secret/
+ * key, CREDENTIAL_KEY_PATTERN) export MASKED — text_content and PII export in
+ * cleartext (product policy, locked). CSV is a data export, not the on-screen
+ * report, and must not become a way to exfiltrate a raw credential value. */
 export function exportCsv(facts, scanMetadata) {
   let out = csvRow(["ModuleId", "SubArtifact", "Classification", "Field", "Value"]);
   for (const fact of facts) {
@@ -78,7 +97,7 @@ export function exportCsv(facts, scanMetadata) {
       continue;
     }
     for (const key of keys) {
-      const masked = SENSITIVE_KEY_PATTERN.test(key) ? "•".repeat(8) : (fields[key] ?? "");
+      const masked = CREDENTIAL_KEY_PATTERN.test(key) ? "•".repeat(8) : (fields[key] ?? "");
       out += csvRow([fact.ModuleId, fact.SubArtifact, fact.Classification, key, masked]);
     }
   }

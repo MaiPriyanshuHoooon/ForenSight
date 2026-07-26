@@ -68,18 +68,19 @@ public sealed class ReportGeneratorTests
     }
 
     /// <summary>
-    /// v2.3 added a client-side Export menu (src/report-template/src/modules/export.js) whose
-    /// CSV path is a new leak/attack surface: sensitive fields (Wi-Fi passwords etc.) must stay
-    /// masked in the export, and every cell must be defused against CSV/formula injection
-    /// (OWASP "CSV Injection" — a leading =, +, -, @, tab, or CR is a live formula in
-    /// Excel/Sheets over forensic evidence values like SSIDs and raw command output). There is
-    /// no JS test harness in this repo (Ponytail: no new framework for one check), so this
-    /// asserts the built, minified template.html — the artifact that actually ships — still
-    /// contains both the defusing regex and the mask, byte for byte, rather than trusting the
-    /// source file was rebuilt correctly.
+    /// v2.3 added a client-side Export menu (src/report-template/src/modules/export.js). Product
+    /// policy (locked): the on-screen report masks NOTHING (an investigator must see every field,
+    /// including extracted document content and PII, in cleartext) — only the CSV/JSON exports
+    /// mask CREDENTIAL-shaped fields (Wi-Fi/recovery passwords etc.), and every cell must be
+    /// defused against CSV/formula injection (OWASP "CSV Injection" — a leading =, +, -, @, tab,
+    /// or CR is a live formula in Excel/Sheets over forensic evidence values like SSIDs and raw
+    /// command output). There is no JS test harness in this repo (Ponytail: no new framework for
+    /// one check), so this asserts the built, minified template.html — the artifact that actually
+    /// ships — still contains both the defusing regex and the credential mask, byte for byte,
+    /// rather than trusting the source file was rebuilt correctly.
     /// </summary>
     [Fact]
-    public void Embedded_template_still_contains_csv_export_defusing_and_masking()
+    public void Embedded_template_still_contains_csv_export_defusing_and_credential_masking()
     {
         using var stream = typeof(ReportGenerator).Assembly
             .GetManifestResourceStream("ForenSight.Core.Resources.template.html");
@@ -90,7 +91,7 @@ public sealed class ReportGeneratorTests
         // Formula-injection defusing: leading-character test regex survives esbuild minification
         // (regex/string literals aren't renamed), same source as export.js's csvCell().
         Assert.Contains("[=+\\-@\\t\\r]", template);
-        // Sensitive-field masking: 8-dot mask (matches the on-screen reveal-toggle mask).
+        // Credential-field masking: 8-dot mask (CSV + JSON exports only, never the on-screen report).
         Assert.Contains("repeat(8)", template);
         Assert.Contains("•", template); // the mask character itself, U+2022 BULLET
         // The CSV export filename suffix, confirming the export path itself was actually built in.
@@ -98,21 +99,20 @@ public sealed class ReportGeneratorTests
     }
 
     /// <summary>
-    /// v2.4 added click-to-expand row detail (facts-table.js's <c>detailRow</c>), which renders
-    /// every field full-length — a second rendering path for the same sensitive values the
-    /// truncated table cell (<c>fieldCell</c>) already masks. Both call the SAME
-    /// <c>sensitiveValueNode</c> helper gated by the SAME <c>SENSITIVE_KEY_PATTERN</c> regex
-    /// (src/report-template/src/modules/facts-table.js, data.js) rather than each having its own
-    /// copy — so there is exactly one place a sensitive field could slip through unmasked, not
-    /// two independently-drifting ones. This is a string-level proxy, not proof of correctness in
-    /// itself, but it does pin the shared-mechanism shape: the built bundle has exactly as many
-    /// masking sites as the source does (one shared cell/detail masker in facts-table.js, one
-    /// separate CSV masker in export.js — already covered above), and exactly one canonical
-    /// sensitive-field regex. If a future change gave the detail row its own unmasked rendering,
-    /// or its own duplicate/looser pattern, these counts would move and this test would catch it.
+    /// Product policy (locked, docs/gateways/doc-ocr-content-extraction.md §6 Q7/Q9 superseded):
+    /// the on-screen report renders EVERY field in cleartext — no masking mechanism exists in
+    /// facts-table.js anymore (removed: the old sensitiveValueNode reveal-toggle + its
+    /// SENSITIVE_KEY_PATTERN gate on the table cell AND the click-to-expand detail row). Masking
+    /// is now an EXPORT-time-only concern (export.js's CSV + JSON builders), scoped to a
+    /// CREDENTIAL-only pattern (password/passphrase/secret/key) that deliberately does NOT match
+    /// PII or text_content. This pins the shipped bundle's shape: the credential regex appears
+    /// exactly once (shared by data.js's categorical-field picker and export.js's two maskers),
+    /// and exactly two mask sites exist — both in the export path, none in on-screen rendering.
+    /// If a future change reintroduced on-screen masking or a duplicate/looser export pattern,
+    /// these counts would move and this test would catch it.
     /// </summary>
     [Fact]
-    public void Embedded_template_detail_expansion_shares_masking_with_table_cell()
+    public void Embedded_template_masks_credentials_only_in_exports_never_on_screen()
     {
         using var stream = typeof(ReportGenerator).Assembly
             .GetManifestResourceStream("ForenSight.Core.Resources.template.html");
@@ -120,15 +120,38 @@ public sealed class ReportGeneratorTests
         using var reader = new StreamReader(stream!);
         var template = reader.ReadToEnd();
 
-        // Exactly one canonical "is this field sensitive" test in the whole bundle: the
-        // cell renderer and the new detail renderer both call it, rather than each carrying
-        // (or worse, drifting on) their own copy.
-        Assert.Equal(1, CountOccurrences(template, "password|passphrase|secret|key\\b/i"));
-        // Exactly two mask sites: the shared cell/detail masker (facts-table.js) and the CSV
-        // export masker (export.js, already pinned above). A third occurrence would mean the
-        // detail row grew its own separate (and unverified) masking copy.
+        // Exactly one canonical credential-pattern regex in the whole bundle.
+        Assert.Equal(1, CountOccurrences(template, "password|passphrase|secret|key\\b"));
+        // text_content is never referenced by any masking mechanism — it doesn't appear anywhere
+        // in the shipped bundle at all (no JS source string mentions it after this fix).
+        Assert.DoesNotContain("text_content", template);
+        // Exactly two mask sites, BOTH in export.js (CSV + JSON) — zero in facts-table.js, since
+        // on-screen rendering no longer masks anything.
         Assert.Equal(2, CountOccurrences(template, "repeat(8)"));
         Assert.Equal(2, CountOccurrences(template, "•")); // U+2022 BULLET, the mask glyph
+    }
+
+    /// <summary>
+    /// End-to-end proof (not just a string-level bundle check) that a document-content field and
+    /// a credential field both survive into the server-injected data island VERBATIM — the report
+    /// never redacts anything server-side; masking (credential-only) is entirely a client-side
+    /// EXPORT-time concern layered on top of this same raw payload, per the locked product policy.
+    /// </summary>
+    [Fact]
+    public async Task Text_content_and_credential_fields_are_both_present_unmasked_in_the_data_island()
+    {
+        using var dir = new TempDirectory();
+        var fields = new Dictionary<string, string?>
+        {
+            ["text_content"] = "the quick brown fox PLANTED-KEYWORD-123",
+            ["wifi_password"] = "cleartext-in-the-payload-hunter2",
+        };
+        await ReportGenerator.WriteAsync(dir.Path, SamplePayload(fields), CancellationToken.None);
+        var html = await File.ReadAllTextAsync(Path.Combine(dir.Path, "report.html"));
+        var island = IslandJson(html);
+
+        Assert.Contains("PLANTED-KEYWORD-123", island);
+        Assert.Contains("cleartext-in-the-payload-hunter2", island);
     }
 
     /// <summary>

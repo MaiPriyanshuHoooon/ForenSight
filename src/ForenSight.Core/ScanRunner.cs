@@ -43,12 +43,13 @@ public static class ScanRunner
         bool activeNetworkSweep = false,
         bool screenshot = false,
         bool captureRam = false,
+        bool contentExtraction = false,
         ILicenseGate? licenseGate = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
-            activeNetworkSweep, screenshot, captureRam, licenseGate);
+            activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -66,6 +67,7 @@ public static class ScanRunner
         bool activeNetworkSweep = false,
         bool screenshot = false,
         bool captureRam = false,
+        bool contentExtraction = false,
         ILicenseGate? licenseGate = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
@@ -110,6 +112,7 @@ public static class ScanRunner
             ActiveNetworkSweepOptIn = activeNetworkSweep,
             ScreenshotOptIn = screenshot,
             CaptureRamOptIn = captureRam,
+            ContentExtractionEnabled = contentExtraction,
         };
 
         progress.SetPhase("Initialization");

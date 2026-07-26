@@ -1,7 +1,7 @@
 import { el } from "./dom.js";
 import { chartCard } from "./kebab.js";
 import { statTile, widgetCard } from "./widgets.js";
-import { SENSITIVE_KEY_PATTERN, collectColumns, pickFilterFields, pickTimestampField } from "./data.js";
+import { collectColumns, pickFilterFields, pickTimestampField } from "./data.js";
 import { renderFactsBar, renderCategoryDonut, renderCategoryTreemap } from "./charts.js";
 import { categoricalColorMap, categoricalColorFor } from "./theme.js";
 import { makeColumnsResizable, estimateColumnWidth } from "./resizable-table.js";
@@ -18,41 +18,6 @@ function classificationBadge(classification) {
     { class: `text-[10px] font-medium uppercase tracking-[0.5px] px-2 py-0.5 rounded-full ${isAnomaly ? "severity-high" : "severity-low"}` },
     isAnomaly ? "Anomaly" : "Context"
   );
-}
-
-function sensitiveBadge() {
-  return el(
-    "span",
-    { class: "severity-medium text-[10px] font-medium uppercase tracking-[0.5px] px-2 py-0.5 rounded-full inline-flex items-center gap-1" },
-    "🔒 Sensitive"
-  );
-}
-
-/** Shared mask/reveal control for a cleartext credential value (Wi-Fi
- * passwords etc. pulled from Keychain/netsh) — used by both the truncated
- * table cell and the full-length row-detail area (UI.md §4 v2.4 item 8) so
- * the masking behavior can't drift between the two. `stopPropagation` on the
- * toggle keeps it from also triggering the row's click-to-expand. */
-function sensitiveValueNode(value) {
-  const revealed = el("span", { class: "hidden mono break-all" }, value);
-  const masked = el("span", {}, "•".repeat(8));
-  const toggle = el(
-    "button",
-    {
-      type: "button",
-      class: "ml-2 text-[11px] text-accent-cyan hover:text-glow-blue-light underline underline-offset-2",
-      onClick: (e) => {
-        e.stopPropagation();
-        const btn = e.currentTarget;
-        const showing = !revealed.classList.contains("hidden");
-        revealed.classList.toggle("hidden", showing);
-        masked.classList.toggle("hidden", !showing);
-        btn.textContent = showing ? "Reveal" : "Hide";
-      },
-    },
-    "Reveal"
-  );
-  return el("span", { class: "inline-flex items-center text-warning-amber" }, [masked, revealed, toggle]);
 }
 
 /** One truncated table cell (UI.md §4 v2.4 items 8-9): a data value renders
@@ -78,10 +43,7 @@ function truncatedCell(children) {
 
 function fieldCell(key, value) {
   if (value == null || value === "") return el("td", { class: "px-3 py-1.5 text-text-muted" }, [truncatedCell("—")]);
-  if (!SENSITIVE_KEY_PATTERN.test(key)) {
-    return el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary" }, [truncatedCell(value)]);
-  }
-  return el("td", { class: "px-3 py-1.5 text-[13px]" }, [truncatedCell([sensitiveValueNode(value)])]);
+  return el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary" }, [truncatedCell(value)]);
 }
 
 /** The click-to-expand detail row (UI.md §4 v2.4 item 8): every field, full
@@ -91,10 +53,9 @@ function fieldCell(key, value) {
 function detailRow(fact, columns) {
   const rows = columns.map((col) => {
     const value = fact.Fields?.[col];
-    let valueNode;
-    if (value == null || value === "") valueNode = el("span", { class: "text-text-muted" }, "—");
-    else if (SENSITIVE_KEY_PATTERN.test(col)) valueNode = sensitiveValueNode(value);
-    else valueNode = el("span", { class: "mono text-text-secondary break-all whitespace-pre-wrap" }, value);
+    const valueNode = value == null || value === ""
+      ? el("span", { class: "text-text-muted" }, "—")
+      : el("span", { class: "mono text-text-secondary break-all whitespace-pre-wrap" }, value);
     return el("div", { class: "grid grid-cols-[160px_1fr] gap-3 py-1.5 border-b border-border-rest/40 last:border-0" }, [
       el("span", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted pt-0.5 truncate" }, col),
       el("div", { class: "text-[13px]" }, [valueNode]),
@@ -292,12 +253,12 @@ function filterBar(container, { primaryControl, secondaryControl, timestampField
  * never every sub-module stacked on one scroll). Every value rendered here
  * comes from `fieldCell`/`detailRow`/`el`, which only ever set `textContent`
  * — no `innerHTML` path exists for fact-derived data anywhere in this
- * module. Sensitive columns (password/passphrase/secret/key) are excluded
- * from the search index below, matching the masking rule — search must not
- * be a way to exfiltrate a masked value. */
+ * module. Product policy (locked): the on-screen report masks NOTHING — the
+ * investigator sees every field, cleartext, including extracted document
+ * content and PII; only the CSV/JSON exports mask credential-shaped fields
+ * (export.js). Search below therefore indexes every column too. */
 export function renderSubModuleView(container, { moduleName, subArtifact, facts }) {
   const columns = collectColumns(facts);
-  const hasSensitive = columns.some((c) => SENSITIVE_KEY_PATTERN.test(c));
 
   // v2.5: order inverted — the sub-artifact title leads (and is enlarged
   // past the standard 24px page-title size, since this is the thing the
@@ -307,7 +268,6 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts 
     el("div", { class: "flex flex-wrap items-center gap-2 mb-1" }, [
       el("h1", { class: "text-[30px] font-semibold text-text-primary" }, subArtifact),
       classificationBadge(facts[0]?.Classification),
-      hasSensitive ? sensitiveBadge() : null,
       el("span", { class: "text-[13px] text-text-muted ml-auto" }, `${facts.length} fact(s)`),
     ])
   );
@@ -363,7 +323,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts 
   const thead = el("thead", {}, [theadRow]);
 
   const rowEntries = facts.map((fact) => {
-    const searchText = [subArtifact, ...columns.filter((c) => !SENSITIVE_KEY_PATTERN.test(c)).map((c) => fact.Fields?.[c] ?? "")].join(" ").toLowerCase();
+    const searchText = [subArtifact, ...columns.map((c) => fact.Fields?.[c] ?? "")].join(" ").toLowerCase();
     const row = el("tr", { class: "border-b border-border-rest/60 hover:bg-bg-tertiary/30 fact-row", dataset: { search: searchText } }, columns.map((c) => fieldCell(c, fact.Fields?.[c])));
     const detail = detailRow(fact, columns);
     // UI.md §4 v2.4 item 8 — click anywhere on the row to see every field

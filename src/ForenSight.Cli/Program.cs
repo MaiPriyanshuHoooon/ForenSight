@@ -82,6 +82,14 @@ var captureRamOption = new Option<bool>("--capture-ram")
                   "image ONLY to --output/external media. macOS has no physical image (Apple Silicon) " +
                   "— it collects logical volatile state instead. Off by default.",
 };
+var contentExtractionOption = new Option<bool>("--content-extraction")
+{
+    Description = "OPT-IN: Lab-Mode Document + OCR Content Extraction (docs/gateways/doc-ocr-content-" +
+                  "extraction.md §6). Requires --lab too — Lab Mode alone does not enable it. Parses " +
+                  "PDF/Office/RTF/text/EML/MSG bodies (+bounded-depth attachments) under --target and, " +
+                  "for images/scanned PDFs, OCRs via a vendored sidecar tesseract/pdfium CLI. Off by " +
+                  "default (no extra file-body reads without it).",
+};
 var licenseOption = new Option<string?>("--license")
 {
     Description = "Path to the signed USB-bound licence file (docs/gateways/licensing.md §15). REQUIRED " +
@@ -101,6 +109,7 @@ scanCommand.Options.Add(bitlockerKeyOption);
 scanCommand.Options.Add(activeNetworkSweepOption);
 scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
+scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(licenseOption);
 
 scanCommand.SetAction(async (parseResult, cancellationToken) =>
@@ -117,6 +126,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var activeNetworkSweep = parseResult.GetValue(activeNetworkSweepOption);
         var screenshot = parseResult.GetValue(screenshotOption);
         var captureRam = parseResult.GetValue(captureRamOption);
+        var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var license = parseResult.GetValue(licenseOption);
 
         var footprint = new FootprintLog();
@@ -187,7 +197,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         // render report". Analyzers come from the registry OS-unfiltered (they are OS-agnostic).
         var result = await ScanRunner.RunAsync(
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
-            encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, gate);
+            encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");
