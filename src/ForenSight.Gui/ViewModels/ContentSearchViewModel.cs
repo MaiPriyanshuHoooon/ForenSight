@@ -9,12 +9,12 @@ using ForenSight.Modules.Search;
 
 namespace ForenSight.Gui.ViewModels;
 
-/// <summary>One module-id checkbox in the Q2 scope facet — self-populated from
-/// <see cref="ContentIndexSession.AvailableModules"/> (<c>SELECT DISTINCT module_id</c>), never a
-/// hardcoded module/OS list.</summary>
-public sealed partial class ModuleFacetItem : ObservableObject
+/// <summary>One checkbox in a self-populating scope facet — reused for BOTH the Q2 module facet and the
+/// hierarchical sub-artifact facet (structurally identical: a label + a checked state), so there's one
+/// item type instead of two near-duplicates.</summary>
+public sealed partial class FacetItem : ObservableObject
 {
-    public required string ModuleId { get; init; }
+    public required string Value { get; init; }
     [ObservableProperty] private bool _isChecked;
 }
 
@@ -48,10 +48,27 @@ public sealed class SearchHitItem
         }
     }
 
-    /// <summary>Short pill label from the core's staleness CATEGORY ("Unchanged"/"Changed"/"Unknown").
-    /// The full plain-English line is <see cref="StalenessMessage"/> (§6 Q8) — surfaced for a future
-    /// detail/tooltip; the pill stays short.</summary>
-    public string StalenessLabel => Hit.Staleness == StalenessResolver.Unknown ? "Not checked" : Hit.Staleness;
+    /// <summary>The stored severity FROZEN into the index at scan time (Fact.Severity, not a live
+    /// judgment) — mapped onto UI.md's four fixed tiers. Null when the fact type was never scored, in
+    /// which case no badge renders (<see cref="HasSeverity"/>).</summary>
+    private (string? Tier, string? Label) Severity => SeverityTier.Map(Hit.Severity);
+    public string? SeverityLabel => Severity.Label;
+    public bool HasSeverity => SeverityLabel is not null;
+    public bool IsSeverityLow => Severity.Tier == "low";
+    public bool IsSeverityMedium => Severity.Tier == "medium";
+    public bool IsSeverityHigh => Severity.Tier == "high";
+    public bool IsSeverityCritical => Severity.Tier == "critical";
+
+    /// <summary>Short, calm pill text — never the bare word "Unknown". Before the operator verifies
+    /// against evidence, every hit is honestly "Not yet verified" (informative, not alarming); after a
+    /// verify pass, the core's real category drives a plain result. The core's full plain-English
+    /// <see cref="StalenessMessage"/> (§6 Q8) is kept for a tooltip, not lost.</summary>
+    public string StalenessLabel => Hit.Staleness switch
+    {
+        StalenessResolver.Unchanged => "Unchanged since indexing",
+        StalenessResolver.Changed => "⚠ Changed after indexing",
+        _ => "Not yet verified",
+    };
     public string StalenessMessage => Hit.StalenessMessage;
     public bool IsFresh => Hit.Staleness == StalenessResolver.Unchanged;
     public bool IsStale => Hit.Staleness == StalenessResolver.Changed;
@@ -64,8 +81,9 @@ public sealed class SearchHitItem
 /// content-index.fts.db and search it, with NO scan running" application mode. A thin shell over
 /// <see cref="ContentIndexSession"/>: every decrypt/verify/query/staleness decision is made by the core,
 /// this VM only marshals inputs in and results out. Mirrors the CLI `search` verb's behaviour exactly —
-/// same refusal-is-loud discipline (Q8), same provenance stamp, same "staleness not checked, no current
-/// evidence in this session" posture, same BM25/snippet/paging shape (Q4/Q5).
+/// same refusal-is-loud discipline (Q8), same provenance stamp, same BM25/snippet/paging shape (Q4/Q5),
+/// and the same `--evidence-root` re-hash semantics for staleness (via the shared
+/// <see cref="ContentIndexSession.EvidenceHashLookup"/>).
 /// </summary>
 public sealed partial class ContentSearchViewModel : ViewModelBase
 {
@@ -89,13 +107,26 @@ public sealed partial class ContentSearchViewModel : ViewModelBase
     /// <see cref="IsOpen"/> stays false.</summary>
     [ObservableProperty] private string? _refusalReason;
 
-    /// <summary>Fixed text once open — this screen has no live scan to compare against, so staleness
-    /// is honestly "not checked" here (mirrors the CLI `search` verb's identical banner).</summary>
-    [ObservableProperty] private string? _currencyBanner;
-
     public ObservableCollection<string> Disclosures { get; } = new();
     public ObservableCollection<string> ProvenanceLines { get; } = new();
-    public ObservableCollection<ModuleFacetItem> ModuleFacets { get; } = new();
+
+    // Q2 hierarchical facet: modules self-populate from the index; sub-artifacts re-populate scoped to
+    // whichever modules are checked (empty selection = every sub-artifact in the index).
+    public ObservableCollection<FacetItem> ModuleFacets { get; } = new();
+    public ObservableCollection<FacetItem> SubArtifactFacets { get; } = new();
+
+    // ---- evidence-root verify flow (replaces the old flat "Unknown" staleness banner) --------------
+    [ObservableProperty]
+    private string? _evidenceRoot;
+
+    public bool IsEvidenceConnected => EvidenceRoot is not null;
+    public string EvidenceConnectedLabel => $"Evidence connected: {EvidenceRoot}";
+
+    partial void OnEvidenceRootChanged(string? value)
+    {
+        OnPropertyChanged(nameof(IsEvidenceConnected));
+        OnPropertyChanged(nameof(EvidenceConnectedLabel));
+    }
 
     // ---- query ------------------------------------------------------------------------------
     [ObservableProperty] private string _query = "";
@@ -124,8 +155,9 @@ public sealed partial class ContentSearchViewModel : ViewModelBase
         Disclosures.Clear();
         ProvenanceLines.Clear();
         ModuleFacets.Clear();
+        SubArtifactFacets.Clear();
         Hits.Clear();
-        CurrencyBanner = null;
+        EvidenceRoot = null;
         InvalidQueryMessage = null;
         Offset = 0;
 
@@ -165,10 +197,12 @@ public sealed partial class ContentSearchViewModel : ViewModelBase
                 ProvenanceLines.Add($"indexed modules: {string.Join(", ", _session.AvailableModules)}");
 
                 foreach (var m in _session.AvailableModules)
-                    ModuleFacets.Add(new ModuleFacetItem { ModuleId = m });
-
-                CurrencyBanner = "STALENESS NOT CHECKED — no current evidence is available in this " +
-                    "\"open a saved index\" session; hits reflect the evidence exactly as it was AT INDEX BUILD TIME.";
+                {
+                    var item = new FacetItem { Value = m };
+                    item.PropertyChanged += OnModuleFacetChanged;
+                    ModuleFacets.Add(item);
+                }
+                RefreshSubArtifactFacets(); // initial population: no module checked yet = every sub-artifact
 
                 IsOpen = true;
                 IsOpening = false;
@@ -216,17 +250,62 @@ public sealed partial class ContentSearchViewModel : ViewModelBase
 
         IsOpen = false;
         RefusalReason = null;
-        CurrencyBanner = null;
+        EvidenceRoot = null;
         InvalidQueryMessage = null;
         Offset = 0;
         Disclosures.Clear();
         ProvenanceLines.Clear();
+        foreach (var item in ModuleFacets)
+            item.PropertyChanged -= OnModuleFacetChanged;
         ModuleFacets.Clear();
+        SubArtifactFacets.Clear();
         Hits.Clear();
         OnPropertyChanged(nameof(PageLabel));
         NextPageCommand.NotifyCanExecuteChanged();
         PrevPageCommand.NotifyCanExecuteChanged();
     }
+
+    // ---- Q2 hierarchical facet ------------------------------------------------------------------
+
+    private void OnModuleFacetChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(FacetItem.IsChecked))
+            RefreshSubArtifactFacets();
+    }
+
+    /// <summary>Re-populate the sub-artifact facet, scoped to whichever modules are checked (empty
+    /// selection = every sub-artifact in the index — <c>SubArtifactsForModules</c>'s own "no scope"
+    /// rule). Self-populating from the index, never a hardcoded list. Rebuilding on every module-facet
+    /// change is the simplest correct behaviour; it does mean a sub-artifact check resets when the
+    /// module scope changes, which is an acceptable v1 rough edge, not a correctness issue.</summary>
+    private void RefreshSubArtifactFacets()
+    {
+        SubArtifactFacets.Clear();
+        if (_session is null)
+            return;
+
+        var selectedModules = ModuleFacets.Where(m => m.IsChecked).Select(m => m.Value).ToArray();
+        foreach (var sa in _session.SubArtifactsForModules(selectedModules))
+            SubArtifactFacets.Add(new FacetItem { Value = sa });
+    }
+
+    // ---- evidence-root verify flow --------------------------------------------------------------
+
+    /// <summary>Called from the view's folder-picker code-behind once the operator chooses (or changes)
+    /// the evidence root. Re-runs the CURRENT query with a live hash lookup wired in — every hit's pill
+    /// updates in place, exactly like a normal search re-run.</summary>
+    public async Task VerifyAgainstEvidenceAsync(string root)
+    {
+        EvidenceRoot = root;
+        await SearchInternalAsync();
+    }
+
+    /// <summary>Builds the <c>currentHashLookup</c> the core's <see cref="ContentIndexSession.Search"/>
+    /// takes — null when evidence isn't connected (staleness stays honestly "not yet verified"), else the
+    /// SAME shared resolve+hash helper the CLI's <c>--evidence-root</c> path uses
+    /// (<see cref="ContentIndexSession.EvidenceHashLookup"/>), so GUI and CLI verify identically.</summary>
+    private Func<string, string?>? BuildHashLookup()
+        => EvidenceRoot is null ? null : ContentIndexSession.EvidenceHashLookup(EvidenceRoot);
 
     // ---- search / page ------------------------------------------------------------------------
 
@@ -274,18 +353,19 @@ public sealed partial class ContentSearchViewModel : ViewModelBase
             return;
         }
 
-        var scope = ModuleFacets.Where(m => m.IsChecked).Select(m => m.ModuleId).ToArray();
+        var moduleScope = ModuleFacets.Where(m => m.IsChecked).Select(m => m.Value).ToArray();
+        var subArtifactScope = SubArtifactFacets.Where(s => s.IsChecked).Select(s => s.Value).ToArray();
         var limit = Limit;
         var offset = Offset;
+        var hashLookup = BuildHashLookup(); // null unless the evidence root is connected
 
         IsSearching = true;
         try
         {
-            // Search() is synchronous CPU/IO work over SQLite FTS5 — offload it so a large index
-            // (Q10: up to a disclosed soft cap) never freezes the UI thread.
-            // subArtifactScope null = all sub-artifacts for now; the hierarchical module→sub-artifact
-            // facet + severity badge + verify-flow are the pending desktop-gui enhancement round.
-            var response = await Task.Run(() => session.Search(query, scope, null, limit, offset), token);
+            // Search() (and, when connected, the per-hit re-hash) is synchronous CPU/IO work — offload it
+            // so a large index (Q10) or a slow evidence drive never freezes the UI thread.
+            var response = await Task.Run(
+                () => session.Search(query, moduleScope, subArtifactScope, limit, offset, hashLookup), token);
             if (token.IsCancellationRequested)
                 return;
 
@@ -310,7 +390,7 @@ public sealed partial class ContentSearchViewModel : ViewModelBase
         }
         catch (OperationCanceledException)
         {
-            // superseded by a newer search/page request — nothing to show.
+            // superseded by a newer search/page/verify request — nothing to show.
         }
         catch (Exception ex)
         {

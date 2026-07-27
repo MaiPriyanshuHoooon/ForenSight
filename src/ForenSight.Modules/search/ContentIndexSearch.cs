@@ -241,6 +241,42 @@ public sealed class ContentIndexSession : IDisposable
     public IReadOnlyList<string> SubArtifactsForModules(IReadOnlyCollection<string>? modules)
         => ReadDistinct(_connection, "sub_artifact", modules);
 
+    /// <summary>Build the on-demand current-evidence SHA-256 lookup for the staleness/verify flow (Q8),
+    /// shared by the CLI <c>search</c> verb and the GUI so the re-root + re-hash logic lives in ONE place.
+    /// Re-roots a stored source path under a now-mounted <paramref name="evidenceRoot"/> and re-hashes it
+    /// read-only (standard-API reads touch atime — same posture as the original scan; mtime/ctime never
+    /// mutated). Returns null for a hit whose source isn't found under the root, so the core reports the
+    /// staleness as honestly undetermined rather than forcing a false answer.</summary>
+    // ponytail: relative-path re-rooting is heuristic (exact path, else root+non-root-remainder) —
+    // the index doesn't store the original scan root; add a stored root + precise remap if it matters.
+    public static Func<string, string?> EvidenceHashLookup(string evidenceRoot)
+    {
+        return src =>
+        {
+            var resolved = ResolveUnderRoot(src, evidenceRoot);
+            return resolved is null ? null : Sha256File(resolved);
+        };
+
+        static string? ResolveUnderRoot(string src, string root)
+        {
+            if (File.Exists(src)) return src; // evidence still mounted at the same absolute path
+            var rel = src.TrimStart('/', '\\');
+            if (rel.Length > 1 && rel[1] == ':') rel = rel[2..].TrimStart('/', '\\'); // strip a Windows drive
+            var joined = Path.Combine(root, rel);
+            return File.Exists(joined) ? joined : null;
+        }
+
+        static string? Sha256File(string path)
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        }
+    }
+
     /// <summary>Distinct non-null values of <paramref name="column"/> (one of our own literal column names —
     /// never user input, so safe to interpolate), optionally scoped to <c>module_id IN (…)</c> with the
     /// scope values ALWAYS bound. Self-populates the Q2 scope facets from the index itself.</summary>

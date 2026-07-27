@@ -75,7 +75,11 @@
       </ScrollViewer>
 
       <!-- ==================== OPEN — provenance, facet, query, results ======================= -->
-      <Grid RowDefinitions="Auto,Auto,Auto,*" IsVisible="{Binding IsOpen}">
+      <!-- One outer ScrollViewer over the whole open view: the top chrome (provenance/query/facets)
+           can be tall, so the entire screen scrolls as a unit rather than starving the results below
+           the fold with no way to reach them. -->
+      <ScrollViewer IsVisible="{Binding IsOpen}">
+        <StackPanel Spacing="12">
 
         <!-- Provenance / currency stamp (Q8) — STATIC chrome, read once per open. -->
         <Border Grid.Row="0" Classes="glassCard" Padding="16" Margin="0,0,0,12">
@@ -89,8 +93,20 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <TextBlock Text="{Binding CurrencyBanner}" Classes="caption" TextWrapping="Wrap"
-                         Foreground="{StaticResource WarningAmberBrush}" Margin="0,6,0,0" />
+              <!-- Interactive verify flow (replaces the old flat "Unknown" staleness banner) — a
+                   neutral, styled call-to-action instead of a dead-end status word. -->
+              <Grid ColumnDefinitions="*,Auto" Margin="0,8,0,0" IsVisible="{Binding !IsEvidenceConnected}">
+                <TextBlock Grid.Column="0" Classes="caption" TextWrapping="Wrap" VerticalAlignment="Center"
+                           Text="Evidence not connected — connect the evidence drive to verify these files haven't changed." />
+                <Button Grid.Column="1" Classes="ghost" Content="Verify against evidence…" Click="OnVerifyClicked"
+                        IsEnabled="{Binding !IsSearching}" Margin="12,0,0,0" />
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" Margin="0,8,0,0" IsVisible="{Binding IsEvidenceConnected}">
+                <TextBlock Grid.Column="0" Classes="caption mono" TextWrapping="Wrap" VerticalAlignment="Center"
+                           Text="{Binding EvidenceConnectedLabel}" />
+                <Button Grid.Column="1" Classes="ghost" Content="Change evidence root…" Click="OnVerifyClicked"
+                        IsEnabled="{Binding !IsSearching}" Margin="12,0,0,0" />
+              </Grid>
             </StackPanel>
             <Button Grid.Column="1" Classes="ghost" Content="Close index" Command="{Binding CloseIndexCommand}" VerticalAlignment="Top" />
           </Grid>
@@ -105,28 +121,48 @@
           </Border>
         </Grid>
 
-        <!-- Q2 scope facet — self-populated checkboxes, STATIC chrome. -->
+        <!-- Q2 hierarchical scope facet — self-populated checkboxes, STATIC chrome. Sub-artifacts
+             re-populate scoped to whichever modules are checked. -->
         <Border Grid.Row="2" Classes="glassCard" Padding="14" Margin="0,0,0,12" IsVisible="{Binding ModuleFacets.Count}">
-          <StackPanel Spacing="8">
-            <TextBlock Text="SCOPE — MODULES (none checked = search all indexed modules)" Classes="microLabel" />
-            <ItemsControl ItemsSource="{Binding ModuleFacets}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <WrapPanel />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <CheckBox Content="{Binding ModuleId}" IsChecked="{Binding IsChecked}" Margin="0,0,18,6" />
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+          <StackPanel Spacing="12">
+            <StackPanel Spacing="8">
+              <TextBlock Text="SCOPE — MODULES (none checked = search all indexed modules)" Classes="microLabel" />
+              <ItemsControl ItemsSource="{Binding ModuleFacets}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <CheckBox Content="{Binding Value}" IsChecked="{Binding IsChecked}" Margin="0,0,18,6" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+
+            <StackPanel Spacing="8" IsVisible="{Binding SubArtifactFacets.Count}">
+              <TextBlock Text="SCOPE — SUB-ARTIFACTS (scoped to the modules above; none checked = all)" Classes="microLabel" />
+              <ItemsControl ItemsSource="{Binding SubArtifactFacets}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <CheckBox Content="{Binding Value}" IsChecked="{Binding IsChecked}" Margin="0,0,18,6" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
           </StackPanel>
         </Border>
 
-        <!-- Results — LIVE-updating surface: solid fill, explicitly no blur (UI.md §3/§10). -->
-        <Border Grid.Row="3" Classes="liveSurface" Padding="0">
-          <Grid RowDefinitions="Auto,*,Auto">
+        <!-- Results — LIVE-updating surface: solid fill, explicitly no blur (UI.md §3/§10). Flows in the
+             outer ScrollViewer (no nested scroll); MinHeight keeps it usable when there are few hits. -->
+        <Border Grid.Row="3" Classes="liveSurface" Padding="0" MinHeight="260">
+          <Grid RowDefinitions="Auto,Auto,Auto">
 
             <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
               <Grid ColumnDefinitions="*,Auto">
@@ -137,7 +173,7 @@
               </Grid>
             </Border>
 
-            <ScrollViewer Grid.Row="1" Padding="14">
+            <Border Grid.Row="1" Padding="14">
               <StackPanel Spacing="10">
                 <TextBlock Text="No hits yet — type a query above and press Search."
                            Classes="caption" IsVisible="{Binding !Hits.Count}" />
@@ -155,12 +191,25 @@
                         <StackPanel Spacing="6">
                           <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0" Text="{Binding ModuleLabel}" Classes="cardHeading" />
-                            <!-- Staleness flag per hit (Q8). Fresh = active (green) pill, Stale = inactive
-                                 (rose) pill, Unknown (this screen has no live evidence to compare — always
-                                 the case with no scan running) = neutral, no severity-tier color reused. -->
-                            <Border Grid.Column="1" Classes="statusPill" Classes.active="{Binding IsFresh}" Classes.inactive="{Binding IsStale}">
-                              <TextBlock Text="{Binding StalenessLabel}" FontSize="11" FontWeight="SemiBold" />
-                            </Border>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                              <!-- Severity badge (§1 fixed tiers). Frozen into the index at scan time; the
+                                   three Critical* variants share the critical color but keep distinct labels.
+                                   Hidden when the index carries no severity for this hit. -->
+                              <Border Classes="statusPill"
+                                      Classes.severity-low="{Binding IsSeverityLow}"
+                                      Classes.severity-medium="{Binding IsSeverityMedium}"
+                                      Classes.severity-high="{Binding IsSeverityHigh}"
+                                      Classes.severity-critical="{Binding IsSeverityCritical}"
+                                      IsVisible="{Binding HasSeverity}">
+                                <TextBlock Text="{Binding SeverityLabel}" FontSize="11" FontWeight="SemiBold" />
+                              </Border>
+                              <!-- Staleness flag per hit (Q8). Fresh = active (green) pill, Stale = inactive
+                                   (rose) pill, Unknown (this screen has no live evidence to compare — always
+                                   the case with no scan running) = neutral, no severity-tier color reused. -->
+                              <Border Classes="statusPill" Classes.active="{Binding IsFresh}" Classes.inactive="{Binding IsStale}">
+                                <TextBlock Text="{Binding StalenessLabel}" FontSize="11" FontWeight="SemiBold" />
+                              </Border>
+                            </StackPanel>
                           </Grid>
 
                           <TextBlock Text="{Binding SourcePath}" Classes="mono caption" TextWrapping="Wrap"
@@ -187,7 +236,7 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
               </StackPanel>
-            </ScrollViewer>
+            </Border>
 
             <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="14,10">
               <TextBlock Grid.Column="0" Text="{Binding PageLabel}" Classes="caption" VerticalAlignment="Center" />
@@ -197,7 +246,8 @@
           </Grid>
         </Border>
 
-      </Grid>
+        </StackPanel>
+      </ScrollViewer>
     </Panel>
   </Grid>
 </UserControl>

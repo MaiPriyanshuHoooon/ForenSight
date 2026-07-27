@@ -476,11 +476,7 @@ searchCommand.SetAction(async (parseResult, ct) =>
             $"Staleness check ON: current evidence re-hashed under '{evidenceRoot}' (read-only; standard-API " +
             "reads touch atime on the re-hashed files — same posture as the original scan — mtime/ctime untouched).");
         Console.WriteLine($"STALENESS: checking each hit against current evidence under '{evidenceRoot}'.");
-        currentHashLookup = src =>
-        {
-            var resolved = ResolveUnderRoot(src, evidenceRoot!);
-            return resolved is null ? null : Sha256File(resolved);
-        };
+        currentHashLookup = ForenSight.Modules.Search.ContentIndexSession.EvidenceHashLookup(evidenceRoot!);
     }
     else
     {
@@ -519,28 +515,8 @@ searchCommand.SetAction(async (parseResult, ct) =>
     Console.WriteLine();
     Console.WriteLine($"Next page: --offset {offset + response.Hits.Count} --limit {limit}");
     return 0;
-
-    // --- local helpers for --evidence-root re-hashing (no-atime read-only; stdlib SHA-256) ---------
-    // ponytail: relative-path re-rooting is heuristic (exact path, else root+non-root-remainder) —
-    // the index doesn't store the original scan root; add a stored root + precise remap if it matters.
-    static string? ResolveUnderRoot(string src, string root)
-    {
-        if (File.Exists(src)) return src; // evidence still mounted at the same absolute path
-        var rel = src.TrimStart('/', '\\');
-        if (rel.Length > 1 && rel[1] == ':') rel = rel[2..].TrimStart('/', '\\'); // strip a Windows drive
-        var joined = Path.Combine(root, rel);
-        return File.Exists(joined) ? joined : null;
-    }
-
-    static string? Sha256File(string path)
-    {
-        try
-        {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fs)).ToLowerInvariant();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-    }
+    // --evidence-root re-rooting + read-only SHA-256 now live in the shared
+    // ContentIndexSession.EvidenceHashLookup (one copy for both the CLI and the GUI verify flow).
 });
 root.Subcommands.Add(searchCommand);
 
