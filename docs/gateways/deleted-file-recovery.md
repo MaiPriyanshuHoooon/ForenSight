@@ -1,7 +1,9 @@
 # Gateway #11 — Deleted-File Recovery
 
-> **Status:** 🟡 GATEWAY DRAFTED — AWAITING APPROVAL (2026-07-27). Structural gap analysis + blueprint
-> comparison below; no implementation code until this is approved or modified per Planning.md §0.1.
+> **Status:** ✅ APPROVED 2026-07-27 — **Option B** (Recycle Bin/Trash parser + NTFS `$MFT` deleted-entry
+> recovery; carving deferred to a future Gateway #12). Build deferred until the user gives the go-ahead —
+> no implementation code starts before that signal. The step-by-step C# architecture plan is the next
+> artifact when the build is greenlit.
 >
 > This review inherits the locked decisions of Gateways #1–#10 and does not re-argue them: the
 > **collectors-emit-facts / analyzers-score** split, the **read-only + no-timestamp-mutation** pillar
