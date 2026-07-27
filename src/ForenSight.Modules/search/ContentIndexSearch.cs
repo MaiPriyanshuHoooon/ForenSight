@@ -209,7 +209,8 @@ public sealed class ContentIndexSession : IDisposable
                     Truncated: reader.IsDBNull(7) ? null : reader.GetString(7),
                     Snippet: reader.IsDBNull(8) ? "" : reader.GetString(8),
                     Staleness: staleCat,
-                    StalenessMessage: staleMsg));
+                    StalenessMessage: staleMsg,
+                    Severity: reader.IsDBNull(9) ? null : reader.GetString(9)));
             }
         }
         catch (SqliteException ex)
@@ -235,16 +236,38 @@ public sealed class ContentIndexSession : IDisposable
         return stamp;
     }
 
-    private static List<string> ReadDistinctModules(SqliteConnection cn)
+    /// <summary>Distinct sub-artifacts present under the given module(s) — for the hierarchical
+    /// module→sub-artifact GUI facet (Q2 amended). Empty/null scope ⇒ every sub-artifact in the index.</summary>
+    public IReadOnlyList<string> SubArtifactsForModules(IReadOnlyCollection<string>? modules)
+        => ReadDistinct(_connection, "sub_artifact", modules);
+
+    /// <summary>Distinct non-null values of <paramref name="column"/> (one of our own literal column names —
+    /// never user input, so safe to interpolate), optionally scoped to <c>module_id IN (…)</c> with the
+    /// scope values ALWAYS bound. Self-populates the Q2 scope facets from the index itself.</summary>
+    private static List<string> ReadDistinct(SqliteConnection cn, string column, IReadOnlyCollection<string>? moduleScope)
     {
-        var modules = new List<string>();
+        var values = new List<string>();
         using var cmd = cn.CreateCommand();
-        cmd.CommandText = "SELECT DISTINCT module_id FROM content WHERE module_id IS NOT NULL ORDER BY module_id;";
+        var scope = "";
+        if (moduleScope is { Count: > 0 })
+        {
+            var names = new List<string>();
+            var i = 0;
+            foreach (var m in moduleScope)
+            {
+                var name = $"$m{i++}";
+                names.Add(name);
+                var p = cmd.CreateParameter(); p.ParameterName = name; p.Value = m; cmd.Parameters.Add(p);
+            }
+            scope = $" AND module_id IN ({string.Join(",", names)})";
+        }
+        cmd.CommandText =
+            $"SELECT DISTINCT {column} FROM content WHERE {column} IS NOT NULL{scope} ORDER BY {column};";
         using var r = cmd.ExecuteReader();
         while (r.Read())
             if (!r.IsDBNull(0))
-                modules.Add(r.GetString(0));
-        return modules;
+                values.Add(r.GetString(0));
+        return values;
     }
 
     private static void TryDelete(string path)

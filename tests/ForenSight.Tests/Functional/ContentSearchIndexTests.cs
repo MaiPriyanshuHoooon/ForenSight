@@ -15,7 +15,8 @@ namespace ForenSight.Tests.Functional;
 /// </summary>
 public sealed class ContentSearchIndexTests
 {
-    private static Fact ContentFact(string module, string sub, string path, string method, string body, string? sha = null)
+    private static Fact ContentFact(string module, string sub, string path, string method, string body,
+        string? sha = null, Severity? severity = null)
     {
         var fields = new Dictionary<string, string?>
         {
@@ -25,7 +26,7 @@ public sealed class ContentSearchIndexTests
             ["truncated"] = "False",
         };
         if (sha is not null) fields["sha256"] = sha;
-        return new Fact(module, sub, FactClassification.SystemContextMetric, fields);
+        return new Fact(module, sub, FactClassification.SystemContextMetric, fields, severity);
     }
 
     private static async Task<string> BuildIndexAsync(string dir, string passphrase, IReadOnlyList<Fact> facts)
@@ -112,7 +113,7 @@ public sealed class ContentSearchIndexTests
         Assert.Equal("3", session.ProvenanceStamp["source_fact_count"]);
         Assert.Contains("crossplatform.contentextraction", session.AvailableModules);
 
-        var resp = session.Search("\"wire transfer\"", null, 20, 0);
+        var resp = session.Search("\"wire transfer\"", null, null, 20, 0);
         Assert.True(resp.Ok);
         var hit = Assert.Single(resp.Hits);
         Assert.Equal("/ev/wire.docx", hit.SourcePath);
@@ -121,7 +122,7 @@ public sealed class ContentSearchIndexTests
         Assert.DoesNotContain("grocery", hit.Snippet); // NEVER the full/other body (Q5)
 
         // boolean query across two docs, ranked
-        var both = session.Search("wire", null, 20, 0);
+        var both = session.Search("wire", null, null, 20, 0);
         Assert.True(both.Ok);
         Assert.Equal(2, both.Hits.Count); // wire.docx + browser "wire fencing"
     }
@@ -139,12 +140,44 @@ public sealed class ContentSearchIndexTests
         var opened = await ContentIndexSession.OpenAsync(indexPath, "pw", null, new FootprintLog(), CancellationToken.None);
         using var session = opened.Session!;
 
-        var all = session.Search("keyword", null, 20, 0);
+        var all = session.Search("keyword", null, null, 20, 0);
         Assert.Equal(2, all.Hits.Count);
 
-        var scoped = session.Search("keyword", new[] { "crossplatform.browser" }, 20, 0);
+        var scoped = session.Search("keyword", new[] { "crossplatform.browser" }, null, 20, 0);
         var only = Assert.Single(scoped.Hits);
         Assert.Equal("crossplatform.browser", only.ModuleId);
+    }
+
+    [Fact]
+    public async Task Sub_artifact_facet_narrows_and_severity_and_hierarchy_surface()
+    {
+        using var dir = new TempDirectory();
+        var facts = new List<Fact>
+        {
+            ContentFact("crossplatform.browser", "History", "https://t/x", "browser", "target keyword alpha"),
+            ContentFact("crossplatform.browser", "Downloads", "https://t/y", "browser", "target keyword alpha",
+                severity: Severity.High),
+        };
+        var indexPath = await BuildIndexAsync(dir.Path, "pw", facts);
+        var opened = await ContentIndexSession.OpenAsync(indexPath, "pw", null, new FootprintLog(), CancellationToken.None);
+        using var session = opened.Session!;
+
+        // Sub-artifact facet narrows (Q2 amended) — independent of the module facet.
+        var downloads = session.Search("keyword", null, new[] { "Downloads" }, 20, 0);
+        var hit = Assert.Single(downloads.Hits);
+        Assert.Equal("Downloads", hit.SubArtifact);
+        // Severity frozen at index-build surfaces on the hit (amended Q5).
+        Assert.Equal("High", hit.Severity);
+
+        // Unscoped search sees both sub-artifacts; the frozen-null severity stays null.
+        var all = session.Search("keyword", null, null, 20, 0);
+        Assert.Equal(2, all.Hits.Count);
+        Assert.Contains(all.Hits, h => h.SubArtifact == "History" && h.Severity is null);
+
+        // Hierarchical facet: sub-artifacts scoped to the picked module self-populate from the index.
+        var subs = session.SubArtifactsForModules(new[] { "crossplatform.browser" });
+        Assert.Contains("History", subs);
+        Assert.Contains("Downloads", subs);
     }
 
     [Fact]
@@ -158,7 +191,7 @@ public sealed class ContentSearchIndexTests
         var opened = await ContentIndexSession.OpenAsync(indexPath, "pw", null, new FootprintLog(), CancellationToken.None);
         using var session = opened.Session!;
 
-        var resp = session.Search("\"unbalanced quote", null, 20, 0); // malformed FTS5 MATCH
+        var resp = session.Search("\"unbalanced quote", null, null, 20, 0); // malformed FTS5 MATCH
         Assert.False(resp.Ok);
         Assert.NotNull(resp.InvalidQueryMessage);
         Assert.Contains("Invalid query", resp.InvalidQueryMessage);
@@ -237,7 +270,7 @@ public sealed class ContentSearchIndexTests
             "/ev/edited.txt" => "9999",
             _ => null,
         };
-        var resp = session.Search("alpha", null, 20, 0, Lookup);
+        var resp = session.Search("alpha", null, null, 20, 0, Lookup);
         Assert.True(resp.Ok);
         var same = resp.Hits.Single(h => h.SourcePath == "/ev/same.txt");
         var edited = resp.Hits.Single(h => h.SourcePath == "/ev/edited.txt");
@@ -245,7 +278,7 @@ public sealed class ContentSearchIndexTests
         Assert.Equal(StalenessResolver.Changed, edited.Staleness);
 
         // no lookup ⇒ every hit reports "not connected" (baseline exists but nothing to compare to)
-        var noEvidence = session.Search("alpha", null, 20, 0);
+        var noEvidence = session.Search("alpha", null, null, 20, 0);
         Assert.All(noEvidence.Hits, h => Assert.Equal(StalenessResolver.Unknown, h.Staleness));
     }
 }

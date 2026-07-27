@@ -389,6 +389,13 @@ var searchModuleOption = new Option<string[]>("--module", "-m")
     // positional query token as a second module id. One id per flag keeps the query argument intact.
     AllowMultipleArgumentsPerToken = false,
 };
+var searchSubArtifactOption = new Option<string[]>("--sub-artifact")
+{
+    Description = "Restrict the search to these sub-artifacts. Repeat the flag for several. Composes with " +
+                  "--module (AND). Omit to search all sub-artifacts (Q2 scope facet, amended).",
+    Arity = ArgumentArity.ZeroOrMore,
+    AllowMultipleArgumentsPerToken = false, // same reason as --module: don't swallow the positional query
+};
 var searchPassphraseOption = new Option<string?>("--passphrase") { Description = "Passphrase for a passphrase-encrypted index." };
 var searchLicenseOption = new Option<string?>("--license") { Description = "Licence file for a licence-bound index (the SAME licence + USB that created it)." };
 var searchLimitOption = new Option<int>("--limit") { Description = "Max hits per page (1-500).", DefaultValueFactory = _ => 20 };
@@ -403,13 +410,14 @@ var searchEvidenceRootOption = new Option<string?>("--evidence-root")
 var searchQueryArgument = new Argument<string>("query") { Description = "FTS5 query: word, \"exact phrase\", AND/OR/NOT, prefix* , NEAR(a b)." };
 
 var searchCommand = new Command("search", "Re-open a persisted content-search index (Gateway #10) and run an ad-hoc query — no scan running.");
-foreach (var o in new Option[] { searchIndexOption, searchModuleOption, searchPassphraseOption, searchLicenseOption, searchLimitOption, searchOffsetOption, searchEvidenceRootOption })
+foreach (var o in new Option[] { searchIndexOption, searchModuleOption, searchSubArtifactOption, searchPassphraseOption, searchLicenseOption, searchLimitOption, searchOffsetOption, searchEvidenceRootOption })
     searchCommand.Options.Add(o);
 searchCommand.Arguments.Add(searchQueryArgument);
 searchCommand.SetAction(async (parseResult, ct) =>
 {
     var indexPath = parseResult.GetValue(searchIndexOption)!;
     var scopeModules = parseResult.GetValue(searchModuleOption) ?? Array.Empty<string>();
+    var scopeSubArtifacts = parseResult.GetValue(searchSubArtifactOption) ?? Array.Empty<string>();
     var passphrase = parseResult.GetValue(searchPassphraseOption);
     var licensePath = parseResult.GetValue(searchLicenseOption);
     var limit = parseResult.GetValue(searchLimitOption);
@@ -480,7 +488,7 @@ searchCommand.SetAction(async (parseResult, ct) =>
     }
     Console.WriteLine();
 
-    var response = session.Search(query, scopeModules, limit, offset, currentHashLookup);
+    var response = session.Search(query, scopeModules, scopeSubArtifacts, limit, offset, currentHashLookup);
     if (!response.Ok)
     {
         Console.Error.WriteLine(response.InvalidQueryMessage);
@@ -501,7 +509,8 @@ searchCommand.SetAction(async (parseResult, ct) =>
         var badge = h.ExtractionMethod is null ? "" : $" via {h.ExtractionMethod}";
         if (!string.IsNullOrEmpty(h.OcrConfidence)) badge += $", OCR conf {h.OcrConfidence}";
         if (string.Equals(h.Truncated, "True", StringComparison.OrdinalIgnoreCase)) badge += ", TRUNCATED";
-        Console.WriteLine($"[{n}] {h.ModuleId} / {h.SubArtifact}{badge}");
+        var sev = string.IsNullOrEmpty(h.Severity) ? "" : $"{h.Severity} · ";
+        Console.WriteLine($"[{n}] {sev}{h.ModuleId} / {h.SubArtifact}{badge}");
         if (h.SourcePath is not null)
             Console.WriteLine($"     source: {h.SourcePath}");
         Console.WriteLine($"     {h.Snippet}");

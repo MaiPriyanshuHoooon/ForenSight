@@ -283,7 +283,9 @@ public sealed partial class ContentSearchViewModel : ViewModelBase
         {
             // Search() is synchronous CPU/IO work over SQLite FTS5 — offload it so a large index
             // (Q10: up to a disclosed soft cap) never freezes the UI thread.
-            var response = await Task.Run(() => session.Search(query, scope, limit, offset), token);
+            // subArtifactScope null = all sub-artifacts for now; the hierarchical module→sub-artifact
+            // facet + severity badge + verify-flow are the pending desktop-gui enhancement round.
+            var response = await Task.Run(() => session.Search(query, scope, null, limit, offset), token);
             if (token.IsCancellationRequested)
                 return;
 
