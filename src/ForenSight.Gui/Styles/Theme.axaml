@@ -338,7 +338,7 @@
     <Setter Property="Background" Value="rgba(239,68,68,0.25)" />
   </Style>
 
-  <!-- ==================== Status pills (licensing tab) ==================== -->
+  <!-- ==================== Status pills (licensing tab, search-result staleness flag) ======== -->
   <Style Selector="Border.statusPill">
     <Setter Property="CornerRadius" Value="999" />
     <Setter Property="Padding" Value="12,4" />
@@ -348,6 +348,15 @@
   </Style>
   <Style Selector="Border.statusPill.inactive">
     <Setter Property="Background" Value="rgba(244,63,94,0.18)" />
+  </Style>
+
+  <!-- ==================== Search index screen (Gateway #10) ============================== -->
+  <!-- Matched-term highlight inside a search hit's snippet() text — cyan accent, not a severity
+       color and not the hover-glow (§5/§1: severity tiers are reserved for severity; this is a
+       plain accent-color text emphasis, the same token used for badges elsewhere). -->
+  <Style Selector="TextBlock.snippetHighlight">
+    <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
+    <Setter Property="FontWeight" Value="Bold" />
   </Style>
 
 </Styles>

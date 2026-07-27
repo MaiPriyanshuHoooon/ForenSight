@@ -104,6 +104,22 @@ public sealed class ContentExtractionModuleTests
     }
 
     [Fact]
+    public async Task Emits_source_doc_sha256_matching_the_file_bytes_for_gateway10_staleness()
+    {
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "memo.txt");
+        var bytes = System.Text.Encoding.UTF8.GetBytes("staleness baseline content");
+        File.WriteAllBytes(path, bytes);
+        var expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+
+        var context = NewContext(dir.Path, labMode: true, contentExtraction: true);
+        var fact = Assert.Single(await new ContentExtractionModule().CollectAsync(context, CancellationToken.None));
+
+        Assert.True(fact.Fields.TryGetValue("source_doc_sha256", out var sha), "content fact carries no source_doc_sha256 (Gateway #10 root-fix).");
+        Assert.Equal(expected, sha);
+    }
+
+    [Fact]
     public async Task A_single_supported_file_as_target_path_is_extracted_directly()
     {
         using var dir = new TempDirectory();

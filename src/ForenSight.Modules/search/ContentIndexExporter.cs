@@ -1,0 +1,196 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Data.Sqlite;
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Search;
+
+/// <summary>
+/// Gateway #10 (docs/gateways/content-search-index.md §6, Option A) content-index EXPORTER — the write
+/// side. Builds an FTS5 index over ALL string-bearing facts (Q2), stamps it with the currency metadata
+/// (Q8), seals it in an AES-256-GCM envelope (Q7), and writes ONE portable <c>content-index.fts.db</c>
+/// (Q1) to the <c>--output</c> root beside <c>report.html</c> — the single permitted persistent-write
+/// channel (§0). Full rebuild every run (Q6, incremental deferred).
+///
+/// The plaintext FTS5 <c>.db</c> is built in off-target ephemeral scratch (never the target, never left
+/// on disk in cleartext), read back, sealed, then the scratch file is shredded in a <c>finally</c> — the
+/// same decrypt-to-scratch discipline the re-open path uses. The run's <c>:memory:</c> fact store is
+/// untouched and still wipes on exit; this index is the deliberate, disclosed export, not leaked state.
+/// </summary>
+public sealed class ContentIndexExporter : IContentIndexExporter
+{
+    public const string FileName = "content-index.fts.db";
+    private const long DefaultSoftCapBytes = 1024L * 1024 * 1024; // 1 GiB of indexed text (Q10 soft cap)
+
+    private readonly IndexKeySource _key;
+    private readonly long _softCapBytes;
+    private readonly byte[]? _signingSeed;
+
+    private ContentIndexExporter(IndexKeySource key, long softCapBytes, byte[]? signingSeed)
+    {
+        _key = key;
+        _softCapBytes = softCapBytes;
+        _signingSeed = signingSeed;
+    }
+
+    /// <summary>Passphrase-encrypted exporter (Q7 portable default — Argon2id KDF).</summary>
+    public static ContentIndexExporter WithPassphrase(string passphrase, long? softCapBytes = null, byte[]? signingSeed = null) =>
+        new(IndexKeySource.FromPassphrase(passphrase), softCapBytes ?? DefaultSoftCapBytes, signingSeed);
+
+    /// <summary>Licence-bound exporter (Q7 stricter mode — HKDF over licence + controller-serial). The
+    /// <paramref name="derivedKey"/> comes from <c>LicenseService.DeriveIndexKeyAsync</c> — only a valid
+    /// licence yields one, so the index is unreadable off the creating USB.</summary>
+    public static ContentIndexExporter WithLicenceKey(byte[] derivedKey, long? softCapBytes = null, byte[]? signingSeed = null) =>
+        new(IndexKeySource.FromLicenceKey(derivedKey), softCapBytes ?? DefaultSoftCapBytes, signingSeed);
+
+    public async Task ExportAsync(
+        IReadOnlyList<Fact> facts, ScanMetadata metadata, string outputDirectory,
+        FootprintLog footprint, CancellationToken cancellationToken)
+    {
+        ContentIndexModel.AssertFts5Available();
+
+        var scratch = Path.Combine(Path.GetTempPath(), $"forensight-index-{Guid.NewGuid():N}.db");
+        try
+        {
+            long indexedTextBytes = 0;
+            int indexedFactCount = 0;
+
+            // ---- build the plaintext FTS5 db in off-target scratch -------------------------------
+            using (var cn = new SqliteConnection($"Data Source={scratch}"))
+            {
+                cn.Open();
+                using (var ddl = cn.CreateCommand()) { ddl.CommandText = ContentIndexModel.CreateTableSql; ddl.ExecuteNonQuery(); }
+
+                using var tx = cn.BeginTransaction();
+                using (var ins = cn.CreateCommand())
+                {
+                    ins.CommandText =
+                        """
+                        INSERT INTO content
+                            (body, module_id, sub_artifact, source_path, extraction_method,
+                             source_doc_sha256, ocr_confidence, truncated, classification, severity)
+                        VALUES ($body,$mod,$sub,$path,$method,$sha,$ocr,$trunc,$class,$sev);
+                        """;
+                    var pBody = ins.CreateParameter(); pBody.ParameterName = "$body"; ins.Parameters.Add(pBody);
+                    var pMod = ins.CreateParameter(); pMod.ParameterName = "$mod"; ins.Parameters.Add(pMod);
+                    var pSub = ins.CreateParameter(); pSub.ParameterName = "$sub"; ins.Parameters.Add(pSub);
+                    var pPath = ins.CreateParameter(); pPath.ParameterName = "$path"; ins.Parameters.Add(pPath);
+                    var pMethod = ins.CreateParameter(); pMethod.ParameterName = "$method"; ins.Parameters.Add(pMethod);
+                    var pSha = ins.CreateParameter(); pSha.ParameterName = "$sha"; ins.Parameters.Add(pSha);
+                    var pOcr = ins.CreateParameter(); pOcr.ParameterName = "$ocr"; ins.Parameters.Add(pOcr);
+                    var pTrunc = ins.CreateParameter(); pTrunc.ParameterName = "$trunc"; ins.Parameters.Add(pTrunc);
+                    var pClass = ins.CreateParameter(); pClass.ParameterName = "$class"; ins.Parameters.Add(pClass);
+                    var pSev = ins.CreateParameter(); pSev.ParameterName = "$sev"; ins.Parameters.Add(pSev);
+
+                    var softCapWarned = false;
+                    foreach (var f in facts)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var body = ContentIndexModel.BuildBody(f);
+                        if (string.IsNullOrEmpty(body))
+                            continue; // an all-empty fact has nothing searchable — indexing it is pure noise
+
+                        pBody.Value = body;
+                        pMod.Value = f.ModuleId;
+                        pSub.Value = f.SubArtifact;
+                        pPath.Value = (object?)ContentIndexModel.SourcePath(f) ?? DBNull.Value;
+                        pMethod.Value = (object?)ContentIndexModel.ExtractionMethod(f) ?? DBNull.Value;
+                        pSha.Value = (object?)ContentIndexModel.SourceDocSha256(f) ?? DBNull.Value;
+                        pOcr.Value = (object?)ContentIndexModel.OcrConfidence(f) ?? DBNull.Value;
+                        pTrunc.Value = (object?)ContentIndexModel.Truncated(f) ?? DBNull.Value;
+                        pClass.Value = f.Classification.ToString();
+                        pSev.Value = (object?)f.Severity?.ToString() ?? DBNull.Value;
+                        ins.ExecuteNonQuery();
+
+                        indexedTextBytes += Encoding.UTF8.GetByteCount(body);
+                        indexedFactCount++;
+
+                        // Q10 soft cap: warn ONCE on exceed, keep going (no hard cap in v1).
+                        if (!softCapWarned && indexedTextBytes > _softCapBytes)
+                        {
+                            softCapWarned = true;
+                            footprint.Record(FootprintKind.Other, "search.contentindex",
+                                $"Content index SOFT CAP exceeded: indexed text passed {_softCapBytes:N0} bytes " +
+                                $"(soft cap, tunable via --index-soft-cap-mb). Indexing continues — no hard cap in v1 " +
+                                "(Q10) — but the resulting .db on --output media may be large.");
+                        }
+                    }
+                }
+                WriteManifest(cn, metadata, indexedFactCount, facts.Count, indexedTextBytes, _softCapBytes);
+                tx.Commit();
+            }
+            SqliteConnection.ClearAllPools(); // release the scratch file handle so it can be read + deleted
+
+            // ---- seal the finished db into the single --output artifact --------------------------
+            var plaintext = await File.ReadAllBytesAsync(scratch, cancellationToken);
+            var envelope = ContentIndexEnvelope.Seal(plaintext, _key, _signingSeed);
+            CryptographicOperations.ZeroMemory(plaintext);
+
+            Directory.CreateDirectory(outputDirectory);
+            var outPath = Path.Combine(outputDirectory, FileName);
+            await File.WriteAllBytesAsync(outPath, envelope, cancellationToken);
+
+            var sealedSha = Convert.ToHexString(SHA256.HashData(envelope)).ToLowerInvariant();
+            var keyClassName = _key.Class == IndexKeyClass.PassphraseArgon2id
+                ? "operator passphrase (Argon2id KDF — portable, openable on any machine with the passphrase)"
+                : "licence + controller-serial HKDF (Gateway #8 §7 Q8 — unreadable off the creating USB)";
+
+            footprint.Record(FootprintKind.Other, "search.contentindex",
+                $"Content-search index EXPORTED to '{outPath}' ({envelope.Length:N0} bytes, SHA-256 {sealedSha}). " +
+                $"CONTAINS EXTRACTED EVIDENCE CONTENT AT REST — full document/OCR interiors + any PII therein — " +
+                $"encrypted with AES-256-GCM; key class: {keyClassName}. Indexed {indexedFactCount:N0} of " +
+                $"{facts.Count:N0} facts ({indexedTextBytes:N0} bytes of text). This is a deliberate, " +
+                "operator-requested export (--export-index); the ephemeral :memory: fact store is untouched and " +
+                "still wipes on exit — only this sealed .db and the report persist. It is the most sensitive " +
+                "artifact ForenSight produces: treat it as evidence and store it securely." +
+                (_signingSeed is not null ? " Signed with an Ed25519 key (verified on re-open)." : " Unsigned (SHA-256 + AES-GCM auth tag are the integrity floor)."));
+        }
+        finally
+        {
+            // Shred the off-target scratch plaintext .db — it must never persist in cleartext.
+            SqliteConnection.ClearAllPools();
+            TryDeleteScratch(scratch, footprint);
+        }
+    }
+
+    private static void WriteManifest(
+        SqliteConnection cn, ScanMetadata m, int indexedFactCount, int sourceFactCount,
+        long indexedTextBytes, long softCapBytes)
+    {
+        using var cmd = cn.CreateCommand();
+        cmd.CommandText = "INSERT INTO index_manifest(key,value) VALUES ($k,$v);";
+        var pk = cmd.CreateParameter(); pk.ParameterName = "$k"; cmd.Parameters.Add(pk);
+        var pv = cmd.CreateParameter(); pv.ParameterName = "$v"; cmd.Parameters.Add(pv);
+        void Put(string k, string? v) { pk.Value = k; pv.Value = (object?)v ?? DBNull.Value; cmd.ExecuteNonQuery(); }
+
+        Put("schema_version", ContentIndexModel.SchemaVersion.ToString());
+        Put("tokenizer", ContentIndexModel.Tokenizer);
+        Put("tool_version", m.ToolVersion);
+        Put("scan_start_utc", m.ScanStartUtc.ToString("O"));
+        Put("scan_end_utc", m.ScanEndUtc.ToString("O"));
+        Put("host_os", m.HostOs.ToString());
+        Put("privilege_level", m.PrivilegeLevel);
+        Put("modules_run", string.Join(", ", m.ModulesRun.Select(r => $"{r.Id} ({r.DisplayName})")));
+        Put("index_build_utc", DateTimeOffset.UtcNow.ToString("O"));
+        Put("source_fact_count", sourceFactCount.ToString());
+        Put("indexed_fact_count", indexedFactCount.ToString());
+        Put("indexed_text_bytes", indexedTextBytes.ToString());
+        Put("soft_cap_bytes", softCapBytes.ToString());
+        Put("soft_cap_exceeded", (indexedTextBytes > softCapBytes).ToString());
+    }
+
+    private static void TryDeleteScratch(string path, FootprintLog footprint)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            footprint.Record(FootprintKind.Other, "search.contentindex",
+                $"WARNING: could not delete the off-target scratch index '{path}' ({ex.GetType().Name}). It holds " +
+                "DECRYPTED evidence content — delete it manually. The sealed export and the target disk are unaffected.");
+        }
+    }
+}

@@ -18,6 +18,19 @@ public static class LicenseService
         string? licensePath, FootprintLog footprint, CancellationToken ct, string? scanTargetPath = null) =>
         await LicenseGate.CreateAsync(licensePath, footprint, anchor: null, ct, serialReader: null, scanTargetPath);
 
+    /// <summary>Gateway #10 (docs/gateways/content-search-index.md §6 Q7) licence-bound index key.
+    /// Verifies the licence at <paramref name="licensePath"/> (signature + device binding + expiry +
+    /// entitlement decrypt) and, ONLY if valid, returns the 32-byte AES key for the content-index
+    /// envelope's stricter licence-bound mode. Returns a null key + the failure <see cref="LicenseDecision"/>
+    /// otherwise — the caller must refuse. Used symmetrically on export (seal) and on re-open (decrypt);
+    /// the same USB + licence reproduce the same key, so the index is unreadable elsewhere.</summary>
+    public static async Task<(byte[]? Key, LicenseDecision Decision)> DeriveIndexKeyAsync(
+        string? licensePath, FootprintLog footprint, CancellationToken ct)
+    {
+        var gate = await LicenseGate.CreateAsync(licensePath, footprint, anchor: null, ct);
+        return (gate.Decision.IsValid ? gate.DeriveContentIndexKey() : null, gate.Decision);
+    }
+
     /// <summary>Read the live tool-media controller serial and compute its salted fingerprint (for
     /// `license issue-dev` binding + a `license status` display when no licence is present). Returns the
     /// fingerprint hex (or null if unreadable) plus a provenance note.</summary>

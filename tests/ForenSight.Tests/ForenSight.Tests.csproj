@@ -33,6 +33,10 @@
     <ProjectReference Include="..\..\src\ForenSight.Core\ForenSight.Core.csproj" />
     <ProjectReference Include="..\..\src\ForenSight.Modules\ForenSight.Modules.csproj" />
     <ProjectReference Include="..\..\src\ForenSight.Cli\ForenSight.Cli.csproj" />
+    <!-- Gateway #10 GUI search screen: SnippetHighlighter (ForenSight.Gui.Models) is pure text-splitting
+         logic with zero Avalonia runtime dependency — referenced here just to unit-test it directly
+         rather than duplicating the parser in the test project. -->
+    <ProjectReference Include="..\..\src\ForenSight.Gui\ForenSight.Gui.csproj" />
   </ItemGroup>
 
 </Project>

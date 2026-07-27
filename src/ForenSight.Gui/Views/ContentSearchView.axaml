@@ -1,0 +1,203 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ForenSight.Gui.ViewModels"
+             xmlns:conv="using:Avalonia.Data.Converters"
+             x:Class="ForenSight.Gui.Views.ContentSearchView"
+             x:DataType="vm:ContentSearchViewModel">
+  <Grid RowDefinitions="Auto,*">
+
+    <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,16">
+      <TextBlock Text="Search index" Classes="sectionHeading" />
+      <TextBlock Classes="body" TextWrapping="Wrap"
+                 Text="Open a persisted content-search index (Gateway #10, Lab Mode) and run an ad-hoc query. No scan is running — this reads only the index file you choose." />
+    </StackPanel>
+
+    <Panel Grid.Row="1">
+
+      <!-- ==================== CLOSED — file picker + key + refusal (STATIC glass chrome) ===== -->
+      <ScrollViewer IsVisible="{Binding !IsOpen}">
+        <Border Classes="glassCard" Padding="24" MaxWidth="640" HorizontalAlignment="Left">
+          <StackPanel Spacing="16">
+
+            <StackPanel Spacing="6">
+              <TextBlock Text="INDEX FILE (.fts.db)" Classes="microLabel" />
+              <Grid ColumnDefinitions="*,Auto">
+                <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
+                  <TextBlock Text="{Binding IndexPath}" Classes="mono body" TextWrapping="Wrap" />
+                </Border>
+                <Button Grid.Column="1" Classes="ghost" Content="Browse…" Click="OnBrowseIndexClicked" />
+              </Grid>
+            </StackPanel>
+
+            <StackPanel Spacing="8">
+              <CheckBox Content="This index is licence-bound (use the licence file instead of a passphrase)"
+                        IsChecked="{Binding UseLicenseBoundKey}" />
+
+              <TextBox Watermark="Passphrase" PasswordChar="•" Text="{Binding Passphrase}" Classes="mono"
+                       IsVisible="{Binding !UseLicenseBoundKey}" />
+
+              <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding UseLicenseBoundKey}">
+                <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
+                  <TextBlock Text="{Binding LicensePath}" Classes="mono body" TextWrapping="Wrap" />
+                </Border>
+                <Button Grid.Column="1" Classes="ghost" Content="Browse…" Click="OnBrowseLicenseClicked" />
+              </Grid>
+            </StackPanel>
+
+            <Border Classes="ambientGlow" CornerRadius="8" HorizontalAlignment="Left">
+              <Button Classes="cyanAction" Content="Open index" Command="{Binding OpenIndexCommand}" IsEnabled="{Binding !IsOpening}" />
+            </Border>
+
+            <!-- Refusal — never silent (Q8): a tampered/unverifiable/wrong-key index lands here. -->
+            <Border Padding="14" CornerRadius="10" Background="rgba(244,63,94,0.10)" BorderBrush="{StaticResource HighRoseBrush}" BorderThickness="1"
+                    IsVisible="{Binding RefusalReason, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
+              <StackPanel Spacing="6">
+                <TextBlock Text="INDEX REFUSED" Classes="microLabel" Foreground="{StaticResource HighRoseBrush}" />
+                <TextBlock Text="{Binding RefusalReason}" Classes="body" TextWrapping="Wrap" Foreground="{StaticResource HighRoseBrush}" />
+                <TextBlock Classes="caption" TextWrapping="Wrap"
+                           Text="A tampered, unverifiable, or wrong-key index is always refused — never silently trusted." />
+              </StackPanel>
+            </Border>
+
+            <StackPanel Spacing="4" IsVisible="{Binding Disclosures.Count}">
+              <TextBlock Text="INTEGRITY / FOOTPRINT DISCLOSURE" Classes="microLabel" />
+              <ItemsControl ItemsSource="{Binding Disclosures}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding}" Classes="mono caption" TextWrapping="Wrap" Margin="0,0,0,4" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+
+          </StackPanel>
+        </Border>
+      </ScrollViewer>
+
+      <!-- ==================== OPEN — provenance, facet, query, results ======================= -->
+      <Grid RowDefinitions="Auto,Auto,Auto,*" IsVisible="{Binding IsOpen}">
+
+        <!-- Provenance / currency stamp (Q8) — STATIC chrome, read once per open. -->
+        <Border Grid.Row="0" Classes="glassCard" Padding="16" Margin="0,0,0,12">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="6">
+              <TextBlock Text="INDEX PROVENANCE" Classes="microLabel" />
+              <ItemsControl ItemsSource="{Binding ProvenanceLines}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding}" Classes="mono caption" TextWrapping="Wrap" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{Binding CurrencyBanner}" Classes="caption" TextWrapping="Wrap"
+                         Foreground="{StaticResource WarningAmberBrush}" Margin="0,6,0,0" />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="ghost" Content="Close index" Command="{Binding CloseIndexCommand}" VerticalAlignment="Top" />
+          </Grid>
+        </Border>
+
+        <!-- Query box -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+          <TextBox Grid.Column="0" Classes="mono" Margin="0,0,8,0" Text="{Binding Query}"
+                    Watermark="Search query — &quot;exact phrase&quot;, AND / OR / NOT, prefix*, NEAR(a b)" />
+          <Border Grid.Column="1" Classes="ambientGlow" CornerRadius="8">
+            <Button Classes="cyanAction" Content="Search" Command="{Binding RunSearchCommand}" />
+          </Border>
+        </Grid>
+
+        <!-- Q2 scope facet — self-populated checkboxes, STATIC chrome. -->
+        <Border Grid.Row="2" Classes="glassCard" Padding="14" Margin="0,0,0,12" IsVisible="{Binding ModuleFacets.Count}">
+          <StackPanel Spacing="8">
+            <TextBlock Text="SCOPE — MODULES (none checked = search all indexed modules)" Classes="microLabel" />
+            <ItemsControl ItemsSource="{Binding ModuleFacets}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <CheckBox Content="{Binding ModuleId}" IsChecked="{Binding IsChecked}" Margin="0,0,18,6" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <!-- Results — LIVE-updating surface: solid fill, explicitly no blur (UI.md §3/§10). -->
+        <Border Grid.Row="3" Classes="liveSurface" Padding="0">
+          <Grid RowDefinitions="Auto,*,Auto">
+
+            <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="RESULTS (BM25-ranked)" Classes="microLabel" />
+                <TextBlock Grid.Column="1" Text="{Binding InvalidQueryMessage}" Classes="caption" TextWrapping="Wrap"
+                           Foreground="{StaticResource HighRoseBrush}"
+                           IsVisible="{Binding InvalidQueryMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+              </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Row="1" Padding="14">
+              <StackPanel Spacing="10">
+                <TextBlock Text="No hits yet — type a query above and press Search."
+                           Classes="caption" IsVisible="{Binding !Hits.Count}" />
+
+                <ItemsControl ItemsSource="{Binding Hits}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Spacing="10" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <!-- Individual hit cards sit ON the live solid surface — no per-card blur either. -->
+                      <Border BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
+                        <StackPanel Spacing="6">
+                          <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="{Binding ModuleLabel}" Classes="cardHeading" />
+                            <!-- Staleness flag per hit (Q8). Fresh = active (green) pill, Stale = inactive
+                                 (rose) pill, Unknown (this screen has no live evidence to compare — always
+                                 the case with no scan running) = neutral, no severity-tier color reused. -->
+                            <Border Grid.Column="1" Classes="statusPill" Classes.active="{Binding IsFresh}" Classes.inactive="{Binding IsStale}">
+                              <TextBlock Text="{Binding StalenessLabel}" FontSize="11" FontWeight="SemiBold" />
+                            </Border>
+                          </Grid>
+
+                          <TextBlock Text="{Binding SourcePath}" Classes="mono caption" TextWrapping="Wrap"
+                                     IsVisible="{Binding SourcePath, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+
+                          <TextBlock Text="{Binding ProvenanceBadge}" Classes="caption" Foreground="{StaticResource AccentCyanBrush}" />
+
+                          <!-- Bounded snippet() only — NEVER the full document body (Q5). -->
+                          <ItemsControl ItemsSource="{Binding SnippetSegments}">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate>
+                                <WrapPanel />
+                              </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate>
+                                <TextBlock Text="{Binding Text}" Classes="body" Classes.snippetHighlight="{Binding Highlighted}" />
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </ScrollViewer>
+
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="14,10">
+              <TextBlock Grid.Column="0" Text="{Binding PageLabel}" Classes="caption" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Classes="ghost" Content="Prev" Command="{Binding PrevPageCommand}" Margin="0,0,8,0" />
+              <Button Grid.Column="2" Classes="ghost" Content="Next" Command="{Binding NextPageCommand}" />
+            </Grid>
+          </Grid>
+        </Border>
+
+      </Grid>
+    </Panel>
+  </Grid>
+</UserControl>

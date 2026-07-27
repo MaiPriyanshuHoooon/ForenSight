@@ -98,6 +98,32 @@ var licenseOption = new Option<string?>("--license")
                   "scan is refused entirely (Q7 strict — no degraded free tier).",
 };
 
+var exportIndexOption = new Option<bool>("--export-index")
+{
+    Description = "OPT-IN (Lab Mode only): after the scan, export a persistent full-text SEARCH INDEX " +
+                  "(docs/gateways/content-search-index.md §6) as a single encrypted 'content-index.fts.db' " +
+                  "beside report.html. Re-open + query it later with 'triage search'. Requires --lab. " +
+                  "Encryption is always on (Q7): supply --index-passphrase OR --index-license-bound. The .db " +
+                  "holds extracted evidence content at rest — a conscious, disclosed choice.",
+};
+var indexPassphraseOption = new Option<string?>("--index-passphrase")
+{
+    Description = "Passphrase to encrypt the exported index (Argon2id KDF — the portable default: any " +
+                  "reviewer with the passphrase can open it on any machine). Mutually exclusive with " +
+                  "--index-license-bound.",
+};
+var indexLicenseBoundOption = new Option<bool>("--index-license-bound")
+{
+    Description = "Encrypt the exported index bound to the licence + this USB's controller serial (HKDF, " +
+                  "Gateway #8 §7 Q8) — stricter: the index is unreadable off the creating stick. Reuses the " +
+                  "--license already supplied. Mutually exclusive with --index-passphrase.",
+};
+var indexSoftCapOption = new Option<int?>("--index-soft-cap-mb")
+{
+    Description = "Soft cap (MiB) on total indexed TEXT before a footprint-log warning (Q10). No hard cap; " +
+                  "indexing continues past it. Default 1024.",
+};
+
 var scanCommand = new Command("scan", "Run a module against a target and write collected facts.");
 scanCommand.Options.Add(moduleOption);
 scanCommand.Options.Add(targetOption);
@@ -111,6 +137,10 @@ scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(licenseOption);
+scanCommand.Options.Add(exportIndexOption);
+scanCommand.Options.Add(indexPassphraseOption);
+scanCommand.Options.Add(indexLicenseBoundOption);
+scanCommand.Options.Add(indexSoftCapOption);
 
 scanCommand.SetAction(async (parseResult, cancellationToken) =>
 {
@@ -128,6 +158,10 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var captureRam = parseResult.GetValue(captureRamOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var license = parseResult.GetValue(licenseOption);
+        var exportIndex = parseResult.GetValue(exportIndexOption);
+        var indexPassphrase = parseResult.GetValue(indexPassphraseOption);
+        var indexLicenseBound = parseResult.GetValue(indexLicenseBoundOption);
+        var indexSoftCapMb = parseResult.GetValue(indexSoftCapOption);
 
         var footprint = new FootprintLog();
 
@@ -192,12 +226,52 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             if (!m.SupportedOs.Contains(HostOsDetector.Current))
                 Console.Error.WriteLine($"Note: '{m.Id}' does not apply to {HostOsDetector.Current}; it will return no facts.");
 
+        // Gateway #10 content-index exporter (docs/gateways/content-search-index.md §6). Constructed
+        // ONLY on --export-index (Q3 opt-in), and only in Lab Mode (Q3 Lab-gated). Encryption is always
+        // on (Q7): exactly one of --index-passphrase / --index-license-bound must be chosen.
+        IContentIndexExporter? indexExporter = null;
+        if (exportIndex)
+        {
+            if (!lab)
+            {
+                Console.Error.WriteLine("--export-index requires --lab (the persistent search index is Lab-Mode-only, Q3).");
+                return 1;
+            }
+            var hasPass = !string.IsNullOrEmpty(indexPassphrase);
+            if (hasPass && indexLicenseBound)
+            {
+                Console.Error.WriteLine("--index-passphrase and --index-license-bound are mutually exclusive — choose one key source.");
+                return 1;
+            }
+            if (!hasPass && !indexLicenseBound)
+            {
+                Console.Error.WriteLine("Index encryption is always on (Q7): supply --index-passphrase (portable) or --index-license-bound (USB-bound).");
+                return 1;
+            }
+            long? softCap = indexSoftCapMb is int mb and > 0 ? mb * 1024L * 1024L : null;
+            if (indexLicenseBound)
+            {
+                var (indexKey, keyDecision) = await ForenSight.Modules.Licensing.LicenseService.DeriveIndexKeyAsync(license, footprint, cancellationToken);
+                if (indexKey is null)
+                {
+                    Console.Error.WriteLine($"Cannot derive a licence-bound index key ({keyDecision.Status}: {keyDecision.FailureReason}).");
+                    return 2;
+                }
+                indexExporter = ForenSight.Modules.Search.ContentIndexExporter.WithLicenceKey(indexKey, softCap);
+            }
+            else
+            {
+                indexExporter = ForenSight.Modules.Search.ContentIndexExporter.WithPassphrase(indexPassphrase!, softCap);
+            }
+        }
+
         // Shared with ForenSight.Gui — the actual scan execution lives in ForenSight.Core.ScanRunner,
         // not here, so there is exactly one implementation of "collect, analyze, persist facts,
         // render report". Analyzers come from the registry OS-unfiltered (they are OS-agnostic).
         var result = await ScanRunner.RunAsync(
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
-            encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate);
+            encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
+            indexExporter);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");
@@ -300,5 +374,165 @@ issueCommand.SetAction(async (parseResult, ct) =>
 });
 licenseCommand.Subcommands.Add(issueCommand);
 root.Subcommands.Add(licenseCommand);
+
+// ---- triage search --------------------------------------------------------------------
+// The "open a saved index and search it with NO scan running" application mode (Gateway #10 §6 Q11).
+// A thin shell over ForenSight.Modules.Search.ContentIndexSession — the same query core the GUI screen
+// will use. Verifies integrity + shows the provenance stamp before trusting a re-opened index (Q8).
+var searchIndexOption = new Option<string>("--index") { Description = "Path to the persisted content-index.fts.db to open (read-only).", Required = true };
+var searchModuleOption = new Option<string[]>("--module", "-m")
+{
+    Description = "Restrict the search to these module ids. Repeat the flag for several (-m a -m b). Omit " +
+                  "to search all indexed modules (Q2 scope facet).",
+    Arity = ArgumentArity.ZeroOrMore,
+    // Deliberately FALSE: with multiple-per-token, `-m <id> <query>` would greedily swallow the
+    // positional query token as a second module id. One id per flag keeps the query argument intact.
+    AllowMultipleArgumentsPerToken = false,
+};
+var searchPassphraseOption = new Option<string?>("--passphrase") { Description = "Passphrase for a passphrase-encrypted index." };
+var searchLicenseOption = new Option<string?>("--license") { Description = "Licence file for a licence-bound index (the SAME licence + USB that created it)." };
+var searchLimitOption = new Option<int>("--limit") { Description = "Max hits per page (1-500).", DefaultValueFactory = _ => 20 };
+var searchOffsetOption = new Option<int>("--offset") { Description = "Page offset (skip this many hits).", DefaultValueFactory = _ => 0 };
+var searchEvidenceRootOption = new Option<string?>("--evidence-root")
+{
+    Description = "OPTIONAL: mount point of the CURRENT evidence. When given, each hit's source file is " +
+                  "re-hashed (SHA-256, read-only) and compared to the fingerprint stored at index time to " +
+                  "actually determine whether the file changed. Omit it and staleness stays honestly " +
+                  "undetermined (the index alone cannot know if evidence changed after it was built).",
+};
+var searchQueryArgument = new Argument<string>("query") { Description = "FTS5 query: word, \"exact phrase\", AND/OR/NOT, prefix* , NEAR(a b)." };
+
+var searchCommand = new Command("search", "Re-open a persisted content-search index (Gateway #10) and run an ad-hoc query — no scan running.");
+foreach (var o in new Option[] { searchIndexOption, searchModuleOption, searchPassphraseOption, searchLicenseOption, searchLimitOption, searchOffsetOption, searchEvidenceRootOption })
+    searchCommand.Options.Add(o);
+searchCommand.Arguments.Add(searchQueryArgument);
+searchCommand.SetAction(async (parseResult, ct) =>
+{
+    var indexPath = parseResult.GetValue(searchIndexOption)!;
+    var scopeModules = parseResult.GetValue(searchModuleOption) ?? Array.Empty<string>();
+    var passphrase = parseResult.GetValue(searchPassphraseOption);
+    var licensePath = parseResult.GetValue(searchLicenseOption);
+    var limit = parseResult.GetValue(searchLimitOption);
+    var offset = parseResult.GetValue(searchOffsetOption);
+    var evidenceRoot = parseResult.GetValue(searchEvidenceRootOption);
+    var query = parseResult.GetValue(searchQueryArgument)!;
+
+    var footprint = new FootprintLog();
+
+    if (!string.IsNullOrEmpty(passphrase) && !string.IsNullOrWhiteSpace(licensePath))
+    {
+        Console.Error.WriteLine("Supply either --passphrase or --license, not both — the index has exactly one key class.");
+        return 1;
+    }
+
+    // Licence-bound index: derive the same HKDF key from the licence + this USB. Any licence failure
+    // is a refusal (the index is unreadable without a valid, correctly-bound licence).
+    byte[]? licenceKey = null;
+    if (!string.IsNullOrWhiteSpace(licensePath))
+    {
+        var (key, decision) = await ForenSight.Modules.Licensing.LicenseService.DeriveIndexKeyAsync(licensePath, footprint, ct);
+        if (key is null)
+        {
+            Console.Error.WriteLine($"LICENCE REFUSED [{decision.Status}]: {decision.FailureReason}");
+            return 2;
+        }
+        licenceKey = key;
+    }
+
+    var opened = await ForenSight.Modules.Search.ContentIndexSession.OpenAsync(indexPath, passphrase, licenceKey, footprint, ct);
+    // Always surface the integrity + footprint disclosures (§3) — even on refusal.
+    foreach (var d in opened.Disclosures)
+        Console.Error.WriteLine($"  {d}");
+    if (!opened.Ok)
+    {
+        Console.Error.WriteLine($"INDEX REFUSED: {opened.RefusalReason}");
+        Console.Error.WriteLine("A tampered/unverifiable/undecryptable index is never silently trusted (Q8).");
+        return 2;
+    }
+
+    using var session = opened.Session!;
+
+    // Provenance / currency stamp (Q8) — show which scan produced these hits before trusting them.
+    Console.WriteLine("Index provenance (currency stamp):");
+    foreach (var kv in session.ProvenanceStamp.OrderBy(k => k.Key, StringComparer.Ordinal))
+        Console.WriteLine($"  {kv.Key,-20} {kv.Value}");
+    Console.WriteLine($"  indexed modules      {string.Join(", ", session.AvailableModules)}");
+
+    // Staleness hook (Q8): with --evidence-root, re-hash each hit's current source file (read-only,
+    // resolve-on-demand) and let the core compare it to the stored baseline. Without it, staleness
+    // stays honestly undetermined — the plain per-hit reason names why, no false answer forced.
+    Func<string, string?>? currentHashLookup = null;
+    if (!string.IsNullOrWhiteSpace(evidenceRoot))
+    {
+        footprint.Record(FootprintKind.Other, "search.contentindex",
+            $"Staleness check ON: current evidence re-hashed under '{evidenceRoot}' (read-only; standard-API " +
+            "reads touch atime on the re-hashed files — same posture as the original scan — mtime/ctime untouched).");
+        Console.WriteLine($"STALENESS: checking each hit against current evidence under '{evidenceRoot}'.");
+        currentHashLookup = src =>
+        {
+            var resolved = ResolveUnderRoot(src, evidenceRoot!);
+            return resolved is null ? null : Sha256File(resolved);
+        };
+    }
+    else
+    {
+        Console.WriteLine("STALENESS: evidence drive not connected to this re-open — per-hit status will say so.");
+    }
+    Console.WriteLine();
+
+    var response = session.Search(query, scopeModules, limit, offset, currentHashLookup);
+    if (!response.Ok)
+    {
+        Console.Error.WriteLine(response.InvalidQueryMessage);
+        return 1;
+    }
+
+    if (response.Hits.Count == 0)
+    {
+        Console.WriteLine($"No hits for '{query}'" + (scopeModules.Length > 0 ? $" in [{string.Join(",", scopeModules)}]" : "") + ".");
+        return 0;
+    }
+
+    Console.WriteLine($"Hits {offset + 1}–{offset + response.Hits.Count} (page size {limit}, BM25-ranked):");
+    var n = offset;
+    foreach (var h in response.Hits)
+    {
+        n++;
+        var badge = h.ExtractionMethod is null ? "" : $" via {h.ExtractionMethod}";
+        if (!string.IsNullOrEmpty(h.OcrConfidence)) badge += $", OCR conf {h.OcrConfidence}";
+        if (string.Equals(h.Truncated, "True", StringComparison.OrdinalIgnoreCase)) badge += ", TRUNCATED";
+        Console.WriteLine($"[{n}] {h.ModuleId} / {h.SubArtifact}{badge}");
+        if (h.SourcePath is not null)
+            Console.WriteLine($"     source: {h.SourcePath}");
+        Console.WriteLine($"     {h.Snippet}");
+        Console.WriteLine($"     {h.StalenessMessage}");
+    }
+    Console.WriteLine();
+    Console.WriteLine($"Next page: --offset {offset + response.Hits.Count} --limit {limit}");
+    return 0;
+
+    // --- local helpers for --evidence-root re-hashing (no-atime read-only; stdlib SHA-256) ---------
+    // ponytail: relative-path re-rooting is heuristic (exact path, else root+non-root-remainder) —
+    // the index doesn't store the original scan root; add a stored root + precise remap if it matters.
+    static string? ResolveUnderRoot(string src, string root)
+    {
+        if (File.Exists(src)) return src; // evidence still mounted at the same absolute path
+        var rel = src.TrimStart('/', '\\');
+        if (rel.Length > 1 && rel[1] == ':') rel = rel[2..].TrimStart('/', '\\'); // strip a Windows drive
+        var joined = Path.Combine(root, rel);
+        return File.Exists(joined) ? joined : null;
+    }
+
+    static string? Sha256File(string path)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fs)).ToLowerInvariant();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+});
+root.Subcommands.Add(searchCommand);
 
 return await root.Parse(args).InvokeAsync();

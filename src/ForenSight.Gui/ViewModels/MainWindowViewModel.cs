@@ -25,6 +25,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public ResultHandoffViewModel ResultStep { get; }
     public LicensingViewModel Licensing { get; } = new();
 
+    /// <summary>Gateway #10 (docs/gateways/content-search-index.md §6 Q11) — the "open a saved index
+    /// and search it" application mode. Not a wizard step: it runs with NO scan in progress, so it's a
+    /// standalone sidebar section beside Scan/Licensing, exactly like Licensing.</summary>
+    public ContentSearchViewModel Search { get; } = new();
+
     [ObservableProperty]
     private AppSection _currentSection = AppSection.Scan;
 
@@ -136,6 +141,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     // directly without a converter per nav row.
     public bool IsScanSectionActive => CurrentSection == AppSection.Scan;
     public bool IsLicensingSectionActive => CurrentSection == AppSection.Licensing;
+    public bool IsSearchSectionActive => CurrentSection == AppSection.Search;
     public bool IsTemplateStepActive => IsScanSectionActive && CurrentStep == WizardStep.Template;
     public bool IsScopeStepActive => IsScanSectionActive && CurrentStep == WizardStep.Scope;
     public bool IsModulesStepActive => IsScanSectionActive && CurrentStep == WizardStep.Modules;
@@ -146,6 +152,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(IsScanSectionActive));
         OnPropertyChanged(nameof(IsLicensingSectionActive));
+        OnPropertyChanged(nameof(IsSearchSectionActive));
         OnPropertyChanged(nameof(IsTemplateStepActive));
         OnPropertyChanged(nameof(IsScopeStepActive));
         OnPropertyChanged(nameof(IsModulesStepActive));
@@ -160,6 +167,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     [RelayCommand]
     private void GoToScan() => CurrentSection = AppSection.Scan;
+
+    [RelayCommand]
+    private void GoToSearch() => CurrentSection = AppSection.Search;
+
+    /// <summary>Called once by the shell on window close so the search screen's decrypted scratch
+    /// copy (Gateway #10 §7) is wiped even if the operator never clicked "Close index".</summary>
+    public void Shutdown() => Search.Shutdown();
 
     [RelayCommand(CanExecute = nameof(CanGoNext))]
     private void Next()

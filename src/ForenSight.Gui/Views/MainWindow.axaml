@@ -88,6 +88,11 @@
                 </Border>
               </StackPanel>
 
+              <TextBlock Text="TOOLS" Classes="microLabel" Margin="12,20,0,4" />
+              <Border Classes="navItem" Classes.active="{Binding IsSearchSectionActive}" Tapped="OnSearchTapped">
+                <TextBlock Text="Search index" Classes="cardHeading" />
+              </Border>
+
               <TextBlock Text="ACCOUNT" Classes="microLabel" Margin="12,20,0,4" />
               <Border Classes="navItem" Classes.active="{Binding IsLicensingSectionActive}" Tapped="OnLicensingTapped">
                 <TextBlock Text="Licensing" Classes="cardHeading" />
@@ -126,6 +131,12 @@
                  DataContext override still applies only to LicensingView's own bindings. -->
             <Panel IsVisible="{Binding IsLicensingSectionActive}">
               <views:LicensingView DataContext="{Binding Licensing}" />
+            </Panel>
+            <!-- Same wrapping reasoning as LicensingView above: ContentSearchView overrides its own
+                 DataContext to Search (ContentSearchViewModel), so IsVisible must stay bound to
+                 MainWindowViewModel via this outer Panel, not on ContentSearchView itself. -->
+            <Panel IsVisible="{Binding IsSearchSectionActive}">
+              <views:ContentSearchView DataContext="{Binding Search}" />
             </Panel>
           </Grid>
 

@@ -170,6 +170,20 @@ internal sealed class LicenseGate : ILicenseGate
         return allowed is not null && allowed.Contains(moduleId);
     }
 
+    /// <summary>Gateway #10 (docs/gateways/content-search-index.md §6 Q7) licence-bound index key.
+    /// Only derivable from a VALID licence — returns null otherwise — so a caller cannot get a key for a
+    /// forged/expired/cloned licence. Re-derives from the same cached fingerprint + licence key material
+    /// used for the entitlement KEK, via the key-separated <see cref="LicenseCrypto.DeriveIndexKey"/>.</summary>
+    internal byte[]? DeriveContentIndexKey()
+    {
+        if (!Decision.IsValid || _payload is null || _fingerprintBytes is null)
+            return null;
+        byte[] keyMaterial;
+        try { keyMaterial = Convert.FromBase64String(_payload.KeyMaterialB64); }
+        catch (FormatException) { return null; }
+        return LicenseCrypto.DeriveIndexKey(_fingerprintBytes, keyMaterial);
+    }
+
     private static HashSet<string>? DecryptEntitlements(
         LicensePayload payload, byte[] fingerprintBytes, LicenseAnchor anchor, out string reason)
     {

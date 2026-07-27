@@ -44,12 +44,13 @@ public static class ScanRunner
         bool screenshot = false,
         bool captureRam = false,
         bool contentExtraction = false,
-        ILicenseGate? licenseGate = null)
+        ILicenseGate? licenseGate = null,
+        IContentIndexExporter? indexExporter = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
-            activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate);
+            activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -68,7 +69,8 @@ public static class ScanRunner
         bool screenshot = false,
         bool captureRam = false,
         bool contentExtraction = false,
-        ILicenseGate? licenseGate = null)
+        ILicenseGate? licenseGate = null,
+        IContentIndexExporter? indexExporter = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -217,18 +219,6 @@ public static class ScanRunner
 
         progress.SetPhase("Report Generation");
 
-        var factsPath = Path.Combine(output, "facts.json");
-        var footprintPath = Path.Combine(output, "footprint.json");
-
-        await File.WriteAllTextAsync(
-            factsPath,
-            JsonSerializer.Serialize(store.All().ToList(), ForenSightJsonContext.Default.ListFact),
-            cancellationToken);
-        await File.WriteAllTextAsync(
-            footprintPath,
-            JsonSerializer.Serialize(footprint.Snapshot().ToList(), ForenSightJsonContext.Default.ListFootprintEntry),
-            cancellationToken);
-
         var metadata = new ScanMetadata(
             ToolVersion: "1.0.0",
             ScanStartUtc: scanStart,
@@ -238,6 +228,40 @@ public static class ScanRunner
             ModulesRun: modulesRun);
 
         var allFacts = store.All().ToList();
+
+        // Gateway #10 content-index export (docs/gateways/content-search-index.md §6). Runs BEFORE
+        // footprint.json/report.html are written so its footprint disclosures (index path, size, its
+        // own SHA-256, encryption key class, that it holds extracted content at rest) land in BOTH.
+        // Built from the already-materialised fact snapshot — the :memory: store is untouched and still
+        // wipes on Dispose. Lab-gated: the CLI supplies a non-null exporter ONLY on --lab --export-index,
+        // and this belt refuses to export outside Lab Mode regardless (Q3).
+        if (indexExporter is not null)
+        {
+            if (!labMode)
+            {
+                footprint.Record(FootprintKind.Other, "search.contentindex",
+                    "Content-index export was requested but Lab Mode is off — skipped. The persistent " +
+                    "search index is Lab-Mode-only (Q3); no index .db was written.");
+            }
+            else
+            {
+                progress.SetPhase("Content Index Export");
+                await indexExporter.ExportAsync(allFacts, metadata, output, footprint, cancellationToken);
+            }
+        }
+
+        var factsPath = Path.Combine(output, "facts.json");
+        var footprintPath = Path.Combine(output, "footprint.json");
+
+        await File.WriteAllTextAsync(
+            factsPath,
+            JsonSerializer.Serialize(allFacts, ForenSightJsonContext.Default.ListFact),
+            cancellationToken);
+        await File.WriteAllTextAsync(
+            footprintPath,
+            JsonSerializer.Serialize(footprint.Snapshot().ToList(), ForenSightJsonContext.Default.ListFootprintEntry),
+            cancellationToken);
+
         var payload = new ReportPayload(metadata, allFacts, footprint.Snapshot().ToList());
         var reportPath = Path.Combine(output, "report.html");
         await ReportGenerator.WriteAsync(output, payload, cancellationToken);

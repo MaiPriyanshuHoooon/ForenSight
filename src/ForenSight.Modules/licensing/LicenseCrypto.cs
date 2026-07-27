@@ -20,6 +20,19 @@ internal static class LicenseCrypto
     public const int KeyLen = 32;      // AES-256 / content key / key material
 
     private const string KekInfo = "ForenSight-entitlement-kek-v1";
+    private const string IndexKeyInfo = "ForenSight-content-index-v1";
+
+    /// <summary>
+    /// Derive the AES-256 key for the Gateway #10 content-index envelope's optional licence-bound mode
+    /// (docs/gateways/content-search-index.md §6 Q7). SAME HKDF inputs as <see cref="DeriveKek"/> — the
+    /// live controller-serial <paramref name="fingerprint"/> as IKM and the licence's 32 secret bytes as
+    /// salt — but a DISTINCT <c>info</c> label so this key is cryptographically separated from the
+    /// entitlement KEK (never the same key for two purposes). Reproducible on re-open only on the SAME
+    /// USB + SAME licence, so the index is unreadable off the stick that made it.
+    /// </summary>
+    public static byte[] DeriveIndexKey(byte[] fingerprint, byte[] keyMaterial) =>
+        HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm: fingerprint, outputLength: KeyLen,
+            salt: keyMaterial, info: System.Text.Encoding.ASCII.GetBytes(IndexKeyInfo));
 
     /// <summary>
     /// Derive the key-encryption-key that wraps the content key. Binds BOTH inputs Q8 names:

@@ -185,9 +185,10 @@ internal static class ContentExtraction
 
         var budget = ocrBudget ?? new OcrBudget(AggregateOcrBudgetPerTopLevelFile);
 
+        IReadOnlyList<Fact> facts;
         try
         {
-            return format switch
+            facts = format switch
             {
                 "pdf" => Single(await ExtractPdfAsync(moduleId, path, context, scratchDir, containerPath, depth, budget, ct)),
                 "docx" => Single(ExtractOoxml(moduleId, path, "docx", containerPath, depth)),
@@ -213,8 +214,48 @@ internal static class ContentExtraction
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: '{path}' failed to parse as {format} — {ex.GetType().Name}: {ex.Message}. Skipped; other files are unaffected.");
-            return Single(Degraded(moduleId, path, format, containerPath, depth, $"{ex.GetType().Name}: {ex.Message}"));
+            facts = Single(Degraded(moduleId, path, format, containerPath, depth, $"{ex.GetType().Name}: {ex.Message}"));
         }
+
+        // Gateway #10 staleness ROOT-FIX (docs/gateways/content-search-index.md §6 Q8): stamp the
+        // source file's SHA-256 onto THIS path's fact(s), so the content-search index carries a
+        // baseline the re-open can compare current evidence against. We only reach here for a file we
+        // actually opened for extraction (size-capped files returned earlier WITHOUT a read), so this
+        // is a second sequential read of an already-accessed file — no NEW atime surface, mtime/ctime
+        // untouched, read-only. Attachment facts carry a DIFFERENT path and are stamped by their own
+        // recursive ExtractAsync call, so we match on the "path" field to avoid clobbering them.
+        // ponytail: a second full read pass per extracted file (content files are output-capped, Lab-
+        // Mode/HQ) — fold the hash into the extractor's own read if this ever proves I/O-bound.
+        var sourceDocSha256 = await TryHashSourceDocAsync(path, ct);
+        return sourceDocSha256 is null ? facts : StampSourceDocSha256(facts, path, sourceDocSha256);
+    }
+
+    /// <summary>SHA-256 of the source file, reusing the streaming <see cref="ImageHasher"/> (no new
+    /// hashing code). Read-only; returns null on any I/O failure so a hashing hiccup never costs the
+    /// extraction fact itself.</summary>
+    private static async Task<string?> TryHashSourceDocAsync(string path, CancellationToken ct)
+    {
+        try { return (await ImageHasher.HashFileAsync(path, ct)).Sha256Hex; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Adds <c>source_doc_sha256</c> to every fact whose <c>path</c> equals <paramref name="path"/>
+    /// and doesn't already carry one. Rebuilds only the matched facts (records are immutable); returns
+    /// the original list untouched when nothing matches.</summary>
+    private static IReadOnlyList<Fact> StampSourceDocSha256(IReadOnlyList<Fact> facts, string path, string sha)
+    {
+        List<Fact>? rebuilt = null;
+        for (var i = 0; i < facts.Count; i++)
+        {
+            var f = facts[i];
+            if (f.Fields.TryGetValue("path", out var p) && string.Equals(p, path, StringComparison.Ordinal)
+                && !f.Fields.ContainsKey("source_doc_sha256"))
+            {
+                var fields = new Dictionary<string, string?>(f.Fields) { ["source_doc_sha256"] = sha };
+                (rebuilt ??= new List<Fact>(facts))[i] = f with { Fields = fields };
+            }
+        }
+        return rebuilt ?? facts;
     }
 
     // ---- PDF: PdfPig born-digital text, router into Tier-2 rasterize+OCR when empty -----------
