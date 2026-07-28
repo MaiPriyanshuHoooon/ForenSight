@@ -8,6 +8,13 @@ _Last updated: 2026-07-28._
 
 ## Current state
 
+- **Gateway #12 (Unallocated Carving, Option D) — Round 1 BUILT.** Separate **Lab** module
+  `crossplatform.carving` (`CarvingModule` + `SignatureCarver`): validated header/footer + size-from-header
+  signature carving (~14 families), Lab-Mode+opt-in (`--carve-unallocated`)+elevation gated, carved bodies+
+  SHA256/MD5 → `--output/carved/` only, neutral fact each. Engine unit-tested (5) + demo-verified end-to-end
+  (carved embedded JPEG+PNG, exact sizes, through the licence gate). Entitled FULL tier; **licence bundle
+  regenerated again** (now includes `crossplatform.carving`). Deferred: fragmentation-aware carve,
+  allocation-map free-space scan, streaming raw-device carve, PhotoRec-scale signatures. NOT committed.
 - **Gateways #1–#11 BUILT.** Latest: **Gateway #11 (Deleted-File Recovery, Option B + §6 per-OS amendment)** —
   `crossplatform.deletedfiles` parent (`DeletedFileRecoveryModule`, **Live Triage / default pass**) fanning
   out to per-OS metadata-recovery tiers: `RecycleTrashCollector` (cross-platform trash/Recycle-Bin) +
@@ -21,7 +28,7 @@ _Last updated: 2026-07-28._
   volumes under-report), optional Windows `$UsnJrnl`, HFS+. NOT yet committed (see below).
 - **Architecture note (Live Triage vs Lab):** #11 `crossplatform.deletedfiles` is the **Live-Triage**
   metadata-recovery module (default pass, bounded — reads MFT/journal/snapshot, not the whole disk).
-  Gateway #12 carving is a **separate Lab module** (`--lab`+opt-in, unbounded, FS-agnostic) — NOT started.
+  #12 `crossplatform.carving` is the **separate Lab module** (`--lab`+`--carve-unallocated`, FS-agnostic).
 - **Gateway #10** (persistent content-search index) committed in `cfca289`; full solution builds 0 errors.
 - **Licence bundle REGENERATED** this round so the new module id is entitled: `DefaultTable()` now lists
   `crossplatform.deletedfiles` at STANDARD, and `triage license keygen-dev` re-minted a fresh Ed25519
@@ -30,15 +37,15 @@ _Last updated: 2026-07-28._
   `src/ForenSight.Modules/Resources/` and the test `dev-provisioning.json` were replaced as a consistent
   set — licensing + CLI-integrity tests re-pass. Any old off-repo dev `.lic` is now invalid; re-issue with
   `issue-dev`.
-- **Gate status:** Gateways #10 and #11 are NOT gate-cleared. Per user plan, the test-engineer /
-  code-reviewer / security-auditor gates for **#11 + #12 are batched** — run together once Gateway #12
-  (the Lab-mode carving tier) is also built.
+- **Gate status:** Gateways #10, #11, #12 are NOT gate-cleared. Per user plan, the test-engineer /
+  code-reviewer / security-auditor gates for **#11 + #12 are BATCHED** — run together now that both are
+  built (both approved; #12 round-1 built with deferrals noted). This is the immediate NEXT step.
 
 ## Queued gateways (build on the user's signal)
 
 | # | Feature | State |
 |---|---|---|
-| **#12** | Unallocated-space carving (Lab Mode) — the deferred deep tier of #11 | **DRAFTED 2026-07-28 — awaiting approval** (`unallocated-carving.md`; Option A recommended, Q1–Q5 open). Approve/modify → C# build |
+| **#12 refinements** | fragmentation-aware carve · allocation-map free-space scan · streaming raw-device carve · PhotoRec-scale signatures | round 1 built; refinements deferred (post-gates) |
 | **#13** | Filter Search utility (Live Triage) — metadata filter over the ephemeral fact store | DRAFTED — awaiting approval |
 
 Net-new gateway areas still unwritten: **Windows filesystem-artifacts suite** ($MFT/$UsnJrnl/registry
@@ -70,13 +77,16 @@ hives/EVTX/Prefetch/LNK/Shellbags/Amcache/USB — `windows.mft` is a placeholder
 
 ## Uncommitted right now
 
-Gateway #11 build (user commits themselves):
-- **New code:** `src/ForenSight.Modules/crossplatform/{DeletedFileRecoveryModule,RecycleTrashCollector,MftDeletedCollector,LinuxDeletedCollector,MacDeletedCollector}.cs`,
-  `tests/ForenSight.Tests/Functional/{DeletedFileRecoveryTests,LinuxDeletedRecoveryTests,MacDeletedRecoveryTests}.cs` (25 tests).
-- **Edited code:** `ModuleRegistration.cs` (register module), `licensing/DevProvisioning.cs` (add module id to STANDARD),
-  `DeletedFileRecoveryModule.cs` (wire LinuxDeletedCollector).
-- **Regenerated licence artifacts:** `src/ForenSight.Modules/Resources/{license-pubkey.bin,entitlements.bin,forensight-acquirers.manifest,forensight-acquirers.manifest.sig}`
-  + `tests/ForenSight.Tests/Resources/dev-provisioning.json` (must be committed as one consistent set).
-- **Docs:** `deleted-file-recovery.md` (status→BUILT), `outrider-parity.md` (rows added), this file.
+Gateways #11 + #12 build (user commits themselves):
+- **New code (#11):** `src/ForenSight.Modules/crossplatform/{DeletedFileRecoveryModule,RecycleTrashCollector,MftDeletedCollector,LinuxDeletedCollector,MacDeletedCollector}.cs`,
+  `tests/ForenSight.Tests/Functional/{DeletedFileRecoveryTests,LinuxDeletedRecoveryTests,MacDeletedRecoveryTests}.cs`.
+- **New code (#12):** `src/ForenSight.Modules/{crossplatform/CarvingModule.cs,common/SignatureCarver.cs}`,
+  `tests/ForenSight.Tests/Functional/SignatureCarverTests.cs`. (52 tests total across both.)
+- **Edited code:** `ModuleRegistration.cs` (register both modules), `licensing/DevProvisioning.cs`
+  (deletedfiles→STANDARD, carving→FULL), `DeletedFileRecoveryModule.cs` (wire per-OS collectors),
+  `Core/{CollectionContext,ScanRunner}.cs` + `Cli/Program.cs` (thread the `--carve-unallocated` opt-in).
+- **Regenerated licence artifacts (twice; final set is current):** `src/ForenSight.Modules/Resources/{license-pubkey.bin,entitlements.bin,forensight-acquirers.manifest,forensight-acquirers.manifest.sig}`
+  + `tests/ForenSight.Tests/Resources/dev-provisioning.json` (commit as ONE consistent set). Old dev `.lic` invalid.
+- **Docs:** `deleted-file-recovery.md` + `unallocated-carving.md` (status→BUILT), `outrider-parity.md` (rows), this file.
 
 Still uncommitted from prior rounds: `filter-search-live-triage.md` (new, #13 draft). GUI/#10 code is in `cfca289`.

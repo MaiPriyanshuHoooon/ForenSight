@@ -74,6 +74,12 @@ public sealed class CollectionContext
     /// <see cref="TargetPath"/> and, for OCR, shells out to a sidecar CLI (CLI <c>--content-extraction</c>).</summary>
     public bool ContentExtractionEnabled { get; init; }
 
+    /// <summary>Opt-in for the §12 Unallocated-Space Carving module (docs/gateways/unallocated-carving.md
+    /// Option D). OFF by default and Lab-Mode-ONLY: signature carving is slow, false-positive-heavy, and
+    /// filename-free, so it never runs in the default fast pass — only under BOTH <see cref="LabMode"/> and
+    /// this flag (CLI <c>--carve-unallocated</c>). Writes carved bodies only to <c>--output/carved/</c>.</summary>
+    public bool CarveUnallocatedOptIn { get; init; }
+
     /// <summary>Per-RUN "already footprint-disclosed this run" set for the §9 OCR sidecar tier's
     /// Gateway #7 M1 binary-hash disclosure (<c>OcrSidecarRunner</c>). Deliberately scoped to ONE
     /// <see cref="CollectionContext"/> (one scan), not a process-static field — a GUI/test harness

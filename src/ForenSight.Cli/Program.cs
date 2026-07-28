@@ -90,6 +90,13 @@ var contentExtractionOption = new Option<bool>("--content-extraction")
                   "for images/scanned PDFs, OCRs via a vendored sidecar tesseract/pdfium CLI. Off by " +
                   "default (no extra file-body reads without it).",
 };
+var carveUnallocatedOption = new Option<bool>("--carve-unallocated")
+{
+    Description = "OPT-IN: Lab-Mode Unallocated-Space Signature Carving (docs/gateways/unallocated-carving.md " +
+                  "Option D). Requires --lab too. FS-agnostic deep recovery — scans the target (disk image, " +
+                  "block device, or file) for file signatures and carves bodies (no filenames) into " +
+                  "--output/carved/, each hashed. Slow + false-positive-heavy; off by default.",
+};
 var licenseOption = new Option<string?>("--license")
 {
     Description = "Path to the signed USB-bound licence file (docs/gateways/licensing.md §15). REQUIRED " +
@@ -136,6 +143,7 @@ scanCommand.Options.Add(activeNetworkSweepOption);
 scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
+scanCommand.Options.Add(carveUnallocatedOption);
 scanCommand.Options.Add(licenseOption);
 scanCommand.Options.Add(exportIndexOption);
 scanCommand.Options.Add(indexPassphraseOption);
@@ -157,6 +165,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var screenshot = parseResult.GetValue(screenshotOption);
         var captureRam = parseResult.GetValue(captureRamOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
+        var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
         var license = parseResult.GetValue(licenseOption);
         var exportIndex = parseResult.GetValue(exportIndexOption);
         var indexPassphrase = parseResult.GetValue(indexPassphraseOption);
@@ -271,7 +280,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var result = await ScanRunner.RunAsync(
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
             encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
-            indexExporter);
+            indexExporter, carveUnallocated);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

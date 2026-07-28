@@ -1,8 +1,18 @@
 # Gateway #12 — Unallocated-Space Signature Carving (Lab Mode)
 
-> **Status:** 🔍 DRAFT — awaiting approval. The deferred deep-recovery tier that Gateway #11 Option C
-> explicitly punted to its own §0.1 review. NO implementation code starts before the user approves (or
-> modifies) the requirements below.
+> **Status:** ✅ APPROVED (Option D, 2026-07-28) → 🔨 **Round 1 BUILT**. The deferred deep-recovery tier
+> that Gateway #11 Option C punted to its own §0.1 review.
+>
+> **Round 1 BUILT** — separate Lab module `crossplatform.carving` (`CarvingModule` + `SignatureCarver`
+> engine): validated header/footer + size-from-header signature carving over the target byte surface
+> (~14 families: JPEG/PNG/GIF/BMP/PDF/ZIP-OOXML/GZIP/TIFF/SQLite/WAV/RAR/7z), carved bodies + SHA-256/MD5
+> written only to `--output/carved/`, one neutral fact each. **Lab-Mode + opt-in (`--carve-unallocated`) +
+> (raw-device) elevation gated.** Engine unit-tested (5 tests) + demo-verified end-to-end (carved an
+> embedded JPEG+PNG out of a noise blob, exact sizes, through the licence gate). Entitled FULL tier; licence
+> bundle regenerated. **Deferred to later rounds (the "most advanced" remainder, disclosed):**
+> fragmentation-aware (bifragment gap) reconstruction, allocation-map-guided free-space-only scanning
+> (NTFS `$Bitmap` / ext4 block bitmap / APFS space-manager), streaming/mmap carving of multi-hundred-GB raw
+> devices (round 1 reads a capped in-memory window), and a broader signature set toward the PhotoRec ~80–120.
 >
 > Inherits every locked pillar of Gateways #1–#11 and does not re-argue them: **collectors-emit-facts /
 > analyzers-score**, **read-only + no-timestamp-mutation** (raw reads, §3–4), **runtime-OS gating** (empty

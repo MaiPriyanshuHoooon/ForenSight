@@ -45,12 +45,14 @@ public static class ScanRunner
         bool captureRam = false,
         bool contentExtraction = false,
         ILicenseGate? licenseGate = null,
-        IContentIndexExporter? indexExporter = null)
+        IContentIndexExporter? indexExporter = null,
+        bool carveUnallocated = false)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
-            activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter);
+            activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
+            carveUnallocated);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -70,7 +72,8 @@ public static class ScanRunner
         bool captureRam = false,
         bool contentExtraction = false,
         ILicenseGate? licenseGate = null,
-        IContentIndexExporter? indexExporter = null)
+        IContentIndexExporter? indexExporter = null,
+        bool carveUnallocated = false)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -115,6 +118,7 @@ public static class ScanRunner
             ScreenshotOptIn = screenshot,
             CaptureRamOptIn = captureRam,
             ContentExtractionEnabled = contentExtraction,
+            CarveUnallocatedOptIn = carveUnallocated,
         };
 
         progress.SetPhase("Initialization");

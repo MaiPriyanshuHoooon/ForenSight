@@ -43,7 +43,10 @@ internal static class DevProvisioning
               "crossplatform.deletedfiles" };
         // crossplatform.contentextraction (Gateway #9): a Lab-Mode-only, explicit-opt-in heavy
         // module (document parsing + OCR) — same FULL-tier-only placement as RAM acquisition.
-        var full = new List<string>(standard) { "crossplatform.ramacquisition", "crossplatform.contentextraction" };
+        // crossplatform.carving (Gateway #12): Lab-Mode-only, explicit-opt-in deep signature carving —
+        // same FULL-tier-only placement as RAM acquisition and content extraction.
+        var full = new List<string>(standard)
+            { "crossplatform.ramacquisition", "crossplatform.contentextraction", "crossplatform.carving" };
         return new EntitlementTable(
             new Dictionary<string, List<string>>
             {
