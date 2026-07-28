@@ -23,6 +23,7 @@ public static class ModuleRegistration
         registry.Register(new LiveIocModule());
         registry.Register(new RamAcquisitionModule());
         registry.Register(new ContentExtractionModule());
+        registry.Register(new DeletedFileRecoveryModule());
         registry.RegisterAnalyzer(new KeywordHashAnalyzerModule());
         registry.RegisterAnalyzer(new EncryptionSeverityAnalyzer());
         registry.RegisterAnalyzer(new LiveIocAnalyzer());

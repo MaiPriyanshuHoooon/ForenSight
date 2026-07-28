@@ -1,0 +1,534 @@
+using System.Buffers.Binary;
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Crossplatform;
+
+/// <summary>
+/// Linux ext4 deleted-file recovery — the Linux metadata tier of Deleted-File Recovery
+/// (docs/gateways/deleted-file-recovery.md §6 Amendment, Option B; the extundelete/ext4magic
+/// technique reimplemented in managed C#). ext4 zeroes a deleted inode's extent tree in the LIVE
+/// inode, so live-inode undelete fails — but the <b>jbd2 journal</b> retains recent copies of the
+/// inode-table blocks, so parsing the journal recovers deleted files' inode number, size, MACB
+/// timestamps (incl. deletion time <c>i_dtime</c>), and the extent cluster list (content recoverable
+/// while the blocks aren't yet overwritten). Directory blocks captured in the journal are scanned to
+/// re-link filenames where possible.
+///
+/// RUNTIME-GATED (Linux only → empty set elsewhere, never throws) and ELEVATION-GATED (raw block-device
+/// access needs root). Raw reads bypass the FS layer → no atime mutation (§3). The byte-level parsers
+/// (<see cref="ParseSuperblock"/>, <see cref="ParseInode"/>, <see cref="ParseDirBlock"/>,
+/// <see cref="ParseDescriptorTags"/>) are pure and unit-tested; the block-device orchestration is
+/// Linux-only (no ext4 volume on the macOS/Windows dev hosts), same posture as the NTFS $MFT tier.
+///
+/// ponytail scope (v1, disclosed): depth-0 (inline) + one-level extent index trees; standard 256-byte
+/// inodes; jbd2 v2/v3 tags. Deferred: htree directory hashing, legacy (non-extent) block maps, inline-data
+/// inodes, deep (&gt;1) extent index nesting — upgrade path when a real ext4 corpus demands it.
+/// </summary>
+internal static class LinuxDeletedCollector
+{
+    private const string Sub = "ext4 Journal (Deleted)";
+    private const int FactCap = 100_000;
+
+    // ext4 on-disk constants (little-endian).
+    private const ushort Ext4Magic = 0xEF53;
+    private const uint IncompatExtents = 0x40;
+    private const uint Incompat64Bit = 0x80;
+    private const uint ExtentsFlag = 0x80000;   // inode i_flags: uses extent tree
+    private const ushort ExtentHeaderMagic = 0xF30A;
+
+    // jbd2 journal constants (big-endian on disk).
+    private const uint Jbd2Magic = 0xC03B3998;
+    private const int Jbd2Descriptor = 1;
+    private const uint Jbd2FlagSameUuid = 0x2;
+    private const uint Jbd2FlagLastTag = 0x8;
+    private const uint Jbd2Csum64Bit = 0x2;     // s_feature_incompat
+    private const uint Jbd2CsumV3 = 0x10;
+
+    public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        if (context.HostOs != HostOs.Linux)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "ext4 deleted-file recovery: skipped — not a Linux host. Empty result set, no error.");
+            return Array.Empty<Fact>();
+        }
+        if (!Environment.IsPrivilegedProcess)
+        {
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                "ext4 deleted-file recovery: skipped — raw block-device access needs root and this process is " +
+                "unprivileged. Re-run elevated to recover deleted ext4 inodes from the jbd2 journal. Only the " +
+                "trash tier ran.");
+            return Array.Empty<Fact>();
+        }
+
+        var device = ResolveBlockDevice(context.TargetPath);
+        if (device is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"ext4 recovery: could not resolve a block device for target '{context.TargetPath}'. Point " +
+                "--target at the ext4 block device (e.g. /dev/sda1) or a path on a mounted ext4 volume. Skipped.");
+            return Array.Empty<Fact>();
+        }
+
+        context.Footprint.Record(FootprintKind.Elevation, moduleId,
+            $"ext4 recovery: opening RAW block device '{device}' (read-only). Raw reads bypass the FS layer — " +
+            "they do NOT update atime/mtime/ctime (§3 satisfied). No write is ever issued to the device.");
+
+        var facts = new List<Fact>();
+        try
+        {
+            using var dev = new FileStream(device, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            RecoverFromJournal(moduleId, dev, context, facts, ct);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"ext4 recovery: raw device read failed ({ex.GetType().Name}: {ex.Message}) — partial or empty " +
+                "result. Other tiers unaffected.");
+        }
+        context.Progress.ReportItems(facts.Count);
+        return facts;
+    }
+
+    // ---- orchestration: superblock → journal inode → walk transactions → recover deleted inodes -----
+
+    private static void RecoverFromJournal(string moduleId, Stream dev, CollectionContext context, List<Fact> facts, CancellationToken ct)
+    {
+        var sbBytes = ReadAt(dev, 1024, 1024);
+        var geo = sbBytes is null ? null : ParseSuperblock(sbBytes);
+        if (geo is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "ext4 recovery: not an ext4 superblock (bad magic) or extents feature absent — skipped.");
+            return;
+        }
+        var g = geo.Value;
+
+        // Group descriptors → per-group inode-table start block, to recognise journaled inode-table blocks.
+        var inodeTables = ReadInodeTableBlocks(dev, g);
+        int inodesPerBlock = g.BlockSize / g.InodeSize;
+        int inodeTableBlocksPerGroup = (int)(((long)g.InodesPerGroup + inodesPerBlock - 1) / inodesPerBlock);
+
+        // The journal is inode g.JournalInum (usually 8); read its bytes via its extent tree.
+        var journalInodeBytes = ReadInode(dev, g, inodeTables, g.JournalInum);
+        var journalInode = journalInodeBytes is null ? null : ParseInode(journalInodeBytes);
+        if (journalInode is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId, "ext4 recovery: journal inode unreadable — skipped.");
+            return;
+        }
+        var journalBlocks = ReadExtentPhysicalBlocks(dev, g, journalInode.RawIBlock, maxBlocks: 2_000_000);
+
+        // jbd2 feature flags live in the journal superblock (journal logical block 0).
+        var jsb = journalBlocks.Count > 0 ? ReadBlock(dev, g, journalBlocks[0]) : null;
+        bool is64 = false, csumV3 = false;
+        if (jsb is not null && jsb.Length >= 0x2C && BinaryPrimitives.ReadUInt32BigEndian(jsb) == Jbd2Magic)
+        {
+            uint feat = BinaryPrimitives.ReadUInt32BigEndian(jsb.AsSpan(0x28));
+            is64 = (feat & Jbd2Csum64Bit) != 0;
+            csumV3 = (feat & Jbd2CsumV3) != 0;
+        }
+
+        var names = new Dictionary<long, string>();       // inode → recovered filename (best-effort)
+        var deleted = new Dictionary<long, Ext4Inode>();  // inode → recovered deleted inode
+
+        // Walk the journal. A descriptor block's tags each map to the NEXT journal data blocks in order.
+        for (int j = 1; j < journalBlocks.Count && facts.Count < FactCap; j++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var blk = ReadBlock(dev, g, journalBlocks[j]);
+            if (blk is null || blk.Length < 12 || BinaryPrimitives.ReadUInt32BigEndian(blk) != Jbd2Magic)
+                continue;
+            if (BinaryPrimitives.ReadUInt32BigEndian(blk.AsSpan(4)) != Jbd2Descriptor)
+                continue;
+
+            var tags = ParseDescriptorTags(blk, g.BlockSize, is64, csumV3);
+            for (int t = 0; t < tags.Count; t++)
+            {
+                int dataIdx = j + 1 + t;
+                if (dataIdx >= journalBlocks.Count)
+                    break;
+                var data = ReadBlock(dev, g, journalBlocks[dataIdx]);
+                if (data is null)
+                    continue;
+                long fsBlock = tags[t].FsBlock;
+
+                if (TryInodeTableGroup(fsBlock, inodeTables, inodeTableBlocksPerGroup, g, out int group, out int blockInTable))
+                {
+                    long baseIno = (long)group * g.InodesPerGroup + (long)blockInTable * inodesPerBlock + 1;
+                    for (int k = 0; k < inodesPerBlock; k++)
+                    {
+                        var inode = ParseInode(data.AsSpan(k * g.InodeSize, g.InodeSize));
+                        if (inode is { IsDeleted: true } && !deleted.ContainsKey(baseIno + k))
+                            deleted[baseIno + k] = inode;
+                    }
+                }
+                else
+                {
+                    // Not an inode table → maybe a directory block; harvest inode→name links best-effort.
+                    foreach (var (ino, name, _) in ParseDirBlock(data, g.BlockSize))
+                        if (ino > 0 && !names.ContainsKey(ino))
+                            names[ino] = name;
+                }
+                j = dataIdx; // consumed through this data block
+            }
+        }
+
+        foreach (var (ino, inode) in deleted)
+        {
+            if (facts.Count >= FactCap) break;
+            names.TryGetValue(ino, out var name);
+            facts.Add(ToFact(moduleId, ino, name, inode));
+        }
+    }
+
+    private static Fact ToFact(string moduleId, long ino, string? name, Ext4Inode inode) =>
+        new(moduleId, Sub, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["inode"] = ino.ToString(),
+                ["file_name"] = name,
+                ["is_directory"] = inode.IsDirectory ? "true" : "false",
+                ["mode_octal"] = Convert.ToString(inode.Mode & 0xFFF, 8),
+                ["size_bytes"] = inode.Size.ToString(),
+                ["links_count"] = inode.LinksCount.ToString(),
+                ["deleted_time_utc"] = UnixIso(inode.Dtime),
+                ["modified_utc"] = UnixIso(inode.Mtime),
+                ["accessed_utc"] = UnixIso(inode.Atime),
+                ["changed_utc"] = UnixIso(inode.Ctime),
+                ["extents"] = inode.Extents.Count == 0
+                    ? null
+                    : string.Join("; ", inode.Extents.Select(e => $"blk {e.Physical} x{e.Len}")),
+                // Content is recoverable from those blocks until reused; extraction is the carving tier (#12).
+                ["recoverable"] = inode.Extents.Count > 0 ? "true" : "false",
+                ["source"] = "ext4 jbd2 journal (pre-delete inode-table snapshot)",
+            });
+
+    // ---- pure parsers (no I/O — the tested core) ------------------------------------------------
+
+    internal readonly record struct Ext4Geometry(
+        int BlockSize, int InodeSize, uint InodesPerGroup, uint BlocksPerGroup, uint JournalInum,
+        int DescSize, uint InodesCount, uint FirstDataBlock);
+
+    /// <summary>Parse the ext4 superblock (the 1024 bytes at device offset 1024). Returns null if the
+    /// magic is wrong or the extents feature is absent (we only support extent-mapped inodes in v1).</summary>
+    internal static Ext4Geometry? ParseSuperblock(ReadOnlySpan<byte> sb)
+    {
+        if (sb.Length < 0x100 || BinaryPrimitives.ReadUInt16LittleEndian(sb[0x38..]) != Ext4Magic)
+            return null;
+        uint incompat = BinaryPrimitives.ReadUInt32LittleEndian(sb[0x60..]);
+        if ((incompat & IncompatExtents) == 0)
+            return null; // legacy block-map only — deferred
+
+        int blockSize = 1024 << (int)BinaryPrimitives.ReadUInt32LittleEndian(sb[0x18..]);
+        int inodeSize = BinaryPrimitives.ReadUInt16LittleEndian(sb[0x58..]);
+        if (inodeSize == 0) inodeSize = 128;
+        bool is64 = (incompat & Incompat64Bit) != 0;
+        int descSize = is64 ? Math.Max((int)BinaryPrimitives.ReadUInt16LittleEndian(sb[0xFE..]), 64) : 32;
+
+        return new Ext4Geometry(
+            BlockSize: blockSize,
+            InodeSize: inodeSize,
+            InodesPerGroup: BinaryPrimitives.ReadUInt32LittleEndian(sb[0x28..]),
+            BlocksPerGroup: BinaryPrimitives.ReadUInt32LittleEndian(sb[0x20..]),
+            JournalInum: BinaryPrimitives.ReadUInt32LittleEndian(sb[0xE0..]) is var ji && ji != 0 ? ji : 8u,
+            DescSize: descSize,
+            InodesCount: BinaryPrimitives.ReadUInt32LittleEndian(sb),
+            FirstDataBlock: BinaryPrimitives.ReadUInt32LittleEndian(sb[0x14..]));
+    }
+
+    internal sealed class Ext4Inode
+    {
+        public ushort Mode { get; init; }
+        public long Size { get; init; }
+        public uint Atime { get; init; }
+        public uint Ctime { get; init; }
+        public uint Mtime { get; init; }
+        public uint Dtime { get; init; }
+        public ushort LinksCount { get; init; }
+        public byte[] RawIBlock { get; init; } = Array.Empty<byte>();  // the 60-byte i_block area
+        public IReadOnlyList<(uint Logical, long Physical, int Len)> Extents { get; init; } =
+            Array.Empty<(uint, long, int)>();
+        public bool IsDirectory => (Mode & 0xF000) == 0x4000;
+        // A recoverable deleted file: deletion time set, and it was a real file/dir (not a never-used slot).
+        public bool IsDeleted => Dtime != 0 && (Mode & 0xF000) != 0;
+    }
+
+    /// <summary>Parse one ext4 inode (<c>inodeSize</c> bytes). Extracts mode/size/MACB/links and the
+    /// depth-0 inline extents. Never throws on a short/garbage slot — returns a record whose IsDeleted
+    /// is false so the caller ignores it.</summary>
+    internal static Ext4Inode? ParseInode(ReadOnlySpan<byte> b)
+    {
+        if (b.Length < 0x70) // we read i_size_high at 0x6C (min real inode is 128 bytes → always satisfied)
+            return null;
+        ushort mode = BinaryPrimitives.ReadUInt16LittleEndian(b);
+        long sizeLo = BinaryPrimitives.ReadUInt32LittleEndian(b[0x04..]);
+        long sizeHi = BinaryPrimitives.ReadUInt32LittleEndian(b[0x6C..]); // i_size_high for regular files
+        uint flags = BinaryPrimitives.ReadUInt32LittleEndian(b[0x20..]);
+        var iblock = b.Slice(0x28, 60).ToArray();
+
+        var extents = (flags & ExtentsFlag) != 0 ? ParseInlineExtents(iblock) : Array.Empty<(uint, long, int)>();
+        return new Ext4Inode
+        {
+            Mode = mode,
+            Size = sizeLo | (sizeHi << 32),
+            Atime = BinaryPrimitives.ReadUInt32LittleEndian(b[0x08..]),
+            Ctime = BinaryPrimitives.ReadUInt32LittleEndian(b[0x0C..]),
+            Mtime = BinaryPrimitives.ReadUInt32LittleEndian(b[0x10..]),
+            Dtime = BinaryPrimitives.ReadUInt32LittleEndian(b[0x14..]),
+            LinksCount = BinaryPrimitives.ReadUInt16LittleEndian(b[0x1A..]),
+            RawIBlock = iblock,
+            Extents = extents,
+        };
+    }
+
+    /// <summary>Decode the depth-0 (inline, in-inode) ext4 extent tree from the 60-byte i_block area →
+    /// (logical, physical, length) tuples. Depth &gt; 0 (index nodes pointing at extent blocks) is
+    /// handled during device I/O by <see cref="ReadExtentPhysicalBlocks"/>, not here.</summary>
+    internal static IReadOnlyList<(uint Logical, long Physical, int Len)> ParseInlineExtents(ReadOnlySpan<byte> iblock)
+    {
+        var result = new List<(uint, long, int)>();
+        if (iblock.Length < 12 || BinaryPrimitives.ReadUInt16LittleEndian(iblock) != ExtentHeaderMagic)
+            return result;
+        int entries = BinaryPrimitives.ReadUInt16LittleEndian(iblock[0x02..]);
+        int depth = BinaryPrimitives.ReadUInt16LittleEndian(iblock[0x06..]);
+        if (depth != 0)
+            return result; // index node → resolved during I/O, not in this pure inline decoder
+        for (int i = 0; i < entries && 12 + (i + 1) * 12 <= iblock.Length; i++)
+        {
+            var e = iblock.Slice(12 + i * 12, 12);
+            uint logical = BinaryPrimitives.ReadUInt32LittleEndian(e);
+            int len = BinaryPrimitives.ReadUInt16LittleEndian(e[0x04..]);
+            if (len > 32768) len -= 32768; // high bit = "uninitialized" — still a real block range
+            long physical = ((long)BinaryPrimitives.ReadUInt16LittleEndian(e[0x06..]) << 32)
+                            | BinaryPrimitives.ReadUInt32LittleEndian(e[0x08..]);
+            result.Add((logical, physical, len));
+        }
+        return result;
+    }
+
+    /// <summary>Parse an ext4 linear directory block → (inode, name, file_type) entries. Used to
+    /// re-link filenames to recovered inodes from journaled directory blocks. Validates rec_len /
+    /// name_len so a non-directory block yields nothing rather than garbage.</summary>
+    internal static IReadOnlyList<(long Inode, string Name, byte FileType)> ParseDirBlock(ReadOnlySpan<byte> block, int blockSize)
+    {
+        var result = new List<(long, string, byte)>();
+        int pos = 0, limit = Math.Min(block.Length, blockSize);
+        while (pos + 8 <= limit)
+        {
+            uint inode = BinaryPrimitives.ReadUInt32LittleEndian(block[pos..]);
+            int recLen = BinaryPrimitives.ReadUInt16LittleEndian(block[(pos + 4)..]);
+            int nameLen = block[pos + 6];
+            byte fileType = block[pos + 7];
+            if (recLen < 8 || pos + recLen > limit || (recLen & 3) != 0)
+                break; // rec_len is always 4-aligned and covers the header — bail on a bad chain
+            if (inode != 0 && nameLen > 0 && pos + 8 + nameLen <= limit)
+            {
+                var name = System.Text.Encoding.UTF8.GetString(block.Slice(pos + 8, nameLen));
+                if (IsPlausibleName(name))
+                    result.Add((inode, name, fileType));
+            }
+            pos += recLen;
+        }
+        return result;
+    }
+
+    internal readonly record struct Jbd2Tag(long FsBlock, uint Flags);
+
+    /// <summary>Parse a jbd2 descriptor block's tag list → the filesystem block each following journal
+    /// data block is an old copy of. Handles v2 (8/12-byte) and v3/csum (16-byte) tags, 64-bit block
+    /// numbers, and the per-tag UUID that follows unless SAME_UUID is set. jbd2 is big-endian on disk.</summary>
+    internal static IReadOnlyList<Jbd2Tag> ParseDescriptorTags(ReadOnlySpan<byte> descBlock, int blockSize, bool is64, bool csumV3)
+    {
+        var tags = new List<Jbd2Tag>();
+        int pos = 12; // after the 12-byte jbd2 header
+        int limit = Math.Min(descBlock.Length, blockSize);
+        while (pos + 8 <= limit)
+        {
+            long blockLo = BinaryPrimitives.ReadUInt32BigEndian(descBlock[pos..]);
+            uint flags;
+            long fsBlock;
+            int tagSize;
+            if (csumV3)
+            {
+                if (pos + 16 > limit) break;
+                flags = BinaryPrimitives.ReadUInt32BigEndian(descBlock[(pos + 4)..]);
+                long hi = is64 ? BinaryPrimitives.ReadUInt32BigEndian(descBlock[(pos + 8)..]) : 0;
+                fsBlock = (hi << 32) | blockLo;
+                tagSize = 16;
+            }
+            else
+            {
+                flags = BinaryPrimitives.ReadUInt16BigEndian(descBlock[(pos + 6)..]);
+                long hi = 0;
+                tagSize = 8;
+                if (is64)
+                {
+                    if (pos + 12 > limit) break;
+                    hi = BinaryPrimitives.ReadUInt32BigEndian(descBlock[(pos + 8)..]);
+                    tagSize = 12;
+                }
+                fsBlock = (hi << 32) | blockLo;
+            }
+            tags.Add(new Jbd2Tag(fsBlock, flags));
+            pos += tagSize;
+            if ((flags & Jbd2FlagSameUuid) == 0)
+                pos += 16; // 16-byte UUID follows this tag
+            if ((flags & Jbd2FlagLastTag) != 0)
+                break;
+            if (tags.Count > 100_000)
+                break; // guard against a corrupt descriptor
+        }
+        return tags;
+    }
+
+    // ---- device I/O helpers (Linux-only; not unit-tested here) -----------------------------------
+
+    private static bool TryInodeTableGroup(long fsBlock, long[] inodeTables, int blocksPerGroupTable, Ext4Geometry g, out int group, out int blockInTable)
+    {
+        for (int i = 0; i < inodeTables.Length; i++)
+        {
+            if (inodeTables[i] > 0 && fsBlock >= inodeTables[i] && fsBlock < inodeTables[i] + blocksPerGroupTable)
+            {
+                group = i;
+                blockInTable = (int)(fsBlock - inodeTables[i]);
+                return true;
+            }
+        }
+        group = -1; blockInTable = -1;
+        return false;
+    }
+
+    private static long[] ReadInodeTableBlocks(Stream dev, Ext4Geometry g)
+    {
+        int groups = (int)((g.InodesCount + g.InodesPerGroup - 1) / g.InodesPerGroup);
+        var tables = new long[groups];
+        long gdtStart = (long)(g.FirstDataBlock + 1) * g.BlockSize;
+        for (int i = 0; i < groups; i++)
+        {
+            var d = ReadAt(dev, gdtStart + (long)i * g.DescSize, g.DescSize);
+            if (d is null || d.Length < 12) { tables[i] = 0; continue; }
+            long lo = BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(0x08));
+            long hi = g.DescSize >= 64 ? BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(0x28)) : 0;
+            tables[i] = (hi << 32) | lo;
+        }
+        return tables;
+    }
+
+    private static byte[]? ReadInode(Stream dev, Ext4Geometry g, long[] inodeTables, long ino)
+    {
+        if (ino < 1) return null;
+        int group = (int)((ino - 1) / g.InodesPerGroup);
+        if (group >= inodeTables.Length || inodeTables[group] == 0) return null;
+        long index = (ino - 1) % g.InodesPerGroup;
+        long offset = inodeTables[group] * g.BlockSize + index * g.InodeSize;
+        return ReadAt(dev, offset, g.InodeSize);
+    }
+
+    /// <summary>Resolve an inode's extent tree to its physical data blocks, reading one level of index
+    /// nodes from the device when depth &gt; 0 (a large journal is usually depth 1). Returns blocks in
+    /// logical order. Depth &gt; 1 is bounded-and-dropped (disclosed ceiling).</summary>
+    private static List<long> ReadExtentPhysicalBlocks(Stream dev, Ext4Geometry g, byte[] iblock, int maxBlocks)
+    {
+        var blocks = new List<long>();
+        CollectExtents(dev, g, iblock, blocks, maxBlocks, depthGuard: 3);
+        return blocks;
+    }
+
+    private static void CollectExtents(Stream dev, Ext4Geometry g, ReadOnlySpan<byte> node, List<long> blocks, int maxBlocks, int depthGuard)
+    {
+        if (depthGuard <= 0 || node.Length < 12 || BinaryPrimitives.ReadUInt16LittleEndian(node) != ExtentHeaderMagic)
+            return;
+        int entries = BinaryPrimitives.ReadUInt16LittleEndian(node[0x02..]);
+        int depth = BinaryPrimitives.ReadUInt16LittleEndian(node[0x06..]);
+        for (int i = 0; i < entries && blocks.Count < maxBlocks; i++)
+        {
+            int off = 12 + i * 12;
+            if (off + 12 > node.Length) break;
+            var e = node.Slice(off, 12);
+            if (depth == 0)
+            {
+                int len = BinaryPrimitives.ReadUInt16LittleEndian(e[0x04..]);
+                if (len > 32768) len -= 32768;
+                long phys = ((long)BinaryPrimitives.ReadUInt16LittleEndian(e[0x06..]) << 32)
+                            | BinaryPrimitives.ReadUInt32LittleEndian(e[0x08..]);
+                for (int k = 0; k < len && blocks.Count < maxBlocks; k++)
+                    blocks.Add(phys + k);
+            }
+            else
+            {
+                long child = ((long)BinaryPrimitives.ReadUInt16LittleEndian(e[0x08..]) << 32)
+                             | BinaryPrimitives.ReadUInt32LittleEndian(e[0x04..]);
+                var childBlk = ReadBlock(dev, g, child);
+                if (childBlk is not null)
+                    CollectExtents(dev, g, childBlk, blocks, maxBlocks, depthGuard - 1);
+            }
+        }
+    }
+
+    private static byte[]? ReadBlock(Stream dev, Ext4Geometry g, long blockNo) =>
+        blockNo <= 0 ? null : ReadAt(dev, blockNo * g.BlockSize, g.BlockSize);
+
+    private static byte[]? ReadAt(Stream s, long offset, int count)
+    {
+        try
+        {
+            s.Seek(offset, SeekOrigin.Begin);
+            var buf = new byte[count];
+            int read = 0;
+            while (read < count)
+            {
+                int n = s.Read(buf, read, count - read);
+                if (n == 0) return read == 0 ? null : buf;
+                read += n;
+            }
+            return buf;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException) { return null; }
+    }
+
+    /// <summary>Resolve a --target (a block device, or a path on a mounted ext4 volume) to the block
+    /// device node by longest-mountpoint match in /proc/self/mountinfo. Returns null if unresolvable.</summary>
+    private static string? ResolveBlockDevice(string target)
+    {
+        if (target.StartsWith("/dev/", StringComparison.Ordinal))
+            return target;
+        string real;
+        try { real = Path.GetFullPath(target); }
+        catch { return null; }
+
+        string[] lines;
+        try { lines = File.ReadAllLines("/proc/self/mountinfo"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+
+        string? best = null; int bestLen = -1;
+        foreach (var line in lines)
+        {
+            // mountinfo: "... <mountpoint> ... - <fstype> <device> ..."; split on the " - " separator.
+            var sep = line.IndexOf(" - ", StringComparison.Ordinal);
+            if (sep < 0) continue;
+            var pre = line[..sep].Split(' ');
+            var post = line[(sep + 3)..].Split(' ');
+            if (pre.Length < 5 || post.Length < 2) continue;
+            var mountPoint = pre[4];
+            var dev = post[1];
+            if ((real == mountPoint || real.StartsWith(mountPoint.TrimEnd('/') + "/", StringComparison.Ordinal))
+                && mountPoint.Length > bestLen && dev.StartsWith("/dev/", StringComparison.Ordinal))
+            {
+                best = dev; bestLen = mountPoint.Length;
+            }
+        }
+        return best;
+    }
+
+    private static bool IsPlausibleName(string name)
+    {
+        if (name.Length == 0 || name is "." or "..") return false;
+        foreach (var c in name)
+            if (c < 0x20 || c == '/') return false;
+        return true;
+    }
+
+    private static string? UnixIso(uint seconds) =>
+        seconds == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime.ToString("O");
+}

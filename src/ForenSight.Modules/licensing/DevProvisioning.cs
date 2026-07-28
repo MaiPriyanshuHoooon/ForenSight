@@ -37,7 +37,10 @@ internal static class DevProvisioning
     {
         var basic = new List<string> { "crossplatform.osmetrics", "crossplatform.filecategory" };
         var standard = new List<string>(basic)
-            { "crossplatform.browser", "crossplatform.encryption", "crossplatform.liveioc" };
+            { "crossplatform.browser", "crossplatform.encryption", "crossplatform.liveioc",
+              // crossplatform.deletedfiles (Gateway #11): trash/Recycle-Bin + NTFS $MFT deleted-entry
+              // recovery — a core triage collector, same tier as Browser Artifacts.
+              "crossplatform.deletedfiles" };
         // crossplatform.contentextraction (Gateway #9): a Lab-Mode-only, explicit-opt-in heavy
         // module (document parsing + OCR) — same FULL-tier-only placement as RAM acquisition.
         var full = new List<string>(standard) { "crossplatform.ramacquisition", "crossplatform.contentextraction" };

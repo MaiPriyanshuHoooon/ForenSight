@@ -1,0 +1,280 @@
+using System.Buffers.Binary;
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+
+namespace ForenSight.Modules.Crossplatform;
+
+/// <summary>
+/// Cross-platform trash / Recycle Bin sub-collector for Deleted-File Recovery
+/// (docs/gateways/deleted-file-recovery.md §4 Option A — the Live-Triage-safe tier of the approved
+/// Option B). Pure managed parsing of the OS trash structures; NO raw-volume read, NO elevation for
+/// per-user trash. Emits FACTS only (original path, deletion time, size, recoverable-content pointer).
+///
+/// - Windows: <c>&lt;vol&gt;\$Recycle.Bin\{SID}\$I*</c> metadata + <c>$R*</c> content sibling.
+/// - Linux:   XDG <c>&lt;home&gt;/.local/share/Trash/{files,info}</c> (<c>.trashinfo</c> metadata).
+/// - macOS:   <c>&lt;home&gt;/.Trash</c> (filename/size/mtime only — macOS keeps no original-path
+///            metadata alongside the trashed file, disclosed rather than faked).
+/// </summary>
+internal static class RecycleTrashCollector
+{
+    private const int ItemCap = 50_000;           // bound the walk — triage, not an exhaustive crawl
+    private const string SubRecycleBin = "Recycle Bin";
+    private const string SubTrash = "Trash";
+    private const string SubDisclosure = "Recoverability Disclosure";
+
+    public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "Deleted-file recovery (trash tier): trash/Recycle-Bin metadata files are read through the " +
+            "standard file API (no raw-volume reader exists on this tier), so on a strictatime-mounted " +
+            "volume (or a Windows volume without NtfsDisableLastAccessUpdate) reading them MAY update the " +
+            "metadata file's atime. Disclosed here rather than hidden (§4); the target content ($R*/files) " +
+            "is never opened, only its presence checked.");
+
+        switch (context.HostOs)
+        {
+            case HostOs.Windows:
+                CollectWindowsRecycleBin(moduleId, context, facts, ct);
+                break;
+            case HostOs.Linux:
+                CollectLinuxTrash(moduleId, context, facts, ct);
+                break;
+            case HostOs.MacOS:
+                CollectMacTrash(moduleId, context, facts, ct);
+                break;
+        }
+
+        if (facts.Count > 0)
+            facts.Add(DisclosureFact(moduleId, context.HostOs));
+        context.Progress.ReportItems(facts.Count);
+        return facts;
+    }
+
+    // ---- Windows $Recycle.Bin ($I metadata + $R content sibling) --------------------------------
+
+    private static void CollectWindowsRecycleBin(string moduleId, CollectionContext context, List<Fact> facts, CancellationToken ct)
+    {
+        var binRoot = Path.Combine(VolumeRoot(context.TargetPath), "$Recycle.Bin");
+        if (!SafeDirExists(binRoot))
+            return;
+
+        foreach (var sidDir in SafeEnumerateDirs(binRoot))
+        {
+            var sid = Path.GetFileName(sidDir);
+            foreach (var metaPath in SafeEnumerateFiles(sidDir))
+            {
+                ct.ThrowIfCancellationRequested();
+                var name = Path.GetFileName(metaPath);
+                if (!name.StartsWith("$I", StringComparison.Ordinal))
+                    continue;
+                if (facts.Count >= ItemCap)
+                    return;
+
+                byte[] bytes;
+                try { bytes = File.ReadAllBytes(metaPath); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+
+                var meta = ParseRecycleMetadata(bytes);
+                if (meta is null)
+                    continue;
+
+                // $R<id> is the deleted content, sibling to $I<id> (same suffix after the 2-char tag).
+                var contentPath = Path.Combine(sidDir, "$R" + name[2..]);
+                var recoverable = SafeExists(contentPath);
+
+                facts.Add(new Fact(moduleId, SubRecycleBin, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["user_sid"] = sid,
+                        ["original_path"] = meta.Value.OriginalPath,
+                        ["deleted_name"] = Path.GetFileName(meta.Value.OriginalPath),
+                        ["size_bytes"] = meta.Value.Size.ToString(),
+                        ["deletion_time_utc"] = FileTimeIso(meta.Value.DeletionFileTime),
+                        ["recoverable"] = recoverable ? "true" : "false",
+                        ["content_pointer"] = recoverable ? contentPath : null,
+                    }));
+            }
+        }
+    }
+
+    /// <summary>Parse a Windows Vista+ <c>$I</c> Recycle-Bin metadata record. Header (Int64 version) +
+    /// Int64 original size + Int64 deletion FILETIME + original path (v1: fixed 260 UTF-16 chars;
+    /// v2: Int32 char-length prefix then UTF-16). Returns null on any malformed/short buffer.</summary>
+    internal static (long Size, long DeletionFileTime, string OriginalPath)? ParseRecycleMetadata(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 24)
+            return null;
+        var version = BinaryPrimitives.ReadInt64LittleEndian(data);
+        var size = BinaryPrimitives.ReadInt64LittleEndian(data[8..]);
+        var deletion = BinaryPrimitives.ReadInt64LittleEndian(data[16..]);
+
+        string path;
+        if (version >= 2)
+        {
+            if (data.Length < 28)
+                return null;
+            var chars = BinaryPrimitives.ReadInt32LittleEndian(data[24..]);
+            if (chars <= 0 || (long)chars * 2 > data.Length - 28)
+                return null;
+            path = System.Text.Encoding.Unicode.GetString(data.Slice(28, (chars - 1) * 2)); // drop trailing NUL
+        }
+        else
+        {
+            // v1: 260 UTF-16 chars (520 bytes) NUL-terminated, fixed field.
+            var end = Math.Min(24 + 520, data.Length);
+            path = System.Text.Encoding.Unicode.GetString(data[24..end]);
+            var nul = path.IndexOf('\0');
+            if (nul >= 0) path = path[..nul];
+        }
+        return (size, deletion, path);
+    }
+
+    // ---- Linux XDG Trash (files/ + info/*.trashinfo) --------------------------------------------
+
+    private static void CollectLinuxTrash(string moduleId, CollectionContext context, List<Fact> facts, CancellationToken ct)
+    {
+        foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
+        {
+            var trashRoot = Path.Combine(home, ".local", "share", "Trash");
+            var filesDir = Path.Combine(trashRoot, "files");
+            var infoDir = Path.Combine(trashRoot, "info");
+            if (!SafeDirExists(filesDir))
+                continue;
+
+            foreach (var content in SafeEnumerateEntries(filesDir))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (facts.Count >= ItemCap)
+                    return;
+                var name = Path.GetFileName(content);
+                var (origPath, deletion) = ReadTrashInfo(Path.Combine(infoDir, name + ".trashinfo"));
+
+                facts.Add(new Fact(moduleId, SubTrash, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["user_home"] = home,
+                        ["original_path"] = origPath ?? name,
+                        ["deleted_name"] = name,
+                        ["size_bytes"] = SafeSize(content),
+                        ["deletion_time_utc"] = deletion,
+                        ["recoverable"] = "true",
+                        ["content_pointer"] = content,
+                    }));
+            }
+        }
+    }
+
+    /// <summary>Read the freedesktop <c>.trashinfo</c> sidecar → (percent-decoded original Path, DeletionDate).</summary>
+    private static (string? Path, string? Deletion) ReadTrashInfo(string infoPath)
+    {
+        string[] lines;
+        try { lines = File.ReadAllLines(infoPath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, null); }
+
+        string? path = null, deletion = null;
+        foreach (var line in lines)
+        {
+            if (line.StartsWith("Path=", StringComparison.Ordinal))
+                path = Uri.UnescapeDataString(line[5..]);
+            else if (line.StartsWith("DeletionDate=", StringComparison.Ordinal))
+                deletion = line[13..];
+        }
+        return (path, deletion);
+    }
+
+    // ---- macOS ~/.Trash (no original-path metadata kept by the OS) ------------------------------
+
+    private static void CollectMacTrash(string moduleId, CollectionContext context, List<Fact> facts, CancellationToken ct)
+    {
+        foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
+        {
+            var trash = Path.Combine(home, ".Trash");
+            if (!SafeDirExists(trash))
+                continue;
+
+            foreach (var entry in SafeEnumerateEntries(trash))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (facts.Count >= ItemCap)
+                    return;
+                var name = Path.GetFileName(entry);
+                if (name == ".DS_Store")
+                    continue;
+
+                facts.Add(new Fact(moduleId, SubTrash, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["user_home"] = home,
+                        ["original_path"] = null, // macOS keeps no original-path record beside the file
+                        ["deleted_name"] = name,
+                        ["size_bytes"] = SafeSize(entry),
+                        // Best-effort: mtime of the trashed item ≈ when it landed in the Trash. Not authoritative.
+                        ["deletion_time_utc"] = SafeMtimeIso(entry),
+                        ["recoverable"] = "true",
+                        ["content_pointer"] = entry,
+                    }));
+            }
+        }
+    }
+
+    // ---- disclosure + small filesystem/encoding helpers -----------------------------------------
+
+    private static Fact DisclosureFact(string moduleId, HostOs os) =>
+        new(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["scope"] = "Items currently in the OS trash/Recycle Bin only — NOT items emptied from it. " +
+                            "True post-empty recovery on NTFS is the $MFT deleted-entry tier; deep unallocated " +
+                            "carving is deferred to Gateway #12.",
+                ["macos_original_path"] = os == HostOs.MacOS
+                    ? "unavailable — macOS stores no original-path metadata beside a trashed file"
+                    : null,
+            });
+
+    /// <summary>Normalize a target path to a volume root so <c>$Recycle.Bin</c> resolves: a bare
+    /// drive spec like "C:" must become "C:\" or Path.Combine treats it as CWD-relative.</summary>
+    private static string VolumeRoot(string target) =>
+        target.EndsWith(':') ? target + Path.DirectorySeparatorChar : target;
+
+    private static string? FileTimeIso(long ft)
+    {
+        if (ft <= 0) return null;
+        try { return DateTime.FromFileTimeUtc(ft).ToString("O"); }
+        catch (ArgumentOutOfRangeException) { return null; }
+    }
+
+    private static string? SafeSize(string path)
+    {
+        try { return new FileInfo(path).Length.ToString(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static string? SafeMtimeIso(string path)
+    {
+        try { return File.GetLastWriteTimeUtc(path).ToString("O"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static bool SafeExists(string p) { try { return File.Exists(p) || Directory.Exists(p); } catch { return false; } }
+    private static bool SafeDirExists(string p) { try { return Directory.Exists(p); } catch { return false; } }
+
+    private static IEnumerable<string> SafeEnumerateDirs(string dir) => SafeEnumerate(() => Directory.EnumerateDirectories(dir));
+    private static IEnumerable<string> SafeEnumerateFiles(string dir) => SafeEnumerate(() => Directory.EnumerateFiles(dir));
+    private static IEnumerable<string> SafeEnumerateEntries(string dir) => SafeEnumerate(() => Directory.EnumerateFileSystemEntries(dir));
+
+    private static IEnumerable<string> SafeEnumerate(Func<IEnumerable<string>> source)
+    {
+        IEnumerator<string> e;
+        try { e = source().GetEnumerator(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { yield break; }
+        using var _ = e;
+        while (true)
+        {
+            try { if (!e.MoveNext()) yield break; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { yield break; }
+            yield return e.Current;
+        }
+    }
+}

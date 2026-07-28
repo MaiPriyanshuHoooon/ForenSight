@@ -4,24 +4,42 @@
 Read that first. This file is only the short "where we are + how to build" pointer — keep it slim, overwrite
 it, don't append.
 
-_Last updated: 2026-07-27._
+_Last updated: 2026-07-28._
 
 ## Current state
 
-- **Gateways #1–#10 BUILT.** Latest: **Gateway #10 (persistent content-search index, Lab Mode)** — core +
-  CLI `search` verb + Avalonia "TOOLS → Search index" screen (severity badge, hierarchical
-  module→sub-artifact facet, interactive evidence-verify flow, one-scroll layout fix). Committed in
-  `cfca289`. Full solution builds 0 errors; net8 runtime present (8.0.29) so tests run normally.
-- **Gate status on the #10 GUI round:** user reviewed it working end-to-end and chose to **skip** the
-  formal test-engineer/code-reviewer/security-auditor gates for now. Not gate-cleared, by decision.
+- **Gateways #1–#11 BUILT.** Latest: **Gateway #11 (Deleted-File Recovery, Option B + §6 per-OS amendment)** —
+  `crossplatform.deletedfiles` parent (`DeletedFileRecoveryModule`, **Live Triage / default pass**) fanning
+  out to per-OS metadata-recovery tiers: `RecycleTrashCollector` (cross-platform trash/Recycle-Bin) +
+  `MftDeletedCollector` (Windows NTFS `$MFT`) + `LinuxDeletedCollector` (ext4 jbd2-journal, extundelete/
+  ext4magic technique, managed) + `MacDeletedCollector` (APFS **full snapshot-vs-live per-file recovery** —
+  container-omap→volume-superblock→volume-omap→FS-tree walk (DIR_REC+INODE+FILE_EXTENT)→path reconstruction,
+  snapshot enumeration + diff → individual deleted files; **entire traversal validated end-to-end against a
+  real hdiutil APFS image**, incl. catching the FIXED_KV omap-node layout). All raw tiers Win/Linux/macOS+
+  elevation+FS gated. Pure parsers unit-tested (25 tests total); trash tier demo-verified end-to-end.
+  **Still TODO on #11:** multi-LEVEL APFS B-tree descent (single-leaf trees resolved today → large real
+  volumes under-report), optional Windows `$UsnJrnl`, HFS+. NOT yet committed (see below).
+- **Architecture note (Live Triage vs Lab):** #11 `crossplatform.deletedfiles` is the **Live-Triage**
+  metadata-recovery module (default pass, bounded — reads MFT/journal/snapshot, not the whole disk).
+  Gateway #12 carving is a **separate Lab module** (`--lab`+opt-in, unbounded, FS-agnostic) — NOT started.
+- **Gateway #10** (persistent content-search index) committed in `cfca289`; full solution builds 0 errors.
+- **Licence bundle REGENERATED** this round so the new module id is entitled: `DefaultTable()` now lists
+  `crossplatform.deletedfiles` at STANDARD, and `triage license keygen-dev` re-minted a fresh Ed25519
+  keypair + sealed `entitlements.bin` + signed acquirer manifest. The public artifacts
+  (`license-pubkey.bin`, `entitlements.bin`, `forensight-acquirers.manifest.sig`, `.manifest`) in
+  `src/ForenSight.Modules/Resources/` and the test `dev-provisioning.json` were replaced as a consistent
+  set — licensing + CLI-integrity tests re-pass. Any old off-repo dev `.lic` is now invalid; re-issue with
+  `issue-dev`.
+- **Gate status:** Gateways #10 and #11 are NOT gate-cleared. Per user plan, the test-engineer /
+  code-reviewer / security-auditor gates for **#11 + #12 are batched** — run together once Gateway #12
+  (the Lab-mode carving tier) is also built.
 
 ## Queued gateways (build on the user's signal)
 
 | # | Feature | State |
 |---|---|---|
-| **#11** | Deleted-file recovery (Recycle Bin/Trash + NTFS `$MFT`) | APPROVED (Option B) — awaiting build go-ahead |
+| **#12** | Unallocated-space carving (Lab Mode) — the deferred deep tier of #11 | **DRAFTED 2026-07-28 — awaiting approval** (`unallocated-carving.md`; Option A recommended, Q1–Q5 open). Approve/modify → C# build |
 | **#13** | Filter Search utility (Live Triage) — metadata filter over the ephemeral fact store | DRAFTED — awaiting approval |
-| **#12** | Unallocated-space carving | reserved, not drafted (deep-recovery, later) |
 
 Net-new gateway areas still unwritten: **Windows filesystem-artifacts suite** ($MFT/$UsnJrnl/registry
 hives/EVTX/Prefetch/LNK/Shellbags/Amcache/USB — `windows.mft` is a placeholder id, nothing built),
@@ -52,5 +70,13 @@ hives/EVTX/Prefetch/LNK/Shellbags/Amcache/USB — `windows.mft` is a placeholder
 
 ## Uncommitted right now
 
-Three gateway docs only (user commits these themselves): `filter-search-live-triage.md` (new),
-`deleted-file-recovery.md` (status→approved), `outrider-parity.md` (rows updated). All GUI code is in `cfca289`.
+Gateway #11 build (user commits themselves):
+- **New code:** `src/ForenSight.Modules/crossplatform/{DeletedFileRecoveryModule,RecycleTrashCollector,MftDeletedCollector,LinuxDeletedCollector,MacDeletedCollector}.cs`,
+  `tests/ForenSight.Tests/Functional/{DeletedFileRecoveryTests,LinuxDeletedRecoveryTests,MacDeletedRecoveryTests}.cs` (25 tests).
+- **Edited code:** `ModuleRegistration.cs` (register module), `licensing/DevProvisioning.cs` (add module id to STANDARD),
+  `DeletedFileRecoveryModule.cs` (wire LinuxDeletedCollector).
+- **Regenerated licence artifacts:** `src/ForenSight.Modules/Resources/{license-pubkey.bin,entitlements.bin,forensight-acquirers.manifest,forensight-acquirers.manifest.sig}`
+  + `tests/ForenSight.Tests/Resources/dev-provisioning.json` (must be committed as one consistent set).
+- **Docs:** `deleted-file-recovery.md` (status→BUILT), `outrider-parity.md` (rows added), this file.
+
+Still uncommitted from prior rounds: `filter-search-live-triage.md` (new, #13 draft). GUI/#10 code is in `cfca289`.

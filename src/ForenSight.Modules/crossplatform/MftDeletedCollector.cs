@@ -1,0 +1,398 @@
+using System.Buffers.Binary;
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Crossplatform;
+
+/// <summary>
+/// Windows NTFS <c>$MFT</c> deleted-entry recovery — the raw-read tier of Deleted-File Recovery
+/// (docs/gateways/deleted-file-recovery.md §4 Option B, the KAPE+MFTECmd triage scope). Reads the
+/// raw volume (<c>\\.\C:</c>), parses FILE records whose in-use flag is CLEAR, and emits FACTS:
+/// filename, MACB timestamps ($STANDARD_INFORMATION), size, resident $DATA content inline, and the
+/// non-resident data-run cluster list (content recoverable while the clusters aren't yet overwritten
+/// — the extraction itself is deferred to carving, Gateway #12).
+///
+/// RUNTIME-GATED (Windows/NTFS only → empty set on any other host, never throws) and
+/// ELEVATION-GATED (raw volume access needs admin → discloses + returns empty unprivileged). Raw
+/// sector reads are REQUIRED here ($MFT is OS-locked) and conveniently satisfy the no-atime rule.
+/// The byte-level record/attribute/data-run parsing is a pure, testable function
+/// (<see cref="ParseRecord"/> / <see cref="DecodeDataRuns"/>) with no I/O.
+/// </summary>
+internal static class MftDeletedCollector
+{
+    private const string Sub = "NTFS $MFT (Deleted)";
+    private const int ResidentInlineCap = 4096;   // inline recover resident $DATA up to this many bytes
+    private const long RecordScanCap = 4_000_000; // bound the FILE-record walk (triage, not forensic image)
+    private const int FactCap = 200_000;
+
+    public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        // Runtime OS gate (§4): NTFS $MFT is Windows-only — empty set cleanly elsewhere, never throw.
+        if (context.HostOs != HostOs.Windows)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "NTFS $MFT deleted-entry recovery: skipped — not a Windows host (NTFS raw-read tier is " +
+                "Windows-only in v1; ext4/APFS undelete is a later add). Empty result set, no error.");
+            return Array.Empty<Fact>();
+        }
+
+        // Elevation gate: raw \\.\C: access needs admin. Disclose + skip rather than throw a
+        // half-run — a report reader must know the deleted-MFT tier was unavailable, not silently absent.
+        if (!Environment.IsPrivilegedProcess)
+        {
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                "NTFS $MFT deleted-entry recovery: skipped — raw volume access (\\\\.\\C:) requires elevation " +
+                "and this process is unprivileged. Re-run elevated to recover deleted $MFT records. Only the " +
+                "trash tier ran. No raw handle was opened.");
+            return Array.Empty<Fact>();
+        }
+
+        var drive = DriveLetter(context.TargetPath);
+        if (drive is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"NTFS $MFT recovery: could not derive a drive letter from target '{context.TargetPath}' — skipped.");
+            return Array.Empty<Fact>();
+        }
+
+        var volumePath = $@"\\.\{drive}:";
+        context.Footprint.Record(FootprintKind.Elevation, moduleId,
+            $"NTFS $MFT recovery: opening RAW volume handle '{volumePath}' (read-only, FileShare.ReadWrite). " +
+            "Raw sector reads bypass the file API — they do NOT update any file's atime/mtime/ctime (§3 " +
+            "no-timestamp-mutation is satisfied, not merely disclosed). No write is ever issued to the volume.");
+
+        var facts = new List<Fact>();
+        try
+        {
+            using var vol = new FileStream(volumePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            ReadMft(moduleId, vol, context, facts, ct);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"NTFS $MFT recovery: raw volume read failed ({ex.GetType().Name}: {ex.Message}) — partial or " +
+                "empty result. The trash tier is unaffected.");
+        }
+        context.Progress.ReportItems(facts.Count);
+        return facts;
+    }
+
+    // ---- raw read: $Boot geometry → $MFT own data runs → walk FILE records ----------------------
+
+    private static void ReadMft(string moduleId, Stream vol, CollectionContext context, List<Fact> facts, CancellationToken ct)
+    {
+        var boot = ReadAt(vol, 0, 512);
+        if (boot is null || boot.Length < 0x50)
+            return;
+        var bytesPerSector = BinaryPrimitives.ReadUInt16LittleEndian(boot.AsSpan(0x0B));
+        int sectorsPerCluster = boot[0x0D];
+        if (bytesPerSector == 0 || sectorsPerCluster == 0)
+            return;
+        long bytesPerCluster = (long)bytesPerSector * sectorsPerCluster;
+        var mftLcn = BinaryPrimitives.ReadInt64LittleEndian(boot.AsSpan(0x30));
+
+        // Record size: clusters-per-record if positive; 2^(-v) bytes if the signed byte is negative
+        // (the usual encoding — 0xF6 = -10 → 1024 bytes).
+        sbyte perRecord = unchecked((sbyte)boot[0x40]);
+        int recordSize = perRecord >= 0 ? perRecord * (int)bytesPerCluster : 1 << (-perRecord);
+        if (recordSize is < 256 or > (1 << 20))
+            return;
+
+        var mftStart = mftLcn * bytesPerCluster;
+
+        // Record 0 is $MFT itself; its $DATA data runs tell us where the whole (possibly fragmented)
+        // $MFT lives. Fall back to a single contiguous run from mftStart if record 0 won't parse.
+        var record0 = ReadAt(vol, mftStart, recordSize);
+        var parsed0 = record0 is null ? null : ParseRecord(record0, 0);
+        IReadOnlyList<(long LengthClusters, long StartLcn)> runs =
+            parsed0?.DataRuns is { Count: > 0 } r ? r : new[] { (long.MaxValue / bytesPerCluster, mftLcn) };
+
+        long scanned = 0;
+        foreach (var (lengthClusters, startLcn) in runs)
+        {
+            if (startLcn < 0) // sparse hole in $MFT — no records there
+                continue;
+            var runByteStart = startLcn * bytesPerCluster;
+            var runByteLen = lengthClusters * bytesPerCluster;
+            for (long off = 0; off + recordSize <= runByteLen; off += recordSize)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (scanned++ >= RecordScanCap || facts.Count >= FactCap)
+                    return;
+
+                var raw = ReadAt(vol, runByteStart + off, recordSize);
+                if (raw is null)
+                    break; // read past end of volume for this run
+                var rec = ParseRecord(raw, scanned - 1);
+                if (rec is null || rec.InUse || rec.FileName is null)
+                    continue; // only DELETED records with a name are of interest here
+
+                facts.Add(ToFact(moduleId, rec));
+            }
+        }
+    }
+
+    private static Fact ToFact(string moduleId, MftRecord rec) =>
+        new(moduleId, Sub, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["record_number"] = rec.RecordNumber.ToString(),
+                ["file_name"] = rec.FileName,
+                ["is_directory"] = rec.IsDirectory ? "true" : "false",
+                ["parent_record"] = rec.ParentRecord?.ToString(),
+                ["size_bytes"] = rec.RealSize?.ToString(),
+                ["allocated_bytes"] = rec.AllocatedSize?.ToString(),
+                ["si_created_utc"] = FileTimeIso(rec.SiCreated),
+                ["si_modified_utc"] = FileTimeIso(rec.SiModified),
+                ["si_mft_changed_utc"] = FileTimeIso(rec.SiMftChanged),
+                ["si_accessed_utc"] = FileTimeIso(rec.SiAccessed),
+                ["resident_data"] = rec.ResidentData ? "true" : "false",
+                // Inline recovery of small resident $DATA (the file body lived inside the MFT record).
+                ["resident_content_base64"] = rec.ResidentContent is { Length: > 0 }
+                    ? Convert.ToBase64String(rec.ResidentContent)
+                    : null,
+                // Non-resident: the cluster list where the body lives — recoverable until overwritten.
+                // Extraction (reading these clusters) is deferred to carving, Gateway #12.
+                ["data_runs"] = rec.ResidentData || rec.DataRuns.Count == 0
+                    ? null
+                    : string.Join("; ", rec.DataRuns.Select(r => $"LCN {r.StartLcn} x{r.LengthClusters}")),
+            });
+
+    // ---- pure FILE-record parser (no I/O — the tested core) -------------------------------------
+
+    internal sealed class MftRecord
+    {
+        public long RecordNumber { get; init; }
+        public bool InUse { get; init; }
+        public bool IsDirectory { get; init; }
+        public string? FileName { get; set; }
+        public byte FileNameNamespace { get; set; } = 255; // pick the best name across attributes
+        public long? ParentRecord { get; set; }
+        public long SiCreated { get; set; }
+        public long SiModified { get; set; }
+        public long SiMftChanged { get; set; }
+        public long SiAccessed { get; set; }
+        public long? RealSize { get; set; }
+        public long? AllocatedSize { get; set; }
+        public bool ResidentData { get; set; }
+        public byte[]? ResidentContent { get; set; }
+        public IReadOnlyList<(long LengthClusters, long StartLcn)> DataRuns { get; set; } =
+            Array.Empty<(long, long)>();
+    }
+
+    /// <summary>Parse one FILE record (fixup-corrected in place). Returns null if it isn't a "FILE"
+    /// record or the update-sequence fixup fails (corrupt/torn record).</summary>
+    internal static MftRecord? ParseRecord(byte[] rec, long recordNumber)
+    {
+        if (rec.Length < 0x30 || rec[0] != (byte)'F' || rec[1] != (byte)'I' || rec[2] != (byte)'L' || rec[3] != (byte)'E')
+            return null;
+
+        int usaOffset = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x04));
+        int usaCount = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x06));
+        if (!ApplyFixup(rec, usaOffset, usaCount))
+            return null;
+
+        int firstAttr = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x14));
+        ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x16));
+
+        var result = new MftRecord
+        {
+            RecordNumber = recordNumber,
+            InUse = (flags & 0x01) != 0,
+            IsDirectory = (flags & 0x02) != 0,
+        };
+
+        int pos = firstAttr;
+        while (pos + 8 <= rec.Length)
+        {
+            uint type = BinaryPrimitives.ReadUInt32LittleEndian(rec.AsSpan(pos));
+            if (type == 0xFFFFFFFF)
+                break;
+            int attrLen = (int)BinaryPrimitives.ReadUInt32LittleEndian(rec.AsSpan(pos + 4));
+            if (attrLen <= 0 || pos + attrLen > rec.Length)
+                break;
+
+            byte nonResident = rec[pos + 8];
+            int contentOffset = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(pos + 0x14));
+            var attr = rec.AsSpan(pos, attrLen);
+
+            switch (type)
+            {
+                case 0x10 when nonResident == 0: // $STANDARD_INFORMATION (always resident)
+                    if (contentOffset + 32 <= attrLen)
+                    {
+                        var si = attr[contentOffset..];
+                        result.SiCreated = BinaryPrimitives.ReadInt64LittleEndian(si);
+                        result.SiModified = BinaryPrimitives.ReadInt64LittleEndian(si[8..]);
+                        result.SiMftChanged = BinaryPrimitives.ReadInt64LittleEndian(si[16..]);
+                        result.SiAccessed = BinaryPrimitives.ReadInt64LittleEndian(si[24..]);
+                    }
+                    break;
+
+                case 0x30 when nonResident == 0: // $FILE_NAME (always resident)
+                    ReadFileName(attr[contentOffset..], attrLen - contentOffset, result);
+                    break;
+
+                case 0x80: // $DATA — only the UNNAMED stream is the file body
+                    if (rec[pos + 9] == 0) // name length 0 → unnamed
+                        ReadData(attr, nonResident, contentOffset, result);
+                    break;
+            }
+            pos += attrLen;
+        }
+        return result;
+    }
+
+    private static void ReadFileName(ReadOnlySpan<byte> fn, int avail, MftRecord result)
+    {
+        if (avail < 66)
+            return;
+        long parentRef = BinaryPrimitives.ReadInt64LittleEndian(fn) & 0x0000_FFFF_FFFF_FFFF; // low 48 bits
+        int nameLenChars = fn[64];
+        byte ns = fn[65];
+        if (66 + nameLenChars * 2 > avail)
+            return;
+        var name = System.Text.Encoding.Unicode.GetString(fn.Slice(66, nameLenChars * 2));
+
+        // Prefer a Win32/POSIX long name over the DOS 8.3 short name (namespace 2). Lower namespace
+        // number = richer name (0 POSIX, 1 Win32, 3 Win32+DOS, 2 DOS-only).
+        if (result.FileName is null || ns < result.FileNameNamespace)
+        {
+            result.FileName = name;
+            result.FileNameNamespace = ns;
+            result.ParentRecord = parentRef;
+        }
+        // $FILE_NAME also carries a size, but $DATA's is authoritative; use FN only as a fallback.
+        result.RealSize ??= BinaryPrimitives.ReadInt64LittleEndian(fn[48..]);
+        result.AllocatedSize ??= BinaryPrimitives.ReadInt64LittleEndian(fn[40..]);
+    }
+
+    private static void ReadData(ReadOnlySpan<byte> attr, byte nonResident, int contentOffset, MftRecord result)
+    {
+        if (nonResident == 0)
+        {
+            result.ResidentData = true;
+            int len = (int)BinaryPrimitives.ReadUInt32LittleEndian(attr[0x10..]);
+            result.RealSize = len;
+            result.AllocatedSize = len;
+            if (len > 0 && contentOffset + len <= attr.Length)
+                result.ResidentContent = attr.Slice(contentOffset, Math.Min(len, ResidentInlineCap)).ToArray();
+        }
+        else
+        {
+            result.ResidentData = false;
+            // Non-resident header: 0x28 allocated size, 0x30 real size, 0x20 data-run offset.
+            if (attr.Length >= 0x38)
+            {
+                result.AllocatedSize = BinaryPrimitives.ReadInt64LittleEndian(attr[0x28..]);
+                result.RealSize = BinaryPrimitives.ReadInt64LittleEndian(attr[0x30..]);
+            }
+            int runOffset = BinaryPrimitives.ReadUInt16LittleEndian(attr[0x20..]);
+            if (runOffset > 0 && runOffset < attr.Length)
+                result.DataRuns = DecodeDataRuns(attr[runOffset..]);
+        }
+    }
+
+    /// <summary>Decode an NTFS data-run list into (lengthClusters, startLcn) pairs. Each run: a header
+    /// byte (low nibble = #length bytes, high nibble = #offset bytes), then the length (LE unsigned)
+    /// and the offset (LE SIGNED delta from the previous LCN). A 0-length offset field = sparse hole
+    /// (startLcn returned as -1). Header 0x00 ends the list.</summary>
+    internal static IReadOnlyList<(long LengthClusters, long StartLcn)> DecodeDataRuns(ReadOnlySpan<byte> runs)
+    {
+        var result = new List<(long, long)>();
+        long lcn = 0;
+        int i = 0;
+        while (i < runs.Length)
+        {
+            byte header = runs[i++];
+            if (header == 0)
+                break;
+            int lenBytes = header & 0x0F;
+            int offBytes = (header >> 4) & 0x0F;
+            if (lenBytes == 0 || i + lenBytes + offBytes > runs.Length)
+                break;
+
+            long length = 0;
+            for (int b = 0; b < lenBytes; b++)
+                length |= (long)runs[i + b] << (b * 8);
+            i += lenBytes;
+
+            long startLcn;
+            if (offBytes == 0)
+            {
+                startLcn = -1; // sparse
+            }
+            else
+            {
+                long delta = 0;
+                for (int b = 0; b < offBytes; b++)
+                    delta |= (long)runs[i + b] << (b * 8);
+                // sign-extend the signed offset delta
+                int shift = 64 - offBytes * 8;
+                delta = (delta << shift) >> shift;
+                lcn += delta;
+                startLcn = lcn;
+            }
+            i += offBytes;
+            result.Add((length, startLcn));
+            if (result.Count > 4096) // guard against a corrupt run list
+                break;
+        }
+        return result;
+    }
+
+    /// <summary>Apply the NTFS update-sequence (fixup) array: the last 2 bytes of every 512-byte
+    /// sector are replaced with the saved originals; they must currently equal the USN or the record
+    /// is torn/corrupt. Mutates <paramref name="rec"/> in place. Returns false on a bad record.</summary>
+    private static bool ApplyFixup(byte[] rec, int usaOffset, int usaCount)
+    {
+        if (usaCount < 1 || usaOffset + usaCount * 2 > rec.Length)
+            return false;
+        ushort usn = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(usaOffset));
+        for (int s = 0; s < usaCount - 1; s++)
+        {
+            int sectorEnd = (s + 1) * 512 - 2;
+            if (sectorEnd + 2 > rec.Length)
+                return false;
+            if (BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(sectorEnd)) != usn)
+                return false; // fixup mismatch → torn record
+            var original = rec.AsSpan(usaOffset + (s + 1) * 2, 2);
+            original.CopyTo(rec.AsSpan(sectorEnd));
+        }
+        return true;
+    }
+
+    // ---- small helpers ---------------------------------------------------------------------------
+
+    private static byte[]? ReadAt(Stream s, long offset, int count)
+    {
+        try
+        {
+            s.Seek(offset, SeekOrigin.Begin);
+            var buf = new byte[count];
+            int read = 0;
+            while (read < count)
+            {
+                int n = s.Read(buf, read, count - read);
+                if (n == 0)
+                    return read == 0 ? null : buf; // short read at EOV
+                read += n;
+            }
+            return buf;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException) { return null; }
+    }
+
+    private static string? DriveLetter(string target)
+    {
+        var t = target.TrimStart();
+        return t.Length >= 2 && char.IsLetter(t[0]) && t[1] == ':' ? char.ToUpperInvariant(t[0]).ToString() : null;
+    }
+
+    private static string? FileTimeIso(long ft)
+    {
+        if (ft <= 0) return null;
+        try { return DateTime.FromFileTimeUtc(ft).ToString("O"); }
+        catch (ArgumentOutOfRangeException) { return null; }
+    }
+}
