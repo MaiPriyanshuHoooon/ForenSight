@@ -1,7 +1,8 @@
 # Gateway #13 — Filter Search Utility (Live Triage)
 
-> **Status:** 🟡 GATEWAY DRAFTED — AWAITING APPROVAL (2026-07-27). Structural gap analysis + blueprint
-> comparison below; no implementation code until this is approved or modified per Planning.md §0.1.
+> **Status:** ✅ GATEWAY APPROVED — 2026-07-29, **Option B**. Q1–Q5 locked (see §6). Q3 was MODIFIED at
+> approval: match is case-insensitive substring **+ optional whitespace token-AND** (not substring-only).
+> Structural gap analysis + blueprint comparison below.
 >
 > Inherits the locked decisions of Gateways #1–#12 and does not re-argue them: the **ephemeral
 > in-memory/temp-scoped SQLite store wiped on exit** (Planning.md §4), the **collectors-emit-facts /
@@ -101,12 +102,22 @@ never document interiors, which remain the Gateway #10 Lab index's job. Option C
 deferred as unnecessary; Option A remains the fallback if store exposure proves disproportionate, but B is
 the right default and keeps the CLI-first testability rule intact.
 
-**Open scope questions to lock at approval:**
-1. Which fact columns are searchable (path · name · url · value · hit-description · module · sub-artifact)?
-2. Match semantics — case-insensitive substring by default; optional whitespace-AND of tokens?
-3. Live-as-streaming, post-scan, or both? (Recommend: both — filter works during and after the scan.)
-4. Available in both modes? (Most valuable live; harmless in Lab — same store. Recommend: both.)
-5. Confirm the hard boundary: never touches document bodies (that stays Gateway #10).
+## 6. Locked decisions (approved 2026-07-29)
+
+1. **Searchable fields:** ALL collected metadata strings — path · name · url · value · hit-description ·
+   module · sub-artifact.
+2. **Match semantics:** case-insensitive substring **+ optional whitespace token-AND** (a term with
+   spaces requires every token to match). *(Modified from the drafted substring-only default.)*
+3. **Timing:** both — filters live as results stream AND post-scan.
+4. **Modes:** both Live Triage and Lab (same ephemeral store).
+5. **Hard boundary CONFIRMED:** never touches document bodies — full-text-in-content stays Gateway #10.
+
+_Original open questions (now resolved as above):_
+1. Which fact columns are searchable? → all metadata strings.
+2. Match semantics? → substring + optional token-AND.
+3. Live-as-streaming, post-scan, or both? → both.
+4. Available in both modes? → both.
+5. Confirm the hard boundary. → confirmed.
 
 ---
 
