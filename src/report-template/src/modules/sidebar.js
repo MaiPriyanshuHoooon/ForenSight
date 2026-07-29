@@ -240,6 +240,20 @@ export function renderSidebar(container, { modules, factsByModule }) {
     modulesTree.appendChild(el("div", { class: "px-0" }, [parentRow, childList]));
   });
 
+  // --- Filter Search (Gateway #13): a top-level nav entry — the cross-module
+  // "filter every collected fact by term" view, distinct from each sub-table's
+  // own local search box. Plain flat link, same treatment as Scan Integrity. ---
+  const filterSearchLink = el(
+    "a",
+    {
+      href: "#filter-search",
+      class: `nav-flat-link flex items-center gap-2 mx-2 px-3 py-2 rounded-lg transition-colors duration-200 shrink-0 ${NAV_ROW_TEXT}`,
+      dataset: { role: "view-link", view: "filter-search" },
+    },
+    [el("span", { class: "nav-label" }, "Filter Search")]
+  );
+  nav.appendChild(filterSearchLink);
+
   // --- Scan Integrity: a normal nav entry directly after Modules, in the
   // scrollable nav's own flow — no longer floated/pinned to the bottom. ---
   const integrityLink = el(

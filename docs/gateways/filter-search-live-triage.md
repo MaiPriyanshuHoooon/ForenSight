@@ -112,6 +112,31 @@ the right default and keeps the CLI-first testability rule intact.
 4. **Modes:** both Live Triage and Lab (same ephemeral store).
 5. **Hard boundary CONFIRMED:** never touches document bodies — full-text-in-content stays Gateway #10.
 
+## 7. Smart-match amendment (approved 2026-07-30) — BUILT
+
+Q2's literal match was **extended** (opt-in, default-on toggle) with offline "similar-meaning" search,
+per user request. Approach chosen (of stemming+thesaurus / embedding model / typo-tolerance):
+**lightweight offline stemming + a curated DFIR synonym thesaurus** — no model, deterministic, and
+every expansion is a version-controlled rule, so every smart hit stays explainable (forensic
+defensibility). Motivating misread to avoid: "smart" must never silently return non-literal hits —
+the expansion is always **disclosed** ("wallet → also matching: crypto, bitcoin, ledger…") and
+expanded matches are highlighted in a distinct colour from literal ones.
+
+- **Engine (`ForenSight.Core.SmartMatch` + `FactFilter.Apply(…, smart)`):** query token → its stem
+  (`photos`→`photo`) + its thesaurus group. **Long** synonyms match as substrings; **short (≤4 char)**
+  synonyms (`eth`, `btc`, `ip`, `tor`…) match only on **word boundaries**, so they can't leak into
+  `ethernet`/`script`/`storage`. `MatchesSmart` is unit-pinned (`FactFilterTests`).
+- **Thesaurus** (`src/report-template/src/modules/thesaurus.json`): ~24 curated DFIR concept groups,
+  the **single source of truth** — the report JS imports it; `ForenSight.Core` links the same file as
+  an embedded resource (no CLI-vs-report drift). Edit there to tune recall.
+- **Surfaces:** CLI `triage filter --facts <facts.json> [--smart] <query>` (headless, discloses the
+  expansion); report **Filter Search** view (smart toggle + disclosure line + dual-colour highlight).
+- **Recommendations/suggestions (user request):** the empty Filter Search state shows the DFIR concepts
+  actually present in the report as clickable chips with live counts — a **High-value** row
+  (crypto/passwords/encryption/remote/vpn/deleted…) and an **Also-present** row — one click to search.
+- **GUI live-scan grid: still DEFERRED** — the GUI streams a log, not a facts grid, so "surface in the
+  live view" needs a results grid built first; the engine is shared and ready when it is.
+
 _Original open questions (now resolved as above):_
 1. Which fact columns are searchable? → all metadata strings.
 2. Match semantics? → substring + optional token-AND.

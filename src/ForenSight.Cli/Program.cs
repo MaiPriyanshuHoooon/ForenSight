@@ -529,4 +529,76 @@ searchCommand.SetAction(async (parseResult, ct) =>
 });
 root.Subcommands.Add(searchCommand);
 
+// ---- triage filter --------------------------------------------------------------------
+// Gateway #13 — Filter Search (docs/gateways/filter-search-live-triage.md, Option B). The headless,
+// CLI-first surface: re-open a completed scan's facts.json (the ephemeral store's exported facts)
+// and curate every fact matching a term — filenames, paths, URLs, values, hit descriptions. Reads
+// only already-collected facts (no target access, no footprint); the GUI live-scan/results view is
+// a thin shell over this SAME FactFilter engine. Distinct from 'search' (Gateway #10 = document
+// bodies, persistent index); this is metadata-strings only (§5 hard boundary).
+var filterFactsOption = new Option<string>("--facts") { Description = "Path to a completed scan's facts.json (written beside report.html).", Required = true };
+var filterSmartOption = new Option<bool>("--smart")
+{
+    Description = "Smart match (Gateway #13 amendment): expand each term via the offline stemmer + curated " +
+                  "DFIR thesaurus (wallet→crypto/bitcoin/ledger, photos→photo…). Off = the locked literal filter. " +
+                  "Every expansion is disclosed so each hit stays explainable.",
+};
+var filterQueryArgument = new Argument<string>("query")
+{
+    Description = "Filter term. Case-insensitive substring; multiple whitespace-separated tokens must ALL match (token-AND).",
+};
+var filterCommand = new Command("filter", "Filter a completed scan's collected facts by term (Gateway #13, Live-Triage metadata filter — no re-scan).");
+filterCommand.Options.Add(filterFactsOption);
+filterCommand.Options.Add(filterSmartOption);
+filterCommand.Arguments.Add(filterQueryArgument);
+filterCommand.SetAction(async (parseResult, ct) =>
+{
+    var factsPath = parseResult.GetValue(filterFactsOption)!;
+    var smart = parseResult.GetValue(filterSmartOption);
+    var query = parseResult.GetValue(filterQueryArgument)!;
+
+    if (!File.Exists(factsPath))
+    {
+        Console.Error.WriteLine($"No facts file at '{factsPath}'. Point --facts at a completed scan's facts.json.");
+        return 1;
+    }
+
+    List<Fact>? facts;
+    try
+    {
+        await using var stream = File.OpenRead(factsPath);
+        facts = await System.Text.Json.JsonSerializer.DeserializeAsync(stream, ForenSightJsonContext.Default.ListFact, ct);
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Could not read facts.json: {ex.GetType().Name}: {ex.Message}");
+        return 1;
+    }
+    facts ??= new List<Fact>();
+
+    // Smart-match disclosure (forensic-defensibility): show exactly what each term expanded to, so
+    // every non-literal hit is explainable before it is trusted.
+    if (smart)
+    {
+        foreach (var e in SmartMatch.ExpandQuery(FactFilter.Tokenize(query)))
+        {
+            var all = e.AllTerms.ToList();
+            if (all.Count > 1)
+                Console.WriteLine($"  smart: '{e.Token}' → {string.Join(", ", all)}");
+        }
+    }
+
+    var matches = FactFilter.Apply(facts, query, smart);
+    Console.WriteLine($"'{query}'{(smart ? " [smart]" : "")}: {matches.Count} of {facts.Count} fact(s) match.");
+    foreach (var f in matches)
+    {
+        Console.WriteLine($"  {f.ModuleId} / {f.SubArtifact}" + (f.Severity is { } sev ? $" [{sev}]" : ""));
+        foreach (var kv in f.Fields)
+            if (!string.IsNullOrEmpty(kv.Value))
+                Console.WriteLine($"      {kv.Key}: {kv.Value}");
+    }
+    return 0;
+});
+root.Subcommands.Add(filterCommand);
+
 return await root.Parse(args).InvokeAsync();

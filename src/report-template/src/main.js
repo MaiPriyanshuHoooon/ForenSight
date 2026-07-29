@@ -7,6 +7,7 @@ import { renderDashboard, renderModuleDashboard } from "./modules/dashboard.js";
 import { renderModulesOverview } from "./modules/modules-overview.js";
 import { renderSubModuleView } from "./modules/facts-table.js";
 import { renderScanIntegrity } from "./modules/scan-integrity.js";
+import { renderFilterSearch } from "./modules/filter-search.js";
 import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
 import { initRouter } from "./modules/router.js";
 
@@ -51,7 +52,7 @@ function renderTemplatePreviewState(root) {
  * rule), so this order must stay in sync with sidebar.js's own
  * module/sub-artifact walk. */
 function buildViews(contentPane, { modules, factsByModule, facts, footprintEntries, scanMetadata, totalFacts, subArtifactCount, footprintCount, elevationCount }) {
-  const viewIds = new Set(["dashboard", "modules-overview", "scan-integrity"]);
+  const viewIds = new Set(["dashboard", "modules-overview", "filter-search", "scan-integrity"]);
 
   const dashboardView = el("section", { id: "view-dashboard", class: "view" });
   contentPane.appendChild(dashboardView);
@@ -92,6 +93,11 @@ function buildViews(contentPane, { modules, factsByModule, facts, footprintEntri
       else renderSubModuleView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list });
     }
   });
+
+  // Gateway #13 — global Filter Search, a top-level view (like Scan Integrity).
+  const filterSearchView = el("section", { id: "view-filter-search", class: "view" });
+  contentPane.appendChild(filterSearchView);
+  renderFilterSearch(filterSearchView, { facts });
 
   const integrityView = el("section", { id: "view-scan-integrity", class: "view" });
   contentPane.appendChild(integrityView);

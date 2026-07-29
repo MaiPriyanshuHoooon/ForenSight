@@ -90,5 +90,12 @@ public sealed class EphemeralFactStore : IDisposable
         return results;
     }
 
+    /// <summary>
+    /// Gateway #13 store-backed Filter Search: every collected fact whose searchable strings match
+    /// <paramref name="query"/> (case-insensitive substring + whitespace token-AND, <see cref="FactFilter"/>).
+    /// Reads only this ephemeral store — no target access, no footprint. Source order preserved.
+    /// </summary>
+    public IReadOnlyList<Fact> Filter(string? query) => FactFilter.Apply(All(), query);
+
     public void Dispose() => _connection.Dispose();
 }
