@@ -24,7 +24,7 @@ public sealed class CarvingModule : ICollectorModule
     private const string Sub = "Carved File";
     private const int MaxFiles = 50_000;
     private const long MaxTotalBytes = 5L * 1024 * 1024 * 1024;  // 5 GB carved-output ceiling
-    private const long ReadCapBytes = 2L * 1024 * 1024 * 1024;   // in-memory scan window (round-1)
+    private const long ReadCapBytes = 2000L * 1024 * 1024;       // in-memory scan window (round-1); < int.MaxValue so the byte[] length can't overflow
 
     public string Id => "crossplatform.carving";
     public string DisplayName => "Unallocated Carving";

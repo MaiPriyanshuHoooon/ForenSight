@@ -37,6 +37,21 @@ public sealed class LinuxDeletedRecoveryTests
         Assert.Equal(32, geo.Value.DescSize); // non-64bit
     }
 
+    [Theory]
+    [InlineData(7, 256)]   // log block size > 6 → 1024<<7 would exceed the ext4 max; also guards int overflow on huge shifts
+    [InlineData(32, 256)]  // shift of 32 would wrap the block size negative → hostile/corrupt superblock
+    [InlineData(2, 8192)]  // inode size > block size (4096) → inodesPerBlock would be 0 (divide-by-zero downstream)
+    [InlineData(2, 64)]    // inode size < 128 → impossible ext4 geometry
+    public void Rejects_hostile_superblock_geometry(uint logBlockSize, ushort inodeSize)
+    {
+        var sb = new byte[1024];
+        BinaryPrimitives.WriteUInt16LittleEndian(sb.AsSpan(0x38), 0xEF53);         // valid magic
+        BinaryPrimitives.WriteUInt32LittleEndian(sb.AsSpan(0x60), 0x40);           // extents feature present
+        BinaryPrimitives.WriteUInt32LittleEndian(sb.AsSpan(0x18), logBlockSize);
+        BinaryPrimitives.WriteUInt16LittleEndian(sb.AsSpan(0x58), inodeSize);
+        Assert.Null(LinuxDeletedCollector.ParseSuperblock(sb));                    // rejected, no exception / no huge alloc
+    }
+
     [Fact]
     public void Rejects_superblock_without_extents_feature()
     {
@@ -122,6 +137,33 @@ public sealed class LinuxDeletedRecoveryTests
         var facts = LinuxDeletedCollector.Collect("crossplatform.deletedfiles", ctx, CancellationToken.None);
         Assert.Empty(facts);
         Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a Linux host"));
+    }
+
+    /// <summary>
+    /// The elevation gate (as opposed to the OS gate above) was previously untested — only "wrong
+    /// OS" was pinned, never "right OS but unprivileged". Runs the real gate on whichever host
+    /// actually executes this (skips cleanly elsewhere, and if the runner happens to be root), so a
+    /// real Linux CI leg exercises the genuine branch: no raw block-device handle is ever opened
+    /// without elevation.
+    /// </summary>
+    [Fact]
+    public void Ext4_tier_discloses_elevation_gate_when_unprivileged_on_real_linux_host()
+    {
+        if (!OperatingSystem.IsLinux() || Environment.IsPrivilegedProcess)
+            return;
+
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/dev/does-not-matter",
+            OutputDirectory = System.IO.Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.Linux,
+        };
+        var facts = LinuxDeletedCollector.Collect("crossplatform.deletedfiles", ctx, CancellationToken.None);
+        Assert.Empty(facts);
+        Assert.Contains(ctx.Footprint.Snapshot(),
+            e => e.Kind == FootprintKind.Elevation && e.Detail.Contains("needs root"));
     }
 
     // ---- synthetic-structure builders -----------------------------------------------------------

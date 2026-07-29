@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using ForenSight.Core;
 using ForenSight.Modules.Crossplatform;
+using ForenSight.Tests.ForensicIntegrity;
 using Xunit;
 
 namespace ForenSight.Tests.Functional;
@@ -93,6 +94,78 @@ public sealed class DeletedFileRecoveryTests
         Assert.Equal(new (long, long)[] { (5, -1) }, decoded);
     }
 
+    // ---- forensic-integrity: trash tier never writes, never mutates mtime/ctime -----------------
+    // RecycleTrashCollector's Windows branch is pure File-API I/O keyed off context.TargetPath (no
+    // P/Invoke, no \\.\ raw handle), so it's exercisable directly against a synthetic tree
+    // regardless of the actual dev host OS — same posture as the pure-parser tests above, just
+    // driven through the real Collect() entry point to also exercise the disclosure/footprint path.
+
+    [Fact]
+    public async Task Windows_trash_tier_writes_nothing_and_leaves_mtime_ctime_unchanged()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+
+        var sidDir = Path.Combine(target.Path, "$Recycle.Bin", "S-1-5-21-FAKE-1001");
+        Directory.CreateDirectory(sidDir);
+        var iPath = Path.Combine(sidDir, "$I3TESTID.docx");
+        var rPath = Path.Combine(sidDir, "$R3TESTID.docx");
+        File.WriteAllBytes(iPath, BuildRecycleMetadataV2(@"C:\Users\bob\secret.docx", 4096,
+            new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc).ToFileTimeUtc()));
+        File.WriteAllText(rPath, "synthetic recovered content, not real case data\n");
+
+        await Task.Delay(1100); // let filesystem timestamp granularity settle before the "before" snapshot
+        var trackedFiles = new[] { iPath, rPath };
+        var before = trackedFiles.ToDictionary(f => f, FileStat.Capture);
+        var beforeEntries = Directory.GetFileSystemEntries(sidDir).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+
+        var ctx = new CollectionContext
+        {
+            TargetPath = target.Path,
+            OutputDirectory = output.Path,
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.Windows,
+        };
+        var facts = RecycleTrashCollector.Collect("crossplatform.deletedfiles", ctx, CancellationToken.None);
+
+        // Functional: the deleted file was actually found and reported recoverable.
+        var hit = Assert.Single(facts, f => f.SubArtifact == "Recycle Bin");
+        Assert.Equal(@"C:\Users\bob\secret.docx", hit.Fields["original_path"]);
+        Assert.Equal("true", hit.Fields["recoverable"]);
+
+        // (a) writes nothing to the target tree — same file set, same bytes.
+        var afterEntries = Directory.GetFileSystemEntries(sidDir).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        Assert.Equal(beforeEntries, afterEntries);
+
+        // (b) no mtime/ctime mutation (the module's own footprint discloses a possible atime
+        // bump on strictatime/non-NtfsDisableLastAccessUpdate mounts — that caveat is asserted
+        // below rather than hard-failing atime here, same posture as the Stage-2 file-category test).
+        foreach (var f in trackedFiles)
+        {
+            var after = FileStat.Capture(f);
+            Assert.Equal(before[f].SizeBytes, after.SizeBytes);
+            Assert.Equal(before[f].MtimeEpoch, after.MtimeEpoch);
+            Assert.Equal(before[f].CtimeEpoch, after.CtimeEpoch);
+        }
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("MAY update the metadata file's atime"));
+
+        // (d)-adjacent: this module never writes to --output at all.
+        Assert.Empty(Directory.GetFileSystemEntries(output.Path));
+    }
+
+    private static byte[] BuildRecycleMetadataV2(string originalPath, long size, long deletionFileTime)
+    {
+        var name = Encoding.Unicode.GetBytes(originalPath + "\0");
+        var buf = new byte[28 + name.Length];
+        BinaryPrimitives.WriteInt64LittleEndian(buf, 2);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(8), size);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(16), deletionFileTime);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(24), originalPath.Length + 1);
+        name.CopyTo(buf.AsSpan(28));
+        return buf;
+    }
+
     // ---- runtime gates --------------------------------------------------------------------------
 
     [Fact]
@@ -102,6 +175,26 @@ public sealed class DeletedFileRecoveryTests
         var facts = MftDeletedCollector.Collect("crossplatform.deletedfiles", ctx, CancellationToken.None);
         Assert.Empty(facts);
         Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a Windows host"));
+    }
+
+    /// <summary>
+    /// The elevation gate (as opposed to the OS gate above) was previously untested anywhere in
+    /// this suite — only "wrong OS" was pinned, never "right OS but unprivileged". Runs the real
+    /// gate on whichever host actually executes this (skips cleanly elsewhere, and if the runner
+    /// happens to be elevated), so a real Windows CI leg exercises the genuine branch: no raw
+    /// \\.\C: handle is ever opened without elevation.
+    /// </summary>
+    [Fact]
+    public void Mft_tier_discloses_elevation_gate_when_unprivileged_on_real_windows_host()
+    {
+        if (!OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess)
+            return;
+
+        var ctx = NewContext(HostOs.Windows);
+        var facts = MftDeletedCollector.Collect("crossplatform.deletedfiles", ctx, CancellationToken.None);
+        Assert.Empty(facts);
+        Assert.Contains(ctx.Footprint.Snapshot(),
+            e => e.Kind == FootprintKind.Elevation && e.Detail.Contains("requires elevation"));
     }
 
     [Fact]

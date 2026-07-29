@@ -75,6 +75,35 @@ public sealed class SignatureCarverTests
         Assert.Empty(SignatureCarver.Carve(data, new[] { SignatureCarver.DefaultSignatures()[0] }, 100, long.MaxValue));
     }
 
+    [Fact]
+    public void Headerless_footerless_format_is_clamped_to_signature_maxbytes_not_over_carved()
+    {
+        // A signature family with neither a footer nor a LengthFromHeader (e.g. the real GZIP/RAR/7z
+        // defaults) falls to DetermineLength's last branch: "headerless format — bounded chunk
+        // (round-1 over-carve, disclosed)". Pin that clamp with a small MaxBytes so the test doesn't
+        // need a multi-MB buffer: with plenty of trailing bytes available, the carved length must be
+        // exactly MaxBytes, never "everything to end of buffer".
+        var sig = new SignatureCarver.CarveSignature("Test Headerless", "bin",
+            new byte[] { 0xAB, 0xCD }, Footer: null, MaxBytes: 20);
+        var data = Concat(new byte[] { 0xAB, 0xCD }, Noise(500)); // header + far more than MaxBytes trailing
+
+        var hit = Assert.Single(SignatureCarver.Carve(data, new[] { sig }, 100, long.MaxValue));
+        Assert.Equal(20, hit.Length); // clamped to MaxBytes, not the full 502-byte buffer
+    }
+
+    [Fact]
+    public void Headerless_footerless_format_clamps_to_remaining_buffer_when_shorter_than_maxbytes()
+    {
+        // Same headerless/footerless family, but the buffer ends before MaxBytes is reached — the
+        // clamp must fall back to "rest of the buffer", never read/report past the end of the data.
+        var sig = new SignatureCarver.CarveSignature("Test Headerless", "bin",
+            new byte[] { 0xAB, 0xCD }, Footer: null, MaxBytes: 1000);
+        var data = Concat(new byte[] { 0xAB, 0xCD }, Noise(10)); // only 10 trailing bytes, far under MaxBytes
+
+        var hit = Assert.Single(SignatureCarver.Carve(data, new[] { sig }, 100, long.MaxValue));
+        Assert.Equal(12, hit.Length); // header(2) + remaining 10 bytes, not MaxBytes
+    }
+
     // ---- helpers --------------------------------------------------------------------------------
 
     private static byte[] MakeBlob(byte[] header, int bodyLen, byte[] footer)

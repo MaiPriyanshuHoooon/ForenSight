@@ -111,6 +111,24 @@ public sealed class MacDeletedRecoveryTests
         Assert.True(snap.Value.Create.Year >= 2023);
     }
 
+    /// <summary>
+    /// KNOWN CEILING (docs/RESUME-HERE.md; class doc "single-LEAF trees ... multi-LEVEL B-tree
+    /// descent ... is the next refinement"): <see cref="MacDeletedCollector.ResolveViaOmap"/>
+    /// resolves an object id by reading the omap's root node straight as a leaf via
+    /// <see cref="MacDeletedCollector.ParseFixedKvLeaf"/> — there is no index-node descent. On a
+    /// multi-level (non-leaf) object map this must yield nothing (→ ResolveViaOmap returns 0,
+    /// disclosed, not a crash or garbage read), the same posture already pinned for the
+    /// variable-KV FS-tree leaf reader by <see cref="Non_leaf_node_yields_nothing"/>.
+    /// </summary>
+    [Fact]
+    public void Non_leaf_fixed_kv_omap_node_yields_nothing()
+    {
+        var node = new byte[4096];
+        BinaryPrimitives.WriteUInt16LittleEndian(node.AsSpan(0x20), 0x1); // ROOT only, not LEAF/FIXED
+        BinaryPrimitives.WriteUInt32LittleEndian(node.AsSpan(0x24), 5);
+        Assert.Empty(MacDeletedCollector.ParseFixedKvLeaf(node, 4096, 16, 16));
+    }
+
     [Fact]
     public void Iterates_fixed_kv_omap_leaf()
     {
@@ -170,6 +188,33 @@ public sealed class MacDeletedRecoveryTests
         var facts = MacDeletedCollector.Collect("crossplatform.deletedfiles", ctx, CancellationToken.None);
         Assert.Empty(facts);
         Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a macOS host"));
+    }
+
+    /// <summary>
+    /// The elevation gate (as opposed to the OS gate above) was previously untested — only "wrong
+    /// OS" was pinned, never "right OS but unprivileged". This dev/CI host actually runs macOS
+    /// unprivileged, so unlike the Windows/Linux siblings' guarded counterparts, this one is
+    /// expected to genuinely execute here (not just on some other runner): no raw APFS device
+    /// handle is ever opened without elevation.
+    /// </summary>
+    [Fact]
+    public void Apfs_tier_discloses_elevation_gate_when_unprivileged_on_real_macos_host()
+    {
+        if (!OperatingSystem.IsMacOS() || Environment.IsPrivilegedProcess)
+            return;
+
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/dev/disk-irrelevant",
+            OutputDirectory = System.IO.Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.MacOS,
+        };
+        var facts = MacDeletedCollector.Collect("crossplatform.deletedfiles", ctx, CancellationToken.None);
+        Assert.Empty(facts);
+        Assert.Contains(ctx.Footprint.Snapshot(),
+            e => e.Kind == FootprintKind.Elevation && e.Detail.Contains("needs root"));
     }
 
     // ---- synthetic APFS record/node builders ----------------------------------------------------

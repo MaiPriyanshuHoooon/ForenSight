@@ -220,9 +220,12 @@ internal static class LinuxDeletedCollector
         if ((incompat & IncompatExtents) == 0)
             return null; // legacy block-map only — deferred
 
-        int blockSize = 1024 << (int)BinaryPrimitives.ReadUInt32LittleEndian(sb[0x18..]);
+        uint logBlockSize = BinaryPrimitives.ReadUInt32LittleEndian(sb[0x18..]);
+        if (logBlockSize > 6) return null;   // ext4 block size is 1 KiB..64 KiB; larger shift = hostile/corrupt SB → reject (no huge/negative alloc)
+        int blockSize = 1024 << (int)logBlockSize;
         int inodeSize = BinaryPrimitives.ReadUInt16LittleEndian(sb[0x58..]);
         if (inodeSize == 0) inodeSize = 128;
+        if (inodeSize < 128 || inodeSize > blockSize) return null;   // guards inodesPerBlock divide-by-zero + ParseInode OOB slice
         bool is64 = (incompat & Incompat64Bit) != 0;
         int descSize = is64 ? Math.Max((int)BinaryPrimitives.ReadUInt16LittleEndian(sb[0xFE..]), 64) : 32;
 

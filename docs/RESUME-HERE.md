@@ -4,7 +4,29 @@
 Read that first. This file is only the short "where we are + how to build" pointer — keep it slim, overwrite
 it, don't append.
 
-_Last updated: 2026-07-28._
+_Last updated: 2026-07-29._
+
+> **▶ RESUME POINT:** Gateways **#11 (Deleted-File Recovery, all 4 OS tiers)** and **#12 (Unallocated
+> Carving, round 1)** are BUILT + committed (`030f469`, `32fe845`) and now **GATE-CLEARED** — the batched
+> test-engineer → code-reviewer → security-auditor gates ran 2026-07-29, all passed, fixes applied, full
+> suite green (**455 tests, solution 0/0**). Fixes NOT yet committed (see "Uncommitted right now").
+> **Next action:** user commits the gate-fix set, then decide the next build — Gateway **#13 (Filter
+> Search)** is drafted+awaiting-approval, or start a #11/#12 **round-2** (deferred items below).
+>
+> **Gate fixes applied this round:** (1) `CarvingModule.ReadCapBytes` was `2^31` exactly → `(int)` cast
+> overflowed → carving threw `OverflowException` on **every ≥2 GB image and every raw device**; capped to
+> 2000 MiB (< int.MaxValue), now truncates+discloses gracefully; the bug-pinning test was inverted into a
+> no-throw regression test. (2) `LinuxDeletedCollector.ParseSuperblock` now validates ext4 block/inode
+> geometry (hostile `s_log_block_size`/inode size → huge/negative alloc + divide-by-zero) — mirrors the
+> APFS reference guard; regression theory added. (3) `DeletedFileRecoveryModule` now isolates each of the 4
+> recovery tiers so one malformed filesystem parser can't discard the others' already-recovered facts.
+>
+> **Deferred (post-gate, tracked — NOT bugs blocking clearance):** MFT-parser & ext4-inode-slice OOB
+> hardening on hostile on-disk structures (contained today by ScanRunner's per-collector catch, disclosed
+> in footprint); multi-level APFS B-tree descent (single-leaf under-reports large volumes); headerless
+> over-carve tightening; `$UsnJrnl`, HFS+. **Follow-up for a different gate:** `ReportGenerator` must
+> HTML-escape untrusted deleted-filename/path values (stored-XSS vector in `report.html`) — verify before
+> the report pipeline is signed off.
 
 ## Current state
 

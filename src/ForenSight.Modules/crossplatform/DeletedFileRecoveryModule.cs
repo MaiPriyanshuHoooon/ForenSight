@@ -40,10 +40,26 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         // so all are called unconditionally — same routing pattern as OsMetricsModule. On any one host
         // only its OS's raw tier does work; the others return empty + a one-line "wrong OS" disclosure.
         var facts = new List<Fact>();
-        facts.AddRange(RecycleTrashCollector.Collect(Id, context, cancellationToken));   // all OS (Trash)
-        facts.AddRange(MftDeletedCollector.Collect(Id, context, cancellationToken));     // Windows ($MFT)
-        facts.AddRange(LinuxDeletedCollector.Collect(Id, context, cancellationToken));   // Linux (ext4 journal)
-        facts.AddRange(MacDeletedCollector.Collect(Id, context, cancellationToken));     // macOS (APFS snapshots)
+
+        // Isolate each tier: a malformed/hostile on-disk structure in one filesystem's parser must not
+        // discard the facts the other tiers already recovered. ScanRunner still contains anything above
+        // us; this just keeps sibling tiers independent (cancellation still propagates).
+        void RunTier(string tier, Func<IEnumerable<Fact>> collect)
+        {
+            try { facts.AddRange(collect()); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Deleted-file recovery: {tier} tier aborted on a malformed/hostile artifact " +
+                    $"({ex.GetType().Name}) — isolated; other tiers unaffected.");
+            }
+        }
+
+        RunTier("Trash/Recycle Bin", () => RecycleTrashCollector.Collect(Id, context, cancellationToken)); // all OS
+        RunTier("NTFS $MFT", () => MftDeletedCollector.Collect(Id, context, cancellationToken));            // Windows
+        RunTier("ext4 journal", () => LinuxDeletedCollector.Collect(Id, context, cancellationToken));       // Linux
+        RunTier("APFS snapshots", () => MacDeletedCollector.Collect(Id, context, cancellationToken));       // macOS
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
     }
 }
