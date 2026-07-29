@@ -1,0 +1,650 @@
+[
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/1411043d-687f-48e3-8415-4560ee9c8545.jpg",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": " ",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "95.0",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "c9aca5546b836faac53019fdb07962d7560f813acbfa30e398acfdb043d2b996"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/2023-10-13 16.20.04.jpg",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": " ",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "95.0",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "c7f9f8e06a1514eb8662e0000d034761626a924347ff90dae696ba668c3fb663"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/21BCS7586.pdf",
+      "format": "pdf",
+      "extraction_method": "pdfpig",
+      "text_content": "PROJECTCERTIFICATEEDUCATIONFOREVERYONEPROJECTCERTIFICATEJul 16, 2023Priyanshu MalikConfigure Routing in Azure IoT Huban online non-credit project authorized by Coursera Project Network and offered throughCourserahas successfully completedPriya Jha Guided Projects Instructor Computer ScienceVerify at: https://coursera.org/verify/MT2USTPPPWV2 \u00A0 Coursera has confirmed the identity of this individual and theirparticipation in the project.\nPROJECTCERTIFICATEEDUCATIONFOREVERYONEPROJECTCERTIFICATEJul 16, 2023Priyanshu MalikCreate IoT Solutions in Microsoft Azurean online non-credit project authorized by Coursera Project Network and offered throughCourserahas successfully completedPriya Jha Guided Projects Instructor Computer ScienceVerify at: https://coursera.org/verify/GA5JH2WV898A \u00A0 Coursera has confirmed the identity of this individual and theirparticipation in the project.\nPROJECTCERTIFICATEEDUCATIONFOREVERYONEPROJECTCERTIFICATEJul 16, 2023Priyanshu MalikCustomer Journey Maps with IoT Touchpoints inMiroan online non-credit project authorized by Coursera Project Network and offered throughCourserahas successfully completedFreedom Learning GroupVerify at: https://coursera.org/verify/P8Q8XLC7MCFH \u00A0 Coursera has confirmed the identity of this individual and theirparticipation in the project.\nPROJECTCERTIFICATEEDUCATIONFOREVERYONEPROJECTCERTIFICATEJul 16, 2023Priyanshu MalikGetting started with Azure IOT Huban online non-credit project authorized by Coursera Project Network and offered throughCourserahas successfully completedAbhishek Jha Data Science \u0026 Business Subject Matter ExpertVerify at: https://coursera.org/verify/H4T9KBM89D32 \u00A0 Coursera has confirmed the identity of this individual and theirparticipation in the project.\nPROJECTCERTIFICATEEDUCATIONFOREVERYONEPROJECTCERTIFICATEJul 16, 2023Priyanshu MalikBuild Device Messaging and Communication inAzure IoT Huban online non-credit project authorized by Coursera Project Network and offered throughCourserahas successfully completedPriya Jha Guided Projects Instructor Computer ScienceVerify at: https://coursera.org/verify/4M7V474YVAU4 \u00A0 Coursera has confirmed the identity of this individual and theirparticipation in the project.\n",
+      "truncated": "False",
+      "page_count": "5",
+      "ocr_confidence": null,
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "source_doc_sha256": "bf5976e4f761270b98631134e297fc112de122171aadb5acd11de1c4080f7df9"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Image 11-02-26 at 10.02\u202FPM.PNG",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": "\u003E\n] 2% leetcode.com/u/mai_priyanshu_hoooon/\ne LeetCode Explore Problems\nPriyanshu Malik\nmai_priyanshu_hoooon\n \nRank 1,516,899\n0 Following 0 Followers\nEdit Profile\nCommunity Stats\n\u00A9 Views 1\nLast week \u002B1\nSolution 1\nLast week \u002B1\n%, Discuss 0\nLast week\nW Reputation 0\nLast week\nLanguages\nJava 94 problems solved\nC\u002B\u002B 1 problem solved\nSkills\n\u00B0 Advanced\nDynamic Programming x9\nBacktracking x5\nDivide and Conquer x5\nContest Discuss InterviewY Storev\nEasy\n37/925\neo\n942837 { Med.\nSolved 50/2005\nHard\n\u00AE@ 0 Attempting 7/907\n106 submissions in the past one year\nes\nFeb Mar Apr May Jun Jul\n(i) Recent AC 2) List Solutions\nKoko Eating Bananas\nSearch in Rotated Sorted Array\nFind Minimum in Rotated Sorted Array\nPeak Index in a Mountain Array\nFind First and Last Position of Element in Sorted Array\nBinary Search\nole W jp OH OB \u0026 \u00A9 (Update=)\nQ Search Qa 60 2) Premium\n \nBadges\n0\nLocked Badge\nFeb LeetCoding Challenge\n \nTotal active days: 41 Max streak: 30 Current v\ntd]\na\ns\nAug Sep Oct Nov Dec\noe Discuss View all submissions \u003E\n27 minutes ago\n5 hours ago\na day ago\na day ago\n2 days ago\n2 days ago",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "85.8",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "ebf802c4b64d44bba68ebd3a93471a9d7cae1d82e42df00d0a96cb34bc13d384"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/32c5da72-4463-44b5-9bc4-9034b664cfdb.jpg",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": "    \n  \nFather : Raj Kumar\ngen fata / DOB : 12/02/2007\nqe / Male\n \nAT 3TUN, ANT Gear",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "68.9",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "502e1624a15ba7238f2ab941c9f2e5a5f239355eef9688e6acb272240325d207"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/IMG-20221106-WA0027_Original.jpg",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": " ",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "95.0",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "bc4d7724ea43a32c0d3269f9385f81d95e681b7399bd2af55906013d66f3d2d1"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/IMG_5756.jpg",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": " \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n ",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "95.0",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "bd33d7d0901e41703923f5cc68721a1a8a91647d1ff74fa0dca44562608f929f"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/ACC89DB9-3A33-466A-83F5-5ADD80D4072B.jpg",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": "Gere gare\nPulkit Dalal\nSieA fe / DOB : 01/11/2004\nFe4 / Male\n  \n6308 4013 4682\nSTUN - HA HaAY Hr arf",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "58.7",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "e996485b4843a79ff20423db3401c1e80a9b58e8d677446fb1119b554d7dc865"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/21BCS8443_Day4.pdf",
+      "format": "pdf",
+      "extraction_method": "pdfpig",
+      "text_content": " DEPARTMENT OF COMPUTER SCIENCE \u0026 ENGINEERING Worksheet Day 4 Student Name: Yuvraj Singh       UID: 21BCS8443 Branch: CSE                  Section/Group: 21BCS_CC-652-B Subject Name: Java        Date of Performance: 31/05/24             Aim:  To demonstrate the concept of programming algorithms.  Objective: 1) Multi Level Inheritance - Create a class called Equilateral which inherits from Isosceles and should have a function such that the output is as given below. (Level \u2013 Medium) 2) Java Method Overriding 2 (Super Keyword) - When a method in a subclass overrides a method in superclass, it is still possible to call the overridden method using super keyword. If you write super.func() to call the function func(), it will call the method that was defined in the superclass. (Level \u2013 Medium) 3) Java Abstract Class - A Java abstract class is a class that can\u0027t be instantiated. That means you cannot create new instances of an abstract class. It works as a base for subclasses. (Level \u2013 Medium) 4) Java Method Overriding - When a subclass inherits from a superclass, it also inherits its methods; however, it can also override the superclass methods (as well as declare and implement new ones). (Level \u2013 Medium)  5) Java Interface - Read the partially completed code in the editor and complete it. You just need to write the MyCalculator class only. Your class shouldn\u0027t be public. (Level \u2013 Medium) 6) Reverse Integer - Given a signed 32-bit integer x, return x with its digits reversed. If reversing x causes the value to go outside the signed 32-bit integer range [-231, 231 - 1], then return 0. (Level \u2013 Medium) 7) Find Minimum in Rotated Sorted Array II - Suppose an array of length n sorted in ascending order is rotated between 1 and n times. For example, the array nums = [0,1,4,4,5,6,7] might become: [4,5,6,7,0,1,4] if it was rotated 4 times. [0,1,4,4,5,6,7] if it was rotated 7 times. (Level \u2013 Hard) 8) Permutations - Given an array nums of distinct integers, return all the possible permutations. You can return the answer in any order. (Level \u2013 Medium)   \n DEPARTMENT OF COMPUTER SCIENCE \u0026 ENGINEERING Code: 1) #include \u003Ccmath\u003E #include \u003Ccstdio\u003E #include \u003Cvector\u003E #include \u003Ciostream\u003E #include \u003Calgorithm\u003E using namespace std; class Triangle{     public:         void triangle(){             cout\u003C\u003C\u0022I am a triangle\\n\u0022;         } }; class Isosceles : public Triangle{     public:         void isosceles(){             cout\u003C\u003C\u0022I am an isosceles triangle\\n\u0022;         } }; class Equilateral : public Isosceles{     public:         void equilateral(){             cout\u003C\u003C\u0022I am an equilateral triangle\\n\u0022;         } }; int main(){     Equilateral eqr;     eqr.equilateral();     eqr.isosceles();     eqr.triangle();     return 0; } 2) import java.util.*; import java.io.*; class BiCycle{     String define_me(){         return \u0022a vehicle with pedals.\u0022;     } \n DEPARTMENT OF COMPUTER SCIENCE \u0026 ENGINEERING } class MotorCycle extends BiCycle{     String define_me(){         return \u0022a cycle with an engine.\u0022;     }     MotorCycle(){         System.out.println(\u0022Hello I am a motorcycle, I am \u0022\u002B define_me());         String temp=super.define_me();         System.out.println(\u0022My ancestor is a cycle who is \u0022\u002B temp );     }    } class Solution{     public static void main(String []args){         MotorCycle M=new MotorCycle();     } } 3) class MyBook extends Book{     void setTitle(String s){         title=s;     } } 4) class Soccer extends Sports{     @Override     String getName(){         return \u0022Soccer Class\u0022;     }     @Override     void getNumberOfTeamMembers(){         System.out.println( \u0022Each team has 11 players in \u0022 \u002B getName() );     } } 5) class MyCalculator implements AdvancedArithmetic{     public int divisor_sum(int n){         int sum = 0;//Yuvraj Singh         for (int i = 1; i \u003C= n; i\u002B\u002B) {             if (n % i == 0) {                 sum \u002B= i;             }         }         return sum; \n DEPARTMENT OF COMPUTER SCIENCE \u0026 ENGINEERING     } } 6) class Solution {     public int reverse(int x) {         long reverse = 0;         int temp;         while (x != 0) {             temp = x % 10;             reverse = reverse * 10 \u002B temp;             x = x / 10;             if (reverse \u003E Integer.MAX_VALUE || reverse \u003C Integer.MIN_VALUE) {                 return 0;             }         }         return (int)reverse;     } } 7) class Solution {     public int findMin(int[] nums) {         int min=nums[0];         for(int i=1;i\u003Cnums.length;i\u002B\u002B){             if(nums[i]\u003Cmin){                 min=nums[i];             }         }         return min;     } } 8) class Solution {     public List\u003CList\u003CInteger\u003E\u003E permute(int[] nums) {         List\u003CList\u003CInteger\u003E\u003E res = new ArrayList\u003C\u003E();         if (nums.length == 1) {             List\u003CInteger\u003E singleList = new ArrayList\u003C\u003E();             singleList.add(nums[0]);             res.add(singleList);             return res;         }         for (int i = 0; i \u003C nums.length; i\u002B\u002B) {             int n = nums[i];             int[] remainingNums = new int[nums.length - 1];             int index = 0;//Yuvraj Singh             for (int j = 0; j \u003C nums.length; j\u002B\u002B) { \n DEPARTMENT OF COMPUTER SCIENCE \u0026 ENGINEERING                 if (j != i) {                     remainingNums[index] = nums[j];                     index\u002B\u002B;                 }             }             List\u003CList\u003CInteger\u003E\u003E perms = permute(remainingNums);             for (List\u003CInteger\u003E p : perms) {                 p.add(n);             }                res.addAll(perms);         }         return res;             } } Output:          \n DEPARTMENT OF COMPUTER SCIENCE \u0026 ENGINEERING     \n DEPARTMENT OF COMPUTER SCIENCE \u0026 ENGINEERING                \n",
+      "truncated": "False",
+      "page_count": "7",
+      "ocr_confidence": null,
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "source_doc_sha256": "720fafd2d796861d031f96f4c993c65f6645db0c623f5e777436595651b4db59"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Screenshot 2026-05-25 at 10.46.43\u202FPM.png",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": "a TryHackMe | What is Networki x \u002B IP vs. MAC Addresses Explained @\u00AE) (120) \u2018Personal Touch Skincare\u2019 4 \u002B\n\u003C \u003Eea () % tryhackme.com/room/whatisnetworking o|e@ \u0026 R sa Sh OABRr@P=\nRoom progress (18% )\n \nA public address is used to identify the device on the Internet, whereas a private address is used to identify a device amongst other devices. Take the table \u0026 screenshot below as an\nexample. Here we have two devices on a private network:\nDevice Name IP Address IP Address Type\nDESKTOP-KJE57FD 192.168.1.77 Private\nDESKTOP-KJE57FD 86.157.52.21 Public\nCMNatic-PC 192.168.1.74 Private\nCMNatic-PC 86.157.52.21 Public\nDESKTOP-KJE57FD\nCMNatic-PC\n \nThese two devices will be able to use their private IP addresses to communicate with each other. However, any data sent to the Internet from either of these devices will be identified by\nthe same public IP address. Public IP addresses are given by your Internet Service Provider (or ISP) at a monthly fee (your bill!)\nMy Public IPv4 is:\nLocation: ENG GB\nSP: Secure Communications TLD\n \nAs more and more devices become connected, it is becoming increasingly harder to get a public address that isn\u0027t already in use. For example, Cisco, an industry giant in the world of\nnetworking, estimated that there would be approximately 50 billion devices connected on the Internet by the end of 2021. (Cisco., 2021). Enter IP address versions. So far, we have only\ndiscussed one version of the Internet Protocol addressing scheme known as |Pv4, which uses a numbering system of 232 IP addresses (4.29 billion) -- so you can see why there is such a\nCS shortage!\nIDvwl le a Knniays ltaratian Af than lAtarnnt Dreatancral adAranccing crhraanama tan hala tach la thie jeciin Althaiicb it je enaminahs marn Aaniinting [\u002B haacte a frins han fite:",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "86.3",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "0d67d4eb528164ec2d843e55aa0ad1e254b9c81ed933a3139fc4ebf6c2d6dfd8"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Screenshot 2026-03-30 at 12.08.17\u202FPM.png",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": " \nee@e0@ \u00AB Kimi Agent for 4 NeetCode 150 SK ARISE () Your Repositor \u003E Diameter of Bir @ (29) Path Sum\n\u003E Path Sum - Lee \u003E Path Sum Il - L\u00E9 \u003E Sum Root to Le @ LEA Forensic T \u00A9 fix:remove x\n\u20AC \u003Ee () \u0026% github.com/MaiPriyanshuHoooon/triageX/actions/runs/23731286987 an 6|\u00A2@ yg we fo OBS\u0026s\u00AEe =)\n= ws) MaiPriyanshuHoooon / triageX Q Type(/) to search BA ~ \u002B\u002B~//O/}/%9//0//8 \u2018@\n\u003C\u003E Code \u00A9) Issues [1 Pullrequests G Agents \u00A9) Actions fF Projects ) wiki \u00A9 Security \u00A7 |~ Insights \u00A9 Settings\n \n@\u00AE On April 24 we\u0027ll start using GitHub Copilot interaction data for Al model training unless you opt out. Review this update and manage your preferences in your GitHub account settings.\n \n \n \n\u20AC Build \u0026 Release\n\u00A9 fix: remove DMG creation, use zip for macOS #8 Cancel workflow || \u002B\u002B\n| ay Summary Triggered via push 3 minutes ago Status Total duration Artifacts\nAll jobs = @ MaiPriyanshuHoooon pushed -o- 2ac2c84 v2.0.0 In progress - 3\n@ build-windows\n@ build-macos build.yml\non: push\n@ build-linux\n@ release\nRun details \u00A9 build-windows 2m31s \u00A9 e @ release 3s\n\u00A9 Usage @ build-macos 2m 51s\n\u0026) Workflow file\n@ build-linux 2m 27s\nboi = oP\nAnnotations\n3 warnings\nA build-linux\nNode.js 2@ actions are deprecated. The following actions are running on Node.js 20 and may not work as expected\nShow more\n: actions/checkout@v4, actions/setup-python@v5, actions/up...\n  ",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "81.7",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "f8145f1320b1cebbfaad8b31d3bb916d5b1b6c7c5ba412b1a81a79b6da02487c"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/IMG_4937.PNG",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": " \n(oe ExpLoreR: CHAI-B.. [, ER O @ =\nPaes\n\u003E BB node_modules\n\u003E \u0026 public\nv @ src\nDo \u003E \u0026 controllers\nat) \u003E Be db\n\u003E Be middlewares\n\u003E Be models\n\u003E B\u00AE routes\nae \u003E \u0026 utils\nBi apps\nL@ EB constants.js\nFB index.js\nww it .env\n\u00A9 .env.sample\na \u00A9 .gitignore\n\u00A9 .prettierignore\n@ \u00A9 .prettierrc\n@ package-lock.json\n@\u00AE package.json\n@ Readme.md\n \n \n\u20AC \u003E\nEB index.js\nsrc \u003E BB index.js \u003E fe) app \u003E @ \u003Cfunction\u003E \u003E \u00A9 app.listen() callback\n3}\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\nA?\n18\n19\n20\nPas\nP chai-backend\n@ i constants.js M\nconst app = express()\n( async () =\u003E {\ntry {\nawait mongoose. connect(*${process.env.\nMONGODB_URI}/${DB_NAME}~ )\napp.on(\u0022errror\u0022, (error) =\u003E {\nconsole. log(\u0022ERRR: \u0022, error);\nthrow error\n})\nI\napp. listen(process.env.PORT, () =\u003E {\n{process.env. PORT} );\n})\n} catch (error) {\nconsole.error(\u0022ERROR: \u0022, error)\nthrow err\nLn 16,Col69 Spaces:4 UTF-8 LF {)} JavaScript\nconsole.log( App is listening on port $\n@ GoLive \u0026 w Prettier\nfa)\n \n\u00A5",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "74.6",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "e164cde4e7fab773de7d2f7b779ab74f655e556dfe80b81bab74083cbba0ebef"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Screenshot 2026-07-10 at 4.50.17\u202FPM.png",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": "A) DESKTOP GUI APP (investigator-facing, on the USB)\nFrontend (UI markup/state): XAML \u002B MVVM\nBackend (parsing/logic): C# / .NET 8\u002B (in-process, no client-server split)\nDesktop GUI framework: Avalonia UI (Skia-rendered, cross-platform)\nImage handling: SixLabors.ImageSharp (cross-platform thumbnails)\nB) REPORT (static output, opened later in any browser)\nMarkup/styling: Plain HTML \u002B Tailwind CSS (precompiled, see \u00A712.1)\nInteractivity: Vanilla JS \u002B vendored Chart.js\nData: JSON blob injected into template at generation time\nDatabase / local storage (shared): SQLite, in-memory / temp-scoped only \u2014\nwiped on exit. Exported report is the only\nthing meant to persist.",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "93.4",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "e03f5027bbfeaee79a0bca68397008942fbfa91607a82563c16fa9a2653284c5"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/OCHI.jpg",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": " ",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "95.0",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "4d8439d5fd941cc333405572915d700a2b35d85b6199c01112f21c34e81350f0"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/DAA_21BCS7586_EXP-1.pdf",
+      "format": "pdf",
+      "extraction_method": "pdfpig",
+      "text_content": "       PRACTICAL FILE        Student Name Priyanshu Malik UID 21BCS7586 Section \u0026 Group 21BCS_IOT_626_A Department Computer Science \u0026 Engineering Session July-Dec 2023 Course Name Design and Analysis of Algorithms with Lab Course Code 21ITH-311/21CSH-311 Semester 5th                 Department of Computer Science \u0026 Engineering Chandigarh University, Mohali \n  Course Name: DAA Lab Course Code: 21ITH-311/21CSH-311 INDEX  S. No. Experiment Date Conduct (12) Viva (10) Worksheet (8) Total (30) Remarks 1 Experiment 1.1: Analyze if stack Isempty, Isfull and if elements are present then return top element in stacks using templates and also perform push and pop operation in stack.       2 Experiment 1.2: Develop a program for implementation of power function and determine that complexity should be O(log n) .       3 Experiment 1.3: Evaluate the complexity of the developed program to find frequency of elements in a given array.       4 Experiment 1.4: i. Apply the concept of Linked list and write code to Insert and Delete an element at the beginning and end of Singly Linked List. ii. Apply the concept of Linked list and write code to Insert and Delete an element at the beginning and at end in Doubly and Circular Linked List.       5 Experiment 2.1: Sort a given set of elements using the Quick sort method and determine the time required to sort the elements. Repeat the experiment for different values of n, the number of elements in the list to be sorted. The elements can be read from a file or can be generated using the random       \n number generator.       6 Experiment 2.2 Develop a program and analyze complexity to implement subset-sum problem using Dynamic Programming.       7 Experiment 2.3: Develop a program and analyze complexity to implement 0-1 Knapsack using Dynamic Programming.       8 Experiment 3.1: Develop a program and analyze complexity to do a depth- first search (DFS) on an undirected graph. Implementing an application of DFS such as (i) to find the topological sort of a directed acyclic graph, OR (ii) to find a path from source to goal in a maze       9 Experiment 3.2: Develop a program and analyze complexity to find shortest paths in a graph with positive edge weights using Dijkstra\u2019s algorithm.       10 Experiment 3.3: Develop a program and analyze complexity to find all occurrences of a pattern P in a given string S.                            \nCourse Name: DAA Lab Course Code: 21ITH-311/21CSH-311 Name: Priyanshu Malik UID: 21BCS7586      Experiment 1.1   Aim: Analyze if stack isempty, isfull and if elements are present then return top element in stack using templates and also perform push and pop operation in stack.  Objectives:  Input/Apparatus Used: Online C\u002B\u002B Compiler  Procedure/Algorithm: The variables top, and max_size represent index of last element and maximum size of stack respectively. The default value of top is -1, which means no elements have been inserted.     bool isEmpty() If top == -1 Return True Else Return False bool isFull() If top == max_size \u2013 1 Return True Else Return False void push(x) If isFull() Print \u201Coverflow\u201D Exit Else top \u002B= 1 stack[top] = x T pop() If isEmpty() Print stack[top] top -= 1 Else Print \u201Cunderflow\u201D Exit \nCourse Name: DAA Lab Course Code: 21ITH-311/21CSH-311 Name: Priyanshu Malik UID: 21BCS7586   Sample Code:  Observations/Outcome :   Time Complexity:   S. no. Operation Time Complexity Space Complexity 1 push O(1) O(1) 2 pop O(1) O(1) int main() {      Stack\u003Cint\u003E intStk; Stack\u003Cstd::string\u003E strStk;  for (int i = 0; i \u003C 5; i\u002B\u002B) { intStk.push(i); strStk.push(std::string(\u0022Str\u0022 \u002B std::to_string(i))); }  std::cout \u003C\u003C \u0022Integer stack: \u0022; intStk.print();  std::cout \u003C\u003C \u0022String stack: \u0022; strStk.print(); std::cout \u003C\u003C \u0022Priyanshu Malik\\n\u0022; std::cout \u003C\u003C \u002221BCS7586 \u0022;  return 0; } \nCourse Name: DAA Lab Course Code: 21ITH-311/21CSH-311 Name: Priyanshu Malik UID: 21BCS7586   3 isEmpty O(1) O(1) 4 isFull O(1) O(1)  \n",
+      "truncated": "False",
+      "page_count": "6",
+      "ocr_confidence": null,
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "source_doc_sha256": "4ad64a90891deb347701eea08cccef44dad749768fc385b23b4d1c408448e68d"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/WhatsApp Image 2024-03-31 at 8.08.14 PM-2.jpeg",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": " \nep 247723\n_\u2014 245123\nModa Nursing Home\nJHAJJAR ROAD, ROHTAK-124001\nDr. S.K. MODA Dr. (Mrs.) K.L. MODA\nMBBS, (Gok! MEDALIST M.S, (Ortho, M.8.B.S,\nFormeriysProt \u0026 Head (ort Ex-M.0.; BDMJ Hospital, Hapur\nDeptt. of Orthopaedics Ex- M.0.; JKCM Hospital, Rohtak\nMedical College, Rohtak . 4 M.O, for L.I.C. India\nAO. Fellow (Switzerland \u0026 Germany) TIMINGS:\nVisited Mayo Clinic, U.S.A,\nMorning : 10-00 AM to 1-60 PM\n \nTIMINGS : Evening : 5-00 PM to 7-00 PM\nMoming ; 9-00 AM to 1-00 PM Sunday \u002B 10-00 AM to 1-00 PM\nEvening : 6-00 PM to 7-00 PM\nSunday; 9-00 AM to 1-00 PM \u2018 Dated, 26 | \u20184 / om 4\n \n   \n \n  \n \n  \n   \n  \n   \n  \n  \n  \n  \n \n \n \n \n  \nDr. SAURABH MODA\nMBBS..0N.B. (Ortho), MNAMS,,\nFellowship in Joint Replacoment\nArthroscopy \u0026 Joint Replacement Surgeon\n(SATURDAY \u0026 SUNDAY)\nPh. ; 9891101839\nDr. MANAV MODA\n \nM.B.8.S, , 0.N.B. (Ortho.), MNLAM.S.,\nConsultan! Orthopedic Surgeon \u0027\n\u002B Formerly at: = a 1\nSir Ganga Ram Hospital, Ne 3 Dee) \u2018Be ph lise\nJaipur Golden Hospital . {Lah 2\nSri Balaji Acyon f M1 re ad\nM oad\n \nyey\nDr. NISHA\nus Bs..0 0., fe \u00A5 .\nIpsiewican na\nFormer\nLas, ea /N Vv\nMes ca! cof NQalhi\nMAX Hospital WB eli\n     \n  \nDental Factity Also Available\nDR. AMAN MODA 505, Mos\nDR. NIDHI MODA bos\nPh. : 6950140631, 9355267909\n     \n   \n! vA\n1 NM\nwig Maat Ff stage ar ay alt une RET qrbatt bp dergatet git wha aye\nWAT AUES RATSHNE  eMT AY Ge ATT TID AAA! VE |\n\u2018 FOE CARMI Hiultiad ad eat V6 Sit UE\n4 Plegerpton not meant for Medico legal Purpose y\nCre",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "64.5",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "419a7d261244e3d83921d9a638c1d798465566b9278a0f2f9c9074c3365dc887"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Screenshot 2026-07-06 at 2.37.05\u202FPM.png",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": "FORENSIGHT FORENSIGHT\nINSIGHT INTO THE EVIDENCE SYSTEMS \u0026 ANALYSIS",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "91.5",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "8d22a9839cdae937265f93eec9bb523b453afc3c0316bbde2c41356f5f8c7eaf"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Screenshot 2026-01-01 at 6.07.34\u202FPM.png",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": " \n \n \n \n \n \n@\n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \nee@e@ Blackstar Architect\no-cone seco 20 e =e\nK\u003E\nPATCHES\nVOICE GAIN VOLUME EQUALISATION Wy\n| (5 _ DEVICE PATCHES v |\nCRUNCH @ \u00A9 QO CO CO \u00A9) \u003E) \u00A9 Oo \u00A9) Classic Clean\nGAIN VOLUME BASS MIDDLE TREBLE RESONANCE PRESENCE 2 Boutique Clean\n4 Modern Drive\n5 Smooth Solo\n6 Tight Metal Rhythm\nRe)\nTUNER NOISE GATE MODULATION DELAY REVERB\n\u002B/- SENSITIVITY Vv CHORUS-FLANGER Vv ANALOGUE Vv HALL Vv\n(- \u003E ( \u003E\nAMOUNT SENS. MORPH | LEVEL F\u0027BACK | LEVEL S743\nSPEED DEPTH | TIME\nTUNER |} NOISE GATE\n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n    \n \n \nyf: ANALOGUE\n1 \u0026 LOCAL PATCHES A |\n: \u2018| |: O | av, BACKUPS a |\n(Usvcosnasooaescoancsooansencncnooat! \u2018) % eee e eee eee eee eee e eect eeeee,\n| \u00A9) community A |\n \n ",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "74.4",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "34c80599201be47064d031120cde27c46bddb0c2678b2f3f3fcbb8ce5069f256"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/WhatsApp Image 2024-04-02 at 3.31.54 PM.jpeg",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": "BLOCKBASH 2024\n \n@ 657 Registered ALLOWED TEAM SIZE: 1 - 5\nFeb 02, 2024, 12:00 AM IST @ Online\n(Asia/Kolkata)\nApr 08, 2024, 09:00 AM IST \u00A9 Online\n(Asia/Kolkata)",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "93.2",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "472b73e50d938cff0427e3fe236f6512c173df5a4493b2e764ef224a341d003f"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/IMG_5230.jpg",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": " \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n ",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "95.0",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "ec09b578e03c3496372bf2452634e440eaeddb5d437982d950fab5fc622e6da0"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Java Worksheet 6.pdf",
+      "format": "pdf",
+      "extraction_method": "pdfpig",
+      "text_content": " DEPARTMENT OF COMPUTER SCIENCE  \u0026 ENGINEERING Experiment No. 6  Student Name: Alka                             UID:21BCS10691 Branch: CSE                                                  Section/Group: 909 A Semester: 3rd            Date:--/08/2022 Subject Name: Object Oriented Programming         Subject Code: 21CSH-218                           Using Java   Aim of the practical:  Consider the Sports class that has getName() and getNumberofTeamMembers() methods. Next, we create a soccer class that inherits from the sports class and override the getName() method and return a different, subclass-specific string. Complete the java code by writing an overridden getNumberofTeamMembers() method that prints the same statement as the superclass getNumberTeamMembers() method, except that it replaces n with 11(the number of players on a Soccer team ).  Objective: Learn about Java Method Overriding  Program code  :  import java.util.*; class Sports{      String getName(){         return \u0022Generic Sports\u0022;     }    \n DEPARTMENT OF COMPUTER SCIENCE  \u0026 ENGINEERING     void getNumberOfTeamMembers(){         System.out.println( \u0022Each team has n players in \u0022 \u002B getName() );     } }  class Soccer extends Sports{     @Override     String getName(){         return \u0022Soccer Class\u0022;     }  void getNumberOfTeamMembers(){         System.out.println( \u0022Each team has 11 players in \u0022 \u002B getName() );     }  }  public class Solution{       public static void main(String []args){         Sports c1 = new Sports();         Soccer c2 = new Soccer();         System.out.println(c1.getName());         c1.getNumberOfTeamMembers();         System.out.println(c2.getName());         c2.getNumberOfTeamMembers();  } }   \n DEPARTMENT OF COMPUTER SCIENCE  \u0026 ENGINEERING Output:                             Learning outcomes (What I have learnt): 1. concepts about java methods 2. concepts about java overriding 3. java class knowledge .   Evaluation Grid :   Sr. No.  Parameters  Marks Obtained  Maximum Marks  1.  Student Performance (Conduct of experiment) objectives/Outcomes.    12  2.  Viva Voice    10  3.  Submission of Work Sheet (Record)    8    Total    30   \n",
+      "truncated": "False",
+      "page_count": "3",
+      "ocr_confidence": null,
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "source_doc_sha256": "57b38e6be2d84a39a5d334ebeea6627e55cb81d316d8326d820e6df86b2041db"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/DBMS Worksheet 1.1.pdf",
+      "format": "pdf",
+      "extraction_method": "pdfpig",
+      "text_content": "     Worksheet 1.1 Name \u2013 Priyanshu Malik                                                            UID \u2013 21BCS7586  Section- 717 \u2013 B                                                                           Subject \u2013 DBMS Q1. Create a table called Employee with the following structure. Name Type Empno Number Ename Varchar2(10) Job Varchar2(10) Mgr Number Sal Number a. Add a column commission with domain to the Employee table.  b. Insert any five records into the table. \n c. Update the column details of job  d. Rename the column of Employ table using alter command. \n e. Delete the employee whose Empno is 105.   \nQ2. Create department table with the following structure. Name Type Deptno Number Deptname Varchar2(10) location Varchar2(10) a. Add column designation to the department table.  b. Insert values into the table. \n c. List the records of dept table grouped by deptno.  d. Update the record where deptno is 9. \n e. Delete any column data from the table.  Q3. Create table EMP with the following description : \nName Type EMPNO NOT NULL NUMBER(4) ENAME VARCHAR2(10) JOB VARCHAR2(9) MGR NUMBER(4) HIREDATE DATE SAL NUMBER(7,2) COMM NUMBER(7,2) DEPTNO NUMBER(3) AGE NUMBER(3) ESAL NUMBER  a. Get the description EMP table.  b. List all employees details. \n  c. List all employee names and their salaries, whose salary lies between 1500/- and 3500/- both Inclusive. \n                                d. List all employees who belongs to the department 10 or 20.                                                     \nQ4. Create table EMP with the following description : Name Type EMPNO NOT NULL NUMBER(4) ENAME VARCHAR2(10) JOB VARCHAR2(9) MGR NUMBER(4) HIREDATE DATE SAL NUMBER(7,2) COMM NUMBER(7,2) DEPTNO NUMBER(3) AGE NUMBER(3) ESAL NUMBER a. List all employee names , salary and 15% rise in salary.  b. List ename whose manager is not NULL. \n c. Find no.of dept in employee table.  \nd. List ename whose commission is NULL.  e. Display ename of the dept. with deptno 20.                                            \n \n",
+      "truncated": "False",
+      "page_count": "13",
+      "ocr_confidence": null,
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "source_doc_sha256": "cade8fd0cf420d546122cdb67107924d752e169a99a702279c4adaeacab40793"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/0e445086-6a2b-4e94-9fa8-fad748e29d88.jpg",
+      "format": "image",
+      "extraction_method": "ocr-tesseract",
+      "text_content": "   \n    \n \n\u2018UniqUElIdentification\u00BBauthority-of-Incj.. *\nGe:\n: Address:\nS/O WS PAR, A.a.-\u20ACye/3 Tet S/O Raj Kumar, H.N.-646/3 GAL|\n40-3, U3Ty aay asa oe NO-3, SUBHASH NAGAR LINE\nTETAS, , a PAR, Bahadurgarh. Bahadurgarh,\neae, 124507 Jhajjar, Haryana, 124507\n      \n  \n  \n3995 1619 3606\nNelp @uidai gov.in WwWww.uUidai.goy.in\n ",
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": "67.1",
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "probabilistic_transcription": "true",
+      "source_doc_sha256": "4cdb1a5db2eb709b814a9bbf3d3e09cf0affddbd793c7eb47853124a3d4fe969"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Alkajava 1.2.pdf",
+      "format": "pdf",
+      "extraction_method": "pdfpig",
+      "text_content": " DEPARTMENT OF COMPUTER SCIENCE  \u0026 ENGINEERING Experiment - 1.2  Student Name:Alka                                UID:21BCS10691 Branch: CSE                                         Section/Group: 909 A Semester: 3rd             Date:--/08/2022 Subject Name: Object Oriented Programming          Subject Code:21CSH-218                           Using Java   Aim of the practical:  Create an abstract class Book and then a child class MyBook that extends the abstract class. In the Main class, we created an instance of the child class MyBook. The setTitle() method is abstract too and has no body. That means it must be implemented in the child class MyBook.   Objective:  Learn about Java Abstract Class  Program Code:   import java.util.*; abstract class Book{     String title;     abstract void setTitle(String s);     String getTitle(){         return title;     } } class MyBook extends Book{     void setTitle(String s){title=s;} } \n DEPARTMENT OF COMPUTER SCIENCE  \u0026 ENGINEERING  public class Main{          public static void main(String []args){                  Scanner sc=new Scanner(System.in);         String title=sc.nextLine();         MyBook new_novel=new MyBook();         new_novel.setTitle(title);         System.out.println(\u0022The title is: \u0022\u002Bnew_novel.getTitle());         sc.close();              } }   Output:                                 Learning outcomes (What I have learnt):  1. Learnt about java abstract classes  2. Better understanding of oops 3. Better understanding of java \n",
+      "truncated": "False",
+      "page_count": "2",
+      "ocr_confidence": null,
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "source_doc_sha256": "5946209d8b6f8c80b472baf2926545a585c3bf20f95bc4108f3a3d9aefaa804e"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Worksheet_1.3_7228-2.pdf",
+      "format": "pdf",
+      "extraction_method": "pdfpig",
+      "text_content": "DEPARTMENT OF       Experiment No. 1.3  Student Name: Mayank Sharma UID: 21BCS7187 Branch: CSE Section/Group: 814-B Semester: 3rd Date of Performance: 30th Aug 2022 Subject Name: Object Oriented Programming Subject Code: 21CSH-218 Using Java   Aim of the practical: In this problem, we populated an ArrayList in main() method with several instances of the classes-Student, Rockstar, and Hacker. The count() method calculates how many instances of each type is present in the ArrayList. The code prints three integers, the number of instance of Student class, the number of instance of Rockstar class, and the number of instance of Hacker class. Objective: To learn about ArrayList. Program Code: import java.util.*;  class Student{} class Rockstar{ } class Hacker{}  public class InstanceOFTutorial{ static String count(ArrayList mylist){ int a = 0,b = 0,c = 0; for(int i = 0; i \u003C mylist.size(); i\u002B\u002B){ Object element=mylist.get(i); if(element instanceof Student) a\u002B\u002B; if(element instanceof Rockstar) b\u002B\u002B; if(element instanceof Hacker) \nDEPARTMENT OF  ENGINEERING    c\u002B\u002B; } String ret = Integer.toString(a)\u002B\u0022 \u0022\u002B Integer.toString(b)\u002B\u0022 \u0022\u002B Integer.toString(c); return ret; }  public static void main(String []args){ ArrayList mylist = new ArrayList(); Scanner sc = new Scanner(System.in); int t = sc.nextInt(); for(int i=0; i\u003Ct; i\u002B\u002B){ String s=sc.next(); if(s.equals(\u0022Student\u0022))mylist.add(new Student()); if(s.equals(\u0022Rockstar\u0022))mylist.add(new Rockstar()); if(s.equals(\u0022Hacker\u0022))mylist.add(new Hacker()); } System.out.println(count(mylist)); } }  Output:     COMPUTER SCIENCE \u0026 \nDEPARTMENT OF  ENGINEERING       COMPUTER SCIENCE \u0026 \nDEPARTMENT OF  ENGINEERING      Learning outcomes (What I have learnt): 1. Learnt about ArrayList 2. Learnt about Classes in Java 3. Learnt about using ArrayList in Class of Java  COMPUTER SCIENCE \u0026 \n",
+      "truncated": "False",
+      "page_count": "4",
+      "ocr_confidence": null,
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "source_doc_sha256": "505d15bff749c24396a9918234c3f57f7b5bd8ce1be6f1c2afc65a41b5ca6851"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/UG-Project-Report-Format.pdf",
+      "format": "pdf",
+      "extraction_method": "pdfpig",
+      "text_content": "  FORMAT FOR PREPARATION OF UG PROJECT REPORT   \nARRANGEMENT OF CONTENTS The sequence in which the project report material should be arranged and bound may be as follows: TITLE PAGE BONAFIDE CERTIFICATE  ACKNOWLEDGEMENT  TABLE OF CONTENTS  LIST OF FIGURES LIST OF TABLES  ABSTRACT GRAPHICAL ABSTRACT  ABBREVIATIONS SYMBOLS Chapter 1: Introduction (Including Identification of client \u0026 need, Relevant contemporary issues, Problem Identification, Task Identification, Timeline, organization of the report) Chapter 2: Literature survey Timeline of the reported problem as investigated throughout the world, bibliometric analysis, proposed solutions by different researchers, summary linking literature review with the project, Problem Definition, Goals and Objectives.  Chapter 3: Design flow/Process Concept Generation, Evaluation \u0026 Selection of Specifications/Features, Design Constraints\u2013 Regulations, Economic, Environmental, Health, manufacturability, Safety, Professional, Ethical, Social \u0026 Political Issues considered in design, Analysis and Feature finalization subject to constraints, Design Flow (at least 2 alternative designs to make the project), Best Design selection (supported with comparison and reason) and Implementation plan ((Flowchart /algorithm/ detailed block diagram). Chapter 4 Results analysis and validation Implementation of design using Modern Engineering tools in analysis, design drawings/schematics/ solid models, report preparation, project management, and communication, Testing/characterization/interpretation/data validation. Chapter 5: Conclusion and future work deviation from expected results and way ahead References Appendix User manual (Complete step by step instructions along with pictures necessary to run the project) Achievements \nThe table and figures shall be introduced in the appropriate places. 1 PAGE DIMENSION AND BINDING SPECIFICATIONS: \uF0B7 The dimension of the project report should be in A4 size. \uF0B7 The project report should be bound using flexible cover of the thick white art paper. \uF0B7 The cover should be printed in black letters and the text for printing should be identical. 2 PREPARATION FORMAT: 2.1 Cover Page \u0026 Title Page \u2013 A specimen copy of the Cover page \u0026 Title page of the project report are given in Appendix 1. 2.2 Bonafide Certificate \uF0B7 The Bonafide Certificate shall be in double line spacing using Font Style Times New Roman and Font Size 14, as per the format in Appendix 2/2A. \uF0B7 The certificate shall carry the supervisor\u2019s signature and shall be followed by the supervisor\u2019s name, academic designation (not any other responsibilities of administrative nature), department and full address of the institution where the supervisor has guided the student. \uF0B7 The term \u2018SUPERVISOR\u2019 must be typed in capital letters between the supervisor\u2019s name and academic designation. \uF0B7 If the project was carried out in an Industry, certificate from the same industry in their format should be attached in the report. 2.3 Abstract \u2013 Abstract should be one page synopsis of the project report typed double line spacing, Font Style Times New Roman and Font Size 14 2.4 Table of Contents \uF0B7 The table of contents should list all material following it as well as any material which precedes it. \n\uF0B7 The title page and Bonafide Certificate will not find a place among the items listed in the Table of Contents but the page numbers of which are in lower case Roman letters. \uF0B7 One and a half spacing should be adopted for typing the matter under this head. \uF0B7 A specimen copy of the Table of Contents of the project report is given in Appendix 3. 2.5 List of Tables \uF0B7 The list should use exactly the same captions as they appear above the tables in the text. \uF0B7 One and a half spacing should be adopted for typing the matter under this head. 2.6 List of Figures \uF0B7 The list should use exactly the same captions as they appear below the figures in the text. \uF0B7 One and a half spacing should be adopted for typing the matter under this head. 2.7 List of Symbols, Abbreviations and Nomenclature \uF0B7 One and a half spacing should be adopted or typing the matter under this head. \uF0B7 Standard symbols, abbreviations etc. should be used. 2.8 Chapters \u2013 The chapters may be broadly divided into 3 parts: (i) Introductory chapter, (ii) Chapters developing the main theme of the project work (iii) and Conclusion. The main text will be divided into several chapters and each chapter may be further divided into several divisions and sub-divisions. \uF0B7 Each chapter should be given an appropriate title. \uF0B7 Tables and figures in a chapter should be placed in the immediate vicinity of the reference where they are cited. 2.9 Appendices \u2013 Appendices are provided to give supplementary information, \nwhich is included in the main text may serve as a distraction and cloud the central theme. \uF0B7 Appendices should be numbered using Arabic numerals, e.g., Appendix-1, Appendix-2, etc. \uF0B7 Appendices, Tables and References appearing in appendices should be numbered and referred to as appropriate places just as in the case of chapters. \uF0B7 Appendices shall carry the title of the work reported and the same title shall be made in the contents page also. 2.10 List of References \uF0B7 The listing of references should be typed 4 spaces below the heading \u201CREFERENCES\u201D in alphabetical order in single spacing left \u2013 justified. \uF0B7 The reference material should be listed in the alphabetical order of the first author. \uF0B7 The name of the author/authors should be immediately followed by the year and other details. A typical illustrative list given below relates to the citation example quoted above. REFERENCES 1. Ariponnammal, S. and Natarajan, S. (1994) \u2018Transport Phonomena of Sm Sel \u2013 X Asx\u2019, Pramana \u2013 Journal of Physics Vol.42, No.1, pp.421-425. 2. Barnard, R.W. and Kellogg, C. (1980) \u2018Applications of Convolution Operators to Problems in Univalent Function Theory\u2019, Michigan Mach, J., Vol.27, pp.81\u2013 94. 3. Shin, K.G. and Mckay, N.D. (1984) \u2018Open Loop Minimum Time Control of Mechanical Manipulations and its Applications\u2019, Proc.Amer.Contr.Conf., San Diego, CA, pp. 1231-1236.  2.11 Table and figures \uF0B7 By the word Table, is meant tabulated numerical data in the body of the project report as well as in the appendices. \n\uF0B7 All other non-verbal materials used in the body of the project work and appendices such as charts, graphs, maps, photographs and diagrams may be designated as figures. 4 TYPING INSTRUCTIONS: \uF0B7 The impression on the typed copies should be black in colour. \uF0B7 One and a half spacing should be used for typing the general text. The general text shall be typed in the Font style \u2018Times New Roman\u2019 and Font size 12. \uF0B7 Name of the Chapter shall be typed in the Font style \u2018Times New Roman\u2019, BOLD and Font size 16. \uF0B7 Heading shall be typed in the Font style \u2018Times New Roman\u2019, BOLD and Font size 14. \uF0B7 Sub - Heading shall be typed in the Font style \u2018Times New Roman\u2019, BOLD and Font size 12.   \nCHAPTER-No  (Size-16, New times Roman, BOLD, Centered) NAME OF CHAPTER  (Size-16, New times Roman, BOLD, Centered) 1.1. Main Heading (Size-14, New times Roman, BOLD, Left Aligned) Paragraph Text (Size-12, New times Roman, Line spacing, 1.5, Justified)  1.1.1. Subheading (Size-12, New times Roman, BOLD, Left Aligned) Paragraph Text (Size-12, New times Roman, Line spacing, 1.5)    Figure 1: Title of the Figure (Size-10, New times Roman, BOLD)   Table 1: Caption of the Table (Size-10, New times Roman, BOLD)                 Figure \n  SAMPLE DOCUMENT   \nTITLE OF PROJECT REPORT \u003CFont Size 18\u003E\u003C1.5 line spacing\u003E\u003CFont Style Times New Roman \u2013 Bold\u003E  A PROJECT REPORT \u003CFont Size 14\u003E\u003CFont Style Times New Roman \u2013 Bold\u003E  Submitted by \u003CFont Size 14\u003E\u003CItalic\u003E\u003CFont Style Times New Roman \u2013 Bold\u003E  NAME OF THE CANDIDATE(S) \u003CFont Size 16\u003E\u003CFont Style Times New Roman \u2013 Bold\u003E  in partial fulfillment for the award of the degree of \u003CFont Size 14\u003E\u003C1.5 line spacing\u003E\u003CItalic\u003E\u003CFont Style Times New Roman \u2013 Bold\u003E  NAME OF THE DEGREE \u003CFont Size 16\u003E\u003CFont Style Times New Roman \u2013 Bold\u003E IN BRANCH OF STUDY \u003CFont Size 14\u003E\u003CFont Style Times New Roman\u003E   Chandigarh University MONTH \u0026 YEAR \u003CFont Size 14\u003E \nTITLE OF PROJECT REPORT  A PROJECT REPORT   Submitted by   John Doe (UID) Jane Doe (UID)  in partial fulfillment for the award of the degree of   BACHELOR OF ENGINEERING  IN  COMPUTER SCIENCE \u0026 ENGINEERING   Chandigarh University   MAY 2024 \n  BONAFIDE CERTIFICATE \u003CFont Style Times New Roman \u2013 size -16\u003E  \u003CFont Style Times New Roman \u2013 size -14\u003E Certified that this project report \u201C\u2026\u2026\u2026. TITLE OF THE PROJECT\u2026\u2026\u2026\u2026\u2026.\u201D is the bonafide work of \u201C\u2026\u2026\u2026\u2026..NAME OF THE CANDIDATE(S).\u2026\u2026\u2026\u2026\u201D  who carried out the project work under my/our supervision.   \u003C\u003CSignature of the HoD\u003E\u003E SIGNATURE  \u003C\u003CName of the Head of the Department\u003E\u003E  HEAD OF THE DEPARTMENT  \u003C\u003CDepartment\u003E\u003E \u003C\u003CSignature of the Supervisor\u003E\u003E SIGNATURE  \u003C\u003CName\u003E\u003E SUPERVISOR \u003C\u003CAcademic Designation\u003E\u003E  \u003C\u003CDepartment\u003E\u003E   Submitted for the project viva-voce examination held on    INTERNAL EXAMINER EXTERNAL EXAMINER  \nTABLE OF CONTENTS List of Figures .............................................................................................................. i List of Tables ............................................................................................................. ii Abstract ..................................................................................................................... iii Graphical Abstract ...................................................................................................iv Abbrevations ............................................................................................................... v Symbols ......................................................................................................................vi Chapter 1.  .................................................................................................................. 4 1.1  ................................................................................................................................. 5 1.2  ...................................................................................................................................  1.2.1 ...........................................................................................................................  1.3  ...................................................................................................................................  1.3.1 ...........................................................................................................................  1.3.2 ...........................................................................................................................  Chapter 2.  ....................................................................................................................  2.1  ...................................................................................................................................   2.2  ...................................................................................................................................   Chapter 3.  ....................................................................................................................  Chapter 4. \u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026.\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026... Chapter 5. \u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026 References (If Any) ......................................................................................................     \nList of Figures Figure 3.1 \u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026. Figure 3.2 \u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026. Figure 4.1 \u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026.\u2026\u2026   \nList of Tables Table 3.1 \u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026. Table 3.2 \u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026. Table 4.1 \u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026.\u2026\u2026   \nABSTRACT ---------------------------- New Page ------------------------- GRAPHICAL ABSTRACT ---------------------------- New Page ------------------------- ABBREVIATIONS  ---------------------------- New Page ------------------------- SYMBOLS ---------------------------- New Page -------------------------   \nCHAPTER 1.  INTRODUCTION 1.1. Client Identification/Need Identification/Identification of relevant Contemporary issue \uF0B7 Justify that the issue at hand exists though statistics and documentation  \uF0B7 it\u2019s a problem that someone needs resolution (consultancy problem)  \uF0B7 the need is justified through a survey or reported after a survey \uF0B7 Relevant contemporary issue documented in reports of some agencies 1.2. Identification of Problem Identify the broad problem that needs resolution (should not include any hint of solution) 1.3. Identification of Tasks Define and differentiate the tasks required to identify, build and test the solution. (Should be able to build a framework of the report, identify the chapters, headings and subheadings) 1.4. Timeline Define the timeline (preferably using a Gantt chart) 1.5. Organization of the Report Give a brief what should be expected in each of the chapters   \nCHAPTER 2.  LITERATURE REVIEW/BACKGROUND STUDY 2.1. Timeline of the reported problem  As investigated throughout the world, when was the problem identified, documentary proof of the incidents. 2.2. Proposed solutions Brief of the earlier proposed solutions  2.3. Bibliometric analysis Analysis based on (key features, effectiveness and drawback) 2.4. Review Summary Link findings of literature review with the project at hand. 2.5. Problem Definition Define the problem at hand including what is to be done, how it is to be done and what not to be done 2.6. Goals/Objectives Statements setting the milestones during the course of project work.  Keeping in mind \uF0B7 Narrow, specific statements about what is to be learned and performed \uF0B7 Precise intentions \uF0B7 Tangible \uF0B7 Concrete \uF0B7 Can be validated or measure  \nCHAPTER 3.  DESIGN FLOW/PROCESS 3.1. Evaluation \u0026 Selection of Specifications/Features  Critically evaluate the features identified in the literature and prepare the list of features ideally required in the solution. 3.2. Design Constraints Regulations/Economic/Environmental/Health/manufacturability/Safety/Professional/ Ethical/Social \u0026 Political Issues/Cost considered in design. 3.3. Analysis and Feature finalization subject to constraints Remove, modify and add features in light of the constraints. 3.4. Design Flow  At least 2 alternative designs/processes/flow to make the solution/complete the project. 3.5. Design selection  Analyze the above designs and select the best design based supported with comparison and reason. 3.6. Implementation plan/methodology Flowchart/algorithm/ detailed block diagram   \nCHAPTER 4.  RESULTS ANALYSIS AND VALIDATION 4.1. Implementation of solution  Use modern tools in: \uF0B7 analysis,  \uF0B7 design drawings/schematics/ solid models,  \uF0B7 report preparation,  \uF0B7 project management, and communication,  \uF0B7 Testing/characterization/interpretation/data validation.   \nCHAPTER 5.  CONCLUSION AND FUTURE WORK 5.1. Conclusion  Should include expected results/ outcome, deviation from expected results and reason for the same 5.2. Future work Should include the Way ahead (required modifications in the solution, change in approach, suggestions for extending the solution.   \nREFERENCES   \nAPPENDIX    \nUSER MANUAL (Complete step by step instructions along with pictures necessary to run the project)  \n",
+      "truncated": "False",
+      "page_count": "23",
+      "ocr_confidence": null,
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "source_doc_sha256": "bc30d9411d667153709284144b57708c482e3a2c3295dc0682cff30c7c64f2dd"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Road Accident Analysis updated.pdf",
+      "format": "pdf",
+      "extraction_method": "pdfpig",
+      "text_content": "1  A Comprehensive Study on Machine Learning Models for Road Accident Analysis and Prediction  Harsh Chauhan*,1, Priyanshu Malik2, Shivani Kumari3, Ashish Yogi 4, Vaibhav Gupta 5   Abstract- Road Accidents have a substantial economic impact. However, their effects on lost lives are more significant. In the USA alone,[1] The National Highway Traffic Safety Ad- ministration released its latest projections for traffic fatal- ities in 2022, estimating that 42,795 people died in motor vehicle traffic crashes. Reducing these accidents is chal- lenging; this enlightenment came upon finding multiple ar- ticles about deaths in road accidents.  1. Introduction The issue of road safety is increasingly gaining promi- nence as a significant societal issue globally. Recognising the primary causes of road traffic accidents is critical for developing effective solutions to lessen the detrimental impact on human lives and property. Road severity is not random; it follows predictable patterns that can be predicted and minimised. Accurate traffic severity predictions can assist in reducing response times of emergency services and improving over- all road safety. This project aims to predict the severity of traffic accidents based on various features such as weather conditions, distance, and time of day.  2. Literature Survey We reviewed various research papers pertaining to Traf- fic Severity Analysis, which used the following models: 2.1. Improved naive Bayes classification algorithm for traffic risk management [1] The paper introduces the Naive Bayes classification method and how it is advantageous because it only needs to estimate the necessary parameters (mean and variance of variables) based on a small amount of training data. The authors of the paper have then used the Naive Bayes clas- sifier to predict traffic severity based on the standard Bayes Theorem.  However, Naive Bayes faces some obvious shortcom- ings, so the paper explores ways to arrive at an \u201DImproved Naive Bayes Classifier\u201D. This is achieved by first perform- ing feature weighting, which adds an extra \u201Dweight\u201D term to the standard Bayes Theorem, which considers the impor- tance of a particular feature in the dataset compared to the other features. Secondly, the Naive Bayes classifier might be inaccurate when the number of training samples is small and the number of attributes is large. In order to resolve this, the authors use the concept of Laplace calibration, which solves the problem of the category conditional probability being 0 while not changing the classification of the sample.    2.2. Traffic Accidents Severity Prediction using Support Vector Machine Models  [3] The paper discusses about the use of the SVM to predict the fatality rate of an accident and draws a compar- ison between the SVM based on the radial basis function and the linear kernel function. Then, the methodology aims to use the one with the better confusion matrix as the kernel function. The paper has worked on the dataset of accidents in Lebanon in the years 2016-2017. In the data preprocessing step, they normalised and removed the outliers. SVM is an algorithm that aims to find the maximum margin of the hyperplane, which in turn provides the maximum distance between separation decision classes. This is calculated using the formula: Yi(wT \u03D5(xi) \u002B b) \u003E= 1 SVM involves the extensive use of mathematical functions called kernels, which transform the input into the needed form. Kernels can be of functions such as linear, RBF, sigmoid, polynomial, etc. The model used gives the best accuracy of 91% on the testing set for RBF kernel while linear follows with an accuracy of 84.6% on the testing set. \n2  2.3. Modeling Road Accident Severity with Logistic Regression [2] The paper talks about how Logistic Regression (LR) is widely employed in traffic accident severity analysis as it helps clearly establish the factors that the severity of an accident is correlated to by providing insights into optimum values of variables, standard errors, varying importance of different features, and their effects on the target variable. In order to train the model, the authors of the paper used IBM Modeler 18.0 software, making use of the logit func- tion to get the probability of a serious accident. The dataset was divided into training and validation sets (in a 70:30 ra- tio) for model development and validation. LR\u2019s output in- cluded p-values, determining variable significance. Also, the importance of different features was calculated by using the different probability values obtained. The study categorised accidents as \u201Dserious\u201D (including fatalities and injuries) or \u201Dminor\u201D (including only the dam- age to property) to ensure analytical balance. To address the limited fatality data, fatalities and injuries were com- bined into \u201Dserious accidents,\u201D and \u201Dminor accidents\u201D were randomly sampled to match their count. Using the Spearman\u2019s rank correlation coefficient method conducted on the highways of Taiwan, it was identified that features like \u201Dmajor cause\u201D and \u201Dcollision type,\u201D and \u201Dweather condition\u201D and \u201Dsurface condition\u201D are strongly correlated, and thus only one of each pair of fea- tures was enough to train the model. Thus, the other corre- sponding feature in each pair was deleted as it was deemed to be redundant in the analysis. In the final analysis, the authors found that LR made highly accurate predictions and was highly sensitive. It also gauged the correlation between different features and was useful in determining what features had to be handled with more importance to prevent accidents. 2.4. Traffic Accident Analysis Using Decision Trees and Neural Networks [4] The paper employs Decision Trees and Neural Net- work techniques to perform traffic accident analysis which is used to identify variables that are correlated to the sever- ity level, standard errors, varying importance of different features, and their effects on the target variable. The paper uses an accident data set from the Nigeria Road Safety Corps, covering a 24-month period from Jan- uary 2002 to December 2003. As part of preprocessing, the dataset was divided into both categorical and continuous data and decision tree was trained on the categorical data while neural networks were trained on continuous data. The first model trained was ANN-based modeling, which used the hyperbolic activation function in the hid- den layer and the logistic activation function in the output layer. Such a Radical Basis Function (RBF) neural net- work achieved training and testing accuracies as 54.73% and 40.56% respectively, with 0.3478 of mean absolute er- ror. The next model trained was a Decision Tree algorithm, which used an entropy splitting criteria, 100 maximum nodes limit, 10-fold cross-validation, and pruning to prevent overfitting. The results obtained were that the model pre- dicted 115 correctly classified instances and 33 incorrectly classified instances with a Mean absolute error of 0.1835 and Root mean squared error of 0.3029. Finally, on comparing the results of the models, it was found that the Decision Tree performs better than the Neural Networks based on the error report and number of correctly classified instances. Among the Neural Networks, the RBF Neural Network performed better than the MLP. 3. Dataset 3.1. Dataset Details We used a countrywide traffic accident dataset available on Kaggle It comprises of seven years of data, about 7700000 rows, and 46 columns. Since this is raw data, we would need to process and clean this data, and hence Pre-processing is very much needed. In the dataset, the traffic impacted due to accident, data were collected from February 2016 to March 2023, using multiple APIs that provide streaming traffic incident (or event) data. These APIs broadcast traffic data captured by various entities, including the US and state departments of transportation, law enforcement agencies, traffic cameras, and traffic sensors within the road networks. The dataset currently contains approximately 7.7 million accident records. For more information about this dataset, please visit here .  The filtered dataset consists of only the following columns: Year, Severity, Start Lat, Start Lng, Distance(mi), Street, City, County, State, Airport Code, Tempera- ture(F), Wind Chill(F), Visibility(mi), Wind Direction, Weather Condition, Traffic Signal, Sunrise Sunset, TimeDiff   3.2. Data Pre-processing Techniques We used the following pre-processing techniques to process raw data:  1. Handling missing values We checked for all NULL value entries in our dataset, which were around 10,000 in total, and deleted all such entries. \n3              Figure 1. Percentage Severity Distribution  2. Handling duplicate values Our dataset contained around 5,000 repeated entries. We deleted all duplicates to make all rows unique. 3. Slicing the dataset Our dataset initially contained about 7 million entries from 2016 to 2023. Training any model on such a large database is not time and resource-feasible. So, we only took entries from 2016 to 2018, bringing down the number of rows to around 3,00,000. 4. Encoding categorical variables Our cleaned dataset contained 9 numerical columns (type : float64, int64) and 9 categorical columns (type : object, boolean), which had to be encoded before ap- plying any models on it. We used both Label Encoding and One-Hot Encoding in order to do so. 5. Splitting dataset into Training and Testing set We divided the number of entries into Training and Testing sets in the ratio 80 : 20. 6. Feature scaling We scaled the features in our dataset to the same range so no feature dominates over the other. We used Standardization using the StandardScaler class of sklearn.preprocessing library in order to do so.   3.3. Data Inferences The pie-chart of the percentage severity distribution tells us that most of the traffic observed on the roads is of severity Figure 2. Corelation Heatmap  Figure 3. Traffic Severity during night and day  Figure 4. Traffic Severity during different weather conditions   level 2 (62.4%) and severity level 3 (32.8%). Traffic sever- ity levels of 1 and 4 are rarely observed. The correlation heatmap of our dataset shows the re- lationship between different pairs of features. For exam- ple, we observe that Wind Chill(F) and Temperature(F) are strongly positively correlated, TimeDiff and Severity are mildly positively correlated, and Temperature and Start Lat are moderately negatively correlated. The bar graph depicting sunrise and sunset times indi- cates that the majority of accidents occur during daylight hours. \n4    Figure 5. Naive Bayes testing set analysis   The bar graph representing weather conditions reveals that the majority of accidents occur during clear or overcast weather conditions. 4. Methodology, Model Details We have experimented with the following machine- learning models: 4.1. Mixed Naive Bayes Naive Bias is a supervised learning classification model. It uses the naive bayes formula with a naive bias assumption that data features are independent of each other 1. Algorithm We have made a custom class to han- dle Na\u00A8\u0131ve Bias Classification (NBC) and used scikit learn for testing purposes such as f1 score from sklearn.metrics. \u2022 Upon running train on the initiated class for NBC, the model counts the required parame- ters conditioned on each value of the output and stores them for categorical columns and stores the relevant values of mean and std for Numer- ical data. \u2022 Predict function takes in the row for which pre- diction is to be performed \u2022 It checks which category does a particular col- umn lie in. If it\u2019s a category then na\u00A8\u0131ve bias is ap- plied using na\u00A8\u0131ve formula along with a Laplacian method with alpha =5 . If its numeric category then it applies the relevant Gaussian model. \u2022 Predict alpha takes a custom alpha to find the prediction \u2022 Accuracy score takes in test set and its ground truth and for each row in set runs predict func- tion on it to give the accuracy score. Accu- racy score alpha helps in finding the best fit al- pha \u2022 Predict weighted makes an attempt towards weighted na\u00A8\u0131ve bias 4.2. Support Vector Machine(SVM) SVMs are supervised learning models with associated learning algorithms that analyze data for classification, re- gression and clustering analysis. We will be using it for the classification of traffic severity levels (In the range between 1-4). 1. Algorithm \u2022 Need to determine kernel that performs best on the dataset. \u2022 Determine best by hyperparameter tuning for a SVM classifier using grid search. \u2022 Higher degree models can be likely to be overfit, used regularization,and likely prevent the model from overfitting the data. \u2022 After performing a grid search, we will get the best-performing SVM model along with regular- ization parameters and therefore we can train the best-performing model on training data. \u2022 We will then check its performance on test data to know the performance of model. \u2022 We use the cross-validation technique to deter- mine the performance of model 4.3. Logistic Regression 1. Algorithm \u2022 The first model runs on the dataset with only 2-3 severity rating as these two are the major severity values. \u2022 The second model is a multilevel logistic regres- sion model, where the data is first classified into more and less severe categories. \u2022 Less severe data is then classified into 1 and 2 categories of severity, while more severe data is classified into 3 and 4 categories of severity. 4.4. Decision Trees and Boosting 1. Algorithm \u2022 The model reads the input data upon calling the fit function \u2022 If it is at the node, then split is made such that Info Gain is the highest. Else, it is at the leaf it checks if all the data is being classified properly or not \n5       Figure 6. Random Forest Analysis  \u2022 If the classification is incorrect, then the algo- rithm makes a split is continued if termination condition is not being fulfilled \u2022 Algorithm stops on reaching the termination con- dition 2. Algorithm Random Forests \u2022 The model reads the input data upon calling the fit function and sees the number of decision trees to be made(n) \u2022 The model proceeds to make a decision tree and randomly chooses m features to be used for building the tree and train data is created by means of bootstrapping. \u2022 In the end, the model ends by making n different decision trees, each trained on a different boot- strap data and made by splitting on m randomly chosen features 3. Boosting Algorithm \u2022 Ada Boosting - This works by creating decision stumps(depth=1) and having equal weights for Figure 7. Models Accuracies  all, the misclassified examples are given higher weightage as the algorithm progresses \u2022 Gradient Boosting - The primary aim of this boosting method is to decrease the loss function \u2022 Xtreme Gradient Boosting - It is a modified ver- sion of Gradient Boosting which gives higher weights and minimizes the loss along with the use of parallelization and cache 4.5. Multi-Layer Perceptron (MLP) MLP is a type of artificial neural network that consists of at least three layers of nodes: an input layer, a hidden layer, and an output layer. Except for the input nodes, each node is a neuron that uses a nonlinear activation function.Its used for both classification and regression tasks 1. Algorithm \u2022 The MLP model was implemented using the MLPClassifier from the sklearn.neural network library. \u2022 Grid search was performed using different activa- tion functions, including \u2018tanh\u2019, \u2018relu\u2019, \u2018logistic\u2019, and \u2018identity\u2019 on subset dataset of 5k entries. \u2022 The best parameters from the grid search were then used to initialize the model. \u2022 The model with the highest accuracy on the train- ing set was selected as the best model and then trained individually on the complete dataset. \u2022 Using the best-performing activation function, the model was learning and improving its perfor- mance on the training set and had better accuracy scores on both the training set and test set.  5. Results And Analysis We implemented the following models: Naive Bayes Classifier, which makes use of Laplace and weighted cor- \n6  rection, Support Vector Machine, which takes in vari- ous kernel functions like linear and Radial Basis Func- tion(RBF), logistic regression classifiers where the first classifier is a simple logistic regression and the other is a multilevel logistic regression, Decision Trees and Random forests, boosting algorithms like Gradient Boost and XG- Boost, and finally a Multi-Layer Perceptron. The reason why linear regression is not used is that severity can take up only 4 values which are discrete val- ues, while linear regression works best for predicting real numbers given the parameters hence, we chose models like Naives Bayes, SVM and Decision Trees, which give dis- crete values. SVM\u2019s main use is to classify binary data, but it works well on multiclass data. This is possible as scikit-learn\u2019s implementation of SVM considers 2 classifying factors, whether it is a part of a severity class or not. In other words, it breaks down the data internally into binary classes. We also performed K-means clustering and the K- Nearest Neighbors Algorithm on our dataset. However, both these gave low accuracy scores because our dataset can\u2019t be clustered properly. It is observed that the XGBoost gave the best accuracy of 0.913 on the testing test, followed by Random Forest with a high accuracy of 0.885, Gradient Boost with an accuracy of 0.858, and Decision Tree also having a high accuracy of 0.83. Apart from these, Support Vector Machine and Mixed Naive Bayes also gave a decent accuracy of 0.681 and 0.66, respectively. 6. Conclusion 1. In this report, we explored the prediction of traffic severity using machine learning models and tried to an- alyze the dataset with various techniques to determine the best models. 2. Among classification models, Random Forest demon- strated very high accuracy among the models tested, achieving 89% accuracy on the test dataset. 3. Algorithm boosting algorithms trained on different de- cision trees also gave great results. For example, we were able to achieve 91% accuracy by using XGBoost. 4. We will need to save and restore/reload later our ML Model so as to test our model with new data or to compare multiple models or anything else. Hence, se- rialization and deserialization of models are required, which we will complete before the final evaluation of all the final models. 5. A real-world applicability is that with such high accu- racy, these models could be potentially used in real- world applications, such as in traffic management sys- tems, to predict and manage traffic severity which would lead to a better quality of life. References [1] Hong Chen, Songhua Hu, Rui Hua, and Xiuju Zhao. Improved naive bayes classification algorithm for traffic risk manage- ment. Journal on Advances in Signal Processing, 2021. [2] Mu-Ming Chen and Mu-Chen Chen. Modeling road accident severity with comparisons of logistic regression, decision tree and random forest. 2020. [3] Zeinab Farhat, Ali Karouni, Bassam Daya, Pierre Chauvet, and Nizar Hmadeh. Traffic accidents severity prediction us- ing support vector machine models. International Journal of Innovative Technology and Exploring Engineering, 2020. [4] Victor Olutayo and Adekunle Eludire. Traffic accident anal- ysis using decision trees and neural networks. International Journal of Information Technology and Computer Science, 6:22\u201328, 01 2014. [5] World Health Organization. (2018). Global status report on road safety 2018. Geneva: World Health Organization.  [6] Murugadoss, K., et al. (2020). Predictive analysis of road accidents using machine learning algorithms. Transportation Research Procedia, 45, 829-836.  [7] Abdel-Aty, M., \u0026 Radwan, E. (2000). Modeling traffic accident occurrence and involvement. Accident Analysis \u0026 Prevention, 32(5), 633-642.  [8] Wang, Y., \u0026 Lu, X. (2021). Road safety analysis under the era of connected and",
+      "truncated": "True",
+      "page_count": "6",
+      "ocr_confidence": null,
+      "extraction_error": null,
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "source_doc_sha256": "515a3a6ef03b8ae2e3edfd0c01c36a87360dfc3736ce0bbad3e4c5016e46e38a"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "crossplatform.contentextraction",
+    "SubArtifact": "Document Content",
+    "Classification": "SystemContextMetric",
+    "Fields": {
+      "path": "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Screenshot 2023-08-03 at 11.00.15 PM.pdf",
+      "format": "pdf",
+      "extraction_method": "ocr-tesseract\u002Bpdfium",
+      "text_content": null,
+      "truncated": "False",
+      "page_count": "1",
+      "ocr_confidence": null,
+      "extraction_error": "pdfium rasterizer not provisioned on sidecar",
+      "container_path": null,
+      "container_depth": null,
+      "sensitive": "true",
+      "source_doc_sha256": "2748f35345e0b82096dac7085e8c7b5800982986794f52ad24ce135dca2f0b63"
+    },
+    "Severity": null
+  },
+  {
+    "ModuleId": "analyzers.keywordhash",
+    "SubArtifact": "PII Hit",
+    "Classification": "ThreatAnomaly",
+    "Fields": {
+      "sourceModuleId": "crossplatform.contentextraction",
+      "sourceSubArtifact": "Document Content",
+      "matchKind": "pii:Phone",
+      "fieldName": "path",
+      "matchedValue": "8415-4560",
+      "checksumValid": "False"
+    },
+    "Severity": "Medium"
+  },
+  {
+    "ModuleId": "analyzers.keywordhash",
+    "SubArtifact": "PII Hit",
+    "Classification": "ThreatAnomaly",
+    "Fields": {
+      "sourceModuleId": "crossplatform.contentextraction",
+      "sourceSubArtifact": "Document Content",
+      "matchKind": "pii:Phone",
+      "fieldName": "text_content",
+      "matchedValue": "6308 4013 4682",
+      "checksumValid": "False"
+    },
+    "Severity": "Medium"
+  },
+  {
+    "ModuleId": "analyzers.keywordhash",
+    "SubArtifact": "PII Hit",
+    "Classification": "ThreatAnomaly",
+    "Fields": {
+      "sourceModuleId": "crossplatform.contentextraction",
+      "sourceSubArtifact": "Document Content",
+      "matchKind": "pii:Phone",
+      "fieldName": "text_content",
+      "matchedValue": "3995 1619 3606",
+      "checksumValid": "False"
+    },
+    "Severity": "Medium"
+  },
+  {
+    "ModuleId": "analyzers.keywordhash",
+    "SubArtifact": "PII Hit",
+    "Classification": "ThreatAnomaly",
+    "Fields": {
+      "sourceModuleId": "crossplatform.contentextraction",
+      "sourceSubArtifact": "Document Content",
+      "matchKind": "pii:Phone",
+      "fieldName": "text_content",
+      "matchedValue": "1231-1236",
+      "checksumValid": "False"
+    },
+    "Severity": "Medium"
+  },
+  {
+    "ModuleId": "analyzers.keywordhash",
+    "SubArtifact": "PII Hit",
+    "Classification": "ThreatAnomaly",
+    "Fields": {
+      "sourceModuleId": "crossplatform.contentextraction",
+      "sourceSubArtifact": "Document Content",
+      "matchKind": "pii:Phone",
+      "fieldName": "text_content",
+      "matchedValue": "2016-2017",
+      "checksumValid": "False"
+    },
+    "Severity": "Medium"
+  }
+]

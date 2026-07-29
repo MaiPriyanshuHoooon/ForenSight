@@ -1,0 +1,2486 @@
+[
+  {
+    "TimestampUtc": "2026-07-29T17:29:17.569387+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "licensing",
+    "Detail": "Device Serial: spawned \u0027/bin/df /Users/priyanshu/Desktop/Forensic Tool/ForenSight/src/ForenSight.Cli/bin/Debug/net8.0/\u0027 (pid 36857)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:17.593866+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "licensing",
+    "Detail": "Device Serial: spawned \u0027/usr/sbin/system_profiler -json SPNVMeDataType SPSerialATADataType SPUSBDataType\u0027 (pid 36858)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:17.819741+00:00",
+    "Kind": "Other",
+    "ModuleId": "licensing",
+    "Detail": "Licence: controller-serial read via macOS system_profiler (sole physical device) \u2014 readable (hashed to a salted SHA-256 fingerprint; the raw serial is never stored or logged). Note: tool volume\u0027s whole disk (\u0027disk3\u0027) did not match a physical BSD name (internal APFS synthesised container is the common cause); fell back to the host\u0027s sole storage serial. Exact mount\u2192controller mapping across a USB bridge is \u00A717-hardware [TK]."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:17.828763+00:00",
+    "Kind": "Other",
+    "ModuleId": "licensing",
+    "Detail": "Licence: last-run high-water-mark written to \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/.forensight-hwm\u0027 (the tool media / licence-sidecar location, off-target \u2014 never the target disk, \u00A73 read-only pillar)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:17.865693+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.deletedfiles",
+    "Detail": "Deleted-file recovery (trash tier): trash/Recycle-Bin metadata files are read through the standard file API (no raw-volume reader exists on this tier), so on a strictatime-mounted volume (or a Windows volume without NtfsDisableLastAccessUpdate) reading them MAY update the metadata file\u0027s atime. Disclosed here rather than hidden (\u00A74); the target content ($R*/files) is never opened, only its presence checked."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:17.866677+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.deletedfiles",
+    "Detail": "Home directory discovery: privilege = elevated; scope = all resolved user homes."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:17.869019+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.deletedfiles",
+    "Detail": "NTFS $MFT deleted-entry recovery: skipped \u2014 not a Windows host (NTFS raw-read tier is Windows-only in v1; ext4/APFS undelete is a later add). Empty result set, no error."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:17.869299+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.deletedfiles",
+    "Detail": "ext4 deleted-file recovery: skipped \u2014 not a Linux host. Empty result set, no error."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:17.869606+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.deletedfiles",
+    "Detail": "APFS recovery: could not resolve a device for target \u0027/Users/priyanshu\u0027. Point --target at the APFS container device (e.g. /dev/disk1) or a raw image. Skipped."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:17.870933+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Process privilege at scan start = elevated (root)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:17.884989+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "USB Device History: spawned \u0027/usr/sbin/system_profiler SPUSBDataType -json\u0027 (pid 36862)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:18.040496+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Recently Logged-On Users: \u0060last\u0060 opens the utmpx/wtmp login records (read-only)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:18.062983+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Recently Logged-On Users: spawned \u0027/usr/bin/last \u0027 (pid 36864)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:18.078467+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Installed Applications: \u0060system_profiler SPApplicationsDataType\u0060 walks /Applications reading each bundle\u0027s Info.plist and validating its code signature \u2014 may update file atime and generate Unified Log entries."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:18.089949+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Installed Applications: spawned \u0027/usr/sbin/system_profiler SPApplicationsDataType -json\u0027 (pid 36865)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:21.168575+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Active Network Connections: spawned \u0027/usr/sbin/netstat -an -p tcp\u0027 (pid 36881)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:21.1885+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Mapped Network Drives: spawned \u0027/sbin/mount \u0027 (pid 36882)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:21.208918+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Networks: spawned \u0027/usr/sbin/networksetup -listallhardwareports\u0027 (pid 36889)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:21.238695+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Networks: spawned \u0027/usr/sbin/networksetup -listpreferredwirelessnetworks en0\u0027 (pid 36891)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:21.273425+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: privilege at time of attempt = elevated (root)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:21.286259+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: spawned \u0027/usr/bin/security find-generic-password -D AirPort network password -a Priyanshu iPhone -w\u0027 (pid 36893)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:26.290948+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: forcibly killed pid 36893 (entire process tree) \u2014 timed out after 00:00:05."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:26.321827+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: keychain read for SSID \u0027Priyanshu iPhone\u0027 failed \u2014 TimeoutException."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:26.345417+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: spawned \u0027/usr/bin/security find-generic-password -D AirPort network password -a Infinix GT 10 Pro -w\u0027 (pid 36918)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:31.348229+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: forcibly killed pid 36918 (entire process tree) \u2014 timed out after 00:00:05."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:31.371652+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: keychain read for SSID \u0027Infinix GT 10 Pro\u0027 failed \u2014 TimeoutException."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:31.398752+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: spawned \u0027/usr/bin/security find-generic-password -D AirPort network password -a Maliks -w\u0027 (pid 36940)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:36.400639+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: forcibly killed pid 36940 (entire process tree) \u2014 timed out after 00:00:05."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:36.4265+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: keychain read for SSID \u0027Maliks\u0027 failed \u2014 TimeoutException."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:36.454041+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: spawned \u0027/usr/bin/security find-generic-password -D AirPort network password -a TNSPL -w\u0027 (pid 36961)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:41.456076+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: forcibly killed pid 36961 (entire process tree) \u2014 timed out after 00:00:05."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:41.492215+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: keychain read for SSID \u0027TNSPL\u0027 failed \u2014 TimeoutException."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:41.529487+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: spawned \u0027/usr/bin/security find-generic-password -D AirPort network password -a Feeling Connected_5G -w\u0027 (pid 36978)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:46.535449+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: forcibly killed pid 36978 (entire process tree) \u2014 timed out after 00:00:05."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:46.604379+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: keychain read for SSID \u0027Feeling Connected_5G\u0027 failed \u2014 TimeoutException."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:46.632814+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: spawned \u0027/usr/bin/security find-generic-password -D AirPort network password -a OnePlus Nord 4 -w\u0027 (pid 37024)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:51.642163+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: forcibly killed pid 37024 (entire process tree) \u2014 timed out after 00:00:05."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:51.667962+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: keychain read for SSID \u0027OnePlus Nord 4\u0027 failed \u2014 TimeoutException."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:51.699917+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: spawned \u0027/usr/bin/security find-generic-password -D AirPort network password -a Galaxy M216DE3 -w\u0027 (pid 37074)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:56.704439+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: forcibly killed pid 37074 (entire process tree) \u2014 timed out after 00:00:05."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:56.751854+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: keychain read for SSID \u0027Galaxy M216DE3\u0027 failed \u2014 TimeoutException."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:29:56.792332+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: spawned \u0027/usr/bin/security find-generic-password -D AirPort network password -a Pulkit2.4 -w\u0027 (pid 37102)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:01.794412+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: forcibly killed pid 37102 (entire process tree) \u2014 timed out after 00:00:05."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:01.834352+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: keychain read for SSID \u0027Pulkit2.4\u0027 failed \u2014 TimeoutException."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:01.88162+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: spawned \u0027/usr/bin/security find-generic-password -D AirPort network password -a Feeling X -w\u0027 (pid 37122)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:06.88753+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: forcibly killed pid 37122 (entire process tree) \u2014 timed out after 00:00:05."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:06.925878+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: keychain read for SSID \u0027Feeling X\u0027 failed \u2014 TimeoutException."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:06.970184+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: spawned \u0027/usr/bin/security find-generic-password -D AirPort network password -a Samsung S23 FE -w\u0027 (pid 37148)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:11.972982+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: forcibly killed pid 37148 (entire process tree) \u2014 timed out after 00:00:05."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:12.013958+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Saved Wi-Fi Passwords: keychain read for SSID \u0027Samsung S23 FE\u0027 failed \u2014 TimeoutException."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:12.053184+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "User Accounts: spawned \u0027/usr/bin/dscl . -list /Users\u0027 (pid 37165)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:12.105202+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "OS Install Info: spawned \u0027/usr/sbin/system_profiler SPSoftwareDataType -json\u0027 (pid 37166)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:12.330927+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "Hardware Footprint: spawned \u0027/usr/sbin/system_profiler SPHardwareDataType -json\u0027 (pid 37169)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:14.92259+00:00",
+    "Kind": "Network",
+    "ModuleId": "crossplatform.osmetrics",
+    "Detail": "External IP: GET https://api.ipify.org succeeded."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:14.96446+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "Live/IoC: snapshot timestamp = 2026-07-29T17:30:14.9642030\u002B00:00. Process/socket/ARP/persistence state below is a POINT-IN-TIME read of a running system \u2014 it is NOT reproducible by design (live-response doctrine, docs/gateways/live-ioc.md \u00A70), unlike this tool\u0027s on-disk artifact reads."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:15.004426+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "Process Snapshot: spawned \u0027/bin/ps -axo pid=,ppid=,user=,command=\u0027 (pid 37185)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:15.101424+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "Process Snapshot: spawned \u0027/bin/ps -axo pid=,lstart=\u0027 (pid 37187)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:15.145447+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "Network Connections: spawned \u0027/usr/sbin/lsof -i -n -P\u0027 (pid 37188)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:15.177595+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "Live/IoC: socket\u2192PID join via \u0060lsof -i -n -P\u0060 \u2014 entries owned by another user are invisible when unprivileged (omitted, not shown with an unknown owner); running elevated sees the full table (osquery-documented degradation pattern)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:15.194188+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "Connected Devices (ARP): spawned \u0027/usr/sbin/arp -an\u0027 (pid 37191)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.61821+00:00",
+    "Kind": "Network",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "External IP: GET https://api.ipify.org succeeded."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.685369+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "Live/IoC: login items NOT enumerated in v1 \u2014 modern macOS stores them in an NSKeyedArchiver-wrapped binary plist (com.apple.backgroundtaskmanagement) that is not a plain plist; a generic reader would need a full keyed-archiver unpacker. Deferred, known ceiling."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.697764+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/sbin/launchd\u0027 (1,181,872 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.701051+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/logd\u0027 (594,864 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.702314+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/UserEventAgent\u0027 (178,832 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.704717+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd\u0027 (398,672 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.742676+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/MediaRemote.framework/Support/mediaremoted\u0027 (10,263,696 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.753921+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/systemstats\u0027 (3,038,240 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.759052+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/configd\u0027 (1,303,248 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.764621+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/powerd.bundle/powerd\u0027 (1,464,256 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.765636+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/IOMFB_bics_daemon\u0027 (130,032 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.769601+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/remoted\u0027 (1,063,840 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.771332+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CoreSpeech.framework/corespeechd_system\u0027 (334,816 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.773365+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/watchdogd\u0027 (372,384 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.790524+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds\u0027 (5,013,472 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.805919+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/kernelmanagerd\u0027 (3,951,360 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.808829+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/diskarbitrationd\u0027 (462,176 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.811025+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/coreduetd\u0027 (454,336 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.812765+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/syslogd\u0027 (331,472 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.817471+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/thermalmonitord\u0027 (1,272,368 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.818492+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CoreDuetContext.framework/Resources/contextstored\u0027 (177,632 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.826219+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/opendirectoryd\u0027 (2,188,720 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.843692+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/ApplePushService.framework/apsd\u0027 (4,801,584 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.848399+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/launchservicesd\u0027 (1,143,216 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.851044+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/timed\u0027 (516,448 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.853247+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/MobileDevice.framework/Versions/A/Resources/usbmuxd\u0027 (430,960 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.858794+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/securityd\u0027 (1,325,888 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.928593+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/locationd\u0027 (19,033,984 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.942335+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/dasd\u0027 (3,905,120 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.942931+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/corerepaird\u0027 (76,960 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.94478+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/distnoted\u0027 (291,616 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.946679+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/logind\u0027 (326,096 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.95096+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/GenerationalStorage.framework/Versions/A/Support/revisiond\u0027 (917,936 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.952051+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/KernelEventAgent\u0027 (174,272 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:17.956943+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/usermanagerd\u0027 (1,219,728 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.04156+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/bluetoothd\u0027 (23,435,728 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.043317+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/notifyd\u0027 (244,432 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.044297+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/corebrightnessd\u0027 (139,024 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.045334+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/AirPlayXPCHelper\u0027 (125,888 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.047566+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/CoreMediaIO.framework/Versions/A/Resources/com.apple.cmio.registerassistantservice\u0027 (451,392 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.048574+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer\u0027 (158,400 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.054201+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/TCC.framework/Support/tccd\u0027 (1,708,528 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.054893+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/cfprefsd\u0027 (135,792 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.066302+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow\u0027 (3,155,872 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.067157+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/runningboardd\u0027 (139,120 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.068044+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/coreservicesd\u0027 (90 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.070773+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/coreaudiod\u0027 (530,912 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.076021+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/trustd\u0027 (1,487,408 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.0766+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/lsd\u0027 (105,792 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.078935+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/apfsd\u0027 (422,720 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.085456+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/nsurlsessiond\u0027 (1,701,088 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.088156+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/nehelper\u0027 (636,144 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.08901+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/SystemStatusServer.framework/Support/systemstatusd\u0027 (139,392 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.100361+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CoreAnalytics.framework/Support/analyticsd\u0027 (3,272,544 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.101741+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/mobileassetd\u0027 (232,368 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.106342+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/eligibilityd\u0027 (1,130,272 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.11747+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/airportd\u0027 (3,172,080 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.129703+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/mDNSResponder\u0027 (3,477,760 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.132665+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/Security.framework/Versions/A/XPCServices/authd.xpc/Contents/MacOS/authd\u0027 (689,952 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.133884+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/BiomeStreams.framework/Support/biomed\u0027 (160,992 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.13649+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/ApplicationFirewall/socketfilterfw\u0027 (555,088 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.137923+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/mDNSResponderHelper\u0027 (232,528 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.138577+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/symptomsd\u0027 (123,904 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.142441+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/securityd_system\u0027 (1,035,664 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.152222+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/syspolicyd\u0027 (2,653,968 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.162536+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/WirelessRadioManagerd\u0027 (2,849,712 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.16329+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/Security.framework/Versions/A/XPCServices/com.apple.CodeSigningHelper.xpc/Contents/MacOS/com.apple.CodeSigningHelper\u0027 (121,360 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.179411+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/TimeMachine/backupd\u0027 (4,283,232 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.182741+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores\u0027 (837,472 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.184909+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/appleeventsd\u0027 (456,336 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.19376+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/com.apple.cmio.videodriverkithostextension.systemextension/Contents/MacOS/com.apple.cmio.videodriverkithostextension\u0027 (2,200,736 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.205157+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/appleh13camerad\u0027 (3,202,064 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.207095+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/audiomxd\u0027 (368,960 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.210271+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/audioclocksyncd\u0027 (754,064 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.238275+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/PrivilegedHelperTools/com.spitfireaudio.LibraryManagerHelper\u0027 (13,226,400 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.266738+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/PrivilegedHelperTools/com.docker.vmnetd\u0027 (13,300,960 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.455288+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/PrivilegedHelperTools/licenseDaemon.app/Contents/MacOS/licenseDaemon\u0027 (89,463,248 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.45633+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/cameracaptured\u0027 (136,704 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.457292+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/CoreMediaIO.framework/Versions/A/Resources/UVCAssistant.systemextension/Contents/MacOS/UVCAssistant\u0027 (137,888 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.458907+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/rosetta/oahd\u0027 (114,160 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.474867+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/modelmanagerd\u0027 (4,037,600 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.511734+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN\u0027 (10,784,512 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.513108+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/DriverExtensions/com.apple.DriverKit-IOUserDockChannelSerial.dext/com.apple.DriverKit-IOUserDockChannelSerial\u0027 (211,728 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.514411+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/DriverExtensions/com.apple.AppleUserHIDDrivers.dext/com.apple.AppleUserHIDDrivers\u0027 (245,072 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.669931+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/searchpartyd\u0027 (43,226,832 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.674441+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/LocalAuthentication.framework/Support/coreauthd\u0027 (1,026,704 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.714294+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/WindowManager.app/Contents/MacOS/WindowManager\u0027 (10,367,136 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.716943+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/neagent\u0027 (476,464 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.718116+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/universalaccessd\u0027 (140,160 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.718711+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/containermanagerd\u0027 (103,504 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.719898+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/ContinuityCaptureAgent\u0027 (178,816 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.720733+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/pboard\u0027 (135,776 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.721565+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/BiomeStreams.framework/Support/BiomeAgent\u0027 (140,576 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.735753+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/linkd\u0027 (3,649,120 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.769797+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/secd\u0027 (8,708,544 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.787867+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/rapportd\u0027 (4,391,520 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.789797+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CloudKitDaemon.framework/Support/cloudd\u0027 (300,320 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.83776+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/wifip2pd\u0027 (12,126,848 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.84043+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/talagentd\u0027 (508,784 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.913423+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/nearbyd\u0027 (20,503,344 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.914507+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/Accounts.framework/Versions/A/Support/accountsd\u0027 (147,296 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.915361+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/routined\u0027 (147,504 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.917544+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/SubmitDiagInfo\u0027 (414,336 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:18.989036+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/sharingd\u0027 (18,419,856 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.085826+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/IDS.framework/identityservicesd.app/Contents/MacOS/identityservicesd\u0027 (24,822,544 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.10457+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/usernoted\u0027 (3,872,160 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.106029+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/lockoutagent\u0027 (190,944 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.107735+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Applications/Claude.app/Contents/MacOS/Claude\u0027 (119,952 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.108925+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/UserNotificationsCore.framework/Support/usernotificationsd\u0027 (169,456 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.114371+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\u0027 (2,224,528 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.158028+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock\u0027 (10,816,000 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.229748+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\u0027 (19,200,704 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.234688+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/SystemUIServer.app/Contents/MacOS/SystemUIServer\u0027 (1,176,864 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.237987+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/ApplicationServices.framework/Frameworks/ATS.framework/Support/fontd\u0027 (825,328 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.331314+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\u0027 (25,956,352 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.333736+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/AccessibilityUIServer.app/Contents/MacOS/AccessibilityUIServer\u0027 (297,184 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.335931+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/Support/fontworker\u0027 (457,744 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.354066+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/WallpaperAgent.app/Contents/MacOS/WallpaperAgent\u0027 (4,708,800 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.359157+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/gamepolicyd\u0027 (1,352,432 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.360201+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/filecoordinationd\u0027 (161,776 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.360953+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/ViewBridge.framework/Versions/A/XPCServices/ViewBridgeAuxiliary.xpc/Contents/MacOS/ViewBridgeAuxiliary\u0027 (101,856 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.362653+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CoreSuggestions.framework/Versions/A/Support/suggestd\u0027 (288,096 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.365391+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/sharedfilelistd\u0027 (516,352 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.366431+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/FileProvider.framework/Support/fileproviderd\u0027 (163,856 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.371967+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/AMPDevices.framework/Versions/A/Support/AMPDeviceDiscoveryAgent\u0027 (1,240,768 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.372907+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/iCloudDriveCore.framework/Versions/A/Support/bird\u0027 (146,848 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.396319+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/audioaccessoryd\u0027 (6,288,272 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.397314+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/ChronoCore.framework/Support/chronod\u0027 (159,536 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.402242+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/ExtensionKit/Extensions/WallpaperImageExtension.appex/Contents/MacOS/WallpaperImageExtension\u0027 (1,104,000 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.40526+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/CryptoTokenKit.framework/ctkd\u0027 (613,984 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.410008+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsExtension\u0027 (1,052,320 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.410873+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/SyncedDefaults.framework/Support/syncdefaultsd\u0027 (141,280 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.41853+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/FamilyCircle.framework/Versions/A/Resources/familycircled\u0027 (2,029,888 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.421022+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd\u0027 (479,856 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.422814+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CommunicationsFilter.framework/CMFSyncAgent\u0027 (363,568 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.431496+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/UserActivity.framework/Agents/useractivityd\u0027 (2,227,040 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.432574+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/Dock.app/Contents/XPCServices/com.apple.dock.extra.xpc/Contents/MacOS/com.apple.dock.extra\u0027 (175,056 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.443744+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight\u0027 (3,005,936 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.473731+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/NotificationCenter.app/Contents/MacOS/NotificationCenter\u0027 (7,961,536 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.479192+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CloudTelemetry.framework/Versions/A/XPCServices/CloudTelemetryService.xpc/Contents/MacOS/CloudTelemetryService\u0027 (1,463,488 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.480761+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/InputMethodKit.framework/Resources/imklaunchagent\u0027 (261,600 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.482759+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/TextInputUIMacHelper.framework/Versions/A/XPCServices/CursorUIViewService.xpc/Contents/MacOS/CursorUIViewService\u0027 (292,400 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.485754+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/WiFiAgent.app/Contents/MacOS/WiFiAgent\u0027 (655,936 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.512511+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/AuthKit.framework/Versions/A/Support/akd\u0027 (7,296,176 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.513662+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/HomeKitDaemon.framework/Support/homed\u0027 (193,504 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.51925+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/Contents/MacOS/imagent\u0027 (1,417,440 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.520171+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/UIKitSystem.app/Contents/MacOS/UIKitSystem\u0027 (157,328 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.521066+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/duetexpertd\u0027 (176,016 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.521778+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/ExtensionFoundation.framework/Versions/A/XPCServices/extensionkitservice.xpc/Contents/MacOS/extensionkitservice\u0027 (136,688 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.525605+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.WidgetExtension.appex/Contents/MacOS/com.apple.Notes.WidgetExtension\u0027 (875,552 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.532041+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Applications/Reminders.app/Contents/PlugIns/RemindersWidgetExtension.appex/Contents/MacOS/RemindersWidgetExtension\u0027 (1,390,384 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.541892+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/wifianalyticsd\u0027 (2,584,192 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.565077+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CoreSpeech.framework/corespeechd\u0027 (5,679,008 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.628183+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/AssistantServices.framework/Versions/A/Support/assistantd\u0027 (16,765,760 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.631735+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CloudDocs.framework/PlugIns/com.apple.CloudDocs.iCloudDriveFileProvider.appex/Contents/MacOS/com.apple.CloudDocs.iCloudDriveFileProvider\u0027 (810,384 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.65873+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CoreADI.framework/adid\u0027 (21 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.737683+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CoreFP.framework/Versions/A/fairplayd\u0027 (20,454,736 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.738651+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Applications/Calendar.app/Contents/PlugIns/CalendarWidgetExtension.appex/Contents/MacOS/CalendarWidgetExtension\u0027 (139,168 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.740147+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/EmailDaemon.framework/Versions/A/maild\u0027 (230,960 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.742464+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/ExtensionKit/Extensions/HostInferenceProviderService.appex/Contents/MacOS/HostInferenceProviderService\u0027 (322,336 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.743551+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/avconferenced\u0027 (148,992 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.744352+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/MediaRemote.framework/Support/mediaremoteagent\u0027 (136,224 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.764277+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CommerceKit.framework/Versions/A/Resources/commerce\u0027 (5,108,432 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.765912+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/DriverExtensions/IOUserBluetoothSerialDriver.dext/IOUserBluetoothSerialDriver\u0027 (208,912 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.767504+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/UniversalAccess.framework/Versions/A/Resources/universalAccessAuthWarn.app/Contents/MacOS/universalAccessAuthWarn\u0027 (191,664 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.772139+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdbulkimport\u0027 (1,150,640 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.775469+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Applications/Shortcuts.app/Contents/PlugIns/ShortcutsWidgetExtension.appex/Contents/MacOS/ShortcutsWidgetExtension\u0027 (725,056 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.777361+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/SafariPlatformSupport.framework/Versions/A/XPCServices/com.apple.SafariPlatformSupport.Helper.xpc/Contents/MacOS/com.apple.SafariPlatformSupport.Helper\u0027 (392,032 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:19.779193+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Cryptexes/App/System/Library/CoreServices/PasswordManagerBrowserExtensionHelper.app/Contents/MacOS/PasswordManagerBrowserExtensionHelper\u0027 (451,424 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.124479+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/opt/homebrew/opt/mongodb-community/bin/mongod\u0027 (163,803,616 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.126537+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/AirPlayUIAgent.app/Contents/MacOS/AirPlayUIAgent\u0027 (250,304 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.128621+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/diagnostics_agent\u0027 (329,888 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.130599+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/TextInputMenuAgent.app/Contents/MacOS/TextInputMenuAgent\u0027 (312,944 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.131723+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Users/priyanshu/Library/Application\u0027 (64 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.135881+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/CryptoTokenKit.framework/ctkahp.bundle/Contents/MacOS/ctkahp\u0027 (924,320 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.136675+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Applications/Dropbox.app/Contents/MacOS/Dropbox\u0027 (110,352 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.137651+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/sysmond\u0027 (175,696 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.138402+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Applications/Dropbox.app/Contents/PlugIns/garcon.appex/Contents/MacOS/garcon\u0027 (129,520 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.139388+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/local/share/dotnet/dotnet\u0027 (139,760 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.148927+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Users/priyanshu/.vscode/extensions/ms-python.vscode-python-envs-1.12.0-darwin-arm64/python-env-tools/bin/pet\u0027 (4,113,728 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.150095+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Users/priyanshu/.vscode/extensions/ms-dotnettools.csdevkit-3.20.199-darwin-arm64/components/vs-green-server/platforms/darwin-arm64/node_modules/@microsoft/visualstudio-server.darwin-arm64/Microsoft.VisualStudio.Code.Server\u0027 (158,176 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.687041+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Users/priyanshu/.vscode/extensions/anthropic.claude-code-2.1.220-darwin-arm64/resources/native-binary/claude\u0027 (256,908,272 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.688371+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Users/priyanshu/.vscode/extensions/ms-dotnettools.csdevkit-3.20.199-darwin-arm64/components/vs-green-server/platforms/darwin-arm64/node_modules/@microsoft/visualstudio-controller.darwin-arm64/Microsoft.VisualStudio.Code.ServiceController\u0027 (158,176 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.689309+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Users/priyanshu/.vscode/extensions/ms-dotnettools.csdevkit-3.20.199-darwin-arm64/components/vs-green-server/platforms/darwin-arm64/node_modules/@microsoft/visualstudio-code-servicehost.darwin-arm64/Microsoft.VisualStudio.Code.ServiceHost\u0027 (158,176 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.690415+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/Batteries.app/Contents/PlugIns/BatteriesAvocadoWidgetExtension.appex/Contents/MacOS/BatteriesAvocadoWidgetExtension\u0027 (178,448 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.690856+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/opt/homebrew/Cellar/node/26.5.0/bin/node\u0027 (50,320 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.691424+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged\u0027 (105,552 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.707768+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/opt/homebrew/opt/postgresql@14/bin/postgres\u0027 (7,510,112 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.709694+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/IntelligencePlatformCompute.framework/Versions/A/XPCServices/IntelligencePlatformComputeService.xpc/Contents/MacOS/IntelligencePlatformComputeService\u0027 (332,512 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.710565+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Applications/Calendar.app/Contents/Extensions/CalendarIntentsExtension.appex/Contents/MacOS/CalendarIntentsExtension\u0027 (141,424 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.71125+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/Extensions/SafariLinkExtension.appex/Contents/MacOS/SafariLinkExtension\u0027 (102,960 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.712433+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Applications/Messages.app/Contents/Extensions/MessagesActionExtension.appex/Contents/MacOS/MessagesActionExtension\u0027 (178,208 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:20.749914+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/ManagedAppDistribution.framework/Support/managedappdistributiond\u0027 (10,311,584 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.245693+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Users/priyanshu/.local/share/claude/versions/2.1.209\u0027 (240,377,264 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.248293+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/tipsd\u0027 (483,328 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.249432+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/CrashReporterSupportHelper\u0027 (137,408 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.258794+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/wifivelocityd\u0027 (2,416,832 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.259534+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/KerberosHelper/Helpers/DiskUnmountWatcher\u0027 (102,480 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.297483+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/ManagedAppDistribution.framework/Support/managedappdistributionagent\u0027 (10,317,184 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.298904+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/taskgated\u0027 (212,288 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.301001+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdwrite\u0027 (411,792 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.302926+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter\u0027 (327,472 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.304036+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/IMDPersistence.framework/IMAutomaticHistoryDeletionAgent.app/Contents/MacOS/IMAutomaticHistoryDeletionAgent\u0027 (155,936 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.307681+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/Siri.app/Contents/MacOS/Siri\u0027 (855,488 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.310018+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/Siri.app/Contents/XPCServices/SiriNCService.xpc/Contents/MacOS/SiriNCService\u0027 (508,512 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.467735+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/searchpartyuseragent\u0027 (41,586,480 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.478681+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/biometrickitd\u0027 (2,878,992 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.479609+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/DoNotDisturbServer.framework/Support/donotdisturbd\u0027 (152,256 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.488127+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/screencaptureui.app/Contents/MacOS/screencaptureui\u0027 (2,099,664 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.51208+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/AppleMediaServices.framework/Resources/amsaccountsd\u0027 (6,330,896 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.513056+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/PerfPowerServices\u0027 (149,328 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.514229+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/PhotoAnalysis.framework/Versions/A/Support/photoanalysisd\u0027 (239,920 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.520168+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/UsageTracking.framework/Versions/A/UsageTrackingAgent\u0027 (1,525,232 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.524833+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/WorkflowKit.framework/XPCServices/ShortcutsViewService.xpc/Contents/MacOS/ShortcutsViewService\u0027 (1,048,672 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.526047+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/StatusKit.framework/StatusKitAgent\u0027 (162,624 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.527309+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CoreDuetContext.framework/Resources/ContextStoreAgent\u0027 (175,488 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.58197+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/TelephonyUtilities.framework/callservicesd\u0027 (14,999,632 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.583472+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/logd_helper\u0027 (211,552 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.588891+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/rtcreportingd\u0027 (1,419,440 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.590294+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/XPCServices/com.apple.hiservices-xpcservice.xpc/Contents/MacOS/com.apple.hiservices-xpcservice\u0027 (213,184 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.591272+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CalendarDaemon.framework/Support/calaccessd\u0027 (160,768 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.593521+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/PowerChime.app/Contents/MacOS/PowerChime\u0027 (347,872 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.643435+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstoreagent\u0027 (13,401,328 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.664443+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/AppleMediaServicesUI.framework/amsengagementd\u0027 (5,257,136 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.66551+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/QuickLookThumbnailing.framework/Support/com.apple.quicklook.ThumbnailsAgent\u0027 (173,872 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.67153+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/SidecarRelay\u0027 (1,496,448 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.672673+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/FinderSync.framework/Versions/A/XPCServices/IsExtensionEnabled.xpc/Contents/MacOS/IsExtensionEnabled\u0027 (139,072 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.67646+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/sbin/netbiosd\u0027 (885,568 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.678483+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/knowledge-agent\u0027 (402,816 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.681505+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/AssetCacheServices.framework/Versions/A/XPCServices/AssetCacheLocatorService.xpc/Contents/MacOS/AssetCacheLocatorService\u0027 (685,856 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.682303+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/proactived\u0027 (140,272 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.683165+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/DataAccess.framework/Support/dataaccessd\u0027 (143,968 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.722175+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/promotedcontentd\u0027 (10,146,432 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.726199+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CallHistory.framework/Support/CallHistorySyncHelper\u0027 (887,776 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.729995+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/SoftwareUpdate.framework/Resources/SoftwareUpdateNotificationManager.app/Contents/MacOS/SoftwareUpdateNotificationManager\u0027 (710,544 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.731551+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/iconservicesagent\u0027 (227,200 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.732461+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/iconservicesd\u0027 (154,560 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.733703+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/ExtensionKit/Extensions/WebThumbnailExtension.appex/Contents/MacOS/WebThumbnailExtension\u0027 (173,920 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.734532+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU\u0027 (120,304 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.737231+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/aned\u0027 (577,888 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.811548+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenter\u0027 (19,585,568 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.81336+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/CoreLocationAgent.app/Contents/MacOS/CoreLocationAgent\u0027 (199,712 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.814753+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/secinitd\u0027 (227,728 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.81788+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/audioanalyticsd\u0027 (747,568 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.821954+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/sandboxd\u0027 (1,049,776 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.825194+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/CoreServicesUIAgent.app/Contents/MacOS/CoreServicesUIAgent\u0027 (845,952 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.827864+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/TextToSpeechVoiceBankingSupport.framework/Support/voicebankingd\u0027 (617,376 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.833043+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CloudServices.framework/Helpers/com.apple.sbd\u0027 (1,257,200 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.833988+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CoreCDP.framework/Versions/A/Resources/cdpd\u0027 (138,800 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.834801+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/IntelligenceFlowContextRuntime.framework/Versions/A/intelligencecontextd\u0027 (143,216 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.839005+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared\u0027 (1,151,936 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.842605+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/Contacts.framework/Support/contactsd\u0027 (825,904 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.845278+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CoreRecents.framework/Versions/A/Support/recentsd\u0027 (552,496 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.847115+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/AOSKit.framework/Versions/A/XPCServices/com.apple.iCloudHelper.xpc/Contents/MacOS/com.apple.iCloudHelper\u0027 (301,600 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.849476+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/siriknowledged\u0027 (405,216 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.850344+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/IMDPersistence.framework/XPCServices/IMDPersistenceAgent.xpc/Contents/MacOS/IMDPersistenceAgent\u0027 (145,776 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.852483+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/Contacts.framework/Support/postersyncd\u0027 (419,504 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.856542+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/ReportCrash\u0027 (952,048 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.857952+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CoreSymbolication.framework/coresymbolicationd\u0027 (296,544 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.861561+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/MapsSync.framework/mapssyncd\u0027 (784,160 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.86656+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/GeoServices.framework/Versions/A/XPCServices/com.apple.geod.xpc/Contents/MacOS/com.apple.geod\u0027 (1,212,048 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.867175+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/containermanagerd_system\u0027 (102,160 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.868015+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/XprotectFramework.framework/Versions/A/XPCServices/XProtectBridgeService.xpc/Contents/MacOS/XProtectBridgeService\u0027 (137,152 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.870511+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/osanalyticshelper\u0027 (487,040 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.880243+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/nesessionmanager\u0027 (2,528,096 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.882417+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/smd\u0027 (365,920 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.886163+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/Security.framework/Versions/A/MachServices/SecurityAgent.bundle/Contents/MacOS/SecurityAgent\u0027 (919,472 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.887258+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/inputanalyticsd\u0027 (137,728 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.888483+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/iCloudDriveService.framework/XPCServices/ContainerMetadataExtractor.xpc/Contents/MacOS/ContainerMetadataExtractor\u0027 (174,816 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.88945+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/VoiceShortcuts.framework/Versions/A/Support/siriactionsd\u0027 (173,840 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.896137+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/WorkflowKit.framework/XPCServices/BackgroundShortcutRunner.xpc/Contents/MacOS/BackgroundShortcutRunner\u0027 (1,707,280 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.897445+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/MobileTimer.framework/Executables/mobiletimerd\u0027 (145,056 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.898775+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/SessionCore.framework/Support/liveactivitiesd\u0027 (164,160 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.899702+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/ReplicatorCore.framework/Support/replicatord\u0027 (168,912 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.900695+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/AppPredictionFoundation.framework/Versions/A/XPCServices/AppPredictionIntentsHelperService.xpc/Contents/MacOS/AppPredictionIntentsHelperService\u0027 (155,040 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.902833+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/AXAssetLoader.framework/Support/axassetsd\u0027 (338,528 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.904512+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/pbs\u0027 (295,536 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.905227+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/pkd\u0027 (136,624 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.906252+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/Intents.framework/XPCServices/intents_helper.xpc/Contents/MacOS/intents_helper\u0027 (174,256 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:21.984189+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/remindd\u0027 (21,166,992 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.021258+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/findmylocateagent\u0027 (10,393,520 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.022724+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService\u0027 (236,352 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.029425+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/dmd\u0027 (1,901,008 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.033873+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/ManagedSettings.framework/Versions/A/ManagedSettingsAgent\u0027 (1,086,064 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.035394+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/Categories.framework/Versions/A/XPCServices/CategoriesService.xpc/Contents/MacOS/CategoriesService\u0027 (229,296 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.083117+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/ContextKit.framework/Versions/A/XPCServices/ContextService.xpc/Contents/MacOS/ContextService\u0027 (13,417,712 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.08391+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/Security.framework/Versions/A/XPCServices/XPCKeychainSandboxCheck.xpc/Contents/MacOS/XPCKeychainSandboxCheck\u0027 (122,336 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.085231+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CloudPhotoServices.framework/Versions/A/XPCServices/com.apple.CloudPhotosConfiguration.xpc/Contents/MacOS/com.apple.CloudPhotosConfiguration\u0027 (242,352 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.085984+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CloudSubscriptionFeatures.framework/FeatureAccessAgent\u0027 (124,432 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.089483+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/PhotoLibraryServices.framework/Versions/A/Support/photolibraryd\u0027 (813,040 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.09139+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CoreFollowUp.framework/Versions/A/Support/followupd\u0027 (362,592 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.100155+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/findmydeviced\u0027 (2,349,072 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.107137+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/mobileactivationd\u0027 (1,931,056 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.109217+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/ScopedBookmarkAgent\u0027 (388,096 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.120289+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/networkserviceproxy\u0027 (2,921,968 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.142091+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/Security.framework/Versions/A/XPCServices/TrustedPeersHelper.xpc/Contents/MacOS/TrustedPeersHelper\u0027 (5,979,520 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.144785+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/findmydevice-user-agent\u0027 (588,048 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.15249+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/assessmentagent\u0027 (1,871,792 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.154157+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/NetFS.framework/Versions/A/XPCServices/PlugInLibraryService.xpc/Contents/MacOS/PlugInLibraryService\u0027 (302,784 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.178403+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd\u0027 (6,613,824 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.180293+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/MediaStream.framework/Versions/A/Support/mstreamd\u0027 (339,056 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.181654+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/Helpers/SCHelper\u0027 (193,360 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.186582+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/feedbackd\u0027 (1,220,912 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.197975+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/swtransparencyd\u0027 (3,059,264 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.199664+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/ReportMemoryException\u0027 (259,568 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.208451+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/studentd\u0027 (2,414,560 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.209838+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/dirhelper\u0027 (197,104 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.240989+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/transparencyd\u0027 (8,395,056 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.261165+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/Frameworks/ClassKit.framework/Versions/A/progressd\u0027 (5,565,840 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.267231+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/ospredictiond\u0027 (1,640,912 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.277978+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/replayd\u0027 (2,883,616 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.280929+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/ProtectedCloudStorage.framework/Helpers/ProtectedCloudKeySyncing\u0027 (674,144 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.303002+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/storagekitd\u0027 (6,077,696 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.303918+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/AvatarPersistence.framework/Support/avatarsd\u0027 (139,840 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.309181+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CacheDelete.framework/deleted\u0027 (1,366,400 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.313016+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/fskitd\u0027 (913,552 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.314336+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/CacheDelete.framework/deleted_helper\u0027 (196,368 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.315167+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/triald_system\u0027 (141,072 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.316267+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/triald\u0027 (161,536 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.335175+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/AssetCache/AssetCache\u0027 (5,118,160 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.336155+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/GeoServices.framework/geodMachServiceBridge\u0027 (171,680 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.337021+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/PackageKit.framework/Resources/installd\u0027 (138,688 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.337662+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/PackageKit.framework/Resources/system_installd\u0027 (138,384 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.339533+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/TimeMachine/backupd-helper\u0027 (348,064 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.341907+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/AssetCacheServicesExtensions.framework/XPCServices/AssetCacheTetheratorService.xpc/Contents/MacOS/AssetCacheTetheratorService\u0027 (505,760 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.343641+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/TrialServer.framework/Versions/A/XPCServices/TrialArchivingService.xpc/Contents/MacOS/TrialArchivingService\u0027 (284,000 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.345847+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/powerexperienced\u0027 (457,728 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.371424+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/CoreServices/UniversalControl.app/Contents/MacOS/UniversalControl\u0027 (6,850,016 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.373742+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/findmybeaconingd\u0027 (471,280 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.377707+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/libexec/online-auth-agent\u0027 (925,472 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.378841+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/AppleAccountUI.framework/PlugIns/AAUIFollowUpExtension_macOS.appex/Contents/MacOS/AAUIFollowUpExtension_macOS\u0027 (196,768 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.382851+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/System/Library/PrivateFrameworks/People.framework/peopled\u0027 (1,003,808 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.388508+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/bin/zsh\u0027 (1,361,200 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.389797+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/bin/ps\u0027 (170,816 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.526915+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Users/priyanshu/Library/Application Support/Slate Digital Connect/SDACollector/slate-digital-collector-arm64.app/Contents/MacOS/slate-digital-collector-arm64\u0027 (66,451,952 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.537602+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Users/priyanshu/Library/Application Support/Dropbox/DropboxUpdater/Current/DropboxUpdater.app/Contents/MacOS/DropboxUpdater\u0027 (4,770,096 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.539104+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Users/priyanshu/Library/Application Support/Portable_SSD/SamsungPortableSSD_1.0.app/Contents/Resources/SamsungPortableSSDMon_1.0\u0027 (250,960 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.540671+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Applications/Utilities/Adobe Creative Cloud/ACC/Creative Cloud.app/Contents/MacOS/Creative Cloud\u0027 (460,240 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.54236+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/usr/bin/open\u0027 (306,720 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.542889+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/Internet Plug-Ins/JavaAppletPlugin.plugin/Contents/Resources/Java Updater.app/Contents/MacOS/Java Updater\u0027 (76,928 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.560202+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/Frameworks/PACEEdenExperience.framework/Versions/Current/Software Activation\u0027 (8,006,160 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.56066+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/Application Support/Wireshark/ChmodBPF/ChmodBPF\u0027 (1,485 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.564605+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/PrivilegedHelperTools/com.docker.socket\u0027 (1,659,328 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.566546+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/PrivilegedHelperTools/com.native-instruments.NativeAccess.Helper2\u0027 (615,248 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.567322+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/PrivilegedHelperTools/com.slatedigital.connect.privileged.helper.tool\u0027 (173,488 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.57057+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/Application Support/CleverFiles/BackService.app/Contents/MacOS/cfbackd\u0027 (1,335,232 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.571199+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/PrivilegedHelperTools/com.uaudio.bsd.helper\u0027 (155,616 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.572124+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/PrivilegedHelperTools/com.adobe.acc.installer.v2\u0027 (239,152 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.573324+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/PrivilegedHelperTools/us.zoom.ZoomDaemon\u0027 (261,776 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.577336+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/PrivilegedHelperTools/com.microsoft.office.licensingV2.helper\u0027 (1,765,328 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.577521+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Library/Internet Plug-Ins/JavaAppletPlugin.plugin/Contents/Resources/Helper-Tool\u0027 (1,806 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.577896+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Users/priyanshu/.zshrc\u0027 (346 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.578144+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.liveioc",
+    "Detail": "File Hash: promoted \u0027/Users/priyanshu/.zprofile\u0027 (230 bytes) to a full-content read for MD5/SHA256 \u2014 size-less known-bad fallback (\u00A75 #6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:30:22.654733+00:00",
+    "Kind": "Other",
+    "ModuleId": "analyzers",
+    "Detail": "Analysis phase: sidecar base directory = \u0027/Users/priyanshu/Desktop/Forensic Tool/ForenSight/src/ForenSight.Cli/bin/Debug/net8.0/\u0027 (keywords/, keywords-regex/, hashsets/, yara/, yara-rules/ resolve relative to this \u2014 never the target, never the network)."
+  }
+]

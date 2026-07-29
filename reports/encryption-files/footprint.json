@@ -1,0 +1,56 @@
+[
+  {
+    "TimestampUtc": "2026-07-29T17:21:04.066804+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "licensing",
+    "Detail": "Device Serial: spawned \u0027/bin/df /Users/priyanshu/Desktop/Forensic Tool/ForenSight/src/ForenSight.Cli/bin/Debug/net8.0/\u0027 (pid 34755)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:21:04.10203+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "licensing",
+    "Detail": "Device Serial: spawned \u0027/usr/sbin/system_profiler -json SPNVMeDataType SPSerialATADataType SPUSBDataType\u0027 (pid 34756)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:21:04.326374+00:00",
+    "Kind": "Other",
+    "ModuleId": "licensing",
+    "Detail": "Licence: controller-serial read via macOS system_profiler (sole physical device) \u2014 readable (hashed to a salted SHA-256 fingerprint; the raw serial is never stored or logged). Note: tool volume\u0027s whole disk (\u0027disk3\u0027) did not match a physical BSD name (internal APFS synthesised container is the common cause); fell back to the host\u0027s sole storage serial. Exact mount\u2192controller mapping across a USB bridge is \u00A717-hardware [TK]."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:21:04.338919+00:00",
+    "Kind": "Other",
+    "ModuleId": "licensing",
+    "Detail": "Licence: last-run high-water-mark written to \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/.forensight-hwm\u0027 (the tool media / licence-sidecar location, off-target \u2014 never the target disk, \u00A73 read-only pillar)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:21:04.384218+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.filecategory",
+    "Detail": "File Categories: Stage-1 name/path matching enumerates directory entries only (filename, size, timestamps read from directory metadata) and never opens a file body \u2014 atime is never touched by Stage-1. Stage-2 magic-number confirmation opens only the small set of Stage-1 candidates whose catalog rule declares a signature, reading a capped 32-byte header. No raw-volume/$MFT reader exists yet in this codebase (Gateway #1 did not build one \u2014 the same unbuilt-machinery gap the Browser Artifacts module already discloses), so on Windows this Stage-2 read goes through the standard file API and may update atime unless NtfsDisableLastAccessUpdate is set on the host; on macOS/Linux it uses a read-only shared handle and atime is preserved under the default relatime/noatime mount policy, with a possible touch only on a strictatime-mounted volume. Disclosed here rather than hidden, per docs/gateways/file-category.md \u00A75 #4. Additionally: recursive walks use EnumerationOptions.IgnoreInaccessible=true, so any subdirectory this process cannot read is silently skipped by the .NET enumerator during the walk \u2014 it is NOT individually named in this footprint log, so this report cannot claim exhaustive coverage of every subdirectory under a walked root."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:21:04.385098+00:00",
+    "Kind": "Elevation",
+    "ModuleId": "crossplatform.filecategory",
+    "Detail": "Home directory discovery: privilege = unprivileged; scope = current user only."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:21:04.39206+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.filecategory",
+    "Detail": "File Categories: removable/external volume intake \u2014 scanning \u0027/Volumes/Sample\u0027 (bounded depth 6)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:21:04.403561+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.filecategory",
+    "Detail": "Encryption/FDE \u00A79.2 file-triage enabled: the EFS/attribute bit is read from directory metadata already in hand (no body read); the archive-encryption bit and Shannon-entropy container heuristic open ONLY the walk\u0027s unclassified residue files that pass the size gate (\u2265 5,242,880 bytes), for a bounded 4096-byte first-block read. Each such promoted read is logged below; this carries the same atime posture already disclosed for the File Category Stage-2 signature reads."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:21:04.408221+00:00",
+    "Kind": "Other",
+    "ModuleId": "analyzers",
+    "Detail": "Analysis phase: sidecar base directory = \u0027/Users/priyanshu/Desktop/Forensic Tool/ForenSight/src/ForenSight.Cli/bin/Debug/net8.0/\u0027 (keywords/, keywords-regex/, hashsets/, yara/, yara-rules/ resolve relative to this \u2014 never the target, never the network)."
+  }
+]

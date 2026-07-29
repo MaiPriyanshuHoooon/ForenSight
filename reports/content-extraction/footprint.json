@@ -1,0 +1,158 @@
+[
+  {
+    "TimestampUtc": "2026-07-29T17:13:24.694392+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "licensing",
+    "Detail": "Device Serial: spawned \u0027/bin/df /Users/priyanshu/Desktop/Forensic Tool/ForenSight/src/ForenSight.Cli/bin/Debug/net8.0/\u0027 (pid 32705)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:24.736625+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "licensing",
+    "Detail": "Device Serial: spawned \u0027/usr/sbin/system_profiler -json SPNVMeDataType SPSerialATADataType SPUSBDataType\u0027 (pid 32706)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:24.987839+00:00",
+    "Kind": "Other",
+    "ModuleId": "licensing",
+    "Detail": "Licence: controller-serial read via macOS system_profiler (sole physical device) \u2014 readable (hashed to a salted SHA-256 fingerprint; the raw serial is never stored or logged). Note: tool volume\u0027s whole disk (\u0027disk3\u0027) did not match a physical BSD name (internal APFS synthesised container is the common cause); fell back to the host\u0027s sole storage serial. Exact mount\u2192controller mapping across a USB bridge is \u00A717-hardware [TK]."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:25.022601+00:00",
+    "Kind": "Other",
+    "ModuleId": "licensing",
+    "Detail": "Licence: last-run high-water-mark written to \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/.forensight-hwm\u0027 (the tool media / licence-sidecar location, off-target \u2014 never the target disk, \u00A73 read-only pillar)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:25.10048+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "Content Extraction: opening supported document/image bodies under \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence\u0027 with read-only shared handles (FileAccess.Read) \u2014 reads touch atime on accessed artifacts (same posture as File Category/File Hash reads); mtime/ctime never mutated. Decoded attachment bytes and rasterized page images spill ONLY to the off-target ephemeral scratch dir \u0027/var/folders/bv/wjm77b055z186swzg9xf1znw0000gn/T/forensight-content-scratch-d3f2a536d99e4618bc0fc6579aba4bab\u0027, purged (recursive) on exit regardless of outcome."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:25.113353+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "Content Extraction: sidecar tesseract binary \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract\u0027 sha256=6f08fb6b0182e0af652e6d5f459ff2ca3cef56f30bc7ff556f32f609f1d6ea4b \u2014 hashed and logged before exec (Gateway #7 M1 discipline)."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:25.139183+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/IMG_5756.jpg stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32710)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:25.349539+00:00",
+    "Kind": "Other",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "Content Extraction: image-only/scanned PDF \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Screenshot 2023-08-03 at 11.00.15 PM.pdf\u0027 has no extractable text layer, but the vendored pdfium rasterizer (\u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/pdfium_test\u0027) is not provisioned on the USB sidecar \u2014 OCR SKIPPED, disclosed honestly (no fabricated transcription). Lab-side provisioning (\u00A717), out of this build\u0027s scope."
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:25.454485+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/0e445086-6a2b-4e94-9fa8-fad748e29d88.jpg stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32711)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:25.555793+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/OCHI.jpg stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32712)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:25.583767+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/ACC89DB9-3A33-466A-83F5-5ADD80D4072B.jpg stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32713)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:25.643339+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Screenshot 2026-01-01 at 6.07.34\u202FPM.png stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32714)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:25.757339+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Image 11-02-26 at 10.02\u202FPM.PNG stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32715)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:25.786554+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/IMG_5230.jpg stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32716)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:25.81289+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/32c5da72-4463-44b5-9bc4-9034b664cfdb.jpg stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32717)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:25.917843+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/IMG-20221106-WA0027_Original.jpg stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32718)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:26.290782+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/2023-10-13 16.20.04.jpg stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32726)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:26.325607+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/IMG_4937.PNG stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32727)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:26.413208+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/1411043d-687f-48e3-8415-4560ee9c8545.jpg stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32728)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:26.475997+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/WhatsApp Image 2024-03-31 at 8.08.14 PM-2.jpeg stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32731)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:26.477771+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/WhatsApp Image 2024-04-02 at 3.31.54 PM.jpeg stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32732)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:26.507432+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Screenshot 2026-03-30 at 12.08.17\u202FPM.png stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32733)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:26.68268+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Screenshot 2026-05-25 at 10.46.43\u202FPM.png stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32734)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:26.740349+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Screenshot 2026-07-10 at 4.50.17\u202FPM.png stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32735)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:26.773723+00:00",
+    "Kind": "CliChild",
+    "ModuleId": "crossplatform.contentextraction",
+    "Detail": "OCR (tesseract): spawned \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tesseract /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/evidence/Screenshot 2026-07-06 at 2.37.05\u202FPM.png stdout -l eng --tessdata-dir /private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar/ocr/tessdata tsv\u0027 (pid 32736)"
+  },
+  {
+    "TimestampUtc": "2026-07-29T17:13:28.918443+00:00",
+    "Kind": "Other",
+    "ModuleId": "analyzers",
+    "Detail": "Analysis phase: sidecar base directory = \u0027/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/88761331-6a34-44be-85f7-4c191393000d/scratchpad/sidecar\u0027 (keywords/, keywords-regex/, hashsets/, yara/, yara-rules/ resolve relative to this \u2014 never the target, never the network)."
+  }
+]
