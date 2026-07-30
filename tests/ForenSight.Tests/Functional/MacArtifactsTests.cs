@@ -1,0 +1,404 @@
+using System.Text;
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+using ForenSight.Modules.MacOS;
+using Microsoft.Data.Sqlite;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>
+/// Gateway #15 phase-2a (docs/gateways/filesystem-system-artifacts.md §1.2): macOS Live Artifacts —
+/// Persistence, Execution/Usage, TCC, Recent/MRU, Shell History, Install/Gatekeeper. All money-path
+/// parsing logic here is pure (no I/O) or takes an already-open connection, so every test below runs
+/// against synthetic fixtures (crafted plist bytes, synthetic history text, an in-memory SQLite DB
+/// carrying each artifact's REAL verified schema) — never real case data, no real macOS host needed.
+/// </summary>
+public sealed class MacArtifactsTests
+{
+    // ---- PlistReader (binary + XML dispatch) --------------------------------------------------
+
+    [Fact]
+    public void PlistReader_parses_xml_dict_with_common_types()
+    {
+        var xml = """
+                  <?xml version="1.0" encoding="UTF-8"?>
+                  <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+                  <plist version="1.0">
+                  <dict>
+                      <key>Label</key>
+                      <string>com.example.agent</string>
+                      <key>RunAtLoad</key>
+                      <true/>
+                      <key>Disabled</key>
+                      <false/>
+                      <key>Count</key>
+                      <integer>42</integer>
+                      <key>ProgramArguments</key>
+                      <array>
+                          <string>/usr/bin/example</string>
+                          <string>--flag</string>
+                      </array>
+                  </dict>
+                  </plist>
+                  """;
+
+        var parsed = PlistReader.ParseAny(Encoding.UTF8.GetBytes(xml));
+
+        var dict = Assert.IsType<Dictionary<string, object?>>(parsed);
+        Assert.Equal("com.example.agent", dict["Label"]);
+        Assert.Equal(true, dict["RunAtLoad"]);
+        Assert.Equal(false, dict["Disabled"]);
+        Assert.Equal(42L, dict["Count"]);
+        var args = Assert.IsType<List<object?>>(dict["ProgramArguments"]);
+        Assert.Equal(new object?[] { "/usr/bin/example", "--flag" }, args);
+    }
+
+    [Fact]
+    public void PlistReader_dispatches_bplist_magic_to_BinaryPlist()
+    {
+        // A trivial well-formed bplist00 — reuse the real binary parser via the SAME bytes it's
+        // already unit-tested against elsewhere is out of scope here; this just proves the magic
+        // dispatch works by round-tripping through the real bplist trailer format for one string.
+        var bytes = BuildMinimalBplistWithOneString("hello");
+
+        var parsed = PlistReader.ParseAny(bytes);
+
+        Assert.Equal("hello", parsed);
+    }
+
+    [Fact]
+    public void PlistReader_xml_throws_on_pathologically_deep_nesting()
+    {
+        var sb = new StringBuilder("<plist version=\"1.0\">");
+        for (var i = 0; i < 100; i++) sb.Append("<array>");
+        sb.Append("<string>x</string>");
+        for (var i = 0; i < 100; i++) sb.Append("</array>");
+        sb.Append("</plist>");
+
+        Assert.Throws<InvalidDataException>(() => PlistReader.ParseAny(Encoding.UTF8.GetBytes(sb.ToString())));
+    }
+
+    private static byte[] BuildMinimalBplistWithOneString(string value)
+    {
+        // bplist00 with a single top-level ASCII-string object (marker 0x5) — hand-built per
+        // Apple's documented trailer layout (offsetIntSize=1, objectRefSize=1, numObjects=1).
+        var strBytes = Encoding.ASCII.GetBytes(value);
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write(Encoding.ASCII.GetBytes("bplist00"));
+        var objOffset = (byte)ms.Position;
+        w.Write((byte)(0x50 | strBytes.Length)); // marker: ASCII string, length in low nibble
+        w.Write(strBytes);
+        var offsetTableOffset = (int)ms.Position;
+        w.Write(objOffset); // offset table: one entry pointing at the string object
+        // trailer: 6 unused + offsetIntSize(1) + objectRefSize(1) + numObjects(8 BE) + topObject(8 BE) + offsetTableOffset(8 BE)
+        w.Write(new byte[6]);
+        w.Write((byte)1); // offsetIntSize
+        w.Write((byte)1); // objectRefSize
+        WriteBigEndian(w, 1);                 // numObjects
+        WriteBigEndian(w, 0);                 // topObject
+        WriteBigEndian(w, offsetTableOffset);  // offsetTableOffset
+        return ms.ToArray();
+    }
+
+    private static void WriteBigEndian(BinaryWriter w, long value)
+    {
+        var bytes = BitConverter.GetBytes(value);
+        if (BitConverter.IsLittleEndian) Array.Reverse(bytes);
+        w.Write(bytes);
+    }
+
+    // ---- MacPersistenceCollector.ExtractProgram -----------------------------------------------
+
+    [Fact]
+    public void ExtractProgram_prefers_explicit_Program_key()
+    {
+        var dict = new Dictionary<string, object?>
+        {
+            ["Program"] = "/usr/bin/real",
+            ["ProgramArguments"] = new List<object?> { "/usr/bin/other", "--x" },
+        };
+        var (program, args) = MacPersistenceCollector.ExtractProgram(dict);
+        Assert.Equal("/usr/bin/real", program);
+        Assert.Equal("/usr/bin/other --x", args);
+    }
+
+    [Fact]
+    public void ExtractProgram_falls_back_to_first_ProgramArguments_entry()
+    {
+        var dict = new Dictionary<string, object?>
+        {
+            ["ProgramArguments"] = new List<object?> { "/usr/bin/agent", "--flag", "value" },
+        };
+        var (program, args) = MacPersistenceCollector.ExtractProgram(dict);
+        Assert.Equal("/usr/bin/agent", program);
+        Assert.Equal("/usr/bin/agent --flag value", args);
+    }
+
+    [Fact]
+    public void ExtractProgram_returns_nulls_when_neither_key_present()
+    {
+        var (program, args) = MacPersistenceCollector.ExtractProgram(new Dictionary<string, object?>());
+        Assert.Null(program);
+        Assert.Null(args);
+    }
+
+    // ---- MacPersistenceCollector.ExtractCandidateStrings (also used by MacRecentItemsCollector) -----
+
+    [Fact]
+    public void ExtractCandidateStrings_walks_nested_graph_and_dedupes()
+    {
+        object? root = new Dictionary<string, object?>
+        {
+            ["a"] = "/Users/x/Documents/report.docx",
+            ["b"] = new List<object?> { "com.apple.finder", "/Users/x/Documents/report.docx" }, // dup
+            ["c"] = new Dictionary<string, object?> { ["nested"] = "com.microsoft.excel" },
+            ["d"] = 123L, // non-string — ignored
+            ["e"] = "x",  // too short (<=1 char) — ignored
+        };
+
+        var strings = MacPersistenceCollector.ExtractCandidateStrings(root);
+
+        Assert.Equal(3, strings.Count); // deduped: report.docx path once, finder, excel
+        Assert.Contains("/Users/x/Documents/report.docx", strings);
+        Assert.Contains("com.apple.finder", strings);
+        Assert.Contains("com.microsoft.excel", strings);
+    }
+
+    [Fact]
+    public void ExtractCandidateStrings_respects_cap()
+    {
+        var list = new List<object?>();
+        for (var i = 0; i < 500; i++) list.Add($"unique-string-{i}");
+
+        var strings = MacPersistenceCollector.ExtractCandidateStrings(list, cap: 10);
+
+        Assert.Equal(10, strings.Count);
+    }
+
+    // ---- MacShellHistoryCollector.ParseZshHistoryLines ----------------------------------------
+
+    [Fact]
+    public void ParseZshHistoryLines_parses_extended_history_line()
+    {
+        var lines = new[] { ": 1700000000:0;ls -la /tmp" };
+
+        var facts = MacShellHistoryCollector.ParseZshHistoryLines("test.mac", lines, "/home/u/.zsh_history");
+
+        var f = Assert.Single(facts);
+        Assert.Equal("zsh", f.Fields["shell"]);
+        Assert.Equal("ls -la /tmp", f.Fields["command"]);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1700000000).ToString("O"), f.Fields["timestamp_utc"]);
+    }
+
+    [Fact]
+    public void ParseZshHistoryLines_falls_back_to_plain_text_without_EXTENDED_HISTORY()
+    {
+        var lines = new[] { "python3 forensics_tool.py" };
+
+        var facts = MacShellHistoryCollector.ParseZshHistoryLines("test.mac", lines, "/home/u/.zsh_history");
+
+        var f = Assert.Single(facts);
+        Assert.Equal("python3 forensics_tool.py", f.Fields["command"]);
+        Assert.Null(f.Fields["timestamp_utc"]);
+    }
+
+    [Fact]
+    public void ParseZshHistoryLines_skips_blank_lines()
+    {
+        var facts = MacShellHistoryCollector.ParseZshHistoryLines("test.mac", new[] { "", "echo hi", "" }, "/x");
+        Assert.Single(facts);
+    }
+
+    // ---- MacShellHistoryCollector.ParseGenericHistoryLines (bash/python) -----------------------
+
+    [Fact]
+    public void ParseGenericHistoryLines_pairs_HISTTIMEFORMAT_comment_with_following_command()
+    {
+        var lines = new[] { "#1700000000", "rm -rf /tmp/x", "ls" };
+
+        var facts = MacShellHistoryCollector.ParseGenericHistoryLines("test.mac", lines, "/home/u/.bash_history", "bash");
+
+        Assert.Equal(2, facts.Count);
+        Assert.Equal("rm -rf /tmp/x", facts[0].Fields["command"]);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1700000000).ToString("O"), facts[0].Fields["timestamp_utc"]);
+        Assert.Equal("ls", facts[1].Fields["command"]);
+        Assert.Null(facts[1].Fields["timestamp_utc"]); // timestamp does not leak onto the next command
+    }
+
+    [Fact]
+    public void ParseGenericHistoryLines_plain_python_history_has_no_timestamps()
+    {
+        var lines = new[] { "import os", "print('hi')" };
+
+        var facts = MacShellHistoryCollector.ParseGenericHistoryLines("test.mac", lines, "/home/u/.python_history", "python");
+
+        Assert.Equal(2, facts.Count);
+        Assert.All(facts, f => Assert.Null(f.Fields["timestamp_utc"]));
+        Assert.All(facts, f => Assert.Equal("python", f.Fields["shell"]));
+    }
+
+    // ---- MacInstallLogCollector.ParseInstallLogText -------------------------------------------
+
+    [Fact]
+    public void ParseInstallLogText_parses_real_format_line()
+    {
+        const string text =
+            "2026-07-30 15:51:52+05:30 Priyanshus-MacBook-Air installd[36883]: installd: Starting\n" +
+            "2026-07-30 15:51:52+05:30 Priyanshus-MacBook-Air system_installd[36881]: installd: uid=0, euid=0\n";
+
+        var facts = MacInstallLogCollector.ParseInstallLogText("test.mac", text, "/var/log/install.log", skipFirstLine: false);
+
+        Assert.Equal(2, facts.Count);
+        Assert.Equal("installd", facts[0].Fields["process"]);
+        Assert.Equal("36883", facts[0].Fields["pid"]);
+        Assert.Equal("installd: Starting", facts[0].Fields["message"]);
+    }
+
+    [Fact]
+    public void ParseInstallLogText_skips_first_line_when_tailed_and_skips_unmatched_continuations()
+    {
+        const string text =
+            "ncated fragment from a tail-read\n" + // simulates a truncated first line from a byte-offset tail
+            "2026-07-30 15:51:52+05:30 host proc[1]: real entry\n" +
+            "   a wrapped continuation line with no header\n";
+
+        var facts = MacInstallLogCollector.ParseInstallLogText("test.mac", text, "/var/log/install.log", skipFirstLine: true);
+
+        var f = Assert.Single(facts); // the truncated first line AND the headerless continuation are both dropped
+        Assert.Equal("real entry", f.Fields["message"]);
+    }
+
+    [Fact]
+    public void ParseInstallLogText_empty_text_yields_no_facts()
+    {
+        var facts = MacInstallLogCollector.ParseInstallLogText("test.mac", "", "/var/log/install.log", skipFirstLine: false);
+        Assert.Empty(facts);
+    }
+
+    // ---- SQLite money-path queries against synthetic in-memory DBs (real verified schemas) ------
+
+    private static async Task<SqliteConnection> OpenMemoryDbAsync(string createTableSql)
+    {
+        var conn = new SqliteConnection("Data Source=:memory:");
+        await conn.OpenAsync();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = createTableSql;
+        await cmd.ExecuteNonQueryAsync();
+        return conn;
+    }
+
+    [Fact]
+    public async Task ReadKnowledgeCAsync_maps_ZOBJECT_rows_with_mac_absolute_epoch()
+    {
+        await using var conn = await OpenMemoryDbAsync(
+            "CREATE TABLE ZOBJECT (ZSTREAMNAME VARCHAR, ZVALUESTRING VARCHAR, ZSTARTDATE TIMESTAMP, ZENDDATE TIMESTAMP);");
+        using (var ins = conn.CreateCommand())
+        {
+            // Fractional seconds (.5) so SQLite's NUMERIC column affinity cannot losslessly coerce
+            // these literals to INTEGER storage — unambiguously exercises the REAL/GetDouble path
+            // ZSTARTDATE/ZENDDATE actually use in practice (Core Data timestamps carry fractional
+            // seconds), rather than relying on incidental whole-number storage-class behavior.
+            ins.CommandText = "INSERT INTO ZOBJECT VALUES ('/app/usage', 'com.apple.finder', 700000000.5, 700000060.5);";
+            await ins.ExecuteNonQueryAsync();
+        }
+
+        var facts = await MacExecutionUsageCollector.ReadKnowledgeCAsync(conn, "test.mac", CancellationToken.None);
+
+        var f = Assert.Single(facts);
+        Assert.Equal("/app/usage", f.Fields["stream"]);
+        Assert.Equal("com.apple.finder", f.Fields["value"]);
+        Assert.Equal(BrowserSqliteAcquisition.FromMacAbsoluteTime(700000000.5)!.Value.ToString("O"), f.Fields["start_utc"]);
+        Assert.Equal(BrowserSqliteAcquisition.FromMacAbsoluteTime(700000060.5)!.Value.ToString("O"), f.Fields["end_utc"]);
+    }
+
+    [Fact]
+    public async Task ReadQuarantineAsync_maps_LSQuarantineEvent_rows()
+    {
+        await using var conn = await OpenMemoryDbAsync(
+            """
+            CREATE TABLE LSQuarantineEvent (
+              LSQuarantineEventIdentifier TEXT PRIMARY KEY, LSQuarantineTimeStamp REAL,
+              LSQuarantineAgentBundleIdentifier TEXT, LSQuarantineAgentName TEXT,
+              LSQuarantineDataURLString TEXT, LSQuarantineSenderName TEXT,
+              LSQuarantineSenderAddress TEXT, LSQuarantineTypeNumber INTEGER,
+              LSQuarantineOriginTitle TEXT, LSQuarantineOriginURLString TEXT, LSQuarantineOriginAlias BLOB
+            );
+            """);
+        using (var ins = conn.CreateCommand())
+        {
+            ins.CommandText =
+                "INSERT INTO LSQuarantineEvent (LSQuarantineEventIdentifier, LSQuarantineTimeStamp, " +
+                "LSQuarantineAgentBundleIdentifier, LSQuarantineDataURLString, LSQuarantineOriginURLString) " +
+                "VALUES ('id-1', 700000000.5, 'com.apple.Safari', 'https://evil.example/payload.dmg', 'https://evil.example/');";
+            await ins.ExecuteNonQueryAsync();
+        }
+
+        var facts = await MacExecutionUsageCollector.ReadQuarantineAsync(conn, "test.mac", CancellationToken.None);
+
+        var f = Assert.Single(facts);
+        Assert.Equal("com.apple.Safari", f.Fields["responsible_app_bundle_id"]);
+        Assert.Equal("https://evil.example/payload.dmg", f.Fields["downloaded_from_url"]);
+        Assert.Equal("https://evil.example/", f.Fields["origin_url"]);
+    }
+
+    [Fact]
+    public async Task ReadAccessRowsAsync_maps_TCC_access_rows_with_unix_epoch()
+    {
+        await using var conn = await OpenMemoryDbAsync(
+            "CREATE TABLE access (service TEXT, client TEXT, auth_value INTEGER, last_modified INTEGER);");
+        using (var ins = conn.CreateCommand())
+        {
+            ins.CommandText = "INSERT INTO access VALUES ('kTCCServiceCamera', 'com.example.app', 2, 1700000000);";
+            await ins.ExecuteNonQueryAsync();
+        }
+
+        var facts = await MacTccCollector.ReadAccessRowsAsync(conn, "test.mac", "user", "/x/TCC.db", CancellationToken.None);
+
+        var f = Assert.Single(facts);
+        Assert.Equal("user", f.Fields["scope"]);
+        Assert.Equal("kTCCServiceCamera", f.Fields["service"]);
+        Assert.Equal("com.example.app", f.Fields["client"]);
+        Assert.Equal("2", f.Fields["auth_value_raw"]);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1700000000).ToString("O"), f.Fields["last_modified_utc"]);
+    }
+
+    [Fact]
+    public async Task ReadAuthorityRowsAsync_maps_Gatekeeper_authority_rows()
+    {
+        await using var conn = await OpenMemoryDbAsync(
+            "CREATE TABLE authority (label TEXT, requirement TEXT, allow INTEGER, timestamp INTEGER);");
+        using (var ins = conn.CreateCommand())
+        {
+            ins.CommandText = "INSERT INTO authority VALUES ('Developer ID', 'anchor apple generic', 1, 1700000000);";
+            await ins.ExecuteNonQueryAsync();
+        }
+
+        var facts = await MacInstallLogCollector.ReadAuthorityRowsAsync(conn, "test.mac", "/x/SystemPolicy", CancellationToken.None);
+
+        var f = Assert.Single(facts);
+        Assert.Equal("Developer ID", f.Fields["label"]);
+        Assert.Equal("1", f.Fields["allow"]);
+    }
+
+    // ---- Runtime OS gate (module-level) --------------------------------------------------------
+
+    [Fact]
+    public async Task MacArtifactsModule_returns_empty_on_non_macos_host()
+    {
+        var module = new MacArtifactsModule();
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/tmp",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.Windows,
+        };
+
+        var facts = await module.CollectAsync(ctx, CancellationToken.None);
+
+        Assert.Empty(facts);
+    }
+}

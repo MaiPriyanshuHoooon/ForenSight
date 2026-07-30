@@ -1,0 +1,329 @@
+using System.IO.Compression;
+using System.Text;
+using ForenSight.Core;
+using ForenSight.Modules.MacOS;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>
+/// Gateway #15 phase-2b (docs/gateways/filesystem-system-artifacts.md §1.2, table row "2b"):
+/// macOS Lab Artifacts — FSEvents only. Spotlight and Unified Logs are explicitly OUT OF SCOPE
+/// this round (deferred, see <see cref="MacArtifactsLabModule"/>'s class doc and the gateway §7
+/// "Phase-2b notes") — nothing here tests them.
+///
+///  - <see cref="FsEventsParser.Parse"/>: the hand-rolled DLS1/DLS2 page+record parser, against
+///    synthetic gzip-compressed byte streams (built the same way a real <c>fseventsd</c> file is:
+///    a page header + variable-length records, then gzipped) — fail-closed on an unrecognized
+///    page signature, an impossible declared page size, and a truncated record after a valid one
+///    (confirming the valid one already parsed is kept), plus multi-page isolation (a corrupt
+///    second page does not lose the first page's records).
+///  - <see cref="FsEventsParser.DecodeFlags"/>: known + unknown bit decoding.
+///  - <see cref="MacArtifactsLabModule"/>: runtime-OS gate and Lab-Mode gate, same pattern
+///    <c>MacArtifactsModule_returns_empty_on_non_macos_host</c> already established.
+///
+/// Never real case data.
+/// </summary>
+public sealed class MacArtifactsLabTests
+{
+    // ================================================================================================
+    // Synthetic FSEvents stream builder — mirrors the real DLS1/DLS2 page+record layout
+    // ================================================================================================
+
+    private static byte[] BuildRecord(string path, ulong eventId, uint flags, ulong? nodeId)
+    {
+        var pathBytes = Encoding.UTF8.GetBytes(path);
+        var trailerLen = nodeId.HasValue ? 20 : 12;
+        var buf = new byte[pathBytes.Length + 1 + trailerLen];
+        pathBytes.CopyTo(buf, 0);
+        buf[pathBytes.Length] = 0; // null terminator
+        int cursor = pathBytes.Length + 1;
+        BitConverter.GetBytes(eventId).CopyTo(buf, cursor);
+        BitConverter.GetBytes(flags).CopyTo(buf, cursor + 8);
+        if (nodeId.HasValue)
+            BitConverter.GetBytes(nodeId.Value).CopyTo(buf, cursor + 12);
+        return buf;
+    }
+
+    /// <summary>Builds one page: header (magic/unknown/page_size) + concatenated records.
+    /// <paramref name="pageSizeOverride"/> lets a test lie about the declared size.</summary>
+    private static byte[] BuildPage(string magic, byte[][] records, uint? pageSizeOverride = null)
+    {
+        int recordBytes = records.Sum(r => r.Length);
+        uint pageSize = pageSizeOverride ?? (uint)(12 + recordBytes);
+        var buf = new byte[12 + recordBytes];
+        Encoding.ASCII.GetBytes(magic).CopyTo(buf, 0);
+        BitConverter.GetBytes(0u).CopyTo(buf, 4); // unknown/padding
+        BitConverter.GetBytes(pageSize).CopyTo(buf, 8);
+        int cursor = 12;
+        foreach (var r in records)
+        {
+            r.CopyTo(buf, cursor);
+            cursor += r.Length;
+        }
+        return buf;
+    }
+
+    private static byte[] Concat(params byte[][] parts)
+    {
+        var total = parts.Sum(p => p.Length);
+        var buf = new byte[total];
+        int cursor = 0;
+        foreach (var p in parts) { p.CopyTo(buf, cursor); cursor += p.Length; }
+        return buf;
+    }
+
+    /// <summary>Gzip-compresses <paramref name="raw"/> and decompresses it right back through
+    /// <see cref="GZipStream"/> — the exact round-trip <c>FsEventsCollector.ReadGzipCapped</c>
+    /// performs — to prove the parser is fed real gzip-sourced bytes, not just a raw buffer.</summary>
+    private static byte[] GzipRoundTrip(byte[] raw)
+    {
+        using var compressed = new MemoryStream();
+        using (var gz = new GZipStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+            gz.Write(raw, 0, raw.Length);
+        compressed.Position = 0;
+
+        using var gzipIn = new GZipStream(compressed, CompressionMode.Decompress);
+        using var outMem = new MemoryStream();
+        gzipIn.CopyTo(outMem);
+        return outMem.ToArray();
+    }
+
+    // ================================================================================================
+    // FsEventsParser — valid records, DLS1 and DLS2
+    // ================================================================================================
+
+    [Fact]
+    public void Parse_DLS1_page_decodes_path_eventid_flags_no_nodeid()
+    {
+        var rec = BuildRecord("/Users/test/Documents/evidence.docx", eventId: 123456, flags: 0x00000011 /* Created|Modified */, nodeId: null);
+        var page = BuildPage("1SLD", new[] { rec });
+        var stream = GzipRoundTrip(page);
+
+        var results = FsEventsParser.Parse(stream, out int skipped, out bool truncated);
+
+        Assert.Equal(0, skipped);
+        Assert.False(truncated);
+        var single = Assert.Single(results);
+        Assert.Equal("/Users/test/Documents/evidence.docx", single.Path);
+        Assert.Equal(123456ul, single.EventId);
+        Assert.Equal(0x00000011u, single.EventFlags);
+        Assert.Null(single.NodeId);
+        Assert.Equal(FsEventsParser.DlsVersion.V1, single.Version);
+    }
+
+    [Fact]
+    public void Parse_DLS2_page_decodes_nodeid_too()
+    {
+        var rec = BuildRecord("/private/var/tmp/deleted_file", eventId: 42, flags: 0x00000002 /* Removed */, nodeId: 987654321);
+        var page = BuildPage("2SLD", new[] { rec });
+        var stream = GzipRoundTrip(page);
+
+        var results = FsEventsParser.Parse(stream, out int skipped, out bool truncated);
+
+        Assert.Equal(0, skipped);
+        Assert.False(truncated);
+        var single = Assert.Single(results);
+        Assert.Equal(987654321ul, single.NodeId);
+        Assert.Equal(FsEventsParser.DlsVersion.V2, single.Version);
+    }
+
+    [Fact]
+    public void Parse_multiple_records_in_one_page()
+    {
+        var r1 = BuildRecord("/a", 1, 0x1, 10);
+        var r2 = BuildRecord("/b", 2, 0x2, 20);
+        var r3 = BuildRecord("/c", 3, 0x8, 30);
+        var page = BuildPage("2SLD", new[] { r1, r2, r3 });
+
+        var results = FsEventsParser.Parse(page, out int skipped, out bool truncated);
+
+        Assert.Equal(0, skipped);
+        Assert.False(truncated);
+        Assert.Equal(3, results.Count);
+        Assert.Equal(new[] { "/a", "/b", "/c" }, results.Select(r => r.Path));
+    }
+
+    [Fact]
+    public void Parse_multiple_pages_back_to_back()
+    {
+        var page1 = BuildPage("1SLD", new[] { BuildRecord("/page1/file", 1, 0x1, null) });
+        var page2 = BuildPage("2SLD", new[] { BuildRecord("/page2/file", 2, 0x2, 99) });
+        var stream = Concat(page1, page2);
+
+        var results = FsEventsParser.Parse(stream, out int skipped, out bool truncated);
+
+        Assert.Equal(0, skipped);
+        Assert.False(truncated);
+        Assert.Equal(2, results.Count);
+        Assert.Equal("/page1/file", results[0].Path);
+        Assert.Null(results[0].NodeId);
+        Assert.Equal("/page2/file", results[1].Path);
+        Assert.Equal(99ul, results[1].NodeId);
+    }
+
+    // ================================================================================================
+    // Fail-closed cases
+    // ================================================================================================
+
+    [Fact]
+    public void Parse_unrecognized_magic_stops_but_keeps_nothing_lost_before_it()
+    {
+        var buf = new byte[16];
+        Encoding.ASCII.GetBytes("XBAD").CopyTo(buf, 0);
+
+        var results = FsEventsParser.Parse(buf, out int skipped, out bool truncated);
+
+        Assert.Empty(results);
+        Assert.True(truncated);
+    }
+
+    [Fact]
+    public void Parse_second_page_bad_magic_does_not_discard_first_pages_records()
+    {
+        var goodPage = BuildPage("2SLD", new[] { BuildRecord("/kept/file", 1, 0x1, 5) });
+        var badPage = new byte[12];
+        Encoding.ASCII.GetBytes("XBAD").CopyTo(badPage, 0);
+        var stream = Concat(goodPage, badPage);
+
+        var results = FsEventsParser.Parse(stream, out int skipped, out bool truncated);
+
+        Assert.True(truncated);
+        var single = Assert.Single(results);
+        Assert.Equal("/kept/file", single.Path);
+    }
+
+    [Fact]
+    public void Parse_declared_page_size_smaller_than_header_is_rejected()
+    {
+        var page = BuildPage("2SLD", new[] { BuildRecord("/x", 1, 0x1, 1) }, pageSizeOverride: 4);
+
+        var results = FsEventsParser.Parse(page, out int skipped, out bool truncated);
+
+        Assert.Empty(results);
+        Assert.True(truncated);
+    }
+
+    [Fact]
+    public void Parse_declared_page_size_past_buffer_end_is_truncated_not_thrown()
+    {
+        var page = BuildPage("2SLD", new[] { BuildRecord("/x", 1, 0x1, 1) }, pageSizeOverride: 1_000_000);
+
+        // Should not throw despite the wildly over-length declared size.
+        var results = FsEventsParser.Parse(page, out int skipped, out bool truncated);
+
+        Assert.True(truncated);
+        // The record itself is still fully inside the actual buffer, so it's still recovered —
+        // truncation here just means "the page claimed to be bigger than what we actually have".
+        Assert.Single(results);
+    }
+
+    [Fact]
+    public void Parse_truncated_record_after_a_valid_one_keeps_the_valid_one()
+    {
+        var good = BuildRecord("/valid/file", 1, 0x1, 5);
+        // A path with no null terminator and not enough bytes for a trailer — corrupt tail,
+        // appended immediately after the first (correctly-bounded) page.
+        var badTail = Encoding.UTF8.GetBytes("/corrupt/no_terminator_or_trailer");
+        var buf = Concat(BuildPage("2SLD", new[] { good }), badTail);
+
+        var results = FsEventsParser.Parse(buf, out int skipped, out bool truncated);
+
+        var single = Assert.Single(results);
+        Assert.Equal("/valid/file", single.Path);
+        // The bad tail lives PAST the first page's declared boundary, so it's parsed as its own
+        // (unrecognized-magic) "page" — surfaces as truncated=true, not a thrown exception, and
+        // the valid record from page 1 survives either way.
+        Assert.True(truncated);
+    }
+
+    [Fact]
+    public void Parse_trailing_zero_padding_is_not_treated_as_corrupt()
+    {
+        var rec = BuildRecord("/x", 1, 0x1, 1);
+        var padded = new byte[rec.Length + 16]; // extra zero padding inside the declared page
+        rec.CopyTo(padded, 0);
+        var page = BuildPage("2SLD", new[] { padded });
+
+        var results = FsEventsParser.Parse(page, out int skipped, out bool truncated);
+
+        Assert.Equal(0, skipped);
+        Assert.False(truncated);
+        Assert.Single(results);
+    }
+
+    [Fact]
+    public void Parse_empty_buffer_yields_no_records_and_is_not_truncated()
+    {
+        var results = FsEventsParser.Parse(Array.Empty<byte>(), out int skipped, out bool truncated);
+
+        Assert.Empty(results);
+        Assert.Equal(0, skipped);
+        Assert.False(truncated);
+    }
+
+    // ================================================================================================
+    // DecodeFlags
+    // ================================================================================================
+
+    [Fact]
+    public void DecodeFlags_known_bits_are_named()
+    {
+        var decoded = FsEventsParser.DecodeFlags(0x00000001 | 0x00000010 | 0x01000000); // Created|Modified|IsDirectory
+
+        Assert.Contains("Created", decoded);
+        Assert.Contains("Modified", decoded);
+        Assert.Contains("IsDirectory", decoded);
+    }
+
+    [Fact]
+    public void DecodeFlags_unknown_bit_is_surfaced_not_dropped()
+    {
+        var decoded = FsEventsParser.DecodeFlags(0x00000001 | 0x40000000); // Created + an undocumented high bit
+
+        Assert.Contains("Created", decoded);
+        Assert.Contains("unknown_0x40000000", decoded);
+    }
+
+    // ================================================================================================
+    // MacArtifactsLabModule — runtime OS gate + Lab-Mode gate
+    // ================================================================================================
+
+    [Fact]
+    public async Task MacArtifactsLabModule_returns_empty_on_non_macos_host()
+    {
+        var module = new MacArtifactsLabModule();
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/tmp",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.Windows,
+            LabMode = true,
+        };
+
+        var facts = await module.CollectAsync(ctx, CancellationToken.None);
+
+        Assert.Empty(facts);
+    }
+
+    [Fact]
+    public async Task MacArtifactsLabModule_returns_empty_when_lab_mode_off()
+    {
+        var module = new MacArtifactsLabModule();
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/tmp",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.MacOS,
+            LabMode = false,
+        };
+
+        var facts = await module.CollectAsync(ctx, CancellationToken.None);
+
+        Assert.Empty(facts);
+    }
+}

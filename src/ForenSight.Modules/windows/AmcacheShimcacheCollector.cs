@@ -1,0 +1,174 @@
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Windows;
+
+/// <summary>
+/// Amcache + Shimcache — the two program/file-execution-evidence sub-collectors of Gateway #15
+/// phase-1a (docs/gateways/filesystem-system-artifacts.md §6.5). Grouped in one file because both
+/// are "what ran" evidence, but they are two independently fault-isolated RunTier entries in
+/// <see cref="WindowsArtifactsModule"/> — a corrupt Amcache.hve must not take Shimcache down.
+///
+/// Amcache.hve IS a registry hive (parsed via the read-only <c>Registry</c> library surface,
+/// <see cref="WindowsHiveAccess.TryOpenHive"/>). AppCompatCache is a versioned BINARY BLOB inside
+/// the SYSTEM hive value (not a sub-key tree) and is hand-parsed by <see cref="ShimcacheParser"/>.
+/// </summary>
+internal static class AmcacheShimcacheCollector
+{
+    private const string AmcacheSub = "Amcache";
+    private const string ShimcacheSub = "Shimcache";
+    private const int FactCap = 100_000; // defensive; a 256MB hive/blob cannot legitimately exceed this
+
+    // ---- Amcache -----------------------------------------------------------------------------
+
+    public static IReadOnlyList<Fact> CollectAmcache(
+        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, CancellationToken ct)
+    {
+        if (context.HostOs != HostOs.Windows)
+            return Array.Empty<Fact>();
+
+        var amcachePath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows), "AppCompat", "Programs", "Amcache.hve");
+        var hive = WindowsHiveAccess.TryOpenHive(moduleId, context, raw, amcachePath, AmcacheSub);
+        if (hive is null)
+            return Array.Empty<Fact>();
+
+        var facts = new List<Fact>();
+
+        // Modern unified-inventory format (Windows 10 1803+): Root\InventoryApplicationFile\<key>,
+        // NAMED values — unambiguous, high-confidence field mapping (verified against Eric
+        // Zimmerman's AmcacheNew.cs + plaso's amcache.py).
+        var inventoryRoot = hive.GetKey(@"Root\InventoryApplicationFile");
+        if (inventoryRoot is not null)
+        {
+            foreach (var entry in inventoryRoot.SubKeys)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (facts.Count >= FactCap)
+                    break;
+                var values = entry.Values.ToDictionary(v => v.ValueName, v => v.ValueData, StringComparer.OrdinalIgnoreCase);
+                facts.Add(new Fact(moduleId, AmcacheSub, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["schema"] = "modern (Root\\InventoryApplicationFile)",
+                        ["key"] = entry.KeyName,
+                        ["path"] = Get(values, "LowerCaseLongPath"),
+                        ["product_name"] = Get(values, "ProductName"),
+                        ["publisher"] = Get(values, "Publisher"),
+                        ["version"] = Get(values, "Version"),
+                        ["file_version"] = Get(values, "BinFileVersion"),
+                        ["sha1"] = StripSha1Prefix(Get(values, "FileId")),
+                        ["link_date"] = Get(values, "LinkDate"),
+                        ["size_bytes"] = Get(values, "Size"),
+                        ["program_id"] = Get(values, "ProgramId"),
+                        ["key_last_write_utc"] = entry.LastWriteTime?.UtcDateTime.ToString("o"),
+                    }));
+            }
+        }
+
+        // Legacy format (Windows 8/8.1/early Win10): Root\File\{VolumeGuid}\{numbered value-ID key}.
+        // Only the WELL-ESTABLISHED numbered-value IDs (repeated identically across Mandiant's
+        // original writeup, TZWorks, and plaso) are decoded; every other numbered ID is
+        // version-dependent and NOT safe to hardcode — fail closed on those rather than mislabel a
+        // field, matching the Shimcache "unrecognized signature -> empty, not a guess" posture.
+        var fileRoot = hive.GetKey(@"Root\File");
+        if (fileRoot is not null)
+        {
+            foreach (var volumeKey in fileRoot.SubKeys)
+            {
+                foreach (var entry in volumeKey.SubKeys)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (facts.Count >= FactCap)
+                        break;
+                    var values = entry.Values.ToDictionary(v => v.ValueName, v => v.ValueData, StringComparer.OrdinalIgnoreCase);
+                    facts.Add(new Fact(moduleId, AmcacheSub, FactClassification.SystemContextMetric,
+                        new Dictionary<string, string?>
+                        {
+                            ["schema"] = "legacy (Root\\File, high-confidence numbered fields only)",
+                            ["key"] = $"{volumeKey.KeyName}\\{entry.KeyName}",
+                            ["product_name"] = Get(values, "0"),
+                            ["company_name"] = Get(values, "1"),
+                            ["size_bytes"] = Get(values, "6"),
+                            ["path"] = Get(values, "15"),
+                            ["program_id"] = Get(values, "100"),
+                            ["sha1"] = StripSha1Prefix(Get(values, "101")),
+                            ["key_last_write_utc"] = entry.LastWriteTime?.UtcDateTime.ToString("o"),
+                            ["ceiling"] = "legacy Amcache numbered-field IDs beyond 0/1/6/15/100/101 vary by " +
+                                          "Windows build and are deliberately NOT decoded (fail-closed rather " +
+                                          "than guess at an unverified mapping).",
+                        }));
+                }
+            }
+        }
+
+        if (inventoryRoot is null && fileRoot is null)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{AmcacheSub}: neither 'Root\\InventoryApplicationFile' (modern) nor 'Root\\File' (legacy) " +
+                "was found under this hive's Root key — this Amcache.hve may be a schema this collector does " +
+                "not recognize. Empty result, not a guess.");
+
+        return facts;
+    }
+
+    private static string? Get(Dictionary<string, string> values, string key) =>
+        values.TryGetValue(key, out var v) ? v : null;
+
+    /// <summary>Amcache SHA1 fields are conventionally a "0000"-prefixed 40-hex-char SHA1 (44 chars
+    /// total) — strip the prefix so the fact carries a plain hash. Anything shorter/unprefixed is
+    /// passed through as-is rather than mangled.</summary>
+    private static string? StripSha1Prefix(string? raw) =>
+        raw is { Length: >= 44 } && raw.StartsWith("0000", StringComparison.Ordinal) ? raw[4..] : raw;
+
+    // ---- Shimcache -----------------------------------------------------------------------------
+
+    public static IReadOnlyList<Fact> CollectShimcache(
+        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, CancellationToken ct)
+    {
+        if (context.HostOs != HostOs.Windows)
+            return Array.Empty<Fact>();
+
+        var systemPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "config", "SYSTEM");
+        var hive = WindowsHiveAccess.TryOpenHive(moduleId, context, raw, systemPath, ShimcacheSub);
+        if (hive is null)
+            return Array.Empty<Fact>();
+
+        var controlSet = WindowsHiveAccess.ResolveCurrentControlSet(hive, moduleId, context);
+        var key = hive.GetKey($@"{controlSet}\Control\Session Manager\AppCompatCache");
+        var value = key?.Values.FirstOrDefault(v => v.ValueName.Equals("AppCompatCache", StringComparison.OrdinalIgnoreCase));
+        if (value is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{ShimcacheSub}: '{controlSet}\\Control\\Session Manager\\AppCompatCache' value not found in " +
+                "this SYSTEM hive — skipped. Empty result, not a guess.");
+            return Array.Empty<Fact>();
+        }
+
+        var entries = ShimcacheParser.Parse(value.ValueDataRaw);
+        if (entries is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{ShimcacheSub}: AppCompatCache blob header signature was not recognized as Windows 10 — " +
+                "XP/Vista/7/8/8.1 use different entry layouts this v1 parser does not attempt. FAILED CLOSED: " +
+                "empty result rather than a guessed decode.");
+            return Array.Empty<Fact>();
+        }
+
+        var facts = new List<Fact>(Math.Min(entries.Count, FactCap));
+        foreach (var entry in entries.Take(FactCap))
+        {
+            ct.ThrowIfCancellationRequested();
+            facts.Add(new Fact(moduleId, ShimcacheSub, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["path"] = entry.Path,
+                    ["last_modified_utc"] = entry.LastModifiedUtc?.UtcDateTime.ToString("o"),
+                    ["executed_heuristic"] = entry.ExecutedHeuristic?.ToString(),
+                    ["ceiling"] = "Windows 10's execution flag is a heuristic (last 4 bytes of the opaque " +
+                                  "trailing data == 1), NOT a real bitfield like Windows 8.x's InsertFlags — " +
+                                  "treat as supporting evidence only, per Mandiant/EZ.",
+                }));
+        }
+        return facts;
+    }
+}

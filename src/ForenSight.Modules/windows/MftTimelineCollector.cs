@@ -1,0 +1,176 @@
+using ForenSight.Core;
+using MFT;
+using MFT.Attributes;
+using MFT.Other;
+
+namespace ForenSight.Modules.Windows;
+
+/// <summary>
+/// $MFT super-timeline sub-collector for Gateway #15 phase-1c (docs/gateways/
+/// filesystem-system-artifacts.md §1.1/§6.5): walks EVERY allocated FILE record (not just the
+/// path-resolvable subset <see cref="WindowsRawVolumeReader"/>'s own path index keeps) and emits
+/// one Fact per record carrying its <c>$STANDARD_INFORMATION</c> MACB times AND its
+/// <c>$FILE_NAME</c> MACB times SIDE BY SIDE. The $FN-vs-$SI mismatch is a documented timestomp-
+/// detection signal — deciding what a mismatch MEANS is the analyzer layer's job (§6.1); this
+/// collector only emits both timestamp sets as neutral facts.
+///
+/// Reuses <see cref="WindowsRawVolumeReader.OpenMftStream"/> directly (the same bootstrap the raw
+/// reader's own path index uses) rather than re-deriving $MFT's data runs a second time. Structured
+/// parsing is delegated entirely to Eric Zimmerman's <c>MFT</c> 2026.5.1 (MIT) per §6.3 — no
+/// hand-rolled FILE-record parser here (unlike <c>MftDeletedCollector</c>, which predates the raw
+/// reader and had to hand-roll the bootstrap $MFT-record-0 parse itself).
+///
+/// ponytail: this walk does its OWN full <c>new Mft(...)</c> parse rather than sharing the one
+/// <see cref="WindowsRawVolumeReader"/>'s private path index already builds (that index is filtered
+/// — directories and path-unresolvable records dropped — which is wrong for a FULL timeline, so
+/// reuse would need a new shared-parse accessor). If a scan also exercises a sub-collector that
+/// calls <c>TryReadFile</c>/<c>OpenNamedStream</c>, $MFT gets parsed twice in one run. Upgrade path
+/// if profiling ever shows this mattering: expose the raw reader's already-parsed <c>Mft</c>
+/// instance (or its unfiltered <c>FileRecords</c> dictionary) for this collector to reuse directly.
+///
+/// FULL/Lab-tier: this is a genuinely heavy whole-table walk (orders of magnitude more records than
+/// the bounded phase-1a/1b Live artifacts), so every record is converted to a Fact inside its own
+/// try/catch — one hostile/malformed attribute must not discard every record already added.
+/// </summary>
+internal static class MftTimelineCollector
+{
+    private const string Sub = "NTFS $MFT (Full Timeline)";
+
+    // Bounds report/JSON size on a genuinely full walk. A real volume can carry low millions of
+    // FILE records; this is a Lab-tier cap, deliberately higher than phase-1a/1b's bounded Live
+    // artifact caps (e.g. MftDeletedCollector's 200,000), not a triage-scope one.
+    private const int FactCap = 1_000_000;
+
+    public static IReadOnlyList<Fact> Collect(
+        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, CancellationToken ct)
+    {
+        if (context.HostOs != HostOs.Windows)
+            return Array.Empty<Fact>();
+
+        if (raw is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: skipped — the raw-volume reader is unavailable this run (see its own disclosed " +
+                "reason above, e.g. not elevated). $MFT is locked while Windows is running, so there is no " +
+                "standard-API fallback for a FULL timeline walk (unlike the bounded phase-1a/1b artifacts, " +
+                "this needs the whole table at once, not one resolvable path at a time).");
+            return Array.Empty<Fact>();
+        }
+
+        using var mftStream = raw.OpenMftStream();
+        if (mftStream is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: FILE record 0 ($MFT itself) would not parse — skipped (already disclosed by the raw " +
+                "volume reader).");
+            return Array.Empty<Fact>();
+        }
+
+        Mft mft;
+        try
+        {
+            // recoverFromSlack: false — slack-space recovery is Gateway #11/#12 territory (deleted-
+            // file recovery / carving), not this Lab-tier ALLOCATED-record timeline.
+            mft = new Mft(mftStream, recoverFromSlack: false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            // §4.3: a hostile/malformed $MFT must degrade this sub-collector, never crash the whole
+            // module — the same broad catch WindowsRawVolumeReader.PathIndex already applies to this
+            // identical library call (a crafted $MFT has been observed driving it into OOM).
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: parsing the $MFT failed ({ex.GetType().Name}: {ex.Message}) — the table is damaged " +
+                "or malformed. Skipped; other tiers of this scan are unaffected.");
+            return Array.Empty<Fact>();
+        }
+
+        context.Footprint.Record(FootprintKind.Elevation, moduleId,
+            $"{Sub}: parsed the $MFT of this volume ({mft.FileRecords.Count:N0} allocated FILE records) via " +
+            "raw sector reads — no file was opened through the Windows file API, so no artifact's atime was " +
+            "touched. The parse is in-memory and ephemeral; nothing was written to the target or anywhere else.");
+
+        var facts = new List<Fact>();
+        var skipped = 0;
+        foreach (var record in mft.FileRecords.Values)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (facts.Count >= FactCap)
+                break;
+
+            // Per-record isolation — doubly important here (§4.3): a full walk touches orders of
+            // magnitude more records than the bounded phase-1a/1b artifacts, so one hostile
+            // $FILE_NAME/$STANDARD_INFORMATION attribute must not discard every record already added.
+            try
+            {
+                var fact = ToFact(moduleId, record);
+                if (fact is not null)
+                    facts.Add(fact);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception)
+            {
+                skipped++;
+            }
+        }
+
+        if (facts.Count >= FactCap)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: hit the {FactCap:N0}-record cap — the timeline was TRUNCATED. This volume carries " +
+                $"{mft.FileRecords.Count:N0} allocated FILE records in total.");
+        if (skipped > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: {skipped:N0} FILE record(s) could not be converted to a timeline entry (a malformed/" +
+                "hostile $FILE_NAME or $STANDARD_INFORMATION attribute) and were skipped — every other " +
+                "record's entry is unaffected.");
+
+        context.Progress.ReportItems(facts.Count);
+        return facts;
+    }
+
+    /// <summary>One allocated FILE record → one Fact carrying BOTH timestamp sets side by side.
+    /// Null if the record has no resolvable $FILE_NAME (nothing timeline-worthy to emit).
+    /// Deliberately does NOT resolve a full path (that walks the parent chain per-record — the
+    /// exact cyclic-parent-chain hostile-$MFT shape <see cref="WindowsRawVolumeReader"/>'s own path
+    /// index already flags as a risk) — the raw parent record/sequence number is emitted instead,
+    /// joinable against this same walk's other facts by an analyzer/report step if needed.</summary>
+    /// <summary>internal (not private) so the pairing logic — the actual point of this collector —
+    /// is unit-testable against a synthetic FILE record without a live Windows host.</summary>
+    internal static Fact? ToFact(string moduleId, FileRecord record)
+    {
+        var fn = record.GetFileNameAttributeFromFileRecord();
+        if (fn?.FileInfo is null)
+            return null;
+
+        var info = fn.FileInfo;
+        var si = record.Attributes.OfType<StandardInfo>().FirstOrDefault();
+
+        return new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["record_number"] = record.EntryNumber.ToString(),
+                ["sequence_number"] = record.SequenceNumber.ToString(),
+                ["file_name"] = info.FileName,
+                ["is_directory"] = record.IsDirectory() ? "true" : "false",
+                ["parent_record_number"] = info.ParentMftRecord?.MftEntryNumber.ToString(),
+                ["parent_sequence_number"] = info.ParentMftRecord?.MftSequenceNumber.ToString(),
+                ["logical_size_bytes"] = info.LogicalSize.ToString(),
+                ["physical_size_bytes"] = info.PhysicalSize.ToString(),
+                // $STANDARD_INFORMATION MACB — what File Explorer/most tools display, and the field a
+                // naive SetFileTime-based timestomp overwrites.
+                ["si_created_utc"] = IsoOrNull(si?.CreatedOn),
+                ["si_modified_utc"] = IsoOrNull(si?.ContentModifiedOn),
+                ["si_mft_changed_utc"] = IsoOrNull(si?.RecordModifiedOn),
+                ["si_accessed_utc"] = IsoOrNull(si?.LastAccessedOn),
+                // $FILE_NAME MACB — set at create/rename time. A disagreement with $SI above is a
+                // documented timestomp-detection signal; deciding what it MEANS is analyzer territory,
+                // not this collector's (§6.1) — both sets are emitted as plain facts, nothing more.
+                ["fn_created_utc"] = IsoOrNull(info.CreatedOn),
+                ["fn_modified_utc"] = IsoOrNull(info.ContentModifiedOn),
+                ["fn_mft_changed_utc"] = IsoOrNull(info.RecordModifiedOn),
+                ["fn_accessed_utc"] = IsoOrNull(info.LastAccessedOn),
+            });
+    }
+
+    private static string? IsoOrNull(DateTimeOffset? dt) => dt?.UtcDateTime.ToString("O");
+}

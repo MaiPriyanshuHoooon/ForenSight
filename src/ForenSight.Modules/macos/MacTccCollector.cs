@@ -1,0 +1,107 @@
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+
+namespace ForenSight.Modules.MacOS;
+
+/// <summary>
+/// macOS TCC sub-collector for Gateway #15 phase-2a (docs/gateways/filesystem-system-artifacts.md
+/// §1.2 row "TCC"): the per-user and system-wide <c>TCC.db</c> privacy-grant databases — which
+/// app got camera/microphone/full-disk-access/etc, and when. Real SQLite databases, schema
+/// verified on this dev host (table <c>access</c>: service/client/auth_value/last_modified —
+/// last_modified is a plain Unix-epoch integer, NOT the Mac-absolute epoch the other macOS SQLite
+/// artifacts in this suite use).
+///
+/// Same safe-open idiom as every other SQLite artifact in this codebase
+/// (<see cref="BrowserSqliteAcquisition"/>): immutable read-only open on a closed DB, scratch-copy
+/// on a live WAL-mode DB, never a read-write open of the on-target path. The SYSTEM TCC.db
+/// (<c>/Library/Application Support/com.apple.TCC/TCC.db</c>) is root-owned/permission-restricted
+/// on a live host — <see cref="BrowserSqliteAcquisition.OpenAsync"/> already catches that as an
+/// <see cref="UnauthorizedAccessException"/> and returns null with a footprint entry, so this
+/// collector's own elevation disclosure is additive context, not a new failure path.
+/// </summary>
+internal static class MacTccCollector
+{
+    private const string Sub = "Privacy Grants (TCC)";
+    private const int RowCap = 10_000;
+
+    public static async Task<IReadOnlyList<Fact>> CollectAsync(
+        string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
+    {
+        if (context.HostOs != HostOs.MacOS)
+            return Array.Empty<Fact>();
+
+        var facts = new List<Fact>();
+
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrEmpty(home))
+        {
+            var userPath = Path.Combine(home, "Library", "Application Support", "com.apple.TCC", "TCC.db");
+            facts.AddRange(await ReadTccAsync(moduleId, scratchDir, userPath, "user", context, ct));
+        }
+
+        context.Footprint.Record(FootprintKind.Elevation, moduleId,
+            $"{Sub}: system TCC.db read attempted at privilege = " +
+            $"{(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")} — a permission " +
+            "denial there is expected and handled cleanly (skip + disclose), not a crash.");
+        const string systemPath = "/Library/Application Support/com.apple.TCC/TCC.db";
+        facts.AddRange(await ReadTccAsync(moduleId, scratchDir, systemPath, "system", context, ct));
+
+        return facts;
+    }
+
+    private static async Task<IReadOnlyList<Fact>> ReadTccAsync(
+        string moduleId, string scratchDir, string dbPath, string scope, CollectionContext context, CancellationToken ct)
+    {
+        using var conn = await BrowserSqliteAcquisition.OpenAsync(dbPath, scratchDir, moduleId, Sub, context.Footprint, ct);
+        if (conn is null)
+            return Array.Empty<Fact>();
+
+        try
+        {
+            return await ReadAccessRowsAsync(conn, moduleId, scope, dbPath, ct);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            // Hostile/corrupt DB, or a schema drift on a future macOS version — isolate, never crash.
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: '{dbPath}' query failed ({ex.GetType().Name}: {ex.Message}) — skipped.");
+            return Array.Empty<Fact>();
+        }
+    }
+
+    /// <summary>Pure query+column-mapping logic against an already-open connection — unit-testable
+    /// against a synthetic in-memory DB carrying the real <c>access</c> table schema.</summary>
+    internal static async Task<IReadOnlyList<Fact>> ReadAccessRowsAsync(
+        Microsoft.Data.Sqlite.SqliteConnection conn, string moduleId, string scope, string dbPath, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            $"""
+            SELECT service, client, auth_value, last_modified
+            FROM access
+            ORDER BY last_modified DESC
+            LIMIT {RowCap};
+            """;
+        using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["scope"] = scope,
+                    ["service"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                    ["client"] = reader.IsDBNull(1) ? null : reader.GetString(1),
+                    // Raw stored value only — collectors never interpret/score (§6.1). auth_value's
+                    // meaning (0=denied/1=unknown/2=allowed, roughly, version-dependent) is left to
+                    // the analyzer layer, same posture as Shimcache's "executed" flag in phase-1a.
+                    ["auth_value_raw"] = reader.IsDBNull(2) ? null : reader.GetInt64(2).ToString(),
+                    ["last_modified_utc"] = reader.IsDBNull(3)
+                        ? null
+                        : DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(3)).ToString("O"),
+                    ["source_db"] = dbPath,
+                }));
+        }
+        return facts;
+    }
+}

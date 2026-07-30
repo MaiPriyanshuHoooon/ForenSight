@@ -1,6 +1,8 @@
 using ForenSight.Core;
 using ForenSight.Modules.Analyzers;
 using ForenSight.Modules.Crossplatform;
+using ForenSight.Modules.MacOS;
+using ForenSight.Modules.Windows;
 
 namespace ForenSight.Modules;
 
@@ -25,6 +27,10 @@ public static class ModuleRegistration
         registry.Register(new ContentExtractionModule());
         registry.Register(new DeletedFileRecoveryModule());
         registry.Register(new CarvingModule());
+        registry.Register(new WindowsArtifactsModule());
+        registry.Register(new WindowsArtifactsLabModule());
+        registry.Register(new MacArtifactsModule());
+        registry.Register(new MacArtifactsLabModule());
         registry.RegisterAnalyzer(new KeywordHashAnalyzerModule());
         registry.RegisterAnalyzer(new EncryptionSeverityAnalyzer());
         registry.RegisterAnalyzer(new LiveIocAnalyzer());

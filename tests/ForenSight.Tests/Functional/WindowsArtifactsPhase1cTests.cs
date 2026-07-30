@@ -1,0 +1,382 @@
+using System.Buffers.Binary;
+using System.Text;
+using ForenSight.Modules.Windows;
+using MFT;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>
+/// Gateway #15 phase-1c (docs/gateways/filesystem-system-artifacts.md §6.5, table row "1c"):
+/// $MFT super-timeline + $UsnJrnl. EVTX is explicitly OUT OF SCOPE this round (deferred, see the
+/// gateway doc §7) — nothing here tests it.
+///
+///  - <see cref="UsnJrnlCollector.ParseRecord"/>/<see cref="UsnJrnlCollector.WalkBuffer"/>: the
+///    hand-rolled USN_RECORD_V2/V3 parser, against synthetic byte arrays — fail-closed on an
+///    unrecognized MajorVersion and an over-length record, and per-record isolation (a corrupt
+///    record between two valid ones does not lose either valid one).
+///  - <see cref="MftTimelineCollector.ToFact"/>: pairing a FILE record's $STANDARD_INFORMATION and
+///    $FILE_NAME MACB timestamp sets side by side into one Fact — the actual point of this
+///    collector, tested against a synthetic FILE record fed through the real EZ <c>MFT.FileRecord</c>
+///    parser (not re-testing that library itself, just this collector's own pairing/mapping logic).
+///
+/// Never real case data.
+/// </summary>
+public sealed class WindowsArtifactsPhase1cTests
+{
+    // ================================================================================================
+    // UsnJrnlCollector — USN_RECORD_V2/V3 parser
+    // ================================================================================================
+
+    private static byte[] BuildUsnRecordV2(
+        ulong fileRef, ulong parentRef, long usn, long timestamp, uint reason, uint sourceInfo,
+        uint fileAttributes, string fileName, int? recordLengthOverride = null, int padTo8 = 1)
+    {
+        var nameBytes = Encoding.Unicode.GetBytes(fileName);
+        int unpadded = 60 + nameBytes.Length;
+        int length = padTo8 == 1 ? (unpadded + 7) & ~7 : unpadded;
+        var buf = new byte[Math.Max(length, unpadded)];
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0), (uint)(recordLengthOverride ?? length));
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(4), 2);   // MajorVersion
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(6), 0);   // MinorVersion
+        BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(8), fileRef);
+        BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(16), parentRef);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(24), usn);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(32), timestamp);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(40), reason);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(44), sourceInfo);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(48), 0); // SecurityId
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(52), fileAttributes);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(56), (ushort)nameBytes.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(58), 60);
+        nameBytes.CopyTo(buf.AsSpan(60));
+        return buf;
+    }
+
+    private static byte[] BuildUsnRecordV3(ulong fileRefLow, ulong parentRefLow, long usn, string fileName)
+    {
+        var nameBytes = Encoding.Unicode.GetBytes(fileName);
+        int unpadded = 76 + nameBytes.Length;
+        int length = (unpadded + 7) & ~7;
+        var buf = new byte[length];
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0), (uint)length);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(4), 3);   // MajorVersion
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(6), 0);
+        BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(8), fileRefLow);   // FILE_ID_128 low 8
+        BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(16), 0);           // FILE_ID_128 high 8 (unused on NTFS)
+        BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(24), parentRefLow);
+        BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(32), 0);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(40), 999);   // Usn
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(48), DateTime.UtcNow.ToFileTimeUtc());
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(56), (uint)UsnJrnlCollector.UsnReason.FileCreate);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(60), 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(64), 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(68), 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(72), (ushort)nameBytes.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(74), 76);
+        nameBytes.CopyTo(buf.AsSpan(76));
+        return buf;
+    }
+
+    [Fact]
+    public void ParseRecord_V2_ValidRecord_ParsesAllFields()
+    {
+        var buf = BuildUsnRecordV2(
+            fileRef: 0x0002_0000_0000_1234, parentRef: 0x0001_0000_0000_5678, usn: 4096,
+            timestamp: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).ToFileTimeUtc(),
+            reason: (uint)(UsnJrnlCollector.UsnReason.FileCreate | UsnJrnlCollector.UsnReason.Close),
+            sourceInfo: 0, fileAttributes: 0x20, fileName: "evidence.docx");
+
+        var entry = UsnJrnlCollector.ParseRecord(buf, 0, out int recordLength);
+
+        Assert.NotNull(entry);
+        Assert.Equal(2, entry!.MajorVersion);
+        Assert.Equal("evidence.docx", entry.FileName);
+        Assert.Equal(0x0002_0000_0000_1234UL, entry.FileReferenceNumber);
+        Assert.Equal(0x0001_0000_0000_5678UL, entry.ParentFileReferenceNumber);
+        Assert.Equal(4096, entry.Usn);
+        Assert.Equal((uint)(UsnJrnlCollector.UsnReason.FileCreate | UsnJrnlCollector.UsnReason.Close), entry.Reason);
+        Assert.Equal(buf.Length, recordLength);
+    }
+
+    [Fact]
+    public void ParseRecord_V3_ValidRecord_UsesTheWiderFileIdHeader()
+    {
+        var buf = BuildUsnRecordV3(fileRefLow: 0x4321, parentRefLow: 0x8765, usn: 999, fileName: "refs-file.txt");
+
+        var entry = UsnJrnlCollector.ParseRecord(buf, 0, out int recordLength);
+
+        Assert.NotNull(entry);
+        Assert.Equal(3, entry!.MajorVersion);
+        Assert.Equal("refs-file.txt", entry.FileName);
+        Assert.Equal(0x4321UL, entry.FileReferenceNumber);
+        Assert.Equal(0x8765UL, entry.ParentFileReferenceNumber);
+        Assert.Equal(buf.Length, recordLength);
+    }
+
+    [Fact]
+    public void ParseRecord_UnrecognizedMajorVersion_FailsClosed()
+    {
+        var buf = BuildUsnRecordV2(1, 1, 1, 1, 0, 0, 0, "x");
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(4), 7); // an unrecognized MajorVersion
+
+        var entry = UsnJrnlCollector.ParseRecord(buf, 0, out int recordLength);
+
+        Assert.Null(entry);
+        Assert.Equal(0, recordLength);
+    }
+
+    [Fact]
+    public void ParseRecord_RecordLengthPastBuffer_FailsClosedWithoutThrowing()
+    {
+        var buf = BuildUsnRecordV2(1, 1, 1, 1, 0, 0, 0, "x");
+        // Declare a length far larger than the actual buffer — must never be trusted into a read.
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0), 0x7FFFFFFF);
+
+        var entry = UsnJrnlCollector.ParseRecord(buf, 0, out _);
+
+        Assert.Null(entry);
+    }
+
+    [Fact]
+    public void ParseRecord_ZeroRecordLength_IsTheEndOfDataMarkerNotAnError()
+    {
+        var buf = new byte[128]; // all zero — the canonical "no record here" shape
+
+        var entry = UsnJrnlCollector.ParseRecord(buf, 0, out int recordLength);
+
+        Assert.Null(entry);
+        Assert.Equal(0, recordLength);
+    }
+
+    [Fact]
+    public void ParseRecord_TooShortForDeclaredVersion_FailsClosed()
+    {
+        // Claims MajorVersion 3 (needs 76-byte header) but declares a length that only covers a V2-
+        // sized (60-byte) record — an internally inconsistent/crafted record.
+        var buf = BuildUsnRecordV2(1, 1, 1, 1, 0, 0, 0, "");
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(4), 3);
+
+        var entry = UsnJrnlCollector.ParseRecord(buf, 0, out _);
+
+        Assert.Null(entry);
+    }
+
+    [Fact]
+    public void ParseRecord_FileNameOffsetOutOfDeclaredBounds_YieldsEmptyNameNotAThrow()
+    {
+        var buf = BuildUsnRecordV2(1, 1, 1, 1, 0, 0, 0, "readable");
+        // Corrupt FileNameOffset to point past the record's own declared length.
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(58), 60000);
+
+        var entry = UsnJrnlCollector.ParseRecord(buf, 0, out _);
+
+        Assert.NotNull(entry); // the fixed header is still valid — only the name field is untrustworthy
+        Assert.Equal(string.Empty, entry!.FileName);
+    }
+
+    [Fact]
+    public void WalkBuffer_MultipleValidRecords_ParsesAllInOrder()
+    {
+        var r1 = BuildUsnRecordV2(1, 0, 1, 1, (uint)UsnJrnlCollector.UsnReason.FileCreate, 0, 0, "a.txt");
+        var r2 = BuildUsnRecordV2(2, 0, 2, 1, (uint)UsnJrnlCollector.UsnReason.FileDelete, 0, 0, "b.txt");
+        var r3 = BuildUsnRecordV2(3, 0, 3, 1, (uint)UsnJrnlCollector.UsnReason.RenameNewName, 0, 0, "c.txt");
+        var buf = Concat(r1, r2, r3);
+
+        var entries = UsnJrnlCollector.WalkBuffer(buf, 1_000, out int skipped);
+
+        Assert.Equal(0, skipped);
+        Assert.Equal(new[] { "a.txt", "b.txt", "c.txt" }, entries.Select(e => e.FileName));
+    }
+
+    [Fact]
+    public void WalkBuffer_CorruptRecordBetweenTwoValidOnes_IsolatesItAndKeepsBothValidRecords()
+    {
+        var r1 = BuildUsnRecordV2(1, 0, 1, 1, (uint)UsnJrnlCollector.UsnReason.FileCreate, 0, 0, "before.txt");
+        var corrupt = BuildUsnRecordV2(2, 0, 2, 1, 0, 0, 0, "bad.txt");
+        BinaryPrimitives.WriteUInt16LittleEndian(corrupt.AsSpan(4), 99); // unrecognized MajorVersion
+        var r3 = BuildUsnRecordV2(3, 0, 3, 1, (uint)UsnJrnlCollector.UsnReason.FileDelete, 0, 0, "after.txt");
+        var buf = Concat(r1, corrupt, r3);
+
+        var entries = UsnJrnlCollector.WalkBuffer(buf, 1_000, out int skipped);
+
+        Assert.True(skipped > 0);
+        Assert.Contains(entries, e => e.FileName == "before.txt");
+        Assert.Contains(entries, e => e.FileName == "after.txt");
+        Assert.DoesNotContain(entries, e => e.FileName == "bad.txt");
+    }
+
+    [Fact]
+    public void WalkBuffer_TruncatedRecordAfterAValidOne_KeepsTheValidOneAndStopsCleanly()
+    {
+        var r1 = BuildUsnRecordV2(1, 0, 1, 1, (uint)UsnJrnlCollector.UsnReason.FileCreate, 0, 0, "kept.txt");
+        // A record whose header claims more bytes than actually follow it in the buffer.
+        var truncated = new byte[30];
+        BinaryPrimitives.WriteUInt32LittleEndian(truncated.AsSpan(0), 60); // declares a full V2 header
+        BinaryPrimitives.WriteUInt16LittleEndian(truncated.AsSpan(4), 2);
+        var buf = Concat(r1, truncated);
+
+        var entries = UsnJrnlCollector.WalkBuffer(buf, 1_000, out _);
+
+        Assert.Single(entries);
+        Assert.Equal("kept.txt", entries[0].FileName);
+    }
+
+    [Fact]
+    public void WalkBuffer_SparseZeroHoleBetweenRecords_SkipsToTheNextRecordWithoutLosingIt()
+    {
+        var r1 = BuildUsnRecordV2(1, 0, 1, 1, (uint)UsnJrnlCollector.UsnReason.FileCreate, 0, 0, "first.txt");
+        var hole = new byte[4096]; // a large zero-filled gap, as Windows leaves in a sparse $J
+        var r2 = BuildUsnRecordV2(2, 0, 2, 1, (uint)UsnJrnlCollector.UsnReason.FileCreate, 0, 0, "second.txt");
+        var buf = Concat(r1, hole, r2);
+
+        var entries = UsnJrnlCollector.WalkBuffer(buf, 1_000, out int skipped);
+
+        Assert.Equal(0, skipped);
+        Assert.Equal(new[] { "first.txt", "second.txt" }, entries.Select(e => e.FileName));
+    }
+
+    [Fact]
+    public void WalkBuffer_RecordCountCap_StopsAtTheCapWithoutThrowing()
+    {
+        var records = Enumerable.Range(0, 10)
+            .Select(i => BuildUsnRecordV2((ulong)i, 0, i, 1, (uint)UsnJrnlCollector.UsnReason.FileCreate, 0, 0, $"f{i}.txt"))
+            .ToArray();
+        var buf = Concat(records);
+
+        var entries = UsnJrnlCollector.WalkBuffer(buf, maxRecords: 3, out _);
+
+        Assert.Equal(3, entries.Count);
+    }
+
+    private static byte[] Concat(params byte[][] parts)
+    {
+        var total = parts.Sum(p => p.Length);
+        var buf = new byte[total];
+        int pos = 0;
+        foreach (var p in parts)
+        {
+            p.CopyTo(buf, pos);
+            pos += p.Length;
+        }
+        return buf;
+    }
+
+    // ================================================================================================
+    // MftTimelineCollector — $SI/$FN MACB pairing
+    // ================================================================================================
+
+    [Fact]
+    public void ToFact_PairsStandardInformationAndFileNameTimestampsSideBySideWithoutConflatingThem()
+    {
+        var siCreated = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc).ToFileTimeUtc();
+        var siModified = new DateTime(2024, 6, 1, 0, 0, 0, DateTimeKind.Utc).ToFileTimeUtc(); // "timestomped" SI
+        var fnCreated = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc).ToFileTimeUtc();
+        var fnModified = new DateTime(2020, 1, 2, 0, 0, 0, DateTimeKind.Utc).ToFileTimeUtc(); // untouched by the "tool"
+
+        var bytes = BuildFileRecordBytes(
+            "evidence.docx", parentRecord: 42, isDirectory: false,
+            siCreated: siCreated, siModified: siModified, siMftChanged: siCreated, siAccessed: siCreated,
+            fnCreated: fnCreated, fnModified: fnModified, fnMftChanged: fnCreated, fnAccessed: fnCreated);
+        var record = new FileRecord(bytes, 0, recoverFromSlack: false);
+
+        var fact = MftTimelineCollector.ToFact("windows.artifacts.lab", record);
+
+        Assert.NotNull(fact);
+        Assert.Equal("evidence.docx", fact!.Fields["file_name"]);
+        Assert.Equal("false", fact.Fields["is_directory"]);
+        Assert.Equal("42", fact.Fields["parent_record_number"]);
+
+        // Both timestamp sets present, and NOT conflated with each other — the whole point of this
+        // Fact shape (the analyzer, not this collector, decides what a mismatch means).
+        Assert.Equal(DateTime.FromFileTimeUtc(siModified).ToString("O"), fact.Fields["si_modified_utc"]);
+        Assert.Equal(DateTime.FromFileTimeUtc(fnModified).ToString("O"), fact.Fields["fn_modified_utc"]);
+        Assert.NotEqual(fact.Fields["si_modified_utc"], fact.Fields["fn_modified_utc"]);
+        Assert.Equal(DateTime.FromFileTimeUtc(siCreated).ToString("O"), fact.Fields["si_created_utc"]);
+        Assert.Equal(DateTime.FromFileTimeUtc(fnCreated).ToString("O"), fact.Fields["fn_created_utc"]);
+
+        Assert.Equal(ForenSight.Core.FactClassification.SystemContextMetric, fact.Classification);
+    }
+
+    [Fact]
+    public void ToFact_DirectoryRecord_IsFlaggedAsDirectory()
+    {
+        var t = DateTime.UtcNow.ToFileTimeUtc();
+        var bytes = BuildFileRecordBytes(
+            "Documents", parentRecord: 5, isDirectory: true,
+            siCreated: t, siModified: t, siMftChanged: t, siAccessed: t,
+            fnCreated: t, fnModified: t, fnMftChanged: t, fnAccessed: t);
+        var record = new FileRecord(bytes, 0, recoverFromSlack: false);
+
+        var fact = MftTimelineCollector.ToFact("windows.artifacts.lab", record);
+
+        Assert.NotNull(fact);
+        Assert.Equal("true", fact!.Fields["is_directory"]);
+    }
+
+    /// <summary>Build a synthetic 1024-byte NTFS FILE record with BOTH $STANDARD_INFORMATION and
+    /// $FILE_NAME carrying their own independent 4-timestamp MACB sets — adapted from
+    /// DeletedFileRecoveryTests.BuildFileRecord (same fixup/attribute-header shape, the same raw
+    /// on-disk layout the real EZ <c>MFT.FileRecord</c> parses), extended here to populate the
+    /// $FILE_NAME attribute's own timestamps (that test's synthetic record leaves them zero, since
+    /// the hand-rolled MftDeletedCollector parser it feeds never reads them).</summary>
+    private static byte[] BuildFileRecordBytes(
+        string fileName, long parentRecord, bool isDirectory,
+        long siCreated, long siModified, long siMftChanged, long siAccessed,
+        long fnCreated, long fnModified, long fnMftChanged, long fnAccessed)
+    {
+        var rec = new byte[1024];
+        "FILE"u8.CopyTo(rec);
+        BinaryPrimitives.WriteUInt16LittleEndian(rec.AsSpan(0x04), 0x30); // USA offset
+        BinaryPrimitives.WriteUInt16LittleEndian(rec.AsSpan(0x06), 3);    // USA count (1 USN + 2 sectors)
+        BinaryPrimitives.WriteUInt16LittleEndian(rec.AsSpan(0x14), 0x38); // first attribute offset
+        ushort flags = (ushort)(0x01 | (isDirectory ? 0x02 : 0x00));      // in-use [+ directory]
+        BinaryPrimitives.WriteUInt16LittleEndian(rec.AsSpan(0x16), flags);
+        BinaryPrimitives.WriteUInt32LittleEndian(rec.AsSpan(0x1C), 1024); // allocated size
+
+        // Fixup: USN=0x0001 — same working shape DeletedFileRecoveryTests.BuildFileRecord already uses.
+        BinaryPrimitives.WriteUInt16LittleEndian(rec.AsSpan(0x30), 0x0001);
+        BinaryPrimitives.WriteUInt16LittleEndian(rec.AsSpan(0x32), 0xAAAA);
+        BinaryPrimitives.WriteUInt16LittleEndian(rec.AsSpan(0x34), 0xBBBB);
+        BinaryPrimitives.WriteUInt16LittleEndian(rec.AsSpan(510), 0x0001);
+        BinaryPrimitives.WriteUInt16LittleEndian(rec.AsSpan(1022), 0x0001);
+
+        // $STANDARD_INFORMATION @ 0x38, content @ +24: created/modified/mftchanged/accessed, 8 bytes each.
+        int p = 0x38;
+        BinaryPrimitives.WriteUInt32LittleEndian(rec.AsSpan(p), 0x10);
+        BinaryPrimitives.WriteUInt32LittleEndian(rec.AsSpan(p + 4), 72);
+        BinaryPrimitives.WriteUInt32LittleEndian(rec.AsSpan(p + 0x10), 48);
+        BinaryPrimitives.WriteUInt16LittleEndian(rec.AsSpan(p + 0x14), 24);
+        BinaryPrimitives.WriteInt64LittleEndian(rec.AsSpan(p + 24), siCreated);
+        BinaryPrimitives.WriteInt64LittleEndian(rec.AsSpan(p + 32), siModified);
+        BinaryPrimitives.WriteInt64LittleEndian(rec.AsSpan(p + 40), siMftChanged);
+        BinaryPrimitives.WriteInt64LittleEndian(rec.AsSpan(p + 48), siAccessed);
+        p += 72;
+
+        // $FILE_NAME @ p, content @ +24: parentRef(8) + created/modified/mftchanged/accessed (8 each) +
+        // allocated(8) + real(8) + nameLen(1@64) + ns(1@65) + name.
+        var nameBytes = Encoding.Unicode.GetBytes(fileName);
+        int fnContent = 66 + nameBytes.Length;
+        int fnLen = (24 + fnContent + 7) & ~7;
+        BinaryPrimitives.WriteUInt32LittleEndian(rec.AsSpan(p), 0x30);
+        BinaryPrimitives.WriteUInt32LittleEndian(rec.AsSpan(p + 4), (uint)fnLen);
+        BinaryPrimitives.WriteUInt32LittleEndian(rec.AsSpan(p + 0x10), (uint)fnContent);
+        BinaryPrimitives.WriteUInt16LittleEndian(rec.AsSpan(p + 0x14), 24);
+        int c = p + 24;
+        BinaryPrimitives.WriteInt64LittleEndian(rec.AsSpan(c), parentRecord);
+        BinaryPrimitives.WriteInt64LittleEndian(rec.AsSpan(c + 8), fnCreated);
+        BinaryPrimitives.WriteInt64LittleEndian(rec.AsSpan(c + 16), fnModified);
+        BinaryPrimitives.WriteInt64LittleEndian(rec.AsSpan(c + 24), fnMftChanged);
+        BinaryPrimitives.WriteInt64LittleEndian(rec.AsSpan(c + 32), fnAccessed);
+        BinaryPrimitives.WriteInt64LittleEndian(rec.AsSpan(c + 40), 4096); // allocated size
+        BinaryPrimitives.WriteInt64LittleEndian(rec.AsSpan(c + 48), 2048); // real size
+        rec[c + 64] = (byte)fileName.Length;
+        rec[c + 65] = 1; // Win32 namespace
+        nameBytes.CopyTo(rec.AsSpan(c + 66));
+        p += fnLen;
+
+        BinaryPrimitives.WriteUInt32LittleEndian(rec.AsSpan(p), 0xFFFFFFFF); // end marker
+        BinaryPrimitives.WriteUInt32LittleEndian(rec.AsSpan(0x18), (uint)(p + 4)); // used size
+        return rec;
+    }
+}

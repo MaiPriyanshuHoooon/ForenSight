@@ -146,4 +146,25 @@
     <PackageReference Include="MFT" Version="2026.5.1" />
   </ItemGroup>
 
+  <!-- Gateway #15 phase-1a (docs/gateways/filesystem-system-artifacts.md §6.5, table row "1a"):
+       Prefetch (*.pf run-history) and Registry (Amcache.hve / SYSTEM / SOFTWARE / NTUSER.DAT hive
+       parsing for Shimcache/USBSTOR/MountedDevices/Run-keys) — both Eric Zimmerman, MIT, in-process
+       per §6.3 ("reuse vetted external code, do NOT hand-roll a parser where a vetted library
+       exists"). Shimcache itself is the one exception: AppCompatCache is a versioned BINARY BLOB
+       inside the SYSTEM hive value, not a sub-key tree, so it is hand-parsed by ShimcacheParser.cs
+       against the SAME parser-hardening bar (bounded, fails closed on an unrecognized signature) —
+       deliberately NOT the `AppCompatCache` NuGet package, whose tree drags in NFluent (a unit-test
+       assertion library) and AlphaFS.New (P/Invoke-heavy), both hostile to a NativeAOT single-file
+       forensic binary.
+
+       Registry.dll carries WRITE-capable APIs (File.WriteAllBytes, ExportToReg, BootRecover,
+       ProcessTransactionLogs — transaction-log hive-repair-and-write-back). This suite calls ONLY
+       its read-only surface (RegistryHive.ParseHive/GetKey, RegistryKey.SubKeys/Values) — see
+       WindowsHiveAccess.TryOpenHive, the single call site that opens a hive, for the enforced
+       boundary. Never call ExportDataToCommonFormat/ProcessTransactionLogs/RegistrySkeleton.Write. -->
+  <ItemGroup>
+    <PackageReference Include="Prefetch" Version="2026.5.2" />
+    <PackageReference Include="Registry" Version="2026.5.0" />
+  </ItemGroup>
+
 </Project>

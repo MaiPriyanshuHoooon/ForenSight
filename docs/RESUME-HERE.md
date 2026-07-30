@@ -21,13 +21,59 @@ _Last updated: 2026-07-30._
 > and is **unverified** (a classifier outage blocked the rebuild); re-run `dotnet build ForenSight.sln
 > --no-restore` + `FactFilterTests` to confirm. (2) Nothing in this session is committed.
 >
-> **▶ NEXT BUILD (deferred to a later session by user, 2026-07-30):** Gateway **#15 — OS Filesystem &
-> System-Artifacts Suite (all 3 OSes)** is **APPROVED** (Option B, Q1–Q6 locked — see
-> `docs/gateways/filesystem-system-artifacts.md` §6). Do NOT write code yet. **Build sequence:**
-> raw-volume/sector reader (bypasses Windows file locks, zero `atime` footprint; standard API = disclosed
-> fallback only) → **phase-1a Windows Live slice = Prefetch + Amcache/Shimcache + Registry USBSTOR/
-> MountedDevices + Run-keys** → rest of Windows Live → Windows Lab (MFT/UsnJrnl/EVTX) → macOS tier →
-> Linux tier. **Reuse Eric Zimmerman / MIT / Apache parser libraries in-process — no in-house parsers.**
+> **▶ IN PROGRESS: Gateway #15 — OS Filesystem & System-Artifacts Suite (all 3 OSes).** APPROVED
+> (Option B, Q1–Q6 locked). **Phase-0 (Windows raw-volume/sector reader) is BUILT** — full status in
+> `docs/gateways/filesystem-system-artifacts.md` §7. Verified 2026-07-30: build 0 errors,
+> **474 passed / 1 failed / 475 total** (the 1 is the pre-existing host-state `VirtualBox
+> VMs/container.dat` `EncryptionFileTriageCliIntegrityTests`, NOT this work).
+>
+> **⚠ Gate state — READ THIS:** the first gate round returned **NOT APPROVED** from BOTH opus gates
+> (5 blocking defects total). All 5 were **fixed and self-verified** (guards confirmed load-bearing by
+> deletion). The **re-gate did NOT complete** — both agents died on the session token limit. Partial
+> signal only: the reviewer confirmed *"All 6 theory cases go red with the guards removed"* before
+> dying. **No formal gate verdict exists on phase-0.** Per the new batched-gate directive this rolls
+> into the all-three-OS gate round.
+>
+> **▶ REVISED BUILD ORDER (user, 2026-07-30):** build **all three OS tiers FIRST**, then ONE batched
+> test/review/audit round over all three. **Phase-1a (Prefetch/Amcache-Shimcache/USBSTOR-MountedDevices/
+> Run-keys) and Phase-1b (LNK/JumpLists, Scheduled Tasks) are BUILT** — both fold into the same
+> `windows.artifacts` module. **Phase-1c ($MFT super-timeline + $UsnJrnl) is BUILT** as a SEPARATE
+> new module `windows.artifacts.lab` (FULL tier, Lab-Mode-gated) — mirrors the carving-split-from-
+> deletedfiles precedent. **EVTX explicitly DEFERRED this round** (user decision — no offline-
+> mirrorable EVTX library, hand-rolling binary-XML judged too risky to do implicitly; marked
+> `ponytail:` in `WindowsArtifactsLabModule`, a future separately-gated decision). Build 0 errors;
+> full suite **515/516** tests (1 pre-existing unrelated host-state failure; baseline was 501/502,
+> this round added 14 passing tests, 0 new failures). Full notes in
+> `docs/gateways/filesystem-system-artifacts.md` §7 "Phase-1c notes". **Phase-2a (macOS Live: persistence
+> + knowledgeC/quarantine + TCC + recent/MRU + shell history + install/mount) is BUILT** as `macos.artifacts`
+> (STANDARD tier, source-only). Build 0 errors; full suite **536/537** (same pre-existing host-state
+> failure). Full notes in §7 "Phase-2a notes" — a few sub-artifacts got reduced-scope or deferred
+> treatment (disclosed in-code): login items/`*.sfl2` (NSKeyedArchiver, string-only recovery),
+> `.DS_Store`/`recentitems.plist`/disk-arb log/Gatekeeper DB (deferred, documented reasons). NOT
+> committed; licence bundle NOT yet regenerated (deferred to after all 3 tiers, batched). **Flag for
+> the batched security audit:** `OpenMcdf` 2.3.0 (reused for JumpLists) carries 2 moderate NuGet
+> advisories (NU1902) — not blocking, note for the security-auditor. **Phase-2b (macOS Lab: FSEvents)
+> is BUILT** as `macos.artifacts.lab` (FULL tier, Lab-Mode-gated), mirroring `windows.artifacts.lab`'s
+> split-module shape. Hand-rolled `FsEventsParser` (DLS1/DLS2 page+record format, verified against the
+> libyal `dtformats` public spec) + `FsEventsCollector` (targeted `/.fseventsd` + `/Volumes/*/.fseventsd`
+> enumeration, gzip-decompress with a zip-bomb-defense cap). Spotlight and Unified Logs were
+> investigated and explicitly DEFERRED (same posture as EVTX) — both are proprietary/largely-
+> unreverse-engineered-in-any-official-spec formats with no offline-mirrorable library; Unified Logs is
+> the bigger of the two remaining lifts (chunked+compressed+cross-referenced against separate uuidtext/
+> dsc caches). Marked `ponytail:` in `MacArtifactsLabModule`. Build 0 errors; full suite **551/552**
+> (baseline was 536/537, this round added 15 passing tests, 0 new failures; the 1 failure is the same
+> pre-existing host-state `EncryptionFileTriageCliIntegrityTests` VirtualBox issue). Full notes in
+> `docs/gateways/filesystem-system-artifacts.md` §7 "Phase-2b notes". NOT committed; licence bundle NOT
+> yet regenerated (batched). Remaining: Linux tier → licence regen → batched GATE.
+>
+> **▶ MODEL DIRECTIVE (user, 2026-07-30, cost-driven):** **ALL coding = sonnet** (incl. `core-backend`
+> and `heavy-modules`, previously opus). **opus ONLY for `test-engineer` / `code-reviewer` /
+> `security-auditor`.** Design/planning = fable (`gateway-researcher`). See `docs/agent-map.md`.
+>
+> **▶ Phase-1a prerequisite — DONE:** `Registry` 2026.5.0 and `Prefetch` 2026.5.2 PackageReferences are
+> re-added (read-only surface of `Registry` only — no write paths called). Shimcache is a hand-rolled
+> blob parser (`ShimcacheParser.cs`), NOT the `AppCompatCache` package, per the NFluent/AlphaFS.New
+> rejection.
 >
 > Also still open: Gateway **#14 (Encrypted-Content Sweep)** drafted+awaiting-approval; Critical-Hits UI +
 > thumbnails and Scan Templates (§13.1) have no gateway yet; the deferred **GUI live-scan facts grid**

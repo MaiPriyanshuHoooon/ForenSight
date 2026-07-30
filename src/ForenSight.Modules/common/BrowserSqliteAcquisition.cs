@@ -126,4 +126,19 @@ internal static class BrowserSqliteAcquisition
         try { return DateTimeOffset.UnixEpoch.AddTicks(microsecondsSince1970.Value * 10); }
         catch (ArgumentOutOfRangeException) { return null; }
     }
+
+    private static readonly DateTimeOffset MacAbsoluteEpoch = new(2001, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>Apple "Core Data" / Cocoa epoch (seconds since 2001-01-01 UTC — used by
+    /// knowledgeC.db's ZSTARTDATE/ZENDDATE, QuarantineEventsV2's LSQuarantineTimeStamp, and every
+    /// bplist <c>date</c> object) → UTC. Shared here rather than re-derived per Gateway #15
+    /// macOS sub-collector (Safari's browser collector has its own private copy of this same
+    /// conversion predating this shared helper — not touched, out of scope for this round).</summary>
+    public static DateTimeOffset? FromMacAbsoluteTime(double? secondsSince2001)
+    {
+        if (secondsSince2001 is null || double.IsNaN(secondsSince2001.Value) || double.IsInfinity(secondsSince2001.Value))
+            return null;
+        try { return MacAbsoluteEpoch.AddSeconds(secondsSince2001.Value); }
+        catch (ArgumentOutOfRangeException) { return null; }
+    }
 }

@@ -331,6 +331,118 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         }
     }
 
+    /// <summary>
+    /// Open a NAMED alternate data stream of an absolute Windows path (e.g. Gateway #15 phase-1c's
+    /// <c>$Extend\$UsnJrnl</c> file's own <c>:$J</c> stream) as a seekable read-only stream over its
+    /// raw cluster runs — the $UsnJrnl-shaped sibling of <see cref="OpenMftStream"/>. Unlike
+    /// <see cref="TryReadFile"/> (a bounded in-memory byte[] of the file's UNNAMED $DATA), this hands
+    /// back a STREAM: a named stream like <c>$UsnJrnl:$J</c> is realistically hundreds of MB to
+    /// multiple GB and must not be materialized whole here — the caller bounds its own read.
+    /// </summary>
+    /// <remarks>
+    /// Applies the identical refuse-rather-than-guess checks as <see cref="TryReadFile"/>
+    /// ($ATTRIBUTE_LIST / Sparse-Compressed-Encrypted / non-zero starting-VCN / short run coverage).
+    /// This matters especially here: Windows commonly marks <c>$UsnJrnl:$J</c> SPARSE as the journal
+    /// wraps, and this method refuses that rather than reassemble clusters that may include holes the
+    /// EZ <c>DataRun</c> type cannot reliably distinguish from a real zero-delta run (§6.2 caller
+    /// contract). The caller then takes its OWN disclosed standard-file-API fallback, which correctly
+    /// reads sparse data because the OS — not raw cluster math — resolves the holes.
+    /// </remarks>
+    public Stream? OpenNamedStream(string moduleId, CollectionContext context, string windowsAbsolutePath, string streamName)
+    {
+        var index = PathIndex(moduleId, context);
+        if (index is null)
+            return null; // already disclosed once by PathIndex
+
+        var key = NormalizePath(windowsAbsolutePath);
+        if (key is null || !index.TryGetValue(key, out var record))
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                "no allocated $MFT record resolves to that path on this volume");
+            return null;
+        }
+
+        // Same $ATTRIBUTE_LIST refusal as TryReadFile: an extension-record-spanning file's named
+        // streams may live in a record this parser never sees.
+        if (record.Attributes.Any(a => a.AttributeType == AttributeType.AttributeList))
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                "its $MFT record uses an $ATTRIBUTE_LIST (its attributes span multiple FILE records) — a " +
+                "named stream in an extension record would be missed by this parser");
+            return null;
+        }
+
+        var data = record.Attributes.OfType<Data>().FirstOrDefault(a => string.Equals(a.Name, streamName, StringComparison.Ordinal));
+        if (data is null)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath, $"its $MFT record carries no named '{streamName}' data stream");
+            return null;
+        }
+
+        if (data.ResidentData is { Data: { } resident })
+            return new MemoryStream(resident, writable: false);
+
+        var nonResident = data.NonResidentData;
+        if (nonResident is null)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath, $"its '{streamName}' stream is neither resident nor non-resident");
+            return null;
+        }
+
+        // Refuse Sparse/Compressed/Encrypted OUTRIGHT — see the remarks above. Checked BEFORE run
+        // accumulation, same order TryReadFile uses for the identical reason.
+        if (data.AttributeDataFlag != 0)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                $"its '{streamName}' stream is {data.AttributeDataFlag} — raw cluster reassembly does not " +
+                "decompress, de-sparse, or decrypt, and returning the raw clusters would be silently wrong");
+            return null;
+        }
+
+        if (nonResident.StartingVirtualClusterNumber != 0)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                $"its '{streamName}' stream's first fragment starts at VCN {nonResident.StartingVirtualClusterNumber}, not 0 — " +
+                "this is a continuation fragment, so the bytes before it are in another FILE record");
+            return null;
+        }
+
+        var actualSize = (long)nonResident.ActualSize;
+        if (actualSize < 0)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath, $"its '{streamName}' stream declares a negative size");
+            return null;
+        }
+
+        var runs = new List<(long LengthClusters, long StartLcn)>(nonResident.DataRuns.Count);
+        long lcn = 0;
+        foreach (var run in nonResident.DataRuns)
+        {
+            lcn += run.ClusterOffset;
+            if (lcn < 0)
+                break; // corrupt run list — stop rather than seek to a negative volume offset
+            runs.Add(((long)run.ClustersInRun, lcn));
+        }
+        if (runs.Count == 0)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath, $"its '{streamName}' stream's cluster-run list is empty or corrupt");
+            return null;
+        }
+
+        var stream = OpenRunStream(runs, actualSize);
+        // Same coverage-check contract as TryReadFile: the runs must cover the WHOLE declared size,
+        // or this would silently hand back a truncated stream indistinguishable from a complete one.
+        if (stream.Length < actualSize)
+        {
+            stream.Dispose();
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                $"its '{streamName}' stream's cluster runs cover only {stream.Length:N0} of the {actualSize:N0} " +
+                "declared bytes — the raw route can only produce a TRUNCATED body");
+            return null;
+        }
+        return stream;
+    }
+
     /// <summary>The absolute-path → FILE-record index, built once per instance from a single $MFT
     /// parse. Null (disclosed once) if the $MFT cannot be read or parsed.</summary>
     private Dictionary<string, FileRecord>? PathIndex(string moduleId, CollectionContext context)

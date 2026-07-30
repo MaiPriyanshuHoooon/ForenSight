@@ -1,0 +1,124 @@
+using ForenSight.Core;
+using Registry;
+
+namespace ForenSight.Modules.Windows;
+
+/// <summary>
+/// Run/RunOnce persistence sub-collector for Gateway #15 phase-1a: reads the ON-DISK
+/// <c>SOFTWARE</c> hive (HKLM Run/RunOnce) and every user's <c>NTUSER.DAT</c> hive (HKCU
+/// Run/RunOnce) directly — NOT the live registry (that surface is already covered, differently,
+/// by <c>WindowsLiveIocCollector.ScanRunKeys</c> via <c>Microsoft.Win32.Registry</c> for a RUNNING
+/// system). This collector's value is reading the persistence entries straight off hive FILES, the
+/// same posture as the rest of this suite: works dead-box, bypasses any lock, no live-registry
+/// dependency.
+/// </summary>
+internal static class RunKeysCollector
+{
+    private const string Sub = "Run Keys";
+    private const int MaxUserProfiles = 200; // defensive; targeted enumeration, not a full-disk crawl
+
+    private static readonly string[] RunKeyPaths =
+    {
+        @"Microsoft\Windows\CurrentVersion\Run",
+        @"Microsoft\Windows\CurrentVersion\RunOnce",
+    };
+
+    public static IReadOnlyList<Fact> Collect(
+        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, CancellationToken ct)
+    {
+        if (context.HostOs != HostOs.Windows)
+            return Array.Empty<Fact>();
+
+        var facts = new List<Fact>();
+        var windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+
+        // HKLM — SOFTWARE hive.
+        var softwarePath = Path.Combine(windowsDir, "System32", "config", "SOFTWARE");
+        var softwareHive = WindowsHiveAccess.TryOpenHive(moduleId, context, raw, softwarePath, Sub);
+        if (softwareHive is not null)
+        {
+            foreach (var runPath in RunKeyPaths)
+                ScanRunKey(moduleId, softwareHive, "HKLM", runPath, facts);
+        }
+
+        // HKCU — every user profile's NTUSER.DAT. Enumerate the Users root (derived from the
+        // CURRENT user's profile path, never a hardcoded "C:\Users") — targeted, single-level
+        // enumeration, exactly the "Directory.EnumerateFiles on high-value paths, never a
+        // sequential full-disk crawl" discipline this suite follows everywhere else.
+        var usersRoot = Directory.GetParent(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))?.FullName;
+        if (usersRoot is null || !Directory.Exists(usersRoot))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: could not resolve a Users root directory — per-user NTUSER.DAT scan skipped.");
+            return facts;
+        }
+
+        IReadOnlyList<string> userDirs;
+        try
+        {
+            userDirs = Directory.EnumerateDirectories(usersRoot).Take(MaxUserProfiles).ToList();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: listing '{usersRoot}' failed ({ex.GetType().Name}) — per-user scan skipped.");
+            return facts;
+        }
+
+        foreach (var userDir in userDirs)
+        {
+            ct.ThrowIfCancellationRequested();
+            var ntUserPath = Path.Combine(userDir, "NTUSER.DAT");
+            var userName = Path.GetFileName(userDir);
+
+            // Not every directory under Users has an NTUSER.DAT (Public, Default profiles that
+            // never logged on, etc.) — a missing/unreadable file here is normal, not an error, so
+            // it is isolated per-user rather than escalated.
+            var bytes = WindowsHiveAccess.TryReadFileBytes(moduleId, context, raw, ntUserPath);
+            if (bytes is null)
+                continue;
+
+            RegistryHive userHive;
+            try
+            {
+                userHive = new RegistryHive(bytes, ntUserPath);
+                if (!userHive.ParseHive())
+                    continue;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Isolate ONE corrupt NTUSER.DAT from the rest of the users (§4.3) — a hostile or
+                // damaged profile hive must not stop the whole Run-keys tier.
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{Sub}: NTUSER.DAT for '{userName}' failed to parse ({ex.GetType().Name}) — skipped, " +
+                    "other users' hives unaffected.");
+                continue;
+            }
+
+            foreach (var runPath in RunKeyPaths)
+                ScanRunKey(moduleId, userHive, $"HKCU ({userName})", runPath, facts);
+        }
+
+        return facts;
+    }
+
+    private static void ScanRunKey(string moduleId, RegistryHive hive, string hiveLabel, string keyPath, List<Fact> facts)
+    {
+        var key = hive.GetKey(keyPath);
+        if (key is null)
+            return; // no Run entries under this key is normal, not an error
+
+        foreach (var value in key.Values)
+        {
+            facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["hive"] = hiveLabel,
+                    ["key"] = keyPath,
+                    ["name"] = value.ValueName,
+                    ["command"] = value.ValueData,
+                    ["key_last_write_utc"] = key.LastWriteTime?.UtcDateTime.ToString("o"),
+                }));
+        }
+    }
+}

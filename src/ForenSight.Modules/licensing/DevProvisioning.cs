@@ -40,13 +40,28 @@ internal static class DevProvisioning
             { "crossplatform.browser", "crossplatform.encryption", "crossplatform.liveioc",
               // crossplatform.deletedfiles (Gateway #11): trash/Recycle-Bin + NTFS $MFT deleted-entry
               // recovery — a core triage collector, same tier as Browser Artifacts.
-              "crossplatform.deletedfiles" };
+              "crossplatform.deletedfiles",
+              // windows.artifacts (Gateway #15 phase-1a): Prefetch/Amcache/Shimcache/USBSTOR/
+              // MountedDevices/Run-keys — Live-tier per docs/gateways/filesystem-system-artifacts.md
+              // §6 Q6 ("Live-tier artifacts are STANDARD"; the Lab-tier MFT/EVTX timeline parsers
+              // will be FULL later, not built yet).
+              "windows.artifacts",
+              // macos.artifacts (Gateway #15 phase-2a): persistence/execution-usage/TCC/recent-MRU/
+              // shell-history/install-Gatekeeper — the macOS Live-tier counterpart to
+              // windows.artifacts, same STANDARD placement per §6 Q6.
+              "macos.artifacts" };
         // crossplatform.contentextraction (Gateway #9): a Lab-Mode-only, explicit-opt-in heavy
         // module (document parsing + OCR) — same FULL-tier-only placement as RAM acquisition.
         // crossplatform.carving (Gateway #12): Lab-Mode-only, explicit-opt-in deep signature carving —
         // same FULL-tier-only placement as RAM acquisition and content extraction.
+        // windows.artifacts.lab (Gateway #15 phase-1c): the full $MFT super-timeline + $UsnJrnl walk —
+        // Lab-Mode-gated heavy/whole-artifact parsers per §6.6, same FULL-tier placement as the other
+        // Lab-only modules above (distinct from windows.artifacts' STANDARD Live-tier subset).
+        // macos.artifacts.lab (Gateway #15 phase-2b): the FSEvents directory parse — Lab-Mode-gated,
+        // same FULL-tier placement as windows.artifacts.lab (its macOS counterpart).
         var full = new List<string>(standard)
-            { "crossplatform.ramacquisition", "crossplatform.contentextraction", "crossplatform.carving" };
+            { "crossplatform.ramacquisition", "crossplatform.contentextraction", "crossplatform.carving",
+              "windows.artifacts.lab", "macos.artifacts.lab" };
         return new EntitlementTable(
             new Dictionary<string, List<string>>
             {
