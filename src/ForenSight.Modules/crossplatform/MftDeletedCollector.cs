@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Crossplatform;
 
@@ -46,7 +47,7 @@ internal static class MftDeletedCollector
             return Array.Empty<Fact>();
         }
 
-        var drive = DriveLetter(context.TargetPath);
+        var drive = RawVolume.DriveLetter(context.TargetPath);
         if (drive is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -81,28 +82,40 @@ internal static class MftDeletedCollector
 
     private static void ReadMft(string moduleId, Stream vol, CollectionContext context, List<Fact> facts, CancellationToken ct)
     {
-        var boot = ReadAt(vol, 0, 512);
-        if (boot is null || boot.Length < 0x50)
+        // $Boot geometry is shared with WindowsRawVolumeReader — one parse, one set of range checks
+        // (NtfsBootSector). This ALSO closes a real gap: the OEM-ID check inside TryParse means a
+        // FAT32/exFAT/ReFS volume is now rejected instead of having its BPB misread as an MFT
+        // location and walked as garbage FILE records.
+        var boot = RawVolume.ReadAt(vol, 0, 512);
+        if (boot is null)
+        {
+            // Distinct from "not NTFS": we never got to look. Conflating the two would put a false
+            // filesystem-type claim into the evidence record.
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "NTFS $MFT recovery: sector 0 of the raw volume could not be READ (I/O error or the " +
+                "handle addresses nothing). The filesystem type is therefore UNKNOWN — this is not a " +
+                "finding that the volume is non-NTFS. Empty result set; the trash tier is unaffected.");
             return;
-        var bytesPerSector = BinaryPrimitives.ReadUInt16LittleEndian(boot.AsSpan(0x0B));
-        int sectorsPerCluster = boot[0x0D];
-        if (bytesPerSector == 0 || sectorsPerCluster == 0)
+        }
+        var geometry = NtfsBootSector.TryParse(boot);
+        if (geometry is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "NTFS $MFT recovery: the raw volume's sector 0 is not a valid NTFS $Boot (wrong OEM ID or " +
+                "out-of-range geometry) — the volume is not NTFS, or the boot sector is damaged. The raw " +
+                "$MFT tier is NTFS-only in v1, so it returned an empty result set rather than parsing " +
+                "non-NTFS structures as if they were FILE records. The trash tier is unaffected.");
             return;
-        long bytesPerCluster = (long)bytesPerSector * sectorsPerCluster;
-        var mftLcn = BinaryPrimitives.ReadInt64LittleEndian(boot.AsSpan(0x30));
-
-        // Record size: clusters-per-record if positive; 2^(-v) bytes if the signed byte is negative
-        // (the usual encoding — 0xF6 = -10 → 1024 bytes).
-        sbyte perRecord = unchecked((sbyte)boot[0x40]);
-        int recordSize = perRecord >= 0 ? perRecord * (int)bytesPerCluster : 1 << (-perRecord);
-        if (recordSize is < 256 or > (1 << 20))
-            return;
+        }
+        long bytesPerCluster = geometry.BytesPerCluster;
+        var mftLcn = geometry.MftLcn;
+        int recordSize = geometry.RecordSize;
 
         var mftStart = mftLcn * bytesPerCluster;
 
         // Record 0 is $MFT itself; its $DATA data runs tell us where the whole (possibly fragmented)
         // $MFT lives. Fall back to a single contiguous run from mftStart if record 0 won't parse.
-        var record0 = ReadAt(vol, mftStart, recordSize);
+        var record0 = RawVolume.ReadAt(vol, mftStart, recordSize);
         var parsed0 = record0 is null ? null : ParseRecord(record0, 0);
         IReadOnlyList<(long LengthClusters, long StartLcn)> runs =
             parsed0?.DataRuns is { Count: > 0 } r ? r : new[] { (long.MaxValue / bytesPerCluster, mftLcn) };
@@ -120,7 +133,7 @@ internal static class MftDeletedCollector
                 if (scanned++ >= RecordScanCap || facts.Count >= FactCap)
                     return;
 
-                var raw = ReadAt(vol, runByteStart + off, recordSize);
+                var raw = RawVolume.ReadAt(vol, runByteStart + off, recordSize);
                 if (raw is null)
                     break; // read past end of volume for this run
                 var rec = ParseRecord(raw, scanned - 1);
@@ -309,7 +322,13 @@ internal static class MftDeletedCollector
                 break;
             int lenBytes = header & 0x0F;
             int offBytes = (header >> 4) & 0x0F;
-            if (lenBytes == 0 || i + lenBytes + offBytes > runs.Length)
+            // Both fields are NIBBLES (0-15), but only 0-8 can fit a long. Above 8 the shifts below
+            // silently mask their count: `(long)b << (8*8)` wraps to a shift of 0 and corrupts the
+            // low byte, and `64 - offBytes*8` goes NEGATIVE (offBytes=15 -> -56, which masks to 8)
+            // so the sign-extension produces a wildly wrong delta. That delta feeds a raw-volume
+            // seek, which would return unrelated sectors as artifact content. A real run list never
+            // exceeds 8; a crafted or corrupt one is rejected here.
+            if (lenBytes is 0 or > 8 || offBytes > 8 || i + lenBytes + offBytes > runs.Length)
                 break;
 
             long length = 0;
@@ -363,31 +382,6 @@ internal static class MftDeletedCollector
     }
 
     // ---- small helpers ---------------------------------------------------------------------------
-
-    private static byte[]? ReadAt(Stream s, long offset, int count)
-    {
-        try
-        {
-            s.Seek(offset, SeekOrigin.Begin);
-            var buf = new byte[count];
-            int read = 0;
-            while (read < count)
-            {
-                int n = s.Read(buf, read, count - read);
-                if (n == 0)
-                    return read == 0 ? null : buf; // short read at EOV
-                read += n;
-            }
-            return buf;
-        }
-        catch (Exception ex) when (ex is IOException or ArgumentException) { return null; }
-    }
-
-    private static string? DriveLetter(string target)
-    {
-        var t = target.TrimStart();
-        return t.Length >= 2 && char.IsLetter(t[0]) && t[1] == ':' ? char.ToUpperInvariant(t[0]).ToString() : null;
-    }
 
     private static string? FileTimeIso(long ft)
     {

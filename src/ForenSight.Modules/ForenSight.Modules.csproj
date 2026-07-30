@@ -104,4 +104,46 @@
     <PackageReference Include="OpenMcdf" Version="2.3.0" />
   </ItemGroup>
 
+  <!-- Gateway #15 (docs/gateways/filesystem-system-artifacts.md §6.3, LOCKED): "reuse vetted external
+       code — pull in MIT/Apache parser LIBRARIES, Eric Zimmerman's libraries, and open-source parser
+       code (in-process, license-checked per §17). Do NOT write in-house managed parsers from scratch
+       where a vetted library exists." These are the in-process library refs that decision mandates —
+       NOT shell-outs to MFTECmd/RECmd, which would have bloated the single-file publish and added a
+       process-spawn footprint per tool (§4 Option C, rejected).
+
+       WHAT USES IT: WindowsRawVolumeReader reads raw NTFS bytes off \\.\C: (bypassing file locks,
+       touching no atime) and hands the STRUCTURED parsing over — $MFT record/attribute parsing and
+       path resolution go to MFT. The reader itself only does boot-sector geometry (NtfsBootSector)
+       and cluster-runs -> bytes; it deliberately hand-rolls no record parser.
+
+       LICENSING (§17 bundle-licence audit): MFT = MIT. Transitive closure on net8.0 is one package,
+       Serilog 4.3.1 (Apache-2.0), whose net8.0 dependency group is EMPTY (zero further deps). Both
+       are permissive and redistributable in the shipped binary.
+
+       NOT REFERENCED, deliberately:
+       * Registry (EZ hive parser, MIT) — WILL be needed by the phase-1a hive collectors, but is NOT
+         added until the code that parses hives exists. Registry.dll carries genuinely WRITE-capable
+         paths (StreamWriter, File.WriteAllBytes, ExportToReg, BootRecover, ProcessTransactionLogs —
+         transaction-log replay writes a recovered hive back to disk). Shipping a write-capable
+         assembly inside a read-only forensic binary ahead of any caller is pure attack surface and
+         audit burden for zero function. Add it in the phase-1a round, with its write paths reviewed.
+       * AppCompatCache (Shimcache) — its tree drags in NFluent (a UNIT-TEST assertion library) and
+         AlphaFS.New (a P/Invoke-heavy Windows filesystem layer), both hostile to a NativeAOT
+         single-file binary. Needs a different route for Shimcache.
+       * Prefetch 2026.5.2 — in the offline mirror, but likewise a phase-1a concern.
+
+       SERILOG FOOTPRINT GUARD — read before touching this block. Serilog arrives TRANSITIVELY via
+       the EZ library, and it is a LOGGING FRAMEWORK on a codebase whose PropertyGroup above says
+       "No framework logging/telemetry in release builds (Planning.md §3-4)" and whose CLAUDE.md
+       forbids app logs, crash dumps and telemetry on a seized target. It is safe BY DEFAULT: the
+       static Serilog.Log.Logger starts as a silent no-op sink that writes nothing until a sink is
+       explicitly configured, and NOTHING IN FORENSIGHT EVER CONFIGURES ONE. Do not add
+       Serilog.Sinks.*, do not call Log.Logger = ..., do not call LoggerConfiguration().WriteTo.*.
+       This is enforced, not merely documented: SerilogFootprintTripwireTests asserts the logger is
+       still the silent default, so a future dependency bump or a careless EZ-library update cannot
+       start writing files onto evidence. -->
+  <ItemGroup>
+    <PackageReference Include="MFT" Version="2026.5.1" />
+  </ItemGroup>
+
 </Project>

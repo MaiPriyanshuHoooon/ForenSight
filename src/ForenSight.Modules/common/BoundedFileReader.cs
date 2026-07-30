@@ -15,16 +15,20 @@ internal static class BoundedFileReader
 
     /// <summary>
     /// Reads <paramref name="stream"/> fully into a byte array, or throws
-    /// <see cref="InvalidDataException"/> if it exceeds <see cref="MaxBytes"/>. Callers route
+    /// <see cref="InvalidDataException"/> if it exceeds <paramref name="maxBytes"/>. Callers route
     /// that through their normal skip-and-log path (SubArtifactRunner or an explicit catch) —
     /// never let it propagate as an out-of-memory crash.
     /// </summary>
-    public static byte[] ReadAllBytesCapped(FileStream stream)
+    /// <param name="stream">Any readable, length-knowing stream. Usually a <see cref="FileStream"/>,
+    /// but WindowsRawVolumeReader passes a cluster-run-backed stream over the raw volume.</param>
+    /// <param name="maxBytes">Cap override. Defaults to <see cref="MaxBytes"/>; the raw-volume reader
+    /// passes a larger one because registry hives and EVTX legitimately exceed 64MB.</param>
+    public static byte[] ReadAllBytesCapped(Stream stream, long maxBytes = MaxBytes)
     {
-        if (stream.Length > MaxBytes)
+        if (stream.Length > maxBytes)
             throw new InvalidDataException(
-                $"'{stream.Name}' is {stream.Length:N0} bytes, exceeding the {MaxBytes / (1024 * 1024)}MB " +
-                "size cap for this file type — not read into memory.");
+                $"'{(stream as FileStream)?.Name ?? stream.GetType().Name}' is {stream.Length:N0} bytes, " +
+                $"exceeding the {maxBytes / (1024 * 1024)}MB size cap for this file type — not read into memory.");
 
         using var mem = new MemoryStream(capacity: (int)stream.Length);
         stream.CopyTo(mem);

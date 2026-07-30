@@ -1,6 +1,6 @@
 # ForenSight — Agent Map
 
-The main Claude Code session acts as **planner/orchestrator only**. All coding is delegated to the subagents below (defined in `.claude/agents/`). Models are chosen by task difficulty; each agent is wired to the skills/MCPs that fit its job.
+The main Claude Code session acts as **orchestrator only** — it coordinates and relays, but the design/planning decisions are delegated to the **Fable 5 planner** and all coding/testing/review/audit to the subagents below (defined in `.claude/agents/`). See the **CURRENT AUTHORITATIVE DIRECTIVE (2026-07-30)** after the table. Models are chosen by task difficulty; each agent is wired to the skills/MCPs that fit its job.
 
 Governance: no module is coded until its **Gateway Review** (`Planning.md` §0.1) is user-approved. The non-negotiables from `Planning.md` §3–4 (read-only target, no logs, no timestamp mutation, argument-array process spawns, offline-first, ephemeral state) are hard-coded into every agent's prompt.
 
@@ -21,9 +21,25 @@ Governance: no module is coded until its **Gateway Review** (`Planning.md` §0.1
 
 **Session-level (not an agent):** claude-mem plugin (cross-session orchestrator memory); ponytail (session-wide laziness discipline).
 
-**Fable 5 override (user-directed, 2026-07-15):** when the orchestrator session runs on Fable 5, pass `model: fable` on Agent calls for critical-logic work — `heavy-modules` (all §7/§8/§9/§15 gated modules), `security-auditor`, and `core-backend` architectural changes. Other agents keep the models above.
+**▶ CURRENT AUTHORITATIVE DIRECTIVE (user, 2026-07-30) — supersedes the Fable notes below.** The main
+session ORCHESTRATES only and delegates by default (it must not do design/coding/testing/review/audit
+inline):
+- **Design & planning is Fable 5's job.** Every gateway/feature draft — the gap analysis, the 2–3
+  options, the *how-to-build* decisions, and the approval questions posed to the user — is produced by
+  the **planner on `model: fable`** (spawn `gateway-researcher` with `model: fable`), then relayed to the
+  user. Fable 5 decides how the design should be built.
+- **Execution & gates use the assigned agents at their table models above** (`collector-dev`/`analyzer-
+  dev`/`report-frontend`/`desktop-gui`/`test-engineer`/`perf-engineer` = sonnet; `core-backend`/
+  `heavy-modules`/`code-reviewer`/`security-auditor` = opus; `git-ops` = haiku). Only the **planner** is
+  routed to Fable; the earlier blanket "Fable override" (heavy-modules/security-auditor/core-backend on
+  fable) is **retired** unless the user re-requests it.
+- **Orchestrator session model: Opus 4.8** (`claude-opus-4-8`) as of 2026-07-30 — NOT Fable 5. So Fable
+  is reached only via the planner-agent spawn above, not the main session.
 
-**Opus substitution (user-directed, 2026-07-18):** ~~Fable 5 over usage limit → use Opus everywhere Fable was used.~~ **REVERTED 2026-07-18 — Fable 5 access is back.** Now: **planning (`gateway-researcher`) and `security-auditor` run on `model: fable`** per user direction; the standing Fable override (above) also covers `heavy-modules` and `core-backend` architectural changes on `model: fable`. All other agents keep their assigned models. **Orchestrator session: Fable 5 (2026-07-19)** — briefly switched to Sonnet 5 via `/model default`, then back to Fable 5 (`/model claude-fable-5`) same day since Fable access is available. Subagent model assignments above are unaffected, this only changes the main planner session's own model.
+_History (kept for context, no longer authoritative): 2026-07-15 — when orchestrator ran on Fable 5,
+`heavy-modules`/`security-auditor`/`core-backend` architectural work was routed to `model: fable`.
+2026-07-18/19 — orchestrator was Fable 5; `gateway-researcher` + `security-auditor` on `model: fable`.
+Both superseded by the 2026-07-30 directive above._
 
 ## Per-task pipeline
 dev agent → `test-engineer` → `code-reviewer` → `security-auditor` → report to user → `git-ops` (only when the user says commit/push).

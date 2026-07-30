@@ -94,6 +94,29 @@ public sealed class DeletedFileRecoveryTests
         Assert.Equal(new (long, long)[] { (5, -1) }, decoded);
     }
 
+    /// <summary>
+    /// The run-header nibbles are 0-15, but only 0-8 fit a long. Above 8 the decoder's shifts mask
+    /// their counts: `(long)b &lt;&lt; 64` wraps to a shift of 0 and corrupts the low byte, and the
+    /// sign-extension `64 - offBytes*8` goes NEGATIVE (offBytes=15 → -56, which masks to 8) and
+    /// produces a wildly wrong delta. That delta feeds a raw-volume seek, so a crafted run list
+    /// could make the reader return unrelated sectors as artifact content. Reject, don't decode.
+    /// Remove the `> 8` guard in DecodeDataRuns and this goes red.
+    /// </summary>
+    [Theory]
+    [InlineData(0x19)] // lenBytes = 9  (over-long length field)
+    [InlineData(0x91)] // offBytes = 9  (over-long offset field)
+    [InlineData(0xF9)] // both maxed at 15/9
+    public void Rejects_run_headers_whose_field_widths_exceed_eight_bytes(int header)
+    {
+        // 32 bytes so the widest header (15+9) still fits — otherwise the pre-existing buffer-overrun
+        // check would reject it and this case would pass with the width guard removed.
+        var runs = new byte[32];
+        runs[0] = (byte)header;
+        for (int i = 1; i < runs.Length - 1; i++)
+            runs[i] = 0xFF;
+        Assert.Empty(MftDeletedCollector.DecodeDataRuns(runs));
+    }
+
     // ---- forensic-integrity: trash tier never writes, never mutates mtime/ctime -----------------
     // RecycleTrashCollector's Windows branch is pure File-API I/O keyed off context.TargetPath (no
     // P/Invoke, no \\.\ raw handle), so it's exercisable directly against a synthetic tree

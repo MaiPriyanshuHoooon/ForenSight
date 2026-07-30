@@ -36,19 +36,28 @@ public static class SmartMatch
     private static Dictionary<string, string[]> LoadGroups()
     {
         var map = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-        var asm = typeof(SmartMatch).Assembly;
-        // Linked in via <EmbeddedResource ... LinkBase="Resources"> → ForenSight.Core.Resources.thesaurus.json.
-        var name = Array.Find(asm.GetManifestResourceNames(), n => n.EndsWith("thesaurus.json", StringComparison.Ordinal));
-        if (name is null)
-            return map;
-
-        using var stream = asm.GetManifestResourceStream(name)!;
-        var data = JsonSerializer.Deserialize(stream, ForenSightJsonContext.Default.ThesaurusData);
-        foreach (var group in data?.Groups ?? new List<List<string>>())
+        // A corrupt/missing thesaurus must never brick smart match via a static-ctor throw — degrade to
+        // an empty map (smart mode then behaves as stem-only, and literal is entirely unaffected).
+        try
         {
-            var arr = group.ToArray();
-            foreach (var term in arr)
-                map[term] = arr; // last group wins on the rare duplicate term — keep the map curated so it doesn't happen
+            var asm = typeof(SmartMatch).Assembly;
+            // Linked via <EmbeddedResource ... LinkBase="Resources"> → ForenSight.Core.Resources.thesaurus.json.
+            var name = Array.Find(asm.GetManifestResourceNames(), n => n.EndsWith("thesaurus.json", StringComparison.Ordinal));
+            if (name is null)
+                return map;
+
+            using var stream = asm.GetManifestResourceStream(name)!;
+            var data = JsonSerializer.Deserialize(stream, ForenSightJsonContext.Default.ThesaurusData);
+            foreach (var group in data?.Groups ?? new List<List<string>>())
+            {
+                var arr = group.ToArray();
+                foreach (var term in arr)
+                    map[term] = arr; // last group wins on the rare duplicate term — keep the map curated so it doesn't happen
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
         }
         return map;
     }

@@ -4,29 +4,34 @@
 Read that first. This file is only the short "where we are + how to build" pointer — keep it slim, overwrite
 it, don't append.
 
-_Last updated: 2026-07-29._
+_Last updated: 2026-07-30._
 
-> **▶ RESUME POINT:** Gateways **#11 (Deleted-File Recovery, all 4 OS tiers)** and **#12 (Unallocated
-> Carving, round 1)** are BUILT + committed (`030f469`, `32fe845`) and now **GATE-CLEARED** — the batched
-> test-engineer → code-reviewer → security-auditor gates ran 2026-07-29, all passed, fixes applied, full
-> suite green (**455 tests, solution 0/0**). Fixes NOT yet committed (see "Uncommitted right now").
-> **Next action:** user commits the gate-fix set, then decide the next build — Gateway **#13 (Filter
-> Search)** is drafted+awaiting-approval, or start a #11/#12 **round-2** (deferred items below).
+> **▶ RESUME POINT:** Gateway **#13 (Filter Search, Live Triage)** is **BUILT** — approved 2026-07-29
+> (Option B) + **smart-match amendment** approved 2026-07-30. Ships: `FactFilter` + `SmartMatch` engine
+> (literal substring/token-AND + opt-in offline stemmer + curated DFIR `thesaurus.json`, short synonyms
+> word-boundary-guarded), CLI `triage filter --facts <facts.json> [--smart] <query>`, and the report
+> **Filter Search** view (smart toggle + expansion disclosure + dual-colour highlight + empty-state
+> suggestion chips). 6 new `FactFilterTests` green; last full run **460/461** (the 1 failure is the
+> **pre-existing host-state** `EncryptionFileTriageCliIntegrityTests.Flag_on_flags_only_…` — this dev host
+> has a real high-entropy `VirtualBox VMs/container.dat` the test didn't expect; NOT caused by #13).
+> Real 20k-fact report regenerated at `reports/filter-search-live/`.
 >
-> **Gate fixes applied this round:** (1) `CarvingModule.ReadCapBytes` was `2^31` exactly → `(int)` cast
-> overflowed → carving threw `OverflowException` on **every ≥2 GB image and every raw device**; capped to
-> 2000 MiB (< int.MaxValue), now truncates+discloses gracefully; the bug-pinning test was inverted into a
-> no-throw regression test. (2) `LinuxDeletedCollector.ParseSuperblock` now validates ext4 block/inode
-> geometry (hostile `s_log_block_size`/inode size → huge/negative alloc + divide-by-zero) — mirrors the
-> APFS reference guard; regression theory added. (3) `DeletedFileRecoveryModule` now isolates each of the 4
-> recovery tiers so one malformed filesystem parser can't discard the others' already-recovered facts.
+> **⚠ Two loose ends before commit:** (1) a low-risk hardening edit — `try/catch` in
+> `SmartMatch.LoadGroups` (degrade to literal if thesaurus corrupt) — was made AFTER the last green run
+> and is **unverified** (a classifier outage blocked the rebuild); re-run `dotnet build ForenSight.sln
+> --no-restore` + `FactFilterTests` to confirm. (2) Nothing in this session is committed.
 >
-> **Deferred (post-gate, tracked — NOT bugs blocking clearance):** MFT-parser & ext4-inode-slice OOB
-> hardening on hostile on-disk structures (contained today by ScanRunner's per-collector catch, disclosed
-> in footprint); multi-level APFS B-tree descent (single-leaf under-reports large volumes); headerless
-> over-carve tightening; `$UsnJrnl`, HFS+. **Follow-up for a different gate:** `ReportGenerator` must
-> HTML-escape untrusted deleted-filename/path values (stored-XSS vector in `report.html`) — verify before
-> the report pipeline is signed off.
+> **▶ NEXT BUILD (deferred to a later session by user, 2026-07-30):** Gateway **#15 — OS Filesystem &
+> System-Artifacts Suite (all 3 OSes)** is **APPROVED** (Option B, Q1–Q6 locked — see
+> `docs/gateways/filesystem-system-artifacts.md` §6). Do NOT write code yet. **Build sequence:**
+> raw-volume/sector reader (bypasses Windows file locks, zero `atime` footprint; standard API = disclosed
+> fallback only) → **phase-1a Windows Live slice = Prefetch + Amcache/Shimcache + Registry USBSTOR/
+> MountedDevices + Run-keys** → rest of Windows Live → Windows Lab (MFT/UsnJrnl/EVTX) → macOS tier →
+> Linux tier. **Reuse Eric Zimmerman / MIT / Apache parser libraries in-process — no in-house parsers.**
+>
+> Also still open: Gateway **#14 (Encrypted-Content Sweep)** drafted+awaiting-approval; Critical-Hits UI +
+> thumbnails and Scan Templates (§13.1) have no gateway yet; the deferred **GUI live-scan facts grid**
+> (Gateway #13 item) pairs with the Critical-Hits UI round.
 
 ## Current state
 
@@ -67,13 +72,13 @@ _Last updated: 2026-07-29._
 
 | # | Feature | State |
 |---|---|---|
+| **#15** | OS Filesystem & System-Artifacts Suite (Win·mac·Linux) — MFT/registry/EVTX/prefetch/USB · plists/knowledgeC/FSEvents · journald/wtmp/persistence | **✅ APPROVED (Option B, Q1–Q6 locked) — build deferred to next session.** Sequence: raw-volume reader → phase-1a Win Live (Prefetch+Amcache+USBSTOR+Run-keys) → Win Live rest → Win Lab (MFT/UsnJrnl/EVTX) → macOS → Linux. Reuse EZ/MIT/Apache parser libs. |
+| **#14** | Encrypted-Content Sweep (§9 extension) — full-fs signature+entropy reach | DRAFTED — awaiting approval |
 | **#12 refinements** | fragmentation-aware carve · allocation-map free-space scan · streaming raw-device carve · PhotoRec-scale signatures | round 1 built; refinements deferred (post-gates) |
-| **#13** | Filter Search utility (Live Triage) — metadata filter over the ephemeral fact store | DRAFTED — awaiting approval |
+| **GUI facts grid** | Gateway #13 live-scan smart-filter (needs an `ObservableCollection<Fact>` results grid first) | deferred — pairs with the Critical-Hits UI round |
 
-Net-new gateway areas still unwritten: **Windows filesystem-artifacts suite** ($MFT/$UsnJrnl/registry
-hives/EVTX/Prefetch/LNK/Shellbags/Amcache/USB — `windows.mft` is a placeholder id, nothing built),
-**Critical Hits UI + thumbnails**, **scan templates**. OS-metrics Linux+Windows collectors are stubs
-(only macOS wired) — finish, no new gateway needed.
+Net-new gateway areas still unwritten: **Critical Hits UI + thumbnails**, **scan templates** (§13.1).
+OS-metrics Linux+Windows collectors are stubs (only macOS wired) — finish, no new gateway needed.
 
 ## Out of scope (user directive, 2026-07-27)
 
