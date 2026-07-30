@@ -313,9 +313,12 @@ internal static class UsnJrnlCollector
 
     private static Fact ToFact(string moduleId, UsnEntry e)
     {
-        var reasonFlags = string.Join(",", Enum.GetValues<UsnReason>()
-            .Where(f => f != 0 && ((uint)e.Reason & (uint)f) == (uint)f)
-            .Select(f => f.ToString()));
+        // O5: shared generic decoder (ForenSight.Modules.Common.FlagsDecoder) — previously an
+        // inline LINQ flag-decode here that had drifted from FsEventsParser's own divergent
+        // implementation of the same "decode set [Flags] enum bits" pattern (that one also
+        // surfaces any bit NOT covered by a named value as "unknown_0x...", which this call site
+        // now gets for free too — reason_raw below still carries the untouched raw hex regardless).
+        var reasonFlags = FlagsDecoder.Decode<UsnReason>(e.Reason);
 
         return new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
             new Dictionary<string, string?>

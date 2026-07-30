@@ -144,7 +144,25 @@ internal static class AmcacheShimcacheCollector
             return Array.Empty<Fact>();
         }
 
-        var entries = ShimcacheParser.Parse(value.ValueDataRaw);
+        // ShimcacheParser is documented as pure/fail-closed, but this is attacker-controlled seized-
+        // device data (§4.3) — the same "inner construction-site catch + outer RunTier net" double
+        // isolation WindowsHiveAccess.TryOpenHive already applies to hive parsing, applied here too
+        // so a still-unforeseen parser exception degrades to an empty Shimcache result (prior
+        // entries from THIS tier's own emitted facts are kept — nothing has been added to `facts`
+        // yet at this point in the call, so there is nothing to lose) rather than only being caught
+        // one level up at the whole-tier boundary.
+        IReadOnlyList<ShimcacheParser.Entry>? entries;
+        try
+        {
+            entries = ShimcacheParser.Parse(value.ValueDataRaw);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{ShimcacheSub}: AppCompatCache blob failed to parse ({ex.GetType().Name}) — " +
+                "FAILED CLOSED: empty result rather than a partially-decoded or crashed tier.");
+            return Array.Empty<Fact>();
+        }
         if (entries is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,

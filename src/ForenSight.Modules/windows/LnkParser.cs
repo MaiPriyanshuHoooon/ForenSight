@@ -135,7 +135,10 @@ internal static class LnkParser
             return (null, null, null, null, null);
 
         var linkInfoSize = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(start));
-        if (linkInfoSize < 28 || start + linkInfoSize > data.Length)
+        // Overflow-safe (see ShimcacheParser's dataSize fix for the same pattern): `start` is already
+        // known <= data.Length from the check above, so `data.Length - start` can't go negative/
+        // overflow the way `start + linkInfoSize` could for a linkInfoSize near int.MaxValue.
+        if (linkInfoSize < 28 || linkInfoSize > data.Length - start)
             return (null, null, null, null, null); // untrusted size — refuse rather than read past it
 
         var linkInfoHeaderSize = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(start + 4));
@@ -163,14 +166,18 @@ internal static class LnkParser
             if (volumeIdOffset > 0)
                 (driveType, serial, label) = ParseVolumeId(data, start + volumeIdOffset);
 
+            // Offsets are relative to THIS LinkInfo structure's own start and must fall within its
+            // OWN declared size (linkInfoSize) — not merely within the whole file buffer (M4: a
+            // crafted .lnk could otherwise point an offset at unrelated bytes elsewhere in the file,
+            // producing a fabricated-but-plausible path fragment instead of refusing).
             basePath = localBasePathOffsetUnicode is > 0
-                ? ReadNullTerminatedUnicode(data, start + localBasePathOffsetUnicode.Value)
-                : localBasePathOffset > 0 ? ReadNullTerminatedAnsi(data, start + localBasePathOffset) : null;
+                ? ReadNullTerminatedUnicodeBounded(data, start, linkInfoSize, localBasePathOffsetUnicode.Value)
+                : localBasePathOffset > 0 ? ReadNullTerminatedAnsiBounded(data, start, linkInfoSize, localBasePathOffset) : null;
         }
 
         string? suffix = commonSuffixOffsetUnicode is > 0
-            ? ReadNullTerminatedUnicode(data, start + commonSuffixOffsetUnicode.Value)
-            : commonSuffixOffset > 0 ? ReadNullTerminatedAnsi(data, start + commonSuffixOffset) : null;
+            ? ReadNullTerminatedUnicodeBounded(data, start, linkInfoSize, commonSuffixOffsetUnicode.Value)
+            : commonSuffixOffset > 0 ? ReadNullTerminatedAnsiBounded(data, start, linkInfoSize, commonSuffixOffset) : null;
 
         string? networkShare = null;
         if ((linkInfoFlags & LinkInfoCommonNetworkRelativeLinkAndSuffix) != 0 && netRelLinkOffset > 0)
@@ -195,7 +202,8 @@ internal static class LnkParser
             return (null, null, null);
 
         var size = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(start));
-        if (size < 16 || start + size > data.Length)
+        // Overflow-safe bounds check (same pattern as ShimcacheParser/ParseLinkInfo above).
+        if (size < 16 || size > data.Length - start)
             return (null, null, null);
 
         var rawDriveType = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(start + 4));
@@ -213,15 +221,17 @@ internal static class LnkParser
         var serial = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(start + 8));
         var labelOffset = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(start + 12));
 
+        // Offsets are relative to THIS VolumeID structure's own start and must fall within its OWN
+        // declared size — not merely within the whole file buffer (M4, see ParseLinkInfo above).
         string? label;
         if (labelOffset == 0x14 && start + 20 <= data.Length)
         {
             var labelOffsetUnicode = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(start + 16));
-            label = ReadNullTerminatedUnicode(data, start + labelOffsetUnicode);
+            label = ReadNullTerminatedUnicodeBounded(data, start, size, labelOffsetUnicode);
         }
         else
         {
-            label = labelOffset > 0 ? ReadNullTerminatedAnsi(data, start + labelOffset) : null;
+            label = ReadNullTerminatedAnsiBounded(data, start, size, labelOffset);
         }
 
         return (driveType, serial, label);
@@ -233,34 +243,54 @@ internal static class LnkParser
             return null;
 
         var size = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(start));
-        if (size < 20 || start + size > data.Length)
+        // Overflow-safe bounds check (same pattern as ShimcacheParser/ParseLinkInfo above).
+        if (size < 20 || size > data.Length - start)
             return null;
 
         var netNameOffset = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(start + 8));
         // The ANSI NetName (the \\server\share UNC path) is always present regardless of whether the
         // optional Unicode variants (present when NetNameOffset > 0x14) also exist — we only need
-        // the one, so the Unicode variant is not read.
-        return netNameOffset > 0 ? ReadNullTerminatedAnsi(data, start + netNameOffset) : null;
+        // the one, so the Unicode variant is not read. Offset must fall within THIS
+        // CommonNetworkRelativeLink structure's own declared size (M4, see ParseLinkInfo above).
+        return ReadNullTerminatedAnsiBounded(data, start, size, netNameOffset);
     }
 
-    private static string? ReadNullTerminatedAnsi(byte[] data, int offset)
+    /// <summary>Reads a null-terminated ANSI string at <paramref name="offset"/> RELATIVE to
+    /// <paramref name="structStart"/>, refusing (M4) if that offset falls outside the enclosing
+    /// structure's OWN declared <paramref name="structSize"/> — not merely within the whole file
+    /// buffer. A crafted VolumeID/CommonNetworkRelativeLink/LinkInfo could otherwise point its label/
+    /// share-name/path offset at unrelated bytes elsewhere in the file, fabricating a plausible-
+    /// looking-but-wrong string instead of refusing. The string's END may still run up to the
+    /// structure's own boundary (clamped) or the buffer's end, whichever is smaller — a variable-
+    /// length trailing string field legitimately extends to there.</summary>
+    private static string? ReadNullTerminatedAnsiBounded(byte[] data, int structStart, int structSize, int offset)
     {
-        if (offset < 0 || offset >= data.Length)
+        if (offset <= 0 || offset >= structSize)
             return null;
-        var end = Array.IndexOf(data, (byte)0, offset);
+        var absOffset = structStart + offset;
+        var boundEnd = Math.Min(data.Length, structStart + structSize);
+        if (absOffset < 0 || absOffset >= boundEnd)
+            return null;
+        var end = Array.IndexOf(data, (byte)0, absOffset, boundEnd - absOffset);
         if (end < 0)
-            end = data.Length;
-        return Encoding.ASCII.GetString(data, offset, end - offset);
+            end = boundEnd;
+        return Encoding.ASCII.GetString(data, absOffset, end - absOffset);
     }
 
-    private static string? ReadNullTerminatedUnicode(byte[] data, int offset)
+    /// <summary>Unicode counterpart of <see cref="ReadNullTerminatedAnsiBounded"/> — same
+    /// enclosing-structure-bounds refusal (M4).</summary>
+    private static string? ReadNullTerminatedUnicodeBounded(byte[] data, int structStart, int structSize, int offset)
     {
-        if (offset < 0 || offset + 1 >= data.Length)
+        if (offset <= 0 || offset >= structSize)
             return null;
-        var end = offset;
-        while (end + 1 < data.Length && !(data[end] == 0 && data[end + 1] == 0))
+        var absOffset = structStart + offset;
+        var boundEnd = Math.Min(data.Length, structStart + structSize);
+        if (absOffset < 0 || absOffset + 1 >= boundEnd)
+            return null;
+        var end = absOffset;
+        while (end + 1 < boundEnd && !(data[end] == 0 && data[end + 1] == 0))
             end += 2;
-        return end <= offset ? string.Empty : Encoding.Unicode.GetString(data, offset, end - offset);
+        return end <= absOffset ? string.Empty : Encoding.Unicode.GetString(data, absOffset, end - absOffset);
     }
 
     /// <summary>ShellLinkHeader's three timestamps are Win32 FILETIME values in UTC (MS-SHLLINK

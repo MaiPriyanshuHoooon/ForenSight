@@ -12,7 +12,12 @@ namespace ForenSight.Modules.MacOS;
 /// guessed), read via the SAME safe-open idiom Browser Artifacts already established
 /// (<see cref="BrowserSqliteAcquisition"/>: immutable read-only open on a closed/checkpointed DB,
 /// scratch-copy-then-open on a live WAL-mode DB — never a read-write open of the on-target path,
-/// never a stray <c>-wal</c>/<c>-shm</c> left next to the source, no <c>atime</c> mutation).
+/// never a stray <c>-wal</c>/<c>-shm</c> left next to the source). This still reads the on-target
+/// file via a standard file API (no macOS raw-volume-bypass route exists in this codebase yet),
+/// so it MAY touch <c>atime</c> on it — disclosed at the <see cref="MacArtifactsModule"/> level
+/// rather than claimed absent here (an earlier "no atime mutation" claim on this line was
+/// empirically false: the Gateway #15 integrity test observed the QuarantineEventsV2 DB's atime
+/// move on read).
 /// </summary>
 internal static class MacExecutionUsageCollector
 {

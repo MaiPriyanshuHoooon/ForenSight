@@ -49,7 +49,12 @@ internal static class DevProvisioning
               // macos.artifacts (Gateway #15 phase-2a): persistence/execution-usage/TCC/recent-MRU/
               // shell-history/install-Gatekeeper — the macOS Live-tier counterpart to
               // windows.artifacts, same STANDARD placement per §6 Q6.
-              "macos.artifacts" };
+              "macos.artifacts",
+              // linux.artifacts (Gateway #15 phase-3a): auth/logons (wtmp/btmp/utmp/lastlog/auth.log)
+              // + shell history + persistence (systemd/cron/rc.local/autostart) + SSH + package
+              // history (dpkg/apt/dnf/rpm) + recent/mount (xbel/fstab/passwd) — the Linux Live-tier
+              // counterpart to windows.artifacts/macos.artifacts, same STANDARD placement per §6 Q6.
+              "linux.artifacts" };
         // crossplatform.contentextraction (Gateway #9): a Lab-Mode-only, explicit-opt-in heavy
         // module (document parsing + OCR) — same FULL-tier-only placement as RAM acquisition.
         // crossplatform.carving (Gateway #12): Lab-Mode-only, explicit-opt-in deep signature carving —
@@ -59,9 +64,12 @@ internal static class DevProvisioning
         // Lab-only modules above (distinct from windows.artifacts' STANDARD Live-tier subset).
         // macos.artifacts.lab (Gateway #15 phase-2b): the FSEvents directory parse — Lab-Mode-gated,
         // same FULL-tier placement as windows.artifacts.lab (its macOS counterpart).
+        // linux.artifacts.lab (Gateway #15 phase-3b): journald (uncompressed-object path) +
+        // syslog/messages + audit.log — Lab-Mode-gated, same FULL-tier placement as
+        // windows.artifacts.lab/macos.artifacts.lab (this suite's third and final OS Lab tier).
         var full = new List<string>(standard)
             { "crossplatform.ramacquisition", "crossplatform.contentextraction", "crossplatform.carving",
-              "windows.artifacts.lab", "macos.artifacts.lab" };
+              "windows.artifacts.lab", "macos.artifacts.lab", "linux.artifacts.lab" };
         return new EntitlementTable(
             new Dictionary<string, List<string>>
             {

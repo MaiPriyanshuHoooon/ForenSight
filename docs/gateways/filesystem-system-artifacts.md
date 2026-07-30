@@ -195,8 +195,149 @@ test/review/audit gate round over all three. Coding = sonnet; the three gates = 
 | **1c** | Windows Lab: `$MFT` timeline · `$UsnJrnl` (EVTX explicitly deferred, see below) | ✅ **BUILT** 2026-07-30 — build 0 errors, 515/516 tests (same 1 pre-existing host-state failure, unrelated) |
 | **2a** | macOS Live: persistence · knowledgeC/quarantine · TCC · recent/MRU · shell history · install/mount | ✅ **BUILT** 2026-07-30 — build 0 errors, 536/537 tests (same 1 pre-existing host-state failure) |
 | **2b** | macOS Lab: FSEvents (Spotlight/Unified-logs deferred, no offline library) | ✅ **BUILT** 2026-07-30 — build 0 errors, 551/552 tests (1 pre-existing host-state failure, unrelated) |
-| **3** | Linux tier (§1.3) | ⬜ next |
-| **GATE** | batched test + review + audit over ALL tiers | ⬜ after phase 3 |
+| **3a** | Linux Live: auth/logons · shell history · persistence · SSH · package history · recent/mount | ✅ **BUILT** 2026-07-30 — build 0 errors, 576/577 tests (1 pre-existing host-state failure, unrelated) |
+| **3b** | Linux Lab: journald (uncompressed-object path) · syslog/messages · audit.log | ✅ **BUILT** 2026-07-30 — build 0 errors, 593/594 tests (same 1 pre-existing host-state failure) |
+| **Licence** | Bundle regenerated — all 6 module ids now entitled (`windows/macos/linux.artifacts` STANDARD, `.lab` variants FULL) | ✅ **DONE** 2026-07-30 — re-verified 593/594 after regen |
+| **GATE — test-engineer** | forensic-integrity CLI suite over all six modules + parser-hardening spot-check | ✅ **DONE** 2026-07-30 — 1 BLOCKING defect found + fixed (see below); 602/603 after fix |
+| **GATE — code-reviewer** | correctness + over-engineering review | ✅ **DONE** 2026-07-30 — 5 BLOCKING + 5 MEDIUM correctness findings + duplication cleanup, ALL FIXED (see below); 612/613 after fix |
+| **GATE — security-auditor** | footprint/injection/leak audit | ⬜ next |
+
+### Gate round 2 — code-reviewer (2026-07-30) — batched fix pass, all findings resolved
+
+Reviewed all six modules end-to-end (correctness + over-engineering); returned "do not accept yet"
+with 5 BLOCKING bugs, 5 MEDIUM correctness issues, and real duplication findings. All fixed in one
+pass; build 0 errors, full suite 612/613 (10 new adversarial tests added, no regressions; the 1
+failure is the same pre-existing unrelated `EncryptionFileTriageCliIntegrityTests` host-state issue).
+
+**BLOCKING, all fixed:**
+- **B1** — `linux.artifacts` (`LinuxArtifactsModule`) had the SAME undisclosed-atime defect round-1
+  found on macOS: no module-level `Footprint.Record` covering the five sub-collectors that read via
+  a standard file API and disclosed nothing on the success path. Fixed identically to the macOS fix
+  (one module-level disclosure). The round-1 note above claiming Linux "already did it correctly"
+  was itself wrong — corrected in place.
+- **B2** — `JournaldParser`'s object-size bounds check cast an attacker-controlled `ulong size` to
+  `long` before comparing, so a huge value (e.g. `0x8000_0000_7FFF_FFFF`) wrapped negative and
+  defeated the guard, later throwing `ArgumentOutOfRangeException`. Fixed to compare in `ulong`
+  arithmetic. `JournaldCollector` also now wraps its per-file `Parse` call in its own try/catch so
+  one corrupt file's exception (should the parser ever be wrong again) can't discard every OTHER
+  file's already-parsed facts.
+- **B3** — `JournaldCollector`'s `realtime_utc` field converted a raw attacker-controlled
+  `RealtimeUsec` via an unguarded `AddTicks(x * 10)`, able to overflow/throw and discard the whole
+  journald tier. Fixed with a new bound-checked `RealtimeUsecToIso` helper (returns null rather than
+  throwing); the raw microsecond value is now also always preserved on the fact.
+- **B4** — `LnkJumpListCollector`'s CustomDestinations scan did `.ToArray()` on "the rest of the
+  buffer" for EVERY signature match with no match-count cap — an O(n²) DoS on a file packed with
+  repeated fake signatures. Fixed: `FindSignatureSlices` bounds each slice to "up to the next match,
+  or a 1MiB ceiling" and caps matches processed per file at 5,000 (disclosed when hit).
+- **B5** — `ShimcacheParser`'s `dataSize` bounds check (`cursor + dataSize > blob.Length`) could be
+  defeated by a `dataSize` near `int.MaxValue` (integer overflow), throwing instead of failing
+  closed. Fixed to `dataSize > blob.Length - cursor` (overflow-safe). Added a matching defense-in-
+  depth catch in `AmcacheShimcacheCollector.CollectShimcache`.
+
+**MEDIUM, all fixed:**
+- **M1** — Windows collectors build paths from the HOST's own special folders; when the raw-volume
+  route doesn't engage, the standard-API fallback could silently read/report the EXAMINER's own
+  filesystem as if it were the target volume's. Fixed with a disclosure in the single fallback
+  construction site (`WindowsHiveAccess.TryReadFileBytes`) whenever the read path isn't rooted under
+  `context.TargetPath`. **Scoped down** (documented, not silently): making the fallback paths
+  actually resolve relative to `context.TargetPath` was judged a materially larger change (mapping
+  Windows special folders onto an arbitrary mounted target volume's layout) than this pass's time
+  budget — the disclosure-only fix is the one CLAUDE.md and this gateway explicitly call the
+  non-negotiable minimum.
+- **M2/M3** — text-log line caps kept the OLDEST lines while the disclosure claimed the newest were
+  kept (real behavior bug, not just wording); a routine over-size-cap file was mislabeled a
+  permissions problem. Both fixed at their shared root cause: new `LinuxTextLogReader` helper (see
+  O2) keeps the newest N lines (`TakeLast`) and correctly distinguishes a size-cap rejection from a
+  permission denial, with a larger explicit byte cap for text logs.
+- **M4** — `LnkParser`'s VolumeID/CommonNetworkRelativeLink/LinkInfo offsets were bounded only by the
+  whole file buffer, not by their OWN enclosing structure's declared size — a crafted `.lnk` could
+  point an offset at unrelated bytes elsewhere in the file and fabricate a plausible-looking volume
+  label/network share/path. Fixed: new `ReadNullTerminatedAnsiBounded`/`...UnicodeBounded` helpers
+  clamp every offset to `[0, structSize)` of its own enclosing structure, refusing instead of
+  fabricating.
+- **M5** — macOS/Linux collectors scan only the CURRENT user's home, with no disclosure. **Scoped
+  down** to option (b) from the review (a disclosure, not the full multi-profile-walk lift from
+  `RunKeysCollector`) given the number of higher-severity findings in the same pass — one
+  module-level disclosure added per OS (mirrors the B1/atime disclosure pattern), `ponytail:`-noted
+  as the upgrade path if multi-user coverage becomes evidentially load-bearing.
+
+**Duplication cleanup, all fixed:** O1 (`RunTier` + scratch-dir lifecycle copy-pasted 6x) →
+extracted to `ForenSight.Modules.Common.ArtifactTierRunner`; O2 (the auth.log/syslog/audit.log/
+package-history text-log read pattern duplicated 4x, which is exactly how M2/M3 happened) →
+extracted to `LinuxTextLogReader`; O3 (`LinuxShellHistoryCollector`/`MacShellHistoryCollector`
+near-identical file-reading) → extracted to `ShellHistoryFileReader`; O4
+(`LinuxAuthCollector.FormatAddress`'s unnecessary byte round-trip) and O5 (two divergent
+`[Flags]`-decode implementations in `FsEventsParser`/`UsnJrnlCollector`) also fixed, unified into a
+new generic `FlagsDecoder`.
+
+### Gate round 1 — test-engineer (2026-07-30)
+
+New `tests/ForenSight.Tests/ForensicIntegrity/OsArtifactsCliIntegrityTests.cs` (9 tests): one real
+`triage scan --lab` CLI run against a synthetic macOS-shaped home tree (LaunchAgent plist, shell
+histories, `*.sfl2`, real-schema `TCC.db`/`knowledgeC.db`/`QuarantineEventsV2` SQLite fixtures),
+asserting full-tree snapshots (path→size+MACB) before/after: no file created/deleted, no size/mtime/
+ctime change anywhere, `--target` completely untouched, nothing written outside `--output`, wrong-OS
+modules gate to zero facts (never throw), no Gateway #15 module spawns a child process, and — the one
+that caught a real bug — **any atime touch is disclosed in `footprint.json`**.
+
+**BLOCKING defect found + FIXED:** the macOS Live tier (`macos.artifacts`, all six phase-2a
+sub-collectors) read files via the standard API (no raw-volume route exists for macOS) but disclosed
+NONE of the resulting atime touches — the only tier caught in THIS round's dedicated integrity test
+(macOS's own Lab tier, `FsEventsCollector`, already did it correctly). Fixed with one module-level
+`Footprint.Record` in `MacArtifactsModule.CollectAsync`, mirroring `BrowserArtifactsModule`'s existing
+precedent (one disclosure covering all sub-collectors, since the six macOS Live collectors don't share
+one low-level read helper the way the Linux tier's do). Also corrected a false "no atime mutation"
+claim in `MacExecutionUsageCollector`'s class doc. Verified: the specific failing test now passes;
+full suite 602/603 (same pre-existing unrelated host-state failure).
+
+**Correction (post-batched-gate pass):** the claim above that "Linux's tier ... already did it
+correctly" was WRONG — it was never actually exercised by round-1's dedicated integrity test (that
+test ran against a synthetic macOS-shaped tree only, per its own description above), and the
+code-reviewer gate below caught the real state: `LinuxArtifactsModule` had NO module-level atime
+disclosure at all; only `LinuxAuthCollector.TryReadBytes` disclosed, while five other sub-collectors
+(`LinuxShellHistoryCollector`, `LinuxPersistenceCollector`, `LinuxSshCollector`,
+`LinuxRecentMountCollector`, `LinuxPackageHistoryCollector`) read via a standard file API and
+disclosed nothing on the success path. Fixed identically to the macOS fix above — one module-level
+`Footprint.Record` in `LinuxArtifactsModule.CollectAsync` — in the code-reviewer batched-fix pass.
+
+**Also verified:** spot-checked the §4.3 parser-hardening claims across all 7 hand-rolled binary
+parsers (Shimcache, LNK, UsnJrnl, FSEvents, journald, utmp/wtmp/btmp/lastlog, RPM header blob) by
+reading actual test bodies, not just names — confirmed genuine adversarial coverage (corrupted fields,
+truncated buffers, bad magic/version), no gaps found, no new tests needed.
+
+**Coverage honestly not reached this round** (flagged for code-reviewer/security-auditor): Windows
+raw-volume parse paths remain hardware-verification-pending (phase-0's 5 fixed findings still have no
+completed second-party re-gate — the original re-gate died on the session token limit); Linux tier's
+hardcoded `/var/log`/`/etc` roots aren't redirectable so weren't integrity-exercised on this macOS dev
+host (only OS-gating was); FSEvents' collector I/O path (vs. its well-tested parser) wasn't exercised
+(root-owned `/.fseventsd` on this host). Also re-flagged (non-blocking, pre-existing Gateway #2 issue,
+not touched): `BrowserArtifactsModule.cs`'s comment claiming "atime is preserved on the default
+relatime/noatime mount policy most macOS/Linux volumes use" is empirically false per this round's
+measurement — left alone as out of scope, noted for a future round.
+
+### Phase-3b notes (2026-07-30) — final build phase before the batched gate
+
+Built `linux.artifacts.lab` under `src/ForenSight.Modules/linux/`: `JournaldParser.cs` (pure, walks the
+systemd journal's documented object graph — 264-byte header then sequential 16-byte-prefixed objects;
+compressed DATA objects (XZ/LZ4/ZSTD — no offline codec) are detected via their flags byte and
+disclosed/skipped, never guessed at) + `JournaldCollector.cs` (I/O), `LinuxSyslogCollector.cs`
+(RFC3164/RFC5424 plain text), `LinuxAuditCollector.cs` (auditd key=value line format),
+`LinuxArtifactsLabModule.cs` (parent, Lab-Mode-gated, FULL tier). 17 new tests. Build 0 errors; full
+suite 593/594 (same pre-existing host-state failure).
+
+**Licence bundle regenerated** (orchestrator step, right after 3b): all 6 Gateway #15 module ids
+were confirmed present in `DevProvisioning.DefaultTable()` source (STANDARD: `windows.artifacts`,
+`macos.artifacts`, `linux.artifacts`; FULL: `windows.artifacts.lab`, `macos.artifacts.lab`,
+`linux.artifacts.lab`), then `triage license keygen-dev` re-minted a fresh Ed25519 keypair + sealed
+`entitlements.bin` + signed acquirer manifest. **Caught and fixed a mistake during regen:** the first
+attempt pointed `--acquirers-dir` at placeholder byte content instead of the real committed
+`src/ForenSight.Modules/Resources/{avml,winpmem.exe}` binaries, which silently re-pinned the acquirer
+manifest to hashes that didn't match the actual shipped binaries — 3 tests caught it immediately
+(`LicensingTests.Embedded_anchor_and_signed_acquirer_manifest_are_present_and_consistent` +
+2 `RamAcquisitionModuleTests`). Re-ran keygen-dev against the real `avml`/`winpmem.exe` files (verified
+their SHA-256 matched the pre-regen manifest's pinned hashes first), re-copied all 4 public artifacts +
+the test-only `dev-provisioning.json`, rebuilt, and confirmed the full suite back to 593/594 (only the
+pre-existing host-state failure). Any old off-repo dev `.lic` is now invalid; re-issue with `issue-dev`.
 
 ### Phase-2a notes (2026-07-30)
 
@@ -287,6 +428,84 @@ events twice (once via `/`, once via the alias) — redundant, not incorrect, no
 this round. Licence bundle NOT yet regenerated — `macos.artifacts.lab` is FULL in source but the
 sealed `entitlements.bin`/`dev-provisioning.json` predate it, same batching-until-after-all-three-
 OS-tiers posture already established in phase-1a/1b/1c/2a.
+
+### Phase-3a notes (2026-07-30) — Linux Live tier, all six catalog rows built
+
+Built `linux.artifacts` (`LinuxArtifactsModule`), Linux-only, Live tier, under
+`src/ForenSight.Modules/linux/`, mirroring `WindowsArtifactsModule`/`MacArtifactsModule`'s exact
+parent/`RunTier` fault-isolation shape (async `RunTier` wrapper + a `finally`-cleaned scratch dir for
+the one SQLite sub-artifact, same pattern `MacArtifactsModule` established). Six sub-collectors:
+
+- **`LinuxAuthCollector`** — hand-rolled parser for glibc's fixed 384-byte `struct utmp` (wtmp/btmp/
+  utmp share the identical on-disk record layout, so one parser serves all three — the struct is kept
+  32-bit-compatible even on 64-bit builds specifically so the FILE FORMAT never changes across
+  architectures, a stable/documented shape in the same "hand-roll it" tier as `UsnJrnl`/`Shimcache`
+  per §6.3's carve-out for simple bounded formats with no vetted-library gap). Also parses `lastlog`
+  (292-byte per-UID sparse-indexed records, UID→username labelled via a best-effort `/etc/passwd`
+  read) and `auth.log`/`secure` (both distro-family paths checked; regex-recognized
+  Accepted/Failed/session-opened/session-closed/sudo lines get a structured `event_type` +
+  extracted fields, an unmatched line still keeps its sanitized `raw_line` rather than being dropped).
+- **`LinuxShellHistoryCollector`** — reuses `MacShellHistoryCollector.ParseZshHistoryLines`/
+  `ParseGenericHistoryLines` DIRECTLY (both already `internal static` in the SAME assembly,
+  `ForenSight.Modules` — checked first per the task brief rather than re-deriving the zsh-extended/
+  bash-timestamp-comment regex logic a second time); only the tiny file-read-with-cap plumbing is
+  duplicated, since Mac's own reader is `private` and reading is not the part worth sharing.
+- **`LinuxPersistenceCollector`** — systemd unit files (`/etc/systemd/system`, `~/.config/systemd/
+  user`, `/lib/systemd/system`, `/usr/lib/systemd/system` — all four candidates tried) and XDG
+  autostart `*.desktop` entries both go through a new shared `LinuxIniParser` (stdlib string parsing,
+  handles `[Section]`/comments/systemd's trailing-backslash continuation/last-key-wins — no
+  dependency, this format isn't worth one). Cron: per-user crontabs (both the Debian
+  `.../crontabs/<user>` and bare `.../cron/<user>` layouts tried, deduped by RESOLVED real path via
+  `ResolveLinkTarget` since `/var/spool/cron` is commonly a symlink to `crontabs` on Debian and would
+  otherwise double-count every entry), `/etc/cron.d/*`, `/etc/crontab`. Plus `/etc/rc.local`.
+- **`LinuxSshCollector`** — `authorized_keys`/`known_hosts` entries get a key-type + SHA256
+  fingerprint (the same digest `ssh-keygen -lf` reports) rather than the raw base64 blob verbatim;
+  `id_*` private key files are PRESENCE-ONLY (never opened/read), with type resolved from the public
+  `.pub` sibling only, per the task's explicit sensitivity restriction. sshd's own session log is
+  NOT re-parsed here — a footprint note points to `LinuxAuthCollector`'s shared auth.log/secure facts
+  instead, and discloses that a journald-only distro's sshd events are not recovered this round
+  (phase-3b scope).
+- **`LinuxPackageHistoryCollector`** — `dpkg.log`/`apt/history.log`/`dnf.log`/`yum.log` are bounded
+  raw-line text dumps (same shape as auth.log). The modern RPM `rpmdb.sqlite` backend's `Packages`
+  table has only two columns (`hnum`, `blob`) — the blob is RPM's own opaque binary header-tag-value
+  record, the SAME format the legacy BerkeleyDB backend stores, so real package data needs a header
+  decoder on top of the SQL read: new `RpmHeaderParser.cs`, a bounded/fail-closed parser for RPM's
+  documented header-blob layout (8-byte magic + BE il/dl counts + 16-byte index entries + a packed
+  data region), decoding just NAME/VERSION/RELEASE/ARCH/INSTALLTIME — the tags this artifact's
+  evidentiary value (an install timeline) needs. Reuses the exact `BrowserSqliteAcquisition` safe-open
+  idiom already established for every other SQLite artifact in this codebase.
+- **`LinuxRecentMountCollector`** — `recently-used.xbel` via stdlib `System.Xml.Linq` (same tool
+  `ScheduledTasksCollector` already uses for Task Scheduler XML), `/etc/fstab`, `/etc/passwd`+
+  `/etc/group` (colon-delimited, straightforward).
+
+**Reduced/deferred scope (disclosed in-code, `ponytail:` where applicable):**
+- **GVFS metadata** (`~/.local/share/gvfs-metadata/*`) — confirmed (not assumed) to be a fairly
+  obscure, largely undocumented binary format with no public spec comparable to what backs the other
+  hand-rolled parsers in this suite. DEFERRED, same posture phase-2a took for `.DS_Store`.
+- **Legacy BerkeleyDB-format RPM db** (`/var/lib/rpm/Packages`/`Packages.db`, pre-Fedora-33/RHEL-9
+  layouts with no `rpmdb.sqlite` present) — detected and DISCLOSED rather than hand-rolled, per the
+  task's explicit allowance; the hash-file format is a materially different, harder parse than the
+  header-blob decode the sqlite backend needed.
+- Every text-log sub-artifact (auth.log/secure, dpkg.log, apt history, dnf/yum log) reads only the
+  CURRENT file — rotated `.1`/`.gz` siblings are not walked this round (disclosed via footprint when
+  the current file itself is capped).
+
+25 new synthetic-data tests (`LinuxArtifactsTests.cs`): valid/all-zero-skipped/truncated-tail/
+multi-record utmp parsing; auth.log accepted/failed/session-opened/session-closed/sudo/unmatched-line
+recognition; `LinuxIniParser` sections+comments+backslash-continuation+duplicate-key-override+
+malformed-input-never-throws; cron/fstab/passwd/group pure-line-parsing; SSH key-line splitting
+(plain, options-prefixed, unrecognized) + SHA256 fingerprinting (deterministic, fails closed on bad
+base64); `RpmHeaderParser` full decode, bad-magic rejection, declared-length-exceeds-buffer rejection,
+and a corrupt SECOND index entry isolated without losing the FIRST tag already decoded; the RPM SQL
+query logic against a synthetic in-memory `Packages(hnum, blob)` schema; plus the module-level
+wrong-OS-gate and `SupportedOs` tests. Build 0 errors; full suite **576/577** (the 1 is the same
+pre-existing host-state `EncryptionFileTriageCliIntegrityTests` VirtualBox failure noted since
+phase-0 — unrelated to this change; baseline before this round was 551/552, this round added exactly
+25 passing tests and no new failures).
+
+`linux.artifacts` added to STANDARD tier in `DevProvisioning.DefaultTable()` (source-only — licence
+bundle NOT yet regenerated, same batching-until-after-all-three-OS-tiers posture as every prior
+phase). Registered in `ModuleRegistration.cs`. NOT committed.
 
 ### Phase-0 notes (2026-07-30)
 

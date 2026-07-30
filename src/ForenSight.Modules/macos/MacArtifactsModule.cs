@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.MacOS;
 
@@ -38,29 +39,54 @@ public sealed class MacArtifactsModule : ICollectorModule
 
         context.Progress.SetPhase("macOS Live Artifacts");
 
+        // §4.2 honest footprint disclosure: every sub-collector below (Persistence,
+        // Execution/Usage, TCC, Recent/MRU, Shell History, Install/Gatekeeper) reads its
+        // plists/history files/SQLite databases via a standard file API (FileStream, or
+        // BrowserSqliteAcquisition's immutable/scratch-copy SQLite open) — no macOS
+        // raw-volume-bypass route exists in this codebase yet (only Windows has
+        // WindowsRawVolumeReader so far), the same disclosed-fallback-only posture the Linux
+        // tier collectors and macos.artifacts.lab's FsEventsCollector already take. This MAY
+        // touch atime on each file read. Disclosed once here for the whole module, rather than
+        // per file/collector, since every sub-collector shares this identical fallback posture
+        // with no exceptions.
+        context.Footprint.Record(FootprintKind.Other, Id,
+            "macOS Live Artifacts: all sub-collectors read via a standard file API — no macOS " +
+            "raw-volume-bypass route exists in this codebase yet — which may touch atime on the " +
+            "artifact files read (plists, shell-history files, *.sfl2, and the knowledgeC.db/" +
+            "QuarantineEventsV2/TCC.db/SystemPolicy SQLite databases). Not hidden; this is the " +
+            "expected, disclosed fallback per CLAUDE.md's honest-footprint-disclosure rule.");
+
+        // M5: Persistence/Execution-Usage/TCC/Recent-Items/Shell-History all resolve
+        // SpecialFolder.UserProfile — the CURRENT user's home only. Other local accounts' home
+        // directories on this host are NOT enumerated this round. Disclosed rather than silently
+        // implying full-host coverage.
+        // ponytail: the "right" fix is lifting RunKeysCollector's multi-profile Users-root-walk
+        // pattern into a shared home-directory enumerator and looping every sub-collector over it —
+        // deliberately scoped down to a disclosure this round given the number of higher-severity
+        // findings in the same review pass; upgrade if multi-user coverage becomes evidentially
+        // load-bearing on a real multi-account target.
+        context.Footprint.Record(FootprintKind.Other, Id,
+            "macOS Live Artifacts: Persistence/Execution-Usage/TCC/Recent-Items/Shell-History are " +
+            "scoped to the CURRENT user's home directory only — other local accounts on this host " +
+            "are NOT enumerated this round. Do not read this module's output as full-host coverage.");
+
         var facts = new List<Fact>();
 
         // Isolate each sub-collector: a malformed/hostile on-disk artifact (a corrupt plist, a
         // hostile SQLite file) must not discard the facts sibling sub-collectors already produced
         // — the same per-tier isolation WindowsArtifactsModule/DeletedFileRecoveryModule established.
-        async Task RunTier(string tier, Func<Task<IReadOnlyList<Fact>>> collect)
-        {
-            try { facts.AddRange(await collect()); }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
-            {
-                context.Footprint.Record(FootprintKind.Other, Id,
-                    $"macOS Live Artifacts: {tier} tier aborted on a malformed/hostile artifact " +
-                    $"({ex.GetType().Name}) — isolated; other tiers unaffected.");
-            }
-        }
+        // O1: shared helper, see ArtifactTierRunner's doc comment — previously an identical local
+        // closure copy-pasted across all six Gateway #15 Artifacts parent modules.
+        Task RunTier(string tier, Func<Task<IReadOnlyList<Fact>>> collect) =>
+            ArtifactTierRunner.RunAsync(context, facts, Id, "macOS Live Artifacts", tier, collect);
 
         // Scratch dir for the SQLite safe-open copies (knowledgeC.db/QuarantineEventsV2/TCC.db/
         // SystemPolicy) — the same ephemeral-scratch pattern BrowserArtifactsModule established:
         // never the target volume, deleted before this method returns regardless of outcome (§3).
-        var scratchDir = Path.Combine(Path.GetTempPath(), "forensight-macartifacts-scratch-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(scratchDir);
-        try
+        // O1: shared lifecycle helper (ArtifactTierRunner.RunWithScratchDirAsync) rather than a
+        // hand-copied create/try/finally-delete block — previously duplicated verbatim with
+        // LinuxArtifactsModule's identical scratch-dir block.
+        await ArtifactTierRunner.RunWithScratchDirAsync("forensight-macartifacts-scratch", async scratchDir =>
         {
             await RunTier("Persistence", () => Task.FromResult(MacPersistenceCollector.Collect(Id, context)));
             await RunTier("Execution/Usage", () => MacExecutionUsageCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
@@ -68,13 +94,7 @@ public sealed class MacArtifactsModule : ICollectorModule
             await RunTier("Recent/MRU", () => Task.FromResult(MacRecentItemsCollector.Collect(Id, context)));
             await RunTier("Shell History", () => Task.FromResult(MacShellHistoryCollector.Collect(Id, context)));
             await RunTier("Install/Gatekeeper", () => MacInstallLogCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
-        }
-        finally
-        {
-            try { Directory.Delete(scratchDir, recursive: true); }
-            catch (IOException) { /* best-effort scratch cleanup; nothing here is target data */ }
-            catch (UnauthorizedAccessException) { /* same */ }
-        }
+        });
 
         context.Progress.ReportItems(facts.Count);
         return facts;

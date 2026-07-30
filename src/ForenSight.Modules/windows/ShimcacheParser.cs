@@ -101,7 +101,14 @@ internal static class ShimcacheParser
                 break;
             var dataSize = BinaryPrimitives.ReadInt32LittleEndian(blob.AsSpan(cursor));
             cursor += 4;
-            if (dataSize < 0 || cursor + dataSize > blob.Length)
+            // Overflow-safe bounds check: `dataSize` is an attacker-controlled signed int32 straight
+            // off the blob. The naive `cursor + dataSize > blob.Length` check can be defeated by a
+            // `dataSize` near int.MaxValue — `cursor + dataSize` wraps to a negative int, so the
+            // `>` comparison is false and the guard never fires, letting a later
+            // `blob.AsSpan(cursor + dataSize - 4)` throw ArgumentOutOfRangeException instead of
+            // failing closed. Computing `blob.Length - cursor` first can't overflow (both operands
+            // are already known to be within bounds at this point), so this ordering is safe.
+            if (dataSize < 0 || dataSize > blob.Length - cursor)
                 break; // untrusted size — refuse rather than read past the buffer
 
             bool? executed = dataSize >= 4

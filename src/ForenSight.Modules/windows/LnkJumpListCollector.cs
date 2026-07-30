@@ -30,6 +30,20 @@ internal static class LnkJumpListCollector
     // even on a heavily used, years-old profile.
     private const int MaxFiles = 20_000;
 
+    // B4 hardening: CustomDestinations has no container format, just concatenated shell-link
+    // records found by a naive byte-signature scan — a hostile file packed with millions of
+    // repeated 20-byte fake signatures must not turn into millions of large-buffer copies (see
+    // MaxLnkRecordBytes below) NOR an unbounded number of LnkParser.Parse calls. Real
+    // CustomDestinations files hold a handful to low hundreds of entries.
+    private const int MaxCustomDestEntriesPerFile = 5_000;
+
+    // A CustomDestinations blob has no container format, so the only way to bound the slice handed
+    // to LnkParser.Parse is either "up to the next found signature" or this ceiling, whichever is
+    // smaller — never "the rest of the file" (that was the actual quadratic-copy bug: a huge tail
+    // slice materialized via .ToArray() for EVERY match found). Real embedded shell-link records run
+    // to a few KB; this is a generous ceiling, not a realistic size.
+    private const int MaxLnkRecordBytes = 1 * 1024 * 1024;
+
     // HeaderSize (4C 00 00 00) immediately followed by the ShellLink CLSID
     // {00021401-0000-0000-C000-000000000046} — used to locate embedded shell-link records inside a
     // CustomDestinations blob, which (unlike AutomaticDestinations) has no container format of its
@@ -189,11 +203,18 @@ internal static class LnkJumpListCollector
 
             var appId = Path.GetFileNameWithoutExtension(file);
             var entryIndex = 0;
-            foreach (var offset in FindSignatureOffsets(bytes))
+            var slices = FindSignatureSlices(bytes, out var matchCapHit);
+            if (matchCapHit)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{CustomDestSub}: '{Path.GetFileName(file)}' hit the {MaxCustomDestEntriesPerFile:N0}-" +
+                    "signature-match cap for this file — remaining matches were not processed (disclosed, " +
+                    "not silently truncated).");
+
+            foreach (var (offset, length) in slices)
             {
                 ct.ThrowIfCancellationRequested();
 
-                var parsed = LnkParser.Parse(bytes.AsSpan(offset).ToArray());
+                var parsed = LnkParser.Parse(bytes.AsSpan(offset, length).ToArray());
                 if (parsed is null)
                     continue;
 
@@ -203,22 +224,56 @@ internal static class LnkJumpListCollector
         return facts;
     }
 
-    private static IEnumerable<int> FindSignatureOffsets(byte[] bytes)
+    /// <summary>
+    /// B4 hardening: finds the LNK signature naively (O(n) byte scan — unavoidable, CustomDestinations
+    /// has no container format), but bounds BOTH sides of the previous quadratic-copy DoS:
+    ///  - the number of matches processed per file is capped at <see cref="MaxCustomDestEntriesPerFile"/>
+    ///    (<paramref name="capHit"/> reports whether the cap was hit, so the caller can disclose it);
+    ///  - each match's slice length is "up to the NEXT found signature, or
+    ///    <see cref="MaxLnkRecordBytes"/>, whichever is smaller" — never "the rest of the file", which
+    ///    was the actual bug (a single ~64MB file packed with repeated fake signatures previously
+    ///    triggered a <c>.ToArray()</c> copy of the entire remaining buffer for EVERY match).
+    /// Because consecutive slices partition the buffer (each ends where the next begins, or at EOF),
+    /// the TOTAL bytes sliced across every returned entry can never exceed the file's own size —
+    /// there is no way to inflate total copied bytes beyond what <see cref="BoundedFileReader"/>
+    /// already capped at the file-read step, regardless of how many matches are found.
+    /// </summary>
+    internal static IReadOnlyList<(int Offset, int Length)> FindSignatureSlices(byte[] bytes, out bool capHit)
     {
+        var offsets = new List<int>();
+        capHit = false;
         for (var i = 0; i + LnkSignature.Length <= bytes.Length; i++)
         {
-            var match = true;
-            for (var j = 0; j < LnkSignature.Length; j++)
+            if (!MatchesSignatureAt(bytes, i))
+                continue;
+
+            offsets.Add(i);
+            if (offsets.Count >= MaxCustomDestEntriesPerFile)
             {
-                if (bytes[i + j] != LnkSignature[j])
-                {
-                    match = false;
-                    break;
-                }
+                capHit = true;
+                break;
             }
-            if (match)
-                yield return i;
         }
+
+        var slices = new List<(int, int)>(offsets.Count);
+        for (var k = 0; k < offsets.Count; k++)
+        {
+            var start = offsets[k];
+            var end = k + 1 < offsets.Count ? offsets[k + 1] : bytes.Length;
+            var length = Math.Min(end - start, MaxLnkRecordBytes);
+            slices.Add((start, length));
+        }
+        return slices;
+    }
+
+    private static bool MatchesSignatureAt(byte[] bytes, int offset)
+    {
+        for (var j = 0; j < LnkSignature.Length; j++)
+        {
+            if (bytes[offset + j] != LnkSignature[j])
+                return false;
+        }
+        return true;
     }
 
     private static Fact BuildFact(

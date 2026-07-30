@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.MacOS;
 
@@ -71,17 +72,9 @@ public sealed class MacArtifactsLabModule : ICollectorModule
         // WindowsArtifactsLabModule/MacArtifactsModule already establish for this codebase.
         // (Only one sub-collector today; kept for the same reason WindowsArtifactsLabModule kept
         // it with two — this is where a future Spotlight/Unified-Logs tier would slot in.)
-        async Task RunTier(string tier, Func<Task<IReadOnlyList<Fact>>> collect)
-        {
-            try { facts.AddRange(await collect()); }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
-            {
-                context.Footprint.Record(FootprintKind.Other, Id,
-                    $"macOS Lab Artifacts: {tier} tier aborted on a malformed/hostile artifact " +
-                    $"({ex.GetType().Name}) — isolated; other tiers unaffected.");
-            }
-        }
+        // O1: shared helper, see ArtifactTierRunner's doc comment.
+        Task RunTier(string tier, Func<Task<IReadOnlyList<Fact>>> collect) =>
+            ArtifactTierRunner.RunAsync(context, facts, Id, "macOS Lab Artifacts", tier, collect);
 
         await RunTier("FSEvents", () => FsEventsCollector.Collect(Id, context));
 

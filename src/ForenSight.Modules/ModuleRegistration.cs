@@ -1,6 +1,7 @@
 using ForenSight.Core;
 using ForenSight.Modules.Analyzers;
 using ForenSight.Modules.Crossplatform;
+using ForenSight.Modules.Linux;
 using ForenSight.Modules.MacOS;
 using ForenSight.Modules.Windows;
 
@@ -31,6 +32,8 @@ public static class ModuleRegistration
         registry.Register(new WindowsArtifactsLabModule());
         registry.Register(new MacArtifactsModule());
         registry.Register(new MacArtifactsLabModule());
+        registry.Register(new LinuxArtifactsModule());
+        registry.Register(new LinuxArtifactsLabModule());
         registry.RegisterAnalyzer(new KeywordHashAnalyzerModule());
         registry.RegisterAnalyzer(new EncryptionSeverityAnalyzer());
         registry.RegisterAnalyzer(new LiveIocAnalyzer());

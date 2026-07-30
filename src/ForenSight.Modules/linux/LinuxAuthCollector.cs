@@ -1,0 +1,309 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+using ForenSight.Core;
+using ForenSight.Modules.Common;
+
+namespace ForenSight.Modules.Linux;
+
+/// <summary>
+/// Linux Auth/Logons sub-collector for Gateway #15 phase-3a
+/// (docs/gateways/filesystem-system-artifacts.md §1.3 row "Auth / logons"):
+/// <c>wtmp</c>/<c>btmp</c>/<c>utmp</c> (fixed-layout glibc <c>struct utmp</c> binary records),
+/// <c>lastlog</c> (fixed-size binary-per-UID record), and <c>auth.log</c>/<c>secure</c>
+/// (Debian-family vs. RHEL-family plain-text login+sudo logs — both checked, distro varies).
+///
+/// glibc's <c>struct utmp</c> on 64-bit Linux is a stable, well-documented 384-byte fixed layout
+/// (deliberately kept 32-bit-compatible even on 64-bit builds so the wtmp FILE FORMAT never changes
+/// across architectures — see glibc's <c>bits/utmp.h</c>): a bounded, hand-rollable format in the
+/// same spirit as <c>UsnJrnl</c>/<c>ShimcacheParser</c> (fixed-size binary struct, no vetted-library
+/// gap to fill). Every parser here is bounds-checked and isolates one corrupt/truncated record
+/// without discarding records already parsed (§4.3 — this is attacker-controlled seized-device data).
+/// wtmp and btmp share the identical on-disk record layout (btmp records failed logins with the same
+/// struct), so one parser serves both plus the live <c>utmp</c> file.
+/// </summary>
+internal static class LinuxAuthCollector
+{
+    private const string SubUtmp = "Auth / Logons (wtmp/btmp/utmp)";
+    private const string SubLastlog = "Last Login (lastlog)";
+    private const string SubAuthLog = "Auth/Sudo Log";
+    private const int RecordSize = 384; // glibc struct utmp, fixed on 64-bit Linux (see class doc)
+    private const int LastlogRecordSize = 292; // int32 ll_time + char[32] ll_line + char[256] ll_host
+    private const int MaxRecords = 200_000; // defensive cap; a real wtmp/btmp runs to low thousands
+    private const int MaxLogLines = 20_000;
+
+    // ut_type values (glibc utmp.h / login-utmp.h).
+    private static readonly Dictionary<short, string> UtType = new()
+    {
+        [0] = "EMPTY", [1] = "RUN_LVL", [2] = "BOOT_TIME", [3] = "NEW_TIME", [4] = "OLD_TIME",
+        [5] = "INIT_PROCESS", [6] = "LOGIN_PROCESS", [7] = "USER_PROCESS", [8] = "DEAD_PROCESS", [9] = "ACCOUNTING",
+    };
+
+    public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context)
+    {
+        if (context.HostOs != HostOs.Linux)
+            return Array.Empty<Fact>();
+
+        var facts = new List<Fact>();
+        facts.AddRange(CollectUtmpFile(moduleId, context, "/var/log/wtmp", "wtmp"));
+        facts.AddRange(CollectUtmpFile(moduleId, context, "/var/log/btmp", "btmp"));
+
+        var liveUtmp = new[] { "/var/run/utmp", "/run/utmp" }.FirstOrDefault(File.Exists);
+        if (liveUtmp is not null)
+            facts.AddRange(CollectUtmpFile(moduleId, context, liveUtmp, "utmp"));
+
+        facts.AddRange(CollectLastlog(moduleId, context));
+        facts.AddRange(CollectAuthLog(moduleId, context, "/var/log/auth.log", "debian"));
+        facts.AddRange(CollectAuthLog(moduleId, context, "/var/log/secure", "rhel"));
+        return facts;
+    }
+
+    // ---- wtmp / btmp / utmp --------------------------------------------------------------------
+
+    private static IReadOnlyList<Fact> CollectUtmpFile(string moduleId, CollectionContext context, string path, string sourceKind)
+    {
+        var bytes = TryReadBytes(moduleId, context, path, SubUtmp);
+        if (bytes is null)
+            return Array.Empty<Fact>();
+
+        var records = ParseUtmpRecords(bytes);
+        if (bytes.Length % RecordSize != 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{SubUtmp}: '{path}' length ({bytes.Length:N0} bytes) is not a multiple of the {RecordSize}-byte " +
+                "record size — trailing partial record, if any, was discarded rather than guessed at.");
+
+        return records.Take(MaxRecords).Select(r => ToFact(moduleId, sourceKind, path, r)).ToList();
+    }
+
+    internal readonly record struct UtmpRecord(
+        short Type, int Pid, string Line, string Id, string User, string Host,
+        int Session, long TvSec, string? Address);
+
+    /// <summary>Pure, no-I/O parser over a raw wtmp/btmp/utmp byte buffer — unit-testable against
+    /// synthetic 384-byte records (valid, truncated-tail, and a corrupt record isolated between two
+    /// valid ones). Never throws: an individual record slot that can't be decoded is skipped, the
+    /// walk continues at the next fixed-size boundary (fixed-size records mean "corruption" can only
+    /// mean bad field content, not a shifted stream — still isolated defensively per §4.3).</summary>
+    internal static List<UtmpRecord> ParseUtmpRecords(ReadOnlySpan<byte> buf)
+    {
+        var result = new List<UtmpRecord>();
+        int count = buf.Length / RecordSize;
+        for (int i = 0; i < count && result.Count < MaxRecords; i++)
+        {
+            var rec = buf.Slice(i * RecordSize, RecordSize);
+            try
+            {
+                short type = BinaryPrimitives.ReadInt16LittleEndian(rec);
+                int pid = BinaryPrimitives.ReadInt32LittleEndian(rec[4..]);
+                string line = ReadCString(rec.Slice(8, 32));
+                string id = ReadCString(rec.Slice(40, 4));
+                string user = ReadCString(rec.Slice(44, 32));
+                string host = ReadCString(rec.Slice(76, 256));
+                int session = BinaryPrimitives.ReadInt32LittleEndian(rec[336..]);
+                long tvSec = BinaryPrimitives.ReadInt32LittleEndian(rec[340..]);
+                var addrBytes = rec.Slice(348, 16);
+                string? address = FormatAddress(addrBytes);
+
+                // A fully-zero slot (EMPTY type, no user/line/pid) is a never-used or wiped entry —
+                // real forensic signal is "nothing recorded here", so skip rather than emit a blank fact.
+                if (type == 0 && pid == 0 && line.Length == 0 && user.Length == 0 && tvSec == 0)
+                    continue;
+
+                result.Add(new UtmpRecord(type, pid, line, id, user, host, session, tvSec, address));
+            }
+            catch (Exception ex) when (ex is ArgumentOutOfRangeException or DecoderFallbackException)
+            {
+                // Isolate this one malformed slot; the fixed record size means we can still find the
+                // next record correctly (unlike a variable-length format where this would desync).
+            }
+        }
+        return result;
+    }
+
+    private static string? FormatAddress(ReadOnlySpan<byte> addr32x4)
+    {
+        // ut_addr_v6[4]: IPv4 uses only the first int32; all-zero after it. IPv6 uses all 16 bytes.
+        // O4: build the IPAddress directly from the first 4 raw bytes — no need to round-trip
+        // through ReadUInt32LittleEndian + BitConverter.GetBytes just to hand IPAddress a byte[] of
+        // the exact same bytes it started as.
+        bool ipv4 = addr32x4[4..].IndexOfAnyExcept((byte)0) < 0;
+        if (ipv4)
+        {
+            var v4Bytes = addr32x4[..4];
+            if (v4Bytes.IndexOfAnyExcept((byte)0) < 0)
+                return null; // all-zero — no address recorded
+            return new IPAddress(v4Bytes.ToArray()).ToString();
+        }
+        if (addr32x4.IndexOfAnyExcept((byte)0) < 0)
+            return null;
+        return new IPAddress(addr32x4.ToArray()).ToString();
+    }
+
+    private static string ReadCString(ReadOnlySpan<byte> field)
+    {
+        var nul = field.IndexOf((byte)0);
+        var slice = nul < 0 ? field : field[..nul];
+        return Encoding.UTF8.GetString(slice);
+    }
+
+    private static Fact ToFact(string moduleId, string sourceKind, string path, UtmpRecord r) =>
+        new(moduleId, SubUtmp, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+        {
+            ["source"] = sourceKind,
+            ["type"] = UtType.TryGetValue(r.Type, out var t) ? t : $"UNKNOWN({r.Type})",
+            ["pid"] = r.Pid.ToString(),
+            ["tty_line"] = string.IsNullOrEmpty(r.Line) ? null : r.Line,
+            ["user"] = string.IsNullOrEmpty(r.User) ? null : r.User,
+            ["remote_host_or_addr"] = string.IsNullOrEmpty(r.Host) ? null : r.Host,
+            ["remote_ip"] = r.Address,
+            ["session_id"] = r.Session == 0 ? null : r.Session.ToString(),
+            ["timestamp_utc"] = r.TvSec == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(r.TvSec).ToString("O"),
+            ["source_file"] = path,
+        });
+
+    // ---- lastlog (per-UID indexed, sparse file) ------------------------------------------------
+
+    private static IReadOnlyList<Fact> CollectLastlog(string moduleId, CollectionContext context)
+    {
+        const string path = "/var/log/lastlog";
+        var bytes = TryReadBytes(moduleId, context, path, SubLastlog);
+        if (bytes is null)
+            return Array.Empty<Fact>();
+
+        var passwd = TryReadPasswdUidMap(path: "/etc/passwd");
+        var facts = new List<Fact>();
+        int count = Math.Min(bytes.Length / LastlogRecordSize, MaxRecords);
+        for (int uid = 0; uid < count; uid++)
+        {
+            var rec = bytes.AsSpan(uid * LastlogRecordSize, LastlogRecordSize);
+            try
+            {
+                int time = BinaryPrimitives.ReadInt32LittleEndian(rec);
+                if (time == 0)
+                    continue; // never logged in — sparse hole, not a record
+                string ttyLine = ReadCString(rec.Slice(4, 32));
+                string host = ReadCString(rec.Slice(36, 256));
+                passwd.TryGetValue(uid, out var username);
+                facts.Add(new Fact(moduleId, SubLastlog, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["uid"] = uid.ToString(),
+                        ["username"] = username,
+                        ["tty_line"] = string.IsNullOrEmpty(ttyLine) ? null : ttyLine,
+                        ["remote_host"] = string.IsNullOrEmpty(host) ? null : host,
+                        ["last_login_utc"] = DateTimeOffset.FromUnixTimeSeconds(time).ToString("O"),
+                        ["source_file"] = path,
+                    }));
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                // Isolate this one UID slot; fixed record size means the walk stays aligned.
+            }
+        }
+        return facts;
+    }
+
+    private static Dictionary<int, string> TryReadPasswdUidMap(string path)
+    {
+        var map = new Dictionary<int, string>();
+        try
+        {
+            if (!File.Exists(path)) return map;
+            foreach (var line in File.ReadLines(path))
+            {
+                var f = line.Split(':');
+                if (f.Length >= 3 && int.TryParse(f[2], out var uid))
+                    map.TryAdd(uid, f[0]);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best-effort label only */ }
+        return map;
+    }
+
+    // ---- auth.log / secure (plain text) ---------------------------------------------------------
+
+    private static readonly Regex AcceptedRe = new(@"Accepted (password|publickey|keyboard-interactive/pam) for (\S+) from (\S+) port (\d+)", RegexOptions.Compiled);
+    private static readonly Regex FailedRe = new(@"Failed password for (invalid user )?(\S+) from (\S+) port (\d+)", RegexOptions.Compiled);
+    private static readonly Regex SessionOpenRe = new(@"session opened for user (\S+?)(\(uid=\d+\))?\s*(by\s*\S+)?$", RegexOptions.Compiled);
+    private static readonly Regex SessionCloseRe = new(@"session closed for user (\S+)", RegexOptions.Compiled);
+    private static readonly Regex SudoRe = new(@"sudo:\s*(\S+)\s*:.*?COMMAND=(.*)$", RegexOptions.Compiled);
+
+    private static IReadOnlyList<Fact> CollectAuthLog(string moduleId, CollectionContext context, string path, string distroFamily)
+    {
+        // O2: shared read+cap+disclose helper (see LinuxTextLogReader) — also carries the M2 (keep
+        // newest lines, not oldest) and M3 (size-cap vs. permissions wording) fixes for every
+        // text-log artifact in this tier, not just this one.
+        var lines = LinuxTextLogReader.ReadLinesCapped(moduleId, context, path, SubAuthLog, MaxLogLines);
+        return lines is null ? Array.Empty<Fact>() : ParseAuthLogLines(moduleId, lines, path, distroFamily);
+    }
+
+    /// <summary>Pure line-parsing logic (no I/O) — unit-testable against synthetic auth.log/secure
+    /// text covering Accepted/Failed/session-opened/session-closed/sudo lines, and a line matching
+    /// none of the known patterns (still preserved as a raw_line fact with a null event_type).</summary>
+    internal static IReadOnlyList<Fact> ParseAuthLogLines(string moduleId, IEnumerable<string> lines, string path, string distroFamily)
+    {
+        var facts = new List<Fact>();
+        foreach (var raw in lines)
+        {
+            if (raw.Length == 0) continue;
+            var line = EncryptionScan.Sanitize(raw);
+
+            string? eventType = null, user = null, remote = null, extra = null;
+            Match m;
+            if ((m = AcceptedRe.Match(line)).Success) { eventType = "login_success"; user = m.Groups[2].Value; remote = $"{m.Groups[3].Value}:{m.Groups[4].Value}"; extra = m.Groups[1].Value; }
+            else if ((m = FailedRe.Match(line)).Success) { eventType = "login_failure"; user = m.Groups[2].Value; remote = $"{m.Groups[3].Value}:{m.Groups[4].Value}"; extra = m.Groups[1].Success ? "invalid_user" : null; }
+            else if ((m = SessionOpenRe.Match(line)).Success) { eventType = "session_opened"; user = m.Groups[1].Value; }
+            else if ((m = SessionCloseRe.Match(line)).Success) { eventType = "session_closed"; user = m.Groups[1].Value; }
+            else if ((m = SudoRe.Match(line)).Success) { eventType = "sudo"; user = m.Groups[1].Value; extra = m.Groups[2].Value.Trim(); }
+
+            facts.Add(new Fact(moduleId, SubAuthLog, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["distro_family"] = distroFamily,
+                    ["event_type"] = eventType, // null = "no known pattern matched"; raw_line still preserved
+                    ["user"] = user,
+                    ["remote"] = remote,
+                    ["detail"] = extra,
+                    ["raw_line"] = line,
+                    ["source_file"] = path,
+                }));
+        }
+        return facts;
+    }
+
+    private static byte[]? TryReadBytes(string moduleId, CollectionContext context, string path, string sub)
+    {
+        if (!File.Exists(path))
+            return null;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{sub}: read '{path}' via a standard file API — no Linux raw-volume-bypass route exists " +
+                "in this codebase yet (same disclosed-fallback posture every macOS collector in this suite " +
+                "already takes); may touch atime on a strictatime mount.");
+            // M3: a generous explicit cap (matching LinuxTextLogReader's own text-log cap and
+            // JournaldCollector's precedent for its artifact type) — a wtmp/lastlog on a long-lived,
+            // heavily-used host can legitimately exceed BoundedFileReader's general 64MB default.
+            return BoundedFileReader.ReadAllBytesCapped(stream, LinuxTextLogReader.DefaultMaxBytes);
+        }
+        catch (InvalidDataException ex)
+        {
+            // M3: this is a routine SIZE issue, not a permissions problem — the prior catch below
+            // mislabelled BOTH failure modes identically ("likely permission-restricted"), which
+            // sends an examiner chasing the wrong cause for a perfectly normal large log file.
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{sub}: '{path}' exceeded the {LinuxTextLogReader.DefaultMaxBytes / (1024 * 1024):N0}MB " +
+                $"read-size cap ({ex.Message}) — skipped; a large file on a long-lived host is a normal " +
+                "size issue, not a permissions problem.");
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                $"{sub}: '{path}' unreadable ({ex.GetType().Name}) — likely permission-restricted. Skipped.");
+            return null;
+        }
+    }
+}

@@ -167,6 +167,62 @@ public sealed class WindowsArtifactsPhase1bTests
     }
 
     [Fact]
+    public void VolumeId_label_offset_outside_own_declared_size_is_refused_not_fabricated()
+    {
+        // M4 regression: VolumeLabelOffset is relative to the VolumeID structure's OWN start and
+        // must fall within its OWN declared size (here: 16, i.e. no room for any label at all) —
+        // not merely somewhere inside the whole file buffer. This VolumeID's LabelOffset is crafted
+        // to point exactly at the byte where the (unrelated) LocalBasePath ANSI string starts in
+        // the finished LinkInfo blob — well within data.Length, so the OLD whole-buffer-only bounds
+        // check would have "successfully" read "E:\" back as a fabricated-but-plausible volume
+        // label. The fix must refuse (return null) instead.
+        const int volumeIdOwnSize = 16; // fixed portion only — no label bytes included
+        using var volumeId = new MemoryStream();
+        using (var vw = new BinaryWriter(volumeId, Encoding.ASCII, leaveOpen: true))
+        {
+            vw.Write(volumeIdOwnSize); // VolumeIDSize
+            vw.Write(2u);              // DriveType: Removable
+            vw.Write(0xDEADBEEFu);     // DriveSerial
+            vw.Write(volumeIdOwnSize); // VolumeLabelOffset == structSize: exactly one byte OUTSIDE
+                                       // this structure's own bounds — happens to land on the
+                                       // LocalBasePath string that immediately follows in the file.
+        }
+        var volumeIdBytes = volumeId.ToArray();
+        Assert.Equal(volumeIdOwnSize, volumeIdBytes.Length);
+
+        const int fixedHeaderSize = 28;
+        var volumeIdOffset = fixedHeaderSize;
+        var localBasePathBytes = Encoding.ASCII.GetBytes(@"E:\" + "\0");
+        var localBasePathOffset = volumeIdOffset + volumeIdBytes.Length;
+        var suffixBytes = Encoding.ASCII.GetBytes("secret.txt" + "\0");
+        var suffixOffset = localBasePathOffset + localBasePathBytes.Length;
+        var totalSize = suffixOffset + suffixBytes.Length;
+
+        using var ms = new MemoryStream();
+        using (var w = new BinaryWriter(ms, Encoding.ASCII, leaveOpen: true))
+        {
+            w.Write(totalSize);       // LinkInfoSize
+            w.Write(0x1C);            // LinkInfoHeaderSize
+            w.Write(0x1);             // LinkInfoFlags: VolumeIDAndLocalBasePath
+            w.Write(volumeIdOffset);
+            w.Write(localBasePathOffset);
+            w.Write(0);               // CommonNetworkRelativeLinkOffset (unused)
+            w.Write(suffixOffset);
+            w.Write(volumeIdBytes);
+            w.Write(localBasePathBytes);
+            w.Write(suffixBytes);
+        }
+        var linkInfo = ms.ToArray();
+        var bytes = BuildLnk(BuildHeader(FlagHasLinkInfo), linkInfo: linkInfo);
+
+        var parsed = LnkParser.Parse(bytes);
+
+        Assert.NotNull(parsed);
+        Assert.Null(parsed!.VolumeLabel); // refused — NOT the fabricated "E:\" from LocalBasePath
+        Assert.Equal(@"E:\secret.txt", parsed.TargetPath); // the rest of parsing still works fine
+    }
+
+    [Fact]
     public void Parses_network_share_lnk()
     {
         var header = BuildHeader(FlagHasLinkInfo);
@@ -363,5 +419,61 @@ public sealed class WindowsArtifactsPhase1bTests
         // throws rather than silently returning wrong data, so that isolation path is real.
         Assert.ThrowsAny<Exception>(() => ScheduledTasksCollector.ParseTaskXml(
             "windows.artifacts", Encoding.UTF8.GetBytes(garbage), @"C:\Windows\System32\Tasks\Bad", @"\Bad", "native/x64"));
+    }
+
+    // ---- LnkJumpListCollector.FindSignatureSlices (B4: CustomDestinations quadratic-copy DoS) ----
+
+    [Fact]
+    public void FindSignatureSlices_bounds_match_count_and_slice_length_on_a_hostile_repeated_signature_buffer()
+    {
+        // B4 regression: the OLD scan did `bytes.AsSpan(offset).ToArray()` — a copy of the ENTIRE
+        // remaining buffer — for EVERY signature match found, with no cap on match count. A file
+        // packed with repeated 20-byte fake signatures turned that into millions of large-buffer
+        // copies (an effective O(n^2) DoS). The fix must (a) cap the number of matches processed per
+        // file and (b) bound each match's slice length to "up to the next match, or a fixed
+        // ceiling" — never "the rest of the file". This proves both bounds hold and that a large
+        // adversarial buffer completes quickly instead of hanging.
+        byte[] signature =
+        {
+            0x4C, 0x00, 0x00, 0x00,
+            0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46,
+        };
+        // 300,000 repeated signatures back-to-back (~5.7MB) — enough that an O(n^2) copy pattern
+        // would grind to a halt, cheap for a bounded O(n) scan.
+        const int repeats = 300_000;
+        var buffer = new byte[signature.Length * repeats];
+        for (var i = 0; i < repeats; i++)
+            signature.CopyTo(buffer, i * signature.Length);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var slices = LnkJumpListCollector.FindSignatureSlices(buffer, out var capHit);
+        sw.Stop();
+
+        Assert.True(capHit, "expected the per-file match-count cap to be hit on a buffer this dense with fake signatures");
+        Assert.True(slices.Count <= 5_000, $"match count cap not respected: {slices.Count}");
+        Assert.All(slices, s => Assert.True(s.Length <= 1024 * 1024, $"slice length ceiling not respected: {s.Length}"));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"FindSignatureSlices took too long: {sw.Elapsed} — quadratic-copy regression");
+    }
+
+    [Fact]
+    public void FindSignatureSlices_partitions_a_normal_multi_entry_buffer_correctly()
+    {
+        byte[] signature =
+        {
+            0x4C, 0x00, 0x00, 0x00,
+            0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46,
+        };
+        // Three "records": signature + 10 bytes of filler each, so slices should span exactly
+        // signature.Length + 10 for the first two and run to EOF for the last.
+        var record = signature.Concat(new byte[10]).ToArray();
+        var buffer = record.Concat(record).Concat(record).ToArray();
+
+        var slices = LnkJumpListCollector.FindSignatureSlices(buffer, out var capHit);
+
+        Assert.False(capHit);
+        Assert.Equal(3, slices.Count);
+        Assert.Equal((0, record.Length), slices[0]);
+        Assert.Equal((record.Length, record.Length), slices[1]);
+        Assert.Equal((record.Length * 2, record.Length), slices[2]); // last slice runs to EOF
     }
 }

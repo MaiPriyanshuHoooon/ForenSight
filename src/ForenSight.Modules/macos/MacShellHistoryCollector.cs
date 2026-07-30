@@ -143,21 +143,8 @@ internal static class MacShellHistoryCollector
         return facts;
     }
 
-    private static List<string>? TryReadLines(string moduleId, CollectionContext context, string path)
-    {
-        if (!File.Exists(path))
-            return null;
-        try
-        {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var bytes = BoundedFileReader.ReadAllBytesCapped(stream);
-            return System.Text.Encoding.UTF8.GetString(bytes).Split('\n').ToList();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{path}' unreadable ({ex.GetType().Name}) — skipped.");
-            return null;
-        }
-    }
+    // O3: shared with LinuxShellHistoryCollector via ShellHistoryFileReader — previously a
+    // near-verbatim copy of the same read-with-cap logic.
+    private static List<string>? TryReadLines(string moduleId, CollectionContext context, string path) =>
+        ShellHistoryFileReader.TryReadLines(context, moduleId, Sub, path);
 }

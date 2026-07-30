@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.MacOS;
 
@@ -191,20 +192,8 @@ internal static class FsEventsParser
     /// <summary>Best-effort comma-joined flag names for the bits set in <paramref name="flags"/>.
     /// Unrecognized bits are rendered as <c>unknown_0x...</c> rather than silently dropped — the
     /// raw hex on the fact is authoritative either way (see class doc).</summary>
-    internal static string DecodeFlags(uint flags)
-    {
-        var names = new List<string>();
-        uint remaining = flags;
-        foreach (FsEventFlag f in Enum.GetValues<FsEventFlag>())
-        {
-            if (((uint)f & remaining) == (uint)f && (uint)f != 0)
-            {
-                names.Add(f.ToString());
-                remaining &= ~(uint)f;
-            }
-        }
-        if (remaining != 0)
-            names.Add($"unknown_0x{remaining:x8}");
-        return string.Join(",", names);
-    }
+    // O5: delegates to the shared generic decoder (ForenSight.Modules.Common.FlagsDecoder) —
+    // previously a hand-copied implementation that had also drifted from UsnJrnlCollector's own
+    // inline flag-decode LINQ (which lacked this class's "unknown remaining bits" disclosure).
+    internal static string DecodeFlags(uint flags) => FlagsDecoder.Decode<FsEventFlag>(flags);
 }

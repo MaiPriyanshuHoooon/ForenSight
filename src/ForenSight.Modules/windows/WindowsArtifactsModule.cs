@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Windows;
 
@@ -45,17 +46,10 @@ public sealed class WindowsArtifactsModule : ICollectorModule
         // Isolate each sub-collector: a malformed/hostile on-disk artifact (e.g. a corrupt
         // Amcache.hve) must not discard the facts sibling sub-collectors already produced — the
         // same per-tier isolation DeletedFileRecoveryModule already established for this codebase.
-        void RunTier(string tier, Func<IEnumerable<Fact>> collect)
-        {
-            try { facts.AddRange(collect()); }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
-            {
-                context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Windows Live Artifacts: {tier} tier aborted on a malformed/hostile artifact " +
-                    $"({ex.GetType().Name}) — isolated; other tiers unaffected.");
-            }
-        }
+        // O1: shared across all six Gateway #15 Artifacts parent modules (ArtifactTierRunner) rather
+        // than a hand-copied local closure — previously identical logic lived six times over.
+        void RunTier(string tier, Func<IEnumerable<Fact>> collect) =>
+            ArtifactTierRunner.Run(context, facts, Id, "Windows Live Artifacts", tier, collect);
 
         // One raw-volume-reader instance shared read-only across all four tiers (§6.2). Sharing the
         // OPEN handle just means the $MFT is parsed once instead of four times — each artifact read

@@ -1,0 +1,185 @@
+# Gateway Tracker — build status + deferred-feature checklist
+
+Companion to `docs/DEFERRED-FEATURES.md` (the full-prose ledger, source of truth for *why* each item
+was deferred) and `docs/RESUME-HERE.md` (the short "where we are right now" pointer). **This file is
+the scannable checkbox version** — tick items here as they get built; when you tick something, also
+strike it in `DEFERRED-FEATURES.md` per that file's own rule. Don't re-litigate *why* something was
+deferred here — that reasoning lives in the per-gateway doc under `docs/gateways/` and in
+`DEFERRED-FEATURES.md`. This file only tracks *what's left*.
+
+Legend: `[x]` built · `[ ]` not built/left · 🔴 whole capability missing · 🟡 built with a disclosed
+ceiling · ⚫ shipped inert · ➖ permanent hard boundary (not queued, don't build) · ❌ out of scope
+
+---
+
+## Part A — Gateway status (all 15)
+
+- [x] **#1 — OS Artifacts / Metrics** — built, approved 2026-07-15
+- [x] **#2 — Browser Artifacts** — built
+- [x] **#3 — File Category** — built
+- [x] **#4 — Keyword Hits + Hash Matching** — built
+- [x] **#5 — Encryption / FDE Detection** — built
+- [x] **#6 — Live System Artifacts & IoC Radar** — built
+- [x] **#7 — Per-OS RAM Acquisition (§8)** — built 2026-07-24, opt-in `--capture-ram`
+- [x] **#8 — Licensing (§15)** — built 2026-07-25
+- [x] **#9 — Document + OCR Content Extraction (Lab)** — built 2026-07-25, no deferrals recorded
+- [x] **#10 — Persistent Content Search Index (Lab)** — built, committed `cfca289`
+- [x] **#11 — Deleted-File Recovery** — built + gate-cleared 2026-07-29
+- [x] **#12 — Unallocated-Space Carving (Lab)** — built round 1 + gate-cleared 2026-07-29
+- [x] **#13 — Filter Search (Live Triage)** — built 2026-07-30
+- [ ] **#14 — Encrypted-Content Sweep** — 🟡 DRAFTED, awaiting user approval (`gateways/encrypted-content-sweep.md`). Not started.
+- [~] **#15 — OS Filesystem & System-Artifacts Suite (Win·mac·Linux)** — ALL 3 OS TIERS BUILT. **Currently in the batched gate:** test-engineer ✅ (1 blocking found+fixed) → code-reviewer ✅ (5 blocking + 5 medium found, fix in progress) → security-auditor ⬜ next. Not committed yet.
+
+### Not-yet-gatewayed (no gateway review has even started)
+- [ ] **Predefined scan templates** (§13.1)
+- [ ] **Critical Hits UI + thumbnail previews** (ImageSharp) — pairs with the GUI facts-grid item below
+- [ ] **GUI live-scan facts grid** (`ObservableCollection<Fact>` results grid in Avalonia) — prerequisite for wiring Gateway #13's smart-filter into the GUI
+- ❌ **CSAM / illicit-content detection** — permanently OUT OF SCOPE (user directive 2026-07-27). Not queued, don't build.
+
+---
+
+## Part B — Gateway #15 build detail (current work, kept in sync with `filesystem-system-artifacts.md` §7)
+
+- [x] Phase 0 — Windows raw-volume/sector reader
+- [x] Phase 1a — Windows Live: Prefetch, Amcache/Shimcache, USBSTOR/MountedDevices, Run-keys
+- [x] Phase 1b — Windows Live rest: LNK/JumpLists, Scheduled Tasks
+- [x] Phase 1c — Windows Lab: `$MFT` timeline, `$UsnJrnl`
+- [ ] 🔴 Windows Lab — **EVTX** — explicitly deferred (no offline-mirrorable parser library; hand-rolling binary-XML judged too risky to do implicitly)
+- [x] Phase 2a — macOS Live: persistence, knowledgeC/quarantine, TCC, recent/MRU, shell history, install/Gatekeeper
+- [x] Phase 2b — macOS Lab: FSEvents
+- [ ] 🔴 macOS Lab — **Spotlight** — deferred (no official spec, fragile reverse-engineered format only)
+- [ ] 🔴 macOS Lab — **Unified Logs** — deferred (chunked/compressed/cross-referenced, bigger lift than Spotlight)
+- [x] Phase 3a — Linux Live: auth/logons, shell history, persistence, SSH, package history, recent/mount
+- [x] Phase 3b — Linux Lab: journald (uncompressed-object path), syslog/messages, audit.log
+- [ ] 🟡 journald — **compressed objects (XZ/LZ4/ZSTD)** not decoded — no offline codec available; disclosed/skipped, not guessed at
+- [x] Licence bundle regenerated (all 6 module ids entitled)
+- [x] **Gate 1/3 — test-engineer** — found 1 blocking (macOS Live undisclosed atime), fixed, verified
+- [x] **Gate 2/3 — code-reviewer** — found 5 blocking + 5 medium + reuse duplication; fix in progress
+- [ ] **Gate 2/3 re-verify** — confirm all code-reviewer findings actually fixed
+- [ ] **Gate 3/3 — security-auditor**
+- [ ] Commit (user does this themselves)
+
+### Gateway #15 deferred items (once gate-cleared, these fold into `DEFERRED-FEATURES.md`)
+- [ ] 🔴 EVTX parsing (all of Security/System/Application event logs — logons, service installs, RDP, USB, PowerShell)
+- [ ] 🔴 Spotlight parsing
+- [ ] 🔴 Unified Logs parsing
+- [ ] 🟡 journald compressed-object decode (XZ/LZ4/ZSTD)
+- [ ] 🟡 macOS/Linux single-user-home scope — other user accounts' artifacts not scanned (code-reviewer M5, fix in progress)
+- [ ] 🟡 Windows raw-route vs. standard-fallback can read host vs. target volume when scanning a non-boot `--target` (code-reviewer M1, fix in progress)
+- [ ] 🟡 Legacy pre-modern Amcache numbered-field IDs beyond the 6 high-confidence ones
+- [ ] 🟡 Login items / `*.sfl2` — NSKeyedArchiver, string-only recovery (no full keyed-archiver unpack)
+- [ ] 🟡 `.DS_Store`, `recentitems.plist`, disk-arbitration log, Gatekeeper `SystemPolicy` DB — deferred/reduced (macOS)
+- [ ] 🟡 GVFS metadata, legacy BerkeleyDB-format RPM db — deferred (Linux)
+- [ ] 🟡 `LnkParser`'s `LinkTargetIDList` shell items not decoded (presence/size only)
+- [ ] 🟡 Rotated log siblings (`.1`/`.gz`) not walked — current file only, across all OSes
+- [ ] 🟡 `OpenMcdf` 2.3.0 carries 2 moderate NuGet advisories (NU1902) — flagged for security-auditor
+
+---
+
+## Part C — Deferred features in ALREADY-BUILT gateways (#1–#13)
+
+Condensed from `DEFERRED-FEATURES.md` — read that file for the full reasoning behind any item. This
+project's own rule: **nothing here is cancelled, all of it is queued** for a future feature-completion
+pass after every gateway is reviewed.
+
+### #1 — OS Artifacts / Metrics
+- [ ] 🟡 macOS collection is CLI shell-out (`system_profiler`/`scutil`/`dscl`), not native IOKit/SystemConfiguration
+- [ ] 🔴 Non-interactive Wi-Fi/keychain secret extraction (macOS keychain ACL forces a GUI prompt per item today) — **gateway-worthy**, own review needed
+- [x] Windows raw-volume NTFS reader — built under #15 phase-0 (adoption into #1/#2/#3 collectors still pending)
+
+### #2 — Browser Artifacts
+- [ ] 🔴 Cookie/login/autofill decryption (Lab Mode) — DPAPI/Keychain/NSS `key4.db`
+- [ ] 🔴 Deleted/incognito history recovery from WAL + unallocated space
+- [ ] 🔴 Cache-object carving, LevelDB/Local-Storage deep parse, cross-artifact timeline correlation
+- [ ] 🔴 SNSS session URL parsing (metadata-only today)
+- [ ] 🟡 macOS/Linux uses read-only `FileStream`, not raw volume (atime touch logged, not prevented)
+
+### #3 — File Category
+- [ ] 🔴 Lab-Mode depth: external catalog override/merge, wider roots, wallet-file internals, bulk export
+- [ ] 🟡 Windows `$MFT` fast-path enumeration (falls back to standard enumeration)
+- [ ] 🟡 Elevated all-users home discovery via directory enumeration, not the OS user list
+
+### #4 — Keyword Hits + Hash Matching
+- [ ] 🔴 True NSRL-scale USB-file-backed mmap hashset (no full materialization)
+- [ ] 🔴 In-process YARA (`libyara`) — shipped tier is a CLI shell-out
+- [ ] 🔴 `--hash-all` sizeless-hash-all flag
+- [ ] 🟡 Hostile `\n`-in-filename YARA finding-path allowlist
+- [ ] 🟡 Per-pattern ReDoS circuit breaker (aggregate timeout across a regex list)
+- [ ] 🟡 `--` end-of-options CLI guard
+
+### #5 — Encryption / FDE Detection
+- [ ] 🔴 Chi-squared second-discriminator High-promotion (Lab Mode)
+- [ ] 🔴 macOS raw `/dev/rdiskN` resolution
+- [ ] 🟡 RAR/7z encrypted-bit decoding (ZIP only today)
+- ⚫ Non-Windows `--bitlocker-recovery-key` (inert by design)
+- ➖ Decryption/cracking, FVEK carving from RAM, VeraCrypt hidden-volume confirmation — **permanent hard boundary, not queued**
+
+### #6 — Live System Artifacts & IoC Radar
+- [ ] 🟡 macOS live collection is CLI-based (`lsof`/`ps`/`arp`), not libproc P/Invoke
+- [ ] 🟡 Windows: process cmdline/owning-user unpopulated; sockets IPv4-only
+- ⚫ Screenshot inert on Windows & Linux
+- ⚫ `--active-network-sweep` flag exists, unimplemented
+- [ ] 🟡 macOS login-items persistence unenumerated (NSKeyedArchiver)
+- [ ] 🟡 Linux `USER_HZ=100` assumed, not read from system
+- ➖ Live process-memory scanning, deep malware classification/sandboxing — **permanent hard boundary**
+
+### #7 — Per-OS RAM Acquisition
+- [ ] 🔴 Vendored acquirer binaries (AVML/WinPmem) not shipped — every physical capture degrades honestly
+- [ ] 🔴 AVML positional-output vs. stdout-streaming reconciliation
+- [ ] 🔴 Authoritative per-OS RAM-size probe (`hw.memsize`/`/proc/meminfo`/`GlobalMemoryStatusEx`)
+- [ ] 🔴 LiME `.ko` module-load fallback (Linux)
+- [ ] 🔴 Windows `MiniDumpWriteDump` degraded consolation (no selective-process minidump)
+- [ ] 🔴 AFF4 + Microsoft crash-dump `.dmp` output formats
+- [ ] 🔴 Dump parsing (Volatility-style) + live process-memory scanning — Lab-Mode/future gateway
+- [ ] 🔴 macOS physical RAM image — Apple Silicon: near-permanent boundary (SIP/Secure Boot)
+- [ ] 🔴 Report capture-manifest download link in report.html
+- [ ] 🟡 FAT32 4GB single-file limit not pre-checked
+- [ ] 🟡 GB-scale plausibility floor on capture size
+- [ ] 🟡 `relativeHref` `..`-segment guard (defensive-only, not attacker-reachable today)
+- [ ] 🟡 `SeDebugPrivilege` not enabled for lsass minidump
+- [ ] 🟡 Real Linux/Windows capture unverified on-host (x64-only binaries; ARM64 Linux needs separate binary)
+- [ ] 🟡 Concrete driver-load/unload footprint fields not wired (prose disclosure only)
+- [ ] 🟡 tmpfs fallback misses `noexec` non-FAT media
+- [ ] 🟡 `--output`-must-be-external operator note not documented
+
+### #8 — Licensing (§15)
+- [ ] 🟡 Win/Linux controller-serial readers unverified on real hardware (dev host is macOS-arm64)
+- [ ] 🟡 macOS mount→controller-serial mapping approximate for internal APFS
+- [ ] 🟡 Fingerprint cached at launch, entitlement re-decrypted per dispatch (perf ceiling, documented)
+- ⚫ In-process self-hash (Q3) not implemented — OS code-signing is primary tamper layer
+- [ ] 🔴 §17 packaging homework: real Ed25519 keypair on offline signing station, Authenticode/codesign, key-rotation path
+- [ ] 🟡 GUI scan-launch gate enforced; polished refusal banner + in-wizard licence picker deferred
+- [ ] 🟡 Valid licence + zero-entitlement tier reports as a plain empty scan (should report distinctly)
+- ❌ CSAM (§7) — out of scope, latent gate placeholder kept harmless
+
+### #9 — Document + OCR Content Extraction
+- [x] No deferrals recorded — full v1 build, no known ceilings
+
+### #10 — Persistent Content Search Index
+- [x] Built + committed; no open deferrals tracked here (check `content-search-index.md` if any surface later)
+
+### #11 — Deleted-File Recovery
+- [ ] 🔴 APFS deleted-file recovery on FileVault-encrypted volumes + mounted-fs fallback
+- [ ] 🟡 Multi-level APFS B-tree descent (single-leaf trees only today — under-reports on large volumes)
+- [ ] 🟡 MFT/ext4-inode parser OOB hardening on hostile structures (contained by catch+disclosure today)
+- [ ] 🔴 Windows `$UsnJrnl` + HFS+ deleted-file tiers (note: `$UsnJrnl` itself now built under #15 phase-1c, but not wired back into #11's deleted-file recovery)
+
+### #12 — Unallocated-Space Carving (Lab)
+- [ ] 🔴 Fragmentation-aware carve, allocation-map free-space scan, streaming raw-device carve, PhotoRec-scale signatures
+- [ ] 🟡 Headerless-format over-carve tightening (bounded by caps today)
+
+### #13 — Filter Search (Live Triage)
+- [ ] 🔴 Smart filter not wired into the Avalonia GUI (needs the GUI facts-grid prerequisite above)
+- [ ] 🟡 Smart-match thesaurus recall bounded by the curated `thesaurus.json` map (~24 concept groups)
+- [ ] 🟡 CLI `filter` output uncapped + unmasked (report caps at 500; CLI doesn't)
+
+### Report / GUI cross-cutting (not tied to one gateway)
+- [ ] 🔴 **A1 — confirmed render bug:** severity chart reads `Classification` not `Fact.Severity` — Critical-FDE/Critical-IoC render as generic High/Low
+- [ ] 🟡 `SENSITIVE_KEY_PATTERN` masks only "password"-shaped keys (misses pin/token/credential/plurals)
+- [ ] 🟡 Partial-run "N of M collectors completed" disclosure needs a distinct flag, not just footprint text
+- [ ] 🟡 Report perf/UX: eager detail-row DOM at ~18k+ facts, date-filter UTC/local skew, `router.js` malformed-hash crash
+
+### Provisioning / packaging (§17 — not a code round yet)
+- [ ] 🔴 Bundled offline sidecar DBs (NSRL, abuse.ch, keyword lists, YARA rules, OUI table, per-OS `yara` binary) — none embedded yet
+- [ ] 🔴 Release-packaging gate: verify NativeAOT single-file publish extracts no native libs to target temp
+- [ ] 🔴 Licensing release-guard: build must fail if the committed DEV placeholder keys are still embedded

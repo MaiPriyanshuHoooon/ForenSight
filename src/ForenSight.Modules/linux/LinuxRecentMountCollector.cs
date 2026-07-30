@@ -1,0 +1,222 @@
+using System.Xml.Linq;
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Linux;
+
+/// <summary>
+/// Linux Recent/Mount sub-collector for Gateway #15 phase-3a
+/// (docs/gateways/filesystem-system-artifacts.md §1.3 row "Recent / mount"):
+/// <c>~/.local/share/recently-used.xbel</c> (XBEL/XML — stdlib <c>System.Xml.Linq</c>, same tool
+/// <see cref="ForenSight.Modules.Windows.ScheduledTasksCollector"/> already uses for Task Scheduler
+/// XML), <c>/etc/fstab</c> (plain text), and <c>/etc/passwd</c>+<c>/etc/group</c> (colon-delimited
+/// account/group enumeration — a static on-disk artifact, distinct from Gateway #6's
+/// live-process-based enumeration).
+///
+/// <b>Deferred, disclosed rather than silently skipped:</b> GVFS metadata
+/// (<c>~/.local/share/gvfs-metadata/*</c>) is a fairly obscure, largely undocumented binary format
+/// (no public spec comparable to what backs the wtmp/ext4/RPM-header parsers elsewhere in this
+/// suite) — the same "bigger lift than this Live-tier pass justifies, document and skip" posture the
+/// task brief explicitly allows and phase-2a already took for <c>.DS_Store</c>. <c>ponytail:</c>
+/// revisit if a real target's GVFS bookmarks/tags become evidentially load-bearing.
+/// </summary>
+internal static class LinuxRecentMountCollector
+{
+    private const string SubRecent = "Recent Files (XBEL)";
+    private const string SubFstab = "Mount Config (fstab)";
+    private const string SubAccounts = "Accounts (passwd/group)";
+    private const int MaxEntries = 50_000;
+
+    public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context)
+    {
+        if (context.HostOs != HostOs.Linux)
+            return Array.Empty<Fact>();
+
+        var facts = new List<Fact>();
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrEmpty(home))
+            facts.AddRange(CollectRecentlyUsed(moduleId, context, Path.Combine(home, ".local", "share", "recently-used.xbel")));
+
+        facts.AddRange(CollectFstab(moduleId, context));
+        facts.AddRange(CollectPasswdAndGroup(moduleId, context));
+
+        NoteGvfsDeferred(moduleId, context, home);
+        return facts;
+    }
+
+    // ---- recently-used.xbel (XBEL/XML) ------------------------------------------------------------
+
+    private static IReadOnlyList<Fact> CollectRecentlyUsed(string moduleId, CollectionContext context, string path)
+    {
+        if (!File.Exists(path))
+            return Array.Empty<Fact>();
+
+        XDocument doc;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            doc = XDocument.Load(stream, LoadOptions.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{SubRecent}: '{path}' unreadable/malformed ({ex.GetType().Name}) — skipped.");
+            return Array.Empty<Fact>();
+        }
+
+        XNamespace mime = "http://www.freedesktop.org/standards/shared-mime-info";
+        var facts = new List<Fact>();
+        foreach (var bookmark in (doc.Root?.Elements("bookmark") ?? Enumerable.Empty<XElement>()).Take(MaxEntries))
+        {
+            try
+            {
+                var mimeType = bookmark.Element("info")?.Element("metadata")?.Element(mime + "mime-type")?.Attribute("type")?.Value;
+                facts.Add(new Fact(moduleId, SubRecent, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["href"] = bookmark.Attribute("href")?.Value,
+                        ["added_utc"] = bookmark.Attribute("added")?.Value,
+                        ["modified_utc"] = bookmark.Attribute("modified")?.Value,
+                        ["visited_utc"] = bookmark.Attribute("visited")?.Value,
+                        ["mime_type"] = mimeType,
+                        ["source_file"] = path,
+                    }));
+            }
+            catch (Exception ex) when (ex is System.Xml.XmlException or InvalidOperationException)
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{SubRecent}: one bookmark entry in '{path}' failed to parse ({ex.GetType().Name}) — skipped, others unaffected.");
+            }
+        }
+        return facts;
+    }
+
+    // ---- /etc/fstab ------------------------------------------------------------------------------
+
+    private static IReadOnlyList<Fact> CollectFstab(string moduleId, CollectionContext context)
+    {
+        const string path = "/etc/fstab";
+        var lines = TryReadAllLines(moduleId, context, path, SubFstab);
+        return lines is null ? Array.Empty<Fact>() : ParseFstabLines(moduleId, lines, path);
+    }
+
+    /// <summary>Pure line-parsing logic (no I/O) — unit-testable against synthetic fstab text
+    /// (comments/blank lines skipped, a malformed short line skipped, options/dump/pass optional).</summary>
+    internal static IReadOnlyList<Fact> ParseFstabLines(string moduleId, IEnumerable<string> lines, string path)
+    {
+        var facts = new List<Fact>();
+        foreach (var raw in lines)
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+
+            var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length < 3) continue; // malformed line — skip, don't guess
+
+            facts.Add(new Fact(moduleId, SubFstab, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["device_or_uuid"] = fields[0],
+                    ["mount_point"] = fields[1],
+                    ["fs_type"] = fields[2],
+                    ["options"] = fields.Length > 3 ? fields[3] : null,
+                    ["dump"] = fields.Length > 4 ? fields[4] : null,
+                    ["fsck_pass"] = fields.Length > 5 ? fields[5] : null,
+                    ["source_file"] = path,
+                }));
+        }
+        return facts;
+    }
+
+    // ---- /etc/passwd + /etc/group ------------------------------------------------------------------
+
+    private static IReadOnlyList<Fact> CollectPasswdAndGroup(string moduleId, CollectionContext context)
+    {
+        var facts = new List<Fact>();
+
+        var passwdLines = TryReadAllLines(moduleId, context, "/etc/passwd", SubAccounts);
+        if (passwdLines is not null)
+            facts.AddRange(ParsePasswdLines(moduleId, passwdLines));
+
+        var groupLines = TryReadAllLines(moduleId, context, "/etc/group", SubAccounts);
+        if (groupLines is not null)
+            facts.AddRange(ParseGroupLines(moduleId, groupLines));
+
+        return facts;
+    }
+
+    /// <summary>Pure line-parsing logic (no I/O) — unit-testable against synthetic /etc/passwd text
+    /// (colon-delimited, comments/blank/malformed-short lines skipped).</summary>
+    internal static IReadOnlyList<Fact> ParsePasswdLines(string moduleId, IEnumerable<string> lines)
+    {
+        var facts = new List<Fact>();
+        foreach (var raw in lines)
+        {
+            if (raw.Length == 0 || raw.StartsWith('#')) continue;
+            var f = raw.Split(':');
+            if (f.Length < 7) continue;
+            facts.Add(new Fact(moduleId, SubAccounts, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["record"] = "user",
+                    ["username"] = f[0],
+                    ["uid"] = f[2],
+                    ["gid"] = f[3],
+                    ["gecos"] = f[4],
+                    ["home_dir"] = f[5],
+                    ["shell"] = f[6],
+                    ["source_file"] = "/etc/passwd",
+                }));
+        }
+        return facts;
+    }
+
+    /// <summary>Pure line-parsing logic (no I/O) — unit-testable against synthetic /etc/group text.</summary>
+    internal static IReadOnlyList<Fact> ParseGroupLines(string moduleId, IEnumerable<string> lines)
+    {
+        var facts = new List<Fact>();
+        foreach (var raw in lines)
+        {
+            if (raw.Length == 0 || raw.StartsWith('#')) continue;
+            var f = raw.Split(':');
+            if (f.Length < 4) continue;
+            facts.Add(new Fact(moduleId, SubAccounts, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["record"] = "group",
+                    ["group_name"] = f[0],
+                    ["gid"] = f[2],
+                    ["members"] = string.IsNullOrEmpty(f[3]) ? null : f[3],
+                    ["source_file"] = "/etc/group",
+                }));
+        }
+        return facts;
+    }
+
+    private static void NoteGvfsDeferred(string moduleId, CollectionContext context, string? home)
+    {
+        if (string.IsNullOrEmpty(home)) return;
+        var gvfsDir = Path.Combine(home, ".local", "share", "gvfs-metadata");
+        if (Directory.Exists(gvfsDir))
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Recent/Mount: '{gvfsDir}' is present but NOT parsed this round — GVFS metadata is a " +
+                "largely undocumented, obscure binary format with no comparable public spec to the other " +
+                "hand-rolled parsers in this suite; deferred, same posture phase-2a took for .DS_Store " +
+                "(ponytail: revisit if evidentially load-bearing).");
+    }
+
+    private static List<string>? TryReadAllLines(string moduleId, CollectionContext context, string path, string sub)
+    {
+        if (!File.Exists(path))
+            return null;
+        try
+        {
+            return File.ReadAllLines(path).Take(MaxEntries).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                $"{sub}: '{path}' unreadable ({ex.GetType().Name}) — skipped.");
+            return null;
+        }
+    }
+}

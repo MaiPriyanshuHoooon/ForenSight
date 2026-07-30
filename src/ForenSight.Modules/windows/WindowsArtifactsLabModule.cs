@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Windows;
 
@@ -61,17 +62,9 @@ public sealed class WindowsArtifactsLabModule : ICollectorModule
         // Isolate each sub-collector: a malformed/hostile $MFT or $UsnJrnl must not discard the
         // facts the other sub-collector already produced — the same per-tier isolation
         // WindowsArtifactsModule/DeletedFileRecoveryModule already establish for this codebase.
-        void RunTier(string tier, Func<IEnumerable<Fact>> collect)
-        {
-            try { facts.AddRange(collect()); }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
-            {
-                context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Windows Lab Artifacts: {tier} tier aborted on a malformed/hostile artifact " +
-                    $"({ex.GetType().Name}) — isolated; the other tier is unaffected.");
-            }
-        }
+        // O1: shared helper, see ArtifactTierRunner's doc comment.
+        void RunTier(string tier, Func<IEnumerable<Fact>> collect) =>
+            ArtifactTierRunner.Run(context, facts, Id, "Windows Lab Artifacts", tier, collect);
 
         // One raw-volume-reader instance shared read-only across both tiers (§6.2), same sharing
         // rationale as WindowsArtifactsModule: each artifact read still goes through its own

@@ -132,6 +132,37 @@ public sealed class WindowsArtifactsTests
     }
 
     [Fact]
+    public void Hostile_dataSize_near_int_maxvalue_is_rejected_without_throwing_and_keeps_prior_valid_entries()
+    {
+        // B5 regression: `dataSize` is a signed int32 read straight off the blob. The naive check
+        // `cursor + dataSize > blob.Length` can be defeated by a dataSize near int.MaxValue (the sum
+        // wraps to a negative int, so the `>` comparison is false and the guard never fires) — the
+        // parser used to then call `blob.AsSpan(cursor + dataSize - 4)` and throw
+        // ArgumentOutOfRangeException, discarding the whole Shimcache tier. Must now fail closed:
+        // reject this ONE hostile entry and keep whatever was already parsed before it.
+        var t = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var good = BuildEntry(@"C:\good.exe", t, true);
+
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write(Encoding.ASCII.GetBytes("10ts"));
+        w.Write(0);            // "Unknown" — unused
+        w.Write(0);            // "cache entry data size" — unused
+        w.Write((ushort)0);    // path length = 0 (empty path — still a structurally valid entry)
+        w.Write(0L);           // last-modified FILETIME = 0 (never set)
+        w.Write(int.MaxValue); // dataSize — hostile, near int.MaxValue
+        var hostile = ms.ToArray();
+
+        var blob = BuildBlob(header: 0x30, entriesOffset: 0x30, good, hostile);
+
+        var entries = ShimcacheParser.Parse(blob); // must not throw
+
+        Assert.NotNull(entries);
+        var e = Assert.Single(entries!);
+        Assert.Equal(@"C:\good.exe", e.Path);
+    }
+
+    [Fact]
     public void Garbage_signature_mid_stream_ends_parse_without_error()
     {
         var t = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);

@@ -29,7 +29,32 @@ internal static class WindowsHiveAccess
         try
         {
             using var stream = File.OpenRead(path);
-            return BoundedFileReader.ReadAllBytesCapped(stream, WindowsRawVolumeReader.MaxFileBytes);
+            var bytes = BoundedFileReader.ReadAllBytesCapped(stream, WindowsRawVolumeReader.MaxFileBytes);
+
+            // M1 evidentiary-integrity gap: `path` is always built from
+            // Environment.GetFolderPath(SpecialFolder.Windows/ApplicationData) — the HOST's OWN
+            // special-folder paths, not context.TargetPath. When the raw route above didn't engage
+            // (unelevated process, or --target points at a non-boot volume), this standard-API
+            // fallback silently reads and would otherwise report the EXAMINER'S OWN filesystem as if
+            // it were the target's — e.g. scanning a mounted evidence volume 'D:' while unelevated
+            // actually reads the running process's own 'C:\Windows\...'. Silent misattribution is
+            // the worse failure mode than a verbose disclosure, so: whenever this fallback path is
+            // NOT rooted under context.TargetPath, disclose that plainly so a report can never imply
+            // target-volume provenance for what is actually host-machine data.
+            var pathRoot = Path.GetPathRoot(path);
+            var targetRoot = Path.GetPathRoot(context.TargetPath);
+            if (!string.IsNullOrEmpty(pathRoot) && !string.IsNullOrEmpty(targetRoot) &&
+                !string.Equals(pathRoot, targetRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"'{path}': standard-API fallback read came from the HOST machine's OWN filesystem " +
+                    $"(drive '{pathRoot}'), NOT the requested target volume ('{targetRoot}') — the raw-" +
+                    "volume route did not engage (unelevated process, or the target isn't a locally " +
+                    "resolvable drive letter), so this artifact's data provenance is the EXAMINER'S " +
+                    "machine, not the target. Do not attribute this fact to the target volume.");
+            }
+
+            return bytes;
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
