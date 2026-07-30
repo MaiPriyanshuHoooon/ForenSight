@@ -5,7 +5,7 @@ Read that first. This file is only the short "where we are + how to build" point
 it, don't append.
 
 _Last updated: 2026-07-30._
-
+ 
 > **▶ RESUME POINT:** Gateway **#13 (Filter Search, Live Triage)** is **BUILT** — approved 2026-07-29
 > (Option B) + **smart-match amendment** approved 2026-07-30. Ships: `FactFilter` + `SmartMatch` engine
 > (literal substring/token-AND + opt-in offline stemmer + curated DFIR `thesaurus.json`, short synonyms
