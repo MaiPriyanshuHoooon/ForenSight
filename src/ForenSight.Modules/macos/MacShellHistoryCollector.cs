@@ -36,10 +36,13 @@ internal static class MacShellHistoryCollector
     private const string Sub = "Shell Command History";
     private const int MaxLinesPerFile = 50_000;
 
+    // S5 hardening: matchTimeout bounds worst-case regex time on an attacker/operator-crafted line
+    // (defense in depth alongside ShellHistoryFileReader's read-size cap). Matches the existing
+    // MacOsVolatileStateParsers precedent's TimeSpan.FromSeconds(1).
     // `: <epoch>:<duration>;<command>` — zsh EXTENDED_HISTORY line shape.
-    private static readonly Regex ZshExtended = new(@"^:\s*(\d+):(\d+);(.*)$", RegexOptions.Compiled);
+    private static readonly Regex ZshExtended = new(@"^:\s*(\d+):(\d+);(.*)$", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
     // A lone `#<epoch>` comment line immediately preceding a command — bash's HISTTIMEFORMAT shape.
-    private static readonly Regex BashTimestampComment = new(@"^#(\d+)$", RegexOptions.Compiled);
+    private static readonly Regex BashTimestampComment = new(@"^#(\d+)$", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context)
     {
@@ -73,7 +76,9 @@ internal static class MacShellHistoryCollector
             if (raw.Length == 0)
                 continue;
 
-            var m = ZshExtended.Match(raw);
+            Match m;
+            try { m = ZshExtended.Match(raw); }
+            catch (RegexMatchTimeoutException) { m = Match.Empty; } // S5 backstop: degrade to plain-text fallback
             string? tsUtc = null;
             string command;
             if (m.Success)
@@ -119,7 +124,9 @@ internal static class MacShellHistoryCollector
             if (raw.Length == 0)
                 continue;
 
-            var tsMatch = BashTimestampComment.Match(raw);
+            Match tsMatch;
+            try { tsMatch = BashTimestampComment.Match(raw); }
+            catch (RegexMatchTimeoutException) { tsMatch = Match.Empty; } // S5 backstop
             if (tsMatch.Success)
             {
                 if (long.TryParse(tsMatch.Groups[1].Value, out var epoch))

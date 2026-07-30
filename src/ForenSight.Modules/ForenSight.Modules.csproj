@@ -100,7 +100,16 @@
          different API shape — a real (if probably small) rewrite of ExtractLegacyDoc/Ppt, not a
          drop-in, so it was reverted rather than shipped half-verified under this round's time
          budget. Upgrade path: port ExtractLegacyDoc/ExtractLegacyPpt to OpenMcdf 3.x's API and
-         re-verify the .doc/.ppt hardening tests, next round. -->
+         re-verify the .doc/.ppt hardening tests, next round.
+         SECURITY-AUDIT ROUND (S3, Gateway #15 filesystem-system-artifacts.md §7): re-confirmed the
+         same 3.1.4 API removal independently for LnkJumpListCollector.cs's AutomaticDestinations
+         JumpList usage (the OTHER in-process CompoundFile caller, reading straight off
+         attacker-controlled seized-media *.automaticDestinations-ms bytes) — same non-drop-in verdict,
+         so the version stays pinned at 2.3.0 for both callers. Mitigated instead with a bounded
+         wall-clock watchdog (RunCfbParseWithWatchdog) around the CFB open+walk, since the CFB
+         directory-cycle infinite loop never throws and try/catch cannot bound it. Both known DoS
+         entry points (this ContentExtraction path AND the JumpList path) are now time-bounded rather
+         than relying on the unfixed library alone. -->
     <PackageReference Include="OpenMcdf" Version="2.3.0" />
   </ItemGroup>
 

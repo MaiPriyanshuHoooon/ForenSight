@@ -63,6 +63,13 @@ internal static class LnkJumpListCollector
         var recentDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft", "Windows", "Recent");
 
+        // S1 hardening: this whole Recent/ tree (LNKs + both JumpList subfolders) is enumerated from
+        // the HOST's own special folder, not context.TargetPath — see WindowsHiveAccess
+        // .DiscloseHostRootedEnumeration's doc for why (no raw target-volume directory-listing
+        // capability exists yet). No-op on a live boot-volume scan. One disclosure covers all three
+        // sub-collectors below since they all enumerate under the same host-rooted recentDir.
+        WindowsHiveAccess.DiscloseHostRootedEnumeration(moduleId, context, "LNK + JumpLists", recentDir);
+
         var facts = new List<Fact>();
         facts.AddRange(CollectLnkFiles(moduleId, context, raw, recentDir, ct));
         facts.AddRange(CollectAutomaticDestinations(
@@ -130,61 +137,131 @@ internal static class LnkJumpListCollector
             if (bytes is null)
                 continue;
 
-            CompoundFile cf;
-            try
-            {
-                using var ms = new MemoryStream(bytes, writable: false);
-                cf = new CompoundFile(ms, CFSUpdateMode.ReadOnly, CFSConfiguration.Default);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{AutoDestSub}: '{Path.GetFileName(file)}' failed to open as an OLE2/CFB container " +
-                    $"({ex.GetType().Name}) — skipped.");
-                continue;
-            }
-
             var appId = Path.GetFileNameWithoutExtension(file);
-            try
+            facts.AddRange(RunCfbParseWithWatchdog(moduleId, context, file, CfbParseDeadline,
+                () => ParseAutomaticDestinationsBody(moduleId, context, file, appId, bytes)));
+        }
+        return facts;
+    }
+
+    /// <summary>
+    /// S3 hardening (security-audit gate, docs/gateways/filesystem-system-artifacts.md §7): both
+    /// NU1902 advisories on OpenMcdf 2.3.0 (GHSA-jxpf-xq2m-q525, GHSA-5qwm-7pvp-w988) are the same bug
+    /// class — a cyclic LeftSiblingID/RightSiblingID in the CFB directory red-black tree causes an
+    /// INFINITE LOOP during traversal, and critically, NO EXCEPTION IS THROWN, so the try/catch this
+    /// method already had around <c>CompoundFile</c>/<c>VisitEntries</c> gave ZERO protection against
+    /// a hang. <c>*.automaticDestinations-ms</c> lives under a user-writable, no-admin-needed path
+    /// (<c>%APPDATA%\Microsoft\Windows\Recent\AutomaticDestinations</c>), so a planted hostile file is
+    /// a realistic pre-triage attack (malware, or a prior user), not a theoretical one — one such file
+    /// would otherwise hang the ENTIRE scan indefinitely, not just this tier.
+    ///
+    /// The real fix (OpenMcdf 3.1.3+/3.1.4) is NOT a clean drop-in: probed directly against this
+    /// codebase's offline mirror (<c>openmcdf.3.1.4.nupkg</c>) and confirmed OpenMcdf 3.x REMOVED
+    /// <c>CompoundFile</c>/<c>CFSUpdateMode</c>/<c>CFSConfiguration</c> entirely for a different
+    /// <c>RootStorage</c>-based API — the exact same breaking-surface finding already independently
+    /// recorded in this project's <c>.csproj</c> comment for <c>ContentExtraction.cs</c>'s legacy
+    /// .doc/.ppt path (that bump was attempted and reverted there for the identical reason). Porting
+    /// only this ONE caller would leave two OpenMcdf major versions referenced in one project for no
+    /// gain, so this takes the security gate's own documented fallback instead: the whole per-file CFB
+    /// open + VisitEntries walk runs on a background <see cref="Task"/> with a hard wall-clock
+    /// deadline. If it does not finish in time, the Task is abandoned (its eventual fault, if any, is
+    /// observed so it can never surface as an unobserved-task-exception process crash later) and this
+    /// ONE file is skipped, disclosed, and the scan moves on — the same residual-risk posture
+    /// <c>ContentExtractionModule.ExtractWithDeadlineAsync</c> already takes for this identical
+    /// underlying OpenMcdf DoS shape.
+    /// </summary>
+    private static readonly TimeSpan CfbParseDeadline = TimeSpan.FromSeconds(5);
+
+    /// <summary>Races <paramref name="parse"/> (the synchronous, uncancellable CFB open+walk) against
+    /// <paramref name="deadline"/>. Split out of <see cref="CollectAutomaticDestinations"/> as its own
+    /// unit — mirroring <c>ContentExtractionModule.ExtractWithDeadlineAsync</c>'s identical shape — so
+    /// a test can inject a deliberately slow <paramref name="parse"/> factory with a short deadline
+    /// and assert the watchdog fires promptly, without waiting on (or having to craft) a REAL hostile
+    /// CFB file that hangs OpenMcdf.</summary>
+    internal static IReadOnlyList<Fact> RunCfbParseWithWatchdog(
+        string moduleId, CollectionContext context, string file, TimeSpan deadline, Func<List<Fact>> parse)
+    {
+        var task = Task.Run(parse);
+        if (task.Wait(deadline))
+            return task.Result;
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{AutoDestSub}: '{Path.GetFileName(file)}' CFB parse exceeded the {deadline.TotalSeconds:0}s " +
+            "wall-clock time budget — likely a crafted/hostile OLE2 directory red-black-tree cycle " +
+            "(OpenMcdf 2.3.0's documented unmitigable infinite-loop DoS shape, GHSA-jxpf-xq2m-q525/" +
+            "GHSA-5qwm-7pvp-w988 — the loop never throws, so try/catch cannot help). Abandoned and " +
+            "skipped; other JumpList containers unaffected. The abandoned parse may continue running " +
+            "on its own worker thread until process exit (documented residual risk, same posture " +
+            "ContentExtractionModule's identical CFB watchdog already takes).");
+
+        // Observe the eventual fault/completion so it never surfaces as an unobserved-task-exception
+        // process crash once/if it does finish — same idiom as ContentExtractionModule's watchdog.
+        _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+        return Array.Empty<Fact>();
+    }
+
+    /// <summary>The actual CFB open + stream walk, unchanged from before the S3 fix except that it now
+    /// runs inside <see cref="RunCfbParseWithWatchdog"/>'s background Task rather than directly on the
+    /// collector's own thread, and returns its facts into a list scoped to this ONE attempt (never
+    /// shared with an abandoned/still-running prior attempt).</summary>
+    private static List<Fact> ParseAutomaticDestinationsBody(
+        string moduleId, CollectionContext context, string file, string appId, byte[] bytes)
+    {
+        var facts = new List<Fact>();
+
+        CompoundFile cf;
+        try
+        {
+            using var ms = new MemoryStream(bytes, writable: false);
+            cf = new CompoundFile(ms, CFSUpdateMode.ReadOnly, CFSConfiguration.Default);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{AutoDestSub}: '{Path.GetFileName(file)}' failed to open as an OLE2/CFB container " +
+                $"({ex.GetType().Name}) — skipped.");
+            return facts;
+        }
+
+        try
+        {
+            cf.RootStorage.VisitEntries(item =>
             {
-                cf.RootStorage.VisitEntries(item =>
+                // "DestList" is the MRU-order bookkeeping stream — a separate, undocumented,
+                // versioned format deliberately NOT parsed in this bounded scope. Every OTHER
+                // stream in an AutomaticDestinations root storage holds one embedded shell-link
+                // record in the exact ShellLinkHeader layout of a standalone .lnk file, so the
+                // same parser applies unchanged.
+                if (!item.IsStream || item.Name.Equals("DestList", StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                byte[] streamBytes;
+                try
                 {
-                    // "DestList" is the MRU-order bookkeeping stream — a separate, undocumented,
-                    // versioned format deliberately NOT parsed in this bounded scope. Every OTHER
-                    // stream in an AutomaticDestinations root storage holds one embedded shell-link
-                    // record in the exact ShellLinkHeader layout of a standalone .lnk file, so the
-                    // same parser applies unchanged.
-                    if (!item.IsStream || item.Name.Equals("DestList", StringComparison.OrdinalIgnoreCase))
-                        return;
+                    streamBytes = ((CFStream)item).GetData();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"{AutoDestSub}: '{Path.GetFileName(file)}' stream '{item.Name}' failed to read " +
+                        $"({ex.GetType().Name}) — skipped.");
+                    return;
+                }
 
-                    byte[] streamBytes;
-                    try
-                    {
-                        streamBytes = ((CFStream)item).GetData();
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        context.Footprint.Record(FootprintKind.Other, moduleId,
-                            $"{AutoDestSub}: '{Path.GetFileName(file)}' stream '{item.Name}' failed to read " +
-                            $"({ex.GetType().Name}) — skipped.");
-                        return;
-                    }
+                var parsed = LnkParser.Parse(streamBytes);
+                if (parsed is null)
+                    return; // not every stream need be a shell-link record; skip silently, not an error
 
-                    var parsed = LnkParser.Parse(streamBytes);
-                    if (parsed is null)
-                        return; // not every stream need be a shell-link record; skip silently, not an error
-
-                    facts.Add(BuildFact(moduleId, AutoDestSub, file, appId, entryId: item.Name, parsed));
-                }, recursive: false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // Isolate this ONE container from the rest (§4.3) — a hostile/corrupt CFB directory
-                // must not stop the whole JumpList tier.
-                context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{AutoDestSub}: '{Path.GetFileName(file)}' failed mid-enumeration ({ex.GetType().Name}) — " +
-                    "partial results kept, other containers unaffected.");
-            }
+                facts.Add(BuildFact(moduleId, AutoDestSub, file, appId, entryId: item.Name, parsed));
+            }, recursive: false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Isolate this ONE container from the rest (§4.3) — a hostile/corrupt CFB directory
+            // must not stop the whole JumpList tier.
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{AutoDestSub}: '{Path.GetFileName(file)}' failed mid-enumeration ({ex.GetType().Name}) — " +
+                "partial results kept, other containers unaffected.");
         }
         return facts;
     }

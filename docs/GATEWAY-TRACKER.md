@@ -12,7 +12,7 @@ ceiling · ⚫ shipped inert · ➖ permanent hard boundary (not queued, don't b
 
 ---
 
-## Part A — Gateway status (all 15)
+## Part A — Gateway status (all 18)
 
 - [x] **#1 — OS Artifacts / Metrics** — built, approved 2026-07-15
 - [x] **#2 — Browser Artifacts** — built
@@ -27,14 +27,15 @@ ceiling · ⚫ shipped inert · ➖ permanent hard boundary (not queued, don't b
 - [x] **#11 — Deleted-File Recovery** — built + gate-cleared 2026-07-29
 - [x] **#12 — Unallocated-Space Carving (Lab)** — built round 1 + gate-cleared 2026-07-29
 - [x] **#13 — Filter Search (Live Triage)** — built 2026-07-30
-- [ ] **#14 — Encrypted-Content Sweep** — 🟡 DRAFTED, awaiting user approval (`gateways/encrypted-content-sweep.md`). Not started.
-- [~] **#15 — OS Filesystem & System-Artifacts Suite (Win·mac·Linux)** — ALL 3 OS TIERS BUILT. **Currently in the batched gate:** test-engineer ✅ (1 blocking found+fixed) → code-reviewer ✅ (5 blocking + 5 medium found, fix in progress) → security-auditor ⬜ next. Not committed yet.
+- [ ] **#14 — Encrypted-Content Sweep** — 🟡 DRAFTED, awaiting user approval (`gateways/encrypted-content-sweep.md`). **Deferred by user request (2026-07-31)** — do after #16/#17/#18.
+- [x] **#15 — OS Filesystem & System-Artifacts Suite (Win·mac·Linux)** — BUILT + FULLY GATE-CLEARED 2026-07-31 (test-engineer → code-reviewer → security-auditor, all ACCEPTED). 624/625 tests. Deferred items in Part B below. Not committed yet (user's call).
+- [ ] **#16 — Critical Hits UI + Thumbnail Previews** — ✅ **APPROVED** 2026-07-31, Option B (`gateways/critical-hits-thumbnails.md` §6.1). Bundles the A1 severity-badge fix as first deliverable. **Build queued NEXT — implementation deliberately held until user says start.**
+- [ ] **#17 — GUI Live-Scan Facts Grid** — ✅ **APPROVED** 2026-07-31, Option C (`gateways/gui-live-scan-facts-grid.md` §5.2). Build order: after #16. Implementation held.
+- [ ] **#18 — Scan Templates (§13.1)** — ✅ **APPROVED** 2026-07-31, Option B (`gateways/scan-templates.md` §6.1). Build order: after #17. Implementation held.
 
 ### Not-yet-gatewayed (no gateway review has even started)
-- [ ] **Predefined scan templates** (§13.1)
-- [ ] **Critical Hits UI + thumbnail previews** (ImageSharp) — pairs with the GUI facts-grid item below
-- [ ] **GUI live-scan facts grid** (`ObservableCollection<Fact>` results grid in Avalonia) — prerequisite for wiring Gateway #13's smart-filter into the GUI
 - ❌ **CSAM / illicit-content detection** — permanently OUT OF SCOPE (user directive 2026-07-27). Not queued, don't build.
+- Nothing else outstanding — #16/#17/#18 above cover what used to be listed here (scan templates, Critical Hits UI, GUI facts grid).
 
 ---
 
@@ -54,9 +55,8 @@ ceiling · ⚫ shipped inert · ➖ permanent hard boundary (not queued, don't b
 - [ ] 🟡 journald — **compressed objects (XZ/LZ4/ZSTD)** not decoded — no offline codec available; disclosed/skipped, not guessed at
 - [x] Licence bundle regenerated (all 6 module ids entitled)
 - [x] **Gate 1/3 — test-engineer** — found 1 blocking (macOS Live undisclosed atime), fixed, verified
-- [x] **Gate 2/3 — code-reviewer** — found 5 blocking + 5 medium + reuse duplication; fix in progress
-- [ ] **Gate 2/3 re-verify** — confirm all code-reviewer findings actually fixed
-- [ ] **Gate 3/3 — security-auditor**
+- [x] **Gate 2/3 — code-reviewer** — found 5 blocking + 5 medium + reuse duplication; all fixed; **re-verified ACCEPT** 2026-07-31
+- [x] **Gate 3/3 — security-auditor** — found 3 blocking (host/target volume mixing, backwards disclosure logic, unmitigable CFB DoS) + 2 medium; all fixed; **re-verified ACCEPT** 2026-07-31. Final: 624/625.
 - [ ] Commit (user does this themselves)
 
 ### Gateway #15 deferred items (once gate-cleared, these fold into `DEFERRED-FEATURES.md`)
@@ -64,8 +64,14 @@ ceiling · ⚫ shipped inert · ➖ permanent hard boundary (not queued, don't b
 - [ ] 🔴 Spotlight parsing
 - [ ] 🔴 Unified Logs parsing
 - [ ] 🟡 journald compressed-object decode (XZ/LZ4/ZSTD)
-- [ ] 🟡 macOS/Linux single-user-home scope — other user accounts' artifacts not scanned (code-reviewer M5, fix in progress)
-- [ ] 🟡 Windows raw-route vs. standard-fallback can read host vs. target volume when scanning a non-boot `--target` (code-reviewer M1, fix in progress)
+- [ ] 🟡 macOS/Linux single-user-home scope — disclosed-only fix shipped (option b); full multi-profile enumeration (mirroring Windows' `RunKeysCollector`) still open
+- [ ] 🟡 Windows Live collectors' directory ENUMERATION is host-rooted, not target-volume-rooted — fixed with a disclosure (security-auditor S1), but the deeper fix (raw `$MFT`-index-backed target-volume directory listing) was scoped out as materially larger
+- [ ] 🟡 `WindowsHiveAccess`'s host-vs-target disclosure is a **drive-letter comparison** (security-auditor S2 fix) — correctly fixed the `--target C:` false-positive, but a target mounted as a *directory* on the same drive as the host still won't trigger the disclosure even though the read is host data; a real path-containment check is the upgrade path
+- [ ] 🟡 `OpenMcdf` 2.3.0 stays pinned (3.1.4 confirmed NOT a drop-in — removed `CompoundFile`/`CFSUpdateMode`/`CFSConfiguration`) — the CFB infinite-loop DoS is mitigated with a 5s wall-clock watchdog, not eliminated by a version upgrade
+- [ ] 🟡 macOS text-log regexes (`MacInstallLogCollector`, `MacShellHistoryCollector`) have a `matchTimeout` backstop but no per-line length cap (unlike the Linux tier's `LinuxTextLogReader`) — a giant single line relies on the timeout alone
+- [ ] 🟡 `LnkParser`'s offset-clamping fix (M4) covers the two null-terminated STRING offsets only — `volumeIdOffset`/`netRelLinkOffset` (the two SUB-STRUCTURE offsets) are still whole-buffer-bounded, not `linkInfoSize`-bounded (low impact — no OOB/throw, just an accuracy gap; code-reviewer re-verify advisory 2)
+- [ ] 🟡 `MacShellHistoryCollector`'s line cap (`.Take(MaxLinesPerFile)`) keeps the OLDEST lines with no truncation disclosure — same class of bug as the fixed M2, but pre-dates this fix round and was never in scope for it (code-reviewer re-verify advisory 3)
+- [ ] 🟡 No regression test added for `LinuxTextLogReader`'s `TakeLast` (newest-lines) behavior specifically (code-reviewer re-verify advisory 3)
 - [ ] 🟡 Legacy pre-modern Amcache numbered-field IDs beyond the 6 high-confidence ones
 - [ ] 🟡 Login items / `*.sfl2` — NSKeyedArchiver, string-only recovery (no full keyed-archiver unpack)
 - [ ] 🟡 `.DS_Store`, `recentitems.plist`, disk-arbitration log, Gatekeeper `SystemPolicy` DB — deferred/reduced (macOS)

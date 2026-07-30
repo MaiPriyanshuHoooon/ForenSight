@@ -23,12 +23,15 @@ internal static class LinuxAuditCollector
     private const string Sub = "Audit Log (auditd)";
     private const int MaxLogLines = 20_000;
 
+    // S5 hardening: matchTimeout bounds worst-case regex time on an attacker-crafted line (defense in
+    // depth alongside LinuxTextLogReader's per-line length cap). Matches the existing
+    // MacOsVolatileStateParsers precedent's TimeSpan.FromSeconds(1).
     private static readonly Regex LineRe = new(
-        @"^type=(\S+)\s+msg=audit\((\d+)\.(\d+):(\d+)\):\s*(.*)$", RegexOptions.Compiled);
+        @"^type=(\S+)\s+msg=audit\((\d+)\.(\d+):(\d+)\):\s*(.*)$", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     // key=value or key="quoted value", repeated across the rest of the line.
     private static readonly Regex KvRe = new(
-        @"(\S+?)=(""[^""]*""|\S*)", RegexOptions.Compiled);
+        @"(\S+?)=(""[^""]*""|\S*)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context)
     {
@@ -58,7 +61,14 @@ internal static class LinuxAuditCollector
                 continue;
             var line = EncryptionScan.Sanitize(raw);
 
-            var m = LineRe.Match(line);
+            // S5 backstop: matchTimeout is defense-in-depth behind LinuxTextLogReader's per-line
+            // length cap — degrade to the same "unmatched" shape a normal non-matching line already
+            // gets, rather than let a pathological line throw and discard every OTHER already-parsed
+            // line in this file.
+            Match m;
+            try { m = LineRe.Match(line); }
+            catch (RegexMatchTimeoutException) { m = Match.Empty; }
+
             if (!m.Success)
             {
                 facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
@@ -82,12 +92,20 @@ internal static class LinuxAuditCollector
                 timestamp = DateTimeOffset.FromUnixTimeMilliseconds(sec * 1000L + msec).ToString("O");
 
             var fields = new Dictionary<string, string>();
-            foreach (Match kv in KvRe.Matches(rest))
+            try
             {
-                var val = kv.Groups[2].Value;
-                if (val.Length >= 2 && val[0] == '"' && val[^1] == '"')
-                    val = val[1..^1];
-                fields.TryAdd(kv.Groups[1].Value, val);
+                foreach (Match kv in KvRe.Matches(rest))
+                {
+                    var val = kv.Groups[2].Value;
+                    if (val.Length >= 2 && val[0] == '"' && val[^1] == '"')
+                        val = val[1..^1];
+                    fields.TryAdd(kv.Groups[1].Value, val);
+                }
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                // Keep the already-matched header (audit_type/event_id/timestamp) — only the
+                // key=value field extraction is abandoned for this one line.
             }
             fields.TryGetValue("comm", out var comm);
             fields.TryGetValue("exe", out var exe);

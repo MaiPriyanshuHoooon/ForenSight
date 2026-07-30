@@ -22,14 +22,17 @@ internal static class LinuxSyslogCollector
     private const string Sub = "System Log (syslog/messages)";
     private const int MaxLogLines = 20_000;
 
+    // S5 hardening: matchTimeout bounds worst-case regex time on an attacker-crafted line (defense in
+    // depth alongside LinuxTextLogReader's per-line length cap). Matches the existing
+    // MacOsVolatileStateParsers precedent's TimeSpan.FromSeconds(1).
     // RFC 5424: "<PRI>VERSION SP TIMESTAMP SP HOSTNAME SP APP-NAME SP PROCID SP MSGID SP MSG..."
     private static readonly Regex Rfc5424 = new(
-        @"^<(\d{1,3})>(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$", RegexOptions.Compiled);
+        @"^<(\d{1,3})>(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     // RFC 3164: "Mon dd HH:MM:SS hostname process[pid]: message" (pid/brackets optional).
     private static readonly Regex Rfc3164 = new(
         @"^([A-Za-z]{3}\s+\d{1,2}\s\d{2}:\d{2}:\d{2})\s+(\S+)\s+([^:\[\s]+)(?:\[(\d+)\])?:\s*(.*)$",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context)
     {
@@ -63,31 +66,40 @@ internal static class LinuxSyslogCollector
             var line = EncryptionScan.Sanitize(raw);
 
             string? format = null, timestamp = null, hostname = null, process = null, pid = null, message = null;
-            Match m;
-            if ((m = Rfc5424.Match(line)).Success)
+            try
             {
-                format = "rfc5424";
-                timestamp = DateTimeOffset.TryParse(m.Groups[3].Value, out var ts5424) ? ts5424.ToString("O") : null;
-                hostname = Norm(m.Groups[4].Value);
-                process = Norm(m.Groups[5].Value);
-                pid = Norm(m.Groups[6].Value);
-                message = m.Groups[8].Value;
+                Match m;
+                if ((m = Rfc5424.Match(line)).Success)
+                {
+                    format = "rfc5424";
+                    timestamp = DateTimeOffset.TryParse(m.Groups[3].Value, out var ts5424) ? ts5424.ToString("O") : null;
+                    hostname = Norm(m.Groups[4].Value);
+                    process = Norm(m.Groups[5].Value);
+                    pid = Norm(m.Groups[6].Value);
+                    message = m.Groups[8].Value;
+                }
+                else if ((m = Rfc3164.Match(line)).Success)
+                {
+                    format = "rfc3164";
+                    // No year in RFC3164 — best-effort using the current year (an inherent format
+                    // limitation, not something a parser can resolve without external context; the
+                    // raw_line always preserves the literal text regardless).
+                    timestamp = DateTime.TryParseExact($"{DateTime.UtcNow.Year} {m.Groups[1].Value}",
+                        "yyyy MMM d HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out var ts3164)
+                        ? new DateTimeOffset(ts3164, TimeSpan.Zero).ToString("O")
+                        : null;
+                    hostname = m.Groups[2].Value;
+                    process = m.Groups[3].Value;
+                    pid = m.Groups[4].Success ? m.Groups[4].Value : null;
+                    message = m.Groups[5].Value;
+                }
             }
-            else if ((m = Rfc3164.Match(line)).Success)
+            catch (RegexMatchTimeoutException)
             {
-                format = "rfc3164";
-                // No year in RFC3164 — best-effort using the current year (an inherent format
-                // limitation, not something a parser can resolve without external context; the
-                // raw_line always preserves the literal text regardless).
-                timestamp = DateTime.TryParseExact($"{DateTime.UtcNow.Year} {m.Groups[1].Value}",
-                    "yyyy MMM d HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out var ts3164)
-                    ? new DateTimeOffset(ts3164, TimeSpan.Zero).ToString("O")
-                    : null;
-                hostname = m.Groups[2].Value;
-                process = m.Groups[3].Value;
-                pid = m.Groups[4].Success ? m.Groups[4].Value : null;
-                message = m.Groups[5].Value;
+                // S5 backstop: see LinuxAuthCollector's identical catch — degrade to an unmatched
+                // raw_line-only fact rather than let one hostile line discard the whole file's facts.
+                format = timestamp = hostname = process = pid = message = null;
             }
 
             facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,

@@ -1,4 +1,5 @@
 using System.Text;
+using ForenSight.Core;
 using ForenSight.Modules.Windows;
 using Xunit;
 
@@ -453,6 +454,59 @@ public sealed class WindowsArtifactsPhase1bTests
         Assert.True(slices.Count <= 5_000, $"match count cap not respected: {slices.Count}");
         Assert.All(slices, s => Assert.True(s.Length <= 1024 * 1024, $"slice length ceiling not respected: {s.Length}"));
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"FindSignatureSlices took too long: {sw.Elapsed} — quadratic-copy regression");
+    }
+
+    // ---- S3: LnkJumpListCollector.RunCfbParseWithWatchdog (OpenMcdf CFB-cycle DoS watchdog) --------
+    // Security-audit finding S3: OpenMcdf 2.3.0's CFB directory red-black-tree traversal has an
+    // infinite-loop DoS shape (GHSA-jxpf-xq2m-q525/GHSA-5qwm-7pvp-w988) that NEVER THROWS, so the
+    // existing try/catch around CompoundFile/VisitEntries gave zero protection against a hang. Fixed
+    // with a bounded wall-clock watchdog. These tests inject a deliberately slow/fast synchronous
+    // Func<List<Fact>> factory rather than crafting a real hostile CFB file — mirrors
+    // ContentExtractionModule.ExtractWithDeadlineAsync's own test shape for the identical DoS class.
+
+    private static CollectionContext NewTestContext(FootprintLog footprint) => new()
+    {
+        TargetPath = "C:",
+        OutputDirectory = Path.GetTempPath(),
+        Progress = new ProgressBroadcaster(),
+        Footprint = footprint,
+        HostOs = HostOs.Windows,
+    };
+
+    [Fact]
+    public void RunCfbParseWithWatchdog_abandons_a_parse_that_exceeds_the_deadline_and_returns_promptly()
+    {
+        var footprint = new FootprintLog();
+        var ctx = NewTestContext(footprint);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var facts = LnkJumpListCollector.RunCfbParseWithWatchdog(
+            "windows.artifacts", ctx, @"C:\Users\x\AppData\Roaming\Microsoft\Windows\Recent\AutomaticDestinations\hostile.automaticDestinations-ms",
+            TimeSpan.FromMilliseconds(50),
+            // Stands in for a hung CFB directory-cycle traversal: deliberately outlives the deadline.
+            () => { System.Threading.Thread.Sleep(TimeSpan.FromSeconds(30)); return new List<Fact>(); });
+        sw.Stop();
+
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"RunCfbParseWithWatchdog took {sw.Elapsed} — should return promptly at the 50ms deadline.");
+        Assert.Empty(facts);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("time budget") && e.Detail.Contains("hostile.automaticDestinations-ms"));
+    }
+
+    [Fact]
+    public void RunCfbParseWithWatchdog_returns_real_facts_untouched_when_parse_completes_before_the_deadline()
+    {
+        var footprint = new FootprintLog();
+        var ctx = NewTestContext(footprint);
+        var realFact = new Fact("windows.artifacts", "JumpList (AutomaticDestinations)", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["target_path"] = @"E:\secret.txt" });
+
+        var facts = LnkJumpListCollector.RunCfbParseWithWatchdog(
+            "windows.artifacts", ctx, @"C:\...\good.automaticDestinations-ms",
+            TimeSpan.FromSeconds(30),
+            () => new List<Fact> { realFact });
+
+        Assert.Same(realFact, Assert.Single(facts));
+        Assert.Empty(footprint.Snapshot()); // no timeout — nothing to disclose
     }
 
     [Fact]

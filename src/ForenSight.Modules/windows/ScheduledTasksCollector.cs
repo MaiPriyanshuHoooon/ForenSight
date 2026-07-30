@@ -27,6 +27,12 @@ internal static class ScheduledTasksCollector
             return Array.Empty<Fact>();
 
         var windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+
+        // S1 hardening: both Tasks roots below are enumerated from the HOST's own %WINDIR%, not
+        // context.TargetPath — see WindowsHiveAccess.DiscloseHostRootedEnumeration's doc for why (no
+        // raw target-volume directory-listing capability exists yet). No-op on a live boot-volume scan.
+        WindowsHiveAccess.DiscloseHostRootedEnumeration(moduleId, context, Sub, windowsDir);
+
         var facts = new List<Fact>();
 
         facts.AddRange(CollectRoot(moduleId, context, raw, Path.Combine(windowsDir, "System32", "Tasks"), "native/x64", ct));

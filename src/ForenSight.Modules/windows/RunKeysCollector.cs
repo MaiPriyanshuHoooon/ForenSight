@@ -53,6 +53,12 @@ internal static class RunKeysCollector
             return facts;
         }
 
+        // S1 hardening: this Users-root enumeration is derived from the HOST's own current-user
+        // profile path, not context.TargetPath — see WindowsHiveAccess.DiscloseHostRootedEnumeration's
+        // doc for why (no raw target-volume directory-listing capability exists yet). No-op on a live
+        // boot-volume scan.
+        WindowsHiveAccess.DiscloseHostRootedEnumeration(moduleId, context, Sub, usersRoot);
+
         IReadOnlyList<string> userDirs;
         try
         {

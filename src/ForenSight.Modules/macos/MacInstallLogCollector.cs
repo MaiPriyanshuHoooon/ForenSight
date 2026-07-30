@@ -42,9 +42,12 @@ internal static class MacInstallLogCollector
     private const long InstallLogTailBytes = 5 * 1024 * 1024; // most-recent-5MB — bounded, not a full-file parse
     private const int MaxInstallLogFacts = 5_000;
 
+    // S5 hardening: matchTimeout bounds worst-case regex time on an attacker-crafted line (defense in
+    // depth alongside this collector's own bounded-tail read cap). Matches the existing
+    // MacOsVolatileStateParsers precedent's TimeSpan.FromSeconds(1).
     // "2026-07-30 15:51:52+05:30 Priyanshus-MacBook-Air installd[36883]: installd: Starting"
     private static readonly Regex InstallLogLine =
-        new(@"^(?<ts>\S+\s+\S+)\s+(?<host>\S+)\s+(?<proc>[^\[\s]+)\[(?<pid>\d+)\]:\s*(?<msg>.*)$", RegexOptions.Compiled);
+        new(@"^(?<ts>\S+\s+\S+)\s+(?<host>\S+)\s+(?<proc>[^\[\s]+)\[(?<pid>\d+)\]:\s*(?<msg>.*)$", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     public static async Task<IReadOnlyList<Fact>> CollectAsync(
         string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
@@ -113,7 +116,9 @@ internal static class MacInstallLogCollector
             if (line.Length == 0)
                 continue;
 
-            var m = InstallLogLine.Match(line);
+            Match m;
+            try { m = InstallLogLine.Match(line); }
+            catch (RegexMatchTimeoutException) { continue; } // S5 backstop: degrade like any other non-matching line
             if (!m.Success)
                 continue; // wrapped continuation of a prior entry — not itself a structured fact (documented scope)
 

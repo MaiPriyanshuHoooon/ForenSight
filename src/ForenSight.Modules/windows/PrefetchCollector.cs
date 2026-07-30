@@ -34,6 +34,11 @@ internal static class PrefetchCollector
 
         var prefetchDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Prefetch");
 
+        // S1 hardening: this directory listing is built from the HOST's own special folder, not
+        // context.TargetPath — see WindowsHiveAccess.DiscloseHostRootedEnumeration's doc for why (no
+        // raw target-volume directory-listing capability exists yet). No-op on a live boot-volume scan.
+        WindowsHiveAccess.DiscloseHostRootedEnumeration(moduleId, context, Sub, prefetchDir);
+
         IReadOnlyList<string> files;
         try
         {

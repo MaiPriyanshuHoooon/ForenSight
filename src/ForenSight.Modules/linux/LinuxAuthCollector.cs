@@ -223,11 +223,14 @@ internal static class LinuxAuthCollector
 
     // ---- auth.log / secure (plain text) ---------------------------------------------------------
 
-    private static readonly Regex AcceptedRe = new(@"Accepted (password|publickey|keyboard-interactive/pam) for (\S+) from (\S+) port (\d+)", RegexOptions.Compiled);
-    private static readonly Regex FailedRe = new(@"Failed password for (invalid user )?(\S+) from (\S+) port (\d+)", RegexOptions.Compiled);
-    private static readonly Regex SessionOpenRe = new(@"session opened for user (\S+?)(\(uid=\d+\))?\s*(by\s*\S+)?$", RegexOptions.Compiled);
-    private static readonly Regex SessionCloseRe = new(@"session closed for user (\S+)", RegexOptions.Compiled);
-    private static readonly Regex SudoRe = new(@"sudo:\s*(\S+)\s*:.*?COMMAND=(.*)$", RegexOptions.Compiled);
+    // S5 hardening: matchTimeout bounds worst-case regex time on an attacker-crafted line (defense in
+    // depth alongside LinuxTextLogReader's per-line length cap — see that class for the actual O(n^2)
+    // fix). Matches the existing MacOsVolatileStateParsers precedent's TimeSpan.FromSeconds(1).
+    private static readonly Regex AcceptedRe = new(@"Accepted (password|publickey|keyboard-interactive/pam) for (\S+) from (\S+) port (\d+)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    private static readonly Regex FailedRe = new(@"Failed password for (invalid user )?(\S+) from (\S+) port (\d+)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    private static readonly Regex SessionOpenRe = new(@"session opened for user (\S+?)(\(uid=\d+\))?\s*(by\s*\S+)?$", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    private static readonly Regex SessionCloseRe = new(@"session closed for user (\S+)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    private static readonly Regex SudoRe = new(@"sudo:\s*(\S+)\s*:.*?COMMAND=(.*)$", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     private static IReadOnlyList<Fact> CollectAuthLog(string moduleId, CollectionContext context, string path, string distroFamily)
     {
@@ -250,12 +253,23 @@ internal static class LinuxAuthCollector
             var line = EncryptionScan.Sanitize(raw);
 
             string? eventType = null, user = null, remote = null, extra = null;
-            Match m;
-            if ((m = AcceptedRe.Match(line)).Success) { eventType = "login_success"; user = m.Groups[2].Value; remote = $"{m.Groups[3].Value}:{m.Groups[4].Value}"; extra = m.Groups[1].Value; }
-            else if ((m = FailedRe.Match(line)).Success) { eventType = "login_failure"; user = m.Groups[2].Value; remote = $"{m.Groups[3].Value}:{m.Groups[4].Value}"; extra = m.Groups[1].Success ? "invalid_user" : null; }
-            else if ((m = SessionOpenRe.Match(line)).Success) { eventType = "session_opened"; user = m.Groups[1].Value; }
-            else if ((m = SessionCloseRe.Match(line)).Success) { eventType = "session_closed"; user = m.Groups[1].Value; }
-            else if ((m = SudoRe.Match(line)).Success) { eventType = "sudo"; user = m.Groups[1].Value; extra = m.Groups[2].Value.Trim(); }
+            try
+            {
+                Match m;
+                if ((m = AcceptedRe.Match(line)).Success) { eventType = "login_success"; user = m.Groups[2].Value; remote = $"{m.Groups[3].Value}:{m.Groups[4].Value}"; extra = m.Groups[1].Value; }
+                else if ((m = FailedRe.Match(line)).Success) { eventType = "login_failure"; user = m.Groups[2].Value; remote = $"{m.Groups[3].Value}:{m.Groups[4].Value}"; extra = m.Groups[1].Success ? "invalid_user" : null; }
+                else if ((m = SessionOpenRe.Match(line)).Success) { eventType = "session_opened"; user = m.Groups[1].Value; }
+                else if ((m = SessionCloseRe.Match(line)).Success) { eventType = "session_closed"; user = m.Groups[1].Value; }
+                else if ((m = SudoRe.Match(line)).Success) { eventType = "sudo"; user = m.Groups[1].Value; extra = m.Groups[2].Value.Trim(); }
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                // S5 backstop: matchTimeout is defense-in-depth behind LinuxTextLogReader's per-line
+                // length cap — if a pathological line still defeats it, degrade to an unmatched line
+                // (raw_line preserved) rather than let one hostile line throw and discard every OTHER
+                // already-parsed line in this file.
+                eventType = user = remote = extra = null;
+            }
 
             facts.Add(new Fact(moduleId, SubAuthLog, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>

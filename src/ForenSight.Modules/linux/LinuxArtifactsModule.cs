@@ -87,7 +87,7 @@ public sealed class LinuxArtifactsModule : ICollectorModule
         // returns regardless of outcome (§3). O1: shared lifecycle helper rather than a hand-copied
         // create/try/finally-delete block, previously duplicated verbatim with MacArtifactsModule's
         // identical scratch-dir block.
-        await ArtifactTierRunner.RunWithScratchDirAsync("forensight-linuxartifacts-scratch", async scratchDir =>
+        await ArtifactTierRunner.RunWithScratchDirAsync(context, Id, "forensight-linuxartifacts-scratch", async scratchDir =>
         {
             await RunTier("Auth/Logons", () => Task.FromResult(LinuxAuthCollector.Collect(Id, context)));
             await RunTier("Shell History", () => Task.FromResult(LinuxShellHistoryCollector.Collect(Id, context)));

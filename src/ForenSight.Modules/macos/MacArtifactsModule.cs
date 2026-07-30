@@ -86,7 +86,7 @@ public sealed class MacArtifactsModule : ICollectorModule
         // O1: shared lifecycle helper (ArtifactTierRunner.RunWithScratchDirAsync) rather than a
         // hand-copied create/try/finally-delete block — previously duplicated verbatim with
         // LinuxArtifactsModule's identical scratch-dir block.
-        await ArtifactTierRunner.RunWithScratchDirAsync("forensight-macartifacts-scratch", async scratchDir =>
+        await ArtifactTierRunner.RunWithScratchDirAsync(context, Id, "forensight-macartifacts-scratch", async scratchDir =>
         {
             await RunTier("Persistence", () => Task.FromResult(MacPersistenceCollector.Collect(Id, context)));
             await RunTier("Execution/Usage", () => MacExecutionUsageCollector.CollectAsync(Id, scratchDir, context, cancellationToken));

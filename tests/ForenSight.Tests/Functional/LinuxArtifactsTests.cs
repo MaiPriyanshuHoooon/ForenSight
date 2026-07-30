@@ -440,4 +440,74 @@ public sealed class LinuxArtifactsTests
         var module = new LinuxArtifactsModule();
         Assert.Single(module.SupportedOs, HostOs.Linux);
     }
+
+    // ---- S5 regression: LinuxTextLogReader per-line length cap (O(n^2) single-giant-line DoS) ------
+    // Security-audit finding S5: DefaultMaxBytes/MaxLogLines cap total file bytes and line COUNT, but
+    // never per-line LENGTH — a crafted auth.log that is one multi-megabyte "line" with no newline
+    // passes both existing caps intact and then reaches auth.log's lazy `sudo:...COMMAND=` regex as
+    // one enormous string. Fixed by truncating any over-length line before it reaches a parser, with
+    // matchTimeout (added to all five named regex constructions) as the backstop if it ever still
+    // gets through.
+
+    [Fact]
+    public void ReadLinesCapped_truncates_a_giant_single_line_and_discloses_it_and_completes_quickly()
+    {
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "auth.log");
+        // One ~2MB "line" (no newline at all) — passes the file-size cap (256MB) and the line-count
+        // cap (one line is nowhere near MaxLogLines) intact; only the NEW per-line cap should catch it.
+        var giantLine = "Jan  1 00:00:01 host sudo: bob : " + new string('A', 2 * 1024 * 1024) + " COMMAND=/bin/ls";
+        File.WriteAllText(path, giantLine);
+
+        var footprint = new FootprintLog();
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/tmp",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            HostOs = HostOs.Linux,
+        };
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var lines = LinuxTextLogReader.ReadLinesCapped("linux.artifacts", ctx, path, "Auth/Sudo Log", maxLines: 20_000);
+        sw.Stop();
+
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"ReadLinesCapped took {sw.Elapsed} — per-line cap should bound this quickly.");
+        Assert.NotNull(lines);
+        var single = Assert.Single(lines!);
+        Assert.Equal(LinuxTextLogReader.MaxLineLengthChars, single.Length);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("per-line cap") && e.Detail.Contains("1"));
+
+        // Downstream parsing (the regex this finding named) must also complete quickly and not throw
+        // on the truncated line, whether or not the truncation happened to land mid-pattern.
+        var parseSw = System.Diagnostics.Stopwatch.StartNew();
+        var facts = LinuxAuthCollector.ParseAuthLogLines("linux.artifacts", lines!, path, "debian");
+        parseSw.Stop();
+        Assert.True(parseSw.Elapsed < TimeSpan.FromSeconds(5), $"ParseAuthLogLines took {parseSw.Elapsed} on a capped line.");
+        Assert.Single(facts);
+    }
+
+    [Fact]
+    public void ReadLinesCapped_does_not_truncate_or_disclose_normal_length_lines()
+    {
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "auth.log");
+        File.WriteAllText(path, "Jan  1 00:00:01 host sshd[1]: Accepted password for alice from 10.0.0.1 port 22 ssh2\n");
+
+        var footprint = new FootprintLog();
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/tmp",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            HostOs = HostOs.Linux,
+        };
+
+        var lines = LinuxTextLogReader.ReadLinesCapped("linux.artifacts", ctx, path, "Auth/Sudo Log", maxLines: 20_000);
+
+        Assert.NotNull(lines);
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("per-line cap"));
+    }
 }

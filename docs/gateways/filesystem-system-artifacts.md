@@ -199,8 +199,72 @@ test/review/audit gate round over all three. Coding = sonnet; the three gates = 
 | **3b** | Linux Lab: journald (uncompressed-object path) · syslog/messages · audit.log | ✅ **BUILT** 2026-07-30 — build 0 errors, 593/594 tests (same 1 pre-existing host-state failure) |
 | **Licence** | Bundle regenerated — all 6 module ids now entitled (`windows/macos/linux.artifacts` STANDARD, `.lab` variants FULL) | ✅ **DONE** 2026-07-30 — re-verified 593/594 after regen |
 | **GATE — test-engineer** | forensic-integrity CLI suite over all six modules + parser-hardening spot-check | ✅ **DONE** 2026-07-30 — 1 BLOCKING defect found + fixed (see below); 602/603 after fix |
-| **GATE — code-reviewer** | correctness + over-engineering review | ✅ **DONE** 2026-07-30 — 5 BLOCKING + 5 MEDIUM correctness findings + duplication cleanup, ALL FIXED (see below); 612/613 after fix |
-| **GATE — security-auditor** | footprint/injection/leak audit | ⬜ next |
+| **GATE — code-reviewer** | correctness + over-engineering review | ✅ **ACCEPTED** 2026-07-31 (re-verified) — 5 BLOCKING + 5 MEDIUM + duplication, all fixed and independently re-confirmed; 3 non-blocking advisories logged; 612/613 |
+| **GATE — security-auditor** | footprint/injection/leak audit | ✅ **ACCEPTED** 2026-07-31 (re-verified) — 3 BLOCKING (S1-S3) + 2 MEDIUM (S4-S5), all fixed and independently re-confirmed; 624/625 |
+
+**Gateway #15 is now fully gate-cleared — all three rounds (test-engineer, code-reviewer, security-auditor) ACCEPTED.** Not yet committed (user commits themselves).
+
+### Gate round 3 — security-auditor (2026-07-31) — batched fix pass, all findings resolved
+
+Audited all six modules for stray writes, logging leaks, timestamp-disclosure completeness,
+shell-injection/path-traversal, and dependency footprint. Confirmed clean: no stray writes outside
+the scratch-dir pattern, zero process spawns across all six modules, no path-traversal from
+attacker-controlled artifact content, no logging/telemetry leaks (Serilog's emit-only structural
+finding from phase-0 re-confirmed now that the EZ libraries are actually called), and the three
+code-reviewer-round integer-overflow fixes verified to fail CLOSED (reject + keep prior data) rather
+than merely non-crashing. Returned "NOT ACCEPT" with 3 BLOCKING + 2 MEDIUM findings. All fixed in one
+pass; build 0 errors, full suite 624/625 (12 new tests added, no regressions; the 1 failure is the
+same pre-existing unrelated `EncryptionFileTriageCliIntegrityTests` host-state issue). Re-verified
+2026-07-31: **ACCEPT**.
+
+**BLOCKING, all fixed:**
+- **S1** — Four Windows Live collectors (`PrefetchCollector`, `LnkJumpListCollector`,
+  `ScheduledTasksCollector`, `RunKeysCollector`) enumerate the HOST's own directories (not the
+  target's) with zero disclosure, so on a non-boot-volume `--target` the raw reader can silently
+  return the TARGET volume's bytes for a file list that came from the EXAMINER's machine — target-only
+  artifacts go undiscovered, and host artifacts get reported without disclosure. Fixed with a new
+  `DiscloseHostRootedEnumeration`/`IsTargetHostBootVolume` pair in `WindowsHiveAccess.cs`, wired into
+  all four collectors immediately before their enumeration call — fires whenever the target isn't this
+  machine's own boot volume, silent on genuine live-triage boot-volume scans. Raw `$MFT`-index-backed
+  target-volume directory listing (the deeper fix) was scoped out as materially larger;
+  `ponytail:`-noted.
+- **S2** — The prior round's M1 disclosure (`WindowsHiveAccess.cs`) compared `Path.GetPathRoot` strings,
+  which FALSE-POSITIVED on `--target C:` (the canonical live-triage invocation — no trailing separator
+  vs. `C:\`) and FALSE-NEGATIVED on a same-drive-different-directory target. Fixed: replaced with
+  drive-letter comparison (`DriveLetterOf`/`IsCrossVolumeFallback`) — fixes the common-case false
+  positive; the same-drive-different-directory false negative remains and is honestly documented
+  in-code (a real containment check is the upgrade path, not silently claimed as fixed).
+- **S3** — `OpenMcdf` 2.3.0's CFB directory-tree traversal has an unmitigable infinite-loop DoS (no
+  exception thrown — try/catch provides zero protection) reachable via a crafted
+  `*.automaticDestinations-ms` JumpList file in a user-writable, no-admin location
+  (`LnkJumpListCollector`). Confirmed OpenMcdf 3.1.4 (already offline-mirrored) is NOT a drop-in —
+  removed `CompoundFile`/`CFSUpdateMode`/`CFSConfiguration` entirely, verified via a throwaway probe
+  project. Fixed with a wall-clock watchdog (`RunCfbParseWithWatchdog`, 5s deadline, `Task.Wait` +
+  observed `ContinueWith` so a hung worker can't crash the process later) — mirrors
+  `ContentExtractionModule.ExtractWithDeadlineAsync`'s existing identical pattern for the same OpenMcdf
+  DoS shape. Package stays pinned at 2.3.0; the watchdog is the mitigation, not a version upgrade.
+
+**MEDIUM, both fixed:**
+- **S4** — macOS/Linux Live tiers' scratch-directory writes (SQLite copy-then-read pattern in
+  `ArtifactTierRunner`) weren't disclosed, and cleanup failures were silently swallowed — both matter
+  because in Live Triage (the default mode), the scratch dir IS the target's own storage. Fixed:
+  `RunWithScratchDirAsync` now discloses creation (naming that it may land on the target's own disk)
+  and discloses (rather than swallows) a failed cleanup, mirroring `ContentExtractionModule`'s existing
+  pattern. Both call sites (`MacArtifactsModule`, `LinuxArtifactsModule`) updated.
+- **S5** — No regex `matchTimeout` across 5 files, and no per-line length cap in `LinuxTextLogReader`,
+  making a crafted single-giant-line log file an O(n²) DoS via a lazy-quantifier regex. Fixed:
+  `matchTimeout: TimeSpan.FromSeconds(1)` (matching existing codebase precedent) added to all 5 regex
+  construction sites with a per-line `RegexMatchTimeoutException` catch that degrades gracefully
+  without discarding sibling lines' facts, plus a genuine pre-regex hard line-length cap
+  (`MaxLineLengthChars = 8192`) in `LinuxTextLogReader`, disclosed when truncation occurs.
+
+**Confirmed clean (no findings):** no stray writes outside the documented scratch-dir pattern; zero
+process spawns across all six modules (tripwire re-verified after the fix round); no path-traversal
+from attacker-controlled artifact content (registry values, LNK targets, `.desktop`/plist fields,
+JumpList CFB stream names all checked specifically, not assumed safe); no logging/telemetry/network
+leaks; the three code-reviewer-round overflow fixes (Shimcache, journald, JumpList DoS) verified to
+fail closed, not merely non-crashing; all documented deferrals (EVTX/Spotlight/Unified-Logs/etc.)
+confirmed cleanly absent from every live code path, not silently still-invoked.
 
 ### Gate round 2 — code-reviewer (2026-07-30) — batched fix pass, all findings resolved
 

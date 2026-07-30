@@ -204,4 +204,92 @@ public sealed class WindowsArtifactsTests
         var module = new WindowsArtifactsModule();
         Assert.Single(module.SupportedOs, HostOs.Windows);
     }
+
+    // ---- S2 regression: WindowsHiveAccess.IsCrossVolumeFallback (M1 disclosure false-positive) -----
+    // Security-audit finding S2: the OLD check compared Path.GetPathRoot(path) against
+    // Path.GetPathRoot(context.TargetPath) via raw string equality, which had a real FALSE POSITIVE
+    // on `--target C:` (the CLAUDE.md canonical live-triage invocation): GetPathRoot("C:") returns
+    // "C:" (no trailing separator) while GetPathRoot(@"C:\Windows\...") returns @"C:\" — those compare
+    // unequal despite being the same drive, so every fallback read on a routine boot-volume scan fired
+    // the "this is NOT the target's data" disclosure about data that genuinely IS the target's. Fixed
+    // by comparing drive LETTERS (WindowsHiveAccess.DriveLetterOf) instead of GetPathRoot's string form.
+
+    [Fact]
+    public void IsCrossVolumeFallback_is_false_for_same_drive_target_without_trailing_separator()
+    {
+        // `--target C:` — the exact false-positive regression case.
+        Assert.False(WindowsHiveAccess.IsCrossVolumeFallback(@"C:\Windows\Prefetch\x.pf", "C:"));
+    }
+
+    [Fact]
+    public void IsCrossVolumeFallback_is_false_for_same_drive_target_with_trailing_separator()
+    {
+        // `--target C:\` — same drive, the other common spelling.
+        Assert.False(WindowsHiveAccess.IsCrossVolumeFallback(@"C:\Windows\Prefetch\x.pf", @"C:\"));
+    }
+
+    [Fact]
+    public void IsCrossVolumeFallback_is_true_for_a_genuinely_different_drive()
+    {
+        Assert.True(WindowsHiveAccess.IsCrossVolumeFallback(@"C:\Windows\Prefetch\x.pf", @"D:\mnt\evidence"));
+    }
+
+    [Fact]
+    public void IsCrossVolumeFallback_is_false_when_either_side_has_no_recognizable_drive_letter()
+    {
+        // Can't tell (UNC path, relative path, non-Windows test-host path) — must NOT claim a
+        // cross-volume read either way; the pre-fix code also stayed silent in this case.
+        Assert.False(WindowsHiveAccess.IsCrossVolumeFallback(@"\\server\share\x.pf", "C:"));
+        Assert.False(WindowsHiveAccess.IsCrossVolumeFallback(@"C:\Windows\Prefetch\x.pf", "/tmp"));
+    }
+
+    // ---- S1 regression: WindowsHiveAccess.IsTargetHostBootVolume (host-rooted enumeration gate) ----
+    // Security-audit finding S1: Prefetch/LNK+JumpLists/Scheduled-Tasks/Run-keys enumerate directory
+    // LISTINGS built from the HOST's own special folders, never context.TargetPath, with no
+    // disclosure. IsTargetHostBootVolume backs DiscloseHostRootedEnumeration's "is this actually a
+    // live boot-volume scan" gate — only then does host-rooted enumeration legitimately match the
+    // target, so only then should the disclosure stay silent.
+
+    [Fact]
+    public void IsTargetHostBootVolume_true_when_target_and_boot_drive_match()
+    {
+        Assert.True(WindowsHiveAccess.IsTargetHostBootVolume("C:", @"C:\Windows"));
+        Assert.True(WindowsHiveAccess.IsTargetHostBootVolume(@"C:\", @"C:\Windows"));
+    }
+
+    [Fact]
+    public void IsTargetHostBootVolume_false_when_target_is_a_different_drive()
+    {
+        // The concrete S1 scenario: an examiner elevated on C: scanning a mounted evidence volume D:.
+        Assert.False(WindowsHiveAccess.IsTargetHostBootVolume(@"D:\mnt\evidence", @"C:\Windows"));
+    }
+
+    [Fact]
+    public void IsTargetHostBootVolume_false_when_either_side_has_no_recognizable_drive_letter()
+    {
+        Assert.False(WindowsHiveAccess.IsTargetHostBootVolume("/tmp", @"C:\Windows"));
+        Assert.False(WindowsHiveAccess.IsTargetHostBootVolume("C:", null));
+    }
+
+    [Fact]
+    public void DiscloseHostRootedEnumeration_runs_end_to_end_without_throwing_on_any_host_os()
+    {
+        var footprint = new FootprintLog();
+        var ctx = new CollectionContext
+        {
+            TargetPath = "C:",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            HostOs = HostOs.Windows,
+        };
+
+        // The pure gate (IsTargetHostBootVolume) is proven directly above; this exercises the public
+        // entry point end-to-end. On this non-Windows dev host, Environment.GetFolderPath(
+        // SpecialFolder.Windows) resolves to an empty string, so the "is this the boot volume" check
+        // can't resolve a boot drive and the method discloses (fail toward disclosing, never toward
+        // silently assuming a match) — asserting it runs and records exactly one entry, never throws.
+        WindowsHiveAccess.DiscloseHostRootedEnumeration("windows.artifacts", ctx, "Prefetch", @"C:\Windows\Prefetch");
+        Assert.Single(footprint.Snapshot());
+    }
 }

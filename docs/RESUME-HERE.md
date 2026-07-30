@@ -6,56 +6,33 @@ it, don't append.
 
 _Last updated: 2026-07-30._
  
-> **▶ RESUME POINT: Gateway #15 — OS Filesystem & System-Artifacts Suite is FULLY BUILT (all 3 OS
-> tiers), NOT yet gated, NOT committed.** Full phase-by-phase build log lives in
-> `docs/gateways/filesystem-system-artifacts.md` §7 — this entry is deliberately kept slim per this
-> file's own rule; don't re-append per-phase detail here, it belongs in §7.
+> **▶ RESUME POINT: Gateway #15 — OS Filesystem & System-Artifacts Suite is FULLY BUILT, FULLY
+> GATE-CLEARED (all 3 gates ACCEPTED), NOT yet committed.** Full build + gate log lives in
+> `docs/gateways/filesystem-system-artifacts.md` §7 — kept slim here per this file's own rule.
 >
 > **What's built:** `windows.artifacts`(.lab), `macos.artifacts`(.lab), `linux.artifacts`(.lab) — six
-> modules, each OS's Live tier (STANDARD) + Lab tier (FULL, `--lab`-gated). Windows: Prefetch,
-> Amcache/Shimcache, USBSTOR/MountedDevices, Run-keys, LNK/JumpLists, Scheduled Tasks (Live); `$MFT`
-> super-timeline + `$UsnJrnl` (Lab; **EVTX explicitly deferred**, no offline-mirrorable library).
-> macOS: persistence, knowledgeC/quarantine, TCC, recent/MRU, shell history, install/Gatekeeper (Live);
-> FSEvents (Lab; **Spotlight + Unified Logs explicitly deferred**, same no-library/too-fragile
-> reasoning). Linux: auth/logons, shell history, persistence, SSH, package history, recent/mount
-> (Live); journald uncompressed-object path + syslog + audit.log (Lab; compressed journal objects
-> disclosed/skipped, no offline XZ/LZ4/ZSTD codec). All three Lab-tier deferrals follow the same
-> judgment call, made explicitly each time, not assumed: build what has a real bounded spec, defer
-> what's proprietary/fragile/needs an unavailable codec.
+> modules, each OS's Live tier (STANDARD) + Lab tier (FULL, `--lab`-gated). Deliberately deferred (no
+> offline-mirrorable library / too fragile to hand-roll): Windows EVTX, macOS Spotlight + Unified Logs,
+> journald's compressed objects (XZ/LZ4/ZSTD). Licence bundle regenerated, all 6 module ids entitled.
 >
-> **Verified 2026-07-30 (by the orchestrator, not just the building agent):** build 0 errors, full
-> suite **593 passed / 1 failed / 594 total** — the 1 failure is the pre-existing host-state
-> `EncryptionFileTriageCliIntegrityTests.Flag_on_flags_only_…` (this dev host's real high-entropy
-> `VirtualBox VMs/container.dat`), unrelated to this work.
+> **Gates: test-engineer → code-reviewer → security-auditor, all ACCEPTED**, one fix cycle each (1
+> blocking / 5 blocking+5 medium / 3 blocking+2 medium respectively — full findings + fixes in §7).
+> Final verified state: build 0 errors, **624 passed / 1 failed / 625 total** (the 1 is the
+> pre-existing host-state `EncryptionFileTriageCliIntegrityTests` VirtualBox issue, unrelated).
 >
-> **Licence bundle REGENERATED** — all 6 module ids now entitled. Caught + fixed a real mistake during
-> regen: the first attempt hashed placeholder bytes instead of the real committed
-> `avml`/`winpmem.exe` binaries into the acquirer manifest; 3 tests caught it immediately, re-ran
-> against the real binaries (hash-verified first), re-verified 593/594. Full story in §7 "Phase-3b
-> notes". Any old off-repo dev `.lic` is now invalid; re-issue with `issue-dev`.
->
-> **Flag for the batched security audit:** `OpenMcdf` 2.3.0 (reused for JumpLists) carries 2 moderate
-> NuGet advisories (NU1902) — not blocking, note for the security-auditor.
->
-> **▶ Gate round 1/3 (test-engineer) DONE 2026-07-30.** Found + **collector-dev fixed** 1 BLOCKING
-> defect: macOS Live tier (`macos.artifacts`) had an undisclosed atime touch (every sibling tier
-> discloses this; macOS Live was the one gap) — fixed with a module-level footprint disclosure,
-> verified. Full suite **602/603** (same pre-existing unrelated host-state failure). Parser-hardening
-> claims spot-checked and hold. Full report in §7 "Gate round 1 — test-engineer notes".
->
-> **▶ IMMEDIATE NEXT STEP: code-reviewer, then security-auditor** (opus, per the model directive
-> below), same batched-over-all-three-tiers scope. This also still needs to fold in phase-0's
-> incomplete re-gate (5 fixed findings, never formally re-verified — see §7 phase-0 notes). Nothing in
-> this gateway is committed yet.
+> **Nothing in this gateway is committed** — user commits when ready.
 >
 > **▶ MODEL DIRECTIVE (user, 2026-07-30, cost-driven):** **ALL coding = sonnet** (incl. `core-backend`
-> and `heavy-modules`, previously opus). **opus ONLY for `test-engineer` / `code-reviewer` /
-> `security-auditor`.** Design/planning = fable (`gateway-researcher`). See `docs/agent-map.md`.
+> and `heavy-modules`). **opus ONLY for `test-engineer`/`code-reviewer`/`security-auditor`.**
+> Design/planning = fable (`gateway-researcher`). See `docs/agent-map.md`.
 >
-> Also still open: Gateway **#14 (Encrypted-Content Sweep)** drafted+awaiting-approval; Critical-Hits UI +
-> thumbnails and Scan Templates (§13.1) have no gateway yet; the deferred **GUI live-scan facts grid**
-> (Gateway #13 item) pairs with the Critical-Hits UI round. Gateway #13 (Filter Search) is BUILT — see
-> git history / §7 of its own gateway doc for detail, not re-summarized here.
+> **▶ NEXT UP (user-approved 2026-07-31, implementation HELD):** three new gateways drafted AND
+> APPROVED — **#16 Critical Hits UI + Thumbnails** (Option B, bundles the A1 severity-badge fix),
+> **#17 GUI Live-Scan Facts Grid** (Option C, poll-based), **#18 Scan Templates** (Option B, JSON
+> catalog) — locked decisions in each gateway doc's own §6.1/§5.2. Build order **#16 → #17 → #18**,
+> but **do not start coding any of them until the user explicitly says to begin** — approval was
+> granted now so decisions are locked, build is queued for later. Gateway #14 (Encrypted-Content
+> Sweep) stays drafted-awaiting-approval, deferred by user request until after #16/#17/#18.
 
 ## Current state
 

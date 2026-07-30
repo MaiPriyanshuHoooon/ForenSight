@@ -41,14 +41,23 @@ internal static class WindowsHiveAccess
             // the worse failure mode than a verbose disclosure, so: whenever this fallback path is
             // NOT rooted under context.TargetPath, disclose that plainly so a report can never imply
             // target-volume provenance for what is actually host-machine data.
-            var pathRoot = Path.GetPathRoot(path);
-            var targetRoot = Path.GetPathRoot(context.TargetPath);
-            if (!string.IsNullOrEmpty(pathRoot) && !string.IsNullOrEmpty(targetRoot) &&
-                !string.Equals(pathRoot, targetRoot, StringComparison.OrdinalIgnoreCase))
+            //
+            // S2 fix: the original check compared Path.GetPathRoot(path) against
+            // Path.GetPathRoot(context.TargetPath) with raw string equality. That has a real FALSE
+            // POSITIVE on the single most common CLI invocation: Path.GetPathRoot("C:") returns the
+            // volume-relative form "C:" (no trailing separator) while Path.GetPathRoot(@"C:\Windows\
+            // ...") returns @"C:\" — those compare UNEQUAL despite being the same drive, so
+            // `--target C:` (CLAUDE.md's own canonical live-triage example) fired this disclosure on
+            // EVERY fallback read of genuinely-the-target's-own data. Fixed by comparing just the
+            // drive LETTER (via DriveLetterOf below) rather than Path.GetPathRoot's inconsistently-
+            // separated string form.
+            if (IsCrossVolumeFallback(path, context.TargetPath))
             {
+                var pathDrive = DriveLetterOf(path);
+                var targetDrive = DriveLetterOf(context.TargetPath);
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"'{path}': standard-API fallback read came from the HOST machine's OWN filesystem " +
-                    $"(drive '{pathRoot}'), NOT the requested target volume ('{targetRoot}') — the raw-" +
+                    $"(drive '{pathDrive}:'), NOT the requested target volume ('{targetDrive}:') — the raw-" +
                     "volume route did not engage (unelevated process, or the target isn't a locally " +
                     "resolvable drive letter), so this artifact's data provenance is the EXAMINER'S " +
                     "machine, not the target. Do not attribute this fact to the target volume.");
@@ -128,5 +137,96 @@ internal static class WindowsHiveAccess
             "SYSTEM hive: 'Select\\Current' missing/unreadable — falling back to 'ControlSet001' " +
             "(a guess, disclosed; most single-boot-history systems keep their active set there).");
         return "ControlSet001";
+    }
+
+    /// <summary>
+    /// Extract the drive-letter root of a Windows-style path (e.g. 'C' from <c>C:\Windows\...</c> or
+    /// the bare volume-relative form <c>C:</c>), deliberately NOT via <see cref="Path.GetPathRoot"/> /
+    /// <see cref="Path.GetFullPath"/> — this suite's own tests (and, on a non-Windows dev host, this
+    /// method itself) run under a non-Windows <see cref="System.IO.Path"/> implementation, whose
+    /// separator/rooting rules do not apply Windows drive semantics at all. Mirrors
+    /// <see cref="WindowsRawVolumeReader"/>'s own private drive-letter check (its <c>NormalizePath</c>)
+    /// so the same "is this an X: path" question is answered identically everywhere in this suite.
+    /// Returns null for a UNC path, a relative path, or anything without a recognizable "X:" root —
+    /// callers then skip the comparison entirely (fail toward "can't tell", never a false claim
+    /// either way).
+    /// </summary>
+    internal static char? DriveLetterOf(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return null;
+        var p = path.TrimStart();
+        return p.Length >= 2 && char.IsLetter(p[0]) && p[1] == ':' ? char.ToUpperInvariant(p[0]) : null;
+    }
+
+    /// <summary>
+    /// True only when both <paramref name="path"/> and <paramref name="targetPath"/> resolve to a
+    /// recognizable drive letter AND those letters differ — i.e. a genuine cross-volume fallback
+    /// read. Exposed as its own testable unit (S2) so the false-positive regression (<c>--target C:</c>
+    /// vs. <c>--target C:\</c>, both same-drive) and a true different-drive case can be asserted
+    /// directly without going through a real file read.
+    /// </summary>
+    internal static bool IsCrossVolumeFallback(string? path, string? targetPath)
+    {
+        var pathDrive = DriveLetterOf(path);
+        var targetDrive = DriveLetterOf(targetPath);
+        return pathDrive is not null && targetDrive is not null && pathDrive != targetDrive;
+
+        // ponytail: a same-drive-but-different-directory target (e.g. `--target C:\mnt\evidence`
+        // while this read is under the host's own C:\Windows) is NOT caught by this drive-letter-only
+        // comparison — that would need a full path-containment test against the target's own
+        // subdirectory, which only matters once these collectors can enumerate a non-boot-volume
+        // target's directories at all (see DiscloseHostRootedEnumeration below, S1). Volume-level
+        // comparison is the fix this round's finding asked for; upgrade path is a containment check
+        // if a mounted-subdirectory target on the SAME drive as the host becomes a real scenario.
+    }
+
+    /// <summary>
+    /// S1 hardening (security-audit gate, docs/gateways/filesystem-system-artifacts.md §7): Prefetch/
+    /// LNK+JumpLists/Scheduled-Tasks/Run-keys all build their DIRECTORY LISTING from THIS PROCESS's
+    /// own special folders (<see cref="Environment.GetFolderPath"/>), never from
+    /// <see cref="CollectionContext.TargetPath"/> — unlike the eventual file READ
+    /// (<see cref="TryReadFileBytes"/> above), which does have a raw-volume-first route.
+    /// <see cref="WindowsRawVolumeReader"/> exposes raw reads of an ALREADY-KNOWN path
+    /// (<c>TryReadFile</c>/<c>OpenMftStream</c>/<c>OpenNamedStream</c>) but no raw DIRECTORY-listing
+    /// capability, so there is no way for these four collectors to enumerate the TARGET volume's
+    /// directories when the target isn't this same machine's own boot volume.
+    ///
+    /// Concretely: scanning a mounted evidence volume elevated lists the EXAMINER's own
+    /// <c>C:\Windows\Prefetch</c>, then the raw reader (correctly, per §6.2) resolves and reads bytes
+    /// off the TARGET volume for each name found there — silently misattributing the target's data to
+    /// a listing that never touched the target, and never discovering any target-only file with no
+    /// host-side namesake. This is Option (a) from the finding: disclose the gap plainly rather than
+    /// leave it silent. (Option (b) — teaching the raw reader to walk the target's own $MFT
+    /// directory-index attributes so these collectors could genuinely enumerate the TARGET — is a
+    /// materially larger lift than this pass's budget; ponytail: upgrade path if silent
+    /// misattribution on non-boot-volume targets turns out to matter enough to justify it.)
+    /// </summary>
+    public static void DiscloseHostRootedEnumeration(
+        string moduleId, CollectionContext context, string sub, string enumeratedRoot)
+    {
+        if (IsTargetHostBootVolume(context.TargetPath, Environment.GetFolderPath(Environment.SpecialFolder.Windows)))
+            return; // live triage on this same machine — the host's own tree legitimately IS the target's
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{sub}: directory enumeration of '{enumeratedRoot}' is HOST-ROOTED (built from this " +
+            $"process's own special folders), not from the requested target ('{context.TargetPath}'). " +
+            "This collector has no raw target-volume directory-LISTING capability (only already-known-" +
+            "path file reads can go raw) — so when the target is not this machine's own boot volume, " +
+            "the file names discovered here belong to the EXAMINER's machine: target-only artifacts " +
+            "with no host-side namesake are never discovered, and any bytes subsequently read via the " +
+            "raw-volume route for a name found here may misattribute the TARGET volume's data to what " +
+            "is actually a host-rooted listing. Do not treat this sub-artifact's presence, absence, or " +
+            "count as evidence about the target volume.");
+    }
+
+    /// <summary>Pure comparison (no I/O) backing <see cref="DiscloseHostRootedEnumeration"/> — split
+    /// out so it is directly unit-testable against synthetic path strings rather than a real host's
+    /// actual Windows directory.</summary>
+    internal static bool IsTargetHostBootVolume(string? targetPath, string? hostWindowsDir)
+    {
+        var targetDrive = DriveLetterOf(targetPath);
+        var hostDrive = DriveLetterOf(hostWindowsDir);
+        return targetDrive is not null && hostDrive is not null && targetDrive == hostDrive;
     }
 }

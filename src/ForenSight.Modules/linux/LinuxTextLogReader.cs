@@ -34,6 +34,19 @@ internal static class LinuxTextLogReader
     public const long DefaultMaxBytes = 256L * 1024 * 1024;
 
     /// <summary>
+    /// S5 hardening (security-audit gate): DefaultMaxBytes/MaxLogLines cap total file BYTES and line
+    /// COUNT, but neither bounds a single LINE's length — a crafted log file that is one giant
+    /// multi-megabyte "line" with no newline passes both existing caps intact and then reaches every
+    /// downstream regex (auth.log's lazy <c>sudo:...COMMAND=</c> pattern being the specific one the
+    /// finding named) as one enormous string, an O(n^2)-risk input on the regex engine even with
+    /// matchTimeout as a backstop. Generous for every REAL line shape this suite's own class docs
+    /// describe (auth.log/syslog/audit.log/dpkg/apt/dnf/yum lines all run well under 1KB; even an
+    /// unusually long sudo COMMAND= with many arguments stays in the low KBs) — this is the actual
+    /// fix, not just the backstop.
+    /// </summary>
+    public const int MaxLineLengthChars = 8 * 1024;
+
+    /// <summary>
     /// Reads <paramref name="path"/> fully (bounded by <paramref name="maxFileBytes"/>), splits into
     /// lines, and returns at most the NEWEST <paramref name="maxLines"/> of them (oldest lines are
     /// dropped first — they matter least for triage). Returns null (already disclosed) if the file
@@ -77,6 +90,25 @@ internal static class LinuxTextLogReader
             $"{sub}: read '{path}' via a standard file API — no Linux raw-volume-bypass route exists " +
             "in this codebase yet; may touch atime on a strictatime mount." +
             (accessNote is null ? "" : $" {accessNote}"));
+
+        // S5: bound each line's length BEFORE it ever reaches a downstream regex — a real log line
+        // never legitimately needs this many characters (see MaxLineLengthChars's doc); a crafted
+        // single giant line is truncated, not parsed whole.
+        var truncatedLineCount = 0;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].Length > MaxLineLengthChars)
+            {
+                lines[i] = lines[i][..MaxLineLengthChars];
+                truncatedLineCount++;
+            }
+        }
+        if (truncatedLineCount > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{sub}: '{path}' had {truncatedLineCount:N0} line(s) exceeding the " +
+                $"{MaxLineLengthChars:N0}-character per-line cap — each truncated to that length " +
+                "before any further parsing (bounds worst-case regex cost on a crafted giant single " +
+                "line; no real line in this artifact's documented format needs to be this long).");
 
         if (lines.Count > maxLines)
         {
