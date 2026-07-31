@@ -9,24 +9,40 @@
       <TextBlock Text="Every template runs the same read-only collectors — this only controls how deep the analysis goes." Classes="body" />
     </StackPanel>
 
-    <ItemsControl ItemsSource="{Binding Templates}">
-      <ItemsControl.ItemsPanel>
-        <ItemsPanelTemplate>
-          <StackPanel Orientation="Horizontal" Spacing="16" />
-        </ItemsPanelTemplate>
-      </ItemsControl.ItemsPanel>
-      <ItemsControl.ItemTemplate>
-        <DataTemplate>
-          <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsSelected}"
-                  Width="280" Padding="20" Cursor="Hand"
-                  Tapped="OnTemplateTapped">
-            <StackPanel Spacing="10">
-              <TextBlock Text="{Binding Title}" Classes="cardHeading" />
-              <TextBlock Text="{Binding Description}" Classes="body" TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
+    <!-- Purely descriptive metadata — never touches IsValid/template resolution/module selection. -->
+    <StackPanel Spacing="6">
+      <TextBlock Text="Case Number (optional)" Classes="microLabel" />
+      <TextBox Text="{Binding CaseNumber}" Watermark="e.g. 2026-CF-0042" Width="280" HorizontalAlignment="Left" />
+    </StackPanel>
+
+    <!-- Mode-first flow: Live Triage vs Lab Mode is the FIRST decision — the template list below
+         and ModuleSelectionView's 4 Lab-only opt-in flags both derive FROM this choice, never the
+         other way around. Same Border+hoverGlow+selected+Tapped pattern the template cards below
+         already use (this file's own established selectable-option pattern), just two small pills
+         instead of a WrapPanel of cards. -->
+    <StackPanel Spacing="6">
+      <TextBlock Text="Mode" Classes="microLabel" />
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <Border Classes="glassCard hoverGlow" Classes.selected="{Binding !IsLabMode}"
+                Width="280" MinHeight="140" Padding="24,28" Cursor="Hand" Tapped="OnLiveModeTapped">
+          <StackPanel Spacing="14">
+            <TextBlock Text="Live Triage" Classes="cardHeading" />
+            <TextBlock Text="Fast hash/metadata/high-value-dirs collection, built for on-scene runs." Classes="body" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsLabMode}"
+                Width="280" MinHeight="140" Padding="24,28" Cursor="Hand" Tapped="OnLabModeTapped">
+          <StackPanel Spacing="14">
+            <TextBlock Text="Lab Mode" Classes="cardHeading" />
+            <TextBlock Text="Unlocks deep analysis — OCR, document parsing, indexing — for back-at-HQ processing." Classes="body" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </StackPanel>
+
+    <!-- No named-template cards here by design: mode IS the only choice on this screen, and the
+         investigator picks exactly which modules to run on the next step either way. The named
+         catalog (quick-triage / usb-device-focus / …) still ships and is still resolvable headlessly
+         via the CLI's template flag — this screen simply doesn't pre-empt the module step with it. -->
   </StackPanel>
 </UserControl>

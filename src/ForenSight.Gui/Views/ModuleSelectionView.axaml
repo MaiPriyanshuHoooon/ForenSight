@@ -3,41 +3,80 @@
              xmlns:vm="using:ForenSight.Gui.ViewModels"
              x:Class="ForenSight.Gui.Views.ModuleSelectionView"
              x:DataType="vm:ModuleSelectionViewModel">
-  <StackPanel Spacing="16">
-    <StackPanel Spacing="4">
-      <TextBlock Text="Modules" Classes="sectionHeading" />
-      <TextBlock Text="Filtered to what the module registry exposes for this host OS — nothing here is hardcoded per platform." Classes="body" />
-    </StackPanel>
-
-    <ItemsControl ItemsSource="{Binding Modules}">
-      <ItemsControl.ItemsPanel>
-        <ItemsPanelTemplate>
-          <StackPanel Spacing="10" />
-        </ItemsPanelTemplate>
-      </ItemsControl.ItemsPanel>
-      <ItemsControl.ItemTemplate>
-        <DataTemplate>
-          <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsEnabled}" Padding="18,14">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
-                <TextBlock Text="{Binding Id}" Classes="mono caption" />
-                <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" />
-              </StackPanel>
-              <ToggleSwitch Grid.Column="1" Classes="moduleToggle" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center"
-                             OnContent="On" OffContent="Off" />
-            </Grid>
-          </Border>
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
-
-    <Border Classes="glassCard" Padding="18,14">
-      <StackPanel Spacing="6">
-        <CheckBox Content="Capture RAM (--capture-ram)" IsChecked="{Binding CaptureRam}" />
-        <TextBlock Classes="caption"
-                   Text="Opt-in memory capture (§8). Windows/Linux: physical RAM image (multi-GB, loads a kernel driver/module, fully disclosed in the report footprint), written only to the output destination. macOS (Apple Silicon): no physical RAM image is possible — collects logical volatile state instead. Never runs unless checked." />
+  <ScrollViewer>
+    <StackPanel Spacing="16">
+      <StackPanel Spacing="4">
+        <TextBlock Text="Modules" Classes="sectionHeading" />
+        <TextBlock Text="Filtered to what the module registry exposes for this host OS — nothing here is hardcoded per platform." Classes="body" />
       </StackPanel>
-    </Border>
-  </StackPanel>
+
+      <ItemsControl ItemsSource="{Binding Modules}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Spacing="10" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="glassCard hoverGlow" Padding="18,14" Cursor="Hand" Tapped="OnModuleCardTapped">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
+                  <TextBlock Text="{Binding Id}" Classes="mono caption" />
+                  <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" />
+                </StackPanel>
+                <CheckBox Grid.Column="1" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center"
+                           HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Border Classes="glassCard" Padding="18,14">
+        <StackPanel Spacing="6">
+          <CheckBox Content="Capture RAM (--capture-ram)" IsChecked="{Binding CaptureRam}" />
+          <TextBlock Classes="caption"
+                     Text="Opt-in memory capture (§8). Windows/Linux: physical RAM image (multi-GB, loads a kernel driver/module, fully disclosed in the report footprint), written only to the output destination. macOS (Apple Silicon): no physical RAM image is possible — collects logical volatile state instead. Never runs unless checked." />
+        </StackPanel>
+      </Border>
+
+      <!-- Lab-only opt-in flags: mode-first flow (this round) — only reachable in Lab Mode. IsLabMode
+           is set by MainWindowViewModel from TemplateSelectorViewModel.IsLabMode right before
+           ApplyTemplate runs; SetLabMode also zeroes these 4 the moment mode flips back to Live, so
+           hiding the checkbox isn't the only guard — the underlying value can't survive the switch
+           either (closes the gap a Live-mode run smuggling a Lab-only flag through would otherwise be). -->
+      <Border Classes="glassCard" Padding="18,14" IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
+        <StackPanel Spacing="6">
+          <CheckBox Content="Content Extraction (Lab)" IsChecked="{Binding ContentExtraction}" />
+          <TextBlock Classes="caption"
+                     Text="Opt-in deep content extraction — document/text parsing meant for back-at-HQ Lab Mode processing, not on-scene use." />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="glassCard" Padding="18,14" IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
+        <StackPanel Spacing="6">
+          <CheckBox Content="Carve Unallocated Space (Lab)" IsChecked="{Binding CarveUnallocated}" />
+          <TextBlock Classes="caption"
+                     Text="Opt-in unallocated-space carving — slower disk-level recovery pass meant for back-at-HQ Lab Mode processing, not on-scene use." />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="glassCard" Padding="18,14" IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
+        <StackPanel Spacing="6">
+          <CheckBox Content="Encryption File Triage" IsChecked="{Binding EncryptionFileTriage}" />
+          <TextBlock Classes="caption"
+                     Text="Opt-in encrypted-volume/file detection triage (§9)." />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="glassCard" Padding="18,14" IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
+        <StackPanel Spacing="6">
+          <CheckBox Content="BitLocker Recovery Key" IsChecked="{Binding BitlockerRecoveryKey}" />
+          <TextBlock Classes="caption"
+                     Text="Opt-in BitLocker recovery-key artifact search (§9). Windows-only; no-ops cleanly on other hosts." />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>

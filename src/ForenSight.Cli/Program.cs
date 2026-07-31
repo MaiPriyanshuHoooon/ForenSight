@@ -33,12 +33,24 @@ listCommand.SetAction(_ =>
 root.Subcommands.Add(listCommand);
 
 // ---- triage scan ----------------------------------------------------------------------
-var moduleOption = new Option<string>("--module", "-m")
+var moduleOption = new Option<string?>("--module", "-m")
 {
     Description = "Module id to run. Accepts a single id, a comma-separated list, or 'all' " +
                   "(every module the registry exposes for this host OS, in registry order). " +
-                  "'all' is standalone — it cannot be combined with explicit ids.",
-    Required = true,
+                  "'all' is standalone — it cannot be combined with explicit ids. Mutually " +
+                  "exclusive with --template — supply exactly one.",
+};
+var templateOption = new Option<string?>("--template")
+{
+    Description = "Gateway #18: a named scan-template id (or a path to a single-template JSON " +
+                  "file) that expands to the same -m/--lab/opt-in-flag inputs. Resolution order: " +
+                  "a matching id in '<sidecar>/templates/triage_profile.json' (USB override, " +
+                  "searched first), then a matching id in the embedded default catalog (quick-" +
+                  "triage / full-forensic-sweep / usb-device-focus), then the value as a literal " +
+                  "filesystem path to a single-template JSON file. Mutually exclusive with " +
+                  "--module/-m — supply exactly one. A template-named module id that isn't " +
+                  "entitled by the current licence or isn't supported on this host is skipped " +
+                  "and disclosed, never a hard failure of the whole run.",
 };
 var targetOption = new Option<string>("--target", "-t") { Description = "Target path/volume to read (read-only).", Required = true };
 var outputOption = new Option<string>("--output", "-o") { Description = "Report output directory (the only path written to).", Required = true };
@@ -97,6 +109,12 @@ var carveUnallocatedOption = new Option<bool>("--carve-unallocated")
                   "block device, or file) for file signatures and carves bodies (no filenames) into " +
                   "--output/carved/, each hashed. Slow + false-positive-heavy; off by default.",
 };
+var caseNumberOption = new Option<string?>("--case-number")
+{
+    Description = "Optional chain-of-custody case identifier (e.g. '2026-CF-0042') stamped into the " +
+                  "report header as pure metadata. Never affects module selection, entitlement, or scope.",
+    Required = false,
+};
 var licenseOption = new Option<string?>("--license")
 {
     Description = "Path to the signed USB-bound licence file (docs/gateways/licensing.md §15). REQUIRED " +
@@ -133,6 +151,7 @@ var indexSoftCapOption = new Option<int?>("--index-soft-cap-mb")
 
 var scanCommand = new Command("scan", "Run a module against a target and write collected facts.");
 scanCommand.Options.Add(moduleOption);
+scanCommand.Options.Add(templateOption);
 scanCommand.Options.Add(targetOption);
 scanCommand.Options.Add(outputOption);
 scanCommand.Options.Add(labOption);
@@ -144,6 +163,7 @@ scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(carveUnallocatedOption);
+scanCommand.Options.Add(caseNumberOption);
 scanCommand.Options.Add(licenseOption);
 scanCommand.Options.Add(exportIndexOption);
 scanCommand.Options.Add(indexPassphraseOption);
@@ -154,7 +174,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
 {
     try
     {
-        var moduleSpec = parseResult.GetValue(moduleOption)!;
+        var moduleSpec = parseResult.GetValue(moduleOption);
+        var templateArg = parseResult.GetValue(templateOption);
         var target = parseResult.GetValue(targetOption)!;
         var output = parseResult.GetValue(outputOption)!;
         var lab = parseResult.GetValue(labOption);
@@ -166,11 +187,29 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var captureRam = parseResult.GetValue(captureRamOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
+        var caseNumber = parseResult.GetValue(caseNumberOption);
         var license = parseResult.GetValue(licenseOption);
         var exportIndex = parseResult.GetValue(exportIndexOption);
         var indexPassphrase = parseResult.GetValue(indexPassphraseOption);
         var indexLicenseBound = parseResult.GetValue(indexLicenseBoundOption);
         var indexSoftCapMb = parseResult.GetValue(indexSoftCapOption);
+
+        // Gateway #18 §6.1 point 3 / project brief: --template and --module/-m are mutually
+        // exclusive at the CLI level — a template is a pre-processing/input-expansion layer in
+        // front of the same -m/--lab/flag inputs, not a second one composed on top. Fail clearly,
+        // never a silent override (same posture as --index-passphrase/--index-license-bound below).
+        var hasModuleSpec = !string.IsNullOrWhiteSpace(moduleSpec);
+        var hasTemplate = !string.IsNullOrWhiteSpace(templateArg);
+        if (hasModuleSpec && hasTemplate)
+        {
+            Console.Error.WriteLine("--template and --module/-m are mutually exclusive — supply exactly one.");
+            return 1;
+        }
+        if (!hasModuleSpec && !hasTemplate)
+        {
+            Console.Error.WriteLine("Supply either --module/-m or --template to select what to run.");
+            return 1;
+        }
 
         var footprint = new FootprintLog();
 
@@ -193,8 +232,61 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         // 'all' = every collector the registry exposes for this host AND entitled by the licence
         // (Q6 registry gate), in registry order; otherwise a single id or a comma-separated list. Any
         // unknown id fails the whole run (same error path as a single unknown id always did).
+        //
+        // A --template value (Gateway #18) is different: it resolves to a curated id list that is
+        // expanded through this SAME registry gate, but an unentitled/unsupported id from a template
+        // is SKIPPED + DISCLOSED rather than failing the whole run (§4 point 2) — a template is
+        // authored ahead of time and reused across hosts/licence tiers, unlike a hand-typed -m id
+        // (almost certainly a typo, so that path still hard-fails).
         List<ICollectorModule> modules;
-        if (string.Equals(moduleSpec, "all", StringComparison.OrdinalIgnoreCase))
+        ScanTemplate? resolvedTemplate = null;
+        if (hasTemplate)
+        {
+            var embeddedCatalogJson = ForenSight.Modules.Common.ScanTemplateCatalogSource.ReadEmbeddedJson();
+            var resolution = TemplateResolver.Resolve(templateArg!, sidecar, embeddedCatalogJson);
+            if (!resolution.Ok)
+            {
+                Console.Error.WriteLine($"Template error: {resolution.ErrorMessage}");
+                return 1;
+            }
+            resolvedTemplate = resolution.Template!;
+
+            var expansion = TemplateResolver.Expand(resolvedTemplate, registry, HostOsDetector.Current, decision);
+            modules = expansion.Runnable.ToList();
+            foreach (var skippedId in expansion.SkippedIds)
+            {
+                var note = $"Template '{resolvedTemplate.Id}': module '{skippedId}' skipped — not entitled by " +
+                    $"the current licence and/or not supported on this host OS ({HostOsDetector.Current}), or " +
+                    "not a module id this build recognizes. The run proceeds with the rest of the template's " +
+                    "entitled + supported modules (Gateway #18 §4 point 2).";
+                footprint.Record(FootprintKind.Other, resolvedTemplate.Id, note);
+                Console.Error.WriteLine($"Note: {note}");
+            }
+
+            // A template's lab/flag values OR with whatever the operator also passed explicitly on
+            // the CLI — a template never silently turns OFF something the operator explicitly asked for.
+            lab = lab || resolvedTemplate.Lab;
+            encryptionFileTriage = encryptionFileTriage || resolvedTemplate.Flag("encryptionFileTriage");
+            bitlockerKey = bitlockerKey || resolvedTemplate.Flag("bitlockerRecoveryKey");
+            activeNetworkSweep = activeNetworkSweep || resolvedTemplate.Flag("activeNetworkSweep");
+            screenshot = screenshot || resolvedTemplate.Flag("screenshot");
+            captureRam = captureRam || resolvedTemplate.Flag("captureRam");
+            contentExtraction = contentExtraction || resolvedTemplate.Flag("contentExtraction");
+            carveUnallocated = carveUnallocated || resolvedTemplate.Flag("carveUnallocated");
+            exportIndex = exportIndex || resolvedTemplate.Flag("exportIndex");
+
+            // Keyword-rule handoff (§6.1 point 4 / project brief point 6): NOT consumed at scan
+            // time — no new keyword-matching engine. Just point at the existing Gateway #13
+            // Smart Filter/Match engine, which the operator runs post-scan against facts.json.
+            if (resolvedTemplate.KeywordRulesOrEmpty.Count > 0)
+            {
+                Console.Error.WriteLine(
+                    $"Template '{resolvedTemplate.Id}' keyword rules to apply post-scan: " +
+                    $"{string.Join(", ", resolvedTemplate.KeywordRulesOrEmpty)} — run 'triage filter --facts " +
+                    "<output>/facts.json --smart \"<rule>\"' for each one after this scan completes.");
+            }
+        }
+        else if (string.Equals(moduleSpec, "all", StringComparison.OrdinalIgnoreCase))
         {
             modules = registry.ForHost(HostOsDetector.Current, decision).ToList();
         }
@@ -202,7 +294,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         {
             modules = new List<ICollectorModule>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var id in moduleSpec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            foreach (var id in moduleSpec!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 var m = registry.Find(id);
                 if (m is null)
@@ -280,7 +372,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var result = await ScanRunner.RunAsync(
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
             encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
-            indexExporter, carveUnallocated);
+            indexExporter, carveUnallocated, caseNumber: caseNumber);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

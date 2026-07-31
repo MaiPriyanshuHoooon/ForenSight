@@ -30,6 +30,15 @@
     <EmbeddedResource Include="Resources\file-categories.json" />
   </ItemGroup>
 
+  <!-- Gateway #18 (docs/gateways/scan-templates.md §6.1 point 2): the embedded default scan-
+       template catalog — Quick Triage / Full Forensic Sweep / USB-Device Focus — read via
+       ScanTemplateCatalogSource. An optional USB-side override/additional catalog
+       (<sidecar>/templates/triage_profile.json) is searched first by ForenSight.Core.TemplateResolver;
+       this embedded copy is the fallback default, same precedent as file-categories.json above. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\scan-templates.json" />
+  </ItemGroup>
+
   <!-- Gateway #7 (docs/gateways/ram-acquisition.md §4 Option C + §6.1): the vendored physical-memory
        acquirers, embedded so a single-file publish carries them (USB-sidecar override still honored).
        avml = Linux x86-64 ELF (AVML, MIT); winpmem.exe = Windows x86-64 PE (WinPmem, Apache-2.0).

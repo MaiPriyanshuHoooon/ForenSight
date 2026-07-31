@@ -47,13 +47,14 @@ public static class ScanRunner
         ILicenseGate? licenseGate = null,
         IContentIndexExporter? indexExporter = null,
         bool carveUnallocated = false,
-        EphemeralFactStore? store = null)
+        EphemeralFactStore? store = null,
+        string? caseNumber = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
-            carveUnallocated, store);
+            carveUnallocated, store, caseNumber);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -75,7 +76,8 @@ public static class ScanRunner
         ILicenseGate? licenseGate = null,
         IContentIndexExporter? indexExporter = null,
         bool carveUnallocated = false,
-        EphemeralFactStore? store = null)
+        EphemeralFactStore? store = null,
+        string? caseNumber = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -233,6 +235,7 @@ public static class ScanRunner
 
         var metadata = new ScanMetadata(
             ToolVersion: "1.0.0",
+            CaseNumber: caseNumber,
             ScanStartUtc: scanStart,
             ScanEndUtc: scanEnd,
             HostOs: context.HostOs,

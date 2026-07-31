@@ -62,6 +62,9 @@ export function installDomStub() {
   globalThis.document = {
     createElement: (tag) => new FakeNode(tag),
     createTextNode: (text) => new FakeTextNode(text),
+    // menu.js registers global click/keydown listeners at import time; no
+    // test dispatches through them, so a no-op is enough.
+    addEventListener: () => {},
   };
 }
 

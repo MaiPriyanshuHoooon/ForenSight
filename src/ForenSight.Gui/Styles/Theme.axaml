@@ -70,6 +70,19 @@
       <!-- §5 signature hover-glow easing: cubic-bezier(0.4,0,0.2,1), 0.35s, everywhere. -->
       <SplineEasing x:Key="HoverGlowEasing" X1="0.4" Y1="0" X2="0.2" Y2="1.0" />
 
+      <!-- Gateway #18 round 2: live-scan ring comet-tail stroke + soft pulse glow fill. Full closed
+           Ellipse, not a partial Arc — see Ellipse.spinnerRing below for why (bounding-box wobble fix). -->
+      <ConicGradientBrush x:Key="SpinnerCometBrush" Angle="0">
+        <GradientStop Offset="0.00" Color="#0006B6D4" />
+        <GradientStop Offset="0.06" Color="#0006B6D4" />
+        <GradientStop Offset="0.75" Color="#5906B6D4" />
+        <GradientStop Offset="1.00" Color="#FF06B6D4" />
+      </ConicGradientBrush>
+      <RadialGradientBrush x:Key="SpinnerGlowBrush">
+        <GradientStop Offset="0.0" Color="#4006B6D4" />
+        <GradientStop Offset="1.0" Color="#0006B6D4" />
+      </RadialGradientBrush>
+
     </ResourceDictionary>
   </Styles.Resources>
 
@@ -309,14 +322,55 @@
     <Setter Property="Width" Value="56" />
   </Style>
 
-  <!-- ==================== §8 indeterminate marquee progress bar ==================== -->
-  <!-- Native ProgressBar IsIndeterminate="True" already renders a looping marquee (Fluent
-       theme) — no custom control, no fake percentage (Planning.md §13.2). Recolored cyan. -->
-  <Style Selector="ProgressBar.scanProgress">
-    <Setter Property="Height" Value="6" />
-    <Setter Property="CornerRadius" Value="3" />
+  <!-- ==================== §8 indeterminate circular spinner (Gateway #18 round 2) ============= -->
+  <!-- Genuinely indeterminate: continuous rotation, never tied to a percentage/count
+       (Planning.md §13.2).
+       ORBIT BUG (fixed round 3 — read this before touching RenderTransformOrigin):
+       RenderTransformOrigin is a RelativePoint, and Avalonia's RelativePoint parser reads BARE
+       NUMBERS AS ABSOLUTE PIXELS — only a "%" suffix means a fraction of the bounds. So the
+       round-2 value "0.5,0.5" did NOT mean "center"; it meant "0.5px from the top-left corner",
+       and a 220px ring rotating about its own corner swung across the whole window. It must be
+       "50%,50%" (or omitted — RelativePoint.Center is already the default). This was misdiagnosed
+       twice as a shape/bounding-box problem; the shape was never the issue.
+       The glow is declared first (behind the ring) and animates opacity only — never size or
+       position, so it cannot contribute any movement. -->
+  <Style Selector="Ellipse.spinnerGlow">
+    <Setter Property="Fill" Value="{StaticResource SpinnerGlowBrush}" />
+    <Setter Property="Opacity" Value="0.4" />
+    <Style.Animations>
+      <Animation Duration="0:0:1.2" IterationCount="INFINITE" PlaybackDirection="Alternate">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0.4" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="0.8" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Ellipse.spinnerRing">
+    <Setter Property="Stroke" Value="{StaticResource SpinnerCometBrush}" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform">
+      <RotateTransform Angle="0" />
+    </Setter>
+    <Style.Animations>
+      <Animation Duration="0:0:1.1" IterationCount="INFINITE">
+        <KeyFrame Cue="0%">
+          <Setter Property="RotateTransform.Angle" Value="0" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="RotateTransform.Angle" Value="360" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- ==================== Live scan MODULES checklist row states ==================== -->
+  <!-- Complete/Skipped are conveyed by a statusPill (reused as-is, active/inactive — same emerald/
+       rose the licensing status pill already uses); Running/Pending are text-color only, no pill. -->
+  <Style Selector="TextBlock.body.running">
     <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
-    <Setter Property="Background" Value="{StaticResource BgTertiaryBrush}" />
   </Style>
 
   <!-- ToggleSwitch "on" fill: NOT restyled here via guessed template parts (fragile across

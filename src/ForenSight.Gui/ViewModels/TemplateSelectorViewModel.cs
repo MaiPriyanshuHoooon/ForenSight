@@ -1,17 +1,29 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Gui.ViewModels;
 
-/// <summary>One selectable scan-template card (UI.md §9.1). Backed by the real
-/// <c>CollectionContext.LabMode</c> flag already in ForenSight.Core — no invented backend
-/// concept of a "template engine" exists yet, so the two templates map 1:1 onto the one
-/// axis Core actually exposes (Live Triage vs Lab Mode).</summary>
-public sealed partial class ScanTemplateOption : ObservableObject
+/// <summary>One selectable scan-template card (UI.md §9.1). Wraps the real Gateway #18
+/// <see cref="ScanTemplate"/> catalog entry — no invented GUI-only template concept, this is
+/// the identical template a <c>--template</c> CLI run would resolve.</summary>
+public sealed partial class ScanTemplateCardViewModel : ObservableObject
 {
-    public required string Title { get; init; }
-    public required string Description { get; init; }
-    public required bool LabMode { get; init; }
+    public required ScanTemplate Template { get; init; }
+    public string Title => Template.Label;
+
+    public string Description
+    {
+        get
+        {
+            var moduleCount = Template.ModuleIdsOrEmpty.Count;
+            var mode = Template.Lab ? "Lab" : "Live";
+            var flagCount = Template.Flags?.Count(kv => kv.Value) ?? 0;
+            var flagSuffix = flagCount > 0 ? $" · {flagCount} opt-in flag{(flagCount == 1 ? "" : "s")}" : "";
+            return $"{moduleCount} modules · {mode}{flagSuffix}";
+        }
+    }
 
     [ObservableProperty]
     private bool _isSelected;
@@ -19,37 +31,77 @@ public sealed partial class ScanTemplateOption : ObservableObject
 
 public sealed partial class TemplateSelectorViewModel : ViewModelBase
 {
-    public IReadOnlyList<ScanTemplateOption> Templates { get; } = new List<ScanTemplateOption>
-    {
-        new()
-        {
-            Title = "Live Triage",
-            Description = "Fast on-scene sweep — hash calc, metadata, and high-value directories only. Recommended for use in the field.",
-            LabMode = false,
-            IsSelected = true,
-        },
-        new()
-        {
-            Title = "Lab Mode",
-            Description = "Deep analysis for back-at-HQ processing — unlocks OCR, document parsing, and deep indexing. Slower; not for on-scene use.",
-            LabMode = true,
-        },
-    };
+    /// <summary>Real catalog (Gateway #18 §6.1) — embedded default catalog + any USB override, the
+    /// same resolution <see cref="TemplateResolver.LoadAll"/> gives a CLI caller — plus one synthetic
+    /// "Custom / Manual Selection" entry (empty module list, not Lab, no flags) built here so "no
+    /// template" is a real, always-selectable catalog entry rather than a null special case
+    /// downstream in <see cref="ModuleSelectionViewModel"/>. Unfiltered — <see cref="FilteredTemplates"/>
+    /// is what the card list actually binds to.</summary>
+    public IReadOnlyList<ScanTemplateCardViewModel> Templates { get; }
 
     [ObservableProperty]
-    private ScanTemplateOption _selected;
+    private ScanTemplateCardViewModel _selected;
+
+    /// <summary>Purely descriptive case/incident number — flows straight through to
+    /// <see cref="ScanRunner.RunAsync"/>'s <c>caseNumber</c> param and into <c>ScanMetadata</c> for
+    /// the report. Never touches <see cref="IsValid"/>, template resolution, or module selection.</summary>
+    [ObservableProperty]
+    private string _caseNumber = "";
+
+    /// <summary>Live Triage vs Lab Mode — the FIRST decision in this round's mode-first flow.
+    /// Everything else (which template cards are selectable, which of
+    /// <see cref="ModuleSelectionViewModel"/>'s 4 Lab-only opt-in flags are reachable) derives FROM
+    /// this; a template's own <see cref="ScanTemplate.Lab"/> field is no longer read as the source
+    /// of truth for <c>ScanSession.LabMode</c> — <see cref="MainWindowViewModel"/> reads THIS
+    /// property instead. Defaults to Live (false), the safe on-scene default.</summary>
+    [ObservableProperty]
+    private bool _isLabMode;
+
+    /// <summary>The card list the Template step actually shows: same Lab-ness as
+    /// <see cref="IsLabMode"/>, plus the synthetic Custom card (id "custom"), which is reachable in
+    /// either mode — it carries no Lab-only module/flag pre-population for
+    /// <see cref="ModuleSelectionViewModel.ApplyTemplate"/> to leak through regardless of which mode
+    /// it's picked in. Recomputed (not cached) — <see cref="OnIsLabModeChanged"/> re-raises the
+    /// change notification, same pattern <c>MainWindowViewModel.SidebarToggleGlyph</c> already uses
+    /// for a computed property with no backing field of its own.</summary>
+    public IEnumerable<ScanTemplateCardViewModel> FilteredTemplates =>
+        Templates.Where(t => t.Template.Id == "custom" || t.Template.Lab == IsLabMode);
 
     public TemplateSelectorViewModel()
     {
-        _selected = Templates[0];
+        var catalog = TemplateResolver.LoadAll(AppContext.BaseDirectory, ScanTemplateCatalogSource.ReadEmbeddedJson());
+        var cards = catalog.Select(t => new ScanTemplateCardViewModel { Template = t }).ToList();
+        cards.Add(new ScanTemplateCardViewModel
+        {
+            Template = new ScanTemplate("custom", "Custom / Manual Selection", new List<string>(), false, new Dictionary<string, bool>(), new List<string>()),
+        });
+        Templates = cards;
+
+        _selected = Templates.FirstOrDefault(t => string.Equals(t.Template.Id, "quick-triage", StringComparison.OrdinalIgnoreCase))
+            ?? Templates[0];
+        _selected.IsSelected = true;
     }
 
     [RelayCommand]
-    public void Select(ScanTemplateOption option)
+    public void Select(ScanTemplateCardViewModel option)
     {
         foreach (var t in Templates)
             t.IsSelected = ReferenceEquals(t, option);
         Selected = option;
+    }
+
+    /// <summary>Switches Live/Lab (bound by the two mode-pill taps in the view). If the
+    /// currently-selected card falls outside the newly-filtered list — e.g. Lab's
+    /// full-forensic-sweep was selected, then the operator flips back to Live — <see cref="OnIsLabModeChanged"/>
+    /// falls back to the first card in the new filtered set below, so <see cref="Selected"/> never
+    /// points at a hidden card.</summary>
+    public void SetMode(bool lab) => IsLabMode = lab;
+
+    partial void OnIsLabModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(FilteredTemplates));
+        if (!FilteredTemplates.Any(t => ReferenceEquals(t, Selected)))
+            Select(FilteredTemplates.First());
     }
 
     public bool IsValid => Selected is not null;

@@ -51,6 +51,7 @@ used for this payload -- the frontend parser assumes PascalCase throughout.
 | Field | Type | Notes |
 |---|---|---|
 | `ToolVersion` | `string` | e.g. `"1.0.0"`. Informational only. |
+| `CaseNumber` | `string \| null` | Chain-of-custody case identifier, e.g. `"2026-CF-0042"`. Optional -- null/empty when not set. Pure metadata: never affects module selection, entitlement, or scope. |
 | `ScanStartUtc` | `string` (ISO-8601, `DateTimeOffset` `"O"` format) | Scan wall-clock start. |
 | `ScanEndUtc` | `string` (ISO-8601) | Scan wall-clock end. Used with `ScanStartUtc` to compute the elapsed-time axis for the footprint timeline chart. |
 | `HostOs` | `string` | `"Windows"` \| `"MacOS"` \| `"Linux"` \| `"Unknown"`. **Action item for core-backend:** `HostOs` (`src/ForenSight.Core/HostOs.cs`) currently has no `[JsonConverter(typeof(JsonStringEnumConverter<HostOs>))]` attribute like `FactClassification`/`FootprintKind` do, so it would serialize as a raw int today. Add the same converter attribute (or convert to string when building the DTO) before wiring this up -- the frontend only ever parses the string form. |

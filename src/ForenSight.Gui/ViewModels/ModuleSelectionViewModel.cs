@@ -30,12 +30,42 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     [ObservableProperty]
     private bool _captureRam;
 
+    /// <summary>Opt-in Lab-mode flags mirroring the Gateway #18 template flag bag (§6.1) / the CLI's
+    /// own opt-in flags — GUI checkboxes for the same four, <c>activeNetworkSweep</c>/<c>screenshot</c>
+    /// deliberately excluded (no toggle exists for them; ScanRunner's defaults handle it).</summary>
+    [ObservableProperty]
+    private bool _contentExtraction;
+
+    [ObservableProperty]
+    private bool _carveUnallocated;
+
+    [ObservableProperty]
+    private bool _encryptionFileTriage;
+
+    [ObservableProperty]
+    private bool _bitlockerRecoveryKey;
+
+    /// <summary>Set by <c>MainWindowViewModel</c> from <c>TemplateSelectorViewModel.IsLabMode</c> right
+    /// before <see cref="ApplyTemplate"/> runs (mode-first flow — Live/Lab lives upstream on the
+    /// Template step, not here). Gates the 4 Lab-only checkboxes' visibility in the view AND, via
+    /// <see cref="SetLabMode"/>, their underlying values: flipping to Live zeroes all 4 so a value
+    /// ticked while in Lab can never silently ride along into a Live-mode run just because its
+    /// checkbox got hidden.</summary>
+    [ObservableProperty]
+    private bool _isLabMode;
+
     public bool IsValid => Modules.Any(m => m.IsEnabled);
 
-    /// <summary>ForenSight.Core.ScanRunner runs exactly one module per scan (the CLI's
-    /// --module is likewise single-valued) — so enabling one toggle turns the others off
-    /// rather than implying a multi-module run this backend doesn't support yet.</summary>
-    public ICollectorModule? SelectedModule => Modules.FirstOrDefault(m => m.IsEnabled)?.Module;
+    /// <summary>Every enabled module. ForenSight.Core.ScanRunner's multi-collector overload (the same
+    /// one the CLI's comma-separated -m already drives) takes this list directly — modules are
+    /// independently toggleable checkboxes, not mutually exclusive.</summary>
+    public IReadOnlyList<ICollectorModule> SelectedModules =>
+        Modules.Where(m => m.IsEnabled).Select(m => m.Module).ToList();
+
+    /// <summary>Guards <see cref="ApplyTemplate"/> against re-stomping manual toggle tweaks on repeat
+    /// navigation to this step with the same template still selected. Cleared by
+    /// <see cref="ResetForNewScan"/>.</summary>
+    private string? _lastAppliedTemplateId;
 
     public ModuleSelectionViewModel(ModuleRegistry registry)
     {
@@ -46,17 +76,63 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             {
                 if (e.PropertyName != nameof(ModuleToggleItem.IsEnabled))
                     return;
-                if (item.IsEnabled)
-                    foreach (var other in Modules)
-                        if (!ReferenceEquals(other, item))
-                            other.IsEnabled = false;
                 OnPropertyChanged(nameof(IsValid));
-                OnPropertyChanged(nameof(SelectedModule));
+                OnPropertyChanged(nameof(SelectedModules));
             };
             Modules.Add(item);
         }
 
         if (Modules.Count == 1)
             Modules[0].IsEnabled = true;
+    }
+
+    /// <summary>Sets the Live/Lab mode this VM gates the 4 Lab-only checkboxes on. Flipping to Live
+    /// (<paramref name="lab"/> false) also zeroes all 4 flags immediately — the checkbox-hiding alone
+    /// isn't the guard, the value itself can't survive a Live-mode transition regardless of whether
+    /// <see cref="ApplyTemplate"/> happens to run again afterward (it may no-op on an unchanged
+    /// template id, see below).</summary>
+    public void SetLabMode(bool lab)
+    {
+        IsLabMode = lab;
+        if (!lab)
+            ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
+    }
+
+    /// <summary>Pre-populate module toggles + opt-in flags from the operator's selected scan template
+    /// (Gateway #18 §6.1) — a REQUEST only, same as the CLI's --template: still routed through this
+    /// VM's own registry-filtered <see cref="Modules"/> list, never bypassing it (a template id the
+    /// registry doesn't expose for this host/license simply isn't in <see cref="Modules"/> to enable).
+    /// No-ops if the same template id was already applied, so returning to this step doesn't stomp a
+    /// manual tweak.</summary>
+    public void ApplyTemplate(ScanTemplate template)
+    {
+        if (template.Id == _lastAppliedTemplateId)
+            return;
+        _lastAppliedTemplateId = template.Id;
+
+        foreach (var item in Modules)
+            item.IsEnabled = template.ModuleIdsOrEmpty.Contains(item.Id, StringComparer.OrdinalIgnoreCase);
+
+        CaptureRam = template.Flag("captureRam");
+        // Lab-only flags: never set true while Live mode is active, no matter what the template's own
+        // flag bag says — closes the gap a misconfigured/USB-override template could otherwise smuggle
+        // a Lab-only flag through with (§4 point 2's "template is a request, never a second access-
+        // control path" reasoning, applied to opt-in flags the same way it already applies to module
+        // ids). IsLabMode reflects the caller's SetLabMode call, made right before this one.
+        ContentExtraction = IsLabMode && template.Flag("contentExtraction");
+        CarveUnallocated = IsLabMode && template.Flag("carveUnallocated");
+        EncryptionFileTriage = IsLabMode && template.Flag("encryptionFileTriage");
+        BitlockerRecoveryKey = IsLabMode && template.Flag("bitlockerRecoveryKey");
+    }
+
+    /// <summary>Clears every toggle plus the "already applied" guard, so a fresh scan re-applies
+    /// whatever template is selected even if it's the same id as before. Called on "start new scan".</summary>
+    public void ResetForNewScan()
+    {
+        _lastAppliedTemplateId = null;
+        IsLabMode = false;
+        foreach (var m in Modules)
+            m.IsEnabled = false;
+        CaptureRam = ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
     }
 }

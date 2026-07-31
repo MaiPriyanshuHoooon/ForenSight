@@ -70,6 +70,7 @@ export function renderTopbar(container, { scanMetadata, payload, facts }) {
     ]),
     el("div", { id: "topbar-actions", class: "flex items-center gap-4 shrink-0" }, [
       el("div", { class: "hidden md:flex items-center gap-5 text-[12px]" }, [
+        ...(meta.CaseNumber ? [el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Case"), el("span", { class: "mono text-text-primary" }, meta.CaseNumber)])] : []),
         el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Host"), el("span", { class: "mono text-text-primary" }, meta.HostOs ?? "—")]),
         el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Scan"), el("span", { class: "mono text-text-primary" }, fmtDateTimeUtc(meta.ScanStartUtc))]),
       ]),

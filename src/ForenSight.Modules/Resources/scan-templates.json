@@ -1,0 +1,62 @@
+{
+  "_comment": "Gateway #18 (docs/gateways/scan-templates.md §6.1, LOCKED default catalog). Each template expands to the SAME -m/--lab/opt-in-flag inputs the scan CLI command already accepts, resolved by ForenSight.Core.TemplateResolver. moduleIds are requests only — ModuleRegistry.ForHost(os, entitlement) remains the sole authority on what actually runs; an id that isn't entitled/supported on this host is skipped and disclosed, never a hard failure.",
+  "templates": [
+    {
+      "id": "quick-triage",
+      "label": "Quick Triage",
+      "moduleIds": [
+        "crossplatform.osmetrics",
+        "crossplatform.browser",
+        "windows.artifacts",
+        "macos.artifacts",
+        "linux.artifacts",
+        "crossplatform.deletedfiles"
+      ],
+      "lab": false,
+      "flags": {},
+      "keywordRules": []
+    },
+    {
+      "id": "full-forensic-sweep",
+      "label": "Full Forensic Sweep",
+      "moduleIds": [
+        "crossplatform.osmetrics",
+        "crossplatform.browser",
+        "crossplatform.filecategory",
+        "crossplatform.encryption",
+        "crossplatform.liveioc",
+        "crossplatform.contentextraction",
+        "crossplatform.ramacquisition",
+        "crossplatform.carving",
+        "crossplatform.deletedfiles",
+        "windows.artifacts",
+        "windows.artifacts.lab",
+        "macos.artifacts",
+        "macos.artifacts.lab",
+        "linux.artifacts",
+        "linux.artifacts.lab"
+      ],
+      "lab": true,
+      "flags": {
+        "captureRam": true,
+        "contentExtraction": true,
+        "carveUnallocated": true,
+        "encryptionFileTriage": true,
+        "bitlockerRecoveryKey": true
+      },
+      "keywordRules": []
+    },
+    {
+      "id": "usb-device-focus",
+      "label": "USB / Device Focus",
+      "moduleIds": [
+        "crossplatform.deletedfiles",
+        "crossplatform.browser",
+        "windows.artifacts"
+      ],
+      "lab": false,
+      "flags": {},
+      "keywordRules": ["usb", "removable", "external", "thumbdrive"]
+    }
+  ]
+}

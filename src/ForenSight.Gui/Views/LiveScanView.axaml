@@ -4,106 +4,113 @@
              xmlns:facts="using:ForenSight.Gui.Converters"
              x:Class="ForenSight.Gui.Views.LiveScanView"
              x:DataType="vm:LiveScanViewModel">
-  <Grid RowDefinitions="Auto,Auto,Auto,2*,1*">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
 
-    <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,16">
-      <TextBlock Text="Live scan" Classes="sectionHeading" />
-      <TextBlock Text="Real telemetry only — this progress bar has no percentage because the total item count isn't known up front." Classes="body" />
-    </StackPanel>
+    <TextBlock Grid.Row="0" Text="Live scan" Classes="sectionHeading" Margin="0,0,0,16" />
 
-    <!-- Indeterminate marquee — native ProgressBar, no fake percentage (Planning.md §13.2). -->
-    <StackPanel Grid.Row="1" Spacing="10" Margin="0,0,0,16">
-      <ProgressBar Classes="scanProgress" IsIndeterminate="{Binding IsRunning}" Value="0" Minimum="0" Maximum="1" />
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Grid.Column="0" Text="{Binding Phase}" Classes="cardHeading" Foreground="{StaticResource AccentCyanBrush}" />
-        <Button Grid.Column="1" Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsRunning}" />
-      </Grid>
-    </StackPanel>
-
-    <!-- Live counters — solid fill surfaces, explicitly no blur (UI.md §3/§10 perf rule). -->
-    <Grid Grid.Row="2" ColumnDefinitions="*,*" Margin="0,0,0,16" >
-      <Border Grid.Column="0" Classes="liveSurface" Padding="18" Margin="0,0,8,0">
-        <StackPanel Spacing="4">
-          <TextBlock Text="ITEMS PROCESSED" Classes="microLabel" />
-          <TextBlock Text="{Binding ItemsProcessed}" Classes="heroMetric" />
-        </StackPanel>
-      </Border>
-      <Border Grid.Column="1" Classes="liveSurface" Padding="18" Margin="8,0,0,0">
-        <StackPanel Spacing="4">
-          <TextBlock Text="HITS" Classes="microLabel" />
-          <TextBlock Text="{Binding Hits}" Classes="heroMetric" Foreground="{StaticResource WarningAmberBrush}" />
-        </StackPanel>
-      </Border>
+    <!-- Phase + Cancel — the circular spinner below is the indeterminate progress indicator itself. -->
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
+      <TextBlock Grid.Column="0" Text="{Binding Phase}" Classes="cardHeading" Foreground="{StaticResource AccentCyanBrush}" />
+      <Button Grid.Column="1" Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsRunning}" />
     </Grid>
 
-    <!-- Live facts grid (Gateway #17, docs/gateways/gui-live-scan-facts-grid.md §5.2) — the
-         structured, sortable-by-severity equivalent of the log stream below: bulk-replaced from the
-         ephemeral fact store on a ~400ms poll while IsRunning, never per-item. LIVE-updating surface:
-         liveSurface = solid fill, explicitly no blur (UI.md §3/§10 perf rule) — same class the log
-         stream and the search-results panel already use. Row count is a real materialized count, never
-         framed as "X of Y" (Planning.md §13.2). -->
-    <Border Grid.Row="3" Classes="liveSurface" Padding="0" Margin="0,0,0,12">
-      <Grid RowDefinitions="Auto,*">
-        <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Grid.Column="0" Text="LIVE FACTS" Classes="microLabel" />
-            <TextBlock Grid.Column="1" Text="{Binding LiveFacts.Count, StringFormat='{}{0} facts materialized'}"
-                       Classes="caption" Foreground="{StaticResource TextSecondaryBrush}" />
-          </Grid>
-        </Border>
+    <!-- Ring — the single dominant surface on this screen. LIVE-updating: solid fill, explicitly no
+         blur (UI.md §3/§10 perf rule). Center text (artifact count) is a SIBLING of the rotating
+         Ellipse inside the shared Panel, never a descendant — only the two Ellipses ever get
+         RenderTransform/Style.Animations, so the label itself can never be moved by the animation. -->
+    <Border Grid.Row="2" Classes="liveSurface" Padding="18" Margin="0,0,0,16">
+      <StackPanel Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Panel Width="220" Height="220" HorizontalAlignment="Center">
+          <Ellipse Classes="spinnerGlow" Width="220" Height="220" />
+          <Ellipse Classes="spinnerRing" Width="220" Height="220" StrokeThickness="8" StrokeLineCap="Round" />
+          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="0">
+            <TextBlock Text="{Binding ItemsProcessed}" Classes="heroMetric" HorizontalAlignment="Center" FontSize="30" />
+            <TextBlock Text="ARTIFACTS" Classes="microLabel" HorizontalAlignment="Center" />
+          </StackPanel>
+        </Panel>
+        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+          <TextBlock Text="HITS" Classes="microLabel" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Hits}" Classes="cardHeading" Foreground="{StaticResource WarningAmberBrush}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
 
-        <!-- Real virtualized grid (Avalonia.Controls.DataGrid — the codebase's other list surfaces use
-             a plain ItemsControl, but none of them need column-based sort; DataGrid is Avalonia's
-             built-in virtualized, sortable tabular control, so this doesn't invent a new pattern). -->
-        <DataGrid Grid.Row="1" Classes="liveFactsGrid" ItemsSource="{Binding LiveFacts}"
-                  IsReadOnly="True" AutoGenerateColumns="False"
-                  CanUserResizeColumns="True" CanUserReorderColumns="False" CanUserSortColumns="True"
-                  GridLinesVisibility="Horizontal" HeadersVisibility="Column">
-          <DataGrid.Columns>
-            <DataGridTextColumn Header="Module" Binding="{Binding ModuleId}" Width="1.3*" />
-            <DataGridTextColumn Header="Sub-artifact" Binding="{Binding SubArtifact}" Width="1.3*" />
-            <!-- Sortable by severity (§5.2 item 4) — SortMemberPath points at the raw Severity enum
-                 (Low..CriticalIoc are declared in ascending severity order, Fact.cs), so the grid's
-                 default header-click sort is already severity-order without a custom comparer. -->
-            <DataGridTemplateColumn Header="Severity" SortMemberPath="Severity" Width="Auto">
-              <DataGridTemplateColumn.CellTemplate>
+    <!-- Show/Hide details toggle — facts grid + log stream (Row 4) collapse behind this, default
+         SHOWN (the ring is the at-a-glance surface, but the detail is what's actually read).
+         Reuses the existing "ghost" button style (same as Cancel above), no new class. -->
+    <Button Grid.Row="3" Classes="ghost" HorizontalAlignment="Left" Margin="0,0,0,12" Command="{Binding ToggleDetailsCommand}">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <TextBlock Text="▾ Show details" IsVisible="{Binding !ShowDetails}" />
+        <TextBlock Text="▴ Hide details" IsVisible="{Binding ShowDetails}" />
+      </StackPanel>
+    </Button>
+
+    <!-- Details container's outer row is Auto (the whole outer Grid is Auto-only now, see Row1
+         comment) — so the facts/log panels here get explicit heights (roughly the old 2:1 ratio)
+         rather than Star sizing, which has no meaning inside an Auto-sized parent row. Collapses to
+         zero height for free when IsVisible flips false (Auto rows measure collapsed children as
+         zero), no converter needed. -->
+    <Grid Grid.Row="4" RowDefinitions="Auto,Auto" IsVisible="{Binding ShowDetails}">
+      <!-- Live facts grid (Gateway #17, docs/gateways/gui-live-scan-facts-grid.md §5.2) — the
+           structured, sortable-by-severity equivalent of the log stream below: bulk-replaced from the
+           ephemeral fact store on a ~400ms poll while IsRunning, never per-item. LIVE-updating surface:
+           liveSurface = solid fill, explicitly no blur (UI.md §3/§10 perf rule) — same class the log
+           stream and the search-results panel already use. Row count is a real materialized count, never
+           framed as "X of Y" (Planning.md §13.2). Untouched by this round's layout/toggle change —
+           still gate-cleared Gateway #17 work, only its visibility is now conditional. -->
+      <!-- Plain-language activity readout: "<Module> — <sub-artifact> · N collected", one row per
+           module/sub-artifact pair, merged in place off an aggregate COUNT query. This REPLACES the
+           former per-fact DataGrid, which bound every collected fact (~40k rows, rebuilt every poll)
+           into the UI and was the largest single cause of the scan-time freeze. -->
+      <Border Grid.Row="0" Classes="liveSurface" Padding="0" Margin="0,0,0,12" Height="380">
+        <Grid RowDefinitions="Auto,*">
+          <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+            <TextBlock Text="COLLECTING" Classes="microLabel" />
+          </Border>
+
+          <ScrollViewer Grid.Row="1" Padding="14,8">
+            <ItemsControl ItemsSource="{Binding Activity}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="6" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <!-- Same statusPill + severity-* classes and fixed UI.md §1 colors the search-results
-                       screen already uses for a severity badge — not a one-off treatment. -->
-                  <Border Classes="statusPill" Margin="0,4"
-                          Classes.severity-low="{Binding Severity, Converter={x:Static facts:LiveFactConverters.IsLow}}"
-                          Classes.severity-medium="{Binding Severity, Converter={x:Static facts:LiveFactConverters.IsMedium}}"
-                          Classes.severity-high="{Binding Severity, Converter={x:Static facts:LiveFactConverters.IsHigh}}"
-                          Classes.severity-critical="{Binding Severity, Converter={x:Static facts:LiveFactConverters.IsCritical}}">
-                    <TextBlock Text="{Binding Severity, Converter={x:Static facts:LiveFactConverters.Label}}"
-                               FontSize="11" FontWeight="SemiBold" />
-                  </Border>
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding ModuleName}" Classes="body"
+                               Foreground="{StaticResource AccentCyanBrush}" />
+                    <TextBlock Grid.Column="1" Text="{Binding SubArtifact}" Classes="body" Margin="10,0,0,0"
+                               Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="2" Text="{Binding Count, StringFormat='{}{0} collected'}"
+                               Classes="mono caption" Foreground="{StaticResource TextMutedBrush}" />
+                  </Grid>
                 </DataTemplate>
-              </DataGridTemplateColumn.CellTemplate>
-            </DataGridTemplateColumn>
-            <DataGridTextColumn Header="Key fields" CanUserSort="False" Width="2.2*"
-                                 Binding="{Binding Fields, Converter={x:Static facts:LiveFactConverters.Fields}}" />
-          </DataGrid.Columns>
-        </DataGrid>
-      </Grid>
-    </Border>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </Border>
 
-    <!-- Log stream — live-updating, solid fill, no blur. -->
-    <Border Grid.Row="4" Classes="liveSurface" Padding="0">
-      <Grid RowDefinitions="Auto,*">
-        <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
-          <TextBlock Text="LOG" Classes="microLabel" />
-        </Border>
-        <ScrollViewer Grid.Row="1" Padding="14">
-          <ItemsControl ItemsSource="{Binding LogLines}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate>
-                <TextBlock Text="{Binding}" Classes="mono caption" Foreground="{StaticResource TextSecondaryBrush}" />
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
-      </Grid>
-    </Border>
+      <!-- Log stream — live-updating, solid fill, no blur. -->
+      <Border Grid.Row="1" Classes="liveSurface" Padding="0" Height="190">
+        <Grid RowDefinitions="Auto,*">
+          <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+            <TextBlock Text="LOG" Classes="microLabel" />
+          </Border>
+          <ScrollViewer Grid.Row="1" Padding="14">
+            <ItemsControl ItemsSource="{Binding LogLines}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding}" Classes="mono caption" Foreground="{StaticResource TextSecondaryBrush}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+    </Grid>
   </Grid>
+  </ScrollViewer>
 </UserControl>

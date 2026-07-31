@@ -10,7 +10,19 @@ public partial class TemplateSelectorView : UserControl
 
     private void OnTemplateTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is Border { DataContext: ScanTemplateOption option } && DataContext is TemplateSelectorViewModel vm)
+        if (sender is Border { DataContext: ScanTemplateCardViewModel option } && DataContext is TemplateSelectorViewModel vm)
             vm.Select(option);
+    }
+
+    private void OnLiveModeTapped(object? sender, TappedEventArgs e)
+    {
+        if (DataContext is TemplateSelectorViewModel vm)
+            vm.SetMode(false);
+    }
+
+    private void OnLabModeTapped(object? sender, TappedEventArgs e)
+    {
+        if (DataContext is TemplateSelectorViewModel vm)
+            vm.SetMode(true);
     }
 }

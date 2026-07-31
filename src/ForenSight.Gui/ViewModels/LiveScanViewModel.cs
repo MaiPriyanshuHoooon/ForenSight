@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -7,13 +8,56 @@ using ForenSight.Gui.Models;
 
 namespace ForenSight.Gui.ViewModels;
 
+/// <summary>One row of the live "currently collecting" readout — a module/sub-artifact pair and how
+/// many facts it has produced so far. Deliberately an aggregate, not a per-fact row: the raw fact
+/// grid it replaces materialized tens of thousands of rows into the UI every poll tick.</summary>
+public sealed partial class ScanActivityItem : ObservableObject
+{
+    public required string ModuleName { get; init; }
+    public required string SubArtifact { get; init; }
+
+    [ObservableProperty]
+    private long _count;
+}
+
+/// <summary>Per-module row state for the live scan's MODULES checklist (this round's addition,
+/// companion to the circular spinner). <see cref="ModuleChecklistState.Skipped"/> is set ONLY at scan
+/// completion by reconciling against <c>ScanRunResult.Metadata.ModulesRun</c> — never inferred live,
+/// since a module simply not having started yet is indistinguishable from "will never run" until the
+/// scan is actually done (§8 gate/license-skip and "hasn't reached it yet" look identical mid-scan).</summary>
+public enum ModuleChecklistState { Pending, Running, Complete, Skipped }
+
+/// <summary>One MODULES checklist row — one per <c>ScanSession.SelectedModules</c> entry, in the same
+/// order <see cref="ScanRunner"/> itself iterates them (so phase-text matching in
+/// <see cref="LiveScanViewModel"/> never has to search out of order).</summary>
+public sealed partial class ModuleChecklistItem : ObservableObject
+{
+    public required string Id { get; init; }
+    public required string DisplayName { get; init; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPending), nameof(IsRunning), nameof(IsComplete), nameof(IsSkipped))]
+    private ModuleChecklistState _state = ModuleChecklistState.Pending;
+
+    [ObservableProperty]
+    private long _count;
+
+    // Pre-computed bool properties (same alternative-to-a-converter pattern
+    // ContentSearchViewModel.SearchHitItem already uses for its IsSeverityLow-style flags) — the view
+    // binds these directly instead of a State==Enum.Value converter per row.
+    public bool IsPending => State == ModuleChecklistState.Pending;
+    public bool IsRunning => State == ModuleChecklistState.Running;
+    public bool IsComplete => State == ModuleChecklistState.Complete;
+    public bool IsSkipped => State == ModuleChecklistState.Skipped;
+}
+
 /// <summary>
 /// UI.md §9.4 live scan view. Runs the real <see cref="ScanRunner"/> — the identical
 /// execution path the CLI uses — on a background task and streams the real
 /// <see cref="ProgressBroadcaster"/> telemetry back to the UI thread. No percentage, no
-/// invented total, no artificial delay (Planning.md §13.2): the marquee ProgressBar is
-/// genuinely indeterminate and the counters below it are the real Phase/ItemsProcessed/Hits
-/// snapshot, nothing simulated.
+/// invented total, no artificial delay (Planning.md §13.2): the circular spinner is
+/// genuinely indeterminate (continuous rotation, never tied to a count) and the counters
+/// are the real Phase/ItemsProcessed/Hits snapshot, nothing simulated.
 /// </summary>
 public sealed partial class LiveScanViewModel : ViewModelBase
 {
@@ -35,6 +79,42 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     private DispatcherTimer? _factPollTimer;
     private bool _factPollInFlight;
 
+    /// <summary>The running scan's broadcaster, read by the poll tick via its thread-safe
+    /// <see cref="ProgressBroadcaster.Snapshot"/>. Counters are PULLED once per tick rather than
+    /// pushed per event — see <see cref="OnProgressUpdated"/> for why that distinction matters.</summary>
+    private ProgressBroadcaster? _progress;
+
+    /// <summary>Phase TRANSITIONS only (a few dozen per scan), queued on the collector thread and
+    /// drained on the UI thread by the poll tick. A queue rather than a direct UI call because
+    /// <see cref="OnProgressUpdated"/> runs on collector threads and must never touch the dispatcher.</summary>
+    private readonly ConcurrentQueue<string> _pendingPhases = new();
+
+    /// <summary>Last phase observed on a collector thread, guarded by <see cref="_phaseGate"/> — the
+    /// dedupe that turns ~100k progress events into a handful of queued transitions.</summary>
+    private string _lastSeenPhase = "";
+    private readonly object _phaseGate = new();
+
+    /// <summary>Live activity rows, indexed by (module, sub-artifact) so each poll UPDATES existing
+    /// rows in place instead of clearing and rebuilding the collection (which would reset scroll
+    /// position and fire a CollectionChanged storm every tick).</summary>
+    private readonly Dictionary<(string ModuleId, string SubArtifact), ScanActivityItem> _activityIndex = new();
+
+    /// <summary>Module id → friendly display name, so the activity readout can say "Browser Artifacts"
+    /// rather than "crossplatform.browser". Seeded in <see cref="Start"/> from the selected modules.</summary>
+    private readonly Dictionary<string, string> _moduleNames = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Hard cap on <see cref="LogLines"/>. It now only receives phase transitions (a few dozen
+    /// a scan), but it is bound to a NON-virtualized ItemsControl, so an unbounded collection here is a
+    /// UI-freeze risk by construction — this is the backstop that keeps that impossible.</summary>
+    private const int MaxLogLines = 500;
+
+    /// <summary>Id of the <see cref="ModuleChecklist"/> row currently in <c>Running</c> state, tracked
+    /// so the NEXT phase transition (to another "Collecting: X" or on past collecting entirely) knows
+    /// which single row to flip to <c>Complete</c> — see <see cref="UpdateModuleChecklistPhase"/>.</summary>
+    private string? _runningModuleId;
+
+    private const string CollectingPhasePrefix = "Collecting: ";
+
     [ObservableProperty]
     private string _phase = "Idle";
 
@@ -53,13 +133,30 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     [ObservableProperty]
     private string? _errorMessage;
 
+    /// <summary>Gateway #18: LIVE FACTS grid + LOG stream sit behind a "Show details" toggle,
+    /// default SHOWN (round 3 — the ring is the at-a-glance surface, but the detail is what an
+    /// investigator actually reads, and hiding it by default just cost a click). Purely a
+    /// view-visibility flag; neither underlying collection/poll is touched by this (Gateway #17
+    /// internals unchanged, they keep populating in the background regardless of visibility).</summary>
+    [ObservableProperty]
+    private bool _showDetails = true;
+
+    [RelayCommand]
+    private void ToggleDetails() => ShowDetails = !ShowDetails;
+
     public ObservableCollection<string> LogLines { get; } = new();
 
-    /// <summary>Gateway #17 live facts grid — bulk-replaced (never incrementally diffed, the locked
-    /// decision, §5.2 item 3) from <see cref="EphemeralFactStore.All"/> on a ~400ms poll while a scan
-    /// is running. Binds raw <see cref="Fact"/> rows straight through, same shape the CLI's
-    /// facts.json/report already carry — no GUI-only projection type.</summary>
-    public ObservableCollection<Fact> LiveFacts { get; } = new();
+    /// <summary>The live "what am I collecting right now" readout: one row per module/sub-artifact
+    /// with a running fact count, refreshed off <see cref="EphemeralFactStore.GroupCounts"/> on the
+    /// same ~400ms poll. This REPLACES the former per-fact grid, which bound every collected fact
+    /// (~40k rows) into the UI and was the single largest cause of the scan-time UI freeze.</summary>
+    public ObservableCollection<ScanActivityItem> Activity { get; } = new();
+
+    /// <summary>The circular-spinner companion's MODULES checklist — one row per module in THIS run,
+    /// seeded Pending in <see cref="Start"/>, ticked Running/Complete off phase transitions
+    /// (<see cref="UpdateModuleChecklistPhase"/>), reconciled to Complete/Skipped once against the
+    /// final <c>ScanRunResult.Metadata.ModulesRun</c> when the scan finishes.</summary>
+    public ObservableCollection<ModuleChecklistItem> ModuleChecklist { get; } = new();
 
     /// <summary>Raised once the scan finishes successfully so the shell can advance to the
     /// Result step — this VM doesn't know about wizard navigation itself.</summary>
@@ -88,14 +185,30 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         // disposed first so nothing leaks.
         _factPollTimer?.Stop();
         _factStore?.Dispose();
-        LiveFacts.Clear();
+        Activity.Clear();
+        _activityIndex.Clear();
+        _pendingPhases.Clear();
+        _lastSeenPhase = "";
         _factStore = new EphemeralFactStore();
 
-        var module = _session.SelectedModule
-            ?? throw new InvalidOperationException("No module selected — the wizard should not allow reaching Live Scan without one.");
+        var modules = _session.SelectedModules;
+        if (modules.Count == 0)
+            throw new InvalidOperationException("No modules selected — the wizard should not allow reaching Live Scan without at least one.");
+
+        // Seed the MODULES checklist, one row per module, same order ScanRunner.RunAsync itself
+        // iterates modules in (registry order == SelectedModules order) — see UpdateModuleChecklistPhase.
+        _runningModuleId = null;
+        ModuleChecklist.Clear();
+        _moduleNames.Clear();
+        foreach (var module in modules)
+        {
+            ModuleChecklist.Add(new ModuleChecklistItem { Id = module.Id, DisplayName = module.DisplayName });
+            _moduleNames[module.Id] = module.DisplayName;
+        }
 
         var progress = new ProgressBroadcaster();
         var footprint = new FootprintLog();
+        _progress = progress;
         progress.Updated += OnProgressUpdated;
 
         _cts = new CancellationTokenSource();
@@ -103,6 +216,11 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         var output = _session.OutputDirectory;
         var labMode = _session.LabMode;
         var captureRam = _session.CaptureRam;
+        var contentExtraction = _session.ContentExtraction;
+        var carveUnallocated = _session.CarveUnallocated;
+        var encryptionFileTriage = _session.EncryptionFileTriage;
+        var bitlockerRecoveryKey = _session.BitlockerRecoveryKey;
+        var caseNumber = string.IsNullOrWhiteSpace(_session.CaseNumber) ? null : _session.CaseNumber;
         var token = _cts.Token;
 
         // ~400ms bulk-replace poll (§5.2 item 3 — not an incremental diff). DispatcherTimer.Tick fires
@@ -112,12 +230,14 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         _factPollTimer.Tick += OnFactPollTick;
         _factPollTimer.Start();
 
-        _ = RunAsync(module, _session.Analyzers, target, output, labMode, captureRam, progress, footprint, token);
+        _ = RunAsync(modules, _session.Analyzers, target, output, labMode, captureRam, contentExtraction,
+            carveUnallocated, encryptionFileTriage, bitlockerRecoveryKey, caseNumber, progress, footprint, token);
     }
 
     private async Task RunAsync(
-        ICollectorModule module, IReadOnlyList<IAnalyzerModule> analyzers, string target, string output,
-        bool labMode, bool captureRam, ProgressBroadcaster progress, FootprintLog footprint, CancellationToken token)
+        IReadOnlyList<ICollectorModule> modules, IReadOnlyList<IAnalyzerModule> analyzers, string target, string output,
+        bool labMode, bool captureRam, bool contentExtraction, bool carveUnallocated, bool encryptionFileTriage,
+        bool bitlockerRecoveryKey, string? caseNumber, ProgressBroadcaster progress, FootprintLog footprint, CancellationToken token)
     {
         try
         {
@@ -139,8 +259,15 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             }
 
             var result = await Task.Run(
-                () => ScanRunner.RunAsync(module, analyzers, target, output, labMode, progress, footprint, token,
-                    captureRam: captureRam, licenseGate: gate, store: _factStore),
+                () => ScanRunner.RunAsync(modules, analyzers, target, output, labMode, progress, footprint, token,
+                    encryptionFileTriage: encryptionFileTriage,
+                    bitLockerRecoveryKey: bitlockerRecoveryKey,
+                    captureRam: captureRam,
+                    contentExtraction: contentExtraction,
+                    licenseGate: gate,
+                    carveUnallocated: carveUnallocated,
+                    store: _factStore,
+                    caseNumber: caseNumber),
                 token);
             _session.Result = result;
             _session.FinalHits = Hits;
@@ -148,6 +275,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             {
                 IsRunning = false;
                 IsComplete = true;
+                ReconcileModuleChecklist(result);
                 Completed?.Invoke();
             });
         }
@@ -172,78 +300,194 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         {
             progress.Updated -= OnProgressUpdated;
 
-            // §5.2 item 3: stop polling and do one last bulk refresh so the grid reflects every fact
-            // the run produced, even one materialized between the last tick and completion. Marshaled
-            // via the dispatcher like every other UI-thread touch in this method (DispatcherTimer.Stop
-            // is a UI-thread-owned operation) — RefreshLiveFacts itself is thread-agnostic-safe.
+            // Stop polling and apply the final state in ONE marshaled callback, in that order:
+            // PumpUi() first (so the last counters/phases/counts land — including anything produced
+            // between the final tick and completion), then stop the timer. DispatcherTimer.Stop is a
+            // UI-thread-owned operation, hence the dispatcher hop.
             Dispatcher.UIThread.Post(() =>
             {
+                PumpUi();
                 _factPollTimer?.Stop();
                 _factPollTimer = null;
             });
-            RefreshLiveFacts();
         }
     }
 
-    private void OnFactPollTick(object? sender, EventArgs e) => RefreshLiveFacts();
+    /// <summary>Final, one-time reconciliation of every <see cref="ModuleChecklist"/> row against the
+    /// scan's actual <c>ModulesRun</c> credit list — the ONLY place <see cref="ModuleChecklistState.Skipped"/>
+    /// gets set (never inferred live; §8/§15 license-or-OS-gated modules and errored modules are
+    /// indistinguishable from "hasn't started yet" until the run is actually over). Anything credited
+    /// becomes/stays Complete; anything not credited (gated, unentitled, or a collector that threw)
+    /// becomes Skipped. Runs on the UI thread — caller already dispatches here.</summary>
+    private void ReconcileModuleChecklist(ScanRunResult result)
+    {
+        var ranIds = new HashSet<string>(result.Metadata.ModulesRun.Select(m => m.Id), StringComparer.OrdinalIgnoreCase);
+        foreach (var item in ModuleChecklist)
+            item.State = ranIds.Contains(item.Id) ? ModuleChecklistState.Complete : ModuleChecklistState.Skipped;
+    }
 
-    /// <summary>One poll tick / the final post-scan refresh: read the store's current snapshot off the
-    /// UI thread, then bulk-replace <see cref="LiveFacts"/> in one marshaled operation — never a
-    /// per-item Dispatcher.Post+Add (explicitly flagged as a UI-thread-storm risk, §5.2/Gateway doc §4).
-    /// Guarded against overlapping ticks: a slow store read (large fact count) just skips a tick rather
-    /// than piling up concurrent reads.
-    /// ponytail: if the completion-time call lands while a regular tick is still in flight, it's a
-    /// no-op and the in-flight tick's own (slightly earlier) snapshot lands a moment later instead —
-    /// at most one ~400ms-stale grid refresh, never a missing one. Upgrade to a queued re-run only if
-    /// that staleness is ever observed to matter.</summary>
-    private void RefreshLiveFacts()
+    /// <summary>Phase strings ScanRunner.RunAsync itself sets AFTER the collection loop is done (never
+    /// a collector's own internal sub-phase) — the only non-"Collecting: "-prefixed phases that legally
+    /// mean "the previously-running module boundary has passed." A live collector routinely calls
+    /// <c>context.Progress.SetPhase(...)</c> with its OWN sub-phase text mid-collection (e.g.
+    /// OsMetricsModule/BrowserArtifactsModule → "Command Execution", DeletedFileRecoveryModule/
+    /// CarvingModule/FileCategoryModule → "Artifact Carving", MacArtifactsModule → "macOS Live
+    /// Artifacts") — those must NOT complete the row, or the checklist would flip a module to Complete
+    /// the instant it starts real work, long before <c>CollectAsync</c> actually returns.</summary>
+    private static readonly HashSet<string> TerminalPhases = new(StringComparer.Ordinal)
+    {
+        "Analysis", "Content Index Export", "Report Generation", "Complete",
+    };
+
+    /// <summary>Drives <see cref="ModuleChecklist"/> Pending→Running→Complete off real phase text —
+    /// ScanRunner.RunAsync sets the phase to exactly <c>$"Collecting: {module.DisplayName}"</c> per
+    /// module, in registry order (the same order <see cref="ModuleChecklist"/> was seeded in). A row
+    /// only completes at a genuine module boundary — the NEXT "Collecting: " phase, or one of
+    /// <see cref="TerminalPhases"/> once every collector has run — never on an in-module sub-phase.</summary>
+    private void UpdateModuleChecklistPhase(string phase)
+    {
+        var isModuleBoundary = phase.StartsWith(CollectingPhasePrefix, StringComparison.Ordinal) || TerminalPhases.Contains(phase);
+
+        if (isModuleBoundary && _runningModuleId is not null)
+        {
+            var prior = ModuleChecklist.FirstOrDefault(m => m.Id == _runningModuleId);
+            if (prior is not null && prior.State == ModuleChecklistState.Running)
+                prior.State = ModuleChecklistState.Complete;
+            _runningModuleId = null;
+        }
+
+        if (!phase.StartsWith(CollectingPhasePrefix, StringComparison.Ordinal))
+            return;
+
+        var displayName = phase[CollectingPhasePrefix.Length..];
+        var item = ModuleChecklist.FirstOrDefault(m => m.DisplayName == displayName);
+        if (item is null)
+            return;
+        item.State = ModuleChecklistState.Running;
+        _runningModuleId = item.Id;
+    }
+
+    /// <summary>The single place scan telemetry reaches the UI. Everything the collector threads
+    /// produce is PULLED here at ~2.5Hz — counters straight off the broadcaster's thread-safe
+    /// snapshot, phase transitions off <see cref="_pendingPhases"/>, fact counts off an aggregate
+    /// query — instead of each of ~100k progress events pushing its own dispatcher callback.</summary>
+    private void OnFactPollTick(object? sender, EventArgs e) => PumpUi();
+
+    private void PumpUi()
+    {
+        if (_progress is { } progress)
+        {
+            var snapshot = progress.Snapshot;
+            Phase = snapshot.Phase;
+            ItemsProcessed = snapshot.ItemsProcessed;
+            Hits = snapshot.Hits;
+        }
+
+        while (_pendingPhases.TryDequeue(out var phase))
+        {
+            UpdateModuleChecklistPhase(phase);
+            AppendLog($"[{DateTime.Now:HH:mm:ss}] {phase}");
+        }
+
+        RefreshActivity();
+    }
+
+    /// <summary>Append one line, evicting the oldest past <see cref="MaxLogLines"/>.</summary>
+    private void AppendLog(string line)
+    {
+        LogLines.Add(line);
+        while (LogLines.Count > MaxLogLines)
+            LogLines.RemoveAt(0);
+    }
+
+    /// <summary>Refresh the activity readout from an aggregate (module, sub-artifact) → count query,
+    /// run off the UI thread. Rows are MERGED by key, never cleared and rebuilt, so the list grows
+    /// monotonically as new sub-artifacts appear and scroll position survives a tick. Overlapping
+    /// ticks are skipped rather than queued.</summary>
+    private void RefreshActivity()
     {
         var store = _factStore;
         if (store is null || _factPollInFlight)
             return;
 
         _factPollInFlight = true;
-        _ = Task.Run(() => store.All()).ContinueWith(t =>
+        _ = Task.Run(() => store.GroupCounts()).ContinueWith(t =>
         {
             _factPollInFlight = false;
             if (!t.IsCompletedSuccessfully)
                 return;
 
-            var snapshot = t.Result;
+            var groups = t.Result;
             Dispatcher.UIThread.Post(() =>
             {
-                // Guard against a cross-scan stale write: this read was kicked off against `store`,
-                // but by the time it lands here Start() may already have disposed that store and
-                // swapped in a new one for a second scan (IsRunning flips false, then the operator
-                // starts again, before this background read's continuation gets scheduled). Without
-                // this check, a leftover snapshot from the PREVIOUS scan would clobber the new scan's
-                // in-progress LiveFacts with stale data — misleading during live triage even though it
-                // never touches the persisted facts.json/report. Self-heals within one poll interval
-                // regardless, this just stops the visible flicker/misattribution.
+                // Cross-scan staleness guard: this read was kicked off against `store`, but Start()
+                // may have disposed it and swapped in a new one for a second scan before this
+                // continuation got scheduled. Without the check, the previous scan's numbers would
+                // briefly clobber the new scan's readout.
                 if (!ReferenceEquals(store, _factStore))
                     return;
 
-                LiveFacts.Clear();
-                foreach (var fact in snapshot)
-                    LiveFacts.Add(fact);
+                ApplyActivity(groups);
             });
         }, TaskScheduler.Default);
     }
 
+    private void ApplyActivity(IReadOnlyList<FactGroupCount> groups)
+    {
+        var perModule = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var group in groups)
+        {
+            var key = (group.ModuleId, group.SubArtifact);
+            if (_activityIndex.TryGetValue(key, out var row))
+            {
+                row.Count = group.Count;
+            }
+            else
+            {
+                row = new ScanActivityItem
+                {
+                    ModuleName = _moduleNames.TryGetValue(group.ModuleId, out var name) ? name : group.ModuleId,
+                    SubArtifact = group.SubArtifact,
+                    Count = group.Count,
+                };
+                _activityIndex[key] = row;
+                Activity.Add(row);
+            }
+
+            perModule[group.ModuleId] = perModule.GetValueOrDefault(group.ModuleId) + group.Count;
+        }
+
+        foreach (var item in ModuleChecklist)
+            item.Count = perModule.GetValueOrDefault(item.Id);
+    }
+
+    /// <summary>
+    /// HOT PATH — <see cref="ProgressBroadcaster"/> raises this once per item processed, which is
+    /// ~100k times in a real scan, from whatever collector thread is running.
+    ///
+    /// It must NEVER touch the dispatcher. Posting a UI callback per event (what this used to do)
+    /// queued ~100k callbacks that took minutes to drain: the app beachballed and became unscrollable
+    /// for the whole scan, the artifact counter kept climbing long after the scan had actually
+    /// finished and written its report, and completion never surfaced because `IsRunning = false` was
+    /// queued *behind* that backlog. Counters are pulled from <see cref="ProgressBroadcaster.Snapshot"/>
+    /// by <see cref="PumpUi"/> instead; only genuine phase TRANSITIONS (a few dozen a scan) are queued
+    /// here, and even those do no UI work on this thread.
+    /// </summary>
     private void OnProgressUpdated(ScanProgress snapshot)
     {
-        // ProgressBroadcaster fires from whatever thread the collector is running on
-        // (its own doc comment) — every UI touch here must go through the dispatcher.
-        Dispatcher.UIThread.Post(() =>
+        // Lock-free fast path for the ~100k no-op calls; the lock is reached only on a real transition.
+        if (string.Equals(snapshot.Phase, _lastSeenPhase, StringComparison.Ordinal))
+            return;
+
+        lock (_phaseGate)
         {
-            var phaseChanged = Phase != snapshot.Phase;
-            Phase = snapshot.Phase;
-            ItemsProcessed = snapshot.ItemsProcessed;
-            Hits = snapshot.Hits;
-            LogLines.Add(phaseChanged
-                ? $"[{DateTime.Now:HH:mm:ss}] Phase: {snapshot.Phase}"
-                : $"[{DateTime.Now:HH:mm:ss}] {snapshot.Phase} — items={snapshot.ItemsProcessed} hits={snapshot.Hits}");
-        });
+            if (string.Equals(snapshot.Phase, _lastSeenPhase, StringComparison.Ordinal))
+                return;
+            _lastSeenPhase = snapshot.Phase;
+        }
+
+        _pendingPhases.Enqueue(snapshot.Phase);
     }
 
     [RelayCommand]

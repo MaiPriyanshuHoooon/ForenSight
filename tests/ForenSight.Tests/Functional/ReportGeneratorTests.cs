@@ -29,7 +29,7 @@ public sealed class ReportGeneratorTests
     private static ReportPayload SamplePayload(IReadOnlyDictionary<string, string?> fields) =>
         new(
             new ScanMetadata(
-                "1.0.0", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, HostOs.MacOS,
+                "1.0.0", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, HostOs.MacOS,
                 "Standard (unprivileged)",
                 new List<ModuleRun> { new("crossplatform.osmetrics", "OS Artifacts") }),
             new List<Fact> { new("crossplatform.osmetrics", "Test", FactClassification.SystemContextMetric, fields) },

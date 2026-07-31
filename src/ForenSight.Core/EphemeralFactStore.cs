@@ -3,6 +3,14 @@ using Microsoft.Data.Sqlite;
 
 namespace ForenSight.Core;
 
+/// <summary>How many facts one collector module has produced for one sub-artifact so far.
+/// The aggregate shape behind the live scan's "currently collecting" readout — see
+/// <see cref="EphemeralFactStore.GroupCounts"/>.</summary>
+/// <param name="ModuleId">Owning collector module id.</param>
+/// <param name="SubArtifact">The module's own sub-artifact label for these facts.</param>
+/// <param name="Count">Facts collected for that pair so far.</param>
+public sealed record FactGroupCount(string ModuleId, string SubArtifact, long Count);
+
 /// <summary>
 /// Run-scoped fact store backed by an in-memory SQLite database. Holds every collected
 /// fact for one scan and is WIPED on <see cref="Dispose"/> / process exit — nothing persists
@@ -117,6 +125,36 @@ public sealed class EphemeralFactStore : IDisposable
     /// Reads only this ephemeral store — no target access, no footprint. Source order preserved.
     /// </summary>
     public IReadOnlyList<Fact> Filter(string? query) => FactFilter.Apply(All(), query);
+
+    /// <summary>
+    /// Per (module, sub-artifact) fact counts — the live "what is being collected right now" readout.
+    /// Aggregated in SQL on purpose: the GUI polls this every ~400ms while a scan runs, and
+    /// <see cref="All"/> would materialize every row AND JSON-deserialize every fields blob on each
+    /// tick (at ~40k facts that alone pinned the UI thread). This returns tens of rows, not tens of
+    /// thousands, and touches no fields_json at all. Ordered by first appearance so the readout reads
+    /// as a chronological "now scanning X" list rather than reshuffling as counts change.
+    /// </summary>
+    public IReadOnlyList<FactGroupCount> GroupCounts()
+    {
+        var results = new List<FactGroupCount>();
+
+        lock (_gate)
+        {
+            using var cmd = _connection.CreateCommand();
+            cmd.CommandText =
+                """
+                SELECT module_id, sub_artifact, COUNT(*), MIN(seq) AS first_seq
+                FROM facts
+                GROUP BY module_id, sub_artifact
+                ORDER BY first_seq;
+                """;
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                results.Add(new FactGroupCount(reader.GetString(0), reader.GetString(1), reader.GetInt64(2)));
+        }
+
+        return results;
+    }
 
     public void Dispose()
     {

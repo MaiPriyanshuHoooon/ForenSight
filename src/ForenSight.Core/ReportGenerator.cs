@@ -14,6 +14,7 @@ public sealed record ModuleRun(string Id, string DisplayName);
 /// </summary>
 public sealed record ScanMetadata(
     string ToolVersion,
+    string? CaseNumber,
     DateTimeOffset ScanStartUtc,
     DateTimeOffset ScanEndUtc,
     HostOs HostOs,

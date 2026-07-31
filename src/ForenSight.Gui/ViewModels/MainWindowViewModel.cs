@@ -67,7 +67,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ResultStep.StartNewScanRequested += () =>
         {
             _session.Reset();
-            TemplateStep.Select(TemplateStep.Templates[0]);
+            TemplateStep.SetMode(false); // back to the Live default; also re-filters the card list
+            TemplateStep.Select(TemplateStep.FilteredTemplates.First());
+            ModuleStep.ResetForNewScan();
             foreach (var d in ScopeStep.Drives)
                 d.IsSelected = false;
             CurrentStep = WizardStep.Template;
@@ -105,13 +107,28 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _ => TemplateStep,
         };
 
+        if (value == WizardStep.Modules)
+        {
+            // Mode-first flow: Live/Lab is decided upstream on the Template step now, never derived
+            // from the selected template's own .Lab field — SetLabMode must run BEFORE ApplyTemplate
+            // so ApplyTemplate's own Lab-only-flag clamp (see ModuleSelectionViewModel) sees the right
+            // mode for this template application.
+            ModuleStep.SetLabMode(TemplateStep.IsLabMode);
+            ModuleStep.ApplyTemplate(TemplateStep.Selected.Template);
+        }
+
         if (value == WizardStep.LiveScan)
         {
-            _session.LabMode = TemplateStep.Selected.LabMode;
+            _session.LabMode = TemplateStep.IsLabMode;
             _session.TargetPath = ScopeStep.PrimaryTargetPath ?? Environment.CurrentDirectory;
             _session.OutputDirectory = ScopeStep.OutputDirectory;
-            _session.SelectedModule = ModuleStep.SelectedModule;
+            _session.SelectedModules = ModuleStep.SelectedModules;
+            _session.CaseNumber = TemplateStep.CaseNumber;
             _session.CaptureRam = ModuleStep.CaptureRam;
+            _session.ContentExtraction = ModuleStep.ContentExtraction;
+            _session.CarveUnallocated = ModuleStep.CarveUnallocated;
+            _session.EncryptionFileTriage = ModuleStep.EncryptionFileTriage;
+            _session.BitlockerRecoveryKey = ModuleStep.BitlockerRecoveryKey;
             _session.Analyzers = _registry.Analyzers;
             LiveScanStep.Start();
         }

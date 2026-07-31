@@ -14,6 +14,9 @@ namespace ForenSight.Core;
 [JsonSerializable(typeof(Dictionary<string, string?>))]
 // Gateway #13 smart-match thesaurus (SmartMatch loads the embedded thesaurus.json).
 [JsonSerializable(typeof(ThesaurusData))]
+// Gateway #18 scan templates (TemplateResolver loads the embedded/USB/literal-path catalogs).
+[JsonSerializable(typeof(ScanTemplate))]
+[JsonSerializable(typeof(ScanTemplateCatalog))]
 // Root object injected into the HTML report's data island (report-data-contract.md).
 // Pulls in ScanMetadata, ModuleRun and the HostOs string converter transitively.
 [JsonSerializable(typeof(ReportPayload))]

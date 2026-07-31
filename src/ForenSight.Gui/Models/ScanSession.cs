@@ -14,11 +14,25 @@ public sealed class ScanSession
     public bool LabMode { get; set; }
     public string TargetPath { get; set; } = "";
     public string OutputDirectory { get; set; } = "";
-    public ICollectorModule? SelectedModule { get; set; }
+    public IReadOnlyList<ICollectorModule> SelectedModules { get; set; } = Array.Empty<ICollectorModule>();
+
+    /// <summary>Purely descriptive case/incident number (this round's addition) — copied from
+    /// <c>TemplateSelectorViewModel.CaseNumber</c>, threaded to <see cref="ScanRunner.RunAsync"/>'s
+    /// <c>caseNumber</c> param as null when blank.</summary>
+    public string CaseNumber { get; set; } = "";
 
     /// <summary>Opt-in §8 RAM capture (docs/gateways/ram-acquisition.md §6 Q6) — the GUI mirror of
     /// the CLI <c>--capture-ram</c> flag, threaded to <see cref="ScanRunner.RunAsync"/>.</summary>
     public bool CaptureRam { get; set; }
+
+    /// <summary>Opt-in Gateway #18 template flags (§6.1) mirroring the CLI's own opt-in flags,
+    /// threaded to <see cref="ScanRunner.RunAsync"/>. <c>activeNetworkSweep</c>/<c>screenshot</c>
+    /// are deliberately not carried here — no GUI toggle exists for them, ScanRunner's defaults
+    /// (both false) handle it.</summary>
+    public bool ContentExtraction { get; set; }
+    public bool CarveUnallocated { get; set; }
+    public bool EncryptionFileTriage { get; set; }
+    public bool BitlockerRecoveryKey { get; set; }
 
     /// <summary>The registry's OS-unfiltered analyzer list, copied in by the shell so the scan
     /// runs the identical collector→analyzer pipeline the CLI runs (§19 no divergent paths).</summary>
@@ -36,8 +50,13 @@ public sealed class ScanSession
         LabMode = false;
         TargetPath = "";
         OutputDirectory = "";
-        SelectedModule = null;
+        SelectedModules = Array.Empty<ICollectorModule>();
+        CaseNumber = "";
         CaptureRam = false;
+        ContentExtraction = false;
+        CarveUnallocated = false;
+        EncryptionFileTriage = false;
+        BitlockerRecoveryKey = false;
         Result = null;
     }
 }
