@@ -359,4 +359,19 @@
     <Setter Property="FontWeight" Value="Bold" />
   </Style>
 
+  <!-- ==================== Live facts grid (Gateway #17) — LIVE-updating, explicitly no blur === -->
+  <!-- Only top-level DataGrid properties are set here (Background/RowBackground/GridLines/
+       Foreground) — no `/template/ DataGridColumnHeader` part-guessing, same caution the
+       ToggleSwitch comment above already states: guessed template parts are fragile across
+       Avalonia versions. Sits inside a Border.liveSurface, so the grid itself stays transparent
+       and the live-surface fill shows through. -->
+  <Style Selector="DataGrid.liveFactsGrid">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="RowBackground" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource BorderRestBrush}" />
+    <Setter Property="VerticalGridLinesBrush" Value="{StaticResource BorderRestBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+
 </Styles>

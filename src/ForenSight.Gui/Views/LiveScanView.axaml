@@ -1,9 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ForenSight.Gui.ViewModels"
+             xmlns:facts="using:ForenSight.Gui.Converters"
              x:Class="ForenSight.Gui.Views.LiveScanView"
              x:DataType="vm:LiveScanViewModel">
-  <Grid RowDefinitions="Auto,Auto,Auto,*">
+  <Grid RowDefinitions="Auto,Auto,Auto,2*,1*">
 
     <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,16">
       <TextBlock Text="Live scan" Classes="sectionHeading" />
@@ -35,8 +36,60 @@
       </Border>
     </Grid>
 
+    <!-- Live facts grid (Gateway #17, docs/gateways/gui-live-scan-facts-grid.md §5.2) — the
+         structured, sortable-by-severity equivalent of the log stream below: bulk-replaced from the
+         ephemeral fact store on a ~400ms poll while IsRunning, never per-item. LIVE-updating surface:
+         liveSurface = solid fill, explicitly no blur (UI.md §3/§10 perf rule) — same class the log
+         stream and the search-results panel already use. Row count is a real materialized count, never
+         framed as "X of Y" (Planning.md §13.2). -->
+    <Border Grid.Row="3" Classes="liveSurface" Padding="0" Margin="0,0,0,12">
+      <Grid RowDefinitions="Auto,*">
+        <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Text="LIVE FACTS" Classes="microLabel" />
+            <TextBlock Grid.Column="1" Text="{Binding LiveFacts.Count, StringFormat='{}{0} facts materialized'}"
+                       Classes="caption" Foreground="{StaticResource TextSecondaryBrush}" />
+          </Grid>
+        </Border>
+
+        <!-- Real virtualized grid (Avalonia.Controls.DataGrid — the codebase's other list surfaces use
+             a plain ItemsControl, but none of them need column-based sort; DataGrid is Avalonia's
+             built-in virtualized, sortable tabular control, so this doesn't invent a new pattern). -->
+        <DataGrid Grid.Row="1" Classes="liveFactsGrid" ItemsSource="{Binding LiveFacts}"
+                  IsReadOnly="True" AutoGenerateColumns="False"
+                  CanUserResizeColumns="True" CanUserReorderColumns="False" CanUserSortColumns="True"
+                  GridLinesVisibility="Horizontal" HeadersVisibility="Column">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Module" Binding="{Binding ModuleId}" Width="1.3*" />
+            <DataGridTextColumn Header="Sub-artifact" Binding="{Binding SubArtifact}" Width="1.3*" />
+            <!-- Sortable by severity (§5.2 item 4) — SortMemberPath points at the raw Severity enum
+                 (Low..CriticalIoc are declared in ascending severity order, Fact.cs), so the grid's
+                 default header-click sort is already severity-order without a custom comparer. -->
+            <DataGridTemplateColumn Header="Severity" SortMemberPath="Severity" Width="Auto">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <!-- Same statusPill + severity-* classes and fixed UI.md §1 colors the search-results
+                       screen already uses for a severity badge — not a one-off treatment. -->
+                  <Border Classes="statusPill" Margin="0,4"
+                          Classes.severity-low="{Binding Severity, Converter={x:Static facts:LiveFactConverters.IsLow}}"
+                          Classes.severity-medium="{Binding Severity, Converter={x:Static facts:LiveFactConverters.IsMedium}}"
+                          Classes.severity-high="{Binding Severity, Converter={x:Static facts:LiveFactConverters.IsHigh}}"
+                          Classes.severity-critical="{Binding Severity, Converter={x:Static facts:LiveFactConverters.IsCritical}}">
+                    <TextBlock Text="{Binding Severity, Converter={x:Static facts:LiveFactConverters.Label}}"
+                               FontSize="11" FontWeight="SemiBold" />
+                  </Border>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="Key fields" CanUserSort="False" Width="2.2*"
+                                 Binding="{Binding Fields, Converter={x:Static facts:LiveFactConverters.Fields}}" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </Grid>
+    </Border>
+
     <!-- Log stream — live-updating, solid fill, no blur. -->
-    <Border Grid.Row="3" Classes="liveSurface" Padding="0">
+    <Border Grid.Row="4" Classes="liveSurface" Padding="0">
       <Grid RowDefinitions="Auto,*">
         <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
           <TextBlock Text="LOG" Classes="microLabel" />

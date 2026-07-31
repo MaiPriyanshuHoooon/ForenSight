@@ -46,13 +46,14 @@ public static class ScanRunner
         bool contentExtraction = false,
         ILicenseGate? licenseGate = null,
         IContentIndexExporter? indexExporter = null,
-        bool carveUnallocated = false)
+        bool carveUnallocated = false,
+        EphemeralFactStore? store = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
-            carveUnallocated);
+            carveUnallocated, store);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -73,7 +74,8 @@ public static class ScanRunner
         bool contentExtraction = false,
         ILicenseGate? licenseGate = null,
         IContentIndexExporter? indexExporter = null,
-        bool carveUnallocated = false)
+        bool carveUnallocated = false,
+        EphemeralFactStore? store = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -103,7 +105,13 @@ public static class ScanRunner
         // could gate hashing in one place and be invisible in the other.
         var sidecar = sidecarBaseDirectory ?? AppContext.BaseDirectory;
 
-        using var store = new EphemeralFactStore();
+        // Gateway #17 (docs/gateways/gui-live-scan-facts-grid.md §5.2 item 2): a caller MAY hand in its
+        // own store so the store outlives this call and can be polled mid-scan (the GUI's live facts
+        // grid). That caller then owns disposal. No store supplied (every CLI path) = the original
+        // behaviour verbatim: constructed here, disposed here, wiped at the end of this method.
+        using var ownedStore = store is null ? new EphemeralFactStore() : null;
+        var factStore = store ?? ownedStore!;
+
         var context = new CollectionContext
         {
             TargetPath = target,
@@ -152,7 +160,7 @@ public static class ScanRunner
             {
                 var facts = await module.CollectAsync(context, cancellationToken);
                 foreach (var fact in facts)
-                    store.Add(fact);
+                    factStore.Add(fact);
                 modulesRun.Add(new(module.Id, module.DisplayName));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -186,7 +194,7 @@ public static class ScanRunner
 
             var analysisContext = new AnalysisContext
             {
-                Facts = store.All().ToList(),
+                Facts = factStore.All().ToList(),
                 LabMode = labMode,
                 Progress = progress,
                 Footprint = footprint,
@@ -203,7 +211,7 @@ public static class ScanRunner
                 {
                     var findings = await analyzer.AnalyzeAsync(analysisContext, cancellationToken);
                     foreach (var finding in findings)
-                        store.Add(finding);
+                        factStore.Add(finding);
                     modulesRun.Add(new ModuleRun(analyzer.Id, analyzer.DisplayName));
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -231,7 +239,7 @@ public static class ScanRunner
             PrivilegeLevel: Environment.IsPrivilegedProcess ? "Elevated (root)" : "Standard (unprivileged)",
             ModulesRun: modulesRun);
 
-        var allFacts = store.All().ToList();
+        var allFacts = factStore.All().ToList();
 
         // Gateway #10 content-index export (docs/gateways/content-search-index.md §6). Runs BEFORE
         // footprint.json/report.html are written so its footprint disclosures (index path, size, its

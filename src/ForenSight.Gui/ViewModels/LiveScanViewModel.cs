@@ -27,6 +27,14 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     private readonly ScanSession _session;
     private CancellationTokenSource? _cts;
 
+    // Gateway #17 (docs/gateways/gui-live-scan-facts-grid.md §5.2, Option C): this VM owns the store
+    // for exactly one scan's lifetime — handed to ScanRunner.RunAsync so it outlives that one call and
+    // can be polled while the scan is still writing to it. Disposed/recreated in Start() (same spot
+    // LogLines.Clear() etc. already reset per-run state), and disposed for good in Shutdown().
+    private EphemeralFactStore? _factStore;
+    private DispatcherTimer? _factPollTimer;
+    private bool _factPollInFlight;
+
     [ObservableProperty]
     private string _phase = "Idle";
 
@@ -46,6 +54,12 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     private string? _errorMessage;
 
     public ObservableCollection<string> LogLines { get; } = new();
+
+    /// <summary>Gateway #17 live facts grid — bulk-replaced (never incrementally diffed, the locked
+    /// decision, §5.2 item 3) from <see cref="EphemeralFactStore.All"/> on a ~400ms poll while a scan
+    /// is running. Binds raw <see cref="Fact"/> rows straight through, same shape the CLI's
+    /// facts.json/report already carry — no GUI-only projection type.</summary>
+    public ObservableCollection<Fact> LiveFacts { get; } = new();
 
     /// <summary>Raised once the scan finishes successfully so the shell can advance to the
     /// Result step — this VM doesn't know about wizard navigation itself.</summary>
@@ -69,6 +83,14 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         IsComplete = false;
         IsRunning = true;
 
+        // Gateway #17: fresh store + LiveFacts per run, same reset spot as LogLines above. A leftover
+        // store from a prior run (shouldn't normally happen — Start() no-ops while IsRunning) is
+        // disposed first so nothing leaks.
+        _factPollTimer?.Stop();
+        _factStore?.Dispose();
+        LiveFacts.Clear();
+        _factStore = new EphemeralFactStore();
+
         var module = _session.SelectedModule
             ?? throw new InvalidOperationException("No module selected — the wizard should not allow reaching Live Scan without one.");
 
@@ -82,6 +104,13 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         var labMode = _session.LabMode;
         var captureRam = _session.CaptureRam;
         var token = _cts.Token;
+
+        // ~400ms bulk-replace poll (§5.2 item 3 — not an incremental diff). DispatcherTimer.Tick fires
+        // on the UI thread this timer was created on; the store read itself is still offloaded so a
+        // large fact count never blocks the UI thread for the read.
+        _factPollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _factPollTimer.Tick += OnFactPollTick;
+        _factPollTimer.Start();
 
         _ = RunAsync(module, _session.Analyzers, target, output, labMode, captureRam, progress, footprint, token);
     }
@@ -111,7 +140,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
 
             var result = await Task.Run(
                 () => ScanRunner.RunAsync(module, analyzers, target, output, labMode, progress, footprint, token,
-                    captureRam: captureRam, licenseGate: gate),
+                    captureRam: captureRam, licenseGate: gate, store: _factStore),
                 token);
             _session.Result = result;
             _session.FinalHits = Hits;
@@ -142,7 +171,52 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         finally
         {
             progress.Updated -= OnProgressUpdated;
+
+            // §5.2 item 3: stop polling and do one last bulk refresh so the grid reflects every fact
+            // the run produced, even one materialized between the last tick and completion. Marshaled
+            // via the dispatcher like every other UI-thread touch in this method (DispatcherTimer.Stop
+            // is a UI-thread-owned operation) — RefreshLiveFacts itself is thread-agnostic-safe.
+            Dispatcher.UIThread.Post(() =>
+            {
+                _factPollTimer?.Stop();
+                _factPollTimer = null;
+            });
+            RefreshLiveFacts();
         }
+    }
+
+    private void OnFactPollTick(object? sender, EventArgs e) => RefreshLiveFacts();
+
+    /// <summary>One poll tick / the final post-scan refresh: read the store's current snapshot off the
+    /// UI thread, then bulk-replace <see cref="LiveFacts"/> in one marshaled operation — never a
+    /// per-item Dispatcher.Post+Add (explicitly flagged as a UI-thread-storm risk, §5.2/Gateway doc §4).
+    /// Guarded against overlapping ticks: a slow store read (large fact count) just skips a tick rather
+    /// than piling up concurrent reads.
+    /// ponytail: if the completion-time call lands while a regular tick is still in flight, it's a
+    /// no-op and the in-flight tick's own (slightly earlier) snapshot lands a moment later instead —
+    /// at most one ~400ms-stale grid refresh, never a missing one. Upgrade to a queued re-run only if
+    /// that staleness is ever observed to matter.</summary>
+    private void RefreshLiveFacts()
+    {
+        var store = _factStore;
+        if (store is null || _factPollInFlight)
+            return;
+
+        _factPollInFlight = true;
+        _ = Task.Run(() => store.All()).ContinueWith(t =>
+        {
+            _factPollInFlight = false;
+            if (!t.IsCompletedSuccessfully)
+                return;
+
+            var snapshot = t.Result;
+            Dispatcher.UIThread.Post(() =>
+            {
+                LiveFacts.Clear();
+                foreach (var fact in snapshot)
+                    LiveFacts.Add(fact);
+            });
+        }, TaskScheduler.Default);
     }
 
     private void OnProgressUpdated(ScanProgress snapshot)
@@ -163,4 +237,15 @@ public sealed partial class LiveScanViewModel : ViewModelBase
 
     [RelayCommand]
     private void Cancel() => _cts?.Cancel();
+
+    /// <summary>Called once by the shell on window close (mirrors <c>ContentSearchViewModel.Shutdown</c>)
+    /// so the store's in-memory SQLite connection is torn down even if the operator closes the app
+    /// mid-scan rather than letting it run to completion.</summary>
+    public void Shutdown()
+    {
+        _factPollTimer?.Stop();
+        _factPollTimer = null;
+        _factStore?.Dispose();
+        _factStore = null;
+    }
 }

@@ -14,6 +14,9 @@
         <ColorPaletteResources x:Key="Dark" Accent="#06b6d4" />
       </FluentTheme.Palettes>
     </FluentTheme>
+    <!-- Gateway #17 live facts grid — Avalonia.Controls.DataGrid needs its own Fluent template
+         set registered app-wide, same as any other themed control (docs/how-to/datagrid-how-to). -->
+    <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
     <StyleInclude Source="avares://ForenSight.Gui/Styles/Theme.axaml" />
   </Application.Styles>
 

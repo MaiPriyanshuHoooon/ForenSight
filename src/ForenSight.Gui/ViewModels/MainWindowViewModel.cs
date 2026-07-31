@@ -172,8 +172,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private void GoToSearch() => CurrentSection = AppSection.Search;
 
     /// <summary>Called once by the shell on window close so the search screen's decrypted scratch
-    /// copy (Gateway #10 §7) is wiped even if the operator never clicked "Close index".</summary>
-    public void Shutdown() => Search.Shutdown();
+    /// copy (Gateway #10 §7) is wiped even if the operator never clicked "Close index", and the
+    /// live-scan facts store (Gateway #17) is disposed even if the operator closes mid-scan.</summary>
+    public void Shutdown()
+    {
+        Search.Shutdown();
+        LiveScanStep.Shutdown();
+    }
 
     [RelayCommand(CanExecute = nameof(CanGoNext))]
     private void Next()

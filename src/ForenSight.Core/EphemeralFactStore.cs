@@ -10,9 +10,20 @@ namespace ForenSight.Core;
 ///
 /// The connection is kept open for the store's lifetime: a "Data Source=:memory:" database
 /// exists only while at least one connection is open, so disposing the store destroys it.
+///
+/// Gateway #17 (docs/gateways/gui-live-scan-facts-grid.md §5.2) makes this store readable WHILE a
+/// scan is still writing to it: the GUI polls <see cref="All"/>/<see cref="Filter"/> on a
+/// DispatcherTimer thread while ScanRunner's loop is calling <see cref="Add"/>. A single
+/// ADO.NET connection is not thread-safe (an open SqliteDataReader interleaved with an INSERT on the
+/// same connection is undefined), and a ":memory:" database cannot be reached from a second
+/// connection, so every statement is serialized on one gate.
 /// </summary>
 public sealed class EphemeralFactStore : IDisposable
 {
+    // ponytail: one store-wide lock. Reads materialize the whole result list inside it, so a poll
+    // tick briefly blocks the writing scan thread. Fine at this scale (a scan's Add calls are
+    // batch-at-a-time, polls are ~300-500ms apart); revisit only if a poll measurably stalls a scan.
+    private readonly object _gate = new();
     private readonly SqliteConnection _connection;
 
     public EphemeralFactStore()
@@ -41,50 +52,60 @@ public sealed class EphemeralFactStore : IDisposable
     {
         ArgumentNullException.ThrowIfNull(fact);
 
-        using var cmd = _connection.CreateCommand();
-        cmd.CommandText =
-            """
-            INSERT INTO facts (module_id, sub_artifact, classification, fields_json, severity)
-            VALUES ($module, $sub, $class, $fields, $severity);
-            """;
-        cmd.Parameters.AddWithValue("$module", fact.ModuleId);
-        cmd.Parameters.AddWithValue("$sub", fact.SubArtifact);
-        cmd.Parameters.AddWithValue("$class", fact.Classification.ToString());
-        // NativeAOT constraint: string? and string are the identical runtime type and STJ's
-        // source generator only emits a non-nullable DictionaryStringString typeinfo, so we
-        // bridge the nullable-valued dictionary to it via (object). Same reason at All().
-        var fields = (Dictionary<string, string>)(object)new Dictionary<string, string?>(fact.Fields);
-        cmd.Parameters.AddWithValue(
-            "$fields",
-            JsonSerializer.Serialize(fields, ForenSightJsonContext.Default.DictionaryStringString));
-        cmd.Parameters.AddWithValue("$severity", (object?)fact.Severity?.ToString() ?? DBNull.Value);
-        cmd.ExecuteNonQuery();
+        lock (_gate)
+        {
+            using var cmd = _connection.CreateCommand();
+            cmd.CommandText =
+                """
+                INSERT INTO facts (module_id, sub_artifact, classification, fields_json, severity)
+                VALUES ($module, $sub, $class, $fields, $severity);
+                """;
+            cmd.Parameters.AddWithValue("$module", fact.ModuleId);
+            cmd.Parameters.AddWithValue("$sub", fact.SubArtifact);
+            cmd.Parameters.AddWithValue("$class", fact.Classification.ToString());
+            // NativeAOT constraint: string? and string are the identical runtime type and STJ's
+            // source generator only emits a non-nullable DictionaryStringString typeinfo, so we
+            // bridge the nullable-valued dictionary to it via (object). Same reason at All().
+            var fields = (Dictionary<string, string>)(object)new Dictionary<string, string?>(fact.Fields);
+            cmd.Parameters.AddWithValue(
+                "$fields",
+                JsonSerializer.Serialize(fields, ForenSightJsonContext.Default.DictionaryStringString));
+            cmd.Parameters.AddWithValue("$severity", (object?)fact.Severity?.ToString() ?? DBNull.Value);
+            cmd.ExecuteNonQuery();
+        }
     }
 
-    /// <summary>All facts collected so far, in insertion order.</summary>
+    /// <summary>
+    /// All facts collected so far, in insertion order. Safe to call from another thread while a scan
+    /// is still adding to this store (Gateway #17 live poll) — returns a materialized snapshot, never
+    /// a live cursor.
+    /// </summary>
     public IReadOnlyList<Fact> All()
     {
         var results = new List<Fact>();
 
-        using var cmd = _connection.CreateCommand();
-        cmd.CommandText = "SELECT module_id, sub_artifact, classification, fields_json, severity FROM facts ORDER BY seq;";
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
+        lock (_gate)
         {
-            var raw = JsonSerializer.Deserialize(
-                          reader.GetString(3),
-                          ForenSightJsonContext.Default.DictionaryStringString)
-                      ?? new Dictionary<string, string>();
-            // Same NativeAOT source-gen nullability bridge as Add() (see comment there).
-            var fields = (IReadOnlyDictionary<string, string?>)(object)raw;
-            var severity = reader.IsDBNull(4) ? (Severity?)null : Enum.Parse<Severity>(reader.GetString(4));
+            using var cmd = _connection.CreateCommand();
+            cmd.CommandText = "SELECT module_id, sub_artifact, classification, fields_json, severity FROM facts ORDER BY seq;";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var raw = JsonSerializer.Deserialize(
+                              reader.GetString(3),
+                              ForenSightJsonContext.Default.DictionaryStringString)
+                          ?? new Dictionary<string, string>();
+                // Same NativeAOT source-gen nullability bridge as Add() (see comment there).
+                var fields = (IReadOnlyDictionary<string, string?>)(object)raw;
+                var severity = reader.IsDBNull(4) ? (Severity?)null : Enum.Parse<Severity>(reader.GetString(4));
 
-            results.Add(new Fact(
-                reader.GetString(0),
-                reader.GetString(1),
-                Enum.Parse<FactClassification>(reader.GetString(2)),
-                fields,
-                severity));
+                results.Add(new Fact(
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    Enum.Parse<FactClassification>(reader.GetString(2)),
+                    fields,
+                    severity));
+            }
         }
 
         return results;
@@ -97,5 +118,11 @@ public sealed class EphemeralFactStore : IDisposable
     /// </summary>
     public IReadOnlyList<Fact> Filter(string? query) => FactFilter.Apply(All(), query);
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose()
+    {
+        // Same gate: a caller-owned store (Gateway #17) is disposed by the GUI after its poll timer
+        // stops, so tearing the connection down must not race a poll that is mid-read.
+        lock (_gate)
+            _connection.Dispose();
+    }
 }
