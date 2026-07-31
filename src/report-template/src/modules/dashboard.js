@@ -30,7 +30,11 @@ export function renderDashboard(container, { modules, factsByModule, facts, tota
   const factsCounts = countFactsBySubArtifact(facts);
   const moduleTotals = factsByModuleTotal(facts, modules);
   const subArtifactRows = factsBySubArtifactGrouped(facts, modules, factsByModule);
-  const factsChartHeight = Math.min(420, Math.max(240, factsCounts.length * 24));
+  // Sized off whichever of the two bar structures has more rows (sub-artifact
+  // vs. module) — sizing off `factsCounts.length` alone left the "By module"
+  // structure's much-shorter bar list rendered in an oversized, mostly-empty
+  // card (chartCard has no per-structure height, so one height must fit both).
+  const factsChartHeight = Math.min(420, Math.max(240, Math.max(factsCounts.length, moduleTotals.length) * 24));
   // UI.md §8 v2.3 categorical color rule: one label -> color map, built from
   // the module-grouped (canonical) order, shared by all three structures so
   // a sub-artifact's color never changes when the ⋮ menu switches structure.
@@ -39,29 +43,33 @@ export function renderDashboard(container, { modules, factsByModule, facts, tota
   // docs/gateways/critical-hits-thumbnails.md §6.2: an explicit "one bar per
   // MODULE" aggregate, reachable alongside bar/sunburst/treemap via the same
   // ⋮ switcher — never Top-N/"Other" capping (every module stays visible
-  // either way). Sub-artifact-level bar stays the DEFAULT structure (locked
-  // decision — least change, most granular, and now legible via log-scale);
-  // this is an additional option, not a replacement.
+  // either way). Module-level bar is the DEFAULT structure (user directive,
+  // 2026-07-31 — the coarser module-level view is the right at-a-glance
+  // default; sub-artifact-level bar/sunburst/treemap stay one click away via
+  // the same switcher, never removed). The card's own heading tracks whichever
+  // structure is active — "per module" vs. "per sub-artifact" — rather than
+  // a fixed label that goes wrong the moment the default flips.
   const moduleCountsDesc = [...moduleTotals].sort((a, b) => b[1] - a[1]);
   const moduleColorMap = categoricalColorMap(moduleCountsDesc.map(([label]) => label));
+  const factsCardTitle = (structureId) => (structureId === "module-bar" ? "Facts collected per module" : "Facts collected per sub-artifact");
 
   const factsCard =
     factsCounts.length === 0
-      ? emptyChartCard("Facts collected per sub-artifact", "No facts collected this scan.")
+      ? emptyChartCard("Facts collected", "No facts collected this scan.")
       : chartCard({
-          title: "Facts collected per sub-artifact",
+          title: factsCardTitle,
           heightPx: factsChartHeight,
           structures: [
-            { id: "bar", label: "Bar" },
+            { id: "module-bar", label: "By module" },
+            { id: "bar", label: "By sub-artifact" },
             { id: "sunburst", label: "Sunburst" },
             { id: "treemap", label: "Treemap" },
-            { id: "module-bar", label: "By module" },
           ],
           render: (id, canvas) => {
             if (id === "sunburst") return renderFactsSunburst(canvas, { moduleTotals, subArtifactRows, colorMap: factsColorMap });
             if (id === "treemap") return renderFactsTreemap(canvas, { rows: subArtifactRows, moduleOrder: moduleTotals.map(([label]) => label), colorMap: factsColorMap });
-            if (id === "module-bar") return renderFactsBar(canvas, moduleCountsDesc, moduleColorMap);
-            return renderFactsBar(canvas, factsCounts, factsColorMap);
+            if (id === "bar") return renderFactsBar(canvas, factsCounts, factsColorMap, { log: true });
+            return renderFactsBar(canvas, moduleCountsDesc, moduleColorMap, { log: true });
           },
         });
 

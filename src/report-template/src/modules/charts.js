@@ -97,20 +97,61 @@ function legendConfig(colors, extra = {}) {
  * `colorMap` — falls back to solid cyan when no map is given (a caller that
  * only ever renders the bar structure, e.g. a component-strip "Top N" list).
  *
- * docs/gateways/critical-hits-thumbnails.md §6.2: the value axis is
- * logarithmic, not linear — a browser sub-artifact routinely produces
- * thousands of rows while most others produce tens/hundreds, and on a linear
- * axis the small bars visually vanish. Every count plotted here is >= 1 (a
- * sub-artifact with zero facts is never included), so `min: 1` is always
- * satisfiable — logarithmic scales can't plot a zero/negative value. The
- * tooltip keeps showing the real linear count (`ctx.parsed.x` — Chart.js
- * still reports the untransformed data value there, only the pixel mapping
- * changes), so only the bar-length encoding is affected, not what's read out. */
-export function renderFactsBar(canvas, countsDesc, colorMap) {
+ * docs/gateways/critical-hits-thumbnails.md §6.2: the top-level Dashboard
+ * facts-per-sub-artifact chart's value axis is logarithmic, not linear — a
+ * browser sub-artifact routinely produces thousands of rows while most
+ * others produce tens/hundreds, and on a linear axis the small bars visually
+ * vanish. This is opt-in per call site (`{ log: true }`), NOT this helper's
+ * default — `renderFactsBar` is also reused for per-module drill-down charts
+ * (§6.2.2: "unaffected by this change") and per-field value-frequency charts
+ * (facts-table.js's component strip, e.g. "Chrome 12 / Firefox 3 / Safari 1"
+ * — no dynamic-range problem to fix, and a log axis there just makes every
+ * singleton value's bar vanish instead). `min: 0.9`, not `1` — Chart.js takes
+ * a log scale's bar BASE from `min` itself (`log(1) === min` when `min: 1`),
+ * so a real, correctly-counted sub-artifact with exactly 1 fact would draw a
+ * zero-height bar — the exact disappearing-bar defect this fix exists to
+ * cure. `0.9` sits below every real count (every count plotted is >= 1, a
+ * sub-artifact with zero facts is never included) so `log(1) - log(0.9)` is a
+ * small but always-visible sliver. The tooltip keeps showing the real linear
+ * count (`ctx.parsed.x` — Chart.js still reports the untransformed data value
+ * there, only the pixel mapping changes), so only the bar-length encoding is
+ * affected, not what's read out. */
+export function renderFactsBar(canvas, countsDesc, colorMap, { log = false } = {}) {
   const colors = readThemeColors();
   const labels = countsDesc.map(([label]) => label);
   const values = countsDesc.map(([, count]) => count);
   const barColors = colorMap ? labels.map((label, i) => colorMap.get(label) ?? categoricalColorFor(i)) : colors.accentCyan;
+  const xScale = log
+    ? {
+        type: "logarithmic",
+        min: 0.9,
+        grid: { color: colors.borderRest, drawTicks: false },
+        // Logarithmic scales generate a tick at every integer within each
+        // decade (1,2,3...9,10,20,30...), not just round numbers — labeling
+        // all of them reads as decimal clutter (Chart.js's own tick values
+        // for a small range aren't even whole, e.g. "1.20"/"2.50"). Standard
+        // log-axis convention: label only the power-of-10 ticks, leave the
+        // rest as unlabeled gridlines.
+        ticks: {
+          color: colors.textMuted,
+          font: { family: FONT, size: 11 },
+          // Float `log10` rounding (log10(1000) can land at 2.9999999999996)
+          // means an exact-integer check would silently drop real
+          // power-of-10 ticks — compare against the nearest integer within
+          // a tolerance instead.
+          callback: (value) => {
+            const log10 = Math.log10(value);
+            return Math.abs(log10 - Math.round(log10)) < 1e-9 ? Number(value).toLocaleString() : "";
+          },
+        },
+        border: { display: false },
+      }
+    : {
+        beginAtZero: true,
+        grid: { color: colors.borderRest, drawTicks: false },
+        ticks: { color: colors.textMuted, font: { family: FONT, size: 11 }, precision: 0 },
+        border: { display: false },
+      };
   return new Chart(canvas, {
     type: "bar",
     data: {
@@ -123,30 +164,7 @@ export function renderFactsBar(canvas, countsDesc, colorMap) {
       maintainAspectRatio: false,
       layout: { padding: { right: 28 } },
       scales: {
-        x: {
-          type: "logarithmic",
-          min: 1,
-          grid: { color: colors.borderRest, drawTicks: false },
-          // Logarithmic scales generate a tick at every integer within each
-          // decade (1,2,3...9,10,20,30...), not just round numbers — labeling
-          // all of them reads as decimal clutter (Chart.js's own tick values
-          // for a small range aren't even whole, e.g. "1.20"/"2.50"). Standard
-          // log-axis convention: label only the power-of-10 ticks, leave the
-          // rest as unlabeled gridlines.
-          ticks: {
-            color: colors.textMuted,
-            font: { family: FONT, size: 11 },
-            // Float `log10` rounding (log10(1000) can land at 2.9999999999996)
-            // means an exact-integer check would silently drop real
-            // power-of-10 ticks — compare against the nearest integer within
-            // a tolerance instead.
-            callback: (value) => {
-              const log10 = Math.log10(value);
-              return Math.abs(log10 - Math.round(log10)) < 1e-9 ? Number(value).toLocaleString() : "";
-            },
-          },
-          border: { display: false },
-        },
+        x: xScale,
         y: { grid: { display: false }, ticks: { color: colors.textSecondary, font: { family: FONT, size: 11 }, autoSkip: false }, border: { display: false } },
       },
       plugins: {
@@ -285,7 +303,20 @@ export function renderFactsTreemap(canvas, { rows, moduleOrder, colorMap }) {
           ...glassTooltip(colors),
           callbacks: {
             title: (items) => items[0]?.raw?._data?.subArtifact ?? "",
-            label: (ctx) => `${ctx.raw?._data?.module ?? ""}: ${ctx.raw?._data?.count ?? 0} fact(s)`,
+            // A leaf (sub-artifact) node's `_data` is one `weightedRows` entry
+            // and has `.count` directly. A group (module) CAPTION BAND's
+            // `_data` is chartjs-chart-treemap's own group-summary object,
+            // which has no `.count` field at all — falling back to `?? 0`
+            // there used to render a module caption as "0 fact(s)" even
+            // though its children plainly aren't empty. `.children` on that
+            // summary object IS the array of this module's own leaf rows, so
+            // summing their real (untransformed) counts gives the correct
+            // module total instead of a fabricated zero.
+            label: (ctx) => {
+              const data = ctx.raw?._data;
+              const count = data?.count ?? data?.children?.reduce((sum, c) => sum + (c.count ?? 0), 0) ?? 0;
+              return `${data?.module ?? data?.g ?? ""}: ${count} fact(s)`;
+            },
           },
         },
       },

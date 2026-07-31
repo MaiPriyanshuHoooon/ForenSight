@@ -22,45 +22,94 @@ import { severityBadge, severityTier } from "./theme.js";
 // new special case invented here.
 const QUALIFYING_TIERS = new Set(["high", "critical"]);
 
-/** Sniffs PNG vs JPEG straight from the base64 payload — the backend
- * re-encodes as JPEG unless the source had alpha (then PNG), and the wire
- * format carries no separate mime field (docs/gateways/critical-hits-thumbnails.md
- * §4.3/task brief). PNG's fixed magic bytes (0x89 0x50 0x4E 0x47 0x0D 0x0A
- * 0x1A 0x0A) always base64-encode to the fixed "iVBORw0KG" prefix regardless
- * of what follows, so this is a reliable sniff, not a guess. */
-function thumbnailDataUri(base64) {
-  const mime = base64.startsWith("iVBORw0KG") ? "image/png" : "image/jpeg";
-  return `data:${mime};base64,${base64}`;
+/** Backend ships `ThumbnailBase64` and `ThumbnailMime` together, always as a
+ * pair (both absent — not null — on any non-qualifying/undecodable fact) —
+ * `ThumbnailMime` is authoritative (`"image/jpeg"` or `"image/png"`), no
+ * sniffing needed. */
+function thumbnailDataUri(fact) {
+  return `data:${fact.Fields.ThumbnailMime};base64,${fact.Fields.ThumbnailBase64}`;
 }
 
 /** A short one-line triage description built from the fact's own Fields —
  * the full field list is already one click away via the sub-module table /
  * Filter Search, so this is a glance summary, not a duplicate detail view. */
+// A blind first-N slice hides the actually useful field on every real
+// qualifying fact shape: every emitter (KeywordHashAnalyzerModule,
+// EncryptionSeverityAnalyzer, LiveIocAnalyzer) puts provenance fields
+// (sourceModuleId/sourceSubArtifact/matchKind/findingClass) FIRST and the
+// triage-relevant value (path, matched excerpt, remote address) several
+// fields later — so first-3 rendered "sourceModuleId: ... · matchKind: hash"
+// instead of the file location OUTRIDER's own Critical Hits column requires.
+// This priority list is checked before falling back to original-order fields.
+const PRIORITY_FIELDS = ["path", "matchedValue", "excerpt", "remote_address", "note", "ruleName"];
+
 function descriptionFromFields(fact) {
-  const entries = Object.entries(fact.Fields ?? {}).filter(([k, v]) => v != null && v !== "" && k !== "ThumbnailBase64");
+  const entries = Object.entries(fact.Fields ?? {}).filter(([k, v]) => v != null && v !== "" && k !== "ThumbnailBase64" && k !== "ThumbnailMime");
   if (entries.length === 0) return "—";
-  return entries
+  const byKey = new Map(entries);
+  const prioritized = PRIORITY_FIELDS.filter((k) => byKey.has(k)).map((k) => [k, byKey.get(k)]);
+  const rest = entries.filter(([k]) => !PRIORITY_FIELDS.includes(k));
+  return [...prioritized, ...rest]
     .slice(0, 3)
     .map(([k, v]) => `${k}: ${v}`)
     .join("  ·  ");
 }
 
-/** Only ever returns an <img> when a thumbnail field is actually present —
- * never a blindly-set `src`. A present-but-undecodable payload (corrupt
- * base64, truncated bytes) removes itself on the image element's own `error`
- * event rather than leaving a broken-image icon in place — same
+// Thumbnails are embedded at ≤200px longest edge (docs/gateways/critical-hits-thumbnails.md
+// §6.1.3) — there is no higher-resolution copy anywhere in this offline single-file report to
+// fetch, so "full-size preview" means "the same embedded image, shown larger," not a re-fetch.
+// One <dialog> is created lazily and reused for every row (a lightbox per thumbnail would be
+// wasteful DOM, and native <dialog> already gives Escape-to-close + focus handling + a real
+// backdrop for free — no hand-rolled overlay/keyboard-trap logic needed).
+let lightbox = null;
+function openLightbox(src, altText) {
+  if (!lightbox) {
+    const img = el("img", { class: "max-w-[85vw] max-h-[85vh] rounded-lg object-contain" });
+    const closeBtn = el(
+      "button",
+      { type: "button", class: "kebab-btn absolute top-2 right-2", "aria-label": "Close preview", onClick: () => lightbox.close() },
+      "✕"
+    );
+    lightbox = el("dialog", { class: "lightbox glass-card p-2" }, [closeBtn, img]);
+    lightbox._img = img;
+    // Native <dialog> backdrop click lands on the <dialog> element itself
+    // (the content wrapper has no separate hit area covering it) — clicking
+    // outside the image/close button closes, clicking the image doesn't.
+    lightbox.addEventListener("click", (e) => {
+      if (e.target === lightbox) lightbox.close();
+    });
+    document.body.appendChild(lightbox);
+  }
+  lightbox._img.src = src;
+  lightbox._img.alt = altText;
+  lightbox.showModal();
+}
+
+/** Only ever returns a thumbnail button when a thumbnail field is actually
+ * present — never a blindly-set `src`. A present-but-undecodable payload
+ * (corrupt base64, truncated bytes) removes itself on the image element's
+ * own `error` event rather than leaving a broken-image icon in place — same
  * fail-closed-per-item, badge-only-row-not-a-broken-<img> discipline the
- * gateway doc requires (§0.1/§4.6). */
+ * gateway doc requires (§0.1/§4.6). Wrapped in a real <button> (not a click
+ * handler on the bare <img>) so it's keyboard-reachable and has a visible
+ * focus/hover affordance like every other interactive control in this report. */
 function thumbnail(fact) {
-  const b64 = fact.Fields?.ThumbnailBase64;
-  if (!b64) return null;
-  const img = el("img", {
-    src: thumbnailDataUri(b64),
-    alt: `Thumbnail preview — ${fact.SubArtifact}`,
-    class: "w-20 h-20 object-cover rounded-lg border border-border-rest shrink-0 bg-bg-tertiary",
-  });
-  img.addEventListener("error", () => img.remove(), { once: true });
-  return img;
+  if (!fact.Fields?.ThumbnailBase64 || !fact.Fields?.ThumbnailMime) return null;
+  const src = thumbnailDataUri(fact);
+  const altText = `Thumbnail preview — ${fact.SubArtifact}`;
+  const img = el("img", { src, alt: altText, class: "w-20 h-20 object-cover rounded-lg" });
+  const btn = el(
+    "button",
+    {
+      type: "button",
+      class: "hover-glow rounded-lg shrink-0 bg-bg-tertiary overflow-hidden",
+      "aria-label": `Open full-size preview — ${fact.SubArtifact}`,
+      onClick: () => openLightbox(src, altText),
+    },
+    [img]
+  );
+  img.addEventListener("error", () => btn.remove(), { once: true });
+  return btn;
 }
 
 function hitRow(fact) {

@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Tests.ForensicIntegrity;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
@@ -77,21 +78,49 @@ public sealed class ThumbnailStageTests
         using var dir = new TempDirectory();
         var path = WritePng(dir.Path, "low.jpg", 300, 300, alpha: false);
 
-        // A Medium/Low fact with a perfectly good image path is out of scope (§0.1)...
-        var lowSeverity = Flagged(path, Severity.Medium);
+        // A Medium or Low fact with a perfectly good image path is out of scope (§0.1) — severity
+        // gates this, not path validity. Both non-qualifying severities below the "High" floor are
+        // exercised, not just one, since the gate is a range check (Low < Medium < High).
+        var mediumSeverity = Flagged(path, Severity.Medium);
+        var lowSeverity = Flagged(path, Severity.Low);
         // ...as is a collector fact with no severity at all...
         var unscored = new Fact("test.module", "Volumes", FactClassification.SystemContextMetric,
             new Dictionary<string, string?> { ["path"] = path });
-        // ...as is a CriticalFde volume-level fact with NO path field (§0.1: correct, not a gap).
+        // ...as is a CriticalFde OR CriticalIoc volume/process-level fact with NO path field at all
+        // (§0.1: correct, not a gap — nothing to read, so nothing is ever attempted).
         var volumeLevel = new Fact("test.module", "Active Full-Disk Encryption", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?> { ["volume"] = "/dev/disk1" }, Severity.CriticalFde);
+        var iocNoPath = new Fact("test.module", "Established Outbound Connection", FactClassification.ThreatAnomaly,
+            new Dictionary<string, string?> { ["remote"] = "203.0.113.7:443" }, Severity.CriticalIoc);
 
         var footprint = new FootprintLog();
-        var result = ThumbnailStage.Attach(new[] { lowSeverity, unscored, volumeLevel }, footprint, CancellationToken.None);
+        var result = ThumbnailStage.Attach(
+            new[] { mediumSeverity, lowSeverity, unscored, volumeLevel, iocNoPath }, footprint, CancellationToken.None);
 
         Assert.All(result, f => Assert.DoesNotContain(ThumbnailStage.ThumbnailField, f.Fields.Keys));
-        // No thumbnail attempt means no read at all — nothing to disclose.
+        // No thumbnail attempt means no read at all — nothing to disclose. This is the load-bearing
+        // proof that a path-less CriticalFde/CriticalIoc fact is never even File.Exists-probed, let
+        // alone opened.
         Assert.Empty(footprint.Snapshot());
+    }
+
+    [Fact]
+    public void SourceOverTheSizeCap_IsSkipped_WithoutDecoding()
+    {
+        using var dir = new TempDirectory();
+        // §4.6 belt 1 / §6.1.4: 25MB source-size cap, checked on stream.Length BEFORE any decode
+        // attempt — so this fixture doesn't need to be a valid image at all, just over the ceiling.
+        var path = Path.Combine(dir.Path, "oversized.jpg");
+        File.WriteAllBytes(path, new byte[25 * 1024 * 1024 + 1]);
+
+        var footprint = new FootprintLog();
+        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, footprint, CancellationToken.None);
+
+        Assert.DoesNotContain(ThumbnailStage.ThumbnailField, result[0].Fields.Keys);
+        Assert.DoesNotContain(ThumbnailStage.MimeField, result[0].Fields.Keys);
+        // Still disclosed as an attempted-and-skipped read, distinct from the "never attempted"
+        // non-qualifying-fact case above — the file WAS opened (to stat its length), just not decoded.
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("source-size window"));
     }
 
     [Fact]
@@ -199,11 +228,31 @@ public sealed class ThumbnailStageTests
     {
         using var dir = new TempDirectory();
         var path = WritePng(dir.Path, "timestamps.jpg", 500, 250, alpha: false);
-        var before = (File.GetLastWriteTimeUtc(path), File.GetCreationTimeUtc(path));
+
+        // Real `stat`-sourced size/atime/mtime/ctime (FileStat — shared with the ForensicIntegrity
+        // CLI suite, e.g. EncryptionFileTriageCliIntegrityTests), not the BCL's File.GetXxxTimeUtc:
+        // .NET's "CreationTime" is not Unix ctime, and this keeps the assertion consistent with every
+        // other read-only-pillar test in the repo.
+        var before = FileStat.Capture(path);
 
         var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
         Assert.Contains(ThumbnailStage.ThumbnailField, result[0].Fields.Keys);
 
-        Assert.Equal(before, (File.GetLastWriteTimeUtc(path), File.GetCreationTimeUtc(path)));
+        var after = FileStat.Capture(path);
+
+        // A read must never write: size/mtime/ctime are hard-asserted unconditionally, same as this
+        // codebase's other forensic-integrity checks (e.g.
+        // EncryptionFileTriageCliIntegrityTests.Flag_on_promoted_read_never_mutates_mtime_or_ctime_of_the_sampled_file).
+        Assert.Equal(before.SizeBytes, after.SizeBytes);
+        Assert.Equal(before.MtimeEpoch, after.MtimeEpoch);
+        Assert.Equal(before.CtimeEpoch, after.CtimeEpoch);
+
+        // atime is deliberately NOT hard-asserted here, matching that same precedent: whether a plain
+        // read bumps atime is an OS/mount policy decision (strictatime vs relatime vs noatime), not
+        // something this stage's application code controls — FileStream.Read has no atime-suppression
+        // switch equivalent to O_NOATIME. On this dev host (and most default-mounted CI runners) it in
+        // fact stays unchanged, so this is recorded for visibility rather than silently dropped.
+        Assert.True(after.AtimeEpoch >= before.AtimeEpoch,
+            "atime moved backwards, which would indicate something stranger than a normal read.");
     }
 }

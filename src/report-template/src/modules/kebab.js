@@ -14,13 +14,17 @@ import { toggleMenu, closeMenu } from "./menu.js";
  * no localStorage/cookie, so the report stays side-effect-free (UI.md §8).
  *
  * @param {object} opts
- * @param {string} opts.title
+ * @param {string|((structureId: string) => string)} opts.title - a plain string, or a function of
+ *   the active structure id when the heading itself needs to change with the structure (e.g. "Facts
+ *   collected per sub-artifact" vs "...per module") — most callers pass a plain string.
  * @param {{id: string, label: string}[]} opts.structures - first entry is the default/print structure.
  * @param {(structureId: string, canvas: HTMLCanvasElement) => (import("chart.js").Chart|null)} opts.render
  * @param {number} [opts.heightPx]
  */
 export function chartCard({ title, structures, render, heightPx = 240 }) {
+  const titleFor = (structureId) => (typeof title === "function" ? title(structureId) : title);
   const defaultId = structures[0].id;
+  const staticTitle = titleFor(defaultId); // used for aria labels/menu id — those don't need to track the active structure
   let screenChart = null;
 
   const screenCanvas = el("canvas", { class: "chart-screen-only" });
@@ -44,7 +48,7 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
     }
   }
 
-  const menuId = `kebab-menu-${title.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${Math.random().toString(36).slice(2, 7)}`;
+  const menuId = `kebab-menu-${staticTitle.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${Math.random().toString(36).slice(2, 7)}`;
   const btn = el(
     "button",
     {
@@ -53,13 +57,14 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
       "aria-haspopup": "menu",
       "aria-expanded": "false",
       "aria-controls": menuId,
-      "aria-label": `Change ${title} chart structure`,
+      "aria-label": `Change ${staticTitle} chart structure`,
       onClick: () => toggleMenu(root, btn, panel),
     },
     "⋮"
   );
 
-  const panel = el("div", { id: menuId, class: "kebab-panel", role: "menu", "aria-label": `${title} chart structures`, hidden: true });
+  const panel = el("div", { id: menuId, class: "kebab-panel", role: "menu", "aria-label": `${staticTitle} chart structures`, hidden: true });
+  const heading = el("h3", { class: "text-[12px] uppercase tracking-[0.5px] font-medium text-text-muted" }, titleFor(defaultId));
   structures.forEach((s) => {
     const item = el(
       "button",
@@ -73,6 +78,7 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
           btn.focus();
           setActive(s.id);
           draw(s.id);
+          heading.textContent = titleFor(s.id); // no-op when title is a plain string (titleFor always returns the same value)
         },
       },
       [el("span", { class: "kebab-item-check", "aria-hidden": "true" }, s.id === defaultId ? "✓" : ""), el("span", {}, s.label)]
@@ -87,10 +93,7 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
   // (12px, 0.5px tracking), not the earlier 16px sentence-case card heading.
   // v2.3: every chart card also carries the §5 glow, not just key surfaces.
   const card = el("div", { class: "glass-card hover-glow ambient-glow p-4 flex flex-col" }, [
-    el("div", { class: "flex items-center justify-between mb-3" }, [
-      el("h3", { class: "text-[12px] uppercase tracking-[0.5px] font-medium text-text-muted" }, title),
-      structures.length > 1 ? root : null,
-    ]),
+    el("div", { class: "flex items-center justify-between mb-3" }, [heading, structures.length > 1 ? root : null]),
     canvasWrap,
   ]);
 

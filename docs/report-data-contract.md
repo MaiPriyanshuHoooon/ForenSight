@@ -88,6 +88,15 @@ used for this payload -- the frontend parser assumes PascalCase throughout.
   `Severity` when present and only falls back to the old Classification-based heuristic
   (`ThreatAnomaly` -> High, `SystemContextMetric` -> Low) for facts where `Severity` is
   null/absent -- i.e. every collector-only fact, and any older payload predating this field.
+- `Fields.ThumbnailBase64` / `Fields.ThumbnailMime` (Gateway #16, `src/ForenSight.Core/ThumbnailStage.cs`)
+  are an optional PAIR inside the ordinary `Fields` dictionary, not new top-level `Fact`
+  properties -- no `Fact.cs`/`ForenSightJsonContext` change was needed. `ThumbnailStage` runs
+  post-analyzer, pre-write and attaches them only to facts with `Severity` in
+  `{High, CriticalFde, CriticalIoc}` **and** a `Fields.path` that resolves to a decodable image
+  under its size/dimension caps. `ThumbnailBase64` is raw base64 (no `data:` prefix);
+  `ThumbnailMime` is `"image/jpeg"` or `"image/png"` and is always present together with it. Both
+  keys are **absent, not null**, on every non-qualifying or undecodable fact -- the frontend
+  (`critical-hits.js`) checks for presence before rendering an `<img>`, never sets a blind `src`.
 
 ### `FootprintEntries[]` -- mirrors `FootprintEntry.cs` exactly
 

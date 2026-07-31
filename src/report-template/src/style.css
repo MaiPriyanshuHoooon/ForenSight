@@ -66,6 +66,37 @@ body {
   border-radius: 0.75rem;
 }
 
+/* Critical Hits thumbnail lightbox (Gateway #16) — a native <dialog>, so
+   Escape/backdrop-click-to-close and focus-trapping come from the platform,
+   not hand-rolled JS. Resets the UA default white background/border/padding
+   that <dialog> ships with; the visible surface is `.glass-card` (static
+   chrome, per this file's own rule above) applied by the caller. */
+dialog.lightbox {
+  background: transparent;
+  border: none;
+  padding: 0;
+  max-width: none;
+  max-height: none;
+  /* Tailwind's preflight reset zeroes margin on every element, which breaks
+     the UA default centering a modal <dialog> normally gets for free (that
+     relies on `margin: auto` inside `position: fixed; inset: 0`) — restated
+     explicitly here rather than depending on a browser default this file's
+     own reset already overrides. */
+  position: fixed;
+  inset: 0;
+  margin: auto;
+}
+dialog.lightbox::backdrop {
+  /* Plain black, not --color-bg-base — the page background IS bg-base, so a
+     bg-base-tinted scrim over a bg-base page blends into itself and produces
+     no visible dimming at all (verified: rgba(15,23,42,.75) over #0f172a is
+     indistinguishable from the page). Black at partial opacity darkens
+     against ANY theme underneath it, dark or light. */
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
 /* §5 signature hover-glow — identity interaction, applied consistently to
    buttons, sidebar items, and stat/module cards. v2.1: intensified radius
    (32px/56px) and opacity — do not trim back to the v2 20px/32px value. */

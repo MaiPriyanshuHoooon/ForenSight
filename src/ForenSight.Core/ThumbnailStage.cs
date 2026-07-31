@@ -28,7 +28,7 @@ namespace ForenSight.Core;
 /// per-file (never per-batch) exception containment. One malicious file loses its own thumbnail and
 /// nothing else — it never aborts the report.
 ///
-/// AOT: ImageSharp 2.1.8 is pure-managed (no native assets) but its NativeAOT trim-compatibility is
+/// AOT: ImageSharp 2.1.11 is pure-managed (no native assets) but its NativeAOT trim-compatibility is
 /// UNVERIFIED under `dotnet publish -p:PublishAot=true`, exactly like the NPOI/PdfPig parsers
 /// (§17 packaging item). Verified under normal JIT.
 /// </summary>

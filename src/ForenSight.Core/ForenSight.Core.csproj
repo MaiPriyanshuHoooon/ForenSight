@@ -23,8 +23,8 @@
          (commercial terms above a revenue threshold) — 2.x stays Apache-2.0, which is what the §17
          bundle-licence audit requires, and it keeps unification with NPOI 2.7.1's transitive copy on
          the same 2.x line. Still pure-managed, no native assets, so the single-file publish is intact.
-         MIRROR ACTION: ~/nuget-offline holds only sixlabors.imagesharp.2.1.8.nupkg — add
-         sixlabors.imagesharp.2.1.11.nupkg or an offline restore will fall back to the vulnerable pin.
+         ~/nuget-offline now holds sixlabors.imagesharp.2.1.11.nupkg alongside the 2.1.8 copy, so an
+         offline restore resolves this pin correctly (confirmed, not just declared here).
          ThumbnailStage's own Identify-then-dimension-cap guard is exactly the workaround CVE-2024-41132
          documents, but it does NOT cover the two OOB writes — the version bump is what covers those.
 

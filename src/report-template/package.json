@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && mv dist/index.html dist/template.html",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test \"test/**/*.test.mjs\""
   },
   "keywords": [],
   "author": "",
