@@ -29,7 +29,7 @@ ceiling · ⚫ shipped inert · ➖ permanent hard boundary (not queued, don't b
 - [x] **#13 — Filter Search (Live Triage)** — built 2026-07-30
 - [ ] **#14 — Encrypted-Content Sweep** — 🟡 DRAFTED, awaiting user approval (`gateways/encrypted-content-sweep.md`). **Deferred by user request (2026-07-31)** — do after #16/#17/#18.
 - [x] **#15 — OS Filesystem & System-Artifacts Suite (Win·mac·Linux)** — BUILT + FULLY GATE-CLEARED 2026-07-31 (test-engineer → code-reviewer → security-auditor, all ACCEPTED). 624/625 tests. Deferred items in Part B below. Not committed yet (user's call).
-- [ ] **#16 — Critical Hits UI + Thumbnail Previews** — ✅ **APPROVED** 2026-07-31, Option B (`gateways/critical-hits-thumbnails.md` §6.1). Bundles the A1 severity-badge fix as first deliverable. **Build queued NEXT — implementation deliberately held until user says start.**
+- [ ] **#16 — Critical Hits UI + Thumbnail Previews** — ✅ **APPROVED** 2026-07-31, Option B (`gateways/critical-hits-thumbnails.md` §6.1-6.2). Bundles the A1 severity-badge fix AND a Dashboard chart-legibility fix (log-scale axis, no Top-N/"Other" capping — every module stays visible, module-level bar as the no-hide fallback) as first deliverables. **Build queued NEXT — implementation deliberately held until user says start.**
 - [ ] **#17 — GUI Live-Scan Facts Grid** — ✅ **APPROVED** 2026-07-31, Option C (`gateways/gui-live-scan-facts-grid.md` §5.2). Build order: after #16. Implementation held.
 - [ ] **#18 — Scan Templates (§13.1)** — ✅ **APPROVED** 2026-07-31, Option B (`gateways/scan-templates.md` §6.1). Build order: after #17. Implementation held.
 

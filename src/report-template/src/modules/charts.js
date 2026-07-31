@@ -7,6 +7,7 @@ import {
   PointElement,
   CategoryScale,
   LinearScale,
+  LogarithmicScale,
   RadialLinearScale,
   DoughnutController,
   PolarAreaController,
@@ -26,6 +27,7 @@ Chart.register(
   PointElement,
   CategoryScale,
   LinearScale,
+  LogarithmicScale,
   RadialLinearScale,
   DoughnutController,
   PolarAreaController,
@@ -93,7 +95,17 @@ function legendConfig(colors, extra = {}) {
  * this chart family's plotted categories (it switches bar↔sunburst↔treemap
  * via the ⋮ menu), so each bar gets its category's color from the shared
  * `colorMap` — falls back to solid cyan when no map is given (a caller that
- * only ever renders the bar structure, e.g. a component-strip "Top N" list). */
+ * only ever renders the bar structure, e.g. a component-strip "Top N" list).
+ *
+ * docs/gateways/critical-hits-thumbnails.md §6.2: the value axis is
+ * logarithmic, not linear — a browser sub-artifact routinely produces
+ * thousands of rows while most others produce tens/hundreds, and on a linear
+ * axis the small bars visually vanish. Every count plotted here is >= 1 (a
+ * sub-artifact with zero facts is never included), so `min: 1` is always
+ * satisfiable — logarithmic scales can't plot a zero/negative value. The
+ * tooltip keeps showing the real linear count (`ctx.parsed.x` — Chart.js
+ * still reports the untransformed data value there, only the pixel mapping
+ * changes), so only the bar-length encoding is affected, not what's read out. */
 export function renderFactsBar(canvas, countsDesc, colorMap) {
   const colors = readThemeColors();
   const labels = countsDesc.map(([label]) => label);
@@ -111,7 +123,30 @@ export function renderFactsBar(canvas, countsDesc, colorMap) {
       maintainAspectRatio: false,
       layout: { padding: { right: 28 } },
       scales: {
-        x: { beginAtZero: true, grid: { color: colors.borderRest, drawTicks: false }, ticks: { color: colors.textMuted, font: { family: FONT, size: 11 }, precision: 0 }, border: { display: false } },
+        x: {
+          type: "logarithmic",
+          min: 1,
+          grid: { color: colors.borderRest, drawTicks: false },
+          // Logarithmic scales generate a tick at every integer within each
+          // decade (1,2,3...9,10,20,30...), not just round numbers — labeling
+          // all of them reads as decimal clutter (Chart.js's own tick values
+          // for a small range aren't even whole, e.g. "1.20"/"2.50"). Standard
+          // log-axis convention: label only the power-of-10 ticks, leave the
+          // rest as unlabeled gridlines.
+          ticks: {
+            color: colors.textMuted,
+            font: { family: FONT, size: 11 },
+            // Float `log10` rounding (log10(1000) can land at 2.9999999999996)
+            // means an exact-integer check would silently drop real
+            // power-of-10 ticks — compare against the nearest integer within
+            // a tolerance instead.
+            callback: (value) => {
+              const log10 = Math.log10(value);
+              return Math.abs(log10 - Math.round(log10)) < 1e-9 ? Number(value).toLocaleString() : "";
+            },
+          },
+          border: { display: false },
+        },
         y: { grid: { display: false }, ticks: { color: colors.textSecondary, font: { family: FONT, size: 11 }, autoSkip: false }, border: { display: false } },
       },
       plugins: {
@@ -136,7 +171,17 @@ export function renderFactsBar(canvas, countsDesc, colorMap) {
  * lightened ONE parent hue across all its leaves, reading as an all-cyan
  * sunburst; that defect is gone once leaves get distinct colors instead of
  * shades of their parent. The inner (module) ring still gets its own
- * distinct color per module so the parent/child grouping stays legible. */
+ * distinct color per module so the parent/child grouping stays legible.
+ *
+ * docs/gateways/critical-hits-thumbnails.md §6.2 decision: NOT log-compressed,
+ * unlike the sibling bar/treemap structures. A sunburst's whole point is that
+ * the inner (module) ring's angle equals the sum of its own outer-ring
+ * (sub-artifact) children's angles — log-transforming only the outer ring
+ * would break that nesting invariant (the rings would visibly stop lining up
+ * at each module's boundary), and log-transforming both rings independently
+ * doesn't preserve sums either (log(a) + log(b) != log(a+b)). The bar and
+ * treemap marks are each independent (one bar/cell, no parent-sums-children
+ * relationship to preserve), so the same fix doesn't carry over cleanly here. */
 export function renderFactsSunburst(canvas, { moduleTotals, subArtifactRows, colorMap }) {
   const colors = readThemeColors();
   const moduleIndex = new Map(moduleTotals.map(([label], i) => [label, i]));
@@ -182,21 +227,32 @@ export function renderFactsSunburst(canvas, { moduleTotals, subArtifactRows, col
 }
 
 /** Facts per sub-artifact, treemap structure (UI.md §8): vendored
- * chartjs-chart-treemap, two-level tree (module → sub-artifact), rect area =
- * fact count. UI.md §8 v2.3: each sub-artifact cell takes its color from the
- * shared `colorMap` — the same category keeps the same color whether it's
- * showing as a bar, a sunburst leaf, or a treemap cell. */
+ * chartjs-chart-treemap, two-level tree (module → sub-artifact). UI.md §8
+ * v2.3: each sub-artifact cell takes its color from the shared `colorMap` —
+ * the same category keeps the same color whether it's showing as a bar, a
+ * sunburst leaf, or a treemap cell.
+ *
+ * docs/gateways/critical-hits-thumbnails.md §6.2: rect area is driven by a
+ * log-transformed `weight` field, not the raw `count` — a linear area has the
+ * same "thousands vs. tens" legibility problem the bar chart has (a browser
+ * sub-artifact's cell would otherwise swallow the whole treemap). `weight` is
+ * a display-only field computed here; the real count still drives every
+ * label/tooltip via `_data.count` (chartjs-chart-treemap stashes each tree
+ * node's original object on `raw._data`), so nothing downstream reads the
+ * transformed value as if it were a real count. `+ 1` keeps every weight
+ * positive (counts are always >= 1 here, so this never divides toward 0). */
 export function renderFactsTreemap(canvas, { rows, moduleOrder, colorMap }) {
   const colors = readThemeColors();
   const moduleIndex = new Map(moduleOrder.map((label, i) => [label, i]));
+  const weightedRows = rows.map((r) => ({ ...r, weight: Math.log2(r.count + 1) }));
 
   return new Chart(canvas, {
     type: "treemap",
     data: {
       datasets: [
         {
-          tree: rows,
-          key: "count",
+          tree: weightedRows,
+          key: "weight",
           groups: ["module", "subArtifact"],
           spacing: 1,
           borderWidth: 1,
@@ -229,7 +285,7 @@ export function renderFactsTreemap(canvas, { rows, moduleOrder, colorMap }) {
           ...glassTooltip(colors),
           callbacks: {
             title: (items) => items[0]?.raw?._data?.subArtifact ?? "",
-            label: (ctx) => `${ctx.raw?._data?.module ?? ""}: ${ctx.raw?.v ?? 0} fact(s)`,
+            label: (ctx) => `${ctx.raw?._data?.module ?? ""}: ${ctx.raw?._data?.count ?? 0} fact(s)`,
           },
         },
       },

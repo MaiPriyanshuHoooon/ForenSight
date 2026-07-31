@@ -3,6 +3,8 @@
 // scoring/judgment happens here — same collector/analyzer separation the
 // backend follows (Planning.md §2.4): this is purely a reshape for display.
 
+import { severityTier } from "./theme.js";
+
 const DATA_ELEMENT_ID = "forensight-data";
 
 // Deliberately does NOT compare against the literal placeholder-token string
@@ -202,49 +204,44 @@ export function factsBySubArtifactGrouped(facts, modules, factsByModule) {
   return rows;
 }
 
-/** Fact.cs has no per-fact Severity field yet (docs/report-data-contract.md
- * "known schema gap") — only the two-way Classification split. The same
- * conservative mapping already used for the classification badge
- * (facts-table.js) is reused here for the dashboard's severity-mix chart:
- * SystemContextMetric -> Low/informational, ThreatAnomaly -> High. Medium and
- * Critical/CSAM always read 0 until the analyzer layer starts emitting a real
- * scored severity tier — rendered honestly rather than invented client-side. */
-/** Per-module breakdown of the same conservative severity mapping, for the
- * severity-mix chart's stacked-bar structure (one bar per module). */
+/** A1 fix (docs/gateways/critical-hits-thumbnails.md §0.2): buckets by the
+ * real `Fact.Severity` 4-tier enum via theme.js's `severityTier` (falling
+ * back to its Classification-based heuristic for collector-only facts),
+ * instead of the old binary Classification-only mapping that always read
+ * Medium/Critical as 0. `CriticalCsam`/`CriticalFde`/`CriticalIoc` all count
+ * toward the single "Critical" UI tier (Fact.cs's own doc comment — three
+ * finding CLASSES on one tier, not a fifth), never split further. */
+/** Per-module breakdown of the real severity tier, for the severity-mix
+ * chart's stacked-bar structure (one bar per module). */
 export function severityMixByModule(facts, modules) {
-  const perModule = new Map(modules.map((m) => [m.Id, { low: 0, high: 0 }]));
+  const perModule = new Map(modules.map((m) => [m.Id, { low: 0, medium: 0, high: 0, critical: 0 }]));
   for (const fact of facts) {
     const bucket = perModule.get(fact.ModuleId);
     if (!bucket) continue;
-    if (fact.Classification === "ThreatAnomaly") bucket.high += 1;
-    else bucket.low += 1;
+    bucket[severityTier(fact)] += 1;
   }
   const present = modules.filter((m) => {
     const b = perModule.get(m.Id);
-    return b && (b.low > 0 || b.high > 0);
+    return b && (b.low > 0 || b.medium > 0 || b.high > 0 || b.critical > 0);
   });
   return {
     moduleLabels: present.map((m) => m.DisplayName),
     seriesByTier: {
       Low: present.map((m) => perModule.get(m.Id).low),
-      Medium: present.map(() => 0),
+      Medium: present.map((m) => perModule.get(m.Id).medium),
       High: present.map((m) => perModule.get(m.Id).high),
-      Critical: present.map(() => 0),
+      Critical: present.map((m) => perModule.get(m.Id).critical),
     },
   };
 }
 
 export function severityMixCounts(facts) {
-  let low = 0;
-  let high = 0;
-  for (const fact of facts) {
-    if (fact.Classification === "ThreatAnomaly") high += 1;
-    else low += 1;
-  }
+  const counts = { low: 0, medium: 0, high: 0, critical: 0 };
+  for (const fact of facts) counts[severityTier(fact)] += 1;
   return [
-    ["Low", low],
-    ["Medium", 0],
-    ["High", high],
-    ["Critical", 0],
+    ["Low", counts.low],
+    ["Medium", counts.medium],
+    ["High", counts.high],
+    ["Critical", counts.critical],
   ];
 }

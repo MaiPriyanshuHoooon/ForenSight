@@ -8,6 +8,7 @@ import { renderModulesOverview } from "./modules/modules-overview.js";
 import { renderSubModuleView } from "./modules/facts-table.js";
 import { renderScanIntegrity } from "./modules/scan-integrity.js";
 import { renderFilterSearch } from "./modules/filter-search.js";
+import { renderCriticalHits } from "./modules/critical-hits.js";
 import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
 import { initRouter } from "./modules/router.js";
 
@@ -52,7 +53,7 @@ function renderTemplatePreviewState(root) {
  * rule), so this order must stay in sync with sidebar.js's own
  * module/sub-artifact walk. */
 function buildViews(contentPane, { modules, factsByModule, facts, footprintEntries, scanMetadata, totalFacts, subArtifactCount, footprintCount, elevationCount }) {
-  const viewIds = new Set(["dashboard", "modules-overview", "filter-search", "scan-integrity"]);
+  const viewIds = new Set(["dashboard", "modules-overview", "critical-hits", "filter-search", "scan-integrity"]);
 
   const dashboardView = el("section", { id: "view-dashboard", class: "view" });
   contentPane.appendChild(dashboardView);
@@ -93,6 +94,13 @@ function buildViews(contentPane, { modules, factsByModule, facts, footprintEntri
       else renderSubModuleView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list });
     }
   });
+
+  // Gateway #16 — Critical Hits, a top-level view (like Filter Search/Scan
+  // Integrity): always-on, automatic, severity-scoped, sits just ahead of the
+  // opt-in Filter Search in both sidebar and print order.
+  const criticalHitsView = el("section", { id: "view-critical-hits", class: "view" });
+  contentPane.appendChild(criticalHitsView);
+  renderCriticalHits(criticalHitsView, { facts });
 
   // Gateway #13 — global Filter Search, a top-level view (like Scan Integrity).
   const filterSearchView = el("section", { id: "view-filter-search", class: "view" });

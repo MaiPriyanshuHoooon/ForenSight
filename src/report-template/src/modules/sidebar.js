@@ -240,6 +240,20 @@ export function renderSidebar(container, { modules, factsByModule }) {
     modulesTree.appendChild(el("div", { class: "px-0" }, [parentRow, childList]));
   });
 
+  // --- Critical Hits (Gateway #16): a top-level nav entry, right ahead of
+  // Filter Search — always-on/automatic/severity-scoped, vs. Filter Search's
+  // opt-in/ad-hoc/all-severity search. Plain flat link, same treatment. ---
+  const criticalHitsLink = el(
+    "a",
+    {
+      href: "#critical-hits",
+      class: `nav-flat-link flex items-center gap-2 mx-2 px-3 py-2 rounded-lg transition-colors duration-200 shrink-0 ${NAV_ROW_TEXT}`,
+      dataset: { role: "view-link", view: "critical-hits" },
+    },
+    [el("span", { class: "nav-label" }, "Critical Hits")]
+  );
+  nav.appendChild(criticalHitsLink);
+
   // --- Filter Search (Gateway #13): a top-level nav entry — the cross-module
   // "filter every collected fact by term" view, distinct from each sub-table's
   // own local search box. Plain flat link, same treatment as Scan Integrity. ---

@@ -11,6 +11,29 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+    <!-- Gateway #16 (docs/gateways/critical-hits-thumbnails.md §4.7): the Critical Hits thumbnail
+         pass (ThumbnailStage.cs) decodes + downscales flagged image files — i.e. it feeds an image
+         codec raw seized-media bytes, so the version pin is a security decision, not housekeeping.
+
+         PINNED to 2.1.11, NOT the 2.1.8 the gateway doc named. 2.1.8 carries four open advisories,
+         ALL in the GIF decoder and all directly in this stage's threat model: CVE-2024-41131 /
+         CVE-2025-27598 (out-of-bounds WRITE, both High) and CVE-2024-41132 / CVE-2025-54575
+         (excessive allocation, infinite loop, both Moderate). 2.1.11 is the fixed 2.x release and
+         clears all four. Deliberately NOT 3.x: that line relicensed to the Six Labors Split License
+         (commercial terms above a revenue threshold) — 2.x stays Apache-2.0, which is what the §17
+         bundle-licence audit requires, and it keeps unification with NPOI 2.7.1's transitive copy on
+         the same 2.x line. Still pure-managed, no native assets, so the single-file publish is intact.
+         MIRROR ACTION: ~/nuget-offline holds only sixlabors.imagesharp.2.1.8.nupkg — add
+         sixlabors.imagesharp.2.1.11.nupkg or an offline restore will fall back to the vulnerable pin.
+         ThumbnailStage's own Identify-then-dimension-cap guard is exactly the workaround CVE-2024-41132
+         documents, but it does NOT cover the two OOB writes — the version bump is what covers those.
+
+         It lives HERE rather than in ForenSight.Modules because the stage is an
+         unconditional part of ScanRunner's report-write path (like ReportGenerator), not an opt-in
+         module capability — an injected seam (ILicenseGate/IContentIndexExporter style) would be an
+         interface with one implementation that every CLI/GUI/test call site must remember to pass or
+         silently lose the feature. -->
+    <PackageReference Include="SixLabors.ImageSharp" Version="2.1.11" />
   </ItemGroup>
 
   <!-- Static HTML report shell, built manually from src/report-template (npm run build)

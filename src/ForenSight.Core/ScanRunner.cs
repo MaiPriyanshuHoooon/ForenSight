@@ -254,6 +254,17 @@ public static class ScanRunner
             }
         }
 
+        // Gateway #16 (docs/gateways/critical-hits-thumbnails.md §5 Option B, §6.1): the Critical Hits
+        // thumbnail pass. Strictly AFTER every analyzer (severity is final — a collector never knows it)
+        // and BEFORE facts.json/report.html are serialized, so the embedded base64 previews ride the
+        // normal Fields dictionary into both. Deliberately placed AFTER the content-index export above:
+        // ContentIndexModel.BuildBody indexes every non-empty field VALUE, so an FTS index built from
+        // thumbnail-bearing facts would swallow megabytes of base64 as searchable "text". Runs in both
+        // Live Triage and Lab Mode (§6.1.6 — a report-render step, not a target-facing collection pass).
+        // Fails per-file, never per-batch: a fact whose file is missing/oversized/undecodable is simply
+        // returned unmodified, with no ThumbnailBase64 key at all.
+        allFacts = ThumbnailStage.Attach(allFacts, footprint, cancellationToken);
+
         var factsPath = Path.Combine(output, "facts.json");
         var footprintPath = Path.Combine(output, "footprint.json");
 

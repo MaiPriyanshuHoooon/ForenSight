@@ -1,5 +1,6 @@
 import { el, clear } from "./dom.js";
 import { expand, boundaryIncludes, CONCEPTS, HIGH_VALUE } from "./smart-match.js";
+import { severityBadge, severityTier } from "./theme.js";
 
 // Gateway #13 — Filter Search (docs/gateways/filter-search-live-triage.md, Option B + smart-match
 // amendment). The report's cross-module "curate every row mentioning X, now" view: one term, one
@@ -94,9 +95,7 @@ function matchCard(fact, hl) {
   const header = el("div", { class: "flex flex-wrap items-center gap-2 mb-1.5" }, [
     el("span", { class: "text-[13px] font-medium text-text-primary" }, mark(fact.SubArtifact ?? "—")),
     el("span", { class: "text-[11px] text-text-muted" }, mark(fact.ModuleId ?? "")),
-    fact.Classification === "ThreatAnomaly"
-      ? el("span", { class: "text-[10px] font-medium uppercase tracking-[0.5px] px-2 py-0.5 rounded-full severity-high" }, "Anomaly")
-      : null,
+    severityBadge(severityTier(fact)),
   ]);
   const fields = Object.entries(fact.Fields ?? {})
     .filter(([, v]) => v != null && v !== "")

@@ -3,22 +3,8 @@ import { chartCard } from "./kebab.js";
 import { statTile, widgetCard } from "./widgets.js";
 import { collectColumns, pickFilterFields, pickTimestampField } from "./data.js";
 import { renderFactsBar, renderCategoryDonut, renderCategoryTreemap } from "./charts.js";
-import { categoricalColorMap, categoricalColorFor } from "./theme.js";
+import { categoricalColorMap, categoricalColorFor, severityBadge, highestSeverityTier } from "./theme.js";
 import { makeColumnsResizable, estimateColumnWidth } from "./resizable-table.js";
-
-function classificationBadge(classification) {
-  // Fact.cs has no per-anomaly severity field yet (docs/report-data-contract.md
-  // "known schema gap"): SystemContextMetric maps to the locked Low/informational
-  // slate token (that IS what slate means per UI.md §1), ThreatAnomaly falls back
-  // to the locked High/rose token as a conservative default until an analyzer
-  // starts emitting a real severity tier to branch on.
-  const isAnomaly = classification === "ThreatAnomaly";
-  return el(
-    "span",
-    { class: `text-[10px] font-medium uppercase tracking-[0.5px] px-2 py-0.5 rounded-full ${isAnomaly ? "severity-high" : "severity-low"}` },
-    isAnomaly ? "Anomaly" : "Context"
-  );
-}
 
 /** One truncated table cell (UI.md §4 v2.4 items 8-9): a data value renders
  * as ONE line, ellipsis-truncated — `truncate` (Tailwind's nowrap + hidden
@@ -267,7 +253,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts 
   container.appendChild(
     el("div", { class: "flex flex-wrap items-center gap-2 mb-1" }, [
       el("h1", { class: "text-[30px] font-semibold text-text-primary" }, subArtifact),
-      classificationBadge(facts[0]?.Classification),
+      severityBadge(highestSeverityTier(facts)),
       el("span", { class: "text-[13px] text-text-muted ml-auto" }, `${facts.length} fact(s)`),
     ])
   );

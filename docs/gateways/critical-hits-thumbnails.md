@@ -265,6 +265,36 @@ deferred as a possible separate future gateway, not folded into this one.
 6. **Availability:** both Live Triage and Lab Mode (it's a report-render step, not a target-facing
    collection pass — the Live-Triage-fast pillar doesn't constrain it).
 
+### 6.2 Added scope (user, 2026-07-31): Dashboard chart-legibility fix
+
+Bundled into this gateway alongside the A1 fix, for the same reason (small, contained, touches the
+same report-frontend files this gateway already opens). Real problem, found by the user reviewing the
+Gateway #15 demo report: the Dashboard's "Facts collected per sub-artifact" chart
+(`dashboard.js`/`charts.js` — `renderFactsBar`/`renderFactsSunburst`/`renderFactsTreemap`) plots every
+sub-artifact from every module on one shared **linear** scale. Browser artifacts (history/downloads/
+cookies/autofill/logins/search-terms) routinely produce thousands of rows per sub-artifact; most other
+modules produce tens or hundreds. On a linear axis the small bars don't just look smaller, they
+disappear — one category can visually consume 75%+ of the chart, making the rest look like the tool
+barely collected anything else, when it isn't true.
+
+**Locked fix:**
+1. **Log-scale the chart's value axis** (the bar chart's `x` scale, since it's a horizontal bar via
+   `indexAxis: "y"`) instead of linear — compresses the dynamic range so a 40-count module and a
+   10,000-count module are both visibly present on the same chart. Tooltips keep showing the real
+   linear count; only the axis/bar-length encoding changes. Applies to the sunburst/treemap structures
+   too where an analogous area/angle compression makes sense (a treemap's rect-area-by-count already has
+   this exact problem — a log-transformed weight, not raw count, as the `key` driving cell area is the
+   natural equivalent fix there).
+2. **No Top-N/"Other" capping — every module must remain visible on the top-level Dashboard chart**,
+   explicitly rejected by the user. If full per-sub-artifact granularity is still visually busy even
+   after log-scaling, aggregate to **one bar per MODULE** (not per sub-artifact) on the top-level
+   Dashboard view as the fallback — every module still gets its own bar, nothing is dropped or bucketed
+   away, and per-sub-artifact detail remains one click away via the existing per-module drill-down page
+   (`renderModuleDashboard`, already built) which is unaffected by this change.
+3. Confirm at plan time whether the module-level or sub-artifact-level view becomes the DEFAULT
+   top-level Dashboard chart (both must exist and be reachable; this locks that everything is visible
+   in whichever is the default, not which granularity wins by default).
+
 Build sequencing: this is queued **first** of the three 2026-07-31 gateways (#16 → #17 → #18).
 
 ---

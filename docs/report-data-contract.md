@@ -64,7 +64,8 @@ used for this payload -- the frontend parser assumes PascalCase throughout.
   "ModuleId": "crossplatform.osmetrics",
   "SubArtifact": "Saved Wi-Fi Passwords",
   "Classification": "SystemContextMetric",   // or "ThreatAnomaly"
-  "Fields": { "ssid": "CorpGuest", "password": "hunter2-guest-key" }  // ordered, values may be null
+  "Fields": { "ssid": "CorpGuest", "password": "hunter2-guest-key" },  // ordered, values may be null
+  "Severity": null   // or "Low" | "Medium" | "High" | "CriticalCsam" | "CriticalFde" | "CriticalIoc"
 }
 ```
 
@@ -76,15 +77,17 @@ used for this payload -- the frontend parser assumes PascalCase throughout.
   `password` (case-insensitive key match) behind a reveal control -- see UI.md's "sensitive
   material" note in the facts explorer. No backend change needed for this; it's a frontend
   rendering rule keyed on field name.
-- **Known schema gap, documented rather than worked around:** `Fact` has no severity field --
-  only the two-way `Classification` split. This phase every fact is `SystemContextMetric`
-  (Gateway Review #1's OS-metrics collectors don't score). The frontend's classification badge
-  maps `SystemContextMetric` -> the locked "Low / informational" slate token and
-  `ThreatAnomaly` -> the locked "High" rose token as a conservative default, since there is
-  nowhere yet to read a real Low/Medium/High/Critical tier from. When the analyzer layer starts
-  emitting scored `ThreatAnomaly` facts, add a `Severity` field to `Fact` (or a parallel
-  analyzer-output type) and this doc + the frontend's badge mapping need a follow-up pass
-  together -- don't let severity get silently inferred client-side from anything else.
+- `Severity` (`JsonStringEnumConverter<Severity>` string form, `src/ForenSight.Core/Fact.cs`) is
+  the real 4-UI-tier field -- **this shipped with Gateways #4-6 (keyword/hash matching,
+  encryption/FDE, live IoC)**; the "known schema gap" note that used to live here is stale and
+  removed. Collectors never set it (it stays `null` on every collector-emitted fact); only an
+  analyzer sets it, always alongside `Classification: "ThreatAnomaly"`. `CriticalCsam` /
+  `CriticalFde` / `CriticalIoc` are three distinct finding CLASSES on the single Critical UI
+  tier, not three more tiers on top of Low/Medium/High (see the enum's own doc comment). The
+  frontend's tier resolution (`src/report-template/src/modules/theme.js`'s `severityTier`) reads
+  `Severity` when present and only falls back to the old Classification-based heuristic
+  (`ThreatAnomaly` -> High, `SystemContextMetric` -> Low) for facts where `Severity` is
+  null/absent -- i.e. every collector-only fact, and any older payload predating this field.
 
 ### `FootprintEntries[]` -- mirrors `FootprintEntry.cs` exactly
 
@@ -104,7 +107,9 @@ entry's elapsed-time position).
 
 ## What the frontend deliberately does NOT ask for
 
-- No `Severity` on `Fact` (see gap note above) -- not invented client-side.
+- No severity tier invented client-side beyond the `Severity` -> Classification fallback chain
+  documented above -- a fact with no `Severity` and `Classification: "SystemContextMetric"` is
+  never promoted to Medium/High/Critical by any frontend heuristic.
 - No aggregate counts (facts-per-module, footprint-per-kind, etc.) -- the frontend computes
   every chart/table grouping from the raw `Facts`/`FootprintEntries` arrays. Keeps the contract
   small and the backend from having to keep two representations in sync.

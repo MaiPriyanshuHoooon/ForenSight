@@ -36,6 +36,15 @@ export function renderDashboard(container, { modules, factsByModule, facts, tota
   // a sub-artifact's color never changes when the ⋮ menu switches structure.
   const factsColorMap = categoricalColorMap(subArtifactRows.map((r) => r.subArtifact));
 
+  // docs/gateways/critical-hits-thumbnails.md §6.2: an explicit "one bar per
+  // MODULE" aggregate, reachable alongside bar/sunburst/treemap via the same
+  // ⋮ switcher — never Top-N/"Other" capping (every module stays visible
+  // either way). Sub-artifact-level bar stays the DEFAULT structure (locked
+  // decision — least change, most granular, and now legible via log-scale);
+  // this is an additional option, not a replacement.
+  const moduleCountsDesc = [...moduleTotals].sort((a, b) => b[1] - a[1]);
+  const moduleColorMap = categoricalColorMap(moduleCountsDesc.map(([label]) => label));
+
   const factsCard =
     factsCounts.length === 0
       ? emptyChartCard("Facts collected per sub-artifact", "No facts collected this scan.")
@@ -46,10 +55,12 @@ export function renderDashboard(container, { modules, factsByModule, facts, tota
             { id: "bar", label: "Bar" },
             { id: "sunburst", label: "Sunburst" },
             { id: "treemap", label: "Treemap" },
+            { id: "module-bar", label: "By module" },
           ],
           render: (id, canvas) => {
             if (id === "sunburst") return renderFactsSunburst(canvas, { moduleTotals, subArtifactRows, colorMap: factsColorMap });
             if (id === "treemap") return renderFactsTreemap(canvas, { rows: subArtifactRows, moduleOrder: moduleTotals.map(([label]) => label), colorMap: factsColorMap });
+            if (id === "module-bar") return renderFactsBar(canvas, moduleCountsDesc, moduleColorMap);
             return renderFactsBar(canvas, factsCounts, factsColorMap);
           },
         });

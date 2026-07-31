@@ -1,3 +1,5 @@
+import { el } from "./dom.js";
+
 // Single source of truth for color values used outside CSS (Chart.js draws to
 // a <canvas>, so it needs real color strings, not classes). Reads Tailwind's
 // generated custom properties off :root instead of duplicating the UI.md hex
@@ -138,4 +140,67 @@ export function severityPalette() {
     { tier: "High", color: severityColor("high") },
     { tier: "Critical", color: severityColor("critical") },
   ];
+}
+
+// --- A1 fix (docs/gateways/critical-hits-thumbnails.md §0.2): the single
+// place that resolves a Fact to one of the four fixed UI.md §1 severity
+// tiers, and the single badge/highest-tier helpers built on top of it.
+// Every call site that used to branch on `Fact.Classification`
+// (`SystemContextMetric`/`ThreatAnomaly`, a collector-set binary — never the
+// real severity) routes through here instead: facts-table.js's sub-module
+// header badge, filter-search.js's match-card badge, and critical-hits.js's
+// filter + row badge all call `severityTier`/`severityBadge` rather than
+// re-deriving the mapping three separate times.
+
+/** Resolves one Fact to a lowercase tier key ("low"|"medium"|"high"|
+ * "critical") matching the CSS classes in style.css (`severity-<tier>`).
+ * `Fact.Severity` (the real 4-tier enum, set only by analyzers — collectors
+ * leave it null/absent) wins when present. `CriticalCsam`/`CriticalFde`/
+ * `CriticalIoc` are three distinct finding CLASSES on the SAME Critical UI
+ * tier (Fact.cs's own doc comment), never split into extra tiers here.
+ * Facts with no `Severity` at all (plain collector facts, or older payloads
+ * from before Severity existed) fall back to the same conservative
+ * Classification-based heuristic the old badge used, so they still render
+ * sanely: `ThreatAnomaly` -> high, `SystemContextMetric` -> low. */
+export function severityTier(fact) {
+  switch (fact?.Severity) {
+    case "Medium":
+      return "medium";
+    case "High":
+      return "high";
+    case "CriticalCsam":
+    case "CriticalFde":
+    case "CriticalIoc":
+      return "critical";
+    case "Low":
+      return "low";
+    default:
+      return fact?.Classification === "ThreatAnomaly" ? "high" : "low";
+  }
+}
+
+const TIER_LABEL = { low: "Low", medium: "Medium", high: "High", critical: "Critical" };
+
+/** The one fixed-tier badge markup (UI.md §1) — same visual language
+ * (`severity-<tier>` from style.css) wherever a severity needs to render. */
+export function severityBadge(tier) {
+  return el(
+    "span",
+    { class: `text-[10px] font-medium uppercase tracking-[0.5px] px-2 py-0.5 rounded-full severity-${tier}` },
+    TIER_LABEL[tier] ?? "Low"
+  );
+}
+
+const TIER_RANK = { low: 0, medium: 1, high: 2, critical: 3 };
+
+/** Highest tier present across a set of facts — for a badge that represents
+ * a whole sub-artifact (many facts, each independently tiered) rather than
+ * one fact. */
+export function highestSeverityTier(facts) {
+  let best = "low";
+  for (const fact of facts) {
+    const tier = severityTier(fact);
+    if (TIER_RANK[tier] > TIER_RANK[best]) best = tier;
+  }
+  return best;
 }
