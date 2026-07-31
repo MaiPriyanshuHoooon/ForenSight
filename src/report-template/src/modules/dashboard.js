@@ -30,11 +30,13 @@ export function renderDashboard(container, { modules, factsByModule, facts, tota
   const factsCounts = countFactsBySubArtifact(facts);
   const moduleTotals = factsByModuleTotal(facts, modules);
   const subArtifactRows = factsBySubArtifactGrouped(facts, modules, factsByModule);
-  // Sized off whichever of the two bar structures has more rows (sub-artifact
-  // vs. module) — sizing off `factsCounts.length` alone left the "By module"
-  // structure's much-shorter bar list rendered in an oversized, mostly-empty
-  // card (chartCard has no per-structure height, so one height must fit both).
-  const factsChartHeight = Math.min(420, Math.max(240, Math.max(factsCounts.length, moduleTotals.length) * 24));
+  // chartCard has no per-structure height (one canvas height serves whichever
+  // structure is active), so this is sized off the DEFAULT structure's row
+  // count — module-level, now that "By module" is the default and what the
+  // print canvas always uses (see the structures array below). Sizing off
+  // the busier sub-artifact list instead would render the actual default
+  // view in an oversized, mostly-empty card.
+  const factsChartHeight = Math.min(420, Math.max(240, moduleTotals.length * 24));
   // UI.md §8 v2.3 categorical color rule: one label -> color map, built from
   // the module-grouped (canonical) order, shared by all three structures so
   // a sub-artifact's color never changes when the ⋮ menu switches structure.

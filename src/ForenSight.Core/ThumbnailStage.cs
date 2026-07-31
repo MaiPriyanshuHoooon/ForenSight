@@ -1,4 +1,7 @@
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Gif;
+using SixLabors.ImageSharp.Formats.Tiff;
+using SixLabors.ImageSharp.Metadata;
 using SixLabors.ImageSharp.Processing;
 
 namespace ForenSight.Core;
@@ -22,9 +25,11 @@ namespace ForenSight.Core;
 /// returned untouched with NO <c>ThumbnailBase64</c> key at all (absent, not null), so a consumer's
 /// <c>Fields?.["ThumbnailBase64"]</c> lookup degrades cleanly to "no preview".
 ///
-/// HOSTILE INPUT (§4.6): every byte decoded here is seized-media/attacker-controlled. Three belts —
-/// a source-byte cap, a declared-pixel cap enforced from the header via <see cref="Image.Identify(Stream)"/>
-/// BEFORE any full decode (the decompression-bomb pattern: tiny file, enormous declared canvas), and
+/// HOSTILE INPUT (§4.6): every byte decoded here is seized-media/attacker-controlled. Belts — a
+/// source-byte cap, a declared-pixel cap enforced from the header via <see cref="Image.Identify(Stream)"/>
+/// BEFORE any full decode, forced first-frame-only decoding (security-audit gate round 2 — see
+/// <see cref="FirstFrameOnly"/>), a per-file wall-clock watchdog (see <see cref="RenderDeadline"/>),
+/// a total-embedded-bytes budget across the whole scan (see <see cref="MaxTotalEmbeddedBytes"/>), and
 /// per-file (never per-batch) exception containment. One malicious file loses its own thumbnail and
 /// nothing else — it never aborts the report.
 ///
@@ -59,9 +64,65 @@ public static class ThumbnailStage
     private const int MaxEdge = 200;
 
     /// <summary>
-    /// Returns <paramref name="facts"/> with a thumbnail attached to every qualifying fact, and every
-    /// other fact passed through by reference. Runs in both Live Triage and Lab Mode (§6.1.6 — this is
-    /// a report-render step, not a target-facing collection pass, so <c>labMode</c> does not gate it).
+    /// Security-audit gate (Gateway #16 round 2, blocking finding #3): a <see cref="File.Exists"/> +
+    /// <see cref="FileStream"/> open on a FIFO with no writer, or a hung network mount for a live
+    /// target, blocks inside the OS <c>open(2)</c> syscall with NO cooperative cancellation possible —
+    /// a <see cref="CancellationToken"/> cannot interrupt a blocking syscall already in flight. This is
+    /// the identical unmitigable-hang shape this codebase already solved for OpenMcdf's CFB
+    /// directory-cycle infinite loop (<c>LnkJumpListCollector.RunCfbParseWithWatchdog</c> /
+    /// <c>ContentExtractionModule</c>'s own CFB watchdog) — the same fix is reused here, not
+    /// reinvented: the whole open+decode runs on a background <see cref="Task"/> with a hard
+    /// wall-clock deadline. Past the deadline the Task is abandoned (its eventual fault is observed so
+    /// it can never surface as an unobserved-task-exception crash later) and this ONE file is skipped,
+    /// disclosed, and the scan moves on.
+    /// </summary>
+    private static readonly TimeSpan RenderDeadline = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Security-audit gate (Gateway #16 round 2, blocking finding #1): <see cref="Image.Identify(Stream)"/>'s
+    /// declared <c>Width</c>/<c>Height</c> are the FIRST-FRAME/logical-screen dimensions only —
+    /// ImageSharp 2.1.x exposes no frame count from a header-only sniff. A multi-frame GIF/TIFF decodes
+    /// EVERY frame on <see cref="Image.Load(Stream)"/> regardless of what <c>Identify</c> reported, so
+    /// <see cref="MaxSourcePixels"/> measured one frame while <c>Load</c> allocated N of them — verified
+    /// PoC: a 1.6MB / 36-declared-megapixel GIF decoded 2.16 BILLION actual pixels across 60 frames,
+    /// 12.5s CPU, 1.5GB RSS, comfortably inside both belts as originally written. A thumbnail is a
+    /// single still by definition, so forcing first-frame-only decoding for the two multi-frame formats
+    /// this stage can reach loses nothing and closes the gap at its root (the wrong quantity was being
+    /// measured) rather than bolting on a separate frame-count re-check.
+    /// </summary>
+    private static readonly Configuration FirstFrameOnly = CreateFirstFrameOnlyConfiguration();
+
+    /// <summary>
+    /// Security-audit gate (Gateway #16 round 2, medium finding #4): the per-file caps above bound ONE
+    /// thumbnail; nothing bounded how MANY qualifying facts a scan could produce. Hash-set-match facts
+    /// are cheap to mass-produce on a seized device (plant N flagged images), and each embedded
+    /// thumbnail is materialized three times downstream (in-memory <c>allFacts</c>, facts.json,
+    /// report.html) — thousands of ~150KB base64 payloads inflates the report into the GB range and can
+    /// OOM the analyst's browser. A total-embedded-BYTES budget, not a total-count budget, since output
+    /// SIZE is what actually threatens memory, not fact count — mirrors the disclosed-not-silent
+    /// soft-cap pattern this codebase already uses elsewhere (<c>HashsetLoader.MaxHashsetEntries</c>,
+    /// <c>--index-soft-cap-mb</c>). Once exceeded, remaining qualifying facts fall back to badge-only
+    /// rows (no thumbnail attempted) for the rest of this scan — disclosed once, not per-fact.
+    /// </summary>
+    // internal + mutable (not const) purely as a test seam — same idiom as
+    // HashsetLoader.MaxHashsetFileBytes/MaxHashsetEntries: tests temporarily lower this to prove the
+    // budget-cutoff path deterministically and fast, without materializing dozens of MB of real
+    // thumbnails. Production callers never touch this.
+    internal static long MaxTotalEmbeddedBytes = 64L * 1024 * 1024;
+
+    private static Configuration CreateFirstFrameOnlyConfiguration()
+    {
+        var config = Configuration.Default.Clone();
+        config.ImageFormatsManager.SetDecoder(GifFormat.Instance, new GifDecoder { DecodingMode = FrameDecodingMode.First });
+        config.ImageFormatsManager.SetDecoder(TiffFormat.Instance, new TiffDecoder { DecodingMode = FrameDecodingMode.First });
+        return config;
+    }
+
+    /// <summary>
+    /// Returns <paramref name="facts"/> with a thumbnail attached to every qualifying fact (up to the
+    /// aggregate <see cref="MaxTotalEmbeddedBytes"/> budget), and every other fact passed through by
+    /// reference. Runs in both Live Triage and Lab Mode (§6.1.6 — this is a report-render step, not a
+    /// target-facing collection pass, so <c>labMode</c> does not gate it).
     /// </summary>
     public static List<Fact> Attach(IReadOnlyList<Fact> facts, FootprintLog footprint, CancellationToken cancellationToken)
     {
@@ -69,10 +130,40 @@ public static class ThumbnailStage
         ArgumentNullException.ThrowIfNull(footprint);
 
         var result = new List<Fact>(facts.Count);
+        long totalEmbeddedBytes = 0;
+        var budgetExhausted = false;
         foreach (var fact in facts)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            result.Add(WithThumbnail(fact, footprint) ?? fact);
+
+            if (budgetExhausted)
+            {
+                result.Add(fact);
+                continue;
+            }
+
+            var withThumbnail = WithThumbnail(fact, footprint);
+            if (withThumbnail is null)
+            {
+                result.Add(fact);
+                continue;
+            }
+
+            var base64Length = withThumbnail.Fields.TryGetValue(ThumbnailField, out var b64) ? b64?.Length ?? 0 : 0;
+            if (totalEmbeddedBytes + base64Length > MaxTotalEmbeddedBytes)
+            {
+                budgetExhausted = true;
+                footprint.Record(FootprintKind.Other, ModuleId,
+                    $"Critical Hits thumbnail: total embedded-thumbnail budget ({MaxTotalEmbeddedBytes / (1024 * 1024)}MB " +
+                    "base64) reached — remaining qualifying facts in this scan will not get a thumbnail (badge-only " +
+                    "rows in the Critical Hits view), to bound report-file and browser memory on a target with many " +
+                    "flagged images.");
+                result.Add(fact); // unmodified — the render already ran (and was already footprint-disclosed) but its output is discarded to stay under budget
+                continue;
+            }
+
+            totalEmbeddedBytes += base64Length;
+            result.Add(withThumbnail);
         }
         return result;
     }
@@ -92,7 +183,7 @@ public static class ThumbnailStage
         if (!File.Exists(path))
             return null;
 
-        var (base64, mime) = TryRender(path, footprint);
+        var (base64, mime) = RenderWithWatchdog(path, footprint);
         if (base64 is null)
             return null;
 
@@ -104,18 +195,114 @@ public static class ThumbnailStage
         return fact with { Fields = fields };
     }
 
-    /// <summary>Per-FILE containment (§4.6 belt 3) plus the §4.5 footprint disclosure: one entry per
-    /// file this stage actually opened, stating the outcome. This read is an ADDITIONAL target touch
-    /// beyond whatever the emitting analyzer already did (neither EncryptionFileTriage — 4KB header
-    /// only — nor KeywordHashAnalyzerModule — streamed hash, buffer not retained — still holds these
-    /// bytes by the time this stage runs), so it is disclosed, never silent.</summary>
-    private static (string? Base64, string? Mime) TryRender(string path, FootprintLog footprint)
+    /// <summary>One render attempt's result. <see cref="Opened"/> is true only once the
+    /// <see cref="FileStream"/> constructor actually succeeded — distinguishes "read the file, decode
+    /// failed" from "never got a handle at all" (security-audit gate, low finding #5: logging "opened…
+    /// READ-ONLY" for a file that was never actually opened asserts a target read that never
+    /// happened).</summary>
+    private readonly record struct RenderOutcome(string? Base64, string? Mime, bool Opened, string Detail);
+
+    /// <summary>Runs <see cref="Render"/> under the <see cref="RenderDeadline"/> watchdog (see that
+    /// field's doc comment) and performs the §4.5 footprint disclosure — one entry per file this stage
+    /// actually attempted, stating the real outcome. This read is an ADDITIONAL target touch beyond
+    /// whatever the emitting analyzer already did (neither EncryptionFileTriage — 4KB header only —
+    /// nor KeywordHashAnalyzerModule — streamed hash, buffer not retained — still holds these bytes by
+    /// the time this stage runs), so it is disclosed, never silent.</summary>
+    private static (string? Base64, string? Mime) RenderWithWatchdog(string path, FootprintLog footprint)
     {
-        string outcome;
-        (string? Base64, string? Mime) rendered = default;
+        var task = Task.Run(() => Render(path));
+        if (!task.Wait(RenderDeadline))
+        {
+            footprint.Record(FootprintKind.Other, ModuleId,
+                $"Critical Hits thumbnail: attempted to open '{Sanitize(path)}' — exceeded the " +
+                $"{RenderDeadline.TotalSeconds:0}s wall-clock time budget (a hung mount, a FIFO with no " +
+                "writer, or a crafted multi-frame/oversized image are the realistic causes; a blocking " +
+                "open(2)/decode has no cooperative-cancellation path once entered) — abandoned and " +
+                "skipped, no thumbnail. The abandoned attempt may continue running on its own worker " +
+                "thread until process exit (documented residual risk — same posture this codebase's " +
+                "other CFB-parse watchdog already takes for the identical unmitigable-hang shape).");
+            // Observe the eventual fault so it never surfaces as an unobserved-task-exception crash.
+            _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+            return default;
+        }
+
+        var outcome = task.Result;
+        // Honesty on BOTH axes (security-audit gate, blocking finding #2 + low finding #5): only claim
+        // "opened" when a handle actually existed, and never claim a timestamp guarantee this read path
+        // cannot make — a plain read has no O_NOATIME-equivalent on this codebase's FileStream usage, so
+        // atime MAY move depending on OS/mount policy (strictatime/relatime/noatime); mtime/ctime cannot
+        // move under a read-only handle and that part of the old claim was correct.
+        var verb = outcome.Opened ? "opened" : "attempted to open";
+        footprint.Record(FootprintKind.Other, ModuleId,
+            $"Critical Hits thumbnail: {verb} '{Sanitize(path)}' READ-ONLY for a bounded preview render " +
+            "(additional target read beyond the emitting analyzer's; may update the file's last-access " +
+            "time depending on OS/mount policy — no O_NOATIME-equivalent on this read path — mtime/ctime " +
+            $"unchanged) — {outcome.Detail}.");
+        return (outcome.Base64, outcome.Mime);
+    }
+
+    private static RenderOutcome Render(string path)
+    {
+        var opened = false;
         try
         {
-            rendered = Render(path, out outcome);
+            // Read-only open with the same share mode every other read-only open in this codebase uses
+            // (see EncryptionFileTriage.TryReadHeader) — never blocks the target's own writers/deleters,
+            // never opens for write, never mutates mtime/ctime.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            opened = true;
+
+            if (stream.Length == 0 || stream.Length > MaxSourceBytes)
+                return new RenderOutcome(null, null, opened,
+                    $"{stream.Length:N0} bytes is outside the 0 < n <= {MaxSourceBytes / (1024 * 1024)}MB " +
+                    "source-size window — not decoded, no thumbnail");
+
+            // Header-only sniff FIRST: format + declared (first-frame) dimensions without allocating
+            // the full pixel buffer.
+            var info = Image.Identify(FirstFrameOnly, stream, out var format);
+            if (info is null)
+                return new RenderOutcome(null, null, opened, "no recognised image format in the header — no thumbnail");
+
+            var declaredPixels = (long)info.Width * info.Height;
+            if (declaredPixels > MaxSourcePixels)
+                return new RenderOutcome(null, null, opened,
+                    $"declared canvas {info.Width}x{info.Height} ({declaredPixels:N0}px) exceeds the " +
+                    $"{MaxSourcePixels:N0}px decode cap (decompression-bomb guard) — not decoded, no thumbnail");
+
+            stream.Position = 0;
+            // FirstFrameOnly (see that field's doc comment): forces the GIF/TIFF decoders to materialize
+            // exactly one frame regardless of how many the source declares — the fix for blocking finding
+            // #1, not just a cap re-check.
+            using var image = Image.Load(FirstFrameOnly, stream);
+
+            // ResizeMode.Max preserves aspect ratio and fits inside the box; the guard stops a small image
+            // being UPSCALED into a bigger base64 payload than the original.
+            if (Math.Max(image.Width, image.Height) > MaxEdge)
+                image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(MaxEdge, MaxEdge) }));
+
+            // §6.1.3: JPEG, or PNG when the source carries alpha (a JPEG re-encode flattens transparency
+            // to black). IImageInfo.PixelType.AlphaRepresentation is NOT usable for this — ImageSharp 2.x
+            // leaves it null ("unknown") for every format including RGBA PNGs, verified — so alpha is
+            // inferred from the detected format plus the header bit depth, both of which ARE reliable.
+            // ponytail: GIF/WebP/TIFF are assumed alpha-capable rather than probed, so an opaque one gets a
+            // slightly larger PNG thumbnail than it needs. Erring toward PNG only costs bytes; erring toward
+            // JPEG would silently black out real transparency. Probe per-format if payload size ever bites.
+            var hasAlpha = format?.DefaultMimeType switch
+            {
+                "image/png" => info.PixelType?.BitsPerPixel is 32 or 64, // RGBA/RGBA64; 24/48 = opaque RGB
+                "image/gif" or "image/webp" or "image/tiff" => true,
+                _ => false, // JPEG/BMP/PBM/TGA carry no alpha channel
+            };
+
+            using var mem = new MemoryStream();
+            if (hasAlpha)
+                image.SaveAsPng(mem);
+            else
+                image.SaveAsJpeg(mem);
+
+            var detail = $"{info.Width}x{info.Height} -> {image.Width}x{image.Height} " +
+                         $"{(hasAlpha ? "PNG" : "JPEG")} thumbnail embedded ({mem.Length:N0} bytes)";
+            return new RenderOutcome(Convert.ToBase64String(mem.GetBuffer(), 0, (int)mem.Length), hasAlpha ? "image/png" : "image/jpeg", opened, detail);
         }
         catch (Exception ex)
         {
@@ -123,85 +310,27 @@ public static class ThumbnailStage
             // with an image extension (§0.1 — expected, not an error), an unreadable/locked file, or an
             // ImageSharp decoder refusing the bytes. All degrade to "no thumbnail on this fact"; the
             // other facts' thumbnails and the report itself are unaffected.
-            outcome = $"not decodable as an image ({ex.GetType().Name}) — no thumbnail";
+            return new RenderOutcome(null, null, opened, $"not decodable as an image ({ex.GetType().Name}) — no thumbnail");
         }
-
-        footprint.Record(FootprintKind.Other, ModuleId,
-            $"Critical Hits thumbnail: opened '{Sanitize(path)}' READ-ONLY for a bounded preview render " +
-            $"(additional target read beyond the emitting analyzer's; no timestamp mutation) — {outcome}.");
-        return rendered;
-    }
-
-    private static (string? Base64, string? Mime) Render(string path, out string outcome)
-    {
-        // Read-only open with the same share mode every other read-only open in this codebase uses
-        // (see EncryptionFileTriage.TryReadHeader) — never blocks the target's own writers/deleters,
-        // never opens for write, never mutates atime/mtime/ctime.
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-
-        if (stream.Length == 0 || stream.Length > MaxSourceBytes)
-        {
-            outcome = $"{stream.Length:N0} bytes is outside the 0 < n <= {MaxSourceBytes / (1024 * 1024)}MB " +
-                      "source-size window — not decoded, no thumbnail";
-            return default;
-        }
-
-        // Header-only sniff FIRST: format + declared dimensions without allocating the pixel buffer.
-        var info = Image.Identify(stream, out var format);
-        if (info is null)
-        {
-            outcome = "no recognised image format in the header — no thumbnail";
-            return default;
-        }
-
-        var declaredPixels = (long)info.Width * info.Height;
-        if (declaredPixels > MaxSourcePixels)
-        {
-            outcome = $"declared canvas {info.Width}x{info.Height} ({declaredPixels:N0}px) exceeds the " +
-                      $"{MaxSourcePixels:N0}px decode cap (decompression-bomb guard) — not decoded, no thumbnail";
-            return default;
-        }
-
-        stream.Position = 0;
-        using var image = Image.Load(stream);
-
-        // ResizeMode.Max preserves aspect ratio and fits inside the box; the guard stops a small image
-        // being UPSCALED into a bigger base64 payload than the original.
-        if (Math.Max(image.Width, image.Height) > MaxEdge)
-            image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(MaxEdge, MaxEdge) }));
-
-        // §6.1.3: JPEG, or PNG when the source carries alpha (a JPEG re-encode flattens transparency
-        // to black). IImageInfo.PixelType.AlphaRepresentation is NOT usable for this — ImageSharp 2.x
-        // leaves it null ("unknown") for every format including RGBA PNGs, verified — so alpha is
-        // inferred from the detected format plus the header bit depth, both of which ARE reliable.
-        // ponytail: GIF/WebP/TIFF are assumed alpha-capable rather than probed, so an opaque one gets a
-        // slightly larger PNG thumbnail than it needs. Erring toward PNG only costs bytes; erring toward
-        // JPEG would silently black out real transparency. Probe per-format if payload size ever bites.
-        var hasAlpha = format?.DefaultMimeType switch
-        {
-            "image/png" => info.PixelType?.BitsPerPixel is 32 or 64, // RGBA/RGBA64; 24/48 = opaque RGB
-            "image/gif" or "image/webp" or "image/tiff" => true,
-            _ => false, // JPEG/BMP/PBM/TGA carry no alpha channel
-        };
-
-        using var mem = new MemoryStream();
-        if (hasAlpha)
-            image.SaveAsPng(mem);
-        else
-            image.SaveAsJpeg(mem);
-
-        outcome = $"{info.Width}x{info.Height} -> {image.Width}x{image.Height} " +
-                  $"{(hasAlpha ? "PNG" : "JPEG")} thumbnail embedded ({mem.Length:N0} bytes)";
-        return (Convert.ToBase64String(mem.GetBuffer(), 0, (int)mem.Length), hasAlpha ? "image/png" : "image/jpeg");
     }
 
     /// <summary>Target-controlled paths reach the footprint log verbatim otherwise — strip control
-    /// characters so a crafted filename cannot inject line breaks/escapes into the disclosure record.</summary>
+    /// characters AND Unicode bidi-override/zero-width formatting characters (security-audit gate, low
+    /// finding #6: <c>U+202E</c> RLO and friends are not <see cref="char.IsControl"/> but can make a
+    /// filename DISPLAY as something other than what it is in the report's footprint view — a
+    /// court-defensibility concern, not just a terminal-escape one) so a crafted filename cannot inject
+    /// line breaks/escapes/spoofed rendering into the disclosure record.</summary>
     private static string Sanitize(string s)
     {
         foreach (var c in s)
-            if (char.IsControl(c))
-                return new string(Array.ConvertAll(s.ToCharArray(), ch => char.IsControl(ch) ? '�' : ch));
+            if (IsUnsafeForLog(c))
+                return new string(Array.ConvertAll(s.ToCharArray(), ch => IsUnsafeForLog(ch) ? '�' : ch));
         return s;
     }
+
+    private static bool IsUnsafeForLog(char c) =>
+        char.IsControl(c)
+        || (c >= '​' && c <= '‏') // zero-width space/non-joiner/joiner, LRM/RLM
+        || (c >= '‪' && c <= '‮') // LRE/RLE/PDF/LRO/RLO — bidi overrides
+        || (c >= '⁦' && c <= '⁩'); // LRI/RLI/FSI/PDI — bidi isolates
 }

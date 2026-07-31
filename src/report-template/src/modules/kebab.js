@@ -64,7 +64,17 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
   );
 
   const panel = el("div", { id: menuId, class: "kebab-panel", role: "menu", "aria-label": `${staticTitle} chart structures`, hidden: true });
-  const heading = el("h3", { class: "text-[12px] uppercase tracking-[0.5px] font-medium text-text-muted" }, titleFor(defaultId));
+  // Two spans, not one reactive heading: the print canvas is PINNED to
+  // `defaultId` (mount(), below) regardless of what's active on screen, so a
+  // single reactive heading would go out of sync with the print canvas the
+  // moment the user switches structure on screen and then prints — the
+  // printed exhibit would show module-level data under a "per sub-artifact"
+  // label. Reusing the SAME `.chart-screen-only`/`.chart-print-only` pair the
+  // dual-canvas print strategy above already defines keeps the heading and
+  // its canvas locked together in both places, one CSS rule doing both jobs.
+  const screenHeadingText = el("span", { class: "chart-screen-only" }, titleFor(defaultId));
+  const printHeadingText = el("span", { class: "chart-print-only" }, staticTitle);
+  const heading = el("h3", { class: "text-[12px] uppercase tracking-[0.5px] font-medium text-text-muted" }, [screenHeadingText, printHeadingText]);
   structures.forEach((s) => {
     const item = el(
       "button",
@@ -78,7 +88,11 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
           btn.focus();
           setActive(s.id);
           draw(s.id);
-          heading.textContent = titleFor(s.id); // no-op when title is a plain string (titleFor always returns the same value)
+          screenHeadingText.textContent = titleFor(s.id); // no-op when title is a plain string
+          // Accessible name should track the visible heading, not stay stuck
+          // announcing the default structure once a different one is active.
+          btn.setAttribute("aria-label", `Change ${titleFor(s.id)} chart structure`);
+          panel.setAttribute("aria-label", `${titleFor(s.id)} chart structures`);
         },
       },
       [el("span", { class: "kebab-item-check", "aria-hidden": "true" }, s.id === defaultId ? "✓" : ""), el("span", {}, s.label)]

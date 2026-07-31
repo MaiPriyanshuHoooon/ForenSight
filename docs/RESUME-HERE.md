@@ -4,21 +4,33 @@
 Read that first. This file is only the short "where we are + how to build" pointer — keep it slim, overwrite
 it, don't append.
 
-_Last updated: 2026-07-30._
+_Last updated: 2026-07-31._
  
-> **▶ RESUME POINT: Gateway #15 — OS Filesystem & System-Artifacts Suite is FULLY BUILT, FULLY
-> GATE-CLEARED (all 3 gates ACCEPTED), NOT yet committed.** Full build + gate log lives in
-> `docs/gateways/filesystem-system-artifacts.md` §7 — kept slim here per this file's own rule.
+> **▶ RESUME POINT: Gateway #16 — Critical Hits UI + Thumbnail Previews is FULLY BUILT, FULLY
+> GATE-CLEARED (all 3 gates ACCEPTED), NOT yet committed.** `docs/gateways/critical-hits-thumbnails.md`
+> §6.1-6.2 has the locked decisions — kept slim here per this file's own rule.
 >
-> **What's built:** `windows.artifacts`(.lab), `macos.artifacts`(.lab), `linux.artifacts`(.lab) — six
-> modules, each OS's Live tier (STANDARD) + Lab tier (FULL, `--lab`-gated). Deliberately deferred (no
-> offline-mirrorable library / too fragile to hand-roll): Windows EVTX, macOS Spotlight + Unified Logs,
-> journald's compressed objects (XZ/LZ4/ZSTD). Licence bundle regenerated, all 6 module ids entitled.
+> **What's built:** A1 severity-badge fix (severity chart/badges now read `Fact.Severity`, not
+> `Classification`) + Dashboard chart-legibility fix (log-scale value axis, module-level bar as the
+> DEFAULT structure with a per-structure-dynamic, print-safe heading) + new **Critical Hits** report
+> view (severity-scoped to High/CriticalFde/CriticalIoc, real ImageSharp-rendered thumbnails for
+> file-backed hits, click-to-enlarge lightbox) + new backend `ThumbnailStage` (post-analyzer,
+> pre-report-write pipeline stage in `ForenSight.Core`, `SixLabors.ImageSharp` 2.1.11 pinned for CVE
+> reasons).
 >
-> **Gates: test-engineer → code-reviewer → security-auditor, all ACCEPTED**, one fix cycle each (1
-> blocking / 5 blocking+5 medium / 3 blocking+2 medium respectively — full findings + fixes in §7).
-> Final verified state: build 0 errors, **624 passed / 1 failed / 625 total** (the 1 is the
-> pre-existing host-state `EncryptionFileTriageCliIntegrityTests` VirtualBox issue, unrelated).
+> **Gates: test-engineer → code-reviewer (2 passes) → security-auditor, all ACCEPTED.** security-auditor
+> found 2 blocking issues via a verified PoC — a multi-frame GIF/TIFF decompression-bomb bypass (a
+> 1.6MB file decoded 2.16 BILLION pixels across 60 frames, 12.5s/1.5GB, past both the size and
+> pixel-cap guards) and a footprint-log entry that falsely claimed "no timestamp mutation" — plus 1
+> high (no per-file decode timeout → DoS via a hung mount/FIFO), 1 medium (no aggregate cap on total
+> embedded thumbnails per scan), and 2 low findings. All fixed: forced first-frame-only decoding,
+> a Task-based wall-clock watchdog (same pattern as the existing OpenMcdf CFB-hang fix), a disclosed
+> 64MB aggregate thumbnail-bytes budget, honest disclosure wording, extended `Sanitize()` to strip
+> Unicode bidi-override/zero-width chars. 3 new regression tests added (incl. one proving the
+> decompression-bomb fix: same hostile shape now completes in ~200ms vs. the unpatched 12.5s).
+> Final verified state: build 0 errors, **635 passed / 1 failed / 636 total** (the 1 is the same
+> pre-existing host-state `EncryptionFileTriageCliIntegrityTests` VirtualBox issue as Gateway #15,
+> unrelated).
 >
 > **Nothing in this gateway is committed** — user commits when ready.
 >
@@ -26,13 +38,11 @@ _Last updated: 2026-07-30._
 > and `heavy-modules`). **opus ONLY for `test-engineer`/`code-reviewer`/`security-auditor`.**
 > Design/planning = fable (`gateway-researcher`). See `docs/agent-map.md`.
 >
-> **▶ NEXT UP (user-approved 2026-07-31, implementation HELD):** three new gateways drafted AND
-> APPROVED — **#16 Critical Hits UI + Thumbnails** (Option B, bundles the A1 severity-badge fix),
-> **#17 GUI Live-Scan Facts Grid** (Option C, poll-based), **#18 Scan Templates** (Option B, JSON
-> catalog) — locked decisions in each gateway doc's own §6.1/§5.2. Build order **#16 → #17 → #18**,
-> but **do not start coding any of them until the user explicitly says to begin** — approval was
-> granted now so decisions are locked, build is queued for later. Gateway #14 (Encrypted-Content
-> Sweep) stays drafted-awaiting-approval, deferred by user request until after #16/#17/#18.
+> **▶ NEXT UP: Gateway #17 — GUI Live-Scan Facts Grid** — ✅ **APPROVED** 2026-07-31, Option C
+> (`gateways/gui-live-scan-facts-grid.md` §5.2, poll-based). **Build starts now.** Then **#18 Scan
+> Templates** (Option B, JSON catalog, `gateways/scan-templates.md` §6.1). Gateway #14
+> (Encrypted-Content Sweep) stays drafted-awaiting-approval, deferred by user request until after
+> #17/#18.
 
 ## Current state
 

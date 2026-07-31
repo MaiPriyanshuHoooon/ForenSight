@@ -69,8 +69,9 @@ body {
 /* Critical Hits thumbnail lightbox (Gateway #16) — a native <dialog>, so
    Escape/backdrop-click-to-close and focus-trapping come from the platform,
    not hand-rolled JS. Resets the UA default white background/border/padding
-   that <dialog> ships with; the visible surface is `.glass-card` (static
-   chrome, per this file's own rule above) applied by the caller. */
+   that <dialog> ships with down to nothing — deliberately no card chrome
+   here (no `.glass-card`): the visible content is just the enlarged image
+   and the close button floating directly on the dimmed `::backdrop` below. */
 dialog.lightbox {
   background: transparent;
   border: none;

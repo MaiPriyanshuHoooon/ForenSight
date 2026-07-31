@@ -41,15 +41,23 @@ function thumbnailDataUri(fact) {
 // fields later — so first-3 rendered "sourceModuleId: ... · matchKind: hash"
 // instead of the file location OUTRIDER's own Critical Hits column requires.
 // This priority list is checked before falling back to original-order fields.
-const PRIORITY_FIELDS = ["path", "matchedValue", "excerpt", "remote_address", "note", "ruleName"];
+// "volume" covers EncryptionSeverityAnalyzer's volume-level (no `path`) FDE
+// finding — that field IS the finding's whole triage identity there.
+const PRIORITY_FIELDS = ["path", "volume", "matchedValue", "excerpt", "remote_address", "note", "ruleName"];
+
+// hitRow's own header already shows fact.ModuleId/fact.SubArtifact (below),
+// so these two are near-redundant here — pushed to the very end rather than
+// dropped outright, so they still show up if nothing else fills 3 slots.
+const DEPRIORITIZED_FIELDS = ["sourceModuleId", "sourceSubArtifact"];
 
 function descriptionFromFields(fact) {
   const entries = Object.entries(fact.Fields ?? {}).filter(([k, v]) => v != null && v !== "" && k !== "ThumbnailBase64" && k !== "ThumbnailMime");
   if (entries.length === 0) return "—";
   const byKey = new Map(entries);
   const prioritized = PRIORITY_FIELDS.filter((k) => byKey.has(k)).map((k) => [k, byKey.get(k)]);
-  const rest = entries.filter(([k]) => !PRIORITY_FIELDS.includes(k));
-  return [...prioritized, ...rest]
+  const rest = entries.filter(([k]) => !PRIORITY_FIELDS.includes(k) && !DEPRIORITIZED_FIELDS.includes(k));
+  const deprioritized = entries.filter(([k]) => DEPRIORITIZED_FIELDS.includes(k));
+  return [...prioritized, ...rest, ...deprioritized]
     .slice(0, 3)
     .map(([k, v]) => `${k}: ${v}`)
     .join("  ·  ");
@@ -70,7 +78,12 @@ function openLightbox(src, altText) {
       { type: "button", class: "kebab-btn absolute top-2 right-2", "aria-label": "Close preview", onClick: () => lightbox.close() },
       "✕"
     );
-    lightbox = el("dialog", { class: "lightbox glass-card p-2" }, [closeBtn, img]);
+    // `lightbox` class only — NOT `.glass-card`: the dialog box itself stays
+    // invisible (style.css's `dialog.lightbox` resets background/border/
+    // padding to transparent/none/0, which wins the cascade over `.glass-card`
+    // regardless of class order), so the visible content is just the image
+    // and the close button floating on the dimmed backdrop, no card chrome.
+    lightbox = el("dialog", { class: "lightbox" }, [closeBtn, img]);
     lightbox._img = img;
     // Native <dialog> backdrop click lands on the <dialog> element itself
     // (the content wrapper has no separate hit area covering it) — clicking

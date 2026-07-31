@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using ForenSight.Core;
 using ForenSight.Tests.ForensicIntegrity;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Gif;
 using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 
@@ -163,6 +165,97 @@ public sealed class ThumbnailStageTests
 
         Assert.DoesNotContain(ThumbnailStage.ThumbnailField, result[0].Fields.Keys);
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("decompression-bomb guard"));
+    }
+
+    /// <summary>Security-audit gate (Gateway #16 round 2, blocking finding #1) regression test: a
+    /// multi-frame GIF whose SINGLE-frame declared canvas clears the 40MP cap, but whose TOTAL
+    /// across all frames would not, must decode in bounded time and memory — proof the fix (forcing
+    /// first-frame-only decoding, not merely re-checking a declared count) actually took effect,
+    /// not just that a cap exists somewhere. The auditor's own PoC (60 frames of 6000x6000) took
+    /// 12.5s/1.5GB RSS pre-fix and 209ms post-fix; this uses a smaller fixture for test-suite speed
+    /// but the SAME shape (single frame well under the cap, frame count high enough that decoding
+    /// every frame would be orders of magnitude slower than decoding one).</summary>
+    [Fact]
+    public void MultiFrameGif_OnlyDecodesTheFirstFrame_NotEveryDeclaredFrame()
+    {
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "animated.gif");
+        const int frameCount = 40;
+        const int side = 2000; // 4,000,000px/frame — comfortably under the 40MP single-frame cap
+        using (var img = new Image<Rgb24>(side, side, new Rgb24(10, 200, 255)))
+        {
+            for (var i = 1; i < frameCount; i++)
+                img.Frames.CreateFrame();
+            img.SaveAsGif(path, new GifEncoder());
+        }
+
+        var footprint = new FootprintLog();
+        var sw = Stopwatch.StartNew();
+        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, footprint, CancellationToken.None);
+        sw.Stop();
+
+        Assert.Contains(ThumbnailStage.ThumbnailField, result[0].Fields.Keys);
+        // Decoding all 40 frames at 4MP each (160MP total, 4x the single-frame cap) would take
+        // multiple seconds under the pre-fix behavior (the auditor's 60x6000x6000 = 2.16 billion
+        // pixel case took 12.5s); decoding exactly one frame at this scale is near-instant. A
+        // generous 3s bound leaves headroom for slow CI while still clearly separating the two
+        // behaviors — this is a regression tripwire, not a tight perf benchmark.
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3),
+            $"took {sw.Elapsed.TotalMilliseconds:N0}ms — first-frame-only decoding regressed back to decoding every frame");
+    }
+
+    /// <summary>Security-audit gate (Gateway #16 round 2, medium finding #4): once the total embedded
+    /// base64 across a scan crosses the budget, remaining qualifying facts fall back to badge-only
+    /// (no thumbnail attempted for them) rather than growing the report/facts.json unboundedly.</summary>
+    [Fact]
+    public void TotalEmbeddedBytesBudget_StopsAttachingFurtherThumbnails_OnceExceeded()
+    {
+        using var dir = new TempDirectory();
+        var originalBudget = ThumbnailStage.MaxTotalEmbeddedBytes;
+        // Lowered so this test stays fast and small — same test-seam idiom as
+        // HashsetLoader.MaxHashsetEntries in KeywordHashFixRoundTests. A handful of small thumbnails
+        // easily clears a tiny budget without needing dozens of MB of real fixture images.
+        ThumbnailStage.MaxTotalEmbeddedBytes = 4096;
+        try
+        {
+            var facts = new List<Fact>();
+            for (var i = 0; i < 10; i++)
+                facts.Add(Flagged(WritePng(dir.Path, $"evidence-{i}.jpg", 500, 500, alpha: false)));
+
+            var footprint = new FootprintLog();
+            var result = ThumbnailStage.Attach(facts, footprint, CancellationToken.None);
+
+            var withThumbnail = result.Count(f => f.Fields.ContainsKey(ThumbnailStage.ThumbnailField));
+            var withoutThumbnail = result.Count - withThumbnail;
+            // Some got a thumbnail, some didn't — proves the budget actually bit partway through a
+            // real scan rather than either never engaging or blocking everything from the start.
+            Assert.True(withThumbnail > 0, "expected at least the first fact to get a thumbnail before the tiny budget was reached");
+            Assert.True(withoutThumbnail > 0, "expected the budget to actually cut off later facts — every fact got a thumbnail, so the budget never engaged");
+            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("embedded-thumbnail budget"));
+        }
+        finally
+        {
+            ThumbnailStage.MaxTotalEmbeddedBytes = originalBudget;
+        }
+    }
+
+    /// <summary>Security-audit gate (Gateway #16 round 2, blocking finding #2): the disclosure must
+    /// not assert a timestamp guarantee the read path cannot actually make — a plain FileStream read
+    /// has no O_NOATIME-equivalent, so atime MAY move depending on OS/mount policy. The old wording
+    /// ("no timestamp mutation") was flatly false on a strictatime/relatime mount; this pins the
+    /// corrected wording so the claim can't quietly regress back to the false one.</summary>
+    [Fact]
+    public void FootprintDisclosure_DoesNotClaimAtimeIsNeverMutated()
+    {
+        using var dir = new TempDirectory();
+        var path = WritePng(dir.Path, "disclosure.jpg", 200, 200, alpha: false);
+        var footprint = new FootprintLog();
+
+        ThumbnailStage.Attach(new[] { Flagged(path) }, footprint, CancellationToken.None);
+
+        var entry = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("disclosure.jpg"));
+        Assert.DoesNotContain("no timestamp mutation", entry.Detail);
+        Assert.Contains("mtime/ctime", entry.Detail); // the part of the old claim that IS true stays stated
     }
 
     /// <summary>§4.8 CLI-first: the stage is actually WIRED into the shared scan path, so a real
