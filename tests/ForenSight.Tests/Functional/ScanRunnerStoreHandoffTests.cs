@@ -130,6 +130,36 @@ public sealed class ScanRunnerStoreHandoffTests
     }
 
     [Fact]
+    public async Task Store_disposed_mid_scan_by_caller_fails_cleanly_and_never_hangs()
+    {
+        // Mirrors LiveScanViewModel.Shutdown() firing mid-scan (GUI window closed while a scan is
+        // running): Shutdown() now cancels the CancellationTokenSource before disposing the
+        // caller-supplied store, but cancellation is cooperative, not immediate — a collector parked
+        // mid-CollectAsync (like GatedCollector here) won't observe it until its next check, so the
+        // background ScanRunner.RunAsync task can still touch a store its owner just tore down. This
+        // test drops the store straight to Dispose() with no Cancel() at all, i.e. the worst case of
+        // that race window. This must never deadlock the scan task, and the run must surface the
+        // dispose race as a real exception rather than silently emitting a partial/corrupt result.
+        using var scratch = new TempDirectory();
+        var target = Path.Combine(scratch.Path, "target");
+        var output = Path.Combine(scratch.Path, "output");
+        Directory.CreateDirectory(target);
+
+        var gated = new GatedCollector();
+        var store = new EphemeralFactStore();
+        var run = RunAsync(new ICollectorModule[] { new FastCollector(), gated }, target, output, store);
+
+        await gated.Entered;
+        store.Dispose(); // the exact race: owner disposes while the scan is still parked mid-collection
+        gated.Release();
+
+        var winner = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(10)));
+        Assert.Same(run, winner); // the delay winning would mean the scan task hung instead of finishing
+
+        await Assert.ThrowsAnyAsync<Exception>(() => run);
+    }
+
+    [Fact]
     public async Task Store_survives_concurrent_read_while_write()
     {
         // The gap this closes: one SqliteConnection served both Add and All with no serialization, and

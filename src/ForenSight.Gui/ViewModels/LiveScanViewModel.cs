@@ -212,6 +212,17 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             var snapshot = t.Result;
             Dispatcher.UIThread.Post(() =>
             {
+                // Guard against a cross-scan stale write: this read was kicked off against `store`,
+                // but by the time it lands here Start() may already have disposed that store and
+                // swapped in a new one for a second scan (IsRunning flips false, then the operator
+                // starts again, before this background read's continuation gets scheduled). Without
+                // this check, a leftover snapshot from the PREVIOUS scan would clobber the new scan's
+                // in-progress LiveFacts with stale data — misleading during live triage even though it
+                // never touches the persisted facts.json/report. Self-heals within one poll interval
+                // regardless, this just stops the visible flicker/misattribution.
+                if (!ReferenceEquals(store, _factStore))
+                    return;
+
                 LiveFacts.Clear();
                 foreach (var fact in snapshot)
                     LiveFacts.Add(fact);
@@ -240,9 +251,16 @@ public sealed partial class LiveScanViewModel : ViewModelBase
 
     /// <summary>Called once by the shell on window close (mirrors <c>ContentSearchViewModel.Shutdown</c>)
     /// so the store's in-memory SQLite connection is torn down even if the operator closes the app
-    /// mid-scan rather than letting it run to completion.</summary>
+    /// mid-scan rather than letting it run to completion. Cancels the in-flight scan FIRST: without this,
+    /// a mid-scan window close left the background <see cref="ScanRunner.RunAsync"/> task orphaned —
+    /// still reading the target with no operator-visible surface — until it happened to touch the
+    /// just-disposed store and threw (caught cleanly by RunAsync's own catch, but only after however long
+    /// that collector/analyzer took to next check the store). Cancel() is cooperative, not immediate, so
+    /// this narrows the race rather than closing it outright — RunAsync's OperationCanceledException
+    /// branch and RefreshLiveFacts' null-store guard (both already in place) handle whichever lands first.</summary>
     public void Shutdown()
     {
+        _cts?.Cancel();
         _factPollTimer?.Stop();
         _factPollTimer = null;
         _factStore?.Dispose();

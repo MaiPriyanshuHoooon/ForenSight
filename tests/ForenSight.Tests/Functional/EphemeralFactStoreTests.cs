@@ -67,6 +67,46 @@ public sealed class EphemeralFactStoreTests
     }
 
     [Fact]
+    public async Task Dispose_racing_a_concurrent_writer_and_reader_never_deadlocks()
+    {
+        // Gateway #17: LiveScanViewModel.Shutdown() (fired on GUI window close) now cancels the
+        // in-flight scan before disposing its caller-supplied store, but that cancellation is
+        // cooperative, not immediate — so ScanRunner's background Task can still be calling
+        // Add()/All() on this exact instance when Dispose() lands. The single _gate lock rules out
+        // corrupting an in-progress statement, but a lock alone doesn't rule out a hang: this proves
+        // Dispose() racing live traffic always completes (and the racers fail cleanly) rather than
+        // parking a thread forever — a hung scan thread is its own kind of footprint concern (the
+        // tool must terminate cleanly, never leave orphaned work running silently).
+        var store = new EphemeralFactStore();
+        var stop = 0;
+
+        var writer = Task.Run(() =>
+        {
+            for (var i = 0; i < 5_000 && Volatile.Read(ref stop) == 0; i++)
+            {
+                try { store.Add(MakeFact("Fact " + i)); }
+                catch { Volatile.Write(ref stop, 1); }
+            }
+        });
+        var reader = Task.Run(() =>
+        {
+            for (var i = 0; i < 5_000 && Volatile.Read(ref stop) == 0; i++)
+            {
+                try { store.All(); }
+                catch { Volatile.Write(ref stop, 1); }
+            }
+        });
+
+        await Task.Delay(5); // give both racers a head start before the dispose lands mid-flight
+        store.Dispose();
+        Volatile.Write(ref stop, 1);
+
+        var both = Task.WhenAll(writer, reader);
+        var winner = await Task.WhenAny(both, Task.Delay(TimeSpan.FromSeconds(10)));
+        Assert.Same(both, winner); // the delay task winning would mean a racer hung instead of failing cleanly
+    }
+
+    [Fact]
     public void Disposing_one_store_does_not_leak_facts_into_a_new_store()
     {
         // Guards against the specific bug class of accidentally using a shared-cache
