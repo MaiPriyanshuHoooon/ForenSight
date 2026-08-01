@@ -164,7 +164,7 @@ internal static class ContentExtraction
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: '{path}' ({size:N0} bytes) exceeds the {MaxInputBytes / (1024 * 1024)}MB " +
-                "input-size cap — not opened for extraction (§6 Q8 hostile-input bound).");
+                "input-size cap — not opened for extraction (hostile-input bound).");
             return Single(Degraded(moduleId, path, format, containerPath, depth,
                 $"input exceeds {MaxInputBytes / (1024 * 1024)}MB cap — not read"));
         }
@@ -289,7 +289,7 @@ internal static class ContentExtraction
             if (pageCount > MaxPdfPages)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Content Extraction: '{path}' has {pageCount} pages — text extraction bounded to the first {MaxPdfPages} pages (§6 Q8 cap).");
+                    $"Content Extraction: '{path}' has {pageCount} pages — text extraction bounded to the first {MaxPdfPages} pages (cap).");
                 pageCapHit = true;
             }
         }
@@ -756,7 +756,7 @@ internal static class ContentExtraction
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Content Extraction: '{containerPath}' has more than {MaxAttachmentsPerContainer} extractable " +
-                    "attachments — remaining NOT recursed into (bounded, §6 Q10, Nuix bottomless-pit lesson).");
+                    "attachments — remaining NOT recursed into (bounded, Nuix bottomless-pit lesson).");
                 break;
             }
             count++;

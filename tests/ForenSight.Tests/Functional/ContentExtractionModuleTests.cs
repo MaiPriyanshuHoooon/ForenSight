@@ -348,8 +348,8 @@ public sealed class ContentExtractionModuleTests
         await OcrSidecarRunner.OcrImageAsync("test", imagePath, context1, CancellationToken.None);
         await OcrSidecarRunner.OcrImageAsync("test", imagePath, context2, CancellationToken.None);
 
-        Assert.Contains(context1.Footprint.Snapshot(), e => e.Detail.Contains("hashed and logged before exec"));
-        Assert.Contains(context2.Footprint.Snapshot(), e => e.Detail.Contains("hashed and logged before exec"));
+        Assert.Contains(context1.Footprint.Snapshot(), e => e.Detail.Contains("hashed and logged before it was run"));
+        Assert.Contains(context2.Footprint.Snapshot(), e => e.Detail.Contains("hashed and logged before it was run"));
     }
 
     // ---- helpers --------------------------------------------------------------------------------

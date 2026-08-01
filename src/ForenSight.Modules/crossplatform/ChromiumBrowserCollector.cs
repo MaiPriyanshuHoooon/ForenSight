@@ -323,7 +323,7 @@ internal static class ChromiumBrowserCollector
                     ["expires_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(4) ? null : reader.GetInt64(4))?.ToString("O"),
                     ["secure"] = reader.IsDBNull(5) ? null : (reader.GetInt64(5) != 0).ToString(),
                     ["http_only"] = reader.IsDBNull(6) ? null : (reader.GetInt64(6) != 0).ToString(),
-                    ["value"] = "not collected (metadata only — §5 #4)",
+                    ["value"] = "not collected (metadata only)",
                 }));
         }
         return facts;
@@ -348,7 +348,7 @@ internal static class ChromiumBrowserCollector
                         ["times_used"] = reader.IsDBNull(1) ? null : reader.GetInt64(1).ToString(),
                         ["date_created_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))?.ToString("O"),
                         ["date_last_used_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
-                        ["value"] = "not collected (metadata only — §5 #4)",
+                        ["value"] = "not collected (metadata only)",
                     }));
             }
         }
@@ -582,7 +582,7 @@ internal static class ChromiumBrowserCollector
                                  "record in the profile stores this collector reads and are generally " +
                                  "unrecoverable without WAL/unallocated-space carving (Lab Mode / AXIOM-class " +
                                  "tooling). Not collected on-scene; flagged rather than silently omitted " +
-                                 "(docs/gateways/browser-artifacts.md §7).",
+                                 ".",
             });
 
 }

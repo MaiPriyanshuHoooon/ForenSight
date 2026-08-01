@@ -205,7 +205,7 @@ public sealed class ContentExtractionOcrProvisionedTests
 
         // Gateway #7 M1 discipline: the sidecar binary is hashed + footprint-disclosed BEFORE exec.
         var entries = context.Footprint.Snapshot();
-        Assert.Contains(entries, e => e.Detail.Contains("hashed and logged before exec"));
+        Assert.Contains(entries, e => e.Detail.Contains("hashed and logged before it was run"));
         Assert.Contains(entries, e => e.Detail.Contains("sha256="));
     }
 }

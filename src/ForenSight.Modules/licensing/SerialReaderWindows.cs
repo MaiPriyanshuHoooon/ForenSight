@@ -22,7 +22,7 @@ internal static class SerialReaderWindows
     {
         if (!OperatingSystem.IsWindows())
             return SerialReadResult.Unreadable("windows reader",
-                $"Windows serial reader invoked on {HostOsDetector.Current} — runtime-gated to no-op (§4).");
+                $"Windows serial reader invoked on {HostOsDetector.Current} — runtime-gated to no-op.");
         return ReadOnWindows(toolDir, footprint);
     }
 
@@ -32,7 +32,7 @@ internal static class SerialReaderWindows
         var powershell = System.IO.Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
         if (!System.IO.File.Exists(powershell))
             return SerialReadResult.Unreadable("windows powershell",
-                "powershell.exe not found under SystemDirectory — cannot query Win32_DiskDrive (Q5 hard fail).");
+                "powershell.exe not found under SystemDirectory — cannot query Win32_DiskDrive (hard fail).");
         try
         {
             var args = new[]
@@ -45,18 +45,18 @@ internal static class SerialReaderWindows
                 .GetAwaiter().GetResult();
             if (exit != 0 || string.IsNullOrWhiteSpace(stdout))
                 return SerialReadResult.Unreadable("windows powershell",
-                    "Win32_DiskDrive query returned no data — controller serial unreadable (Q5 hard fail).");
+                    "Win32_DiskDrive query returned no data — controller serial unreadable (hard fail).");
             var serial = ParseFirstSerial(stdout);
             return serial is null
                 ? SerialReadResult.Unreadable("windows Win32_DiskDrive",
-                    "no non-empty SerialNumber in Win32_DiskDrive (VM / bridge report absent/duplicate) — Q5 hard fail.")
+                    "no non-empty SerialNumber in Win32_DiskDrive (VM / bridge report absent/duplicate) — hard fail.")
                 : new SerialReadResult(serial, "windows Win32_DiskDrive.SerialNumber",
-                    "first physical-disk serial used; exact tool-volume→disk binding is §17-hardware [TK].");
+                    "first physical-disk serial used; exact tool-volume→disk binding is not yet resolved.");
         }
         catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             return SerialReadResult.Unreadable("windows powershell",
-                $"Win32_DiskDrive query could not run ({ex.GetType().Name}) — controller serial unreadable (Q5 hard fail).");
+                $"Win32_DiskDrive query could not run ({ex.GetType().Name}) — controller serial unreadable (hard fail).");
         }
     }
 

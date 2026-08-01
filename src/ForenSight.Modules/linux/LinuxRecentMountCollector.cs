@@ -200,7 +200,7 @@ internal static class LinuxRecentMountCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Recent/Mount: '{gvfsDir}' is present but NOT parsed this round — GVFS metadata is a " +
                 "largely undocumented, obscure binary format with no comparable public spec to the other " +
-                "hand-rolled parsers in this suite; deferred, same posture phase-2a took for .DS_Store " +
+                "hand-rolled parsers in this suite; deferred, same posture took for.DS_Store " +
                 "(ponytail: revisit if evidentially load-bearing).");
     }
 

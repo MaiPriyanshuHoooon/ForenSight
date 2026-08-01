@@ -31,7 +31,7 @@
         </Panel>
         <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
           <TextBlock Text="HITS" Classes="microLabel" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding Hits}" Classes="cardHeading" Foreground="{StaticResource WarningAmberBrush}" />
+          <TextBlock Text="{Binding Hits}" Classes="cardHeading" Foreground="{StaticResource HighRoseBrush}" />
         </StackPanel>
       </StackPanel>
     </Border>

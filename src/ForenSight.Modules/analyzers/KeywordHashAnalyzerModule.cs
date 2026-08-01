@@ -21,7 +21,7 @@ namespace ForenSight.Modules.Analyzers;
 public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 {
     public string Id => "analyzers.keywordhash";
-    public string DisplayName => "Keyword Hits + Hash Matching";
+    public string DisplayName => "Keyword Hits";
 
     // Bounded excerpt length for a matched value landing in a finding's Fields — a user regex
     // list can carry a greedy pattern that spans a huge chunk of a large text field; capping here
@@ -132,7 +132,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         if (suppressedCount > 0)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Keyword/Hash: known-good suppression matched {suppressedCount} fact(s) — no finding emitted for those (Planning.md §7 Known-Good Suppression: counted, never silently dropped).");
+                $"Keyword/Hash: known-good suppression matched {suppressedCount} fact(s) — no finding emitted for those (Known-Good Suppression: counted, never silently dropped).");
         }
 
         if (yaraCandidatesDropped > 0)
@@ -140,7 +140,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             context.Footprint.Record(FootprintKind.Other, Id,
                 $"Keyword/Hash: {yaraCandidatesDropped} additional YARA candidate(s) exceeded the " +
                 $"{MaxYaraCandidatesPerBatch}-per-run batch cap and were NOT scanned — this is a real coverage " +
-                "gap for this run, not a silent one (§0.2 honest disclosure).");
+                "gap for this run, not a silent one (honest disclosure).");
         }
 
         // ---- YARA tier — only the unresolved residue, and only if the sidecar is provisioned ---

@@ -9,7 +9,7 @@
     <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,16">
       <TextBlock Text="Search index" Classes="sectionHeading" />
       <TextBlock Classes="body" TextWrapping="Wrap"
-                 Text="Open a persisted content-search index (Gateway #10, Lab Mode) and run an ad-hoc query. No scan is running — this reads only the index file you choose." />
+                 Text="Search the text a previous scan pulled out of documents and images, without running that scan again. Open the search file saved next to that scan's report — nothing is scanned or changed here." />
     </StackPanel>
 
     <Panel Grid.Row="1">
@@ -20,7 +20,7 @@
           <StackPanel Spacing="16">
 
             <StackPanel Spacing="6">
-              <TextBlock Text="INDEX FILE (.fts.db)" Classes="microLabel" />
+              <TextBlock Text="SEARCH FILE — SAVED NEXT TO THE REPORT" Classes="microLabel" />
               <Grid ColumnDefinitions="*,Auto">
                 <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
                   <TextBlock Text="{Binding IndexPath}" Classes="mono body" TextWrapping="Wrap" />

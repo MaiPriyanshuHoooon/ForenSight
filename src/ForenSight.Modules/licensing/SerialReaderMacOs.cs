@@ -45,19 +45,19 @@ internal static class SerialReaderMacOs
                 "licensing", "Device Serial", footprint, ct, Timeout);
             if (spExit != 0 || string.IsNullOrWhiteSpace(o))
                 return SerialReadResult.Unreadable("macOS system_profiler",
-                    "system_profiler storage query returned no data — controller serial unreadable (Q5 hard fail).");
+                    "system_profiler storage query returned no data — controller serial unreadable (hard fail).");
             spOut = o;
         }
         catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             return SerialReadResult.Unreadable("macOS system_profiler",
-                $"system_profiler could not run ({ex.GetType().Name}) — controller serial unreadable (Q5 hard fail).");
+                $"system_profiler could not run ({ex.GetType().Name}) — controller serial unreadable (hard fail).");
         }
 
         var serials = ParseSerialsByBsdName(spOut);
         if (serials.Count == 0)
             return SerialReadResult.Unreadable("macOS system_profiler",
-                "no storage-device serial present in system_profiler output (VM / cheap flash / bridge) — Q5 hard fail.");
+                "no storage-device serial present in system_profiler output (VM / cheap flash / bridge) — hard fail.");
 
         if (wholeDisk is not null && serials.TryGetValue(wholeDisk, out var matched) && !string.IsNullOrWhiteSpace(matched))
             return new SerialReadResult(matched, $"macOS system_profiler, bsd_name {wholeDisk}");
@@ -69,11 +69,11 @@ internal static class SerialReaderMacOs
             return new SerialReadResult(distinct[0], "macOS system_profiler (sole physical device)",
                 $"tool volume's whole disk ('{wholeDisk ?? "unresolved"}') did not match a physical BSD name " +
                 "(internal APFS synthesised container is the common cause); fell back to the host's sole storage " +
-                "serial. Exact mount→controller mapping across a USB bridge is §17-hardware [TK].");
+                "serial. Exact mount→controller mapping across a USB bridge is not yet resolved.");
 
         return SerialReadResult.Unreadable("macOS system_profiler",
             $"tool volume ('{wholeDisk ?? "unresolved"}') matched no serial and {distinct.Count} distinct serials " +
-            "exist — cannot unambiguously bind (Q5 hard fail; §17 provisioning bindability gate resolves this).");
+            "exist — cannot unambiguously bind (hard fail).");
     }
 
     /// <summary>Parse the device node ("/dev/disk3s5") from df's data row and reduce it to the whole disk

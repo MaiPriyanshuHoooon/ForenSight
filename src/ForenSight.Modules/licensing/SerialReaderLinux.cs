@@ -20,7 +20,7 @@ internal static class SerialReaderLinux
     {
         if (!OperatingSystem.IsLinux())
             return SerialReadResult.Unreadable("linux reader",
-                $"Linux serial reader invoked on {HostOsDetector.Current} — runtime-gated to no-op (§4).");
+                $"Linux serial reader invoked on {HostOsDetector.Current} — runtime-gated to no-op.");
 
         string mounts;
         try
@@ -30,18 +30,18 @@ internal static class SerialReaderLinux
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return SerialReadResult.Unreadable("linux /proc/mounts",
-                $"/proc/mounts unreadable ({ex.GetType().Name}) — controller serial unreadable (Q5 hard fail).");
+                $"/proc/mounts unreadable ({ex.GetType().Name}) — controller serial unreadable (hard fail).");
         }
 
         var device = ResolveMountDevice(mounts, toolDir);
         if (device is null)
             return SerialReadResult.Unreadable("linux /proc/mounts",
-                "no block device backs the tool path in /proc/mounts (overlay/tmpfs?) — Q5 hard fail.");
+                "no block device backs the tool path in /proc/mounts (overlay/tmpfs?) — hard fail.");
 
         var disk = WholeDiskName(device);
         if (disk is null)
             return SerialReadResult.Unreadable("linux block device",
-                $"could not reduce '{device}' to a whole disk — Q5 hard fail.");
+                $"could not reduce '{device}' to a whole disk — hard fail.");
 
         var serialPath = $"/sys/block/{disk}/device/serial";
         try
@@ -59,7 +59,7 @@ internal static class SerialReaderLinux
         }
         return SerialReadResult.Unreadable("linux sysfs",
             $"no serial at /sys/block/{disk}/device/serial (controller may expose it only via ID_SERIAL_SHORT/" +
-            "udevadm — §17 refinement) — Q5 hard fail.");
+            "udevadm) — hard fail.");
     }
 
     /// <summary>Longest-prefix mount match over /proc/mounts → the device backing <paramref name="path"/>.

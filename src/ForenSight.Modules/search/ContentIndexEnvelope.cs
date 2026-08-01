@@ -191,7 +191,7 @@ internal static class ContentIndexEnvelope
         {
             if (verifyPublicKey is null || !Ed25519Signing.Verify(verifyPublicKey, sha, sig))
                 return Refuse(disclosures, "Ed25519 signature on the index did not verify against the embedded public key — refusing (tamper/forgery).");
-            disclosures.Add("Index integrity: Ed25519 signature VERIFIED against the embedded Gateway #8 public key.");
+            disclosures.Add("Index integrity: Ed25519 signature VERIFIED against the embedded public key.");
         }
         else
         {

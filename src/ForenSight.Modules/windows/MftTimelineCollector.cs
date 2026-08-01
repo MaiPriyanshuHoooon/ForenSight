@@ -52,7 +52,7 @@ internal static class MftTimelineCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: skipped — the raw-volume reader is unavailable this run (see its own disclosed " +
                 "reason above, e.g. not elevated). $MFT is locked while Windows is running, so there is no " +
-                "standard-API fallback for a FULL timeline walk (unlike the bounded phase-1a/1b artifacts, " +
+                "standard-API fallback for a FULL timeline walk (unlike the bounded /1b artifacts, " +
                 "this needs the whole table at once, not one resolvable path at a time).");
             return Array.Empty<Fact>();
         }

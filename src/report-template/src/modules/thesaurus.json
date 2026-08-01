@@ -1,5 +1,5 @@
 {
-  "_comment": "Gateway #13 smart-match thesaurus (single source of truth for the C# FactFilter engine AND the report Filter Search JS). Curated, auditable DFIR synonym GROUPS: any term in a group expands to the whole group at query time. Substring-matched, so short forms (png, jpg) also catch file extensions. Keep terms lowercase. Edit here only; ForenSight.Core links this exact file as an embedded resource.",
+  "_comment": "Smart-match thesaurus — single source of truth for the C# FactFilter engine AND the report Filter Search JS. Curated, auditable DFIR synonym GROUPS: any term in a group expands to the whole group at query time. Substring-matched, so short forms (png, jpg) also catch file extensions. Keep terms lowercase. Edit here only; ForenSight.Core links this exact file as an embedded resource.",
   "groups": [
     ["wallet", "crypto", "cryptocurrency", "bitcoin", "btc", "ethereum", "eth", "ledger", "seed", "keystore", "metamask", "coinbase", "blockchain"],
     ["photo", "image", "picture", "pic", "img", "jpg", "jpeg", "png", "heic", "gif", "bmp", "tiff", "screenshot"],

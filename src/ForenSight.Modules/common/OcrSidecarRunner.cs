@@ -63,7 +63,7 @@ internal static class OcrSidecarRunner
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: OCR SKIPPED for '{imagePath}' — the vendored tesseract acquirer " +
                 $"('{binary}') or tessdata ('{tessdata}') is not provisioned on the USB sidecar. Lab-side " +
-                "provisioning (§17), out of this build's scope — an absent OCR sidecar is a normal shape, " +
+                "provisioning, out of this build's scope — an absent OCR sidecar is a normal shape, " +
                 "not a failure; no transcription was fabricated.");
             return new OcrResult(null, null, false, "tesseract/tessdata not provisioned on sidecar");
         }
@@ -116,7 +116,7 @@ internal static class OcrSidecarRunner
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: image-only/scanned PDF '{pdfPath}' has no extractable text layer, but " +
                 $"the vendored pdfium rasterizer ('{rasterizer}') is not provisioned on the USB sidecar — OCR " +
-                "SKIPPED, disclosed honestly (no fabricated transcription). Lab-side provisioning (§17), out " +
+                "SKIPPED, disclosed honestly (no fabricated transcription). Lab-side provisioning, out " +
                 "of this build's scope.");
             return new OcrResult(null, null, false, "pdfium rasterizer not provisioned on sidecar");
         }
@@ -127,7 +127,7 @@ internal static class OcrSidecarRunner
         if (knownPageCount > MaxOcrPagesPerPdf)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: '{pdfPath}' has {knownPageCount} pages — OCR bounded to the first " +
-                $"{MaxOcrPagesPerPdf} pages (§6 Q8 cap); remaining pages NOT rasterized/OCR'd this run.");
+                $"{MaxOcrPagesPerPdf} pages (cap); remaining pages NOT rasterized/OCR'd this run.");
 
         // Path.GetFullPath() absolute-path guard (see OcrImageAsync) — same "the child's own arg
         // parser might treat a dash-prefixed path as a flag" concern; the rasterizer's exact CLI
@@ -182,7 +182,7 @@ internal static class OcrSidecarRunner
                 truncated = true;
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Content Extraction: '{pdfPath}' hit the {AggregateOcrDeadlinePerFile.TotalSeconds:0}s aggregate " +
-                    $"per-file OCR time budget (§6 Q8) — {pagesSkippedByDeadline} remaining page(s) NOT OCR'd this run.");
+                    $"per-file OCR time budget — {pagesSkippedByDeadline} remaining page(s) NOT OCR'd this run.");
             }
 
             var (capped, capTruncated) = ContentExtraction.CapText(sb.ToString());
@@ -218,7 +218,7 @@ internal static class OcrSidecarRunner
             hash = $"(unreadable: {ex.GetType().Name})";
         }
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Content Extraction: sidecar {label} binary '{path}' sha256={hash} — hashed and logged before exec (Gateway #7 M1 discipline).");
+            $"Content Extraction: sidecar {label} binary '{path}' sha256={hash} — hashed and logged before it was run.");
     }
 
     // tesseract's "tsv" config emits one row per detected element: level, page_num, block_num,

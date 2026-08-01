@@ -25,7 +25,7 @@ namespace ForenSight.Modules.Crossplatform;
 public sealed class LiveIocModule : ICollectorModule
 {
     public string Id => "crossplatform.liveioc";
-    public string DisplayName => "Live System & IoC";
+    public string DisplayName => "Live System";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
@@ -44,7 +44,7 @@ public sealed class LiveIocModule : ICollectorModule
         context.Footprint.Record(FootprintKind.Other, Id,
             $"Live/IoC: snapshot timestamp = {DateTimeOffset.UtcNow:O}. Process/socket/ARP/persistence " +
             "state below is a POINT-IN-TIME read of a running system — it is NOT reproducible by design " +
-            "(live-response doctrine, docs/gateways/live-ioc.md §0), unlike this tool's on-disk artifact reads.");
+            "(live-response doctrine), unlike this tool's on-disk artifact reads.");
 
         // The Windows branch is deliberately NOT part of the switch below: WindowsLiveIocCollector
         // is [SupportedOSPlatform("windows")]-attributed (see its file doc for why), and

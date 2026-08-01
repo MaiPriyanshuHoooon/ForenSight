@@ -221,6 +221,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         var encryptionFileTriage = _session.EncryptionFileTriage;
         var bitlockerRecoveryKey = _session.BitlockerRecoveryKey;
         var caseNumber = string.IsNullOrWhiteSpace(_session.CaseNumber) ? null : _session.CaseNumber;
+        var indexPassphrase = _session.IndexPassphrase;
+        var indexLicenceBound = _session.IndexLicenceBound;
         var token = _cts.Token;
 
         // ~400ms bulk-replace poll (§5.2 item 3 — not an incremental diff). DispatcherTimer.Tick fires
@@ -231,13 +233,15 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         _factPollTimer.Start();
 
         _ = RunAsync(modules, _session.Analyzers, target, output, labMode, captureRam, contentExtraction,
-            carveUnallocated, encryptionFileTriage, bitlockerRecoveryKey, caseNumber, progress, footprint, token);
+            carveUnallocated, encryptionFileTriage, bitlockerRecoveryKey, caseNumber, indexPassphrase,
+            indexLicenceBound, progress, footprint, token);
     }
 
     private async Task RunAsync(
         IReadOnlyList<ICollectorModule> modules, IReadOnlyList<IAnalyzerModule> analyzers, string target, string output,
         bool labMode, bool captureRam, bool contentExtraction, bool carveUnallocated, bool encryptionFileTriage,
-        bool bitlockerRecoveryKey, string? caseNumber, ProgressBroadcaster progress, FootprintLog footprint, CancellationToken token)
+        bool bitlockerRecoveryKey, string? caseNumber, string? indexPassphrase, bool indexLicenceBound,
+        ProgressBroadcaster progress, FootprintLog footprint, CancellationToken token)
     {
         try
         {
@@ -252,10 +256,33 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 {
                     IsRunning = false;
                     ErrorMessage = $"Licence refused ({gate.Decision.Status}): {gate.Decision.FailureReason}";
-                    LogLines.Add($"LICENCE REFUSED — no module runs (§15 Q7). {ErrorMessage}");
+                    LogLines.Add($"LICENCE REFUSED — nothing was scanned. {ErrorMessage}");
                     LogLines.Add($"Place a valid signed licence at '{LicenseSidecarPath}' and retry.");
                 });
                 return;
+            }
+
+            // Saved search index (Lab Mode only — ScanRunner refuses to export outside it
+            // regardless). Built here rather than in the wizard so the licence-bound key is derived
+            // from the SAME verified licence the scan just passed its gate with.
+            IContentIndexExporter? indexExporter = null;
+            if (indexLicenceBound)
+            {
+                var (indexKey, keyDecision) = await ForenSight.Modules.Licensing.LicenseService.DeriveIndexKeyAsync(
+                    LicenseSidecarPath, footprint, token);
+                if (indexKey is null)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                        LogLines.Add($"Search index skipped — no licence-bound key available ({keyDecision.Status}). The scan itself continues."));
+                }
+                else
+                {
+                    indexExporter = ForenSight.Modules.Search.ContentIndexExporter.WithLicenceKey(indexKey, null);
+                }
+            }
+            else if (!string.IsNullOrEmpty(indexPassphrase))
+            {
+                indexExporter = ForenSight.Modules.Search.ContentIndexExporter.WithPassphrase(indexPassphrase, null);
             }
 
             var result = await Task.Run(
@@ -265,6 +292,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     captureRam: captureRam,
                     contentExtraction: contentExtraction,
                     licenseGate: gate,
+                    indexExporter: indexExporter,
                     carveUnallocated: carveUnallocated,
                     store: _factStore,
                     caseNumber: caseNumber),

@@ -23,7 +23,7 @@ namespace ForenSight.Modules.Analyzers;
 public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
 {
     public string Id => "analyzers.encryption";
-    public string DisplayName => "Encryption & FDE Severity";
+    public string DisplayName => "Encryption Risk";
 
     public Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {
@@ -57,7 +57,7 @@ public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
             case "FDE Volume State" when fact.Fields.GetValueOrDefault("fde_active") == "true":
                 return Finding(fact, "Active Full-Disk Encryption", Severity.CriticalFde,
                     "Active FDE detected — Critical scene warning. If the volume is unlocked, acquire RAM NOW " +
-                    "(§8 — the on-the-fly encryption key lives in memory only while unlocked); keep the machine " +
+                    "(the on-the-fly encryption key lives in memory only while unlocked); keep the machine " +
                     "powered and seize the disk.");
 
             case "Volume Header Signature" when fact.Fields.GetValueOrDefault("fde_signature") == "true":

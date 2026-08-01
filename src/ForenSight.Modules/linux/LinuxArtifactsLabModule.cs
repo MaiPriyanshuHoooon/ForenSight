@@ -31,7 +31,7 @@ namespace ForenSight.Modules.Linux;
 public sealed class LinuxArtifactsLabModule : ICollectorModule
 {
     public string Id => "linux.artifacts.lab";
-    public string DisplayName => "Linux Lab Artifacts";
+    public string DisplayName => "Linux Lab";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Linux };
 

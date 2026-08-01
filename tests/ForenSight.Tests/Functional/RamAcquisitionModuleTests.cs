@@ -120,10 +120,10 @@ public sealed class RamAcquisitionModuleTests
     }
 
     [Theory]
-    [InlineData(HostOs.MacOS, "Volatile Memory")]
-    [InlineData(HostOs.Windows, "RAM Acquisition")]
-    [InlineData(HostOs.Linux, "RAM Acquisition")]
-    [InlineData(HostOs.Unknown, "RAM Acquisition")]
+    [InlineData(HostOs.MacOS, "Live Memory")]
+    [InlineData(HostOs.Windows, "Memory Image")]
+    [InlineData(HostOs.Linux, "Memory Image")]
+    [InlineData(HostOs.Unknown, "Memory Image")]
     public void ResolveDisplayName_labels_macOS_as_volatile_memory_and_every_other_os_as_ram_acquisition(HostOs os, string expected)
     {
         // DisplayName itself takes no parameter (ICollectorModule contract) and reads the

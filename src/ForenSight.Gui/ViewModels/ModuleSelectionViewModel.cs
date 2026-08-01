@@ -52,9 +52,72 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// ticked while in Lab can never silently ride along into a Live-mode run just because its
     /// checkbox got hidden.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowIndexOptions), nameof(IsValid), nameof(IndexPassphraseError), nameof(HasIndexPassphraseError))]
     private bool _isLabMode;
 
-    public bool IsValid => Modules.Any(m => m.IsEnabled);
+    // ---- Saved search index -------------------------------------------------------------------
+    // Without this the GUI's Search screen had nothing to open: only the CLI ever constructed a
+    // content-index exporter, so a GUI scan wrote report.html/facts.json and no index at all. The
+    // index is written into the SAME output folder, beside the report, so "open the index" means
+    // browsing to the folder the operator already knows.
+
+    /// <summary>Write a searchable index of extracted content next to the report. Only meaningful
+    /// alongside <see cref="ContentExtraction"/> (an index of nothing is an empty index), and the
+    /// core refuses to export it outside Lab Mode regardless of what is ticked here.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowIndexOptions), nameof(IsValid), nameof(IndexPassphraseError), nameof(HasIndexPassphraseError))]
+    private bool _saveSearchIndex;
+
+    /// <summary>Key source. Passphrase is the default: the resulting index opens on any machine,
+    /// which is what an investigator handing a case to a colleague actually needs. Licence-bound
+    /// ties the index to this USB licence — zero typing, but it will not open anywhere else.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowPassphraseBox), nameof(IsValid), nameof(IndexPassphraseError), nameof(HasIndexPassphraseError))]
+    private bool _indexLicenceBound;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsValid), nameof(IndexPassphraseError), nameof(HasIndexPassphraseError))]
+    private string _indexPassphrase = "";
+
+    /// <summary>Index options only exist in Lab Mode, and only once content extraction is on —
+    /// there is nothing to index otherwise.</summary>
+    public bool ShowIndexOptions => IsLabMode && ContentExtraction;
+
+    public bool ShowPassphraseBox => ShowIndexOptions && SaveSearchIndex && !IndexLicenceBound;
+
+    /// <summary>Encryption of the index is not optional, so a chosen passphrase must be real. Eight
+    /// characters is the floor the core's own key derivation is worth pairing with — anything
+    /// shorter is a false sense of protection on a file holding extracted document text.</summary>
+    public string? IndexPassphraseError => !ShowPassphraseBox
+        ? null
+        : IndexPassphrase.Length < 8
+            ? "Use at least 8 characters — this key protects extracted document text."
+            : null;
+
+    public bool HasIndexPassphraseError => IndexPassphraseError is not null;
+
+    /// <summary>The passphrase to hand the exporter, or null when no passphrase-keyed index should
+    /// be written (index off, licence-bound instead, or not in Lab Mode at all).</summary>
+    public string? EffectiveIndexPassphrase =>
+        ShowIndexOptions && SaveSearchIndex && !IndexLicenceBound && !HasIndexPassphraseError
+            ? IndexPassphrase
+            : null;
+
+    /// <summary>True only when a licence-keyed index should actually be written.</summary>
+    public bool WantsLicenceBoundIndex => ShowIndexOptions && SaveSearchIndex && IndexLicenceBound;
+
+    partial void OnContentExtractionChanged(bool value)
+    {
+        // Turning content extraction off leaves nothing to index — don't strand a ticked index
+        // option that the operator can no longer see.
+        if (!value)
+            SaveSearchIndex = false;
+        OnPropertyChanged(nameof(ShowIndexOptions));
+        OnPropertyChanged(nameof(ShowPassphraseBox));
+        OnPropertyChanged(nameof(IsValid));
+    }
+
+    public bool IsValid => Modules.Any(m => m.IsEnabled) && !HasIndexPassphraseError;
 
     /// <summary>Every enabled module. ForenSight.Core.ScanRunner's multi-collector overload (the same
     /// one the CLI's comma-separated -m already drives) takes this list directly — modules are
@@ -95,7 +158,13 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     {
         IsLabMode = lab;
         if (!lab)
+        {
             ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
+            // Same reasoning as the Lab-only flags above: the index is Lab-Mode-only, so its state
+            // must not survive a flip back to Live just because its controls got hidden.
+            SaveSearchIndex = IndexLicenceBound = false;
+            IndexPassphrase = "";
+        }
     }
 
     /// <summary>Pre-populate module toggles + opt-in flags from the operator's selected scan template
@@ -134,5 +203,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         foreach (var m in Modules)
             m.IsEnabled = false;
         CaptureRam = ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
+        SaveSearchIndex = IndexLicenceBound = false;
+        IndexPassphrase = "";
     }
 }

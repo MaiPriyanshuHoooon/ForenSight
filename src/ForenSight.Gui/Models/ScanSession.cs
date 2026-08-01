@@ -34,6 +34,15 @@ public sealed class ScanSession
     public bool EncryptionFileTriage { get; set; }
     public bool BitlockerRecoveryKey { get; set; }
 
+    /// <summary>Passphrase for a saved search index, or null for no passphrase-keyed index. The
+    /// index lands in <see cref="OutputDirectory"/> beside report.html so the Search screen can
+    /// open it from the folder the operator already has.</summary>
+    public string? IndexPassphrase { get; set; }
+
+    /// <summary>Write a licence-keyed search index instead of a passphrase-keyed one. Mutually
+    /// exclusive with <see cref="IndexPassphrase"/>; both unset means no index is written.</summary>
+    public bool IndexLicenceBound { get; set; }
+
     /// <summary>The registry's OS-unfiltered analyzer list, copied in by the shell so the scan
     /// runs the identical collector→analyzer pipeline the CLI runs (§19 no divergent paths).</summary>
     public IReadOnlyList<IAnalyzerModule> Analyzers { get; set; } = Array.Empty<IAnalyzerModule>();
@@ -57,6 +66,8 @@ public sealed class ScanSession
         CarveUnallocated = false;
         EncryptionFileTriage = false;
         BitlockerRecoveryKey = false;
+        IndexPassphrase = null;
+        IndexLicenceBound = false;
         Result = null;
     }
 }

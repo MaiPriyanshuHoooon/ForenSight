@@ -328,8 +328,20 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts 
   // when the <table> itself has an explicit width — an "auto"-width fixed
   // table still lets one long unbroken cell value (a URL) blow a column out
   // (see resizable-table.js's header comment). The sum of the colgroup's own
-  // widths is exactly the width this table should have anyway.
-  const table = el("table", { class: "text-[14px]", style: `table-layout:fixed;width:${colWidths.reduce((a, b) => a + b, 0)}px` }, [colgroup, thead, tbody]);
+  // widths is exactly the width this table needs at minimum.
+  //
+  // `max(100%, sum)` rather than a bare `sum`: a sub-artifact with only one
+  // or two columns (SSID/INTERFACE, USERNAME) summed to a few hundred px,
+  // so the table sat narrow inside its full-width bordered container and
+  // every row rule stopped dead a third of the way across — the container's
+  // border ran on to the right edge, the row lines didn't. With `max()` the
+  // table fills the container whenever the columns don't, and `table-layout:
+  // fixed` hands the slack to the columns in proportion to their specified
+  // widths, so the last (usually widest) column absorbs most of it. Wide
+  // tables are unaffected: their sum already exceeds 100% and still scrolls
+  // inside the `overflow-x-auto` wrapper.
+  const minTableWidth = colWidths.reduce((a, b) => a + b, 0);
+  const table = el("table", { class: "text-[14px]", style: `table-layout:fixed;width:max(100%, ${minTableWidth}px)` }, [colgroup, thead, tbody]);
   container.appendChild(el("div", { class: "overflow-x-auto rounded-lg border border-border-rest" }, [table]));
   makeColumnsResizable(table, theadRow, [...colgroup.children]);
 

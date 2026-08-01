@@ -30,7 +30,7 @@ internal static class RecycleTrashCollector
             "Deleted-file recovery (trash tier): trash/Recycle-Bin metadata files are read through the " +
             "standard file API (no raw-volume reader exists on this tier), so on a strictatime-mounted " +
             "volume (or a Windows volume without NtfsDisableLastAccessUpdate) reading them MAY update the " +
-            "metadata file's atime. Disclosed here rather than hidden (§4); the target content ($R*/files) " +
+            "metadata file's atime. Disclosed here rather than hidden; the target content ($R*/files) " +
             "is never opened, only its presence checked.");
 
         switch (context.HostOs)
@@ -227,7 +227,7 @@ internal static class RecycleTrashCollector
             {
                 ["scope"] = "Items currently in the OS trash/Recycle Bin only — NOT items emptied from it. " +
                             "True post-empty recovery on NTFS is the $MFT deleted-entry tier; deep unallocated " +
-                            "carving is deferred to Gateway #12.",
+                            "carving is a separate Lab-Mode pass.",
                 ["macos_original_path"] = os == HostOs.MacOS
                     ? "unavailable — macOS stores no original-path metadata beside a trashed file"
                     : null,

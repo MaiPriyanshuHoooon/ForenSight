@@ -41,7 +41,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
     // this lets a test exercise every HostOs branch without needing multiple physical/CI hosts.
     public string DisplayName => ResolveDisplayName(HostOsDetector.Current);
 
-    internal static string ResolveDisplayName(HostOs os) => os == HostOs.MacOS ? "Volatile Memory" : "RAM Acquisition";
+    internal static string ResolveDisplayName(HostOs os) => os == HostOs.MacOS ? "Live Memory" : "Memory Image";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
@@ -57,7 +57,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
         if (!context.CaptureRamOptIn)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "RAM: capture NOT run — --capture-ram was not set. RAM acquisition is opt-in only (Q6): it is " +
+                "RAM: capture NOT run — --capture-ram was not set. RAM acquisition is opt-in only: it is " +
                 "slow (multi-GB), loads a kernel driver/module on Windows/Linux, and needs a capacity-checked " +
                 "external destination, so it never runs in the default fast pass.");
             return Array.Empty<Fact>();
@@ -66,7 +66,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
         context.Progress.SetPhase("RAM Acquisition");
         context.Footprint.Record(FootprintKind.Other, Id,
             $"RAM: capture attempt on {context.HostOs}, snapshot timestamp = {DateTimeOffset.UtcNow:O}. A memory " +
-            "image is a POINT-IN-TIME snapshot of a live machine — not reproducible by design (§3 non-repro note).");
+            "image is a POINT-IN-TIME snapshot of a live machine — not reproducible by design (non-repro note).");
 
         var start = DateTimeOffset.UtcNow;
         switch (context.HostOs)
@@ -96,7 +96,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
             "RAM: macOS physical RAM image NOT supported on Apple Silicon — SIP + Secure Boot + kext deprecation " +
             "leave no user-loadable memory driver (OSXPmem is dead). This matches industry (Volexity Surge, " +
             "Cellebrite Digital Collector also fall back to logical state). Emitting an honest unsupported fact + " +
-            "the §8.2 logical volatile-state collection; NO kext attempted, NO fake image (§6 Q3, LOCKED).");
+            "the logical volatile-state collection; NO kext attempted, NO fake image (LOCKED).");
 
         var unsupported = new AcquireOutcome(HostOs.MacOS,
             Mechanism: "none — physical RAM image not supported on Apple Silicon (SIP/Secure Boot; OSXPmem dead)",
@@ -116,7 +116,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
             "RAM: Linux uses AVML (userspace /proc/kcore→/dev/crash→/dev/mem, NO kernel module — the cleanest " +
             "full-memory footprint). The LiME .ko module-load path is a DISCLOSED opt-in fallback for when AVML " +
             "reports all sources restricted — it is never silently attempted, and it is not built in this round " +
-            "(per-kernel-build burden, §6 Q1). No LiME module was loaded.");
+            "(per-kernel-build burden). No LiME module was loaded.");
 
         var spec = new AcquirerSpec(
             HostOs.Linux,

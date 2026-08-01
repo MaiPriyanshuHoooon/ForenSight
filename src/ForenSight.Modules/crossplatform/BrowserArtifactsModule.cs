@@ -13,7 +13,7 @@ namespace ForenSight.Modules.Crossplatform;
 public sealed class BrowserArtifactsModule : ICollectorModule
 {
     public string Id => "crossplatform.browser";
-    public string DisplayName => "Browser Artifacts";
+    public string DisplayName => "Browser Data";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
@@ -35,10 +35,10 @@ public sealed class BrowserArtifactsModule : ICollectorModule
 
         context.Footprint.Record(FootprintKind.Other, Id,
             "macOS/Linux profile reads use a read-only shared FileStream handle (no raw-volume " +
-            "reader exists on Unix in v1 — Gateway #1 did not build one). atime is preserved on " +
+            "reader exists on Unix in v1). atime is preserved on " +
             "the default relatime/noatime mount policy most macOS/Linux volumes use; a possible " +
             "atime touch on a strictatime-mounted volume is disclosed here rather than hidden " +
-            "(gateway §5 #2). Windows has no raw-volume NTFS reader either (same unbuilt Gateway " +
+            "Windows has no raw-volume NTFS reader either (the same unbuilt " +
             "#1 machinery) — EVERY Windows read (the immutable SQLite open, and every FileStream " +
             "read of Bookmarks/Preferences/Local State/sessionstore-style files) goes through the " +
             "standard file API, not a raw sector read, and may therefore update atime unless the " +

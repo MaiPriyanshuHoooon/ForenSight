@@ -67,7 +67,7 @@ internal static class MacDeletedCollector
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
             $"APFS recovery: opening RAW device '{device}' (read-only). Raw reads bypass the FS layer — no " +
-            "atime/mtime/ctime mutation (§3). No write is ever issued.");
+            "atime/mtime/ctime mutation. No write is ever issued.");
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "APFS recovery CEILING (disclosed, not faked): if this volume is FileVault-encrypted, its metadata " +
             "is unreadable without the key — recovery returns nothing rather than pretending. APFS deleted-file " +
@@ -145,7 +145,7 @@ internal static class MacDeletedCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"APFS recovery: volume '{v.Name}' has no enumerable snapshots (none taken, purged, or a " +
-                "multi-level snapshot tree) — no snapshot-diff recovery surface. Carving (Gateway #12, Lab) is " +
+                "multi-level snapshot tree) — no snapshot-diff recovery surface. Carving (Lab) is " +
                 "the metadata-free fallback. Live-tree walk saw " + live.Count + " path(s).");
         }
         int deletedCount = 0;

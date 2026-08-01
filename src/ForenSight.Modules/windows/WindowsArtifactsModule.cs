@@ -29,7 +29,7 @@ namespace ForenSight.Modules.Windows;
 public sealed class WindowsArtifactsModule : ICollectorModule
 {
     public string Id => "windows.artifacts";
-    public string DisplayName => "Windows Live Artifacts";
+    public string DisplayName => "Windows Live";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Windows };
 

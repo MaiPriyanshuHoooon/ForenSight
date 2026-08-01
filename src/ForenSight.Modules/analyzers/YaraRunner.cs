@@ -40,7 +40,7 @@ internal static class YaraRunner
             footprint.Record(FootprintKind.Other, moduleId,
                 $"YARA: tier skipped — binary ('{yaraBinaryPath}') or rules file ('{rulesPath}') not present on " +
                 "the USB sidecar. Curated rules + the per-OS yara binary are lab-side provisioning (out of this " +
-                "module's build scope, docs/gateways/keyword-hash.md §4A) — an absent sidecar is a normal shape, " +
+                "module's build scope) — an absent sidecar is a normal shape, " +
                 "not a failure; the hash and keyword/PII tiers still ran.");
             return Array.Empty<YaraHit>();
         }

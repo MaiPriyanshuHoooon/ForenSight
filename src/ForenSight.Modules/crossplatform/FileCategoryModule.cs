@@ -21,7 +21,7 @@ namespace ForenSight.Modules.Crossplatform;
 public sealed class FileCategoryModule : ICollectorModule
 {
     public string Id => "crossplatform.filecategory";
-    public string DisplayName => "File Categories";
+    public string DisplayName => "File Types";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
@@ -105,7 +105,7 @@ public sealed class FileCategoryModule : ICollectorModule
             context.Footprint.Record(FootprintKind.Other, Id,
                 "File Categories: a size-less known-bad hashset was loaded (no per-entry sizes to " +
                 "prefilter on) — falling back to hashing every category-matched candidate file " +
-                "(docs/gateways/keyword-hash.md §5 #6), bounded by the same per-file size cap as the " +
+                "bounded by the same per-file size cap as the " +
                 "prefiltered path. Each promoted read is logged individually below.");
             hashFacts.AddRange(FileHashProvider.ComputeHashFacts(Id, remaining, sizeIndex: null, context));
         }

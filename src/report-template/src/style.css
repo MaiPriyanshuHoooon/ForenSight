@@ -396,7 +396,8 @@ dialog.lightbox::backdrop {
 
 /* §4 v2.4 item 8 — row click-to-expand detail area. */
 .fact-row { cursor: pointer; }
-.fact-detail-row td { background: rgba(15, 23, 42, 0.4); }
+.fact-detail-row td,
+.footprint-detail-row td { background: rgba(15, 23, 42, 0.4); }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -484,5 +485,8 @@ dialog.lightbox::backdrop {
      wraps at existing whitespace, so without this the table still expands
      to fit that one long token instead of actually wrapping it. */
   .truncate { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: anywhere !important; }
-  .fact-detail-row { display: none !important; }
+  /* Detail rows are the on-screen counterpart to a cell that print already
+     un-truncates above, so printing both would duplicate every value. */
+  .fact-detail-row,
+  .footprint-detail-row { display: none !important; }
 }

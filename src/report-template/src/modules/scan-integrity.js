@@ -21,6 +21,16 @@ function kindBadge(kind) {
   );
 }
 
+/** One labelled line inside an expanded footprint row — same two-column
+ * label/value shape the facts tables' detail rows use, wrapped and selectable
+ * rather than truncated. */
+function detailField(label, value) {
+  return el("div", { class: "grid grid-cols-[160px_1fr] gap-3 py-1.5 border-b border-border-rest/40 last:border-0" }, [
+    el("span", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted pt-0.5" }, label),
+    el("div", { class: "text-[13px] text-text-secondary break-words whitespace-pre-wrap" }, value ?? "—"),
+  ]);
+}
+
 function metaRow(label, value) {
   return el("div", { class: "flex items-baseline justify-between gap-4 py-1.5 border-b border-border-rest last:border-0" }, [
     el("span", { class: "text-[12px] uppercase tracking-[0.5px] text-text-muted" }, label),
@@ -118,18 +128,40 @@ function footprintLogTable(entries) {
       el("th", { class: "px-3 py-2 text-[12px] uppercase tracking-[0.5px] text-text-muted font-medium" }, "Detail"),
     ]),
   ]);
-  const tbody = el(
-    "tbody",
-    {},
-    entries.map((entry) =>
-      el("tr", { class: "border-b border-border-rest/60 hover:bg-bg-tertiary/30" }, [
-        el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary whitespace-nowrap" }, fmtDateTimeUtc(entry.TimestampUtc)),
-        el("td", { class: "px-3 py-1.5" }, kindBadge(entry.Kind)),
-        el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary whitespace-nowrap" }, entry.ModuleId),
-        el("td", { class: "px-3 py-1.5 text-[14px] text-text-secondary" }, entry.Detail),
-      ])
-    )
-  );
+  // Click-to-expand, identical in behaviour to the facts tables (facts-table.js
+  // `detailRow`): Detail entries run to several sentences, so the Detail column
+  // used to force a horizontal scroll to read a single row. Truncated to one
+  // line by default, full text on click. The value itself is never altered —
+  // this is display only, and `el` sets textContent, never innerHTML.
+  const rows = entries.flatMap((entry) => {
+    const detail = el("tr", { class: "footprint-detail-row hidden border-b border-border-rest/60" }, [
+      el("td", { class: "px-4 py-3", colspan: "4" }, [
+        el("div", { class: "space-y-0.5" }, [
+          detailField("Timestamp (UTC)", fmtDateTimeUtc(entry.TimestampUtc)),
+          detailField("Kind", Object.hasOwn(KIND_LABEL, entry.Kind) ? KIND_LABEL[entry.Kind] : entry.Kind),
+          detailField("Module", entry.ModuleId),
+          detailField("Detail", entry.Detail),
+        ]),
+      ]),
+    ]);
+
+    const row = el("tr", { class: "border-b border-border-rest/60 hover:bg-bg-tertiary/30 cursor-pointer" }, [
+      el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary whitespace-nowrap" }, fmtDateTimeUtc(entry.TimestampUtc)),
+      el("td", { class: "px-3 py-1.5" }, kindBadge(entry.Kind)),
+      el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary whitespace-nowrap" }, entry.ModuleId),
+      el("td", { class: "px-3 py-1.5 text-[14px] text-text-secondary" }, [el("div", { class: "truncate" }, entry.Detail)]),
+    ]);
+
+    // Skipped while the user has an active text selection, so copying a
+    // truncated value's text doesn't also toggle the row shut on mouse-up.
+    row.addEventListener("click", () => {
+      if (window.getSelection().toString()) return;
+      detail.classList.toggle("hidden");
+    });
+
+    return [row, detail];
+  });
+  const tbody = el("tbody", {}, rows);
 
   return el("div", { class: "glass-card p-5" }, [
     el("h2", { class: "text-[18px] font-semibold text-text-primary mb-1" }, "Footprint log"),
@@ -137,9 +169,24 @@ function footprintLogTable(entries) {
       "p",
       { class: "text-[13px] text-text-secondary leading-relaxed mb-3" },
       "Every unavoidable side effect the scan process itself caused on the host, recorded in the exact " +
-        "order it occurred — presented verbatim, unsorted and unfiltered, for court-defensibility."
+        "order it occurred — presented verbatim, unsorted and unfiltered, for court-defensibility. " +
+        "Select any row to read its full entry."
     ),
-    el("div", { class: "overflow-x-auto rounded-lg border border-border-rest" }, [el("table", { class: "w-full text-[14px]" }, [thead, tbody])]),
+    // `table-layout: fixed` + a Detail column that takes the remaining width is
+    // what gives the truncated cell something to clip against; without it the
+    // Detail column simply grows to fit and the horizontal scroll returns.
+    el("div", { class: "overflow-x-auto rounded-lg border border-border-rest" }, [
+      el("table", { class: "w-full text-[14px]", style: "table-layout:fixed" }, [
+        el("colgroup", {}, [
+          el("col", { style: "width:190px" }),
+          el("col", { style: "width:170px" }),
+          el("col", { style: "width:200px" }),
+          el("col", {}),
+        ]),
+        thead,
+        tbody,
+      ]),
+    ]),
   ]);
 }
 

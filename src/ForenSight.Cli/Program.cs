@@ -42,7 +42,7 @@ var moduleOption = new Option<string?>("--module", "-m")
 };
 var templateOption = new Option<string?>("--template")
 {
-    Description = "Gateway #18: a named scan-template id (or a path to a single-template JSON " +
+    Description = "A named scan-template id (or a path to a single-template JSON " +
                   "file) that expands to the same -m/--lab/opt-in-flag inputs. Resolution order: " +
                   "a matching id in '<sidecar>/templates/triage_profile.json' (USB override, " +
                   "searched first), then a matching id in the embedded default catalog (quick-" +
@@ -64,7 +64,7 @@ var sidecarOption = new Option<string?>("--sidecar")
 };
 var encryptionFileTriageOption = new Option<bool>("--encryption-file-triage")
 {
-    Description = "Enable the Encryption/FDE §9.2 file-triage stage on the File Category walk — EFS " +
+    Description = "Enable the Encryption/FDE file-triage stage on the File Category walk — EFS " +
                   "bit + archive encryption bit + Shannon-entropy of unclassified large residue. Off " +
                   "by default (no extra file-body reads without it).",
 };
@@ -76,36 +76,36 @@ var bitlockerKeyOption = new Option<bool>("--bitlocker-recovery-key")
 };
 var activeNetworkSweepOption = new Option<bool>("--active-network-sweep")
 {
-    Description = "OPT-IN: active subnet device discovery for Live/IoC (docs/gateways/live-ioc.md §6 " +
-                  "Q2). v1 NOTE: the flag lands INERT — accepted and footprint-logged, but the sweep " +
+    Description = "OPT-IN: active subnet device discovery for Live/IoC. " +
+                  "v1 NOTE: the flag lands INERT — accepted and footprint-logged, but the sweep " +
                   "itself is not implemented; the passive ARP-cache read still runs regardless.",
 };
 var screenshotOption = new Option<bool>("--screenshot")
 {
-    Description = "OPT-IN: capture a desktop screenshot for Live/IoC (docs/gateways/live-ioc.md §6 " +
-                  "Q5), written to --output only. macOS-implemented in v1; Windows/Linux accept the " +
+    Description = "OPT-IN: capture a desktop screenshot for Live/IoC, " +
+                  "written to --output only. macOS-implemented in v1; Windows/Linux accept the " +
                   "flag but disclose it as inert.",
 };
 var captureRamOption = new Option<bool>("--capture-ram")
 {
-    Description = "OPT-IN: capture physical RAM for the §8 module (docs/gateways/ram-acquisition.md " +
-                  "§6 Q6). NEVER in the default pass — it is slow (multi-GB), loads a kernel driver/" +
+    Description = "OPT-IN: capture physical RAM. " +
+                  "NEVER in the default pass — it is slow (multi-GB), loads a kernel driver/" +
                   "module on Windows/Linux (fully disclosed in the footprint log), and writes the " +
                   "image ONLY to --output/external media. macOS has no physical image (Apple Silicon) " +
                   "— it collects logical volatile state instead. Off by default.",
 };
 var contentExtractionOption = new Option<bool>("--content-extraction")
 {
-    Description = "OPT-IN: Lab-Mode Document + OCR Content Extraction (docs/gateways/doc-ocr-content-" +
-                  "extraction.md §6). Requires --lab too — Lab Mode alone does not enable it. Parses " +
+    Description = "OPT-IN: Lab-Mode Document + OCR Content Extraction. " +
+                  "Requires --lab too — Lab Mode alone does not enable it. Parses " +
                   "PDF/Office/RTF/text/EML/MSG bodies (+bounded-depth attachments) under --target and, " +
                   "for images/scanned PDFs, OCRs via a vendored sidecar tesseract/pdfium CLI. Off by " +
                   "default (no extra file-body reads without it).",
 };
 var carveUnallocatedOption = new Option<bool>("--carve-unallocated")
 {
-    Description = "OPT-IN: Lab-Mode Unallocated-Space Signature Carving (docs/gateways/unallocated-carving.md " +
-                  "Option D). Requires --lab too. FS-agnostic deep recovery — scans the target (disk image, " +
+    Description = "OPT-IN: Lab-Mode Unallocated-Space Signature Carving. " +
+                  "Requires --lab too. FS-agnostic deep recovery — scans the target (disk image, " +
                   "block device, or file) for file signatures and carves bodies (no filenames) into " +
                   "--output/carved/, each hashed. Slow + false-positive-heavy; off by default.",
 };
@@ -117,18 +117,18 @@ var caseNumberOption = new Option<string?>("--case-number")
 };
 var licenseOption = new Option<string?>("--license")
 {
-    Description = "Path to the signed USB-bound licence file (docs/gateways/licensing.md §15). REQUIRED " +
+    Description = "Path to the signed USB-bound licence file. REQUIRED " +
                   "to run any module: the launch-time gate verifies the Ed25519 signature + device " +
                   "binding + entitlements offline against the embedded public key. Any failure ⇒ the " +
-                  "scan is refused entirely (Q7 strict — no degraded free tier).",
+                  "scan is refused entirely (strict — no degraded free tier).",
 };
 
 var exportIndexOption = new Option<bool>("--export-index")
 {
     Description = "OPT-IN (Lab Mode only): after the scan, export a persistent full-text SEARCH INDEX " +
-                  "(docs/gateways/content-search-index.md §6) as a single encrypted 'content-index.fts.db' " +
+                  "as a single encrypted 'content-index.fts.db' " +
                   "beside report.html. Re-open + query it later with 'triage search'. Requires --lab. " +
-                  "Encryption is always on (Q7): supply --index-passphrase OR --index-license-bound. The .db " +
+                  "Encryption is always on: supply --index-passphrase OR --index-license-bound. The .db " +
                   "holds extracted evidence content at rest — a conscious, disclosed choice.",
 };
 var indexPassphraseOption = new Option<string?>("--index-passphrase")
@@ -139,13 +139,13 @@ var indexPassphraseOption = new Option<string?>("--index-passphrase")
 };
 var indexLicenseBoundOption = new Option<bool>("--index-license-bound")
 {
-    Description = "Encrypt the exported index bound to the licence + this USB's controller serial (HKDF, " +
-                  "Gateway #8 §7 Q8) — stricter: the index is unreadable off the creating stick. Reuses the " +
+    Description = "Encrypt the exported index bound to the licence + this USB's controller serial (HKDF) " +
+                  "— stricter: the index is unreadable off the creating stick. Reuses the " +
                   "--license already supplied. Mutually exclusive with --index-passphrase.",
 };
 var indexSoftCapOption = new Option<int?>("--index-soft-cap-mb")
 {
-    Description = "Soft cap (MiB) on total indexed TEXT before a footprint-log warning (Q10). No hard cap; " +
+    Description = "Soft cap (MiB) on total indexed TEXT before a footprint-log warning. No hard cap; " +
                   "indexing continues past it. Default 1024.",
 };
 
@@ -223,7 +223,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             Console.Error.WriteLine($"LICENCE REFUSED [{decision.Status}]: {decision.FailureReason}");
             foreach (var d in decision.Disclosures)
                 Console.Error.WriteLine($"  - {d}");
-            Console.Error.WriteLine("No module may run without a valid licence (Q7). Use 'triage license status --license <file>' to inspect.");
+            Console.Error.WriteLine("No module may run without a valid licence. Use 'triage license status --license <file>' to inspect.");
             return 2;
         }
         Console.Error.WriteLine($"Licence OK: {decision.Licensee} / tier {decision.Tier} / LE-verified {decision.LeVerified} / expires {decision.ExpiryUtc:u}" +
@@ -258,7 +258,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
                 var note = $"Template '{resolvedTemplate.Id}': module '{skippedId}' skipped — not entitled by " +
                     $"the current licence and/or not supported on this host OS ({HostOsDetector.Current}), or " +
                     "not a module id this build recognizes. The run proceeds with the rest of the template's " +
-                    "entitled + supported modules (Gateway #18 §4 point 2).";
+                    "entitled + supported modules.";
                 footprint.Record(FootprintKind.Other, resolvedTemplate.Id, note);
                 Console.Error.WriteLine($"Note: {note}");
             }
@@ -335,7 +335,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         {
             if (!lab)
             {
-                Console.Error.WriteLine("--export-index requires --lab (the persistent search index is Lab-Mode-only, Q3).");
+                Console.Error.WriteLine("--export-index requires --lab (the persistent search index is Lab-Mode-only).");
                 return 1;
             }
             var hasPass = !string.IsNullOrEmpty(indexPassphrase);
@@ -346,7 +346,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             }
             if (!hasPass && !indexLicenseBound)
             {
-                Console.Error.WriteLine("Index encryption is always on (Q7): supply --index-passphrase (portable) or --index-license-bound (USB-bound).");
+                Console.Error.WriteLine("Index encryption is always on: supply --index-passphrase (portable) or --index-license-bound (USB-bound).");
                 return 1;
             }
             long? softCap = indexSoftCapMb is int mb and > 0 ? mb * 1024L * 1024L : null;
@@ -392,7 +392,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
 root.Subcommands.Add(scanCommand);
 
 // ---- triage license -------------------------------------------------------------------
-var licenseCommand = new Command("license", "Inspect or (dev) provision USB-bound offline licences (§15).");
+var licenseCommand = new Command("license", "Inspect or (dev) provision USB-bound offline licences.");
 
 // triage license status [--license <file>]
 var statusLicenseOption = new Option<string?>("--license") { Description = "Licence file to inspect. Omit to show only this host's device fingerprint." };
@@ -436,7 +436,7 @@ licenseCommand.Subcommands.Add(licenseStatusCommand);
 // triage license keygen-dev --out-dir <dir> --acquirers-dir <dir>   (DEV/LAB provisioning only)
 var keygenOutOption = new Option<string>("--out-dir") { Description = "Directory to write the dev keypair + sealed entitlements + signed acquirer manifest (KEEP the private bundle off-repo).", Required = true };
 var keygenAcquirersOption = new Option<string>("--acquirers-dir") { Description = "Directory holding the acquirer binaries ('avml', 'winpmem.exe') to pin in the signed manifest.", Required = true };
-var keygenCommand = new Command("keygen-dev", "DEV/LAB: generate a dev Ed25519 keypair, sealed entitlement blob, and signed acquirer manifest. NOT the §17 lab keys.");
+var keygenCommand = new Command("keygen-dev", "DEV/LAB: generate a dev Ed25519 keypair, sealed entitlement blob, and signed acquirer manifest. NOT the lab keys.");
 keygenCommand.Options.Add(keygenOutOption);
 keygenCommand.Options.Add(keygenAcquirersOption);
 keygenCommand.SetAction(parseResult =>
@@ -452,7 +452,7 @@ licenseCommand.Subcommands.Add(keygenCommand);
 var issueBundleOption = new Option<string>("--provisioning") { Description = "The dev-provisioning.json bundle from keygen-dev.", Required = true };
 var issueOutputOption = new Option<string>("--output") { Description = "Path to write the signed licence file.", Required = true };
 var issueTierOption = new Option<string>("--tier") { Description = "Feature tier (BASIC / STANDARD / FULL). Default FULL.", DefaultValueFactory = _ => "FULL" };
-var issueLeOption = new Option<bool>("--le-verified") { Description = "Set the LE-verified flag (the CSAM §7 authority)." };
+var issueLeOption = new Option<bool>("--le-verified") { Description = "Set the LE-verified flag (the CSAM authority)." };
 var issueLicenseeOption = new Option<string>("--licensee") { Description = "Licensee id.", DefaultValueFactory = _ => "dev-operator" };
 var issueDaysOption = new Option<int>("--days") { Description = "Validity in days from now. Default 365.", DefaultValueFactory = _ => 365 };
 var issueCommand = new Command("issue-dev", "DEV/LAB: mint a signed licence bound to THIS host's tool-media fingerprint.");
@@ -466,7 +466,7 @@ issueCommand.SetAction(async (parseResult, ct) =>
         parseResult.GetValue(issueLicenseeOption)!, parseResult.GetValue(issueDaysOption), footprint, ct);
     if (json is null)
     {
-        Console.Error.WriteLine("Cannot issue: this host's controller serial is unreadable, so the licence cannot be bound (Q5).");
+        Console.Error.WriteLine("Cannot issue: this host's controller serial is unreadable, so the licence cannot be bound.");
         return 1;
     }
     await File.WriteAllTextAsync(parseResult.GetValue(issueOutputOption)!, json, ct);
@@ -484,7 +484,7 @@ var searchIndexOption = new Option<string>("--index") { Description = "Path to t
 var searchModuleOption = new Option<string[]>("--module", "-m")
 {
     Description = "Restrict the search to these module ids. Repeat the flag for several (-m a -m b). Omit " +
-                  "to search all indexed modules (Q2 scope facet).",
+                  "to search all indexed modules (scope facet).",
     Arity = ArgumentArity.ZeroOrMore,
     // Deliberately FALSE: with multiple-per-token, `-m <id> <query>` would greedily swallow the
     // positional query token as a second module id. One id per flag keeps the query argument intact.
@@ -493,7 +493,7 @@ var searchModuleOption = new Option<string[]>("--module", "-m")
 var searchSubArtifactOption = new Option<string[]>("--sub-artifact")
 {
     Description = "Restrict the search to these sub-artifacts. Repeat the flag for several. Composes with " +
-                  "--module (AND). Omit to search all sub-artifacts (Q2 scope facet, amended).",
+                  "--module (AND). Omit to search all sub-artifacts (scope facet, amended).",
     Arity = ArgumentArity.ZeroOrMore,
     AllowMultipleArgumentsPerToken = false, // same reason as --module: don't swallow the positional query
 };
@@ -510,7 +510,7 @@ var searchEvidenceRootOption = new Option<string?>("--evidence-root")
 };
 var searchQueryArgument = new Argument<string>("query") { Description = "FTS5 query: word, \"exact phrase\", AND/OR/NOT, prefix* , NEAR(a b)." };
 
-var searchCommand = new Command("search", "Re-open a persisted content-search index (Gateway #10) and run an ad-hoc query — no scan running.");
+var searchCommand = new Command("search", "Re-open a persisted content-search index and run an ad-hoc query — no scan running.");
 foreach (var o in new Option[] { searchIndexOption, searchModuleOption, searchSubArtifactOption, searchPassphraseOption, searchLicenseOption, searchLimitOption, searchOffsetOption, searchEvidenceRootOption })
     searchCommand.Options.Add(o);
 searchCommand.Arguments.Add(searchQueryArgument);
@@ -555,7 +555,7 @@ searchCommand.SetAction(async (parseResult, ct) =>
     if (!opened.Ok)
     {
         Console.Error.WriteLine($"INDEX REFUSED: {opened.RefusalReason}");
-        Console.Error.WriteLine("A tampered/unverifiable/undecryptable index is never silently trusted (Q8).");
+        Console.Error.WriteLine("A tampered/unverifiable/undecryptable index is never silently trusted.");
         return 2;
     }
 
@@ -631,7 +631,7 @@ root.Subcommands.Add(searchCommand);
 var filterFactsOption = new Option<string>("--facts") { Description = "Path to a completed scan's facts.json (written beside report.html).", Required = true };
 var filterSmartOption = new Option<bool>("--smart")
 {
-    Description = "Smart match (Gateway #13 amendment): expand each term via the offline stemmer + curated " +
+    Description = "Smart match: expand each term via the offline stemmer + curated " +
                   "DFIR thesaurus (wallet→crypto/bitcoin/ledger, photos→photo…). Off = the locked literal filter. " +
                   "Every expansion is disclosed so each hit stays explainable.",
 };
@@ -639,7 +639,7 @@ var filterQueryArgument = new Argument<string>("query")
 {
     Description = "Filter term. Case-insensitive substring; multiple whitespace-separated tokens must ALL match (token-AND).",
 };
-var filterCommand = new Command("filter", "Filter a completed scan's collected facts by term (Gateway #13, Live-Triage metadata filter — no re-scan).");
+var filterCommand = new Command("filter", "Filter a completed scan's collected facts by term (Live-Triage metadata filter — no re-scan).");
 filterCommand.Options.Add(filterFactsOption);
 filterCommand.Options.Add(filterSmartOption);
 filterCommand.Arguments.Add(filterQueryArgument);

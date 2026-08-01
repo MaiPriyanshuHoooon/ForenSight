@@ -58,7 +58,7 @@ internal static class MftDeletedCollector
         var volumePath = $@"\\.\{drive}:";
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
             $"NTFS $MFT recovery: opening RAW volume handle '{volumePath}' (read-only, FileShare.ReadWrite). " +
-            "Raw sector reads bypass the file API — they do NOT update any file's atime/mtime/ctime (§3 " +
+            "Raw sector reads bypass the file API — they do NOT update any file's atime/mtime/ctime (" +
             "no-timestamp-mutation is satisfied, not merely disclosed). No write is ever issued to the volume.");
 
         var facts = new List<Fact>();

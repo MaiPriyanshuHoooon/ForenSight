@@ -1,48 +1,65 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ForenSight.Gui.ViewModels"
+             xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="ForenSight.Gui.Views.TemplateSelectorView"
              x:DataType="vm:TemplateSelectorViewModel">
-  <StackPanel Spacing="16">
-    <StackPanel Spacing="4">
-      <TextBlock Text="Choose a scan template" Classes="sectionHeading" />
-      <TextBlock Text="Every template runs the same read-only collectors — this only controls how deep the analysis goes." Classes="body" />
-    </StackPanel>
-
-    <!-- Purely descriptive metadata — never touches IsValid/template resolution/module selection. -->
-    <StackPanel Spacing="6">
-      <TextBlock Text="Case Number (optional)" Classes="microLabel" />
-      <TextBox Text="{Binding CaseNumber}" Watermark="e.g. 2026-CF-0042" Width="280" HorizontalAlignment="Left" />
-    </StackPanel>
-
-    <!-- Mode-first flow: Live Triage vs Lab Mode is the FIRST decision — the template list below
-         and ModuleSelectionView's 4 Lab-only opt-in flags both derive FROM this choice, never the
-         other way around. Same Border+hoverGlow+selected+Tapped pattern the template cards below
-         already use (this file's own established selectable-option pattern), just two small pills
-         instead of a WrapPanel of cards. -->
-    <StackPanel Spacing="6">
-      <TextBlock Text="Mode" Classes="microLabel" />
-      <StackPanel Orientation="Horizontal" Spacing="10">
-        <Border Classes="glassCard hoverGlow" Classes.selected="{Binding !IsLabMode}"
-                Width="280" MinHeight="140" Padding="24,28" Cursor="Hand" Tapped="OnLiveModeTapped">
-          <StackPanel Spacing="14">
-            <TextBlock Text="Live Triage" Classes="cardHeading" />
-            <TextBlock Text="Fast hash/metadata/high-value-dirs collection, built for on-scene runs." Classes="body" TextWrapping="Wrap" />
-          </StackPanel>
-        </Border>
-        <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsLabMode}"
-                Width="280" MinHeight="140" Padding="24,28" Cursor="Hand" Tapped="OnLabModeTapped">
-          <StackPanel Spacing="14">
-            <TextBlock Text="Lab Mode" Classes="cardHeading" />
-            <TextBlock Text="Unlocks deep analysis — OCR, document parsing, indexing — for back-at-HQ processing." Classes="body" TextWrapping="Wrap" />
-          </StackPanel>
-        </Border>
+  <ScrollViewer>
+    <StackPanel Spacing="20">
+      <StackPanel Spacing="4">
+        <TextBlock Text="Case setup" Classes="sectionHeading" />
+        <TextBlock Text="Record the case this scan belongs to, choose where the report is saved, and pick how deep the analysis goes." Classes="body" />
       </StackPanel>
-    </StackPanel>
 
-    <!-- No named-template cards here by design: mode IS the only choice on this screen, and the
-         investigator picks exactly which modules to run on the next step either way. The named
-         catalog (quick-triage / usb-device-focus / …) still ships and is still resolvable headlessly
-         via the CLI's template flag — this screen simply doesn't pre-empt the module step with it. -->
-  </StackPanel>
+      <!-- Case number is MANDATORY (TemplateSelectorViewModel.IsValid) — it is written into the
+           report and every export, so a scan can never be produced unattributed. -->
+      <StackPanel Spacing="6">
+        <TextBlock Text="CASE NUMBER" Classes="microLabel" />
+        <TextBox Text="{Binding CaseNumber}" Watermark="e.g. 2026-CF-0042" Width="280" HorizontalAlignment="Left" />
+        <TextBlock Text="{Binding CaseNumberError}" Classes="caption"
+                   Foreground="{StaticResource HighRoseBrush}"
+                   IsVisible="{Binding HasCaseNumberError}" />
+      </StackPanel>
+
+      <!-- Moved here from the volume screen: this is case setup, and at the bottom of a long
+           volume list it was easy to scroll straight past. -->
+      <StackPanel Spacing="6">
+        <TextBlock Text="REPORT OUTPUT FOLDER" Classes="microLabel" />
+        <TextBlock Text="The only location this scan ever writes to." Classes="caption" />
+        <Grid ColumnDefinitions="*,Auto" MaxWidth="720" HorizontalAlignment="Left">
+          <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
+            <TextBlock Text="{Binding OutputDirectory}" Classes="mono body" TextWrapping="Wrap" />
+          </Border>
+          <Button Grid.Column="1" Classes="ghost" Content="Browse…" Click="OnBrowseClicked" VerticalAlignment="Center" />
+        </Grid>
+      </StackPanel>
+
+      <!-- Mode-first flow: Live Triage vs Lab Mode is the FIRST scanning decision — the template
+           list and ModuleSelectionView's Lab-only opt-in flags both derive FROM this choice, never
+           the other way around. -->
+      <StackPanel Spacing="6">
+        <TextBlock Text="MODE" Classes="microLabel" />
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Border Classes="glassCard hoverGlow" Classes.selected="{Binding !IsLabMode}"
+                  Width="280" MinHeight="140" Padding="24,28" Cursor="Hand" Tapped="OnLiveModeTapped">
+            <StackPanel Spacing="14">
+              <TextBlock Text="Live Triage" Classes="cardHeading" />
+              <TextBlock Text="Fast on-scene pass — hashes, file metadata and the folders evidence usually hides in." Classes="body" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+          <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsLabMode}"
+                  Width="280" MinHeight="140" Padding="24,28" Cursor="Hand" Tapped="OnLabModeTapped">
+            <StackPanel Spacing="14">
+              <TextBlock Text="Lab Mode" Classes="cardHeading" />
+              <TextBlock Text="Slower, deeper pass — reads inside documents and images. Meant for back at the lab, not the scene." Classes="body" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </StackPanel>
+
+      <!-- No named-template cards here by design: mode IS the only choice on this screen, and the
+           investigator picks exactly which modules to run on the next step either way. The named
+           catalog still ships and is still resolvable headlessly via the CLI's template flag. -->
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>

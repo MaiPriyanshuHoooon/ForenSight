@@ -56,7 +56,7 @@ internal static class LinuxSshCollector
             $"{Sub}: sshd session events (Accepted/Failed/session opened-closed) are captured under " +
             "the shared auth.log/secure text log (see LinuxAuthCollector's 'Auth/Sudo Log' facts), not " +
             "duplicated here. If this host has no separate sshd text log (systemd-only, journald-only " +
-            "distro), those events are not recovered this round — a live journald read is phase-3b scope.");
+            "distro), those events are not recovered this round — a live journald read is scope.");
 
         return facts;
     }
@@ -155,7 +155,7 @@ internal static class LinuxSshCollector
                     ["private_key_present"] = File.Exists(privateSibling).ToString(),
                     ["source_file"] = pubFile,
                     ["note"] = "Private key contents are never read — presence and type (from the public " +
-                               "sibling file) only, per collector policy (§ SSH scope note).",
+                               "sibling file) only, per collector policy (SSH scope note).",
                 }));
         }
 

@@ -36,7 +36,7 @@ internal readonly record struct C2IpRule(IPNetwork? Cidr, IPAddress? ExactIp, in
 public sealed class LiveIocAnalyzer : IAnalyzerModule
 {
     public string Id => "analyzers.liveioc";
-    public string DisplayName => "Live IoC Radar";
+    public string DisplayName => "Threat Signals";
 
     private const string LiveIocModuleId = "crossplatform.liveioc";
 
@@ -166,7 +166,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         if (suppressedCount > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
                 $"Live/IoC: known-good hash suppression matched {suppressedCount} process-image/persistence-" +
-                "target candidate(s) — no finding emitted for those (counted, never silently dropped, Planning.md §7).");
+                "target candidate(s) — no finding emitted for those (counted, never silently dropped).");
 
         return Task.FromResult<IReadOnlyList<Fact>>(findings);
     }
@@ -304,7 +304,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         // verdict; crossplatform.encryption's EncryptionSeverityAnalyzer owns the CriticalFde
         // "Running Encryptor Process" finding for the SAME dictionary so this never duplicates it.
         return BuildHeuristicFinding(fact, "Encryptor Process Signature (Live IoC cross-check)", image,
-            new[] { $"process image matches the Gateway #5 encryptor-process signature '{baseName}'" }, Severity.Medium);
+            new[] { $"process image matches a known encryptor-process signature '{baseName}'" }, Severity.Medium);
     }
 
     // ---- sidecar loaders ----------------------------------------------------------------------
@@ -394,7 +394,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         }
         else if (load.FilePath is not null)
         {
-            SidecarPaths.DisclosureLoad(context, Id, "encryptor-process dictionary (Gateway #5 reuse)", load.FilePath, load.AddedFromFile);
+            SidecarPaths.DisclosureLoad(context, Id, "encryptor-process dictionary", load.FilePath, load.AddedFromFile);
         }
         return load.Names;
     }
@@ -562,14 +562,14 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                 ["matchKind"] = "heuristic",
                 ["subject"] = subject,
                 ["signals"] = string.Join("; ", signals),
-                ["note"] = "Heuristic — not a confirmed indicator match; explicitly labeled per docs/gateways/live-ioc.md §4.",
+                ["note"] = "Heuristic — a pattern worth a look, not a confirmed match.",
             },
             severity);
 
     private static string RamCue(string headline) =>
-        $"{headline} — Critical scene alert. If feasible, acquire RAM NOW (§8 — this volatile evidence " +
+        $"{headline} — Critical scene alert. If feasible, acquire RAM NOW — this volatile evidence " +
         "exists only while the machine stays live); keep the machine powered and seize accordingly. " +
-        "Mirrors the Critical-FDE RAM cue (docs/gateways/encryption-fde.md §5 #5).";
+        "Same urgency as a critical full-disk-encryption finding.";
 
     private static string Truncate(string value) => value.Length <= MaxExcerptLength ? value : value[..MaxExcerptLength] + "…";
 }

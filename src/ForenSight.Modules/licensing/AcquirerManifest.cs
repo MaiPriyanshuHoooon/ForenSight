@@ -58,11 +58,11 @@ internal static class AcquirerManifest
         var publicKey = publicKeyOverride ?? ReadResource(asm, LicenseAnchor.PublicKeyResource);
 
         if (manifestBytes is null || sigBytes is null)
-            return (false, "no signed acquirer manifest embedded — refusing to exec an unverifiable acquirer (Q8).");
+            return (false, "no signed acquirer manifest embedded — refusing to exec an unverifiable acquirer.");
         if (publicKey is null)
-            return (false, "no embedded public key to verify the acquirer manifest — refusing to exec (Q8).");
+            return (false, "no embedded public key to verify the acquirer manifest — refusing to exec.");
         if (!Ed25519Signing.Verify(publicKey, manifestBytes, sigBytes))
-            return (false, "acquirer manifest signature did not verify — tampered manifest, refusing to exec (Q8).");
+            return (false, "acquirer manifest signature did not verify — tampered manifest, refusing to exec.");
 
         AcquirerManifestModel? model;
         try
@@ -71,14 +71,14 @@ internal static class AcquirerManifest
         }
         catch (JsonException)
         {
-            return (false, "acquirer manifest is not valid JSON — refusing to exec (Q8).");
+            return (false, "acquirer manifest is not valid JSON — refusing to exec.");
         }
         if (model is null || !model.Acquirers.TryGetValue(acquirerName, out var expected))
-            return (false, $"acquirer '{acquirerName}' is not pinned in the signed manifest — refusing to exec (Q8).");
+            return (false, $"acquirer '{acquirerName}' is not pinned in the signed manifest — refusing to exec.");
 
         if (!string.Equals(expected, actualSha256Hex, StringComparison.OrdinalIgnoreCase))
             return (false, $"acquirer '{acquirerName}' sha256 {actualSha256Hex} does NOT match the pinned {expected} — " +
-                           "SWAPPED RESOURCE, refusing to exec (Q8 folded Gateway #7 M1).");
+                           "SWAPPED RESOURCE, refusing to exec.");
 
         return (true, $"acquirer '{acquirerName}' sha256 matches the Ed25519-signed manifest — cleared to exec.");
     }

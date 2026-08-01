@@ -7,7 +7,7 @@
     <StackPanel Spacing="16">
       <StackPanel Spacing="4">
         <TextBlock Text="Modules" Classes="sectionHeading" />
-        <TextBlock Text="Filtered to what the module registry exposes for this host OS — nothing here is hardcoded per platform." Classes="body" />
+        <TextBlock Text="Choose what to collect. Only the modules that apply to this computer are listed." Classes="body" />
       </StackPanel>
 
       <ItemsControl ItemsSource="{Binding Modules}">
@@ -33,48 +33,87 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
 
-      <Border Classes="glassCard" Padding="18,14">
+      <!-- Optional extras get the SAME hoverGlow + whole-card tap treatment as the module rows
+           above — previously these were the one place in the app where you had to hit the
+           checkbox exactly. Tag names which flag OnOptionCardTapped should flip. -->
+      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding CaptureRam}"
+              Padding="18,14" Cursor="Hand" Tag="ram" Tapped="OnOptionCardTapped">
         <StackPanel Spacing="6">
-          <CheckBox Content="Capture RAM (--capture-ram)" IsChecked="{Binding CaptureRam}" />
-          <TextBlock Classes="caption"
-                     Text="Opt-in memory capture (§8). Windows/Linux: physical RAM image (multi-GB, loads a kernel driver/module, fully disclosed in the report footprint), written only to the output destination. macOS (Apple Silicon): no physical RAM image is possible — collects logical volatile state instead. Never runs unless checked." />
+          <CheckBox Content="Capture memory (RAM)" IsChecked="{Binding CaptureRam}" Tapped="OnCheckBoxTapped" />
+          <TextBlock Classes="caption" TextWrapping="Wrap"
+                     Text="Saves a copy of what the computer is holding in memory right now — running programs, open files, and passwords that vanish the moment it powers down. Produces a very large file and is saved only to your report folder. On Mac, a full memory image is not possible, so live system activity is recorded instead. Off unless you tick it." />
         </StackPanel>
       </Border>
 
-      <!-- Lab-only opt-in flags: mode-first flow (this round) — only reachable in Lab Mode. IsLabMode
-           is set by MainWindowViewModel from TemplateSelectorViewModel.IsLabMode right before
-           ApplyTemplate runs; SetLabMode also zeroes these 4 the moment mode flips back to Live, so
-           hiding the checkbox isn't the only guard — the underlying value can't survive the switch
-           either (closes the gap a Live-mode run smuggling a Lab-only flag through would otherwise be). -->
-      <Border Classes="glassCard" Padding="18,14" IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
+      <!-- Lab-only opt-in flags — only reachable in Lab Mode. IsLabMode is set by
+           MainWindowViewModel from TemplateSelectorViewModel.IsLabMode right before ApplyTemplate
+           runs; SetLabMode also zeroes these four the moment mode flips back to Live, so hiding
+           the checkbox isn't the only guard — the underlying value can't survive the switch either
+           (closes the gap a Live-mode run smuggling a Lab-only flag through would otherwise be). -->
+      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding ContentExtraction}"
+              Padding="18,14" Cursor="Hand" Tag="content" Tapped="OnOptionCardTapped"
+              IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
         <StackPanel Spacing="6">
-          <CheckBox Content="Content Extraction (Lab)" IsChecked="{Binding ContentExtraction}" />
-          <TextBlock Classes="caption"
-                     Text="Opt-in deep content extraction — document/text parsing meant for back-at-HQ Lab Mode processing, not on-scene use." />
+          <CheckBox Content="Read inside documents and images" IsChecked="{Binding ContentExtraction}" Tapped="OnCheckBoxTapped" />
+          <TextBlock Classes="caption" TextWrapping="Wrap"
+                     Text="Opens documents, PDFs and pictures to pull out the text inside them, so their contents become searchable. Considerably slower — intended for lab work, not the scene." />
         </StackPanel>
       </Border>
 
-      <Border Classes="glassCard" Padding="18,14" IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
+      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding CarveUnallocated}"
+              Padding="18,14" Cursor="Hand" Tag="carve" Tapped="OnOptionCardTapped"
+              IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
         <StackPanel Spacing="6">
-          <CheckBox Content="Carve Unallocated Space (Lab)" IsChecked="{Binding CarveUnallocated}" />
-          <TextBlock Classes="caption"
-                     Text="Opt-in unallocated-space carving — slower disk-level recovery pass meant for back-at-HQ Lab Mode processing, not on-scene use." />
+          <CheckBox Content="Recover deleted files from free space" IsChecked="{Binding CarveUnallocated}" Tapped="OnCheckBoxTapped" />
+          <TextBlock Classes="caption" TextWrapping="Wrap"
+                     Text="Searches the parts of the disk marked as empty for files that were deleted but not yet overwritten. The slowest option here — intended for lab work, not the scene." />
         </StackPanel>
       </Border>
 
-      <Border Classes="glassCard" Padding="18,14" IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
+      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding EncryptionFileTriage}"
+              Padding="18,14" Cursor="Hand" Tag="encryption" Tapped="OnOptionCardTapped"
+              IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
         <StackPanel Spacing="6">
-          <CheckBox Content="Encryption File Triage" IsChecked="{Binding EncryptionFileTriage}" />
-          <TextBlock Classes="caption"
-                     Text="Opt-in encrypted-volume/file detection triage (§9)." />
+          <CheckBox Content="Find encrypted files and drives" IsChecked="{Binding EncryptionFileTriage}" Tapped="OnCheckBoxTapped" />
+          <TextBlock Classes="caption" TextWrapping="Wrap"
+                     Text="Flags locked drives, encrypted containers and password-protected files so you know what will need a key before you seize it." />
         </StackPanel>
       </Border>
 
-      <Border Classes="glassCard" Padding="18,14" IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
+      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding BitlockerRecoveryKey}"
+              Padding="18,14" Cursor="Hand" Tag="bitlocker" Tapped="OnOptionCardTapped"
+              IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
         <StackPanel Spacing="6">
-          <CheckBox Content="BitLocker Recovery Key" IsChecked="{Binding BitlockerRecoveryKey}" />
-          <TextBlock Classes="caption"
-                     Text="Opt-in BitLocker recovery-key artifact search (§9). Windows-only; no-ops cleanly on other hosts." />
+          <CheckBox Content="Search for BitLocker recovery keys" IsChecked="{Binding BitlockerRecoveryKey}" Tapped="OnCheckBoxTapped" />
+          <TextBlock Classes="caption" TextWrapping="Wrap"
+                     Text="Looks for saved BitLocker recovery keys that would unlock a locked Windows drive. Windows only — it is simply skipped on Mac and Linux." />
+        </StackPanel>
+      </Border>
+
+      <!-- Saved search index. Only surfaces once there is content to index, and the index file is
+           written into the same report folder so the Search screen can open it afterwards. -->
+      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding SaveSearchIndex}"
+              Padding="18,14" Cursor="Hand" Tag="index" Tapped="OnOptionCardTapped"
+              IsVisible="{Binding ShowIndexOptions}">
+        <StackPanel Spacing="8">
+          <CheckBox Content="Save a searchable index with the report" IsChecked="{Binding SaveSearchIndex}" Tapped="OnCheckBoxTapped" />
+          <TextBlock Classes="caption" TextWrapping="Wrap"
+                     Text="Saves the extracted text as a search file next to the report, so you can come back later and search everything this scan read without running it again. Open it from the Search screen. The file is always encrypted." />
+
+          <StackPanel Spacing="8" Margin="0,4,0,0" IsVisible="{Binding SaveSearchIndex}" Tapped="OnCheckBoxTapped">
+            <TextBlock Text="HOW TO LOCK IT" Classes="microLabel" />
+            <RadioButton GroupName="IndexKey" Content="With a passphrase — opens on any computer"
+                         IsChecked="{Binding !IndexLicenceBound}" />
+            <RadioButton GroupName="IndexKey" Content="With this licence USB — opens only on this licence"
+                         IsChecked="{Binding IndexLicenceBound}" />
+            <StackPanel Spacing="4" IsVisible="{Binding ShowPassphraseBox}">
+              <TextBox Text="{Binding IndexPassphrase}" PasswordChar="•" Watermark="Passphrase"
+                       Width="320" HorizontalAlignment="Left" />
+              <TextBlock Text="{Binding IndexPassphraseError}" Classes="caption"
+                         Foreground="{StaticResource HighRoseBrush}"
+                         IsVisible="{Binding HasIndexPassphraseError}" />
+            </StackPanel>
+          </StackPanel>
         </StackPanel>
       </Border>
     </StackPanel>

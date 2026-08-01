@@ -24,7 +24,7 @@ namespace ForenSight.Modules.Linux;
 public sealed class LinuxArtifactsModule : ICollectorModule
 {
     public string Id => "linux.artifacts";
-    public string DisplayName => "Linux Live Artifacts";
+    public string DisplayName => "Linux Live";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Linux };
 
@@ -55,7 +55,7 @@ public sealed class LinuxArtifactsModule : ICollectorModule
             "systemd unit/cron/rc.local/XDG-autostart files, SSH authorized_keys/known_hosts/identity " +
             "files, dpkg/apt/dnf/yum text logs, recently-used.xbel/fstab/passwd/group, and the RPM " +
             "rpmdb.sqlite database). Not hidden; this is the expected, disclosed fallback per " +
-            "CLAUDE.md's honest-footprint-disclosure rule.");
+            "'s honest-footprint-disclosure rule.");
 
         // M5: Shell History/SSH/Persistence's per-user roots (systemd user units, XDG autostart)/
         // Recent-Mount's recently-used.xbel all resolve SpecialFolder.UserProfile — the CURRENT

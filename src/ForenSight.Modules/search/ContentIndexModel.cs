@@ -109,7 +109,7 @@ internal static class ContentIndexModel
         {
             throw new InvalidOperationException(
                 "SQLite FTS5 is not available in the linked native provider — the content-search index " +
-                "cannot be built. Expected FTS5 compiled into bundle_e_sqlite3 (see gateway §2).", ex);
+                "cannot be built. Expected FTS5 compiled into bundle_e_sqlite3.", ex);
         }
     }
 }

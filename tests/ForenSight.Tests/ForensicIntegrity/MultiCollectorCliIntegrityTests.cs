@@ -38,7 +38,7 @@ public sealed class MultiCollectorCliIntegrityTests : IClassFixture<MultiCollect
         // "FDE Detection" not "Encryption & FDE Detection" — the JSON data blob is embedded via
         // System.Text.Json's default (HTML-safe) encoder, which escapes '&' as \u0026, so a
         // literal '&' never appears in report.html; every other display name is ASCII-plain.
-        var expectedOrder = new[] { "OS Artifacts", "Browser Artifacts", "File Categories", "FDE Detection" };
+        var expectedOrder = new[] { "System Info", "Browser Data", "File Types", "Encryption" };
 
         var indices = new List<int>();
         foreach (var name in expectedOrder)

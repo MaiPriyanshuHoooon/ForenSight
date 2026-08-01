@@ -76,11 +76,11 @@ internal sealed class LicenseGate : ILicenseGate
         if (anchor is null)
             return Fatal(LicenseStatus.Malformed,
                 "The build has no embedded licence trust anchor (public key / entitlement blob missing) — " +
-                "this is an unverifiable build, refusing to run (§17 packaging must embed the anchor).", disclosures);
+                "this is an unverifiable build, refusing to run (packaging must embed the anchor).", disclosures);
 
         if (string.IsNullOrWhiteSpace(licensePath) || !File.Exists(licensePath))
             return Fatal(LicenseStatus.Missing,
-                "No licence file supplied or found. A forensic tool refuses to run unlicensed (Q7): nothing runs, " +
+                "No licence file supplied or found. A forensic tool refuses to run unlicensed: nothing runs, " +
                 "no degraded free tier.", disclosures);
 
         var file = LicenseCodec.TryParseFile(await File.ReadAllTextAsync(licensePath, ct));
@@ -102,7 +102,7 @@ internal sealed class LicenseGate : ILicenseGate
         if (!Ed25519Signing.Verify(anchor.PublicKey, payloadBytes, signature))
             return Fatal(LicenseStatus.InvalidSignature,
                 "Licence Ed25519 signature did not verify against the embedded public key — forged or tampered " +
-                "licence (Q7 total rejection).", disclosures);
+                "licence (total rejection).", disclosures);
 
         LicensePayload payload;
         try { payload = LicenseCodec.ParsePayload(payloadBytes); }
@@ -118,7 +118,7 @@ internal sealed class LicenseGate : ILicenseGate
         if (!serial.Readable)
             return Fatal(LicenseStatus.SerialUnreadable,
                 "The storage-media controller serial could not be read (VM / cheap flash / USB bridge / wrong OS). " +
-                "Per Q5 this is a hard, disclosed failure — never a silent degrade to a weaker anchor.", disclosures);
+                "This is a hard, disclosed failure — never a silent degrade to a weaker anchor.", disclosures);
 
         var fingerprint = DeviceFingerprint.Compute(serial.Serial!);
         var fingerprintBytes = DeviceFingerprint.ComputeBytes(serial.Serial!);
@@ -127,7 +127,7 @@ internal sealed class LicenseGate : ILicenseGate
         if (!string.Equals(fingerprint, payload.BoundFingerprint, StringComparison.OrdinalIgnoreCase))
             return Fatal(LicenseStatus.SerialMismatch,
                 "This licence is bound to a different device fingerprint than the tool media it is running from " +
-                "(a copied stick, or the wrong USB). Q5 hard, disclosed failure.", disclosures);
+                "(a copied stick, or the wrong USB). A hard, disclosed failure.", disclosures);
 
         // (4) Clock-rollback detection (Q4, detect-not-prevent). High-water-mark rides the USB, off-target.
         var rollback = CheckAndAdvanceHighWaterMark(licensePath, footprint, disclosures, scanTargetPath);
@@ -137,18 +137,18 @@ internal sealed class LicenseGate : ILicenseGate
         if (now > payload.ExpiryUtc)
             return Fatal(LicenseStatus.Expired,
                 $"Licence expired {payload.ExpiryUtc:u} (now {now:u}). Annual lab renewal issues a freshly-signed " +
-                "licence (Q4); an expired licence does not run (Q7).", disclosures, payload, fingerprintBytes, rollback);
+                "licence; an expired licence does not run.", disclosures, payload, fingerprintBytes, rollback);
 
         // (6) Q8 crypto-load-bearing entitlement decryption. No plaintext module set exists without this.
         var allowed = DecryptEntitlements(payload, fingerprintBytes, anchor, out var reason);
         if (allowed is null)
             return Fatal(LicenseStatus.EntitlementDecryptFailed,
                 $"Entitlement decryption failed ({reason}). The tier→module map is AES-256-GCM-sealed and only a " +
-                "genuine licence's serial-derived key opens it (Q8) — a patched check finds nothing to fall through to.",
+                "genuine licence's serial-derived key opens it — a patched check finds nothing to fall through to.",
                 disclosures, payload, fingerprintBytes, rollback);
 
         disclosures.Add(
-            "Residual threat (honest, per Q8): a LICENSED attacker can memory-dump their own valid install; clock " +
+            "Residual threat, stated honestly: a LICENSED attacker can memory-dump their own valid install; clock " +
             "rollback is detected, not prevented; a serial spoofed with a known-legit value remains possible. This " +
             "scheme stops casual copying, licence reuse across devices, and running a swapped acquirer — not a " +
             "determined reverse-engineer. Never marketed as tamper-proof.");
@@ -253,10 +253,10 @@ internal sealed class LicenseGate : ILicenseGate
                 rollback = true;
                 disclosures.Add(
                     $"CLOCK ROLLBACK SUSPECTED: system clock ({now:u}) is earlier than the last-run high-water-mark " +
-                    $"({mark:u}) stored on the tool media. Detected, not prevented (Q4) — lacking a dongle's secure " +
+                    $"({mark:u}) stored on the tool media. Detected, not prevented — lacking a dongle's secure " +
                     "clock, an operator can set the clock back; this flag is the honest disclosure.");
                 footprint.Record(FootprintKind.Other, "licensing",
-                    $"Licence: clock-rollback suspicion — now {now:u} < high-water-mark {mark:u} (Q4 detect-not-prevent).");
+                    $"Licence: clock-rollback suspicion — now {now:u} < high-water-mark {mark:u} (detect-not-prevent).");
             }
 
             // A1 read-only-pillar guard (§3): if the licence dir resolves UNDER the scan target, the
@@ -266,7 +266,7 @@ internal sealed class LicenseGate : ILicenseGate
             if (IsUnder(dir, scanTargetPath))
             {
                 var msg = "Clock-rollback high-water-mark NOT written — the licence file resolves UNDER the scan " +
-                    "target path, and writing there would breach the read-only-target pillar (§3). The licence " +
+                    "target path, and writing there would breach the read-only-target pillar. The licence " +
                     "belongs on the tool media; place it off-target to enable rollback detection.";
                 disclosures.Add(msg);
                 footprint.Record(FootprintKind.Other, "licensing", $"Licence: {msg}");
@@ -285,7 +285,7 @@ internal sealed class LicenseGate : ILicenseGate
                 File.WriteAllText(hwmPath, now.ToString("u"));
                 footprint.Record(FootprintKind.Other, "licensing",
                     $"Licence: last-run high-water-mark written to '{hwmPath}' (the tool media / licence-sidecar " +
-                    "location, off-target — never the target disk, §3 read-only pillar).");
+                    "location, off-target — never the target disk, read-only pillar).");
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

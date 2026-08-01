@@ -109,7 +109,7 @@ internal static class WindowsMinidumpFallback
 
         context.Footprint.Record(FootprintKind.CliChild, moduleId,
             $"RAM: PARTIAL minidump of '{name}' (pid {pid}) → '{dumpPath}' ({hash.ByteCount} bytes, sha256={hash.Sha256Hex}). " +
-            "This is process memory only, NOT a full physical RAM image (§8.3 degraded consolation).");
+            "This is process memory only, NOT a full physical RAM image (degraded consolation).");
         return $"{name}({pid}) → {Path.GetFileName(dumpPath)} sha256={hash.Sha256Hex}";
     }
 

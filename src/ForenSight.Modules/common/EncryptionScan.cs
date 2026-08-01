@@ -131,7 +131,7 @@ internal static class VolumeSignatureReader
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Encryption/FDE: excluded the tool's own volume '{EncryptionScan.Sanitize(root)}' from the raw first-sector " +
-                    "signature read (§6 Q1 — never self-flag our own binary/sidecar media).");
+                    "signature read (never self-flag our own binary/sidecar media).");
                 continue;
             }
 

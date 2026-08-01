@@ -7,7 +7,7 @@
     <StackPanel Spacing="20">
       <StackPanel Spacing="4">
         <TextBlock Text="OS &amp; scope" Classes="sectionHeading" />
-        <TextBlock Text="Host OS is detected automatically — this tool never asks you to pick one." Classes="body" />
+        <TextBlock Text="The operating system is detected for you. Choose which disks to scan." Classes="body" />
       </StackPanel>
 
       <!-- Detected OS: locked cyan badge, not editable (registry does the OS filtering). -->
@@ -16,17 +16,17 @@
           <Border Background="rgba(6,182,212,0.15)" BorderBrush="{StaticResource AccentCyanBrush}" BorderThickness="1" CornerRadius="999" Padding="14,6">
             <TextBlock Text="{Binding DetectedOs}" Foreground="{StaticResource AccentCyanBrush}" FontWeight="SemiBold" />
           </Border>
-          <TextBlock Text="Detected host OS — locked, cannot be overridden" Classes="caption" VerticalAlignment="Center" />
+          <TextBlock Text="Detected automatically — cannot be overridden" Classes="caption" VerticalAlignment="Center" />
         </StackPanel>
       </Border>
 
       <StackPanel Spacing="8">
         <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Grid.Column="0" Text="Volumes in scope" Classes="cardHeading" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="0" Text="Disks to scan" Classes="cardHeading" VerticalAlignment="Center" />
           <Button Grid.Column="1" Classes="ghost" Content="Select all" Command="{Binding ToggleSelectAllCommand}" />
         </Grid>
 
-        <ItemsControl ItemsSource="{Binding Drives}">
+        <ItemsControl ItemsSource="{Binding VisibleDrives}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <StackPanel Spacing="8" />
@@ -34,11 +34,15 @@
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <Border Classes="glassCard" Padding="14,12">
+              <!-- hoverGlow + whole-row tap: same affordance as the module and template cards, so
+                   selection behaves identically on every screen. -->
+              <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsSelected}"
+                      Padding="14,12" Cursor="Hand" Tapped="OnDriveCardTapped">
                 <Grid ColumnDefinitions="Auto,*,Auto">
-                  <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" />
-                  <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                  <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Tapped="OnCheckBoxTapped" />
+                  <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" Spacing="2">
                     <TextBlock Text="{Binding Label}" Classes="body" />
+                    <TextBlock Text="{Binding PathLabel}" Classes="mono caption" />
                   </StackPanel>
                   <TextBlock Grid.Column="2" Text="{Binding SizeLabel}" Classes="caption" VerticalAlignment="Center" />
                 </Grid>
@@ -46,17 +50,13 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-      </StackPanel>
 
-      <StackPanel Spacing="8">
-        <TextBlock Text="Report output folder" Classes="cardHeading" />
-        <TextBlock Text="The only location this scan ever writes to." Classes="caption" />
-        <Grid ColumnDefinitions="*,Auto">
-          <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
-            <TextBlock Text="{Binding OutputDirectory}" Classes="mono body" TextWrapping="Wrap" />
-          </Border>
-          <Button Grid.Column="1" Classes="ghost" Content="Browse…" Click="OnBrowseClicked" />
-        </Grid>
+        <!-- Only rendered where the host actually has OS-internal mounts to reveal (Windows
+             typically has none, so the toggle simply isn't there). -->
+        <Button Classes="ghost" Content="{Binding ShowAllVolumesLabel}"
+                Command="{Binding ToggleShowAllVolumesCommand}"
+                IsVisible="{Binding HasSecondaryVolumes}"
+                HorizontalAlignment="Left" />
       </StackPanel>
     </StackPanel>
   </ScrollViewer>

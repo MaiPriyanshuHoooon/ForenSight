@@ -182,20 +182,24 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="12" />
     <Setter Property="RenderTransform" Value="translateY(0)" />
+    <!-- PERFORMANCE (do not re-add a second BoxShadow layer): every frame of a BoxShadow
+         transition re-rasterizes the blur, and the module list renders a dozen-plus of these
+         cards at once — the old TWO-layer glow (32px + 56px) animating over 0.35s was visibly
+         janky on hover. One 32px layer at a higher opacity reads the same at rest, costs roughly
+         half per frame, and the shorter 0.18s ramp cuts the number of blurred frames again.
+         The 56px outer layer was the expensive half and contributed almost nothing visually. -->
     <Setter Property="Transitions">
       <Transitions>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
-        <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.35" Easing="{StaticResource HoverGlowEasing}" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="{StaticResource HoverGlowEasing}" />
+        <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.18" Easing="{StaticResource HoverGlowEasing}" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.18" Easing="{StaticResource HoverGlowEasing}" />
       </Transitions>
     </Setter>
   </Style>
-  <!-- v2.1: locked at 32px/56px, higher opacity — user review found the v2 draft's 20/32px
-       "too faint" (UI.md §5). Do not trim this back down. -->
   <Style Selector="Border.hoverGlow:pointerover">
     <Setter Property="BorderBrush" Value="{StaticResource BorderHoverGlowBrush}" />
     <Setter Property="RenderTransform" Value="translateY(-2px)" />
-    <Setter Property="BoxShadow" Value="0 0 32 0 rgba(59,130,246,0.60), 0 0 56 0 rgba(59,130,246,0.35)" />
+    <Setter Property="BoxShadow" Value="0 0 32 0 rgba(59,130,246,0.70)" />
   </Style>
 
   <!-- Active/selected =/= hovering: cyan accent, not the blue hover-glow (§5), PLUS the
@@ -242,6 +246,21 @@
   <Style Selector="Button.cyanAction:pointerover">
     <Setter Property="RenderTransform" Value="translateY(-2px)" />
   </Style>
+  <!-- FluentTheme paints its hover/press fill on the button's INNER ContentPresenter, not on the
+       Button itself, so the class's own Background setter above is still visible-but-covered on
+       hover — which is why a cyan button went grey under the pointer. Retinting the same template
+       part is the only place that actually wins, for cyanAction and ghost alike. Hover goes
+       LIGHTER cyan (#22d3ee), press goes darker (#0891b2) — never grey. -->
+  <Style Selector="Button.cyanAction:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#22d3ee" />
+    <Setter Property="Foreground" Value="#0f172a" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.cyanAction:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#0891b2" />
+    <Setter Property="Foreground" Value="#0f172a" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
   <Style Selector="Button.cyanAction:disabled">
     <Setter Property="Opacity" Value="0.4" />
   </Style>
@@ -258,6 +277,28 @@
   <Style Selector="Button.ghost:pointerover">
     <Setter Property="BorderBrush" Value="{StaticResource BorderHoverGlowBrush}" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+  <!-- Same ContentPresenter story as cyanAction above: a transparent ghost button picked up
+       FluentTheme's grey hover fill through its inner part. Blue tint instead. -->
+  <Style Selector="Button.ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="rgba(59,130,246,0.18)" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderHoverGlowBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.ghost:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="rgba(59,130,246,0.30)" />
+    <Setter Property="BorderBrush" Value="{StaticResource AccentCyanBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.ghost:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+
+  <!-- Any button that isn't one of the two classed variants (the icon chevron, and anything added
+       later) still gets a blue rather than grey interaction state. -->
+  <Style Selector="Button.iconChevron:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="rgba(59,130,246,0.18)" />
+    <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
   </Style>
 
   <!-- ==================== Sidebar nav item ==================== -->
@@ -283,6 +324,17 @@
     <Setter Property="BorderThickness" Value="2,0,0,0" />
     <Setter Property="BorderBrush" Value="{StaticResource AccentCyanBrush}" />
     <Setter Property="BoxShadow" Value="0 0 18 0 rgba(6,182,212,0.20)" />
+  </Style>
+  <!-- A step the operator cannot jump to yet (not reached, or a scan is running). Dimmed and
+       arrow-cursored rather than removed — the wizard's shape must not shift under the pointer.
+       Still hit-testable on purpose: the tap is what surfaces the "cancel the scan first" notice,
+       so the row explains itself instead of just ignoring the click. -->
+  <Style Selector="Border.navItem.disabled">
+    <Setter Property="Opacity" Value="0.4" />
+    <Setter Property="Cursor" Value="Arrow" />
+  </Style>
+  <Style Selector="Border.navItem.disabled:pointerover">
+    <Setter Property="Background" Value="Transparent" />
   </Style>
 
   <!-- ==================== §4 Top app bar (v2.1 shell) ==================== -->

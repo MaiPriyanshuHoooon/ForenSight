@@ -71,7 +71,7 @@ internal static class LinuxDeletedCollector
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
             $"ext4 recovery: opening RAW block device '{device}' (read-only). Raw reads bypass the FS layer — " +
-            "they do NOT update atime/mtime/ctime (§3 satisfied). No write is ever issued to the device.");
+            "they do NOT update atime/mtime/ctime (satisfied). No write is ever issued to the device.");
 
         var facts = new List<Fact>();
         try

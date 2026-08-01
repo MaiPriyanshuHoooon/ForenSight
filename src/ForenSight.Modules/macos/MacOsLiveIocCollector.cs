@@ -57,7 +57,7 @@ internal static class MacOsLiveIocCollector
         if (context.ActiveNetworkSweepOptIn)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "Live/IoC: --active-network-sweep flag accepted but active subnet discovery is NOT " +
-                "implemented in v1 — passive ARP-cache read only ran (§6 Q2).");
+                "implemented in v1 — passive ARP-cache read only ran.");
 
         // Binary Integrity Mapping (§0.2): a BOUNDED set — process images + persistence targets
         // that look like real absolute paths — never a disk walk.
@@ -147,7 +147,7 @@ internal static class MacOsLiveIocCollector
         // Fallback (Q6): lsof missing/failed — try netstat -anv for tcp and udp separately.
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Live/IoC: 'lsof' unavailable (exit={lsofExit?.ToString() ?? "spawn failed"}) — falling back to " +
-            "`netstat -anv` (Q6 disclosed fallback).");
+            "`netstat -anv` (disclosed fallback).");
         var netFacts = new List<Fact>();
         foreach (var proto in new[] { "tcp", "udp" })
         {
@@ -276,7 +276,7 @@ internal static class MacOsLiveIocCollector
                     ["launch_dir"] = dir,
                     ["source_file"] = file,
                     ["reconcile_with"] = "OS Artifacts: none — macOS has no scheduled-task/service " +
-                                          "catalog enumerated there (Windows-only per §7); no double-count risk.",
+                                          "catalog enumerated there (Windows-only per); no double-count risk.",
                 });
         }
     }

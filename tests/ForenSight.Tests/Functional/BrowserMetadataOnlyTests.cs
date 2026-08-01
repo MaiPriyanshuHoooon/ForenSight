@@ -61,7 +61,7 @@ public sealed class BrowserMetadataOnlyTests
         var fact = Assert.Single(facts);
         AssertNoFieldContains(fact, Secret);
         Assert.Equal("example.com", fact.Fields["host"]);
-        Assert.Equal("not collected (metadata only — §5 #4)", fact.Fields["value"]);
+        Assert.Equal("not collected (metadata only)", fact.Fields["value"]);
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class BrowserMetadataOnlyTests
         var fact = Assert.Single(facts);
         AssertNoFieldContains(fact, Secret);
         Assert.Equal(".example.com", fact.Fields["host"]);
-        Assert.Equal("not collected (metadata only — §5 #4)", fact.Fields["value"]);
+        Assert.Equal("not collected (metadata only)", fact.Fields["value"]);
     }
 
     private static void AssertNoFieldContains(Fact fact, string secret)

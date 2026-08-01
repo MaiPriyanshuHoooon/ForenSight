@@ -311,7 +311,7 @@ internal static class SafariBrowserCollector
                     ["expires_utc"] = record.ExpiryUtc?.ToString("O"),
                     ["secure"] = record.Secure.ToString(),
                     ["http_only"] = record.HttpOnly.ToString(),
-                    ["value"] = "not collected (metadata only — §5 #4)",
+                    ["value"] = "not collected (metadata only)",
                 }));
         }
         return facts;
@@ -333,6 +333,6 @@ internal static class SafariBrowserCollector
                 ["statement"] = "Deleted browsing history and private-browsing sessions leave no on-disk " +
                                  "record in History.db and are generally unrecoverable without WAL/unallocated-" +
                                  "space carving (Lab Mode / AXIOM-class tooling). Not collected on-scene; " +
-                                 "flagged rather than silently omitted (docs/gateways/browser-artifacts.md §7).",
+                                 "flagged rather than silently omitted.",
             });
 }

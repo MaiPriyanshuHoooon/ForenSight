@@ -77,7 +77,7 @@ internal static class FileHashProvider
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"File Hash: promoted '{path}' ({size:N0} bytes) to a full-content read for MD5/SHA256 " +
-                $"— {(sizeIndex is not null ? "a size-prefiltered candidate (MAG24)" : "size-less known-bad fallback (§5 #6)")}.");
+                $"— {(sizeIndex is not null ? "a size-prefiltered candidate" : "a size-less known-bad fallback")}.");
             context.Progress.ReportItems(1);
         }
         return results;

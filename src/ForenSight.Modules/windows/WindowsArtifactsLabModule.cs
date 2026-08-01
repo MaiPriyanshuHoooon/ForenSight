@@ -35,7 +35,7 @@ namespace ForenSight.Modules.Windows;
 public sealed class WindowsArtifactsLabModule : ICollectorModule
 {
     public string Id => "windows.artifacts.lab";
-    public string DisplayName => "Windows Lab Artifacts";
+    public string DisplayName => "Windows Lab";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Windows };
 

@@ -27,7 +27,7 @@ public sealed class CarvingModule : ICollectorModule
     private const long ReadCapBytes = 2000L * 1024 * 1024;       // in-memory scan window (round-1); < int.MaxValue so the byte[] length can't overflow
 
     public string Id => "crossplatform.carving";
-    public string DisplayName => "Unallocated Carving";
+    public string DisplayName => "Carved Files";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
@@ -69,7 +69,7 @@ public sealed class CarvingModule : ICollectorModule
                          "is only partially carved until streaming carve lands)" : "") +
             (elevatedRaw ? "; raw device read (elevated) — read-only, no atime mutation" : "") +
             ". Full-surface scan (allocation-aware free-space-only prioritisation is a later round); carved " +
-            "bodies + SHA-256/MD5 written ONLY to --output/carved/ (§3), never the target.");
+            "bodies + SHA-256/MD5 written ONLY to --output/carved/, never the target.");
 
         var carvedDir = Path.Combine(context.OutputDirectory, "carved");
         Directory.CreateDirectory(carvedDir);

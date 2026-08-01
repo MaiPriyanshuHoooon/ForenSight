@@ -2,7 +2,7 @@ import { el, slug } from "./dom.js";
 import { chartCard, emptyChartCard } from "./kebab.js";
 import { statTile, statTileLink, widgetCard, rankedList } from "./widgets.js";
 import { countFactsBySubArtifact, factsByModuleTotal, factsBySubArtifactGrouped, severityMixCounts, severityMixByModule } from "./data.js";
-import { renderFactsBar, renderFactsSunburst, renderFactsTreemap, renderSeverityStackedBar, renderSeverityDoughnut } from "./charts.js";
+import { renderFactsBar, renderFactsSunburst, renderFactsTreemap, renderSeverityStackedBar, renderSeverityDoughnut, renderCategoryDonut } from "./charts.js";
 import { categoricalColorMap } from "./theme.js";
 
 /** Dashboard view (Planning.md §12.2 / UI.md §4 v2.1): leads with KPIs +
@@ -30,47 +30,34 @@ export function renderDashboard(container, { modules, factsByModule, facts, tota
   const factsCounts = countFactsBySubArtifact(facts);
   const moduleTotals = factsByModuleTotal(facts, modules);
   const subArtifactRows = factsBySubArtifactGrouped(facts, modules, factsByModule);
-  // chartCard has no per-structure height (one canvas height serves whichever
-  // structure is active), so this is sized off the DEFAULT structure's row
-  // count — module-level, now that "By module" is the default and what the
-  // print canvas always uses (see the structures array below). Sizing off
-  // the busier sub-artifact list instead would render the actual default
-  // view in an oversized, mostly-empty card.
-  const factsChartHeight = Math.min(420, Math.max(240, moduleTotals.length * 24));
   // UI.md §8 v2.3 categorical color rule: one label -> color map, built from
-  // the module-grouped (canonical) order, shared by all three structures so
-  // a sub-artifact's color never changes when the ⋮ menu switches structure.
+  // the module-grouped (canonical) order, shared by every structure so a
+  // sub-artifact's color never changes when the ⋮ menu switches structure.
   const factsColorMap = categoricalColorMap(subArtifactRows.map((r) => r.subArtifact));
 
-  // docs/gateways/critical-hits-thumbnails.md §6.2: an explicit "one bar per
-  // MODULE" aggregate, reachable alongside bar/sunburst/treemap via the same
-  // ⋮ switcher — never Top-N/"Other" capping (every module stays visible
-  // either way). Module-level bar is the DEFAULT structure (user directive,
-  // 2026-07-31 — the coarser module-level view is the right at-a-glance
-  // default; sub-artifact-level bar/sunburst/treemap stay one click away via
-  // the same switcher, never removed). The card's own heading tracks whichever
-  // structure is active — "per module" vs. "per sub-artifact" — rather than
-  // a fixed label that goes wrong the moment the default flips.
+  // The module and sub-artifact views are now two SEPARATE cards rather than
+  // two structures behind one ⋮ switcher. The sub-artifact breakdown routinely
+  // carries several times as many rows as the module one, so sharing a
+  // half-width card meant the coarse view was oversized and the detailed view
+  // was cramped — and one of the two was always hidden. Modules stay in the
+  // top row beside the severity mix (the at-a-glance pair); sub-artifacts get
+  // a full-width card of their own below, sized to its real row count.
   const moduleCountsDesc = [...moduleTotals].sort((a, b) => b[1] - a[1]);
   const moduleColorMap = categoricalColorMap(moduleCountsDesc.map(([label]) => label));
-  const factsCardTitle = (structureId) => (structureId === "module-bar" ? "Facts collected per module" : "Facts collected per sub-artifact");
+  const moduleChartHeight = Math.min(420, Math.max(240, moduleTotals.length * 24));
 
   const factsCard =
-    factsCounts.length === 0
-      ? emptyChartCard("Facts collected", "No facts collected this scan.")
+    moduleCountsDesc.length === 0
+      ? emptyChartCard("Facts collected per module", "No facts collected this scan.")
       : chartCard({
-          title: factsCardTitle,
-          heightPx: factsChartHeight,
+          title: "Facts collected per module",
+          heightPx: moduleChartHeight,
           structures: [
-            { id: "module-bar", label: "By module" },
-            { id: "bar", label: "By sub-artifact" },
-            { id: "sunburst", label: "Sunburst" },
-            { id: "treemap", label: "Treemap" },
+            { id: "module-bar", label: "Bar" },
+            { id: "module-donut", label: "Donut" },
           ],
           render: (id, canvas) => {
-            if (id === "sunburst") return renderFactsSunburst(canvas, { moduleTotals, subArtifactRows, colorMap: factsColorMap });
-            if (id === "treemap") return renderFactsTreemap(canvas, { rows: subArtifactRows, moduleOrder: moduleTotals.map(([label]) => label), colorMap: factsColorMap });
-            if (id === "bar") return renderFactsBar(canvas, factsCounts, factsColorMap, { log: true });
+            if (id === "module-donut") return renderCategoryDonut(canvas, moduleCountsDesc, moduleColorMap);
             return renderFactsBar(canvas, moduleCountsDesc, moduleColorMap, { log: true });
           },
         });
@@ -92,10 +79,36 @@ export function renderDashboard(container, { modules, factsByModule, facts, tota
 
   container.appendChild(el("div", { class: "grid grid-cols-1 lg:grid-cols-2 gap-4 mt-5" }, [factsCard.el ?? factsCard, severityCard.el ?? severityCard]));
 
+  // Full-width sub-artifact card, spanning the same width as the two cards
+  // above it combined. Height tracks the actual sub-artifact count (this is
+  // the busy chart — a scan routinely produces dozens of sub-artifacts), with
+  // a higher ceiling than the module card since it now has the whole row.
+  const subArtifactChartHeight = Math.min(680, Math.max(280, factsCounts.length * 24));
+  const subArtifactCard =
+    factsCounts.length === 0
+      ? emptyChartCard("Facts collected per sub-artifact", "No facts collected this scan.")
+      : chartCard({
+          title: "Facts collected per sub-artifact",
+          heightPx: subArtifactChartHeight,
+          structures: [
+            { id: "bar", label: "Bar" },
+            { id: "sunburst", label: "Sunburst" },
+            { id: "treemap", label: "Treemap" },
+          ],
+          render: (id, canvas) => {
+            if (id === "sunburst") return renderFactsSunburst(canvas, { moduleTotals, subArtifactRows, colorMap: factsColorMap });
+            if (id === "treemap") return renderFactsTreemap(canvas, { rows: subArtifactRows, moduleOrder: moduleTotals.map(([label]) => label), colorMap: factsColorMap });
+            return renderFactsBar(canvas, factsCounts, factsColorMap, { log: true });
+          },
+        });
+
+  container.appendChild(el("div", { class: "mt-4" }, [subArtifactCard.el ?? subArtifactCard]));
+
   // Chart.js needs the canvas laid out with real dimensions before drawing —
   // mount only after the cards are attached to the DOM.
   factsCard.mount?.();
   severityCard.mount?.();
+  subArtifactCard.mount?.();
 }
 
 /** A module's summary chart grid (UI.md §4/§8 v2.2): the same locked facts

@@ -43,7 +43,7 @@ namespace ForenSight.Modules.MacOS;
 public sealed class MacArtifactsLabModule : ICollectorModule
 {
     public string Id => "macos.artifacts.lab";
-    public string DisplayName => "macOS Lab Artifacts";
+    public string DisplayName => "macOS Lab";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.MacOS };
 

@@ -6,17 +6,16 @@ using ForenSight.Modules.Licensing;
 namespace ForenSight.Gui.ViewModels;
 
 /// <summary>
-/// UI.md §9.5 licensing tab (Planning.md §15 / docs/gateways/licensing.md §7). Now WIRED to the real
-/// launch-time gate via <see cref="LicenseService"/> — the SAME code path the CLI's `license status`
-/// and the scan launch gate use (Planning.md §19, no divergent GUI logic). It reads this host's live
-/// tool-media fingerprint and, if a licence file is present at the default sidecar location, shows the
-/// verified status / tier / expiry / bound fingerprint. Read-only display; it never mutates licence
-/// state and never runs a scan.
+/// Licensing tab, wired to the real launch-time gate via <see cref="LicenseService"/> — the SAME code
+/// path the CLI's `license status` and the scan launch gate use, so there is no divergent GUI logic.
+/// It reads this host's live tool-media fingerprint and, if a licence file is present at the default
+/// sidecar location, shows the verified status / tier / expiry / bound fingerprint. Read-only display;
+/// it never mutates licence state and never runs a scan.
 /// </summary>
 public sealed partial class LicensingViewModel : ViewModelBase
 {
     // Default licence sidecar location on the tool media (the USB). Resolved from the running binary's
-    // own directory — never a hardcoded absolute path (§3).
+    // own directory — never a hardcoded absolute path.
     private static readonly string DefaultLicensePath = System.IO.Path.Combine(AppContext.BaseDirectory, "license.forensight");
 
     [ObservableProperty] private bool _isActive;
@@ -27,8 +26,8 @@ public sealed partial class LicensingViewModel : ViewModelBase
     [ObservableProperty] private string _boundFingerprint = "—";
     [ObservableProperty] private bool _leVerified;
     [ObservableProperty] private string _gateNotice =
-        "USB-bound offline licence (Planning.md §15). Place a signed licence at 'license.forensight' beside the " +
-        "tool binary. Verification is fully offline against the embedded public key.";
+        "Your licence is tied to the USB drive this tool runs from. Keep the file named 'license.forensight' " +
+        "next to the program. It is checked entirely on this computer — no internet connection is needed at any point.";
 
     public LicensingViewModel()
     {

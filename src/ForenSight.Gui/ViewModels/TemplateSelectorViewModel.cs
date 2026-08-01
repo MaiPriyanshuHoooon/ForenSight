@@ -42,11 +42,38 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
     [ObservableProperty]
     private ScanTemplateCardViewModel _selected;
 
-    /// <summary>Purely descriptive case/incident number — flows straight through to
-    /// <see cref="ScanRunner.RunAsync"/>'s <c>caseNumber</c> param and into <c>ScanMetadata</c> for
-    /// the report. Never touches <see cref="IsValid"/>, template resolution, or module selection.</summary>
+    /// <summary>Case/incident number — MANDATORY. Flows through to <see cref="ScanRunner.RunAsync"/>'s
+    /// <c>caseNumber</c> param and into <c>ScanMetadata</c> for the report, and gates
+    /// <see cref="IsValid"/> so no scan can run unattributed. Still never influences template
+    /// resolution or module selection.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CaseNumberError), nameof(HasCaseNumberError), nameof(IsValid))]
     private string _caseNumber = "";
+
+    /// <summary>The report output folder — the ONLY path the scan ever writes to. Lives on this
+    /// screen (with the case number) rather than buried under the volume list, so it is the first
+    /// thing decided and cannot be scrolled past. Defaults under the user's Desktop via
+    /// SpecialFolder, never a hardcoded absolute path; the operator can browse to change it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsValid))]
+    private string _outputDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "ForenSight-Reports");
+
+    /// <summary>Characters that are illegal in a path segment on ANY supported host — the case
+    /// number is echoed into export file names, so a value carrying one of these would produce a
+    /// broken or (worse) path-traversing name. Checked explicitly rather than via
+    /// <c>Path.GetInvalidFileNameChars()</c>, which returns a much shorter set on Unix (only '/'
+    /// and NUL) and would let a Mac-entered case number break on a Windows workstation later.</summary>
+    private static readonly char[] IllegalCaseNumberChars = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+
+    /// <summary>Inline validation message, or null when the case number is acceptable.</summary>
+    public string? CaseNumberError => string.IsNullOrWhiteSpace(CaseNumber)
+        ? "Required — every scan is recorded against a case number."
+        : CaseNumber.IndexOfAny(IllegalCaseNumberChars) >= 0
+            ? "Cannot contain / \\ : * ? \" < > |"
+            : null;
+
+    public bool HasCaseNumberError => CaseNumberError is not null;
 
     /// <summary>Live Triage vs Lab Mode — the FIRST decision in this round's mode-first flow.
     /// Everything else (which template cards are selectable, which of
@@ -109,5 +136,5 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
             Select(FilteredTemplates.First());
     }
 
-    public bool IsValid => Selected is not null;
+    public bool IsValid => Selected is not null && !HasCaseNumberError && !string.IsNullOrWhiteSpace(OutputDirectory);
 }

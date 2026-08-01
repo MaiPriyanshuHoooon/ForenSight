@@ -85,7 +85,7 @@ internal static class BrowserSqliteAcquisition
         {
             footprint.Record(FootprintKind.Other, moduleId,
                 $"{subArtifact}: skipped '{Path.GetFileName(dbPath)}' — {ex.GetType().Name}: {ex.Message}. " +
-                "A hard exclusive lock (Windows) would require the raw-volume NTFS reader (Gateway #1 " +
+                "A hard exclusive lock (Windows) would require a raw-volume NTFS reader (" +
                 "machinery, not yet built) to recover; not attempted this round.");
             return null;
         }

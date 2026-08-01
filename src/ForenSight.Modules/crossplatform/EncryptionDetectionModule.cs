@@ -24,7 +24,7 @@ namespace ForenSight.Modules.Crossplatform;
 public sealed class EncryptionDetectionModule : ICollectorModule
 {
     public string Id => "crossplatform.encryption";
-    public string DisplayName => "Encryption & FDE Detection";
+    public string DisplayName => "Encryption";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
@@ -70,7 +70,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
                 context.Footprint.Record(FootprintKind.Other, Id,
                     $"Encryption/FDE: BitLocker present on {bitlockerVolumes.Count} volume(s) but recovery-key " +
                     "extraction is OFF (--bitlocker-recovery-key not set) — protector presence/type only, no " +
-                    "secret read. Enabling it reads a real recovery password and requires elevation (§6 Q2).");
+                    "secret read. Enabling it reads a real recovery password and requires elevation.");
         }
         else if (context.BitLockerRecoveryKeyOptIn)
         {
@@ -294,7 +294,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
             context.Footprint.Record(FootprintKind.Other, Id,
                 $"Encryption/FDE: READ a BitLocker recovery password for volume '{vol}' (key id '{keyId}') via " +
                 "'manage-bde -protectors -get' — this is a real secret, stored VERBATIM in the facts/report " +
-                "(§6 Q2, opt-in + elevated). Disclosed here, never silent.");
+                "(opt-in + elevated). Disclosed here, never silent.");
 
             facts.Add(new Fact(Id, "BitLocker Recovery Key", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>

@@ -348,7 +348,7 @@ internal static class FileCategoryEngine
     // Fixed OS-level (not per-user) locations. "/Applications", "/opt" and
     // "/usr/share/applications" are stable OS conventions, not target-specific — the same class
     // of fixed system literal MacOsMetricsCollector already uses for e.g. "/usr/sbin/system_profiler"
-    // and "/var/db/.AppleSetupDone"; §4's "no hardcoded absolute paths" targets per-USER paths
+    // and "/var/db/.AppleSetupDone"; the "no hardcoded absolute paths" targets per-USER paths
     // (C:\Users\...), not fixed OS install roots.
     private static string? ResolveSystemBase(string? key, HostOs os) => key switch
     {
@@ -491,13 +491,13 @@ internal static class FileCategoryEngine
             "body — atime is never touched by Stage-1. Stage-2 magic-number confirmation opens " +
             "only the small set of Stage-1 candidates whose catalog rule declares a signature, " +
             "reading a capped 32-byte header. No raw-volume/$MFT reader exists yet in this " +
-            "codebase (Gateway #1 did not build one — the same unbuilt-machinery gap the Browser " +
+            "codebase (the same unbuilt-machinery gap the Browser " +
             "Artifacts module already discloses), so on Windows this Stage-2 read goes through " +
             "the standard file API and may update atime unless NtfsDisableLastAccessUpdate is " +
             "set on the host; on macOS/Linux it uses a read-only shared handle and atime is " +
             "preserved under the default relatime/noatime mount policy, with a possible touch " +
-            "only on a strictatime-mounted volume. Disclosed here rather than hidden, per " +
-            "docs/gateways/file-category.md §5 #4. Additionally: recursive walks use " +
+            "only on a strictatime-mounted volume. Disclosed here rather than hidden. " +
+            "Additionally: recursive walks use " +
             "EnumerationOptions.IgnoreInaccessible=true, so any subdirectory this process cannot " +
             "read is silently skipped by the .NET enumerator during the walk — it is NOT " +
             "individually named in this footprint log, so this report cannot claim exhaustive " +

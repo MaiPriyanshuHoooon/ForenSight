@@ -13,45 +13,146 @@ public sealed partial class DriveItem : ObservableObject
     public required string Label { get; init; }
     public required string SizeLabel { get; init; }
 
+    /// <summary>Mount point, shown as muted secondary text under the friendly label so the
+    /// operator can still see exactly which path will be scanned.</summary>
+    public required string PathLabel { get; init; }
+
+    /// <summary>False for OS-internal mounts (macOS <c>/System/Volumes/*</c>, Linux
+    /// <c>/proc</c>, <c>/sys</c>, …). Hidden behind the "Show all mounted volumes" toggle
+    /// rather than dropped outright — an operator who genuinely needs one can still reach it.</summary>
+    public required bool IsPrimary { get; init; }
+
     [ObservableProperty]
     private bool _isSelected;
 }
 
-/// <summary>UI.md §9.2 — detected OS as a locked cyan badge (read straight from Core's single
-/// detection point, never re-implemented here) plus a drive/volume checklist.</summary>
+/// <summary>Detected OS as a locked badge (read straight from Core's single detection point,
+/// never re-implemented here) plus a volume checklist.</summary>
 public sealed partial class ScopeSelectionViewModel : ViewModelBase
 {
     /// <summary>The one place OS is detected (Core.HostOsDetector) — this VM only displays it,
-    /// it never branches on OS itself (registry does that filtering, per Planning.md §2.4/§5).</summary>
+    /// it never branches on OS to decide which MODULES run (the registry does that filtering).
+    /// Volume *presentation* below is a different concern and does gate on the runtime OS, which
+    /// is exactly the "runtime OS gating, never build-time assumptions" rule.</summary>
     public HostOs DetectedOs { get; } = HostOsDetector.Current;
 
+    /// <summary>Every ready volume, primary-first. The view binds to <see cref="VisibleDrives"/>.</summary>
     public ObservableCollection<DriveItem> Drives { get; } = new();
+
+    /// <summary>What the checklist actually renders: primary volumes only, unless the operator
+    /// has expanded the full mount table.</summary>
+    public IEnumerable<DriveItem> VisibleDrives => ShowAllVolumes ? Drives : Drives.Where(d => d.IsPrimary);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VisibleDrives), nameof(ShowAllVolumesLabel))]
+    private bool _showAllVolumes;
+
+    public string ShowAllVolumesLabel => ShowAllVolumes
+        ? "Show only main disks"
+        : $"Show all mounted volumes ({Drives.Count(d => !d.IsPrimary)} hidden)";
+
+    /// <summary>Hidden-volume count is zero on a host where every mount is primary (typical
+    /// Windows) — the toggle has nothing to reveal, so the view hides it entirely.</summary>
+    public bool HasSecondaryVolumes => Drives.Any(d => !d.IsPrimary);
 
     [ObservableProperty]
     private bool _selectAll;
 
-    /// <summary>The report output folder — the ONLY path the scan ever writes to
-    /// (Planning.md §3). Defaults under the user's Desktop via SpecialFolder, never a
-    /// hardcoded absolute path; the operator can browse to change it (view code-behind).</summary>
-    [ObservableProperty]
-    private string _outputDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "ForenSight-Reports");
+    public bool IsValid => Drives.Any(d => d.IsSelected);
 
-    public bool IsValid => Drives.Any(d => d.IsSelected) && !string.IsNullOrWhiteSpace(OutputDirectory);
+    /// <summary>OS-internal mount prefixes, checked at RUNTIME against the detected host OS.
+    /// These are OS constants (never user paths), so they are matched literally rather than
+    /// resolved via SpecialFolder — there is no SpecialFolder for "/proc".</summary>
+    private static bool IsSystemMount(string root, HostOs os) => os switch
+    {
+        HostOs.MacOS => root.StartsWith("/System/", StringComparison.Ordinal)
+            || root is "/dev" or "/net" or "/home"
+            || root.StartsWith("/private/var/vm", StringComparison.Ordinal),
+        HostOs.Linux => root.StartsWith("/proc", StringComparison.Ordinal)
+            || root.StartsWith("/sys", StringComparison.Ordinal)
+            || root.StartsWith("/dev", StringComparison.Ordinal)
+            || root.StartsWith("/run", StringComparison.Ordinal)
+            || root.StartsWith("/snap", StringComparison.Ordinal)
+            || root.StartsWith("/var/lib/", StringComparison.Ordinal)
+            || root.StartsWith("/boot/efi", StringComparison.Ordinal),
+        _ => false,
+    };
+
+    /// <summary>Friendly volume name. <see cref="DriveInfo.VolumeLabel"/> carries a real label on
+    /// Windows ("Windows", "Data") but on Unix .NET simply echoes the mount point back, so there
+    /// the last path segment is the closest honest name available without shelling out to
+    /// diskutil/lsblk (a process spawn this screen has no business making).</summary>
+    private static string FriendlyLabel(DriveInfo drive)
+    {
+        var root = drive.RootDirectory.FullName;
+        var volumeLabel = SafeVolumeLabel(drive);
+
+        if (!string.IsNullOrWhiteSpace(volumeLabel) && !string.Equals(volumeLabel, root, StringComparison.Ordinal))
+            return OperatingSystem.IsWindows() ? $"{volumeLabel} ({root.TrimEnd('\\')})" : volumeLabel;
+
+        if (root is "/")
+            return "System volume";
+
+        var segment = root.TrimEnd('/', '\\').Split('/', '\\').LastOrDefault();
+        return string.IsNullOrEmpty(segment) ? root : segment;
+    }
+
+    /// <summary>VolumeLabel throws on some mounts (unreadable/permission-gated volumes) — a
+    /// cosmetic label is never worth failing the whole screen over.</summary>
+    private static string SafeVolumeLabel(DriveInfo drive)
+    {
+        try { return drive.VolumeLabel; }
+        catch (Exception) { return ""; }
+    }
 
     public ScopeSelectionViewModel()
     {
-        foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady))
+        var os = DetectedOs;
+        var candidates = new List<(DriveInfo Drive, bool IsPrimary)>();
+
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            // Not-ready drives (empty optical bay, disconnected network share) and zero-size
+            // pseudo-filesystems are noise on every platform.
+            bool ready;
+            long size;
+            try
+            {
+                ready = drive.IsReady;
+                size = ready ? drive.TotalSize : 0;
+            }
+            catch (Exception)
+            {
+                continue;
+            }
+            if (!ready || size <= 0)
+                continue;
+
+            var isPrimary = drive.DriveType is DriveType.Fixed or DriveType.Removable
+                && !IsSystemMount(drive.RootDirectory.FullName, os);
+            candidates.Add((drive, isPrimary));
+        }
+
+        // Primary volumes first so the ones that matter are never below the fold, then by mount
+        // point for a stable order across runs.
+        foreach (var (drive, isPrimary) in candidates.OrderByDescending(c => c.IsPrimary).ThenBy(c => c.Drive.RootDirectory.FullName, StringComparer.Ordinal))
         {
             double gb = drive.TotalSize / 1024d / 1024d / 1024d;
             Drives.Add(new DriveItem
             {
                 RootPath = drive.RootDirectory.FullName,
-                Label = string.IsNullOrWhiteSpace(drive.VolumeLabel) ? drive.RootDirectory.FullName : $"{drive.VolumeLabel} ({drive.RootDirectory.FullName})",
+                Label = FriendlyLabel(drive),
+                PathLabel = drive.RootDirectory.FullName,
                 SizeLabel = $"{gb:0.#} GB · {drive.DriveType}",
-                IsSelected = drive.RootDirectory.FullName == Path.GetPathRoot(Environment.CurrentDirectory),
+                IsPrimary = isPrimary,
+                IsSelected = isPrimary && drive.RootDirectory.FullName == Path.GetPathRoot(Environment.CurrentDirectory),
             });
         }
+
+        // On a host where nothing matched the primary rule (an unusual mount layout), fall back to
+        // showing everything rather than an empty, un-advanceable screen.
+        if (!Drives.Any(d => d.IsPrimary))
+            ShowAllVolumes = true;
 
         foreach (var d in Drives)
             d.PropertyChanged += (_, e) =>
@@ -61,13 +162,16 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
             };
     }
 
-    partial void OnOutputDirectoryChanged(string value) => OnPropertyChanged(nameof(IsValid));
+    [RelayCommand]
+    private void ToggleShowAllVolumes() => ShowAllVolumes = !ShowAllVolumes;
 
+    /// <summary>Select-all applies to what the operator can actually SEE — silently arming a
+    /// hidden system mount would be the opposite of the clean list this screen exists to give.</summary>
     [RelayCommand]
     private void ToggleSelectAll()
     {
         SelectAll = !SelectAll;
-        foreach (var d in Drives)
+        foreach (var d in VisibleDrives)
             d.IsSelected = SelectAll;
         OnPropertyChanged(nameof(IsValid));
     }

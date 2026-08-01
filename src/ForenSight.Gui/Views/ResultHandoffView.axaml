@@ -22,7 +22,9 @@
       <Border Grid.Column="1" Classes="glassCard ambientGlow" Padding="18" Margin="8,0,0,0">
         <StackPanel Spacing="4">
           <TextBlock Text="HITS" Classes="microLabel" />
-          <TextBlock Text="{Binding HitCount}" Classes="heroMetric" Foreground="{StaticResource WarningAmberBrush}" />
+          <!-- Hits read as a finding, not a warning — high-rose, the same red the High severity
+               tier uses everywhere else. Critical red stays reserved for the CSAM tier alone. -->
+          <TextBlock Text="{Binding HitCount}" Classes="heroMetric" Foreground="{StaticResource HighRoseBrush}" />
         </StackPanel>
       </Border>
     </Grid>

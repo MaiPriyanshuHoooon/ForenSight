@@ -146,7 +146,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 $"Raw-volume reader: opened RAW volume handle '{volumePath}' (read-only, " +
                 $"FileShare.ReadWrite, elevated token; {geometry.BytesPerCluster}-byte clusters, " +
                 $"{geometry.RecordSize}-byte FILE records, $MFT at LCN {geometry.MftLcn}). Sector reads " +
-                "bypass the file API entirely: no artifact's atime/mtime/ctime is touched (§3 satisfied, " +
+                "bypass the file API entirely: no artifact's atime/mtime/ctime is touched ( satisfied, " +
                 "not merely disclosed) and OS file locks do not apply. No write is ever issued to the volume.");
             return new WindowsRawVolumeReader(volume, geometry, volumePath);
         }

@@ -66,7 +66,7 @@ public sealed class ModuleRegistry
     {
         ArgumentNullException.ThrowIfNull(entitlement,
             "A licence entitlement is required. Pass a verified entitlement, or UnenforcedLicenseGate.Instance " +
-            "for the in-process test harness — a null entitlement fails closed (Q6/M2).");
+            "for the in-process test harness — a null entitlement fails closed.");
         return ForHost(os).Where(m => entitlement.Allows(m.Id)).ToArray();
     }
 

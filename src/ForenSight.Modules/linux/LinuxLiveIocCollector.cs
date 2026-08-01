@@ -47,7 +47,7 @@ internal static class LinuxLiveIocCollector
         if (context.ActiveNetworkSweepOptIn)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "Live/IoC: --active-network-sweep flag accepted but active subnet discovery is NOT " +
-                "implemented in v1 — passive ARP-cache read only ran (§6 Q2).");
+                "implemented in v1 — passive ARP-cache read only ran.");
 
         var integrityCandidates = facts
             .Where(f => f.SubArtifact is "Process Snapshot" or "Persistence")
@@ -61,7 +61,7 @@ internal static class LinuxLiveIocCollector
         if (context.ScreenshotOptIn)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "Live/IoC: --screenshot flag accepted but Linux desktop-capture is NOT implemented " +
-                "in v1 (§6 Q5 specifies the macOS `screencapture` path only; X11/Wayland capture is " +
+                "in v1 (a macOS-only capture path exists; X11/Wayland capture is " +
                 "display-server-specific and not bundled) — no image written.");
 
         return facts;

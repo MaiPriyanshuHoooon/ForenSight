@@ -62,7 +62,7 @@ internal static class WindowsLiveIocCollector
         if (context.ActiveNetworkSweepOptIn)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "Live/IoC: --active-network-sweep flag accepted but active subnet discovery is NOT " +
-                "implemented in v1 — passive ARP-cache read only ran (§6 Q2).");
+                "implemented in v1 — passive ARP-cache read only ran.");
 
         var integrityCandidates = facts
             .Where(f => f.SubArtifact is "Process Snapshot" or "Persistence")
@@ -78,7 +78,7 @@ internal static class WindowsLiveIocCollector
         if (context.ScreenshotOptIn)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "Live/IoC: --screenshot flag accepted but Windows desktop-capture is NOT implemented " +
-                "in v1 (§6 Q5 specifies the macOS `screencapture` path only) — no image written.");
+                "in v1 (specifies the macOS `screencapture` path only) — no image written.");
 
         return facts;
     }
@@ -299,7 +299,7 @@ internal static class WindowsLiveIocCollector
                     ["launch_dir"] = $@"HKLM\{servicesPath}\{name}",
                     ["start_type"] = svc?.GetValue("Start")?.ToString(),
                     ["reconcile_with"] = "OS Artifacts: 'scheduled tasks/services (Win)' is textually listed " +
-                                          "there per §7 but not yet enumerated by that module in this build — " +
+                                          "there per but not yet enumerated by that module in this build" +
                                           "tag exists so a future OS-Artifacts service list reconciles against " +
                                           "this one instead of double-counting.",
                 });
@@ -358,7 +358,7 @@ internal static class WindowsLiveIocCollector
                     ["target"] = taskToRunIdx >= 0 && taskToRunIdx < fields.Count ? fields[taskToRunIdx] : null,
                     ["launch_dir"] = "Task Scheduler",
                     ["reconcile_with"] = "OS Artifacts: 'scheduled tasks/services (Win)' textually listed there " +
-                                          "per §7 but not yet enumerated by that module in this build — tagged " +
+                                          "per but not yet enumerated by that module in this build — tagged " +
                                           "for future reconciliation, no current double-count.",
                 }));
         }

@@ -78,7 +78,7 @@ internal static class MemoryAcquirerRunner
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
             $"RAM: {spec.Os} physical RAM capture REQUIRES elevation (admin/root) — this process is " +
             $"{(Environment.IsPrivilegedProcess ? "ELEVATED" : "NOT elevated")}. Elevation ≠ installation; it is a " +
-            "runtime requirement, disclosed here per §6 Q1.");
+            "runtime requirement, disclosed here.");
 
         // (1) Resolve the vendored acquirer — embedded resource OR USB sidecar. Absent → disclosed skip.
         var (resourceStream, sidecarPath) = ResolveAcquirer(spec, context.SidecarBaseDirectory);
@@ -88,7 +88,7 @@ internal static class MemoryAcquirerRunner
                 $"RAM: {spec.Os} physical capture SKIPPED — the vendored acquirer for '{spec.Mechanism}' is not " +
                 $"provisioned (neither embedded resource '{spec.EmbeddedResourceName}' nor USB sidecar " +
                 $"'{spec.SidecarRelativePath}' is present). AVML/WinPmem are redistributable but lab-side USB " +
-                "provisioning (§17), out of this build's scope — an absent acquirer is a normal shape, not a " +
+                "provisioning, out of this build's scope — an absent acquirer is a normal shape, not a " +
                 "failure. No image was produced; no kernel code was loaded.");
             return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, DriverOrModuleLoaded: false,
                 Degraded: true, DegradedReason: "acquirer not provisioned (embedded resource + USB sidecar both absent)");
@@ -103,22 +103,22 @@ internal static class MemoryAcquirerRunner
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"RAM: {spec.Os} physical capture HARD-REFUSED — free space on the --output destination " +
                 $"('{context.OutputDirectory}') could not be determined; refusing to start a multi-GB capture " +
-                "that might fail mid-write (§6 Q5, never start-and-fail). No kernel code was loaded.");
+                "that might fail mid-write (never start-and-fail). No kernel code was loaded.");
             return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, false, true,
-                "destination free space undeterminable — capture refused pre-flight (§6 Q5)");
+                "destination free space undeterminable — capture refused pre-flight.");
         }
 
         var capacity = RamCapacityCheck.Decide(ramBytes, freeBytes, spec.SupportsCompression);
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"RAM: pre-flight capacity check — RAM≈{Gib(ramBytes)}, required≈{Gib(capacity.RequiredBytes)}, " +
-            $"destination free={Gib(freeBytes)} → {capacity.Verdict} (§6 Q5).");
+            $"destination free={Gib(freeBytes)} → {capacity.Verdict}.");
         if (capacity.Verdict == CapacityVerdict.HardRefuse)
         {
             resourceStream?.Dispose();
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"RAM: {spec.Os} physical capture HARD-REFUSED — even a compressed image (≈{Gib(capacity.CompressedEstimateBytes)}) " +
                 $"exceeds the {Gib(freeBytes)} free on '{context.OutputDirectory}'. Free space or use larger external " +
-                "media, then retry (§6 Q5, never start-and-fail). No kernel code was loaded.");
+                "media, then retry (never start-and-fail). No kernel code was loaded.");
             return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, false, true,
                 $"insufficient destination free space (need ≈{Gib(capacity.RequiredBytes)} raw / ≈{Gib(capacity.CompressedEstimateBytes)} compressed, have {Gib(freeBytes)})");
         }
@@ -150,7 +150,7 @@ internal static class MemoryAcquirerRunner
         Func<string, string, (bool Allowed, string Detail)> integrityVerifier, CancellationToken ct)
     {
         var degradedNote = capacity.Verdict == CapacityVerdict.OkCompressed
-            ? " (compression AUTO-ENABLED — raw did not fit; the hash covers the compressed artifact, §6 Q5)"
+            ? " (compression AUTO-ENABLED — raw did not fit; the hash covers the compressed artifact)"
             : "";
 
         // Extract to the off-target output working dir; RAM-backed tmpfs fallback on Unix if that
@@ -186,14 +186,14 @@ internal static class MemoryAcquirerRunner
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"RAM: extracted the '{spec.Mechanism}' acquirer '{binaryName}' sha256={acquirerHash.Sha256Hex} to " +
                 $"'{extractedBinary}' ({(usedTmpfs ? "RAM-backed tmpfs fallback — output media rejected exec" : "off-target output working dir")}, " +
-                $"§6.1) — never the target's persistent disk; purged after the run. Manifest check: {verifyDetail}");
+                $" — never the target's persistent disk; purged after the run. Manifest check: {verifyDetail}");
             if (!cleared)
             {
                 // Tamper/mismatch — refuse to exec the swapped binary. Plain degraded outcome (NOT the
                 // minidump consolation): a self-integrity refusal must read unmistakably as a refusal.
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"RAM: {spec.Os} physical capture REFUSED — {verifyDetail} The acquirer was NOT executed (§15 " +
-                    "self-integrity / Gateway #7 M1 folded).");
+                    $"RAM: {spec.Os} physical capture REFUSED — {verifyDetail} The acquirer was NOT executed " +
+                    "because its self-integrity check did not pass.");
                 return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, DriverOrModuleLoaded: false,
                     Degraded: true, DegradedReason: $"acquirer self-integrity refusal — {verifyDetail}");
             }
@@ -205,7 +205,7 @@ internal static class MemoryAcquirerRunner
                 context.Footprint.Record(FootprintKind.Elevation, moduleId,
                     $"RAM: {spec.Os} physical capture loads KERNEL CODE — the '{spec.Mechanism}' acquirer's own " +
                     "signed driver/module is loaded to read physical memory. This is an affirmative kernel-state " +
-                    "change on the target (service/module registration + load/unload). Disclosed per §4 — this is " +
+                    "change on the target (service/module registration + load/unload). Disclosed openly — this is " +
                     "the ONE module that cannot be zero-footprint on the target.");
 
             // The acquirer WRITES THE IMAGE FILE ITSELF to the off-target destination (AVML/WinPmem
@@ -234,7 +234,7 @@ internal static class MemoryAcquirerRunner
                     await ImageHasher.WriteSidecarsAsync(imagePath, hash, ct);
                     context.Footprint.Record(FootprintKind.Other, moduleId,
                         $"RAM: {spec.Os} physical image written by the acquirer to '{imagePath}' ({Gib(hash.ByteCount)}, {spec.Format}{degradedNote}) " +
-                        $"— hashed over the PERSISTED file (§6 Q4): sha256={hash.Sha256Hex}, md5={hash.Md5Hex}. External destination only.");
+                        $"— hashed over the PERSISTED file: sha256={hash.Sha256Hex}, md5={hash.Md5Hex}. External destination only.");
                     captureSucceeded = true; // only now is the image a keeper — any failure above purges it
                     return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, spec.LoadsKernelCode, Degraded: false,
                         DestinationPath: imagePath, ByteCount: hash.ByteCount, Sha256: hash.Sha256Hex, Md5: hash.Md5Hex);
@@ -297,7 +297,7 @@ internal static class MemoryAcquirerRunner
         if (spec.Os == HostOs.Windows && OperatingSystem.IsWindows())
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                "RAM: falling back to a §8.3 selective-process MINIDUMP (PARTIAL — process memory only, " +
+                "RAM: falling back to a selective-process MINIDUMP (PARTIAL — process memory only, " +
                 "NOT a full physical RAM image). This is a labeled degraded consolation, never the deliverable.");
             var dumps = await Windows.WindowsMinidumpFallback.CaptureAsync(moduleId, context, ct);
             return BuildMinidumpOutcome(why, dumps);

@@ -112,7 +112,7 @@ public sealed class ContentIndexExporter : IContentIndexExporter
                             footprint.Record(FootprintKind.Other, "search.contentindex",
                                 $"Content index SOFT CAP exceeded: indexed text passed {_softCapBytes:N0} bytes " +
                                 $"(soft cap, tunable via --index-soft-cap-mb). Indexing continues — no hard cap in v1 " +
-                                "(Q10) — but the resulting .db on --output media may be large.");
+                                " — but the resulting.db on --output media may be large.");
                         }
                     }
                 }
@@ -133,7 +133,7 @@ public sealed class ContentIndexExporter : IContentIndexExporter
             var sealedSha = Convert.ToHexString(SHA256.HashData(envelope)).ToLowerInvariant();
             var keyClassName = _key.Class == IndexKeyClass.PassphraseArgon2id
                 ? "operator passphrase (Argon2id KDF — portable, openable on any machine with the passphrase)"
-                : "licence + controller-serial HKDF (Gateway #8 §7 Q8 — unreadable off the creating USB)";
+                : "licence + controller-serial HKDF — unreadable off the creating USB";
 
             footprint.Record(FootprintKind.Other, "search.contentindex",
                 $"Content-search index EXPORTED to '{outPath}' ({envelope.Length:N0} bytes, SHA-256 {sealedSha}). " +

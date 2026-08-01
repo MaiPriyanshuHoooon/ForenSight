@@ -14,7 +14,7 @@ namespace ForenSight.Modules.Crossplatform;
 public sealed class OsMetricsModule : ICollectorModule
 {
     public string Id => "crossplatform.osmetrics";
-    public string DisplayName => "OS Artifacts";
+    public string DisplayName => "System Info";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };

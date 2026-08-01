@@ -20,7 +20,7 @@ namespace ForenSight.Modules.Crossplatform;
 public sealed class DeletedFileRecoveryModule : ICollectorModule
 {
     public string Id => "crossplatform.deletedfiles";
-    public string DisplayName => "Deleted-File Recovery";
+    public string DisplayName => "Deleted Files";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };

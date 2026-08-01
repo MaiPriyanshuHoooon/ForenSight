@@ -90,14 +90,14 @@ public static class ScanRunner
             throw new InvalidOperationException(
                 "ScanRunner requires an explicit licence gate. Pass a verified ILicenseGate, or " +
                 "UnenforcedLicenseGate.Instance for the in-process test harness. A missing gate fails " +
-                "CLOSED — no module runs (Q7, strict).");
+                "CLOSED — no module runs (strict).");
 
         // Second site to the CLI's own launch-time refusal: an invalid gate is a hard stop before
         // ScanRunner ever creates --output, so there is no path where an invalid-gate scan proceeds.
         if (licenseGate.Decision is { IsValid: false })
             throw new InvalidOperationException(
                 $"Licence gate rejected the run ({licenseGate.Decision.Status}: {licenseGate.Decision.FailureReason}). " +
-                "No module may execute under an invalid licence (Q7, strict).");
+                "No module may execute under an invalid licence (strict).");
 
         // Output dir is the ONLY location this may write to (§3).
         Directory.CreateDirectory(output);
@@ -153,7 +153,7 @@ public static class ScanRunner
             {
                 footprint.Record(FootprintKind.Other, module.Id,
                     $"Licence gate: module '{module.Id}' is not entitled by the current licence (tier/LE gate, " +
-                    "re-verified at dispatch, Q8) — skipped. Its facts are absent from this report.");
+                    "re-verified at dispatch) — skipped. Its facts are absent from this report.");
                 continue;
             }
 
@@ -256,7 +256,7 @@ public static class ScanRunner
             {
                 footprint.Record(FootprintKind.Other, "search.contentindex",
                     "Content-index export was requested but Lab Mode is off — skipped. The persistent " +
-                    "search index is Lab-Mode-only (Q3); no index .db was written.");
+                    "search index is Lab-Mode-only; no index.db was written.");
             }
             else
             {

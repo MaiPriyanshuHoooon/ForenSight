@@ -33,7 +33,7 @@ namespace ForenSight.Modules.Crossplatform;
 public sealed class ContentExtractionModule : ICollectorModule
 {
     public string Id => "crossplatform.contentextraction";
-    public string DisplayName => "Document & OCR Content";
+    public string DisplayName => "Document Text";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
@@ -197,7 +197,7 @@ public sealed class ContentExtractionModule : ICollectorModule
             "possible malformed/hostile container (a crafted OLE2 directory cycle can hang the underlying parser " +
             "indefinitely; a known OpenMcdf 2.3.0 DoS shape, GHSA-5qwm-7pvp-w988/GHSA-jxpf-xq2m-q525). The scan " +
             "moved on to the next file; the abandoned parse may continue running on its own worker thread until " +
-            "process exit (documented residual risk — §17 revisit).");
+            "process exit (a documented residual risk).");
         return new[] { ContentExtraction.TimeoutDegradedFact(moduleId, path, deadline) };
     }
 

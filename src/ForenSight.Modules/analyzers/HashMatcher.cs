@@ -148,7 +148,7 @@ internal sealed class HashMatcher : IDisposable
             $"Keyword/Hash: {totalEntries:N0} total hashset entries loaded across {allSets.Count} set(s) " +
             $"({_knownGood.Count} known-good, {_knownBad.Count} known-bad) — approx " +
             $"{lowBoundBytes / (1024.0 * 1024):N1}-{highBoundBytes / (1024.0 * 1024):N1} MB resident " +
-            "(gateway §0.2 memory-utilization range; exact figure depends on which store tier each set landed in).");
+            "(memory-utilization range; exact figure depends on which store tier each set landed in).");
     }
 
     public void Dispose()

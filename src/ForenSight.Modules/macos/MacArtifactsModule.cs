@@ -27,7 +27,7 @@ namespace ForenSight.Modules.MacOS;
 public sealed class MacArtifactsModule : ICollectorModule
 {
     public string Id => "macos.artifacts";
-    public string DisplayName => "macOS Live Artifacts";
+    public string DisplayName => "macOS Live";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.MacOS };
 
@@ -54,7 +54,7 @@ public sealed class MacArtifactsModule : ICollectorModule
             "raw-volume-bypass route exists in this codebase yet — which may touch atime on the " +
             "artifact files read (plists, shell-history files, *.sfl2, and the knowledgeC.db/" +
             "QuarantineEventsV2/TCC.db/SystemPolicy SQLite databases). Not hidden; this is the " +
-            "expected, disclosed fallback per CLAUDE.md's honest-footprint-disclosure rule.");
+            "expected, disclosed fallback per 's honest-footprint-disclosure rule.");
 
         // M5: Persistence/Execution-Usage/TCC/Recent-Items/Shell-History all resolve
         // SpecialFolder.UserProfile — the CURRENT user's home only. Other local accounts' home
