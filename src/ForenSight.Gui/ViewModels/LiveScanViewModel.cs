@@ -270,7 +270,11 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     caseNumber: caseNumber),
                 token);
             _session.Result = result;
-            _session.FinalHits = Hits;
+            // progress.Snapshot.Hits, not the observable Hits property — Hits only updates on the
+            // ~400ms PumpUi tick, so it can still be one tick stale here even though every
+            // ReportHits() call is already done (RunAsync has returned). The broadcaster's own
+            // snapshot is the authoritative, immediately-current count.
+            _session.FinalHits = progress.Snapshot.Hits;
             Dispatcher.UIThread.Post(() =>
             {
                 IsRunning = false;

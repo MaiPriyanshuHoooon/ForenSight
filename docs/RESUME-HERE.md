@@ -4,45 +4,33 @@
 Read that first. This file is only the short "where we are + how to build" pointer — keep it slim, overwrite
 it, don't append.
 
-_Last updated: 2026-07-31._
- 
-> **▶ RESUME POINT: Gateway #16 — Critical Hits UI + Thumbnail Previews is FULLY BUILT, FULLY
-> GATE-CLEARED (all 3 gates ACCEPTED), NOT yet committed.** `docs/gateways/critical-hits-thumbnails.md`
-> §6.1-6.2 has the locked decisions — kept slim here per this file's own rule.
+_Last updated: 2026-08-01._
+
+> **▶ RESUME POINT: Gateways #16, #17, #18 are all BUILT and gate-cleared.** #16/#17 are committed
+> (`02dd711` and earlier). #18 (Scan Templates, §13.1) is gate-cleared as of this session — see
+> `docs/GATEWAY-TRACKER.md`'s #18 entry for the full build/gate summary; kept slim here per this
+> file's own rule. Two small fixes from #18's code-review are UNCOMMITTED right now: `custom` is
+> the true safe default (was silently re-selecting `quick-triage` on "Start New Scan", reintroducing
+> 6 unwanted pre-toggled modules) and `FinalHits` reads the broadcaster's live snapshot (was up to
+> one poll-tick stale).
 >
-> **What's built:** A1 severity-badge fix (severity chart/badges now read `Fact.Severity`, not
-> `Classification`) + Dashboard chart-legibility fix (log-scale value axis, module-level bar as the
-> DEFAULT structure with a per-structure-dynamic, print-safe heading) + new **Critical Hits** report
-> view (severity-scoped to High/CriticalFde/CriticalIoc, real ImageSharp-rendered thumbnails for
-> file-backed hits, click-to-enlarge lightbox) + new backend `ThumbnailStage` (post-analyzer,
-> pre-report-write pipeline stage in `ForenSight.Core`, `SixLabors.ImageSharp` 2.1.11 pinned for CVE
-> reasons).
->
-> **Gates: test-engineer → code-reviewer (2 passes) → security-auditor, all ACCEPTED.** security-auditor
-> found 2 blocking issues via a verified PoC — a multi-frame GIF/TIFF decompression-bomb bypass (a
-> 1.6MB file decoded 2.16 BILLION pixels across 60 frames, 12.5s/1.5GB, past both the size and
-> pixel-cap guards) and a footprint-log entry that falsely claimed "no timestamp mutation" — plus 1
-> high (no per-file decode timeout → DoS via a hung mount/FIFO), 1 medium (no aggregate cap on total
-> embedded thumbnails per scan), and 2 low findings. All fixed: forced first-frame-only decoding,
-> a Task-based wall-clock watchdog (same pattern as the existing OpenMcdf CFB-hang fix), a disclosed
-> 64MB aggregate thumbnail-bytes budget, honest disclosure wording, extended `Sanitize()` to strip
-> Unicode bidi-override/zero-width chars. 3 new regression tests added (incl. one proving the
-> decompression-bomb fix: same hostile shape now completes in ~200ms vs. the unpatched 12.5s).
-> Final verified state: build 0 errors, **635 passed / 1 failed / 636 total** (the 1 is the same
-> pre-existing host-state `EncryptionFileTriageCliIntegrityTests` VirtualBox issue as Gateway #15,
-> unrelated).
->
-> **Nothing in this gateway is committed** — user commits when ready.
+> **#18 in one line:** CLI backend (`--template`, `--case-number`) is exactly the approved Option B
+> design. The GUI went through several user-driven redesign rounds beyond the original approval —
+> most notably, named template cards were REMOVED from the Template screen per explicit user
+> instruction (Live/Lab mode is now the wizard's only first-screen decision; the template catalog
+> and `--template` flag still exist and are CLI-resolvable, just not surfaced as GUI cards) — and a
+> real scan-time UI freeze was found and fixed (progress was dispatching to the UI thread per ITEM,
+> ~97k times/scan; now coalesced to a ~400ms poll).
 >
 > **▶ MODEL DIRECTIVE (user, 2026-07-30, cost-driven):** **ALL coding = sonnet** (incl. `core-backend`
-> and `heavy-modules`). **opus ONLY for `test-engineer`/`code-reviewer`/`security-auditor`.**
-> Design/planning = fable (`gateway-researcher`). See `docs/agent-map.md`.
+> and `heavy-modules`). **opus ONLY for `test-engineer`/`code-reviewer`/`security-auditor`** — EXCEPT
+> #18 itself, where the user explicitly downgraded test/review to sonnet too (GUI-heavy, low-risk
+> round) and skipped security-auditor entirely (no new target-read/footprint surface). Design/planning
+> = fable (`gateway-researcher`). See `docs/agent-map.md`.
 >
-> **▶ NEXT UP: Gateway #17 — GUI Live-Scan Facts Grid** — ✅ **APPROVED** 2026-07-31, Option C
-> (`gateways/gui-live-scan-facts-grid.md` §5.2, poll-based). **Build starts now.** Then **#18 Scan
-> Templates** (Option B, JSON catalog, `gateways/scan-templates.md` §6.1). Gateway #14
-> (Encrypted-Content Sweep) stays drafted-awaiting-approval, deferred by user request until after
-> #17/#18.
+> **▶ NEXT UP:** Gateway #14 (Encrypted-Content Sweep) stays drafted-awaiting-approval
+> (`gateways/encrypted-content-sweep.md`) — it was deferred by user request until after #16/#17/#18,
+> which are now all done, so #14 is the next thing to revisit with the user.
 
 ## Current state
 

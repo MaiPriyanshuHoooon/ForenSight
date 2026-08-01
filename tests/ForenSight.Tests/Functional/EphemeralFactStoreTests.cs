@@ -11,8 +11,8 @@ namespace ForenSight.Tests.Functional;
 /// </summary>
 public sealed class EphemeralFactStoreTests
 {
-    private static Fact MakeFact(string subArtifact = "USB Device History") => new(
-        ModuleId: "crossplatform.osmetrics",
+    private static Fact MakeFact(string subArtifact = "USB Device History", string moduleId = "crossplatform.osmetrics") => new(
+        ModuleId: moduleId,
         SubArtifact: subArtifact,
         Classification: FactClassification.SystemContextMetric,
         Fields: new Dictionary<string, string?>
@@ -121,5 +121,91 @@ public sealed class EphemeralFactStoreTests
 
         using var second = new EphemeralFactStore();
         Assert.Empty(second.All());
+    }
+
+    [Fact]
+    public void GroupCounts_on_a_fresh_store_is_empty()
+    {
+        using var store = new EphemeralFactStore();
+        Assert.Empty(store.GroupCounts());
+    }
+
+    [Fact]
+    public void GroupCounts_returns_correct_counts_per_module_and_subartifact_pair()
+    {
+        using var store = new EphemeralFactStore();
+        store.Add(MakeFact("USB Device History", "crossplatform.osmetrics"));
+        store.Add(MakeFact("USB Device History", "crossplatform.osmetrics"));
+        store.Add(MakeFact("Installed Applications", "crossplatform.osmetrics"));
+        store.Add(MakeFact("Browser History", "crossplatform.browser"));
+
+        var groups = store.GroupCounts().ToDictionary(g => (g.ModuleId, g.SubArtifact), g => g.Count);
+
+        Assert.Equal(3, groups.Count);
+        Assert.Equal(2, groups[("crossplatform.osmetrics", "USB Device History")]);
+        Assert.Equal(1, groups[("crossplatform.osmetrics", "Installed Applications")]);
+        Assert.Equal(1, groups[("crossplatform.browser", "Browser History")]);
+    }
+
+    [Fact]
+    public void GroupCounts_orders_by_first_appearance_not_by_count()
+    {
+        // The pair that first appeared earlier must sort first, even though it ends up with
+        // fewer facts than a pair that started later — this is what keeps the live "currently
+        // scanning X" readout from reshuffling as counts change (class doc on GroupCounts).
+        using var store = new EphemeralFactStore();
+        store.Add(MakeFact("First Seen", "crossplatform.osmetrics")); // appears first, ends with count 1
+        store.Add(MakeFact("Second Seen", "crossplatform.browser"));  // appears second, ends with count 3
+        store.Add(MakeFact("Second Seen", "crossplatform.browser"));
+        store.Add(MakeFact("Second Seen", "crossplatform.browser"));
+
+        var groups = store.GroupCounts();
+
+        Assert.Equal(2, groups.Count);
+        Assert.Equal("First Seen", groups[0].SubArtifact);
+        Assert.Equal(1, groups[0].Count);
+        Assert.Equal("Second Seen", groups[1].SubArtifact);
+        Assert.Equal(3, groups[1].Count);
+    }
+
+    [Fact]
+    public async Task GroupCounts_is_safe_to_call_while_facts_are_still_being_added()
+    {
+        // Mirrors Store_survives_concurrent_read_while_write in ScanRunnerStoreHandoffTests, but
+        // exercises GroupCounts specifically — the method exists precisely so the GUI can poll it
+        // on a timer while ScanRunner's loop is still calling Add() (class doc on GroupCounts).
+        using var store = new EphemeralFactStore();
+        var writerDone = false;
+        var errors = 0;
+
+        var writer = Task.Run(() =>
+        {
+            for (var i = 0; i < 2_000; i++)
+                store.Add(MakeFact("Fact " + (i % 5), "test.writer"));
+            Volatile.Write(ref writerDone, true);
+        });
+
+        var reader = Task.Run(() =>
+        {
+            var lastTotal = 0L;
+            while (!Volatile.Read(ref writerDone))
+            {
+                try
+                {
+                    var total = store.GroupCounts().Sum(g => g.Count);
+                    if (total < lastTotal)
+                        Interlocked.Increment(ref errors);
+                    lastTotal = total;
+                }
+                catch
+                {
+                    Interlocked.Increment(ref errors);
+                }
+            }
+        });
+
+        await Task.WhenAll(writer, reader);
+        Assert.Equal(0, errors);
+        Assert.Equal(2_000, store.GroupCounts().Sum(g => g.Count));
     }
 }

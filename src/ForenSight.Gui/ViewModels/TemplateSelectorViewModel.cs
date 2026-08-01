@@ -77,7 +77,12 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
         });
         Templates = cards;
 
-        _selected = Templates.FirstOrDefault(t => string.Equals(t.Template.Id, "quick-triage", StringComparison.OrdinalIgnoreCase))
+        // "custom" (no modules, no flags) is the default BECAUSE the Template step no longer renders
+        // named-template cards: mode is the only choice there, and the operator picks modules
+        // explicitly on the next step. Defaulting to a named template (it was quick-triage) would
+        // silently pre-toggle modules nobody chose, and — since "custom" is the only card present in
+        // BOTH modes — would also leave a Live-only template selected after switching to Lab.
+        _selected = Templates.FirstOrDefault(t => string.Equals(t.Template.Id, "custom", StringComparison.OrdinalIgnoreCase))
             ?? Templates[0];
         _selected.IsSelected = true;
     }

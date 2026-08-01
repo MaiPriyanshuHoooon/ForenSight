@@ -160,6 +160,38 @@ public sealed class ScanRunnerStoreHandoffTests
     }
 
     [Fact]
+    public async Task CaseNumber_passed_to_RunAsync_lands_in_result_Metadata()
+    {
+        using var scratch = new TempDirectory();
+        var target = Path.Combine(scratch.Path, "target");
+        var output = Path.Combine(scratch.Path, "output");
+        Directory.CreateDirectory(target);
+
+        var result = await ScanRunner.RunAsync(
+            new ICollectorModule[] { new FastCollector() }, Array.Empty<IAnalyzerModule>(),
+            target, output, labMode: false, new ProgressBroadcaster(), new FootprintLog(),
+            CancellationToken.None, licenseGate: UnenforcedLicenseGate.Instance, caseNumber: "CASE-2026-001");
+
+        Assert.Equal("CASE-2026-001", result.Metadata.CaseNumber);
+    }
+
+    [Fact]
+    public async Task CaseNumber_omitted_leaves_Metadata_CaseNumber_null()
+    {
+        using var scratch = new TempDirectory();
+        var target = Path.Combine(scratch.Path, "target");
+        var output = Path.Combine(scratch.Path, "output");
+        Directory.CreateDirectory(target);
+
+        var result = await ScanRunner.RunAsync(
+            new ICollectorModule[] { new FastCollector() }, Array.Empty<IAnalyzerModule>(),
+            target, output, labMode: false, new ProgressBroadcaster(), new FootprintLog(),
+            CancellationToken.None, licenseGate: UnenforcedLicenseGate.Instance);
+
+        Assert.Null(result.Metadata.CaseNumber);
+    }
+
+    [Fact]
     public async Task Store_survives_concurrent_read_while_write()
     {
         // The gap this closes: one SqliteConnection served both Add and All with no serialization, and

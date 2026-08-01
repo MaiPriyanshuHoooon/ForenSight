@@ -68,7 +68,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         {
             _session.Reset();
             TemplateStep.SetMode(false); // back to the Live default; also re-filters the card list
-            TemplateStep.Select(TemplateStep.FilteredTemplates.First());
+            // "custom" specifically, never FilteredTemplates.First() — that would resolve to
+            // quick-triage (first in the catalog) and silently re-enable its 6 modules on the next
+            // scan, the exact bug the constructor's own custom-default already guards against once.
+            TemplateStep.Select(TemplateStep.Templates.First(t => t.Template.Id == "custom"));
             ModuleStep.ResetForNewScan();
             foreach (var d in ScopeStep.Drives)
                 d.IsSelected = false;
