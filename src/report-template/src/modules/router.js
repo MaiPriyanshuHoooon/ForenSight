@@ -10,8 +10,12 @@
  * @param {Set<string>} opts.viewIds - valid view ids (without the leading '#').
  * @param {string} opts.defaultViewId - fallback when the hash is empty/unknown.
  * @param {(activeId: string) => void} opts.onChange - called after each switch.
+ * @param {(viewId: string) => void} [opts.ensureBuilt] - called with the about-to-be-shown view's
+ *   id before it is unhidden, so a view whose content is still lazily deferred (lazy-views.js)
+ *   gets built on demand instead of showing an empty section. Optional so this module has no hard
+ *   dependency on the lazy-build scheme — omitting it just means views are assumed pre-built.
  */
-export function initRouter({ viewIds, defaultViewId, onChange }) {
+export function initRouter({ viewIds, defaultViewId, onChange, ensureBuilt }) {
   function resolveId() {
     let raw;
     try {
@@ -27,6 +31,7 @@ export function initRouter({ viewIds, defaultViewId, onChange }) {
 
   function apply() {
     const activeId = resolveId();
+    ensureBuilt?.(activeId);
     for (const id of viewIds) {
       const section = document.getElementById(`view-${id}`);
       if (!section) continue;

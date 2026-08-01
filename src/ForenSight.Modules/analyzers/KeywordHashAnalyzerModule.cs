@@ -123,7 +123,14 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 }
             }
 
-            context.Progress.ReportItems(1);
+            // NOT context.Progress.ReportItems(1) here: this fact was already counted once, by
+            // the collector that produced it. ItemsProcessed is the GUI's "ARTIFACTS" hero metric
+            // (and the CLI's items= progress line) — it means "how many facts exist", not "how
+            // much analysis work has been done". Re-incrementing it here for every fact this
+            // analyzer re-examines (which is EVERY collected fact, since this analyzer scores the
+            // whole store) used to roughly double the counter on a scan that also ran Live IoC —
+            // an operator watching the live count would see it climb well past the true final
+            // fact count. ReportHits below is the correct signal for analysis progress.
             var newHits = findings.Count - findingsBefore;
             if (newHits > 0)
                 context.Progress.ReportHits(newHits);

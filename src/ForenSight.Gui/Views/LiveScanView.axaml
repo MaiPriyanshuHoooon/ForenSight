@@ -9,21 +9,34 @@
 
     <TextBlock Grid.Row="0" Text="Live scan" Classes="sectionHeading" Margin="0,0,0,16" />
 
-    <!-- Phase + Cancel — the circular spinner below is the indeterminate progress indicator itself. -->
+    <!-- Header + Cancel. StatusHeadline (not the raw Phase) is what's shown: this screen is
+         revisitable after the scan ends (Back / sidebar step 4), and a bare phase string like
+         "Collecting: Browser Data" reads as still-running days later — StatusHeadline collapses
+         to an explicit "Scan complete"/"Scan failed"/"Scan cancelled" the moment IsRunning goes
+         false, so a finished scan can never be mistaken for a live one. -->
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
-      <TextBlock Grid.Column="0" Text="{Binding Phase}" Classes="cardHeading" Foreground="{StaticResource AccentCyanBrush}" />
+      <TextBlock Grid.Column="0" Text="{Binding StatusHeadline}" Classes="cardHeading" Foreground="{StaticResource AccentCyanBrush}" />
       <Button Grid.Column="1" Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsRunning}" />
     </Grid>
 
     <!-- Ring — the single dominant surface on this screen. LIVE-updating: solid fill, explicitly no
          blur (UI.md §3/§10 perf rule). Center text (artifact count) is a SIBLING of the rotating
          Ellipse inside the shared Panel, never a descendant — only the two Ellipses ever get
-         RenderTransform/Style.Animations, so the label itself can never be moved by the animation. -->
+         RenderTransform/Style.Animations, so the label itself can never be moved by the animation.
+
+         The ring's animation is a plain CSS-style Style.Animations block (Theme.axaml) — it has
+         no concept of IsRunning/IsComplete and, left alone, spins forever for as long as its class
+         matches the element, REGARDLESS of whether the scan is still going. Classes.spinnerRing
+         vs Classes.spinnerRingDone swaps which style (and therefore whether an Animation is even
+         attached) applies, so a completed/cancelled/failed scan shows a plain static ring instead
+         of one still spinning as if live. The glow is hidden outright rather than given its own
+         static variant — a frozen pulsing-glow-shaped decoration reads as more "off" than "done". -->
     <Border Grid.Row="2" Classes="liveSurface" Padding="18" Margin="0,0,0,16">
       <StackPanel Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center">
         <Panel Width="220" Height="220" HorizontalAlignment="Center">
-          <Ellipse Classes="spinnerGlow" Width="220" Height="220" />
-          <Ellipse Classes="spinnerRing" Width="220" Height="220" StrokeThickness="8" StrokeLineCap="Round" />
+          <Ellipse Classes="spinnerGlow" Width="220" Height="220" IsVisible="{Binding IsRunning}" />
+          <Ellipse Width="220" Height="220" StrokeThickness="8" StrokeLineCap="Round"
+                   Classes.spinnerRing="{Binding IsRunning}" Classes.spinnerRingDone="{Binding !IsRunning}" />
           <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="0">
             <TextBlock Text="{Binding ItemsProcessed}" Classes="heroMetric" HorizontalAlignment="Center" FontSize="30" />
             <TextBlock Text="ARTIFACTS" Classes="microLabel" HorizontalAlignment="Center" />

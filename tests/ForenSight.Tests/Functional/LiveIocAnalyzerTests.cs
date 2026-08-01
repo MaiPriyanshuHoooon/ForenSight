@@ -350,6 +350,30 @@ public sealed class LiveIocAnalyzerTests
         Assert.All(findings, f => Assert.NotEqual(Severity.CriticalFde, f.Severity));
     }
 
+    // ---- progress counter: analyzing must not inflate the "how many facts exist" counter --------
+
+    /// <summary>ItemsProcessed backs the GUI's "ARTIFACTS" hero metric (and the CLI's `items=`
+    /// progress line) — it means "how many facts exist", counted once by whichever collector
+    /// produced each one. This analyzer re-examines every crossplatform.liveioc fact it's handed;
+    /// it used to also call ReportItems(1) per fact examined, so a scan that ran Live IoC watched
+    /// its live artifact count climb well past the true final total. ReportHits is the correct
+    /// signal for analysis progress and is unaffected by this fix.</summary>
+    [Fact]
+    public async Task Analyzing_does_not_increment_ItemsProcessed_for_already_collected_facts()
+    {
+        using var sidecar = new TempDirectory();
+        var facts = new List<Fact>
+        {
+            ProcessSnapshotFact("/usr/bin/ls"),
+            NetworkFact(remote: "93.184.216.34:443"),
+        };
+
+        var context = Analysis(facts, sidecar.Path);
+        await new LiveIocAnalyzer().AnalyzeAsync(context, CancellationToken.None);
+
+        Assert.Equal(0, context.Progress.Snapshot.ItemsProcessed);
+    }
+
     // ---- helpers --------------------------------------------------------------------------------
 
     private static string WriteKnownBad(TempDirectory sidecar, string fileName, string sha256Hex)

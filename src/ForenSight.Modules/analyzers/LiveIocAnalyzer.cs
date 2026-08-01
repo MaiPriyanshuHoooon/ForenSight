@@ -157,7 +157,10 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                         findings.Add(BuildIndicatorFinding(fact, "IoC Filename Pattern Match", fieldName, "filename-pattern", list.Name, hit.MatchedValue));
             }
 
-            context.Progress.ReportItems(1);
+            // NOT context.Progress.ReportItems(1) — same reasoning as KeywordHashAnalyzerModule:
+            // this fact was already counted once by crossplatform.liveioc's own collector.
+            // ItemsProcessed is the "how many facts exist" counter (the GUI's ARTIFACTS metric);
+            // re-counting an already-collected fact here inflates it past the true total.
             var newHits = findings.Count - before;
             if (newHits > 0)
                 context.Progress.ReportHits(newHits);

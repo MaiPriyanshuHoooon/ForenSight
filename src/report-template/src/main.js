@@ -11,6 +11,7 @@ import { renderFilterSearch } from "./modules/filter-search.js";
 import { renderCriticalHits } from "./modules/critical-hits.js";
 import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
 import { initRouter } from "./modules/router.js";
+import { createLazyViewBuilder } from "./modules/lazy-views.js";
 
 function renderTemplatePreviewState(root) {
   clear(root);
@@ -46,70 +47,78 @@ function renderTemplatePreviewState(root) {
   );
 }
 
-/** Builds one hidden `<section class="view">` per view — Dashboard (Level 1),
- * one per parent module's dashboard (Level 2), one per sub-artifact (Level
- * 3), and Scan Integrity — in exactly sidebar order. Print relies on this DOM
- * order to render every view sequentially (UI.md §7 v2.1 print-completeness
- * rule), so this order must stay in sync with sidebar.js's own
- * module/sub-artifact walk. */
-function buildViews(contentPane, { modules, factsByModule, facts, footprintEntries, scanMetadata, totalFacts, subArtifactCount, footprintCount, elevationCount }) {
+/** Creates one hidden `<section class="view">` per view — Dashboard (Level 1), one per parent
+ * module's dashboard (Level 2), one per sub-artifact (Level 3), Critical Hits, Filter Search, and
+ * Scan Integrity — in exactly sidebar order (print relies on this DOM order to render every view
+ * sequentially, UI.md §7 v2.1 print-completeness rule, so it must stay in sync with sidebar.js's
+ * own module/sub-artifact walk).
+ *
+ * Only Dashboard's CONTENT is built here, synchronously — it's the default landing view and is
+ * already cheap (a few stat tiles and chart cards, no per-fact rows). Every other view's content
+ * is registered with `lazyViews` instead of built immediately: at 42k+ facts, eagerly building
+ * every sub-artifact table (a visible row AND a hidden detail row per fact, times every
+ * sub-artifact, times every module) was hundreds of thousands of DOM nodes created before the
+ * page could even paint — long enough for the browser to offer to kill the tab. `lazyViews`
+ * builds a view's content the first time it's actually navigated to (see initRouter below) and
+ * fills the rest in during idle time, with `beforeprint` as the escape hatch that guarantees
+ * every view is complete for a printed exhibit even if the operator never opened it on screen. */
+function buildViews(contentPane, lazyViews, { modules, factsByModule, facts, footprintEntries, scanMetadata, totalFacts, subArtifactCount, footprintCount, elevationCount }) {
   const viewIds = new Set(["dashboard", "modules-overview", "critical-hits", "filter-search", "scan-integrity"]);
 
   const dashboardView = el("section", { id: "view-dashboard", class: "view" });
   contentPane.appendChild(dashboardView);
 
-  // Level 1b — Modules overview (UI.md §4 v2.3, NEW): module tiles, then
-  // every module's summary charts stacked below. Sits right after Dashboard
-  // in DOM/print order, ahead of the per-module dashboards it summarizes.
+  // Level 1b — Modules overview: module tiles, then every module's summary
+  // charts stacked below. Sits right after Dashboard in DOM/print order,
+  // ahead of the per-module dashboards it summarizes.
   const modulesOverviewView = el("section", { id: "view-modules-overview", class: "view" });
   contentPane.appendChild(modulesOverviewView);
-  renderModulesOverview(modulesOverviewView, { modules, factsByModule });
+  lazyViews.register("modules-overview", () => renderModulesOverview(modulesOverviewView, { modules, factsByModule }));
 
   modules.forEach((mod) => {
     const subArtifacts = factsByModule.get(mod.Id);
     if (!subArtifacts) return;
     const moduleSlug = slug(mod.Id);
 
-    // Level 2 — module dashboard, aggregating all of this module's
-    // sub-artifacts (UI.md §4 v2.2).
+    // Level 2 — module dashboard, aggregating all of this module's sub-artifacts.
     const moduleViewId = `module-${moduleSlug}`;
     viewIds.add(moduleViewId);
     const moduleSection = el("section", { id: `view-${moduleViewId}`, class: "view" });
     contentPane.appendChild(moduleSection);
-    renderModuleDashboard(moduleSection, { module: mod, subArtifacts });
+    lazyViews.register(moduleViewId, () => renderModuleDashboard(moduleSection, { module: mod, subArtifacts }));
 
-    // Level 3 — one view per sub-artifact.
+    // Level 3 — one view per sub-artifact. This is where the DOM cost actually lives.
     for (const [sub, list] of subArtifacts.entries()) {
       const viewId = `sub-${moduleSlug}-${slug(sub)}`;
       viewIds.add(viewId);
       const section = el("section", { id: `view-${viewId}`, class: "view" });
       contentPane.appendChild(section);
-      // Gateway #7 §6 Q5 — the RAM Capture Manifest is one structured record
-      // (fixed fields), not a bag of same-schema facts, so it gets a
-      // dedicated detail card instead of the generic column-table view.
-      // Every other sub-artifact this module (or any other) emits — e.g. the
-      // macOS logical volatile-state facts this same module also produces —
-      // still goes through the normal generic renderer.
-      if (isRamManifestSubArtifact(mod.Id, sub)) renderRamManifestView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list });
-      else renderSubModuleView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list });
+      // The RAM Capture Manifest is one structured record (fixed fields), not a bag of
+      // same-schema facts, so it gets a dedicated detail card instead of the generic
+      // column-table view. Every other sub-artifact goes through the generic renderer.
+      lazyViews.register(viewId, () =>
+        isRamManifestSubArtifact(mod.Id, sub)
+          ? renderRamManifestView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list })
+          : renderSubModuleView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list })
+      );
     }
   });
 
-  // Gateway #16 — Critical Hits, a top-level view (like Filter Search/Scan
-  // Integrity): always-on, automatic, severity-scoped, sits just ahead of the
-  // opt-in Filter Search in both sidebar and print order.
+  // Critical Hits — a top-level view (like Filter Search/Scan Integrity):
+  // always-on, automatic, severity-scoped, sits just ahead of the opt-in
+  // Filter Search in both sidebar and print order.
   const criticalHitsView = el("section", { id: "view-critical-hits", class: "view" });
   contentPane.appendChild(criticalHitsView);
-  renderCriticalHits(criticalHitsView, { facts });
+  lazyViews.register("critical-hits", () => renderCriticalHits(criticalHitsView, { facts }));
 
-  // Gateway #13 — global Filter Search, a top-level view (like Scan Integrity).
+  // Global Filter Search, a top-level view (like Scan Integrity).
   const filterSearchView = el("section", { id: "view-filter-search", class: "view" });
   contentPane.appendChild(filterSearchView);
-  renderFilterSearch(filterSearchView, { facts });
+  lazyViews.register("filter-search", () => renderFilterSearch(filterSearchView, { facts }));
 
   const integrityView = el("section", { id: "view-scan-integrity", class: "view" });
   contentPane.appendChild(integrityView);
-  renderScanIntegrity(integrityView, { scanMetadata, footprintEntries });
+  lazyViews.register("scan-integrity", () => renderScanIntegrity(integrityView, { scanMetadata, footprintEntries }));
 
   renderDashboard(dashboardView, { modules, factsByModule, facts, totalFacts, subArtifactCount, footprintCount, elevationCount });
 
@@ -153,7 +162,8 @@ function renderReport(root, payload) {
   body.appendChild(contentPane);
   shell.appendChild(body);
 
-  const viewIds = buildViews(contentPane, {
+  const lazyViews = createLazyViewBuilder();
+  const viewIds = buildViews(contentPane, lazyViews, {
     modules,
     factsByModule,
     facts,
@@ -170,7 +180,22 @@ function renderReport(root, payload) {
   // View-switching, not scroll anchors (§4): the router shows exactly one
   // `.view` and keeps the sidebar's active-link styling in sync. #hash deep
   // links work because it reads location.hash on load, same as any click.
-  initRouter({ viewIds, defaultViewId: "dashboard", onChange: setActiveView });
+  // `ensureBuilt` runs before a view is unhidden, so navigating anywhere —
+  // including straight to a deep #hash link on load — builds it on demand
+  // rather than requiring the eager up-front pass this replaced.
+  initRouter({ viewIds, defaultViewId: "dashboard", onChange: setActiveView, ensureBuilt: lazyViews.ensureBuilt });
+
+  // Background fill: once the page has painted and the operator can already
+  // interact with it, use idle time to build the views nobody has clicked
+  // into yet, so print (or just clicking around later) rarely has anything
+  // left to build on demand.
+  lazyViews.idleFill();
+
+  // The print-completeness guarantee the eager build used to provide for
+  // free: `beforeprint` fires for BOTH the report's own Export → PDF button
+  // (which calls window.print() in export.js) and a native Ctrl+P, so this
+  // covers every path to print, not just the one button.
+  window.addEventListener("beforeprint", () => lazyViews.flushAll());
 }
 
 function boot() {

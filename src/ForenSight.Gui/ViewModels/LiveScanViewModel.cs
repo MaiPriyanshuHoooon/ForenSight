@@ -115,7 +115,12 @@ public sealed partial class LiveScanViewModel : ViewModelBase
 
     private const string CollectingPhasePrefix = "Collecting: ";
 
+    /// <summary>The raw in-progress phase text ("Collecting: Browser Data", "Analysis", …).
+    /// <see cref="StatusHeadline"/> is what the view actually displays — this stays the module
+    /// checklist's own string-matching input (<see cref="UpdateModuleChecklistPhase"/>), untouched
+    /// by what happens once the scan stops.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusHeadline))]
     private string _phase = "Idle";
 
     [ObservableProperty]
@@ -124,14 +129,34 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     [ObservableProperty]
     private long _hits;
 
+    /// <summary>This screen is revisitable after the scan ends (Back / sidebar step jump to
+    /// step 4) — a plain phase-text label read naturally as "still going" days after a scan
+    /// finished, since nothing about the string itself says "this is over". <see cref="StatusHeadline"/>
+    /// is the single source both the header text AND the spinner ring's Classes bind to, so they
+    /// can never show a live phase next to a frozen ring or vice versa.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusHeadline))]
     private bool _isRunning;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusHeadline))]
     private bool _isComplete;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusHeadline))]
     private string? _errorMessage;
+
+    /// <summary>What the header actually shows: the live phase while running, otherwise an
+    /// unambiguous terminal state. Cancellation sets neither <see cref="IsComplete"/> nor
+    /// <see cref="ErrorMessage"/> (it only appends a log line) — anything not IsRunning and not
+    /// IsComplete and without an error is, by elimination, a cancelled run.</summary>
+    public string StatusHeadline => (IsRunning, IsComplete, ErrorMessage) switch
+    {
+        (true, _, _) => Phase,
+        (false, true, _) => "Scan complete",
+        (false, false, { Length: > 0 }) => "Scan failed",
+        _ => "Scan cancelled",
+    };
 
     /// <summary>Gateway #18: LIVE FACTS grid + LOG stream sit behind a "Show details" toggle,
     /// default SHOWN (round 3 — the ring is the at-a-glance surface, but the detail is what an

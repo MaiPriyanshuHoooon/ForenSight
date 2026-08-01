@@ -457,6 +457,19 @@
     </Style.Animations>
   </Style>
 
+  <!-- Static completed-state ring — a plain solid stroke, no Style.Animations block at all
+       (an Avalonia keyframe Animation with IterationCount="INFINITE" runs for as long as its
+       selector matches the element; it has no concept of the scan's IsRunning/IsComplete state,
+       so the comet-tail ring above spins forever regardless of what the ViewModel says). The live
+       scan screen is revisitable after the scan finishes (Back / sidebar step jump, added
+       alongside stack-shaped Back navigation) — LiveScanView swaps the ring's Classes between
+       "spinnerRing" (bound to IsRunning) and this one (bound to !IsRunning) rather than trying to
+       pause the infinite animation, so a completed or cancelled scan reads as unmistakably
+       finished instead of still "live" days after it ran. -->
+  <Style Selector="Ellipse.spinnerRingDone">
+    <Setter Property="Stroke" Value="{StaticResource AccentCyanBrush}" />
+  </Style>
+
   <!-- ==================== Live scan MODULES checklist row states ==================== -->
   <!-- Complete/Skipped are conveyed by a statusPill (reused as-is, active/inactive — same emerald/
        rose the licensing status pill already uses); Running/Pending are text-color only, no pill. -->

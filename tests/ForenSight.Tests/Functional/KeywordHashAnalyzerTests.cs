@@ -231,8 +231,11 @@ public sealed class KeywordHashAnalyzerTests
         Assert.DoesNotContain(findings, f => f.SubArtifact == "Hash Match" && f.Fields["sha256"] == goodHashHex);
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("known-good suppression matched 1 fact"));
 
-        // Streaming counters actually moved (§5 #2 — live hit counters as facts are processed).
-        Assert.Equal(facts.Count, progress.Snapshot.ItemsProcessed);
+        // ItemsProcessed is the collector-side "how many facts exist" counter (the GUI's
+        // ARTIFACTS hero metric) — an analyzer re-scoring already-collected facts must not touch
+        // it, or the live count during Analysis climbs past the true final fact count.
+        Assert.Equal(0, progress.Snapshot.ItemsProcessed);
+        // Hits IS the correct streaming signal for analysis progress.
         Assert.True(progress.Snapshot.Hits >= findings.Count);
     }
 
