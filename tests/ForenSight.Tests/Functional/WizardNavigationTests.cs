@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Gui.Models;
 using ForenSight.Gui.ViewModels;
 using ForenSight.Modules;
 using Xunit;
@@ -140,6 +141,167 @@ public sealed class WizardNavigationTests
         first.IsSelected = true;
         Assert.True(vm.IsValid);
         Assert.Equal(first.RootPath, vm.PrimaryTargetPath);
+    }
+
+    // ---- Validation is revealed on demand, never on arrival -------------------------------------
+
+    [Fact]
+    public void The_case_number_error_is_not_shown_before_the_operator_tries_to_continue()
+    {
+        var vm = new TemplateSelectorViewModel();
+
+        Assert.True(vm.HasCaseNumberError);   // it IS invalid
+        Assert.False(vm.ShowCaseNumberError); // ...but the operator hasn't been shown a red error yet
+    }
+
+    [Fact]
+    public void Trying_to_continue_while_blank_reveals_the_error_and_typing_a_valid_value_retires_it()
+    {
+        var vm = new MainWindowViewModel();
+        Assert.False(vm.TemplateStep.ShowCaseNumberError);
+
+        vm.NextCommand.Execute(null);
+
+        Assert.Equal(WizardStep.Template, vm.CurrentStep);      // refused
+        Assert.True(vm.TemplateStep.ShowCaseNumberError);       // and explained
+        Assert.NotNull(vm.NavigationNotice);
+
+        vm.TemplateStep.CaseNumber = "2026-CF-0042";
+
+        // The error disappearing the moment the value is accepted IS the "you may proceed" signal.
+        Assert.False(vm.TemplateStep.ShowCaseNumberError);
+        Assert.True(vm.CanGoNext);
+    }
+
+    [Fact]
+    public void An_invalid_character_keeps_the_error_visible_once_it_has_been_revealed()
+    {
+        var vm = new TemplateSelectorViewModel();
+        vm.RevealValidation();
+        Assert.True(vm.ShowCaseNumberError);
+
+        vm.CaseNumber = "2026/CF/0042";
+        Assert.True(vm.ShowCaseNumberError);
+        Assert.Contains("Invalid format", vm.CaseNumberError);
+
+        vm.CaseNumber = "2026-CF-0042";
+        Assert.False(vm.ShowCaseNumberError);
+    }
+
+    // ---- The refusal notice is transient and screen-scoped --------------------------------------
+
+    [Fact]
+    public void A_refusal_notice_does_not_follow_the_operator_to_another_screen()
+    {
+        var vm = new MainWindowViewModel();
+        vm.NextCommand.Execute(null);
+        Assert.NotNull(vm.NavigationNotice);
+
+        vm.GoToLicensingCommand.Execute(null);
+
+        Assert.Null(vm.NavigationNotice);
+    }
+
+    [Fact]
+    public void A_refusal_notice_is_retired_by_a_successful_navigation()
+    {
+        var vm = new MainWindowViewModel();
+        vm.NextCommand.Execute(null);
+        Assert.NotNull(vm.NavigationNotice);
+
+        vm.TemplateStep.CaseNumber = "2026-CF-0042";
+        vm.NextCommand.Execute(null);
+
+        Assert.Equal(WizardStep.Scope, vm.CurrentStep);
+        Assert.Null(vm.NavigationNotice);
+    }
+
+    // ---- Back unwinds one step at a time ---------------------------------------------------------
+
+    /// <summary>Back used to appear to jump forward: Back and Next shared one right-aligned stack,
+    /// so leaving Live Scan made Next reappear and shove Back leftwards, and a second click at the
+    /// same spot hit Next and re-ran the scan. The shell now anchors them to opposite edges; this
+    /// pins the ViewModel half of that contract.</summary>
+    [Fact]
+    public void Back_unwinds_the_steps_in_order()
+    {
+        var vm = new MainWindowViewModel();
+        vm.TemplateStep.CaseNumber = "2026-CF-0042";
+
+        vm.NextCommand.Execute(null);
+        Assert.Equal(WizardStep.Scope, vm.CurrentStep);
+
+        var drive = vm.ScopeStep.VisibleDrives.FirstOrDefault();
+        if (drive is null)
+            return; // no ready volumes on this host
+        drive.IsSelected = true;
+
+        vm.NextCommand.Execute(null);
+        Assert.Equal(WizardStep.Modules, vm.CurrentStep);
+
+        vm.BackCommand.Execute(null);
+        Assert.Equal(WizardStep.Scope, vm.CurrentStep);
+
+        vm.BackCommand.Execute(null);
+        Assert.Equal(WizardStep.Template, vm.CurrentStep);
+
+        Assert.False(vm.CanGoBack); // nothing before the first step
+    }
+
+    // ---- Lab / Live module grouping ---------------------------------------------------------------
+
+    [Fact]
+    public void Lab_modules_are_hidden_in_live_triage_and_listed_separately_in_lab_mode()
+    {
+        var vm = new ModuleSelectionViewModel(ModuleRegistry.CreateDefault().RegisterDefaults());
+
+        vm.SetLabMode(false);
+        Assert.Empty(vm.LabModules);
+        Assert.False(vm.ShowLabSection);
+        Assert.All(vm.LiveModules, m => Assert.False(m.LabOnly));
+
+        vm.SetLabMode(true);
+        if (!vm.Modules.Any(m => m.LabOnly))
+            return; // no lab module applies to this host
+
+        Assert.True(vm.ShowLabSection);
+        Assert.All(vm.LabModules, m => Assert.True(m.LabOnly));
+        Assert.All(vm.LiveModules, m => Assert.False(m.LabOnly));
+    }
+
+    [Fact]
+    public void Leaving_lab_mode_unticks_lab_modules_so_no_guaranteed_empty_module_is_queued()
+    {
+        var vm = new ModuleSelectionViewModel(ModuleRegistry.CreateDefault().RegisterDefaults());
+        vm.SetLabMode(true);
+        if (!vm.Modules.Any(m => m.LabOnly))
+            return;
+
+        foreach (var m in vm.Modules.Where(m => m.LabOnly))
+            m.IsEnabled = true;
+
+        vm.SetLabMode(false);
+
+        Assert.All(vm.Modules.Where(m => m.LabOnly), m => Assert.False(m.IsEnabled));
+        Assert.DoesNotContain(vm.SelectedModules, m => m.LabOnly);
+    }
+
+    [Fact]
+    public void Select_all_toggles_every_visible_module_and_never_a_hidden_one()
+    {
+        var vm = new ModuleSelectionViewModel(ModuleRegistry.CreateDefault().RegisterDefaults());
+        vm.SetLabMode(false);
+
+        Assert.Equal("Select all", vm.SelectAllLabel);
+        vm.ToggleSelectAllCommand.Execute(null);
+
+        Assert.All(vm.LiveModules, m => Assert.True(m.IsEnabled));
+        // Lab modules are not on screen in Live Triage, so select-all must not have armed them.
+        Assert.All(vm.Modules.Where(m => m.LabOnly), m => Assert.False(m.IsEnabled));
+        Assert.Equal("Clear all", vm.SelectAllLabel);
+
+        vm.ToggleSelectAllCommand.Execute(null);
+        Assert.All(vm.Modules, m => Assert.False(m.IsEnabled));
     }
 
     // ---- Module display names fit the sidebar ---------------------------------------------------

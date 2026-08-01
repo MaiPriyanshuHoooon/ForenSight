@@ -22,6 +22,15 @@ public interface ICollectorModule
     IReadOnlySet<HostOs> SupportedOs { get; }
 
     /// <summary>
+    /// True for a module that collects NOTHING outside Lab Mode — i.e. one whose
+    /// <see cref="CollectAsync"/> opens with a <c>context.LabMode</c> guard and returns empty.
+    /// Purely descriptive: this is NOT the gate (each module still enforces its own), it exists so
+    /// the UI can group and label modules by mode instead of pattern-matching on module ids, and
+    /// so adding a Lab module can't silently leave it mis-grouped.
+    /// </summary>
+    bool LabOnly => false;
+
+    /// <summary>
     /// Collect facts from the target. MUST be read-only toward the target and MUST return
     /// an empty result set cleanly on an unsupported OS — never throw, never blindly execute
     /// a wrong-OS code path (§4 runtime OS gating). Report real telemetry and any side effects

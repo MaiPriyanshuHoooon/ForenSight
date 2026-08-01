@@ -111,9 +111,14 @@ var carveUnallocatedOption = new Option<bool>("--carve-unallocated")
 };
 var caseNumberOption = new Option<string?>("--case-number")
 {
-    Description = "Optional chain-of-custody case identifier (e.g. '2026-CF-0042') stamped into the " +
-                  "report header as pure metadata. Never affects module selection, entitlement, or scope.",
-    Required = false,
+    // REQUIRED, matching the GUI: a forensic scan should never produce a report that cannot be
+    // attributed to a case. It remains pure metadata — it never affects module selection,
+    // entitlement, or scope — but the run is refused without one.
+    Description = "REQUIRED chain-of-custody case identifier (e.g. '2026-CF-0042') stamped into the " +
+                  "report header. Pure metadata: it never affects module selection, entitlement, or " +
+                  "scope. Cannot contain characters that are illegal in a file name, since it is " +
+                  "echoed into exported file names.",
+    Required = true,
 };
 var licenseOption = new Option<string?>("--license")
 {
@@ -188,6 +193,15 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
         var caseNumber = parseResult.GetValue(caseNumberOption);
+        // Same rule the GUI enforces, from the same place — a case number the GUI would reject must
+        // not slip in through the CLI. `Required = true` above only guarantees the flag is present;
+        // this rejects a present-but-unusable value (blank, or illegal in a file name).
+        if (ForenSight.Core.CaseNumber.Validate(caseNumber) is { } caseNumberError)
+        {
+            Console.Error.WriteLine($"--case-number: {caseNumberError}");
+            return 1;
+        }
+
         var license = parseResult.GetValue(licenseOption);
         var exportIndex = parseResult.GetValue(exportIndexOption);
         var indexPassphrase = parseResult.GetValue(indexPassphraseOption);

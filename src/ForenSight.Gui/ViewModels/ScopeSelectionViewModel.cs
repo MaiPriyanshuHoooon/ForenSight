@@ -133,9 +133,42 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
             candidates.Add((drive, isPrimary));
         }
 
-        // Primary volumes first so the ones that matter are never below the fold, then by mount
-        // point for a stable order across runs.
-        foreach (var (drive, isPrimary) in candidates.OrderByDescending(c => c.IsPrimary).ThenBy(c => c.Drive.RootDirectory.FullName, StringComparer.Ordinal))
+        // Collapse mounts that are really the SAME underlying store. On macOS an APFS container
+        // surfaces several mount points (the sealed system volume, the writable data volume, and
+        // any firmlinked name under /Volumes) that all report the identical filesystem, total size
+        // and free space — listing them as separate 228 GB entries reads as two disks totalling
+        // 456 GB, which is wrong and invites scanning the same bytes twice. Identical
+        // (format, total, free) is the container signature; the shortest mount point wins as the
+        // canonical target and the rest drop to secondary, still reachable under "show all".
+        var seenStores = new HashSet<(string Format, long Total, long Free)>();
+
+        // Primary volumes first so the ones that matter are never below the fold, then shortest
+        // mount point (so "/" beats "/Volumes/Foo" as the canonical entry for a shared container),
+        // then alphabetical for a stable order across runs.
+        var ordered = candidates
+            .OrderByDescending(c => c.IsPrimary)
+            .ThenBy(c => c.Drive.RootDirectory.FullName.Length)
+            .ThenBy(c => c.Drive.RootDirectory.FullName, StringComparer.Ordinal)
+            .ToList();
+
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            var (drive, isPrimary) = ordered[i];
+            if (isPrimary)
+            {
+                (string Format, long Total, long Free)? signature;
+                try { signature = (drive.DriveFormat, drive.TotalSize, drive.AvailableFreeSpace); }
+                catch (Exception) { signature = null; }
+
+                // An unreadable signature is not evidence of a duplicate — leave such a volume
+                // primary rather than silently folding it into another one.
+                if (signature is { } sig && !seenStores.Add(sig))
+                    isPrimary = false;
+            }
+            ordered[i] = (drive, isPrimary);
+        }
+
+        foreach (var (drive, isPrimary) in ordered)
         {
             double gb = drive.TotalSize / 1024d / 1024d / 1024d;
             Drives.Add(new DriveItem

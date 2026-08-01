@@ -119,6 +119,13 @@ public sealed class LicenseRefusalCliIntegrityFixture : IAsyncLifetime
         psi.ArgumentList.Add(TargetDir);
         psi.ArgumentList.Add("--output");
         psi.ArgumentList.Add(outputDir);
+        // --case-number is REQUIRED by the scan command (it matches the GUI: no unattributed
+        // report). It MUST be added unconditionally, outside the licence branch below: this fixture
+        // deliberately runs the no-licence case, and omitting the case number there would make the
+        // CLI fail on argument PARSING before it ever reached the licence gate — turning every
+        // licence-refusal assertion into a false pass on the wrong error.
+        psi.ArgumentList.Add("--case-number");
+        psi.ArgumentList.Add("TEST-CASE-0001");
         if (licensePath is not null)
         {
             psi.ArgumentList.Add("--license");

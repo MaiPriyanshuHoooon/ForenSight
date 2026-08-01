@@ -57,3 +57,7 @@ dev-provisioning.json
 /samples-real/
 
 .fake
+# Host-bound DEV licence minted by `triage license issue-dev`. Bound to one machine's
+# storage-controller fingerprint, so it is useless anywhere else — and it must never be
+# committed. Regenerate with the command in dev-license/README.md.
+/dev-license/

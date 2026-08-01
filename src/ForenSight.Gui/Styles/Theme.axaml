@@ -265,6 +265,45 @@
     <Setter Property="Opacity" Value="0.4" />
   </Style>
 
+  <!-- "Not ready yet" primary action: still clickable (clicking is what reveals the step's own
+       validation), but visually muted so it never claims to be the live next move. The switch to
+       full cyan the moment the step validates is the confirmation that the operator can proceed. -->
+  <Style Selector="Button.cyanAction.pending">
+    <Setter Property="Background" Value="{StaticResource BgTertiaryBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+  </Style>
+  <Style Selector="Button.cyanAction.pending /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgTertiaryBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+  </Style>
+  <!-- Hover on the muted state stays muted-but-lifted: a blue wash here would read as "ready". -->
+  <Style Selector="Button.cyanAction.pending:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#3f4d61" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+  </Style>
+
+  <!-- The ambient rest glow is an "act on me" cue; a step that isn't ready must not carry it. -->
+  <Style Selector="Border.ambientGlow.muted">
+    <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+  </Style>
+
+  <!-- ==================== Transient refusal toast ==================== -->
+  <!-- Rose-tinted, rounded, and short-lived (the VM retires it on a timer and on any navigation).
+       Deliberately NOT a modal: every refusal it reports has an obvious next action already on
+       screen, so blocking the UI to say so would cost a click and teach nothing. -->
+  <Style Selector="Border.toast">
+    <Setter Property="Background" Value="rgba(244,63,94,0.12)" />
+    <Setter Property="BorderBrush" Value="rgba(244,63,94,0.55)" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="14,8" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="{StaticResource HoverGlowEasing}" />
+      </Transitions>
+    </Setter>
+  </Style>
+
   <Style Selector="Button.ghost">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
@@ -454,6 +493,14 @@
   </Style>
   <Style Selector="Border.statusPill.inactive">
     <Setter Property="Background" Value="rgba(244,63,94,0.18)" />
+  </Style>
+  <!-- Pill TEXT colour tracks the same state as the pill fill. Previously the licensing pill's
+       foreground was hardcoded rose, so a valid licence still rendered as a red failure badge. -->
+  <Style Selector="TextBlock.pillOk">
+    <Setter Property="Foreground" Value="{StaticResource SuccessEmeraldBrush}" />
+  </Style>
+  <Style Selector="TextBlock.pillBad">
+    <Setter Property="Foreground" Value="{StaticResource HighRoseBrush}" />
   </Style>
 
   <!-- ==================== Search index screen (Gateway #10) ============================== -->

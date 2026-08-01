@@ -3,35 +3,78 @@
              xmlns:vm="using:ForenSight.Gui.ViewModels"
              x:Class="ForenSight.Gui.Views.ModuleSelectionView"
              x:DataType="vm:ModuleSelectionViewModel">
-  <ScrollViewer>
+  <!-- Padding leaves room for the 2px hover lift + card border; without it the first card's top
+       edge is clipped by the ScrollViewer's own bounds the moment it lifts or is selected. -->
+  <ScrollViewer Padding="2,6,8,6">
     <StackPanel Spacing="16">
-      <StackPanel Spacing="4">
-        <TextBlock Text="Modules" Classes="sectionHeading" />
-        <TextBlock Text="Choose what to collect. Only the modules that apply to this computer are listed." Classes="body" />
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Spacing="4">
+          <TextBlock Text="Modules" Classes="sectionHeading" />
+          <TextBlock Text="Choose what to collect. Only the modules that apply to this computer are listed." Classes="body" TextWrapping="Wrap" />
+        </StackPanel>
+        <!-- One control for both directions; its label tracks the current state. -->
+        <Button Grid.Column="1" Classes="ghost" Content="{Binding SelectAllLabel}"
+                Command="{Binding ToggleSelectAllCommand}" VerticalAlignment="Top" />
+      </Grid>
+
+      <!-- LAB MODULES FIRST in Lab Mode — the operator picked Lab Mode, so the deep-analysis
+           modules lead. Hidden entirely in Live Triage, where they collect nothing. -->
+      <StackPanel Spacing="8" IsVisible="{Binding ShowLabSection}">
+        <StackPanel Spacing="2">
+          <TextBlock Text="LAB MODULES" Classes="microLabel" Foreground="{StaticResource AccentCyanBrush}" />
+          <TextBlock Text="Deep analysis — slower, and only available in Lab Mode." Classes="caption" TextWrapping="Wrap" />
+        </StackPanel>
+        <ItemsControl ItemsSource="{Binding LabModules}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="10" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsEnabled}"
+                      Padding="18,14" Cursor="Hand" Tapped="OnModuleCardTapped">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
+                    <TextBlock Text="{Binding Id}" Classes="mono caption" />
+                    <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" />
+                  </StackPanel>
+                  <CheckBox Grid.Column="1" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center"
+                             HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </StackPanel>
 
-      <ItemsControl ItemsSource="{Binding Modules}">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate>
-            <StackPanel Spacing="10" />
-          </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate>
-            <Border Classes="glassCard hoverGlow" Padding="18,14" Cursor="Hand" Tapped="OnModuleCardTapped">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Spacing="4">
-                  <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
-                  <TextBlock Text="{Binding Id}" Classes="mono caption" />
-                  <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" />
-                </StackPanel>
-                <CheckBox Grid.Column="1" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center"
-                           HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
-              </Grid>
-            </Border>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+      <StackPanel Spacing="8">
+        <TextBlock Text="{Binding LiveSectionHeading}" Classes="microLabel" />
+        <ItemsControl ItemsSource="{Binding LiveModules}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="10" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsEnabled}"
+                      Padding="18,14" Cursor="Hand" Tapped="OnModuleCardTapped">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
+                    <TextBlock Text="{Binding Id}" Classes="mono caption" />
+                    <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" />
+                  </StackPanel>
+                  <CheckBox Grid.Column="1" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center"
+                             HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
 
       <!-- Optional extras get the SAME hoverGlow + whole-card tap treatment as the module rows
            above — previously these were the one place in the app where you had to hit the

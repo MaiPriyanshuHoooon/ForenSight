@@ -32,6 +32,9 @@ public sealed class CarvingModule : ICollectorModule
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
 
+    /// <summary>Collects nothing outside Lab Mode — see the guard in CollectAsync.</summary>
+    public bool LabOnly => true;
+
     public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
     {
         if (!SupportedOs.Contains(context.HostOs))

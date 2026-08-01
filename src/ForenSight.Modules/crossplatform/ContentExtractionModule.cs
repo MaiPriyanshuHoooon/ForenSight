@@ -38,6 +38,9 @@ public sealed class ContentExtractionModule : ICollectorModule
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
 
+    /// <summary>Collects nothing outside Lab Mode — see the guard in CollectAsync.</summary>
+    public bool LabOnly => true;
+
     // Same depth ceiling as FileCategoryEngine's own walk — a targeted evidence tree never
     // legitimately needs unbounded recursion.
     private const int MaxRecursionDepth = 8;

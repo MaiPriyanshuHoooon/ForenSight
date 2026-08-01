@@ -33,4 +33,15 @@
     <ProjectReference Include="..\ForenSight.Modules\ForenSight.Modules.csproj" />
   </ItemGroup>
 
+  <!-- DEV convenience only. The launch gate looks for 'license.forensight' beside the binary, so
+       a `dotnet clean` used to leave the dev machine unable to scan until the licence was copied
+       back by hand. Copies it automatically WHEN PRESENT — Condition means CI and any checkout
+       without the file build exactly as before, with no licence and no error. /dev-license/ is
+       gitignored: the file is bound to one machine's storage-controller fingerprint and is
+       useless (and must never be committed) anywhere else. Release packaging ships the real
+       lab-signed licence on the tool media instead; this never applies there. -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\dev-license\license.forensight')">
+    <None Include="..\..\dev-license\license.forensight" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

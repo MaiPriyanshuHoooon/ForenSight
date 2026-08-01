@@ -156,24 +156,35 @@
             </Panel>
           </Grid>
 
-          <!-- Footer wizard nav. Back reaches every step except the first (including Result, so a
-               fast scan can't strand the operator on the summary); Next stops at Modules because
-               Live Scan advances itself and Result has its own actions. -->
-          <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,20,0,0" IsVisible="{Binding ShowWizardNav}">
-            <!-- Refusal reason, spoken rather than left as a mysteriously dead button. -->
-            <TextBlock Grid.Column="0" Text="{Binding NavigationNotice}" Classes="caption"
-                       Foreground="{StaticResource WarningAmberBrush}" VerticalAlignment="Center"
-                       TextWrapping="Wrap" Margin="0,0,16,0"
-                       IsVisible="{Binding NavigationNotice, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right">
-              <Button Classes="ghost" Content="Back" Command="{Binding BackCommand}"
-                      IsEnabled="{Binding CanGoBack}" IsVisible="{Binding ShowBackButton}" />
-              <!-- Wrapped in a plain Border for the ambient rest glow — Button itself can't take a
-                   BoxShadow in Avalonia (MC3073), see Theme.axaml's cyanAction note. -->
-              <Border Classes="ambientGlow" CornerRadius="8" IsVisible="{Binding ShowNextButton}">
-                <Button Classes="cyanAction" Content="Next" Command="{Binding NextCommand}" IsEnabled="{Binding CanGoNext}" />
-              </Border>
-            </StackPanel>
+          <!-- Footer wizard nav.
+               BACK IS ANCHORED LEFT AND NEXT RIGHT — do not put them back in a shared
+               right-aligned stack. When they shared one stack, leaving the Live Scan step made
+               the Next button reappear and shove Back leftwards, so a second click at the same
+               spot landed on Next and re-ran the whole scan. Opposite anchors mean neither
+               button ever moves because the other one showed up. -->
+          <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" Margin="0,20,0,0" IsVisible="{Binding ShowWizardNav}">
+            <Button Grid.Column="0" Classes="ghost" Content="← Back" Command="{Binding BackCommand}"
+                    IsEnabled="{Binding CanGoBack}" IsVisible="{Binding ShowBackButton}"
+                    HorizontalAlignment="Left" />
+
+            <!-- Toast: why the last navigation was refused. Auto-retires after a few seconds and
+                 on any navigation, so it never lingers or follows the operator to another screen. -->
+            <Border Grid.Column="1" Classes="toast" Margin="16,0" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    IsVisible="{Binding NavigationNotice, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
+              <TextBlock Text="{Binding NavigationNotice}" Classes="caption"
+                         Foreground="{StaticResource HighRoseBrush}" TextWrapping="Wrap" />
+            </Border>
+
+            <!-- Wrapped in a plain Border for the ambient rest glow — Button itself can't take a
+                 BoxShadow in Avalonia (MC3073), see Theme.axaml's cyanAction note. The glow is
+                 suppressed while the step is incomplete so the button doesn't advertise itself as
+                 ready. Next stays CLICKABLE throughout: clicking it while incomplete is what
+                 surfaces the step's inline validation. -->
+            <Border Grid.Column="2" Classes="ambientGlow" Classes.muted="{Binding !CanGoNext}"
+                    CornerRadius="8" IsVisible="{Binding ShowNextButton}" HorizontalAlignment="Right">
+              <Button Classes="cyanAction" Classes.pending="{Binding !CanGoNext}"
+                      Content="Next →" Command="{Binding NextCommand}" />
+            </Border>
           </Grid>
         </Grid>
       </Grid>

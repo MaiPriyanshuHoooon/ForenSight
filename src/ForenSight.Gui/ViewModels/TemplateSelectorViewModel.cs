@@ -59,21 +59,29 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
     private string _outputDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "ForenSight-Reports");
 
-    /// <summary>Characters that are illegal in a path segment on ANY supported host — the case
-    /// number is echoed into export file names, so a value carrying one of these would produce a
-    /// broken or (worse) path-traversing name. Checked explicitly rather than via
-    /// <c>Path.GetInvalidFileNameChars()</c>, which returns a much shorter set on Unix (only '/'
-    /// and NUL) and would let a Mac-entered case number break on a Windows workstation later.</summary>
-    private static readonly char[] IllegalCaseNumberChars = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
-
-    /// <summary>Inline validation message, or null when the case number is acceptable.</summary>
-    public string? CaseNumberError => string.IsNullOrWhiteSpace(CaseNumber)
-        ? "Required — every scan is recorded against a case number."
-        : CaseNumber.IndexOfAny(IllegalCaseNumberChars) >= 0
-            ? "Cannot contain / \\ : * ? \" < > |"
-            : null;
+    /// <summary>Inline validation message, or null when the case number is acceptable. The rule
+    /// itself lives in <see cref="ForenSight.Core.CaseNumber"/> so the CLI enforces exactly the
+    /// same thing — this screen only decides WHEN to show the message, never what it says.</summary>
+    public string? CaseNumberError => ForenSight.Core.CaseNumber.Validate(CaseNumber);
 
     public bool HasCaseNumberError => CaseNumberError is not null;
+
+    /// <summary>Whether the inline message is actually rendered. Starts FALSE so a freshly-opened
+    /// wizard doesn't greet the operator with a red error on a field they haven't touched yet —
+    /// it is raised only when they actually try to move on (see <c>MainWindowViewModel.Next</c>),
+    /// and drops again the instant the value becomes valid, which doubles as the confirmation that
+    /// what they typed is accepted.</summary>
+    [ObservableProperty]
+    private bool _showCaseNumberError;
+
+    partial void OnCaseNumberChanged(string value)
+    {
+        if (!HasCaseNumberError)
+            ShowCaseNumberError = false;
+    }
+
+    /// <summary>Called when the operator tries to leave this step while it is still invalid.</summary>
+    public void RevealValidation() => ShowCaseNumberError = HasCaseNumberError;
 
     /// <summary>Live Triage vs Lab Mode — the FIRST decision in this round's mode-first flow.
     /// Everything else (which template cards are selectable, which of

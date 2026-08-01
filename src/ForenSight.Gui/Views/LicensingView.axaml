@@ -3,52 +3,66 @@
              xmlns:vm="using:ForenSight.Gui.ViewModels"
              x:Class="ForenSight.Gui.Views.LicensingView"
              x:DataType="vm:LicensingViewModel">
-  <StackPanel Spacing="20">
-    <StackPanel Spacing="4">
-      <TextBlock Text="Licensing" Classes="sectionHeading" />
-      <TextBlock Text="{Binding GateNotice}" Classes="body" TextWrapping="Wrap" />
-    </StackPanel>
+  <!-- ScrollViewer: the fingerprint rows wrap to several lines on a narrow window, which pushed
+       the activation card past the bottom of a fixed-height page with no way to reach it. -->
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <!-- Right padding matches the gap the scrollbar occupies so the cards never sit flush against
+         it, and the bottom padding keeps the last card off the window edge. -->
+    <StackPanel Spacing="20" Margin="0,0,8,24">
+      <StackPanel Spacing="6">
+        <TextBlock Text="Licensing" Classes="sectionHeading" />
+        <TextBlock Text="{Binding GateNotice}" Classes="body" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left" />
+      </StackPanel>
 
-    <Border Classes="glassCard" Padding="20">
-      <StackPanel Spacing="16">
-        <StackPanel Orientation="Horizontal" Spacing="12">
-          <Border Classes="statusPill inactive">
-            <TextBlock Text="{Binding StatusLabel}" Foreground="{StaticResource HighRoseBrush}" FontWeight="SemiBold" FontSize="12" />
+      <Border Classes="glassCard" Padding="20">
+        <StackPanel Spacing="18">
+          <!-- The pill tracks the real decision. It was previously pinned to the "inactive" class
+               with a rose foreground, so a perfectly valid licence still rendered as a red
+               failure badge. -->
+          <Border Classes="statusPill" Classes.active="{Binding IsActive}" Classes.inactive="{Binding !IsActive}"
+                  HorizontalAlignment="Left">
+            <TextBlock Text="{Binding StatusLabel}" FontWeight="SemiBold" FontSize="12"
+                       Classes.pillOk="{Binding IsActive}" Classes.pillBad="{Binding !IsActive}" />
           </Border>
+
+          <!-- Uniform row rhythm: each cell owns the same 4px label/value gap and the grid owns
+               the spacing BETWEEN rows, instead of every cell carrying its own bottom margin
+               (which is what made the vertical gaps inconsistent). -->
+          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="24" RowSpacing="18">
+            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
+              <TextBlock Text="FEATURE TIER" Classes="microLabel" />
+              <TextBlock Text="{Binding Tier}" Classes="cardHeading" />
+            </StackPanel>
+            <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
+              <TextBlock Text="EXPIRY" Classes="microLabel" />
+              <TextBlock Text="{Binding ExpiryLabel}" Classes="cardHeading" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
+              <TextBlock Text="LE-VERIFIED (CSAM AUTHORITY)" Classes="microLabel" />
+              <TextBlock Text="{Binding LeVerified}" Classes="cardHeading" />
+            </StackPanel>
+            <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
+              <TextBlock Text="THIS DEVICE FINGERPRINT" Classes="microLabel" />
+              <TextBlock Text="{Binding DeviceFingerprint}" Classes="mono body" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
+              <TextBlock Text="LICENCE-BOUND FINGERPRINT" Classes="microLabel" />
+              <TextBlock Text="{Binding BoundFingerprint}" Classes="mono body" TextWrapping="Wrap" />
+            </StackPanel>
+          </Grid>
         </StackPanel>
+      </Border>
 
-        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto">
-          <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4" Margin="0,0,0,16">
-            <TextBlock Text="FEATURE TIER" Classes="microLabel" />
-            <TextBlock Text="{Binding Tier}" Classes="cardHeading" />
-          </StackPanel>
-          <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4" Margin="0,0,0,16">
-            <TextBlock Text="EXPIRY" Classes="microLabel" />
-            <TextBlock Text="{Binding ExpiryLabel}" Classes="cardHeading" />
-          </StackPanel>
-          <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4" Margin="0,0,0,16">
-            <TextBlock Text="LE-VERIFIED (CSAM AUTHORITY)" Classes="microLabel" />
-            <TextBlock Text="{Binding LeVerified}" Classes="cardHeading" />
-          </StackPanel>
-          <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4" Margin="0,0,0,16">
-            <TextBlock Text="THIS DEVICE FINGERPRINT" Classes="microLabel" />
-            <TextBlock Text="{Binding DeviceFingerprint}" Classes="mono body" TextWrapping="Wrap" />
-          </StackPanel>
-          <StackPanel Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
-            <TextBlock Text="LICENCE-BOUND FINGERPRINT" Classes="microLabel" />
-            <TextBlock Text="{Binding BoundFingerprint}" Classes="mono body" TextWrapping="Wrap" />
-          </StackPanel>
-        </Grid>
-      </StackPanel>
-    </Border>
-
-    <Border Classes="glassCard" Padding="20">
-      <StackPanel Spacing="10">
-        <TextBlock Text="Activate license" Classes="cardHeading" />
-        <TextBox Watermark="License key" IsEnabled="False" />
-        <Button Classes="cyanAction" Content="Activate" IsEnabled="False" HorizontalAlignment="Left"
-                ToolTip.Tip="{Binding GateNotice}" />
-      </StackPanel>
-    </Border>
-  </StackPanel>
+      <Border Classes="glassCard" Padding="20">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Activate license" Classes="cardHeading" />
+          <TextBlock Text="Online activation is not part of this build — a licence is installed by placing the signed file on the tool media."
+                     Classes="caption" TextWrapping="Wrap" MaxWidth="620" HorizontalAlignment="Left" />
+          <TextBox Watermark="License key" IsEnabled="False" MaxWidth="420" HorizontalAlignment="Left" />
+          <Button Classes="cyanAction" Content="Activate" IsEnabled="False" HorizontalAlignment="Left"
+                  ToolTip.Tip="{Binding GateNotice}" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>

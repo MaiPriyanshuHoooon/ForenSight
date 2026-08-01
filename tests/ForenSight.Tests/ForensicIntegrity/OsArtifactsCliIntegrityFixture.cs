@@ -279,6 +279,10 @@ public sealed class OsArtifactsCliIntegrityFixture : IAsyncLifetime
         psi.ArgumentList.Add(TargetDir);
         psi.ArgumentList.Add("--output");
         psi.ArgumentList.Add(OutputDir);
+        // --case-number is REQUIRED by the scan command (it matches the GUI: no unattributed
+        // report). Pure metadata — it changes nothing this fixture asserts on.
+        psi.ArgumentList.Add("--case-number");
+        psi.ArgumentList.Add("TEST-CASE-0001");
         psi.ArgumentList.Add("--license");
         psi.ArgumentList.Add(licensePath);
         psi.ArgumentList.Add("--sidecar");

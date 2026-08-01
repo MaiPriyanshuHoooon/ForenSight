@@ -14,6 +14,9 @@ public sealed partial class ModuleToggleItem : ObservableObject
     public string DisplayName => Module.DisplayName;
     public string SupportedOsLabel => string.Join(" · ", Module.SupportedOs);
 
+    /// <summary>Read straight off the module, never inferred from its id.</summary>
+    public bool LabOnly => Module.LabOnly;
+
     [ObservableProperty]
     private bool _isEnabled;
 }
@@ -21,6 +24,55 @@ public sealed partial class ModuleToggleItem : ObservableObject
 public sealed partial class ModuleSelectionViewModel : ViewModelBase
 {
     public ObservableCollection<ModuleToggleItem> Modules { get; } = new();
+
+    // ---- Mode-grouped presentation -------------------------------------------------------------
+    // In Lab Mode the list is split into two labelled sections with the LAB modules FIRST — the
+    // operator chose Lab Mode, so the deep-analysis modules are what they came for; burying them
+    // under the live-triage list made the mode switch look like it had done nothing. In Live
+    // Triage the lab section is empty and hidden, so the screen is a single flat list as before.
+
+    /// <summary>Lab-only modules. Empty (and hidden) outside Lab Mode — they collect nothing there.</summary>
+    public IEnumerable<ModuleToggleItem> LabModules =>
+        IsLabMode ? Modules.Where(m => m.LabOnly) : Enumerable.Empty<ModuleToggleItem>();
+
+    /// <summary>Modules that run in either mode.</summary>
+    public IEnumerable<ModuleToggleItem> LiveModules => Modules.Where(m => !m.LabOnly);
+
+    /// <summary>Whether to render the two-section layout at all.</summary>
+    public bool ShowLabSection => IsLabMode && Modules.Any(m => m.LabOnly);
+
+    /// <summary>Heading for the always-present group. Reads as a plain list in Live Triage and as
+    /// the second of two sections in Lab Mode.</summary>
+    public string LiveSectionHeading => ShowLabSection ? "Live triage modules" : "Modules to run";
+
+    private void RefreshGrouping()
+    {
+        OnPropertyChanged(nameof(LabModules));
+        OnPropertyChanged(nameof(LiveModules));
+        OnPropertyChanged(nameof(ShowLabSection));
+        OnPropertyChanged(nameof(LiveSectionHeading));
+        OnPropertyChanged(nameof(AllVisibleSelected));
+        OnPropertyChanged(nameof(SelectAllLabel));
+    }
+
+    /// <summary>True when every module the operator can currently see is already on — drives the
+    /// button's label so one control both selects and clears the list.</summary>
+    public bool AllVisibleSelected => VisibleModules.Any() && VisibleModules.All(m => m.IsEnabled);
+
+    public string SelectAllLabel => AllVisibleSelected ? "Clear all" : "Select all";
+
+    /// <summary>Everything currently rendered — in Live Triage that excludes the lab modules, so
+    /// "Select all" can never silently arm a module the operator cannot see.</summary>
+    private IEnumerable<ModuleToggleItem> VisibleModules => LabModules.Concat(LiveModules);
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void ToggleSelectAll()
+    {
+        var turnOn = !AllVisibleSelected;
+        foreach (var m in VisibleModules)
+            m.IsEnabled = turnOn;
+        RefreshGrouping();
+    }
 
     /// <summary>Opt-in for §8 RAM capture (docs/gateways/ram-acquisition.md §6 Q6) — the GUI mirror
     /// of the CLI <c>--capture-ram</c> flag. OFF by default; NEVER part of the default fast pass.
@@ -141,6 +193,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
                     return;
                 OnPropertyChanged(nameof(IsValid));
                 OnPropertyChanged(nameof(SelectedModules));
+                OnPropertyChanged(nameof(AllVisibleSelected));
+                OnPropertyChanged(nameof(SelectAllLabel));
             };
             Modules.Add(item);
         }
@@ -157,8 +211,14 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     public void SetLabMode(bool lab)
     {
         IsLabMode = lab;
+        RefreshGrouping();
         if (!lab)
         {
+            // Lab modules collect nothing in Live Triage, so leaving one ticked would put a module
+            // in the run list that is guaranteed to return zero facts.
+            foreach (var m in Modules.Where(m => m.LabOnly))
+                m.IsEnabled = false;
+
             ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
             // Same reasoning as the Lab-only flags above: the index is Lab-Mode-only, so its state
             // must not survive a flip back to Live just because its controls got hidden.

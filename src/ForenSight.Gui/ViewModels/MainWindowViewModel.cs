@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ForenSight.Core;
@@ -34,12 +35,49 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// haven't filled in, which would skip that step's own validation.</summary>
     private WizardStep _furthestStep = WizardStep.Template;
 
-    /// <summary>Set when navigation is refused (only ever because a scan is mid-flight), cleared
-    /// the moment a navigation actually succeeds or the scan stops. The shell renders it as an
-    /// inline banner rather than a modal — the operator's next action is either "cancel the scan"
-    /// or "wait", and both are one click away already.</summary>
+    /// <summary>Transient refusal message — why a navigation didn't happen. Behaves like a toast:
+    /// it fades on its own after a few seconds, and it is torn down the moment the operator moves
+    /// anywhere else, so a warning raised on the Modules step can never follow them to Licensing
+    /// and sit there unexplained.</summary>
     [ObservableProperty]
     private string? _navigationNotice;
+
+    private DispatcherTimer? _noticeTimer;
+
+    private const int NoticeSeconds = 4;
+
+    private void ShowNotice(string message)
+    {
+        NavigationNotice = message;
+        StopNoticeTimer();
+        try
+        {
+            // Auto-dismiss. Guarded because a DispatcherTimer needs a live Avalonia dispatcher,
+            // which unit tests constructing this VM directly don't have — there the notice simply
+            // stays until the next navigation clears it, which is still correct behaviour.
+            _noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(NoticeSeconds) };
+            _noticeTimer.Tick += (_, _) => ClearNotice();
+            _noticeTimer.Start();
+        }
+        catch (Exception)
+        {
+            _noticeTimer = null;
+        }
+    }
+
+    private void StopNoticeTimer()
+    {
+        if (_noticeTimer is null)
+            return;
+        _noticeTimer.Stop();
+        _noticeTimer = null;
+    }
+
+    private void ClearNotice()
+    {
+        StopNoticeTimer();
+        NavigationNotice = null;
+    }
 
     /// <summary>A scan in flight owns the target system; stepping backwards mid-run would let the
     /// operator edit the module list a running collector is iterating. Cancelling first is the
@@ -109,7 +147,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             if (e.PropertyName is nameof(LiveScanViewModel.IsRunning))
             {
                 if (!LiveScanStep.IsRunning)
-                    NavigationNotice = null;
+                    ClearNotice();
                 OnPropertyChanged(nameof(IsScanRunning));
                 RefreshNavigationState();
             }
@@ -132,6 +170,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     partial void OnCurrentStepChanged(WizardStep value)
     {
+        // A refusal message belongs to the screen that raised it. Landing anywhere new retires it.
+        ClearNotice();
+
         if (value > _furthestStep)
             _furthestStep = value;
 
@@ -236,7 +277,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(CanJumpToResult));
     }
 
-    partial void OnCurrentSectionChanged(AppSection value) => RefreshSidebarState();
+    partial void OnCurrentSectionChanged(AppSection value)
+    {
+        // Same rule as OnCurrentStepChanged: switching to Licensing/Search must not carry a
+        // scan-wizard warning across with it.
+        ClearNotice();
+        RefreshSidebarState();
+    }
 
     [RelayCommand]
     private void GoToLicensing() => CurrentSection = AppSection.Licensing;
@@ -256,15 +303,32 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         LiveScanStep.Shutdown();
     }
 
-    [RelayCommand(CanExecute = nameof(CanGoNext))]
+    /// <summary>Next is deliberately ALWAYS executable, even when the current step is incomplete.
+    /// A disabled button explains nothing — the operator is left guessing which field is wrong.
+    /// Clicking it while incomplete instead surfaces that step's own inline validation and a
+    /// toast. The button still *looks* inactive until the step is valid (the "pending" style in
+    /// the shell), so it reads as "not ready yet" rather than "broken".</summary>
+    [RelayCommand]
     private void Next()
     {
         if (!CanGoNext)
+        {
+            RevealCurrentStepValidation();
+            ShowNotice(IncompleteStepNotice);
             return;
+        }
+
         var target = (WizardStep)((int)CurrentStep + 1);
-        NavigationNotice = null;
+        ClearNotice();
         ApplyForwardTransition(target);
         CurrentStep = target;
+    }
+
+    /// <summary>Ask the current step to show whatever it has been quietly holding back.</summary>
+    private void RevealCurrentStepValidation()
+    {
+        if (CurrentStep == WizardStep.Template)
+            TemplateStep.RevealValidation();
     }
 
     [RelayCommand(CanExecute = nameof(CanGoBack))]
@@ -274,15 +338,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return;
         if (IsScanRunning)
         {
-            NavigationNotice = ScanRunningNotice;
+            ShowNotice(ScanRunningNotice);
             return;
         }
-        NavigationNotice = null;
+        ClearNotice();
         CurrentStep = (WizardStep)((int)CurrentStep - 1);
     }
 
     private const string ScanRunningNotice =
         "A scan is running. Cancel it before going back to an earlier step.";
+
+    private const string IncompleteStepNotice =
+        "Finish this step before moving on.";
 
     /// <summary>Sidebar step jump. Forward jumps are refused (each step gates the next on its own
     /// validation), and any jump is refused mid-scan — the operator is told to cancel first rather
@@ -297,17 +364,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         if (IsScanRunning)
         {
-            NavigationNotice = ScanRunningNotice;
+            ShowNotice(ScanRunningNotice);
             return;
         }
 
         if (step > _furthestStep)
         {
-            NavigationNotice = "Finish the current step first.";
+            RevealCurrentStepValidation();
+            ShowNotice(IncompleteStepNotice);
             return;
         }
 
-        NavigationNotice = null;
+        ClearNotice();
         CurrentStep = step;
     }
 

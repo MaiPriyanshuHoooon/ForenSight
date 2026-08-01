@@ -16,9 +16,14 @@
       <StackPanel Spacing="6">
         <TextBlock Text="CASE NUMBER" Classes="microLabel" />
         <TextBox Text="{Binding CaseNumber}" Watermark="e.g. 2026-CF-0042" Width="280" HorizontalAlignment="Left" />
+        <!-- Bound to ShowCaseNumberError, NOT HasCaseNumberError: the field is invalid the instant
+             the wizard opens, and greeting the operator with a red error on a field they have not
+             touched is noise. It appears only once they try to move on, and disappears the moment
+             the value becomes valid — which is itself the "you can proceed now" signal. -->
         <TextBlock Text="{Binding CaseNumberError}" Classes="caption"
-                   Foreground="{StaticResource HighRoseBrush}"
-                   IsVisible="{Binding HasCaseNumberError}" />
+                   Foreground="{StaticResource HighRoseBrush}" TextWrapping="Wrap" MaxWidth="520"
+                   HorizontalAlignment="Left"
+                   IsVisible="{Binding ShowCaseNumberError}" />
       </StackPanel>
 
       <!-- Moved here from the volume screen: this is case setup, and at the bottom of a long

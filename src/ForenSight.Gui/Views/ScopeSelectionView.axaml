@@ -3,7 +3,10 @@
              xmlns:vm="using:ForenSight.Gui.ViewModels"
              x:Class="ForenSight.Gui.Views.ScopeSelectionView"
              x:DataType="vm:ScopeSelectionViewModel">
-  <ScrollViewer>
+  <!-- Padding leaves room for the 2px hover/selected lift and the card border. Without it the
+       first card's top edge was clipped against the ScrollViewer bounds the moment it lifted,
+       which read as the border vanishing under the card above. -->
+  <ScrollViewer Padding="2,6,8,6">
     <StackPanel Spacing="20">
       <StackPanel Spacing="4">
         <TextBlock Text="OS &amp; scope" Classes="sectionHeading" />
