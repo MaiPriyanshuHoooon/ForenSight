@@ -190,6 +190,25 @@ public sealed class MacDeletedRecoveryTests
         Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a macOS host"));
     }
 
+    /// <summary>Priority 3: the OS gate is unconditional — opting in to the FileVault mount tier
+    /// must not bypass it. Runs on every host (the gate fires identically regardless of platform).</summary>
+    [Fact]
+    public async Task Recover_filevault_snapshots_optin_does_not_bypass_the_non_macos_gate()
+    {
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/dev/disk-irrelevant",
+            OutputDirectory = System.IO.Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.Linux,
+            RecoverFileVaultSnapshotsOptIn = true,
+        };
+        var facts = await MacDeletedCollector.CollectAsync("crossplatform.deletedfiles", ctx, CancellationToken.None);
+        Assert.Empty(facts);
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a macOS host"));
+    }
+
     /// <summary>
     /// The elevation gate (as opposed to the OS gate above) was previously untested — only "wrong
     /// OS" was pinned, never "right OS but unprivileged". This dev/CI host actually runs macOS
@@ -210,6 +229,29 @@ public sealed class MacDeletedRecoveryTests
             Progress = new ProgressBroadcaster(),
             Footprint = new FootprintLog(),
             HostOs = HostOs.MacOS,
+        };
+        var facts = await MacDeletedCollector.CollectAsync("crossplatform.deletedfiles", ctx, CancellationToken.None);
+        Assert.Empty(facts);
+        Assert.Contains(ctx.Footprint.Snapshot(),
+            e => e.Kind == FootprintKind.Elevation && e.Detail.Contains("needs root"));
+    }
+
+    /// <summary>Priority 3: same elevation gate, with the mount opt-in flag ON — proves the flag
+    /// cannot bypass elevation either. Skips cleanly off real-macOS/when-privileged, same as its sibling.</summary>
+    [Fact]
+    public async Task Recover_filevault_snapshots_optin_does_not_bypass_the_elevation_gate_when_unprivileged_on_real_macos_host()
+    {
+        if (!OperatingSystem.IsMacOS() || Environment.IsPrivilegedProcess)
+            return;
+
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/dev/disk-irrelevant",
+            OutputDirectory = System.IO.Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.MacOS,
+            RecoverFileVaultSnapshotsOptIn = true,
         };
         var facts = await MacDeletedCollector.CollectAsync("crossplatform.deletedfiles", ctx, CancellationToken.None);
         Assert.Empty(facts);
@@ -238,6 +280,23 @@ public sealed class MacDeletedRecoveryTests
         Assert.NotNull(resolved);
         Assert.StartsWith("/dev/", resolved!.Value.RawDevice);
         Assert.NotNull(resolved.Value.MountPoint);
+    }
+
+    // §11 amendment: the FDA probe's one non-negotiable contract is "never throws, regardless of
+    // host/grant state" — a probe that can blow up would take the whole mount tier down with it.
+    [Fact]
+    public void ProbeFullDiskAccess_never_throws()
+    {
+        var result = Record.Exception(() => MacDeletedCollector.ProbeFullDiskAccess());
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public void ProbeFullDiskAccess_is_null_off_macos()
+    {
+        if (OperatingSystem.IsMacOS())
+            return;
+        Assert.Null(MacDeletedCollector.ProbeFullDiskAccess());
     }
 
     // ---- Gateway #11 amendment: pure parsers for the folder-resolve + mount tier ------------------
@@ -286,6 +345,265 @@ public sealed class MacDeletedRecoveryTests
     public void ParseTmutilListLocalSnapshots_empty_when_no_snapshots()
     {
         Assert.Empty(MacDeletedCollector.ParseTmutilListLocalSnapshots("Snapshots for disk /:\n"));
+    }
+
+    [Fact]
+    public void ParseTmutilListLocalSnapshots_empty_input_yields_empty()
+    {
+        Assert.Empty(MacDeletedCollector.ParseTmutilListLocalSnapshots(""));
+    }
+
+    [Fact]
+    public void ParseTmutilListLocalSnapshots_ignores_blank_lines_and_keeps_multiple_entries()
+    {
+        // Malformed/noisy real-world shape: stray blank lines, trailing whitespace, no final
+        // newline consistency — every non-header, non-empty line must still surface as a snapshot.
+        const string output = "Snapshots for disk /:\n\ncom.apple.TimeMachine.2026-08-01-000000.local\n   \n" +
+                               "com.apple.TimeMachine.2026-08-05-120000.local  \n";
+        var snaps = MacDeletedCollector.ParseTmutilListLocalSnapshots(output);
+        Assert.Equal(new[]
+        {
+            "com.apple.TimeMachine.2026-08-01-000000.local",
+            "com.apple.TimeMachine.2026-08-05-120000.local",
+        }, snaps);
+    }
+
+    [Fact]
+    public void ParseTmutilListLocalSnapshots_garbage_input_never_throws()
+    {
+        // The parser has no obligation to filter binary noise — only "never throw, never treat the
+        // header line as a snapshot name" — so a NUL-laden line legitimately still counts as a name.
+        var snaps = MacDeletedCollector.ParseTmutilListLocalSnapshots("\0\0\0garbage\r\r\nnot-a-header-line\n");
+        Assert.Equal(new[] { "\0\0\0garbage", "not-a-header-line" }, snaps);
+    }
+
+    [Fact]
+    public void ParseDiskutilInfo_empty_input_yields_all_null()
+    {
+        var info = MacDeletedCollector.ParseDiskutilInfo("");
+        Assert.Null(info.ContainerRef);
+        Assert.Null(info.VolumeName);
+        Assert.Null(info.MountPoint);
+    }
+
+    [Fact]
+    public void ParseDiskutilInfo_malformed_lines_without_colons_are_ignored_not_thrown()
+    {
+        const string output = "this is not a field at all\n===\nrandom garbage: : :\nDevice Node               /dev/disk3s5 (no colon)\n";
+        var info = MacDeletedCollector.ParseDiskutilInfo(output);
+        Assert.Null(info.ContainerRef);
+        Assert.Null(info.VolumeName);
+        Assert.Null(info.MountPoint);
+    }
+
+    [Fact]
+    public void ParseDiskutilInfo_falls_back_to_part_of_whole_when_container_reference_absent()
+    {
+        // A volume disk's `diskutil info` shows "Part of Whole", not "APFS Container Reference"
+        // (that label is specific to the container device's own `diskutil info`) — the parser
+        // must still resolve a usable container id from whichever field is present.
+        const string output = """
+           Part of Whole:             disk3
+           Volume Name:               (null)
+        """;
+        var info = MacDeletedCollector.ParseDiskutilInfo(output);
+        Assert.Equal("disk3", info.ContainerRef);
+    }
+
+    [Fact]
+    public void ParseDiskutilInfo_missing_mount_point_field_entirely_yields_null_mountpoint()
+    {
+        const string output = """
+           Part of Whole:             disk3
+           Volume Name:               Data
+        """;
+        Assert.Null(MacDeletedCollector.ParseDiskutilInfo(output).MountPoint);
+    }
+
+    // ---- Priority 1: the evidence-integrity property — StillLive must never fabricate a deletion ---
+
+    [Fact]
+    public void StillLive_true_when_a_live_file_exists_at_the_path()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "forensight-stilllive-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var file = Path.Combine(dir, "still-here.txt");
+        File.WriteAllText(file, "x");
+        try { Assert.True(MacDeletedCollector.StillLive(file)); }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
+    public void StillLive_false_when_nothing_exists_at_the_path_the_genuinely_deleted_case()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "forensight-stilllive-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try { Assert.False(MacDeletedCollector.StillLive(Path.Combine(dir, "never-existed.txt"))); }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    /// <summary>
+    /// Pins the type-change case called out in the amendment fix: a snapshot can hold a FILE at a
+    /// path that the live tree now has as a DIRECTORY (the name was reused). StillLive must say
+    /// "still live" either way — it asks "does ANYTHING live here", not "is the ORIGINAL type still
+    /// here" — so this can never be misreported as a recoverable deleted FILE.
+    /// </summary>
+    [Fact]
+    public void StillLive_true_when_live_path_is_now_a_directory_the_type_change_case()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "forensight-stilllive-" + Guid.NewGuid().ToString("N"));
+        var reusedPath = Path.Combine(dir, "reused-name");
+        Directory.CreateDirectory(reusedPath); // live: a DIRECTORY now occupies this path
+        try { Assert.True(MacDeletedCollector.StillLive(reusedPath)); }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    /// <summary>
+    /// THE headline evidence-integrity regression test (docs/gateways/deleted-file-recovery-
+    /// filevault-amendment.md's approved fix): the OLD implementation materialized the entire live
+    /// tree into a <c>HashSet</c> via <c>Directory.EnumerateFileSystemEntries(..., AllDirectories)</c>,
+    /// whose default <c>IgnoreInaccessible = true</c> silently SKIPS an unenumerable subtree rather
+    /// than throwing — so a file that genuinely still exists under a permission-blocked directory
+    /// (the same shape as a macOS TCC-protected folder blocking directory *listing* while still
+    /// allowing a direct stat-by-exact-path) never made it into that set, and was reported as a
+    /// fabricated "deleted file". <see cref="MacDeletedCollector.StillLive"/> asks about the EXACT
+    /// path directly instead of consulting a pre-built set, so it must say "still live" here.
+    /// Skipped on Windows: its ACL model doesn't reproduce the POSIX "execute without read"
+    /// directory-permission asymmetry this test exploits.
+    /// </summary>
+    [Fact]
+    public void StillLive_never_fabricates_a_deletion_for_a_file_under_an_unenumerable_subtree()
+    {
+        if (OperatingSystem.IsWindows())
+            return; // Windows ACLs don't reproduce this POSIX permission asymmetry — nothing to assert there.
+
+        var root = Path.Combine(Path.GetTempPath(), "forensight-stilllive-" + Guid.NewGuid().ToString("N"));
+        var blocked = Path.Combine(root, "blocked");
+        Directory.CreateDirectory(blocked);
+        var securedFile = Path.Combine(blocked, "secret.txt");
+        File.WriteAllText(securedFile, "still here, just not listable");
+
+        try
+        {
+            // Execute-only: permission to TRAVERSE into a known child path, but NOT to list
+            // (readdir) the directory's contents — the exact asymmetry a TCC-style block exhibits.
+            File.SetUnixFileMode(blocked, UnixFileMode.UserExecute);
+
+            // Confirm the premise this test relies on: a recursive enumeration from an ancestor
+            // genuinely cannot see the file — on this real host it aborts the walk outright with
+            // UnauthorizedAccessException (rather than silently skipping just that subtree), which
+            // is exactly why the OLD production code wrapped its whole walk in a catch-and-keep-
+            // partial-results block. Either way (silent skip or caught abort) the file never makes
+            // it into a materialized "live" set — that shared failure mode is the bug StillLive fixes.
+            var enumerated = new HashSet<string>(StringComparer.Ordinal);
+            try
+            {
+                foreach (var entry in Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories))
+                    enumerated.Add(entry);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* matches the old code's catch */ }
+            Assert.DoesNotContain(securedFile, enumerated);
+
+            // StillLive, asked directly about the exact path, must NOT be fooled the same way.
+            Assert.True(MacDeletedCollector.StillLive(securedFile),
+                "a file under an unenumerable-but-traversable directory must be reported as still live " +
+                "(under-reporting is acceptable; a fabricated deletion is not).");
+        }
+        finally
+        {
+            File.SetUnixFileMode(blocked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    // ---- Priority 3: RunMountTierAsync gating/ordering (§10 Q3/Q6, LOCKED) --------------------------
+    // Called directly (internal seam) rather than through CollectAsync: the elevation gate at the
+    // top of CollectAsync makes RunMountTierAsync unreachable via the public entry point on any
+    // unprivileged test host, but the gating/ordering rules under test here are unconditional pure
+    // decisions that don't themselves need root — testing them in isolation is the honest option,
+    // not a contortion around it.
+
+    private static CollectionContext MountTierContext(string outputDir, bool optIn) => new()
+    {
+        TargetPath = "/irrelevant-for-these-gating-checks",
+        OutputDirectory = outputDir,
+        Progress = new ProgressBroadcaster(),
+        Footprint = new FootprintLog(),
+        HostOs = HostOs.MacOS,
+        RecoverFileVaultSnapshotsOptIn = optIn,
+    };
+
+    [Fact]
+    public async Task RunMountTierAsync_flag_off_never_attempts_anything()
+    {
+        var ctx = MountTierContext(Path.GetTempPath(), optIn: false);
+        var resolved = new MacDeletedCollector.ResolvedTarget("/dev/disk-irrelevant", "/irrelevant-mountpoint", "Irrelevant");
+
+        var facts = await MacDeletedCollector.RunMountTierAsync("crossplatform.deletedfiles", ctx, resolved, new List<Fact>(), CancellationToken.None);
+
+        Assert.Empty(facts);
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("NOT run") && e.Detail.Contains("--recover-filevault-snapshots"));
+    }
+
+    [Fact]
+    public async Task RunMountTierAsync_skips_when_the_cheaper_raw_tier_already_recovered_something()
+    {
+        // LOCKED ordering (Q6): the mount tier only reaches for the more invasive mechanism once
+        // the zero-footprint raw path has already proven insufficient.
+        var ctx = MountTierContext(Path.GetTempPath(), optIn: true);
+        var resolved = new MacDeletedCollector.ResolvedTarget("/dev/disk-irrelevant", "/irrelevant-mountpoint", "Irrelevant");
+        var rawFacts = new List<Fact>
+        {
+            new("crossplatform.deletedfiles", "APFS Snapshot (Deleted)", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?> { ["path"] = "/already/recovered.txt" }),
+        };
+
+        var facts = await MacDeletedCollector.RunMountTierAsync("crossplatform.deletedfiles", ctx, resolved, rawFacts, CancellationToken.None);
+
+        Assert.Empty(facts);
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("SKIPPED") && e.Detail.Contains("raw tier already recovered"));
+    }
+
+    [Fact]
+    public async Task RunMountTierAsync_skips_when_no_live_mountpoint_is_known()
+    {
+        // A raw-device/image target (never resolved via a folder) has no live mount point to
+        // mount a snapshot alongside — there is nothing to diff against.
+        var ctx = MountTierContext(Path.GetTempPath(), optIn: true);
+        var resolved = new MacDeletedCollector.ResolvedTarget("/dev/disk-irrelevant", MountPoint: null, VolumeName: null);
+
+        var facts = await MacDeletedCollector.RunMountTierAsync("crossplatform.deletedfiles", ctx, resolved, new List<Fact>(), CancellationToken.None);
+
+        Assert.Empty(facts);
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("SKIPPED") && e.Detail.Contains("no live mount point is known"));
+    }
+
+    /// <summary>
+    /// Q5's "unlocked but no local snapshots" message, reached via the NATURAL degrade of
+    /// <c>fdesetup</c>/<c>tmutil</c> being absent at their hardcoded absolute paths — real,
+    /// deterministic, zero-risk on any non-macOS host (no process is ever actually spawned; the
+    /// binary-not-found guard in <c>SafeRunAsync</c> short-circuits first). Skipped on real macOS:
+    /// this dev/CI host's own local-snapshot state is unknowable and, if any local snapshots DO
+    /// exist, this call would proceed into the mount loop and invoke the REAL <c>mount_apfs</c> —
+    /// which the test-engineering constraints for this gateway explicitly forbid regardless of
+    /// elevation. The Locked and "ran against N snapshots" messages are the two Q5 outcomes this
+    /// suite genuinely cannot reach without a real macOS host with a real FileVault-locked volume /
+    /// real local Time Machine snapshots present — out of scope for a deterministic CI test given
+    /// this module's current design (no seam to substitute canned diskutil/tmutil/fdesetup output).
+    /// </summary>
+    [Fact]
+    public async Task RunMountTierAsync_reports_unlocked_no_snapshots_when_tmutil_and_fdesetup_are_absent()
+    {
+        if (OperatingSystem.IsMacOS())
+            return; // see remarks: this host's real snapshot state is unknowable and mount_apfs must never be risked.
+
+        var ctx = MountTierContext(Path.GetTempPath(), optIn: true);
+        var resolved = new MacDeletedCollector.ResolvedTarget("/dev/disk-irrelevant", "/some/mountpoint", "SomeVolume");
+
+        var facts = await MacDeletedCollector.RunMountTierAsync("crossplatform.deletedfiles", ctx, resolved, new List<Fact>(), CancellationToken.None);
+
+        Assert.Empty(facts);
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("unlocked but has NO local Time Machine snapshots"));
     }
 
     // ---- synthetic APFS record/node builders ----------------------------------------------------

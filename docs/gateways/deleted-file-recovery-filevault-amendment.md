@@ -324,6 +324,31 @@ read through the OS's own decrypted path, never fight the ciphertext.
 - **Q6 → ALONGSIDE, raw tier FIRST.** Attempt the zero-footprint raw-device path first; mount ONLY if
   the raw path yields nothing. Never reach for the more invasive mechanism until the cheaper one has
   proven insufficient.
+## 11. [TK] ITEMS — SETTLED ON REAL HARDWARE 2026-08-05
+
+Verified on the dev host: Apple Silicon, **SIP enabled**, **FileVault On**, run as root.
+
+| [TK] | Result | Evidence |
+|---|---|---|
+| Does SIP block `mount_apfs -o ro,nobrowse -s` onto a non-system mountpoint? | **NO — mount succeeds** | All 4 variants succeeded: volume-mountpoint AND device-node (`/dev/disk3s5`) as the source; with AND without `nobrowse`; mountpoint in `/tmp` AND in `$HOME`. **The arg shape already shipped (volume mountpoint + `ro,nobrowse`) is correct — no change needed.** |
+| Do `tmutil`/`mount_apfs` need Full Disk Access? | **YES — FDA is REQUIRED** | Without FDA the mount fails `Operation not permitted` (EPERM, exit 77) even as root with SIP on. With FDA granted, identical command succeeds. This was the sole cause of the first failed run. |
+| Is a mounted snapshot readable PLAINTEXT on a FileVault volume? | **YES — confirmed** | Coherent decrypted directory tree (`Applications`, `Users`, `System`, `.Spotlight-V100`) + 4096 bytes read off a real file. Printable ratio 227/4096 ≈ 5.5% — *below* the ~39% a uniform-random ciphertext would give, consistent with genuine null-padded binary plaintext. A coherent FS tree is itself proof: ciphertext cannot produce one. |
+| Is the read-only mount actually enforced? | **YES — by the kernel** | `touch` on the mount → `Read-only file system` (EROFS). **The read-only guarantee is enforced in-kernel, not by our code's discipline** — a bug in ForenSight physically cannot write to a mounted snapshot. Worth stating in the report as a forensic-integrity property. |
+
+**Conclusion: Option C is VIABLE and the shipped mount invocation is correct.**
+
+### 11.1 Operational requirement this creates — Full Disk Access
+
+ForenSight **requires Full Disk Access on the target Mac** for the mount tier to function. Consequences:
+
+- Run from a terminal, the process inherits the **terminal's** TCC grant, not its own. Shipped as a signed
+  app bundle, the bundle itself must be granted FDA.
+- Granting FDA is an operator action in System Settings on the *target* machine — it is a **target-state
+  change** and must be disclosed as such in operator docs, same honesty posture as the mount itself.
+- The module must **detect** missing FDA and say so specifically, rather than surfacing a bare EPERM.
+  A reliable probe: attempt to read `/Library/Application Support/com.apple.TCC/TCC.db` — readable only
+  by an FDA-holding process. (This is exactly how the verification script distinguished the two cases.)
+
 - **Q7 → BUILD NOW** against documented/expected behaviour; the build serves as its own real-hardware
   verification (the approach already used for the raw-APFS traversal, validated against an `hdiutil`
   image after the fact). Both `[TK]` items must degrade to disclosed-empty, never a crash.

@@ -86,7 +86,10 @@ internal static class MacDeletedCollector
 
     // ---- Gateway #11 amendment: opt-in mount-and-diff tier (raw tier always runs first) ----------
 
-    private static async Task<List<Fact>> RunMountTierAsync(
+    // internal (not private): the LOCKED gating/ordering rules (§10 Q3/Q6) are the test-engineering
+    // surface for Gateway #11's amendment tests — direct calls let those be pinned without needing
+    // root/a real macOS host, which the mount CLI children genuinely require.
+    internal static async Task<List<Fact>> RunMountTierAsync(
         string moduleId, CollectionContext context, ResolvedTarget resolved, List<Fact> rawFacts, CancellationToken ct)
     {
         var facts = new List<Fact>();
@@ -133,19 +136,26 @@ internal static class MacDeletedCollector
             return facts;
         }
 
-        var live = EnumerateBounded(resolved.MountPoint);
-        if (live is null)
+        // Settled on real hardware (§11 amendment): SIP does NOT block this mount, but Full Disk
+        // Access DOES — without it the mount fails EPERM even as root with SIP on. Probe cheaply
+        // (never blocks a mount that would work) so an absent-FDA run gets an actionable message
+        // instead of a bare post-hoc mount failure.
+        if (ProbeFullDiskAccess() == false)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"APFS FileVault snapshot mount-and-diff: SKIPPED — the live tree under '{resolved.MountPoint}' " +
-                $"exceeded the {MaxWalkEntries}-entry bound; refusing to run away on an unexpectedly large volume.");
+                "APFS FileVault snapshot mount-and-diff: SKIPPED — Full Disk Access is NOT granted to this " +
+                "process. Snapshot mounting REQUIRES it (verified on real hardware: without it the mount " +
+                "fails EPERM even as root with SIP on). This is a FIXABLE OPERATOR CONDITION, not a 'no " +
+                "evidence found' result: grant Full Disk Access in System Settings > Privacy & Security > " +
+                "Full Disk Access to this binary (or to the terminal running it, since a terminal-launched " +
+                "process inherits the terminal's grant), then re-run.");
             return facts;
         }
 
         foreach (var snap in snapshots)
         {
             ct.ThrowIfCancellationRequested();
-            facts.AddRange(await MountOneSnapshotAndDiffAsync(moduleId, context, resolved.MountPoint, snap, live, ct));
+            facts.AddRange(await MountOneSnapshotAndDiffAsync(moduleId, context, resolved.MountPoint, snap, ct));
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -619,7 +629,11 @@ internal static class MacDeletedCollector
 
     // ---- Gateway #11 amendment §10 Q2/Q6: snapshot enumeration + mount-and-diff ------------------
 
-    private const int MaxWalkEntries = 200_000; // ponytail: flat bound; adaptive budget if a real large volume needs it.
+    // Time-based, not count-based: a real target's file count spans orders of magnitude (a home
+    // folder vs. a whole /System/Volumes/Data), so a fixed count either never triggers or always
+    // does. A wall-clock budget bounds the operator's wait regardless of target size, and on
+    // expiry we keep what was found (partial + disclosed) rather than throwing it all away.
+    private static readonly TimeSpan SnapshotWalkBudget = TimeSpan.FromMinutes(5);
 
     internal static IReadOnlyList<string> ParseTmutilListLocalSnapshots(string output) =>
         output.Split('\n')
@@ -633,27 +647,39 @@ internal static class MacDeletedCollector
         return exit == 0 ? ParseTmutilListLocalSnapshots(stdout).ToList() : new List<string>();
     }
 
-    private static HashSet<string>? EnumerateBounded(string root)
+    // Full Disk Access probe (§11 amendment, verified on real hardware): TCC.db is readable ONLY
+    // by an FDA-holding process, so a tiny read is a reliable, cheap, non-invasive signal. Returns
+    // false only on a definite deny (UnauthorizedAccessException); anything else is inconclusive
+    // (null) and must NOT block the real mount attempt — a probe that blocks a working mount is
+    // worse than no probe.
+    // internal (not private): lets a test pin the "never throws" contract directly.
+    internal static bool? ProbeFullDiskAccess()
     {
-        var set = new HashSet<string>(StringComparer.Ordinal);
+        if (!OperatingSystem.IsMacOS())
+            return null;
+        const string tccDb = "/Library/Application Support/com.apple.TCC/TCC.db";
         try
         {
-            foreach (var entry in Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories))
-            {
-                if (set.Count >= MaxWalkEntries)
-                    return null;
-                set.Add(entry);
-            }
+            using var fs = new FileStream(tccDb, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            Span<byte> buf = stackalloc byte[16];
+            fs.Read(buf);
+            return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // partial walk — treat what was seen as "live", never throw.
-        }
-        return set;
+        catch (UnauthorizedAccessException) { return false; }
+        catch (Exception) { return null; } // inconclusive — proceed and let the mount attempt decide
     }
 
-    private static async Task<List<Fact>> MountOneSnapshotAndDiffAsync(
-        string moduleId, CollectionContext context, string mountPoint, string snapshotName, HashSet<string> live, CancellationToken ct)
+    /// <summary>A path still existing live (as EITHER a file or a directory) means it was not
+    /// deleted — checked directly rather than inferred from a materialized live-tree set, so a
+    /// TCC/permission-blocked live subtree (silently skipped by <see cref="Directory.EnumerateFileSystemEntries"/>'s
+    /// default IgnoreInaccessible) can never be misread as "absent" and fabricate a deletion.</summary>
+    internal static bool StillLive(string livePath) => File.Exists(livePath) || Directory.Exists(livePath);
+
+    // internal (not private): lets the mount-fails-cleanup-still-runs forensic-integrity test call
+    // this directly, since the elevation gate at the top of CollectAsync makes it unreachable via
+    // the public entry point on any unelevated test host.
+    internal static async Task<List<Fact>> MountOneSnapshotAndDiffAsync(
+        string moduleId, CollectionContext context, string mountPoint, string snapshotName, CancellationToken ct)
     {
         var facts = new List<Fact>();
         var mountDir = Path.Combine(context.OutputDirectory, ".forensight-snapshot-mount-" + Guid.NewGuid().ToString("N")[..8]);
@@ -669,32 +695,40 @@ internal static class MacDeletedCollector
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"APFS FileVault snapshot mount-and-diff: mount of snapshot '{snapshotName}' FAILED (exit {exit}" +
                     (stderr.Length > 0 ? $", stderr: '{Truncate(stderr)}'" : "") +
-                    ") — likely SIP/TCC/Full Disk Access denying the mount, or the snapshot already purged.");
+                    ") — most likely Full Disk Access is not granted to this process (the overwhelmingly likely " +
+                    "cause, confirmed on real hardware; SIP does NOT block this mount), or the snapshot has " +
+                    "already been purged. Not certain which — both degrade to this same empty result.");
                 return facts;
             }
             mounted = true;
             context.Footprint.Record(FootprintKind.TargetMount, moduleId,
                 $"APFS FileVault snapshot mount-and-diff: MOUNTED snapshot '{snapshotName}' of '{mountPoint}' READ-ONLY " +
                 $"at '{mountDir}' (mount_apfs -o ro,nobrowse -s). Transient, in-kernel mount-table entry only — zero " +
-                "bytes written to the target's persistent disk; unmounted before this module returns.");
+                "bytes written to the target's persistent disk; unmounted before this module returns. Read-only is " +
+                "KERNEL-ENFORCED (verified on real hardware: a write attempt returns EROFS), not merely this code's " +
+                "discipline — a defect here physically cannot modify the snapshot.");
 
-            var snapshotEntries = EnumerateBounded(mountDir);
-            if (snapshotEntries is null)
-            {
-                context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"APFS FileVault snapshot mount-and-diff: snapshot '{snapshotName}' walk exceeded the " +
-                    $"{MaxWalkEntries}-entry bound — refusing to run away; skipped.");
-                return facts;
-            }
-
-            foreach (var snapPath in snapshotEntries)
+            // Streamed, not materialized — a whole-volume snapshot can be millions of entries.
+            // Diffs each snapshot path against the ONE corresponding live path (StillLive) rather
+            // than a pre-built live set, so an incomplete enumeration can only under-report, never
+            // fabricate a deletion (§ fix: the old HashSet-vs-IgnoreInaccessible false-positive).
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            long examined = 0;
+            var truncated = false;
+            foreach (var snapPath in Directory.EnumerateFileSystemEntries(mountDir, "*", SearchOption.AllDirectories))
             {
                 ct.ThrowIfCancellationRequested();
+                if (sw.Elapsed > SnapshotWalkBudget)
+                {
+                    truncated = true;
+                    break;
+                }
+                examined++;
                 if (Directory.Exists(snapPath))
                     continue;
                 var relative = Path.GetRelativePath(mountDir, snapPath);
                 var livePath = Path.Combine(mountPoint, relative);
-                if (live.Contains(livePath))
+                if (StillLive(livePath))
                     continue;
 
                 FileInfo? fi = null;
@@ -713,6 +747,11 @@ internal static class MacDeletedCollector
                         ["source"] = "APFS mounted-snapshot diff (present in mounted read-only snapshot, absent live) — genuine plaintext via the OS's decrypted read path",
                     }));
             }
+            if (truncated)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"APFS FileVault snapshot mount-and-diff: snapshot '{snapshotName}' walk TRUNCATED after " +
+                    $"{SnapshotWalkBudget.TotalMinutes:0} min ({examined} entries examined) — PARTIAL results kept " +
+                    $"({facts.Count} found so far); more deleted files may exist beyond this point.");
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
