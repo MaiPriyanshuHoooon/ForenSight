@@ -6,8 +6,9 @@ namespace ForenSight.Modules.Crossplatform;
 internal readonly record struct BitLockerVolumeState(
     string Volume, string? ConversionStatus, string? ProtectionStatus, string? EncryptionMethod, bool Active);
 
-/// <summary>One parsed APFS volume from <c>diskutil apfs list</c>.</summary>
-internal readonly record struct ApfsVolumeState(string Name, bool FileVault);
+/// <summary>One parsed APFS volume from <c>diskutil apfs list</c>. <c>Locked</c> is null when the
+/// line has no "(Locked)"/"(Unlocked)" suffix (i.e. not applicable).</summary>
+internal readonly record struct ApfsVolumeState(string Name, bool FileVault, bool? Locked = null);
 
 /// <summary>One parsed LUKS device from <c>lsblk -f</c>.</summary>
 internal readonly record struct LuksDeviceState(string Device, string FsType);
@@ -53,7 +54,10 @@ internal static class FdeStateParsers
             {
                 var value = trimmed["FileVault:".Length..].Trim();
                 var yes = value.StartsWith("Yes", StringComparison.OrdinalIgnoreCase);
-                volumes.Add(new ApfsVolumeState(currentName ?? "(unknown APFS volume)", yes));
+                bool? locked = value.Contains("(Locked)", StringComparison.OrdinalIgnoreCase) ? true
+                    : value.Contains("(Unlocked)", StringComparison.OrdinalIgnoreCase) ? false
+                    : null;
+                volumes.Add(new ApfsVolumeState(currentName ?? "(unknown APFS volume)", yes, locked));
                 currentName = null;
             }
         }

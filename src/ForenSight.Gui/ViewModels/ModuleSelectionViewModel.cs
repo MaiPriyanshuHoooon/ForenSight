@@ -82,6 +82,11 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     [ObservableProperty]
     private bool _captureRam;
 
+    /// <summary>GUI mirror of <c>--recover-filevault-snapshots</c> (Gateway #11 amendment). Same
+    /// posture as <see cref="CaptureRam"/> — not Lab-only.</summary>
+    [ObservableProperty]
+    private bool _recoverFileVaultSnapshots;
+
     /// <summary>Opt-in Lab-mode flags mirroring the Gateway #18 template flag bag (§6.1) / the CLI's
     /// own opt-in flags — GUI checkboxes for the same four, <c>activeNetworkSweep</c>/<c>screenshot</c>
     /// deliberately excluded (no toggle exists for them; ScanRunner's defaults handle it).</summary>
@@ -243,6 +248,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             item.IsEnabled = template.ModuleIdsOrEmpty.Contains(item.Id, StringComparer.OrdinalIgnoreCase);
 
         CaptureRam = template.Flag("captureRam");
+        RecoverFileVaultSnapshots = template.Flag("recoverFileVaultSnapshots");
         // Lab-only flags: never set true while Live mode is active, no matter what the template's own
         // flag bag says — closes the gap a misconfigured/USB-override template could otherwise smuggle
         // a Lab-only flag through with (§4 point 2's "template is a request, never a second access-
@@ -263,6 +269,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         foreach (var m in Modules)
             m.IsEnabled = false;
         CaptureRam = ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
+        RecoverFileVaultSnapshots = false;
         SaveSearchIndex = IndexLicenceBound = false;
         IndexPassphrase = "";
     }

@@ -34,6 +34,9 @@ public sealed class ScanSession
     public bool EncryptionFileTriage { get; set; }
     public bool BitlockerRecoveryKey { get; set; }
 
+    /// <summary>GUI mirror of <c>--recover-filevault-snapshots</c> (Gateway #11 amendment).</summary>
+    public bool RecoverFileVaultSnapshots { get; set; }
+
     /// <summary>Passphrase for a saved search index, or null for no passphrase-keyed index. The
     /// index lands in <see cref="OutputDirectory"/> beside report.html so the Search screen can
     /// open it from the folder the operator already has.</summary>
@@ -66,6 +69,7 @@ public sealed class ScanSession
         CarveUnallocated = false;
         EncryptionFileTriage = false;
         BitlockerRecoveryKey = false;
+        RecoverFileVaultSnapshots = false;
         IndexPassphrase = null;
         IndexLicenceBound = false;
         Result = null;

@@ -245,6 +245,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         var carveUnallocated = _session.CarveUnallocated;
         var encryptionFileTriage = _session.EncryptionFileTriage;
         var bitlockerRecoveryKey = _session.BitlockerRecoveryKey;
+        var recoverFileVaultSnapshots = _session.RecoverFileVaultSnapshots;
         var caseNumber = string.IsNullOrWhiteSpace(_session.CaseNumber) ? null : _session.CaseNumber;
         var indexPassphrase = _session.IndexPassphrase;
         var indexLicenceBound = _session.IndexLicenceBound;
@@ -258,14 +259,14 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         _factPollTimer.Start();
 
         _ = RunAsync(modules, _session.Analyzers, target, output, labMode, captureRam, contentExtraction,
-            carveUnallocated, encryptionFileTriage, bitlockerRecoveryKey, caseNumber, indexPassphrase,
-            indexLicenceBound, progress, footprint, token);
+            carveUnallocated, encryptionFileTriage, bitlockerRecoveryKey, recoverFileVaultSnapshots, caseNumber,
+            indexPassphrase, indexLicenceBound, progress, footprint, token);
     }
 
     private async Task RunAsync(
         IReadOnlyList<ICollectorModule> modules, IReadOnlyList<IAnalyzerModule> analyzers, string target, string output,
         bool labMode, bool captureRam, bool contentExtraction, bool carveUnallocated, bool encryptionFileTriage,
-        bool bitlockerRecoveryKey, string? caseNumber, string? indexPassphrase, bool indexLicenceBound,
+        bool bitlockerRecoveryKey, bool recoverFileVaultSnapshots, string? caseNumber, string? indexPassphrase, bool indexLicenceBound,
         ProgressBroadcaster progress, FootprintLog footprint, CancellationToken token)
     {
         try
@@ -320,7 +321,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     indexExporter: indexExporter,
                     carveUnallocated: carveUnallocated,
                     store: _factStore,
-                    caseNumber: caseNumber),
+                    caseNumber: caseNumber,
+                    recoverFileVaultSnapshots: recoverFileVaultSnapshots),
                 token);
             _session.Result = result;
             // progress.Snapshot.Hits, not the observable Hits property — Hits only updates on the

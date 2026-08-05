@@ -26,6 +26,7 @@ public partial class ModuleSelectionView : UserControl
         switch (border.Tag as string)
         {
             case "ram": vm.CaptureRam = !vm.CaptureRam; break;
+            case "filevault": vm.RecoverFileVaultSnapshots = !vm.RecoverFileVaultSnapshots; break;
             case "content": vm.ContentExtraction = !vm.ContentExtraction; break;
             case "carve": vm.CarveUnallocated = !vm.CarveUnallocated; break;
             case "encryption": vm.EncryptionFileTriage = !vm.EncryptionFileTriage; break;

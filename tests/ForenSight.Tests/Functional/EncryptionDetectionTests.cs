@@ -89,6 +89,27 @@ public sealed class EncryptionDetectionTests
         Assert.Contains(vols, v => v.Name == "ScratchVol" && !v.FileVault);
     }
 
+    // Gateway #11 amendment Q5: locked-vs-unlocked distinction reused from this same parser.
+    [Fact]
+    public void ParseDiskutilApfs_captures_locked_state()
+    {
+        const string output = """
+        Name:                      Locked External (Case-insensitive)
+        FileVault:                 Yes (Locked)
+
+        Name:                      Unlocked External (Case-insensitive)
+        FileVault:                 Yes (Unlocked)
+
+        Name:                      Plain (Case-insensitive)
+        FileVault:                 No
+        """;
+
+        var vols = FdeStateParsers.ParseDiskutilApfs(output);
+        Assert.Contains(vols, v => v.Name == "Locked External" && v.Locked == true);
+        Assert.Contains(vols, v => v.Name == "Unlocked External" && v.Locked == false);
+        Assert.Contains(vols, v => v.Name == "Plain" && v.Locked == null);
+    }
+
     [Fact]
     public void ParseManageBdeStatus_flags_the_encrypted_volume_active_and_the_plain_one_inactive()
     {

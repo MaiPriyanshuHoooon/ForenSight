@@ -175,7 +175,7 @@ public sealed class MacDeletedRecoveryTests
     }
 
     [Fact]
-    public void Returns_empty_off_macos()
+    public async Task Returns_empty_off_macos()
     {
         var ctx = new CollectionContext
         {
@@ -185,7 +185,7 @@ public sealed class MacDeletedRecoveryTests
             Footprint = new FootprintLog(),
             HostOs = HostOs.Linux,
         };
-        var facts = MacDeletedCollector.Collect("crossplatform.deletedfiles", ctx, CancellationToken.None);
+        var facts = await MacDeletedCollector.CollectAsync("crossplatform.deletedfiles", ctx, CancellationToken.None);
         Assert.Empty(facts);
         Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("not a macOS host"));
     }
@@ -198,7 +198,7 @@ public sealed class MacDeletedRecoveryTests
     /// handle is ever opened without elevation.
     /// </summary>
     [Fact]
-    public void Apfs_tier_discloses_elevation_gate_when_unprivileged_on_real_macos_host()
+    public async Task Apfs_tier_discloses_elevation_gate_when_unprivileged_on_real_macos_host()
     {
         if (!OperatingSystem.IsMacOS() || Environment.IsPrivilegedProcess)
             return;
@@ -211,10 +211,81 @@ public sealed class MacDeletedRecoveryTests
             Footprint = new FootprintLog(),
             HostOs = HostOs.MacOS,
         };
-        var facts = MacDeletedCollector.Collect("crossplatform.deletedfiles", ctx, CancellationToken.None);
+        var facts = await MacDeletedCollector.CollectAsync("crossplatform.deletedfiles", ctx, CancellationToken.None);
         Assert.Empty(facts);
         Assert.Contains(ctx.Footprint.Snapshot(),
             e => e.Kind == FootprintKind.Elevation && e.Detail.Contains("needs root"));
+    }
+
+    /// <summary>Real-host check for Q1's folder→device resolve: `diskutil info` needs no elevation,
+    /// so this runs against the actual dev volume regardless of privilege — a genuine end-to-end
+    /// verification of the diskutil parse/walk-up, not just the synthetic ParseDiskutilInfo unit.</summary>
+    [Fact]
+    public async Task ResolveTargetAsync_resolves_a_real_directory_target_on_real_macos_host()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return;
+
+        var ctx = new CollectionContext
+        {
+            TargetPath = System.IO.Path.GetTempPath(),
+            OutputDirectory = System.IO.Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.MacOS,
+        };
+        var resolved = await MacDeletedCollector.ResolveTargetAsync("crossplatform.deletedfiles", ctx, CancellationToken.None);
+        Assert.NotNull(resolved);
+        Assert.StartsWith("/dev/", resolved!.Value.RawDevice);
+        Assert.NotNull(resolved.Value.MountPoint);
+    }
+
+    // ---- Gateway #11 amendment: pure parsers for the folder-resolve + mount tier ------------------
+
+    [Fact]
+    public void ParseDiskutilInfo_reads_container_volname_and_mountpoint()
+    {
+        const string output = """
+           Device Node:               /dev/disk3s5
+           Part of Whole:             disk3
+
+           Volume Name:               Data
+           Mounted:                   Yes
+           Mount Point:               /System/Volumes/Data
+
+           APFS Container:            disk3
+        """;
+
+        var info = MacDeletedCollector.ParseDiskutilInfo(output);
+        Assert.Equal("disk3", info.ContainerRef);
+        Assert.Equal("Data", info.VolumeName);
+        Assert.Equal("/System/Volumes/Data", info.MountPoint);
+    }
+
+    [Fact]
+    public void ParseDiskutilInfo_treats_not_mounted_as_no_mountpoint()
+    {
+        const string output = """
+           Part of Whole:             disk3
+           Mount Point:               Not Mounted
+        """;
+
+        Assert.Null(MacDeletedCollector.ParseDiskutilInfo(output).MountPoint);
+    }
+
+    [Fact]
+    public void ParseTmutilListLocalSnapshots_strips_header_line()
+    {
+        const string output = "Snapshots for disk /:\ncom.apple.TimeMachine.2026-08-05-120000.local\n";
+        var snaps = MacDeletedCollector.ParseTmutilListLocalSnapshots(output);
+        Assert.Single(snaps);
+        Assert.Equal("com.apple.TimeMachine.2026-08-05-120000.local", snaps[0]);
+    }
+
+    [Fact]
+    public void ParseTmutilListLocalSnapshots_empty_when_no_snapshots()
+    {
+        Assert.Empty(MacDeletedCollector.ParseTmutilListLocalSnapshots("Snapshots for disk /:\n"));
     }
 
     // ---- synthetic APFS record/node builders ----------------------------------------------------

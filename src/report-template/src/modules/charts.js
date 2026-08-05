@@ -324,7 +324,7 @@ export function renderFactsTreemap(canvas, { rows, moduleOrder, colorMap }) {
   });
 }
 
-const FOOTPRINT_KIND_LABELS = ["CliChild", "Elevation", "Network", "Other"];
+const FOOTPRINT_KIND_LABELS = ["CliChild", "Elevation", "TargetMount", "Network", "Other"];
 
 /** Shared doughnut body for any small categorical breakdown (UI.md §8 v2.3:
  * one distinct color per category, cycling the series order then

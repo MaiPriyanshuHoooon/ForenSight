@@ -25,11 +25,11 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
 
-    public Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
     {
         // Runtime OS gate (§4): empty set cleanly on an unsupported host, never throw.
         if (!SupportedOs.Contains(context.HostOs))
-            return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
+            return Array.Empty<Fact>();
 
         context.Progress.SetPhase("Artifact Carving");
 
@@ -59,7 +59,20 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         RunTier("Trash/Recycle Bin", () => RecycleTrashCollector.Collect(Id, context, cancellationToken)); // all OS
         RunTier("NTFS $MFT", () => MftDeletedCollector.Collect(Id, context, cancellationToken));            // Windows
         RunTier("ext4 journal", () => LinuxDeletedCollector.Collect(Id, context, cancellationToken));       // Linux
-        RunTier("APFS snapshots", () => MacDeletedCollector.Collect(Id, context, cancellationToken));       // macOS
-        return Task.FromResult<IReadOnlyList<Fact>>(facts);
+
+        // APFS tier is genuinely async (diskutil folder-resolve + opt-in mount-and-diff) — same
+        // per-tier isolation as RunTier, just with an async try/catch since it truly awaits.
+        try
+        {
+            facts.AddRange(await MacDeletedCollector.CollectAsync(Id, context, cancellationToken));
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Deleted-file recovery: APFS snapshots tier aborted on a malformed/hostile artifact ({ex.GetType().Name}) — isolated; other tiers unaffected.");
+        }
+
+        return facts;
     }
 }

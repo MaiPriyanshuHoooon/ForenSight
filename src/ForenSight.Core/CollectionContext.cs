@@ -80,6 +80,11 @@ public sealed class CollectionContext
     /// this flag (CLI <c>--carve-unallocated</c>). Writes carved bodies only to <c>--output/carved/</c>.</summary>
     public bool CarveUnallocatedOptIn { get; init; }
 
+    /// <summary>Opt-in for the Gateway #11 amendment's APFS FileVault snapshot mount-and-diff
+    /// (docs/gateways/deleted-file-recovery-filevault-amendment.md §10). OFF by default, NOT folded
+    /// into <see cref="LabMode"/> — mirrors <see cref="CaptureRamOptIn"/> (CLI <c>--recover-filevault-snapshots</c>).</summary>
+    public bool RecoverFileVaultSnapshotsOptIn { get; init; }
+
     /// <summary>Per-RUN "already footprint-disclosed this run" set for the §9 OCR sidecar tier's
     /// Gateway #7 M1 binary-hash disclosure (<c>OcrSidecarRunner</c>). Deliberately scoped to ONE
     /// <see cref="CollectionContext"/> (one scan), not a process-static field — a GUI/test harness

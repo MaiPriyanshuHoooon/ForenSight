@@ -88,6 +88,16 @@
         </StackPanel>
       </Border>
 
+      <!-- Not Lab-gated, same posture as the RAM card above. -->
+      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding RecoverFileVaultSnapshots}"
+              Padding="18,14" Cursor="Hand" Tag="filevault" Tapped="OnOptionCardTapped">
+        <StackPanel Spacing="6">
+          <CheckBox Content="Recover deleted files from an unlocked FileVault Mac" IsChecked="{Binding RecoverFileVaultSnapshots}" Tapped="OnCheckBoxTapped" />
+          <TextBlock Classes="caption" TextWrapping="Wrap"
+                     Text="Mounts a local Time Machine snapshot read-only to look for files deleted since it was taken, but only if the faster method above found nothing. This briefly adds one mount entry to the machine's mount table (removed automatically when done) — never writes to the disk itself. Off unless you tick it." />
+        </StackPanel>
+      </Border>
+
       <!-- Lab-only opt-in flags — only reachable in Lab Mode. IsLabMode is set by
            MainWindowViewModel from TemplateSelectorViewModel.IsLabMode right before ApplyTemplate
            runs; SetLabMode also zeroes these four the moment mode flips back to Live, so hiding

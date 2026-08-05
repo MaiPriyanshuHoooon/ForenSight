@@ -11,6 +11,9 @@ public enum FootprintKind
     Elevation,
     Network,
     Other,
+
+    /// <summary>A read-only mount/unmount of target state (Gateway #11 amendment §10 Q4).</summary>
+    TargetMount,
 }
 
 /// <summary>An immutable record of one unavoidable side effect the tool caused on the host.</summary>

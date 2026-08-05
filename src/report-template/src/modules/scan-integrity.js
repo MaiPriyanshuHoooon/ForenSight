@@ -4,10 +4,11 @@ import { countFootprintByKind, footprintElapsedMinutes, footprintCumulative } fr
 import { renderFootprintDoughnut, renderFootprintPolar, renderFootprintBar, renderTimelineScatter, renderTimelineStepped } from "./charts.js";
 import { categoricalSeriesColors } from "./theme.js";
 
-const KIND_ORDER = ["CliChild", "Elevation", "Network", "Other"];
+const KIND_ORDER = ["CliChild", "Elevation", "TargetMount", "Network", "Other"];
 const KIND_LABEL = {
   CliChild: "CLI child process",
   Elevation: "Elevation used",
+  TargetMount: "Target mount",
   Network: "Network egress",
   Other: "Other side effect",
 };

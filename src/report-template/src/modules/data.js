@@ -152,7 +152,7 @@ export function countFactsBySubArtifact(facts) {
   return [...counts.entries()].sort((a, b) => b[1] - a[1]);
 }
 
-const FOOTPRINT_KIND_ORDER = ["CliChild", "Elevation", "Network", "Other"];
+const FOOTPRINT_KIND_ORDER = ["CliChild", "Elevation", "TargetMount", "Network", "Other"];
 
 export function countFootprintByKind(entries) {
   const counts = new Map(FOOTPRINT_KIND_ORDER.map((k) => [k, 0]));

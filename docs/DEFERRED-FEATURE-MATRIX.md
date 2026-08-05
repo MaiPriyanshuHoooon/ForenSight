@@ -99,8 +99,8 @@ be built. Every other row is queued for the feature-completion pass.
 
 | Feature | What it does | Technical requirement | Priority |
 |---|---|---|---|
-| 🔴 Ship the acquirers | Actually makes memory capture work at all | Vendor AVML (Linux, MIT) and WinPmem (Windows, Apache-2.0) as embedded/sidecar binaries. **Everything else in this gateway is blocked on this** | 🔥 Critical |
-| 🔴 Acquirer output mode | Stops a capture silently producing an empty file | Reconcile AVML's positional-file output against the current stdout-streaming assumption (AVML reads `-` as a *filename*, so stdout is empty → 0-byte image). WinPmem `-o -` unverified. Interim: a 0-byte capture degrades rather than faking success | 🔥 Critical |
+| ✅ Ship the acquirers | ~~Actually makes memory capture work at all~~ | **DONE (verified 2026-08-05).** AVML (Linux x86-64 ELF, 7.5 MB) and WinPmem (Windows x86-64 PE, 5.2 MB) are embedded at `src/ForenSight.Modules/Resources/{avml,winpmem.exe}` and their SHA-256s match the Ed25519-signed `forensight-acquirers.manifest` exactly | ~~🔥 Critical~~ |
+| ✅ Acquirer output mode | ~~Stops a capture silently producing an empty file~~ | **DONE (verified 2026-08-05).** The stdout-streaming assumption is gone: AVML uses positional dest (`avml [--compress] <dest>`) and WinPmem uses `--format raw -o <dest>` (`RamAcquisitionModule.cs:131,153`); `MemoryAcquirerRunner` hashes the *persisted file* (`:225`), with the 0-byte floor retained as a safety net | ~~🔥 Critical~~ |
 | 🔴 Real RAM-size probe | Stops the tool refusing a capture it could have done | Probe `hw.memsize` / `/proc/meminfo` / `GlobalMemoryStatusEx`. Today's `GC.GetGCMemoryInfo()` under-reports under a cgroup limit and can drive a hard refusal | 🟠 High |
 | 🔴 Capture manifest UI | Lets the investigator open the memory image from the report | Render manifest facts plus a sibling-file `<a download>` link. Multi-GB images cannot be embedded in the single-file HTML | 🟠 High |
 | 🔴 Driver footprint fields | Proves in court exactly what the kernel driver did | Structured service name, driver load **and unload** timestamps, `HKLM\...\Services` / `/proc/modules` delta, post-capture "driver unloaded" entry. Only the load side is disclosed today, in prose | 🟠 High |
@@ -197,13 +197,25 @@ be built. Every other row is queued for the feature-completion pass.
 
 | Priority | Count | The short version |
 |---|---|---|
-| 🔥 Critical | 6 | RAM acquisition cannot run at all (no acquirer binaries, unresolved output mode); licensing still trusts a dev key with a public private-half; hash/keyword databases are empty; deleted-file recovery finds nothing on an encrypted Mac |
+| ✅ Done | 2 | Gateway #7's two 🔥 rows — acquirer binaries vendored + output mode reconciled — were **already built** and the ledger was stale (corrected 2026-08-05) |
+| 🔥 Critical | 4 | Licensing still trusts a dev key whose private half is generatable; hash/keyword databases are empty; deleted-file recovery finds nothing on an encrypted Mac (Gateway #11 amendment APPROVED 2026-08-05, in build) |
 | 🟠 High | 24 | Genuine capability gaps against tier-1 tools — browser secrets, deleted history, NSRL-scale hashsets, fragmented carving, EVTX, encrypted-content reach |
 | 🟡 Medium | 26 | Depth, hardening and native-read work |
 | 🔵 Low | 19 | Polish and defensive-only items |
 | ➖ Boundary | 4 | Permanent — do not build |
-| **Total** | **79** | 75 queued, 4 permanently out of scope |
+| **Total** | **79** | 73 queued, 2 done, 4 permanently out of scope |
 
-**Suggested order:** every 🔥 first (they are the four "the feature does not actually work yet"
+**Suggested order:** every 🔥 first (they are the "the feature does not actually work yet"
 clusters), then Gateway #14 since its review is already drafted and waiting, then the 🟠 rows
 grouped by gateway so one round touches one subsystem.
+
+> ⚠️ **This ledger drifts.** Two of the six 🔥 rows were found already-built on 2026-08-05 — the doc
+> had not been updated since commit `78b9f4c`. **Verify a row against current code before planning
+> work against it.** The 🟠 tier has not been re-audited and likely contains the same drift.
+
+> **Note on the two remaining non-code criticals.** *Real signing keys* cannot be completed in this
+> repo by design — the Ed25519 private half must be generated on an offline signing station and never
+> enter version control; what belongs here is the **Release guard** that makes shipping the dev key
+> impossible. *Ship the databases* needs real NSRL / abuse.ch / YARA / OUI downloads plus a licence
+> review — a provisioning session, not a coding one. Realistically the critical tier closes with
+> **FileVault recovery + the release guard**, with the other two tracked as packaging checklist items.

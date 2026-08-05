@@ -109,6 +109,14 @@ var carveUnallocatedOption = new Option<bool>("--carve-unallocated")
                   "block device, or file) for file signatures and carves bodies (no filenames) into " +
                   "--output/carved/, each hashed. Slow + false-positive-heavy; off by default.",
 };
+var recoverFileVaultSnapshotsOption = new Option<bool>("--recover-filevault-snapshots")
+{
+    Description = "OPT-IN: macOS APFS FileVault snapshot mount-and-diff (Gateway #11 amendment). " +
+                  "Mounts a local Time Machine snapshot READ-ONLY (a reversible, non-disk-persistent " +
+                  "target mount-table mutation, fully disclosed) ONLY when the zero-footprint raw-device " +
+                  "tier — which always runs first — recovered nothing. NOT folded into --lab. Off by " +
+                  "default; never runs in the default pass.",
+};
 var caseNumberOption = new Option<string?>("--case-number")
 {
     // REQUIRED, matching the GUI: a forensic scan should never produce a report that cannot be
@@ -168,6 +176,7 @@ scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(carveUnallocatedOption);
+scanCommand.Options.Add(recoverFileVaultSnapshotsOption);
 scanCommand.Options.Add(caseNumberOption);
 scanCommand.Options.Add(licenseOption);
 scanCommand.Options.Add(exportIndexOption);
@@ -192,6 +201,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var captureRam = parseResult.GetValue(captureRamOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
+        var recoverFileVaultSnapshots = parseResult.GetValue(recoverFileVaultSnapshotsOption);
         var caseNumber = parseResult.GetValue(caseNumberOption);
         // Same rule the GUI enforces, from the same place — a case number the GUI would reject must
         // not slip in through the CLI. `Required = true` above only guarantees the flag is present;
@@ -287,6 +297,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             captureRam = captureRam || resolvedTemplate.Flag("captureRam");
             contentExtraction = contentExtraction || resolvedTemplate.Flag("contentExtraction");
             carveUnallocated = carveUnallocated || resolvedTemplate.Flag("carveUnallocated");
+            recoverFileVaultSnapshots = recoverFileVaultSnapshots || resolvedTemplate.Flag("recoverFileVaultSnapshots");
             exportIndex = exportIndex || resolvedTemplate.Flag("exportIndex");
 
             // Keyword-rule handoff (§6.1 point 4 / project brief point 6): NOT consumed at scan
@@ -386,7 +397,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var result = await ScanRunner.RunAsync(
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
             encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
-            indexExporter, carveUnallocated, caseNumber: caseNumber);
+            indexExporter, carveUnallocated, caseNumber: caseNumber, recoverFileVaultSnapshots: recoverFileVaultSnapshots);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");
