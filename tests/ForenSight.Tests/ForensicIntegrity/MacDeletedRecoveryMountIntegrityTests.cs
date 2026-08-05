@@ -86,7 +86,7 @@ public sealed class MacDeletedRecoveryMountIntegrityTests : IAsyncLifetime
         };
 
         var facts = await MacDeletedCollector.MountOneSnapshotAndDiffAsync(
-            "crossplatform.deletedfiles", context, _targetDir, "synthetic-snapshot-name", CancellationToken.None);
+            "crossplatform.deletedfiles", context, _targetDir, null, "synthetic-snapshot-name", CancellationToken.None);
 
         Assert.Empty(facts);
 

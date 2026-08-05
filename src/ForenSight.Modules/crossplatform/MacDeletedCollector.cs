@@ -155,7 +155,7 @@ internal static class MacDeletedCollector
         foreach (var snap in snapshots)
         {
             ct.ThrowIfCancellationRequested();
-            facts.AddRange(await MountOneSnapshotAndDiffAsync(moduleId, context, resolved.MountPoint, snap, ct));
+            facts.AddRange(await MountOneSnapshotAndDiffAsync(moduleId, context, resolved.MountPoint, resolved.TargetSubPath, snap, ct));
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -544,7 +544,21 @@ internal static class MacDeletedCollector
 
     /// <summary>Raw container device for the existing raw tier, plus (if resolved via a folder target)
     /// the live mount point + volume name the mount tier needs.</summary>
-    internal readonly record struct ResolvedTarget(string RawDevice, string? MountPoint, string? VolumeName);
+    /// <param name="TargetSubPath">--target's path relative to MountPoint, or null when --target IS the volume root.</param>
+    internal readonly record struct ResolvedTarget(string RawDevice, string? MountPoint, string? VolumeName, string? TargetSubPath = null);
+
+    /// <summary>--target relative to the volume mount point, or null for the volume root itself. Scopes the
+    /// snapshot walk so the time budget is spent where the investigator pointed, not on /System.</summary>
+    internal static string? RelativeTargetSubPath(string mountPoint, string fullTarget)
+    {
+        var rel = Path.GetRelativePath(mountPoint, fullTarget);
+        if (rel is not ("." or "") && !rel.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(rel))
+            return rel;
+        // macOS firmlink: /Users/x is PHYSICALLY <DataMount>/Users/x (same inode) but is presented under
+        // the System volume's /, so GetRelativePath escapes with "..". Map by stripping the leading slash.
+        var firmlinked = fullTarget.TrimStart('/');
+        return firmlinked.Length > 0 && Directory.Exists(Path.Combine(mountPoint, firmlinked)) ? firmlinked : null;
+    }
 
     internal static async Task<ResolvedTarget?> ResolveTargetAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
@@ -554,9 +568,31 @@ internal static class MacDeletedCollector
         if (!Directory.Exists(target))
             return null;
 
-        // `diskutil info` only resolves an actual mountpoint, not an arbitrary subdirectory — walk up
-        // to the nearest ancestor it recognizes (bounded; a real path has a finite depth).
-        var candidate = Path.GetFullPath(target);
+        var full = Path.GetFullPath(target);
+
+        // `stat -f %Sd` names the device ACTUALLY holding the path. Required on modern macOS: walking up
+        // to the nearest diskutil-recognised ancestor lands on '/' (the System volume), but /Users is
+        // physically on the Data volume via firmlink — so the walk-up resolves the WRONG volume.
+        var (sexit, sout, _) = await SafeRunAsync(moduleId, context, "/usr/bin/stat",
+            new[] { "-f", "%Sd", full }, "APFS Device Resolve", ct);
+        var dev = sexit == 0 ? sout.Trim() : "";
+        if (dev.StartsWith("disk", StringComparison.Ordinal) && dev.All(c => char.IsLetterOrDigit(c)))
+        {
+            var (dexit, dout, _) = await SafeRunAsync(moduleId, context, "/usr/sbin/diskutil",
+                new[] { "info", "/dev/" + dev }, "APFS Folder Resolve", ct);
+            if (dexit == 0 && ParseDiskutilInfo(dout) is { ContainerRef: { Length: > 0 } cref, MountPoint: { Length: > 0 } mp } di)
+            {
+                var sub = RelativeTargetSubPath(mp, full);
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"APFS recovery: target '{context.TargetPath}' resolved via 'stat -f %Sd' → /dev/{dev} → container " +
+                    $"/dev/{cref}, volume '{di.VolumeName}' mounted at '{mp}'" +
+                    (sub is null ? " (target IS the volume root)." : $", target subtree '{sub}'."));
+                return new ResolvedTarget($"/dev/{cref}", mp, di.VolumeName, sub);
+            }
+        }
+
+        // Fallback: walk up to the nearest ancestor `diskutil info` recognises (bounded).
+        var candidate = full;
         for (int guard = 0; guard < 64; guard++)
         {
             var (exit, stdout, _) = await SafeRunAsync(moduleId, context, "/usr/sbin/diskutil",
@@ -569,7 +605,9 @@ internal static class MacDeletedCollector
                     context.Footprint.Record(FootprintKind.Other, moduleId,
                         $"APFS recovery: folder target '{context.TargetPath}' resolved via 'diskutil info {candidate}' " +
                         $"→ container /dev/{containerRef}" + (info.MountPoint is null ? "" : $", mount point '{info.MountPoint}'") + ".");
-                    return new ResolvedTarget($"/dev/{containerRef}", info.MountPoint ?? candidate, info.VolumeName);
+                    var mount = info.MountPoint ?? candidate;
+                    return new ResolvedTarget($"/dev/{containerRef}", mount, info.VolumeName,
+                        RelativeTargetSubPath(mount, Path.GetFullPath(target)));
                 }
             }
             var parent = Path.GetDirectoryName(candidate.TrimEnd(Path.DirectorySeparatorChar));
@@ -679,7 +717,7 @@ internal static class MacDeletedCollector
     // this directly, since the elevation gate at the top of CollectAsync makes it unreachable via
     // the public entry point on any unelevated test host.
     internal static async Task<List<Fact>> MountOneSnapshotAndDiffAsync(
-        string moduleId, CollectionContext context, string mountPoint, string snapshotName, CancellationToken ct)
+        string moduleId, CollectionContext context, string mountPoint, string? targetSubPath, string snapshotName, CancellationToken ct)
     {
         var facts = new List<Fact>();
         var mountDir = Path.Combine(context.OutputDirectory, ".forensight-snapshot-mount-" + Guid.NewGuid().ToString("N")[..8]);
@@ -694,10 +732,7 @@ internal static class MacDeletedCollector
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"APFS FileVault snapshot mount-and-diff: mount of snapshot '{snapshotName}' FAILED (exit {exit}" +
-                    (stderr.Length > 0 ? $", stderr: '{Truncate(stderr)}'" : "") +
-                    ") — most likely Full Disk Access is not granted to this process (the overwhelmingly likely " +
-                    "cause, confirmed on real hardware; SIP does NOT block this mount), or the snapshot has " +
-                    "already been purged. Not certain which — both degrade to this same empty result.");
+                    (stderr.Length > 0 ? $", stderr: '{Truncate(stderr)}'" : "") + ") — " + ExplainMountFailure(stderr));
                 return facts;
             }
             mounted = true;
@@ -712,10 +747,18 @@ internal static class MacDeletedCollector
             // Diffs each snapshot path against the ONE corresponding live path (StillLive) rather
             // than a pre-built live set, so an incomplete enumeration can only under-report, never
             // fabricate a deletion (§ fix: the old HashSet-vs-IgnoreInaccessible false-positive).
+            // Walk only --target's subtree, not the whole volume: on a real disk the time budget would
+            // otherwise be spent in /System and never reach /Users, where the evidence is.
+            var walkRoot = targetSubPath is null ? mountDir : Path.Combine(mountDir, targetSubPath);
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                targetSubPath is null
+                    ? $"APFS FileVault snapshot mount-and-diff: SCOPE — walking the ENTIRE snapshot ('{mountDir}'), because --target is the volume root. On a large volume the time budget may truncate before reaching user data; point --target at a narrower path to focus the search."
+                    : $"APFS FileVault snapshot mount-and-diff: SCOPE — walking ONLY '{targetSubPath}' inside the snapshot (from --target '{context.TargetPath}'). Deleted files OUTSIDE this subtree are NOT examined and are not reported either way.");
+
             var sw = System.Diagnostics.Stopwatch.StartNew();
             long examined = 0;
             var truncated = false;
-            foreach (var snapPath in Directory.EnumerateFileSystemEntries(mountDir, "*", SearchOption.AllDirectories))
+            foreach (var snapPath in Directory.EnumerateFileSystemEntries(walkRoot, "*", SearchOption.AllDirectories))
             {
                 ct.ThrowIfCancellationRequested();
                 if (sw.Elapsed > SnapshotWalkBudget)
@@ -777,6 +820,26 @@ internal static class MacDeletedCollector
     }
 
     private static string Truncate(string s) => s.Trim() is { Length: > 200 } t ? t[..200] + "…" : s.Trim();
+
+    /// <summary>Explains a mount failure from what the OS ACTUALLY said, never asserting a cause stderr contradicts.</summary>
+    internal static string ExplainMountFailure(string stderr)
+    {
+        if (stderr.Contains("not permitted", StringComparison.OrdinalIgnoreCase))
+            return "the OS denied permission. On real hardware this is Full Disk Access not being granted to this " +
+                   "process (SIP does NOT block this mount — verified). Grant Full Disk Access in System Settings > " +
+                   "Privacy & Security to this binary, or to the terminal running it, then re-run. FIXABLE OPERATOR " +
+                   "CONDITION — this is NOT a 'no deleted files found' result.";
+        if (stderr.Contains("busy", StringComparison.OrdinalIgnoreCase))
+            return "the volume is already mounted/in use (Resource busy). This usually means the resolved volume is " +
+                   "the live root rather than the data volume holding the target. NOT a permissions problem and NOT " +
+                   "a 'nothing was deleted' result.";
+        if (stderr.Contains("No such file", StringComparison.OrdinalIgnoreCase) || stderr.Contains("not found", StringComparison.OrdinalIgnoreCase))
+            return "the snapshot no longer exists — macOS purges local snapshots (typically ~24h, sooner under disk " +
+                   "pressure) and one may have been purged between listing and mounting. No evidence conclusion follows.";
+        return "cause not determinable from the OS error above. Candidates: Full Disk Access not granted, or the " +
+               "snapshot was purged between listing and mounting. Stated as uncertain rather than guessed — this is " +
+               "NOT a 'no deleted files found' result.";
+    }
 
     private static void TryDeleteDir(string path)
     {
