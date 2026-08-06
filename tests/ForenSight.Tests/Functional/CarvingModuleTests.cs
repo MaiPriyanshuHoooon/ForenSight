@@ -98,29 +98,37 @@ public sealed class CarvingModuleTests
     }
 
     /// <summary>
-    /// REGRESSION (code-review gate MUST-FIX #1): a target at/over the in-memory read cap must degrade
-    /// gracefully — truncate to the cap window and carve it — never overflow. The cap used to be
-    /// <c>2L*1024*1024*1024</c> (exactly 2^31, i.e. <c>int.MaxValue + 1</c>), so <c>(int)Math.Min(...)</c>
-    /// wrapped negative and <c>new byte[toRead]</c> threw <see cref="OverflowException"/> for every image
-    /// &gt;= 2 GiB and every raw device (unknown length). The cap is now &lt; int.MaxValue; this pins the
-    /// no-throw contract at the old boundary.
+    /// REGRESSION: a target at/past 2 GiB must carve cleanly. The module used to read the target into one
+    /// <c>byte[]</c> capped at <c>2L*1024*1024*1024</c> (exactly <c>int.MaxValue + 1</c>), so
+    /// <c>(int)Math.Min(...)</c> wrapped negative and the allocation threw <see cref="OverflowException"/>
+    /// for every image &gt;= 2 GiB and every raw device. Carving now streams, so no int-sized buffer of the
+    /// target exists at all — and a planted object PAST the old 2 GiB cap must be found, not silently
+    /// dropped as "truncated to the round-1 window".
     /// </summary>
     [Fact]
-    public async Task Target_over_cap_truncates_without_overflow()
+    public async Task Target_past_the_old_two_gib_cap_is_streamed_and_carved_not_truncated()
     {
         using var target = new TempDirectory();
         using var output = new TempDirectory();
         var targetFile = Path.Combine(target.Path, "huge.img");
 
-        // Sparse file: SetLength reports a 2 GiB length without writing 2 GiB of real bytes.
+        var jpeg = MakeJpeg();
+        const long plantAt = 2L * 1024 * 1024 * 1024 + 4096; // past the old cap AND past int.MaxValue
+        // Sparse file: SetLength reserves the range without writing real bytes, so this costs no disk.
         await using (var fs = new FileStream(targetFile, FileMode.Create, FileAccess.Write))
-            fs.SetLength(2L * 1024 * 1024 * 1024); // over the cap — the old overflow boundary
+        {
+            fs.SetLength(plantAt + jpeg.Length);
+            fs.Seek(plantAt, SeekOrigin.Begin);
+            await fs.WriteAsync(jpeg);
+        }
 
         var ctx = NewContext(targetFile, output.Path, labMode: true, carveOptIn: true);
-
-        // Must complete without throwing (previously threw OverflowException here).
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
-        Assert.NotNull(facts); // all-zero sparse bytes carve nothing, but the module returns cleanly
+
+        var fact = Assert.Single(facts);
+        Assert.Equal("0x" + plantAt.ToString("x"), fact.Fields["offset"]);
+        var carvedFile = Assert.Single(Directory.GetFiles(Path.Combine(output.Path, "carved")));
+        Assert.Equal(jpeg, await File.ReadAllBytesAsync(carvedFile));
     }
 
     // ---- helpers --------------------------------------------------------------------------------

@@ -104,6 +104,94 @@ public sealed class SignatureCarverTests
         Assert.Equal(12, hit.Length); // header(2) + remaining 10 bytes, not MaxBytes
     }
 
+    // ---- streaming / chunk-boundary ---------------------------------------------------------------
+    // The failure mode this whole streaming rewrite risks: a header landing near a window edge, or a body
+    // outrunning the window, silently carving a TRUNCATED file that still looks like a legitimate partial
+    // recovery. These tests hash-compare against the planted original, so truncation cannot pass.
+
+    [Theory]
+    // Header exactly at / straddling / just past the window edge, plus mid-window as the control.
+    [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(7)]
+    [InlineData(8)] [InlineData(100)] [InlineData(204)] [InlineData(205)] [InlineData(512)]
+    public void Carves_whole_object_when_its_header_lands_N_bytes_before_a_window_boundary(int bytesBeforeBoundary)
+    {
+        const int window = 1024;
+        var jpeg = MakeBlob(JpegHeader, 200, JpegFooter); // 205 bytes
+        int start = window - bytesBeforeBoundary;
+        var data = Concat(Noise(start), jpeg, Noise(window));
+
+        var hit = Assert.Single(
+            SignatureCarver.Carve(data, SignatureCarver.DefaultSignatures(), 100, long.MaxValue, windowBytes: window),
+            h => h.Signature.Extension == "jpg");
+
+        Assert.Equal(start, hit.Offset);
+        Assert.Equal(jpeg.Length, hit.Length);
+        Assert.Equal(jpeg, data.AsSpan((int)hit.Offset, hit.Length).ToArray()); // byte-exact, not just "a plausible length"
+    }
+
+    [Fact]
+    public void Carves_object_whose_body_outruns_the_window_via_the_targeted_forward_footer_search()
+    {
+        // Body is ~5x the window, so the footer is nowhere near the detection window — the carver must
+        // stream forward to find it rather than give up (0 hits) or stop at the window edge (truncation).
+        const int window = 1024;
+        var jpeg = MakeBlob(JpegHeader, 5000, JpegFooter);
+        var data = Concat(Noise(300), jpeg, Noise(300));
+
+        var hit = Assert.Single(
+            SignatureCarver.Carve(data, SignatureCarver.DefaultSignatures(), 100, long.MaxValue, windowBytes: window),
+            h => h.Signature.Extension == "jpg");
+
+        Assert.Equal(300, hit.Offset);
+        Assert.Equal(jpeg, data.AsSpan((int)hit.Offset, hit.Length).ToArray());
+    }
+
+    [Fact]
+    public void Footer_straddling_a_forward_read_boundary_is_still_found()
+    {
+        // The two-byte EOI is planted to span the seam between forward reads #1 and #2 of the footer search:
+        // detection window is [0,1024), so the forward search starts at 1023 and read #1 covers [1023,2047).
+        // Footer at 2046..2047 therefore straddles that seam — only the overlap carry finds it.
+        const int window = 1024;
+        int bodyLen = 2046 - JpegHeader.Length;
+        var jpeg = MakeBlob(JpegHeader, bodyLen, JpegFooter);
+        var data = Concat(jpeg, Noise(window * 2));
+
+        var hit = Assert.Single(
+            SignatureCarver.Carve(data, SignatureCarver.DefaultSignatures(), 100, long.MaxValue, windowBytes: window),
+            h => h.Signature.Extension == "jpg");
+        Assert.Equal(jpeg, data.AsSpan((int)hit.Offset, hit.Length).ToArray());
+    }
+
+    [Fact]
+    public void Objects_spread_across_many_windows_are_all_found()
+    {
+        const int window = 512;
+        var jpeg = MakeBlob(JpegHeader, 40, JpegFooter);
+        var parts = new List<byte[]>();
+        for (int i = 0; i < 12; i++) { parts.Add(Noise(300 + i * 37)); parts.Add(jpeg); } // drifting alignment
+        var data = Concat(parts.ToArray());
+
+        var hits = SignatureCarver.Carve(data, SignatureCarver.DefaultSignatures(), 100, long.MaxValue, windowBytes: window)
+            .Where(h => h.Signature.Extension == "jpg").ToList();
+
+        Assert.Equal(12, hits.Count);
+        Assert.All(hits, h => Assert.Equal(jpeg, data.AsSpan((int)h.Offset, h.Length).ToArray()));
+    }
+
+    [Fact]
+    public void Unknown_surface_length_streams_until_eof_instead_of_scanning_nothing()
+    {
+        // A raw character device reports no length; the carver is handed 0 and must still carve.
+        var jpeg = MakeBlob(JpegHeader, 100, JpegFooter);
+        var data = Concat(Noise(64), jpeg, Noise(64));
+
+        var hit = Assert.Single(
+            SignatureCarver.Carve(new MemoryStream(data), 0, SignatureCarver.DefaultSignatures(), 100, long.MaxValue, windowBytes: 128),
+            h => h.Signature.Extension == "jpg");
+        Assert.Equal(jpeg, data.AsSpan((int)hit.Offset, hit.Length).ToArray());
+    }
+
     // ---- helpers --------------------------------------------------------------------------------
 
     private static byte[] MakeBlob(byte[] header, int bodyLen, byte[] footer)

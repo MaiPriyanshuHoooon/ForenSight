@@ -86,43 +86,44 @@ healthy, which is the failure mode CLAUDE.md's Real-Host Verification Gate exist
 
 ---
 
-## P3 — Carving depth (#12) — PLAN DRAFTED 2026-08-06, not started
+## P3 — Carving depth (#12) — step 1 of 3 DONE 2026-08-07
 
-Round 1 ships, but with three ceilings that together mean "recovers small, contiguous files from a
-small image". **All three trace to one root cause**, found by reading the code 2026-08-06:
-`SignatureCarver.Carve` takes a `byte[]`, and `CarvingModule.ReadTarget` (`:118`) materializes up to
-`ReadCapBytes` = 2 GB into it. Everything else follows from that input type.
+Round 1 shipped with three ceilings that together meant "recovers small, contiguous files from a
+small image". **All three traced to one root cause**: `SignatureCarver.Carve` took a `byte[]`, and
+`CarvingModule.ReadTarget` materialized up to `ReadCapBytes` = 2 GB into it.
 
 **Forced dependency order — do NOT reorder:**
 
-### 1. Streaming device carve (do first)
-Change `Carve`'s input from `byte[]` to a `Stream`/chunked reader. Doing either item below first
-means writing it twice against the wrong input type.
+### 1. Streaming device carve — ✅ DONE 2026-08-07
+`Carve` now takes a `Stream` + surface length (or `<= 0` for a device that reports none, scanning to
+the first short read). `ReadCapBytes` is gone; no buffer of the target exists. Design as drafted:
+sliding window with `maxHeader - 1` overlap for DETECTION, targeted forward stream with a
+`footer - 1` carry for FOOTER SEARCH, and chunked copy-while-hashing for EXTRACTION, so a 500 MB
+SQLite body never lands in RAM. `maxFiles` / `maxTotalBytes` still bound the run — and hitting either
+is now disclosed in the footprint log ("the surface past the last carved offset was NOT scanned"),
+which it silently wasn't before.
 
-**The hard part is chunk boundaries, and it fails silently.** `DetermineLength` (`:129`) currently
-footer-searches inside `data`; with chunks, a JPEG whose header sits 100 bytes before a boundary has
-its footer in the next chunk. Naive chunking truncates it into a file that still *looks* like a valid
-partial carve — indistinguishable from a legitimately-incomplete recovery, which is this codebase's
-signature failure mode.
+Two follow-on changes the rewrite forced:
+- **Validators take `(prefix ≤ 64 B, length)`, not the whole body** — materializing a body to run
+  `len >= 512` defeats the point. Every curated validator only ever needed those two things.
+- **`SearchValues<byte>.IndexOfAny` for the header-byte skip.** Byte-at-a-time made the scan loop the
+  whole cost at device scale; measured 23 s → 1 s on the 2 GiB test alone.
 
-Design: rolling buffer with overlap ≥ max header length for DETECTION; when a body outruns the
-buffer, fall back to a targeted forward stream from that offset for EXTRACTION. Keep the existing
-`maxFiles` / `maxTotalBytes` bounds; they still apply per run.
-
-**Must-have test:** plant a known file so its header lands N bytes before a chunk boundary, for
-N across the boundary region, and assert the carved bytes hash-match the original. A test that only
-carves from mid-chunk proves nothing about the bug this introduces.
+**Real-host verified 2026-08-07** (CLI, `Release`, real binary): 3 GiB sparse image, 4 objects planted
+at deliberately hostile offsets — 12 bytes before the 8 MiB window boundary, at `0x80001000` (past
+the old 2 GiB cap, i.e. invisible before this change), and near end-of-surface. All 4 recovered, all
+4 SHA-256 byte-exact against the planted originals, 2.5 s wall including process start.
 
 ### 2. Free-space-only scan (second — biggest speed win)
 Rides on streaming: read the filesystem allocation bitmap and stream ONLY the free extents instead of
 the whole device. Same scan loop, different input ranges. Do not attempt before streaming exists.
 
 ### 3. Fragmented-file carve (last, hardest)
-Needs both of the above plus per-format structural reassembly. Round 1 recovers only a fragmented
+Needs both of the above plus per-format structural reassembly. Still recovers only a fragmented
 file's first fragment.
 
-**Effort:** ~400 lines across `SignatureCarver.cs` + `CarvingModule.cs`. Start it with a fresh
-context — this is evidence-recovery code whose failure mode is silently truncated output.
+**Remaining effort:** steps 2–3 only. Start each with a fresh context — this is evidence-recovery
+code whose failure mode is silently truncated output.
 
 ---
 

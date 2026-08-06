@@ -15,16 +15,16 @@ namespace ForenSight.Modules.Crossplatform;
 /// needed to read a raw device (a file/image target does not). Writes carved bodies ONLY to
 /// <c>--output/carved/</c> (§3), each hashed (SHA-256 + MD5); emits one neutral FACT per carved object.
 ///
-/// Round-1 scope (disclosed): the <see cref="SignatureCarver"/> validated-signature engine over a capped
-/// in-memory buffer of the target. Deferred: fragmentation-aware reconstruction, allocation-map-guided
-/// free-space-only scanning, and streaming carving of multi-hundred-GB raw devices.
+/// Round-2 scope (disclosed): the <see cref="SignatureCarver"/> validated-signature engine STREAMED over the
+/// whole target — no in-memory cap, so multi-hundred-GB devices are carved end to end. Deferred:
+/// fragmentation-aware reconstruction and allocation-map-guided free-space-only scanning.
 /// </summary>
 public sealed class CarvingModule : ICollectorModule
 {
     private const string Sub = "Carved File";
     private const int MaxFiles = 50_000;
     private const long MaxTotalBytes = 5L * 1024 * 1024 * 1024;  // 5 GB carved-output ceiling
-    private const long ReadCapBytes = 2000L * 1024 * 1024;       // in-memory scan window (round-1); < int.MaxValue so the byte[] length can't overflow
+    private const int CopyChunkBytes = 1024 * 1024;              // extraction granularity — bodies never materialize whole
 
     public string Id => "crossplatform.carving";
     public string DisplayName => "Carved Files";
@@ -56,40 +56,46 @@ public sealed class CarvingModule : ICollectorModule
             return Array.Empty<Fact>();
         }
 
-        var (buffer, truncated, elevatedRaw) = ReadTarget(context, cancellationToken);
-        if (buffer is null)
+        var (stream, length, elevatedRaw) = OpenTarget(context);
+        if (stream is null)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
                 $"Carving: target '{context.TargetPath}' is not a readable file or device — point --target at a " +
                 "disk image, a block device, or a file to carve. Skipped.");
             return Array.Empty<Fact>();
         }
+        await using var _ = stream;
 
         context.Progress.SetPhase("Artifact Carving");
         context.Footprint.Record(elevatedRaw ? FootprintKind.Elevation : FootprintKind.Other, Id,
-            $"Carving: scanning {buffer.Length:N0} bytes of '{context.TargetPath}'" +
-            (truncated ? $" (TRUNCATED to the {ReadCapBytes:N0}-byte round-1 in-memory window — a larger target " +
-                         "is only partially carved until streaming carve lands)" : "") +
+            $"Carving: streaming {(length > 0 ? $"{length:N0} bytes" : "the full surface (size not reported by the device)")} " +
+            $"of '{context.TargetPath}'" +
             (elevatedRaw ? "; raw device read (elevated) — read-only, no atime mutation" : "") +
-            ". Full-surface scan (allocation-aware free-space-only prioritisation is a later round); carved " +
-            "bodies + SHA-256/MD5 written ONLY to --output/carved/, never the target.");
+            ". Sliding-window scan with header-length overlap and targeted forward footer search, so objects " +
+            "spanning window boundaries are carved whole; the whole surface is scanned (allocation-aware " +
+            "free-space-only prioritisation is a later round). Carved bodies + SHA-256/MD5 written ONLY to " +
+            "--output/carved/, never the target.");
 
         var carvedDir = Path.Combine(context.OutputDirectory, "carved");
         Directory.CreateDirectory(carvedDir);
 
         var facts = new List<Fact>();
-        foreach (var hit in SignatureCarver.Carve(buffer, SignatureCarver.DefaultSignatures(), MaxFiles, MaxTotalBytes))
+        long carvedBytes = 0;
+        foreach (var hit in SignatureCarver.Carve(stream, length, SignatureCarver.DefaultSignatures(), MaxFiles, MaxTotalBytes))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // Materialize to a byte[] (no Span held across the await below).
-            var content = buffer.AsSpan(checked((int)hit.Offset), hit.Length).ToArray();
-            var sha = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
-            var md5 = Convert.ToHexString(MD5.HashData(content)).ToLowerInvariant();
 
             var fileName = $"{hit.Offset:x}_{hit.Signature.Name.Replace(' ', '_').Replace('/', '-')}.{hit.Signature.Extension}";
             var outPath = Path.Combine(carvedDir, fileName);
-            await File.WriteAllBytesAsync(outPath, content, cancellationToken);
+            var (sha, md5, written) = await ExtractAsync(stream, hit.Offset, hit.Length, outPath, cancellationToken);
+            carvedBytes += written;
             context.Progress.ReportItems();
+
+            if (written < hit.Length)
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Carving: object at 0x{hit.Offset:x} was cut short — {written:N0} of {hit.Length:N0} bytes " +
+                    "readable before the surface ended. The carved body is INCOMPLETE and its hashes cover only " +
+                    "the bytes actually recovered.");
 
             facts.Add(new Fact(Id, Sub, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
@@ -97,7 +103,7 @@ public sealed class CarvingModule : ICollectorModule
                     ["format"] = hit.Signature.Name,
                     ["extension"] = hit.Signature.Extension,
                     ["offset"] = "0x" + hit.Offset.ToString("x"),
-                    ["size_bytes"] = hit.Length.ToString(),
+                    ["size_bytes"] = written.ToString(),
                     ["sha256"] = sha,
                     ["md5"] = md5,
                     ["validated"] = hit.Signature.IsValidated ? "true" : "false",
@@ -107,49 +113,70 @@ public sealed class CarvingModule : ICollectorModule
                 }));
         }
 
+        bool cappedOut = facts.Count >= MaxFiles || carvedBytes >= MaxTotalBytes;
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Carving: {facts.Count} object(s) carved to '{carvedDir}'. Header/footer + validator carving " +
-            "(round 1) — fragmented files recover only their first fragment until fragmentation-aware carving lands.");
+            $"Carving: {facts.Count} object(s) carved to '{carvedDir}'. Header/footer + validator carving — " +
+            "fragmented files recover only their first fragment until fragmentation-aware carving lands." +
+            (cappedOut ? $" RUN STOPPED AT A CAP ({MaxFiles:N0} objects / {MaxTotalBytes:N0} bytes) — the surface " +
+                         "past the last carved offset was NOT scanned; absence of a result beyond it means nothing."
+                       : ""));
         return facts;
     }
 
-    /// <summary>Read the target (file/image or raw device) into a capped in-memory buffer. Returns
-    /// (buffer, wasTruncated, usedRawElevatedRead). buffer is null when the target isn't readable.</summary>
-    private static (byte[]? Buffer, bool Truncated, bool ElevatedRaw) ReadTarget(CollectionContext context, CancellationToken ct)
+    /// <summary>Open the target (file/image or raw device) for streaming. Returns (stream, surfaceLength or
+    /// -1 when the device won't report one, usedRawElevatedRead). stream is null when the target isn't readable.</summary>
+    private static (FileStream? Stream, long Length, bool ElevatedRaw) OpenTarget(CollectionContext context)
     {
         var target = context.TargetPath;
         bool isDevice = target.StartsWith("/dev/", StringComparison.Ordinal) || target.StartsWith(@"\\.\", StringComparison.Ordinal);
         try
         {
             if (!isDevice && !File.Exists(target))
-                return (null, false, false); // directories / missing paths aren't carve targets in round 1
+                return (null, 0, false); // directories / missing paths aren't carve targets
 
-            using var stream = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            long available = TryLength(stream);
-            bool truncated = available > ReadCapBytes;
-            int toRead = (int)Math.Min(available > 0 ? available : ReadCapBytes, ReadCapBytes);
-
-            var buffer = new byte[toRead];
-            int read = 0;
-            while (read < toRead)
-            {
-                ct.ThrowIfCancellationRequested();
-                int n = stream.Read(buffer, read, toRead - read);
-                if (n == 0) break;
-                read += n;
-            }
-            if (read < toRead)
-                Array.Resize(ref buffer, read);
-            return (buffer, truncated, isDevice);
+            var stream = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return (stream, ProbeLength(stream), isDevice);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (null, false, isDevice);
+            return (null, 0, isDevice);
         }
     }
 
-    private static long TryLength(FileStream s)
+    /// <summary>Surface size, or -1 when unknown — raw character devices often report neither.</summary>
+    private static long ProbeLength(FileStream s)
     {
-        try { return s.Length; } catch (Exception ex) when (ex is IOException or NotSupportedException) { return 0; }
+        try { if (s.Length > 0) return s.Length; } catch (Exception ex) when (ex is IOException or NotSupportedException) { }
+        try { long end = s.Seek(0, SeekOrigin.End); if (end > 0) return end; } catch (Exception ex) when (ex is IOException or NotSupportedException) { }
+        return -1;
+    }
+
+    /// <summary>Copy a carved object out chunk-by-chunk, hashing as it goes — a 500 MB body never lands in RAM.
+    /// Returns the hashes and the byte count actually recovered (short when the surface ended early).</summary>
+    private static async Task<(string Sha, string Md5, long Written)> ExtractAsync(
+        Stream source, long offset, int length, string outPath, CancellationToken ct)
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        var buf = new byte[Math.Min(CopyChunkBytes, length)];
+        long written = 0;
+
+        source.Seek(offset, SeekOrigin.Begin);
+        await using (var outFs = new FileStream(outPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            while (written < length)
+            {
+                ct.ThrowIfCancellationRequested();
+                int n = await source.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, length - written)), ct);
+                if (n == 0) break;
+                sha.AppendData(buf, 0, n);
+                md5.AppendData(buf, 0, n);
+                await outFs.WriteAsync(buf.AsMemory(0, n), ct);
+                written += n;
+            }
+        }
+        return (Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant(),
+                Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant(),
+                written);
     }
 }
