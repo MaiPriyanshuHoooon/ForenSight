@@ -28,8 +28,29 @@ internal static class SignatureCarver
     /// this must take a stream instead; nothing in the curated set does.</summary>
     private const int PrefixBytes = 64;
 
-    /// <summary>One located object: which signature matched, where, and how long.</summary>
-    internal readonly record struct CarveHit(CarveSignature Signature, long Offset, int Length);
+    /// <summary>One located object: which signature matched, where, and how long. <see cref="Fragments"/>
+    /// is null for the normal contiguous case; when non-null the object was REASSEMBLED from those byte
+    /// ranges in order and <see cref="Offset"/> is the first fragment's start.</summary>
+    internal readonly record struct CarveHit(
+        CarveSignature Signature, long Offset, int Length,
+        IReadOnlyList<(long Offset, long Length)>? Fragments = null)
+    {
+        /// <summary>True when this body was stitched from more than one non-adjacent range.</summary>
+        public bool IsReassembled => Fragments is { Count: > 1 };
+    }
+
+    /// <summary>Bounds for bifragment reassembly. Reassembly is attempted ONLY for signatures carrying a
+    /// <see cref="CarveSignature.ConfirmAssembled"/> checksum test — see the fabrication note on
+    /// <see cref="TryReassemble"/>.</summary>
+    /// <param name="ClusterSize">Allocation unit; fragment boundaries only ever fall on one.</param>
+    /// <param name="MaxGapBytes">How far past fragment 1 to look for fragment 2.</param>
+    /// <param name="MaxAttempts">Total candidate pairs tested per run, so a noisy surface cannot stall a scan.</param>
+    /// <param name="MaxAssembledBytes">Largest body reassembly will attempt; each candidate is
+    /// materialised for its checksum test, so this bounds peak memory as well as work.</param>
+    internal sealed record ReassemblyOptions(long ClusterSize, long MaxGapBytes, int MaxAttempts, long MaxAssembledBytes)
+    {
+        public static ReassemblyOptions Default { get; } = new(4096, 64L << 20, 20_000, 64L << 20);
+    }
 
     /// <summary>A validator sees the object's leading <see cref="PrefixBytes"/> and its determined length —
     /// never the whole body, which may be hundreds of MB living on the device rather than in memory.</summary>
@@ -40,10 +61,16 @@ internal static class SignatureCarver
         byte[]? Footer,
         int MaxBytes,
         Func<ReadOnlyMemory<byte>, int>? LengthFromHeader = null,
-        Func<ReadOnlyMemory<byte>, long, bool>? Validator = null)
+        Func<ReadOnlyMemory<byte>, long, bool>? Validator = null,
+        Func<Stream, long, long, FormatStructure.Verdict>? Structure = null,
+        Func<ReadOnlyMemory<byte>, bool>? ConfirmAssembled = null)
     {
-        /// <summary>True when this signature carries a structural validator (not just a magic-byte match).</summary>
-        public bool IsValidated => Validator is not null;
+        /// <summary>True when this signature carries a validator (not just a magic-byte match).</summary>
+        public bool IsValidated => Validator is not null || Structure is not null;
+
+        /// <summary>True when this format carries a checksum strong enough to CONFIRM a reassembly,
+        /// which is the only condition under which fragments are ever stitched together.</summary>
+        public bool CanConfirmReassembly => ConfirmAssembled is not null;
     }
 
     /// <summary>The curated round-1 signature set — high-value families with explicit footers or
@@ -52,14 +79,17 @@ internal static class SignatureCarver
 
     private static readonly CarveSignature[] _defaults =
     {
-        // JPEG: SOI FF D8 FF … EOI FF D9
+        // JPEG: marker-chain walk gives the exact length AND rejects false SOI headers. No
+        // ConfirmAssembled — a marker chain cannot prove a reassembly is the ORIGINAL bytes, so JPEG is
+        // never stitched (see TryReassemble).
         new("JPEG image", "jpg", new byte[] { 0xFF, 0xD8, 0xFF }, new byte[] { 0xFF, 0xD9 }, 30_000_000,
-            Validator: (h, _) => h.Length >= 4 && h.Span[0] == 0xFF && h.Span[1] == 0xD8),
-        // PNG: 8-byte magic … IEND + CRC
+            Structure: FormatStructure.JpegSkeleton),
+        // PNG: chunk-chain walk for length, per-chunk CRC-32 to CONFIRM a reassembly.
         new("PNG image", "png",
             new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A },
             new byte[] { 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82 }, 50_000_000,
-            Validator: (_, len) => len >= 16),
+            Structure: FormatStructure.PngSkeleton,
+            ConfirmAssembled: FormatStructure.VerifyPngCrcs),
         new("GIF image", "gif", System.Text.Encoding.ASCII.GetBytes("GIF89a"), new byte[] { 0x00, 0x3B }, 10_000_000),
         new("GIF image", "gif", System.Text.Encoding.ASCII.GetBytes("GIF87a"), new byte[] { 0x00, 0x3B }, 10_000_000),
         // BMP: "BM" + u32 file size at offset 2
@@ -102,8 +132,9 @@ internal static class SignatureCarver
     /// <summary>In-memory convenience overload — used by tests and small targets.</summary>
     internal static IEnumerable<CarveHit> Carve(
         byte[] data, IReadOnlyList<CarveSignature> signatures, int maxFiles, long maxTotalBytes,
-        int windowBytes = DefaultWindowBytes)
-        => Carve(new MemoryStream(data, writable: false), data.Length, signatures, maxFiles, maxTotalBytes, windowBytes);
+        int windowBytes = DefaultWindowBytes, ReassemblyOptions? reassembly = null)
+        => Carve(new MemoryStream(data, writable: false), data.Length, signatures, maxFiles, maxTotalBytes,
+                 windowBytes, reassembly);
 
     /// <summary>Scan a seekable <paramref name="source"/> for signature matches. Yields non-overlapping hits
     /// in offset order: on a validated match the scan resumes past the carved object. <paramref name="length"/>
@@ -112,9 +143,45 @@ internal static class SignatureCarver
     /// so a run can't grow unbounded (the fast-triage discipline the gateway requires even in Lab mode).</summary>
     internal static IEnumerable<CarveHit> Carve(
         Stream source, long length, IReadOnlyList<CarveSignature> signatures, int maxFiles, long maxTotalBytes,
-        int windowBytes = DefaultWindowBytes)
+        int windowBytes = DefaultWindowBytes, ReassemblyOptions? reassembly = null)
+        => CarveRange(source, 0, length, signatures, maxFiles, maxTotalBytes, windowBytes, reassembly);
+
+    /// <summary>Scan only the given byte ranges — the free extents of a volume, per
+    /// <see cref="AllocationMap"/>. Each extent is scanned independently and a hit's length is bounded by
+    /// its extent, so a body is never carved out of the allocated data that follows one; an object
+    /// spanning two free extents recovers only its first fragment until fragmentation-aware carving
+    /// lands. <paramref name="maxFiles"/>/<paramref name="maxTotalBytes"/> bound the run as a whole,
+    /// not each extent.</summary>
+    internal static IEnumerable<CarveHit> Carve(
+        Stream source, IReadOnlyList<(long Offset, long Length)> extents, IReadOnlyList<CarveSignature> signatures,
+        int maxFiles, long maxTotalBytes, int windowBytes = DefaultWindowBytes, ReassemblyOptions? reassembly = null)
     {
-        if (length <= 0) length = long.MaxValue; // unknown surface — Fill's short read ends the scan
+        long total = 0;
+        int count = 0;
+        foreach (var (offset, len) in extents)
+        {
+            if (len <= 0) continue;
+            foreach (var hit in CarveRange(source, offset, offset + len, signatures,
+                                           maxFiles - count, maxTotalBytes - total, windowBytes, reassembly))
+            {
+                yield return hit;
+                count++;
+                total += hit.Length;
+                if (count >= maxFiles || total >= maxTotalBytes) yield break;
+            }
+        }
+    }
+
+    /// <summary>The scan core: [<paramref name="start"/>, <paramref name="end"/>). <paramref name="end"/>
+    /// &lt;= 0 means "unknown surface" — run until the first short read.</summary>
+    private static IEnumerable<CarveHit> CarveRange(
+        Stream source, long start, long end, IReadOnlyList<CarveSignature> signatures, int maxFiles,
+        long maxTotalBytes, int windowBytes, ReassemblyOptions? reassembly = null)
+    {
+        if (end <= 0) end = long.MaxValue; // unknown surface — Fill's short read ends the scan
+        long length = end;                 // every bound below is an absolute end-of-range
+        if (maxFiles <= 0 || maxTotalBytes <= 0) yield break;
+        int attempts = 0;
 
         // Index signatures by first header byte so most positions cost one array lookup.
         var byFirstByte = new List<CarveSignature>?[256];
@@ -134,7 +201,7 @@ internal static class SignatureCarver
 
         long total = 0;
         int count = 0;
-        long pos = 0;
+        long pos = start;
         while (pos < length)
         {
             long windowEnd = windowStart + filled;
@@ -165,19 +232,163 @@ internal static class SignatureCarver
                 if (i + sig.Header.Length > filled) continue;
                 if (!buf.AsSpan(i, sig.Header.Length).SequenceEqual(sig.Header)) continue;
 
-                int len = DetermineLength(source, length, buf, windowStart, filled, pos, sig);
-                if (len <= 0) continue;
-                if (sig.Validator is not null && !sig.Validator(Prefix(source, buf, windowStart, filled, pos, Math.Min(PrefixBytes, len)), len))
-                    continue;
+                int len;
+                IReadOnlyList<(long, long)>? fragments = null;
 
-                yield return new CarveHit(sig, pos, len);
+                if (sig.Structure is not null)
+                {
+                    // A format that describes its own layout is believed over a footer search: the
+                    // footer bytes occur inside real bodies by chance, which is how a false-positive
+                    // header can swallow a genuine file that starts after it.
+                    long budget = Math.Min(sig.MaxBytes, length - pos);
+                    var verdict = sig.Structure(source, pos, budget);
+                    if (verdict.Complete)
+                    {
+                        len = (int)verdict.TotalBytes;
+                    }
+                    else if (reassembly is not null && sig.CanConfirmReassembly && verdict.DeclaredTotalBytes > 0)
+                    {
+                        var stitched = TryReassemble(source, pos, verdict, length, sig, reassembly, ref attempts);
+                        if (stitched is null) continue;
+                        fragments = stitched;
+                        len = (int)stitched.Sum(f => f.Item2);
+                    }
+                    else
+                    {
+                        continue; // structurally not a real file of this type — reject, don't guess
+                    }
+                }
+                else
+                {
+                    len = DetermineLength(source, length, buf, windowStart, filled, pos, sig);
+                    if (len <= 0) continue;
+                    if (sig.Validator is not null &&
+                        !sig.Validator(Prefix(source, buf, windowStart, filled, pos, Math.Min(PrefixBytes, len)), len))
+                        continue;
+                }
+                if (len <= 0) continue;
+
+                yield return new CarveHit(sig, pos, len, fragments);
                 if (++count >= maxFiles || (total += len) >= maxTotalBytes) yield break;
-                pos += len; // resume past the carved object (non-overlapping)
+                // Resume past the FIRST fragment, not the last. Fragment 2 can be far downstream (22 MB
+                // away in the real-host FAT32 case), and everything between the two fragments is ordinary
+                // unallocated space that may hold other deleted files — jumping to the end of fragment 2
+                // would silently skip all of it. Fragment 2's own tail cannot be re-carved as a duplicate
+                // because it carries no header of its own.
+                pos = fragments is null ? pos + len : fragments[0].Item1 + fragments[0].Item2;
                 matched = true;
                 break;
             }
             if (!matched) pos++;
         }
+    }
+
+    /// <summary>
+    /// Bifragment gap carving: the structure walk stopped part-way, so try to find the SECOND fragment
+    /// that completes the file. Returns the fragment list, or null if nothing could be CONFIRMED.
+    ///
+    /// The rule that governs this method: <b>a reassembly is only ever emitted when the format's own
+    /// checksum verifies it.</b> Carving that stitches fragments on a "looks plausible" basis does not
+    /// fail by finding nothing — it fails by producing a file that never existed on the disk, which an
+    /// investigator would then treat as recovered evidence. That is fabrication, and it is strictly
+    /// worse than reporting nothing. So <see cref="CarveSignature.ConfirmAssembled"/> is mandatory here
+    /// (PNG's per-chunk CRC-32; a wrong stitch survives it with probability ~2^-32), and formats without
+    /// one — JPEG, whose marker chain can only say "parses", never "is the original" — are never stitched.
+    ///
+    /// The search is cluster-aligned because a fragment boundary is an allocation-unit boundary, and
+    /// bounded on both gap distance and total attempts so a surface full of false headers cannot stall
+    /// the scan. Candidates are screened with a structure walk over a <see cref="SplicedStream"/> (no
+    /// copying); only a candidate that walks to completion is materialised for the checksum test.
+    /// </summary>
+    private static IReadOnlyList<(long, long)>? TryReassemble(
+        Stream source, long headerOffset, FormatStructure.Verdict verdict, long surfaceEnd,
+        CarveSignature sig, ReassemblyOptions options, ref int attempts)
+    {
+        long total = verdict.DeclaredTotalBytes;
+        long cluster = Math.Max(options.ClusterSize, 1);
+        if (total <= 0 || total > options.MaxAssembledBytes || sig.Footer is null) return null;
+
+        // ANCHOR on the end. The last bytes of the file are the format's end marker, so every possible
+        // reassembly must finish at one of the (few) places that marker actually occurs. That turns a
+        // two-unknown search — where does fragment 1 stop, where does fragment 2 start — into a
+        // one-unknown one: pick an end, pick fragment 1's length, and fragment 2's position follows.
+        // Charge the end-marker scan against the SAME budget as the candidate tests. Without this, a
+        // surface crafted with many unfinishable headers costs a full MaxGapBytes sweep each — no
+        // candidate is ever tried, so nothing increments, and the scan grinds indefinitely while looking
+        // perfectly bounded.
+        long scanLimit = Math.Min(headerOffset + options.MaxGapBytes, surfaceEnd);
+        attempts += (int)Math.Min(int.MaxValue / 2, Math.Max(0, scanLimit - headerOffset) / DefaultWindowBytes + 1);
+        if (attempts > options.MaxAttempts) return null;
+
+        // One buffer for the whole search: `total` is fixed per invocation, so re-allocating it per
+        // candidate would churn up to MaxAttempts x 64 MB through the GC for no reason.
+        var body = new byte[total];
+
+        foreach (var end in FooterEnds(source, headerOffset, scanLimit, sig.Footer))
+        {
+            // Fragment 1 is a whole number of allocation units, because a file starts on a cluster
+            // boundary and occupies whole clusters.
+            for (long firstLength = cluster; firstLength < total; firstLength += cluster)
+            {
+                if (++attempts > options.MaxAttempts) return null;
+
+                long secondLength = total - firstLength;
+                long second = end - secondLength;
+                if (second <= headerOffset + firstLength) continue; // fragment 2 must follow, with a gap
+                if (second + secondLength > surfaceEnd) continue;
+
+                using var spliced = new SplicedStream(source, (headerOffset, firstLength), (second, secondLength));
+                spliced.Seek(0, SeekOrigin.Begin);
+                if (!ReadFully(spliced, body)) continue;
+
+                // The checksum is the whole verdict. Nothing is emitted on "it parsed" alone.
+                if (!sig.ConfirmAssembled!(body)) continue;
+
+                return new[] { (headerOffset, firstLength), (second, secondLength) };
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Absolute end-offsets of every occurrence of the format's end marker in (start, limit) —
+    /// the only positions a complete file could finish at.</summary>
+    private static IEnumerable<long> FooterEnds(Stream source, long start, long limit, byte[] footer)
+    {
+        var buf = new byte[DefaultWindowBytes];
+        long pos = start;
+        int carry = 0;
+        while (pos < limit)
+        {
+            int want = (int)Math.Min(buf.Length - carry, limit - pos);
+            if (want <= 0) yield break;
+            int n = ReadInto(source, pos, buf.AsSpan(carry, want));
+            if (n == 0) yield break;
+
+            int have = carry + n;
+            int from = 0;
+            while (true)
+            {
+                int idx = IndexOf(buf.AsSpan(from, have - from), footer);
+                if (idx < 0) break;
+                yield return pos - carry + from + idx + footer.Length;
+                from += idx + 1;
+            }
+            pos += n;
+            carry = Math.Min(footer.Length - 1, have);
+            Array.Copy(buf, have - carry, buf, 0, carry);
+        }
+    }
+
+    private static bool ReadFully(Stream s, byte[] dest)
+    {
+        int read = 0;
+        while (read < dest.Length)
+        {
+            int n = s.Read(dest, read, dest.Length - read);
+            if (n == 0) return false;
+            read += n;
+        }
+        return true;
     }
 
     private static int DetermineLength(

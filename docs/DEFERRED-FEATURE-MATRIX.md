@@ -143,10 +143,10 @@ be built. Every other row is queued for the feature-completion pass.
 
 | Feature | What it does | Technical requirement | Priority |
 |---|---|---|---|
-| 🔴 Fragmented file carve | Recovers a deleted file that isn't stored in one piece | Fragmentation-aware carving. Round 1 recovers only a fragmented file's **first fragment** | 🟠 High |
-| 🔴 Free-space-only scan | Carves far faster by skipping space still in use | Read the filesystem allocation map and scan only genuinely free space | 🟠 High |
-| 🔴 Streaming device carve | Carves a whole disk without loading it into memory | Streaming raw-device carve. Today's pass works over an in-memory window | 🟠 High |
-| 🔴 PhotoRec signatures | Recognises far more file types when carving | Expand to a PhotoRec-scale signature set | 🟡 Medium |
+| 🟡 Fragmented file carve | Recovers a deleted file that isn't stored in one piece | **BUILT 2026-08-07 for CRC-bearing formats (PNG).** Bifragment gap carving anchored on the end marker; a join is emitted ONLY when the format's own CRC-32 confirms it. Formats with no such checksum (JPEG, GIF, PDF, ZIP, TIFF, SQLite, WAV) are deliberately NOT stitched — a plausible-looking join would be fabricated evidence. Three-plus fragments still unsupported | 🟠 High |
+| ✅ Free-space-only scan | Carves far faster by skipping space still in use | **BUILT 2026-08-07** — `AllocationMap` reads FAT16/FAT32/exFAT maps (bare or MBR-partitioned) and the carver scans only those extents, behind opt-in `--carve-free-space-only`. FAILS OPEN to a full-surface scan + disclosure on any map it cannot read. GPT/NTFS/ext4/APFS maps still deferred | 🟠 High |
+| ✅ Streaming device carve | Carves a whole disk without loading it into memory | **BUILT 2026-08-07** — `SignatureCarver.Carve` takes a `Stream`; sliding window + targeted forward footer search, chunked copy-while-hashing on extraction. The 2 GB in-memory cap is gone | 🟠 High |
+| 🔴 PhotoRec signatures | Recognises far more file types when carving | Expand to a PhotoRec-scale signature set, and add structure walkers (today only PNG + JPEG have one; the rest still rely on footer search + a length sanity check) | 🟡 Medium |
 | 🟡 Over-carve tightening | Stops headerless formats grabbing far too much data | Signatures with no footer/length carve to the max window, bounded by the 5 GB / max-files caps and disclosed | 🔵 Low |
 
 ## Gateway #13 — Filter Search

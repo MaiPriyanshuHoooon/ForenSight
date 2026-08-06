@@ -109,6 +109,16 @@ var carveUnallocatedOption = new Option<bool>("--carve-unallocated")
                   "block device, or file) for file signatures and carves bodies (no filenames) into " +
                   "--output/carved/, each hashed. Slow + false-positive-heavy; off by default.",
 };
+var carveFreeSpaceOnlyOption = new Option<bool>("--carve-free-space-only")
+{
+    Description = "OPT-IN: restrict carving to the filesystem's FREE extents (allocation-map guided) " +
+                  "instead of the whole surface. Requires --carve-unallocated too. Much faster, but it " +
+                  "scans LESS — file slack, volume slack and partially-overwritten allocated regions are " +
+                  "skipped — which is why it is not the default. Recognises FAT16/FAT32/exFAT, bare or " +
+                  "MBR-partitioned; on any volume whose map cannot be read (GPT, NTFS, ext4, APFS) the " +
+                  "carve FALLS BACK to the full surface and says so in the footprint log, never silently " +
+                  "scanning a subset.",
+};
 var recoverFileVaultSnapshotsOption = new Option<bool>("--recover-filevault-snapshots")
 {
     Description = "OPT-IN: macOS APFS FileVault snapshot mount-and-diff (Gateway #11 amendment). " +
@@ -176,6 +186,7 @@ scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(carveUnallocatedOption);
+scanCommand.Options.Add(carveFreeSpaceOnlyOption);
 scanCommand.Options.Add(recoverFileVaultSnapshotsOption);
 scanCommand.Options.Add(caseNumberOption);
 scanCommand.Options.Add(licenseOption);
@@ -201,6 +212,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var captureRam = parseResult.GetValue(captureRamOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
+        var carveFreeSpaceOnly = parseResult.GetValue(carveFreeSpaceOnlyOption);
         var recoverFileVaultSnapshots = parseResult.GetValue(recoverFileVaultSnapshotsOption);
         var caseNumber = parseResult.GetValue(caseNumberOption);
         // Same rule the GUI enforces, from the same place — a case number the GUI would reject must
@@ -397,7 +409,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var result = await ScanRunner.RunAsync(
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
             encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
-            indexExporter, carveUnallocated, caseNumber: caseNumber, recoverFileVaultSnapshots: recoverFileVaultSnapshots);
+            indexExporter, carveUnallocated, caseNumber: caseNumber, recoverFileVaultSnapshots: recoverFileVaultSnapshots,
+            carveFreeSpaceOnly: carveFreeSpaceOnly);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

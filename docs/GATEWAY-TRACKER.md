@@ -181,7 +181,11 @@ pass after every gateway is reviewed.
 - [ ] 🔴 Windows `$UsnJrnl` + HFS+ deleted-file tiers (note: `$UsnJrnl` itself now built under #15 phase-1c, but not wired back into #11's deleted-file recovery)
 
 ### #12 — Unallocated-Space Carving (Lab)
-- [ ] 🔴 Fragmentation-aware carve, allocation-map free-space scan, streaming raw-device carve, PhotoRec-scale signatures
+- [x] ✅ **Streaming raw-device carve — BUILT 2026-08-07** (real-host: 3 GiB image, 4/4 objects byte-exact incl. one past the old 2 GB cap)
+- [x] ✅ **Allocation-map free-space-only scan — BUILT 2026-08-07**, opt-in `--carve-free-space-only`. FAT16/FAT32/exFAT, bare or MBR. Fails OPEN to a full scan + disclosure on any unreadable map (real-host: FAT32 + exFAT volumes with genuinely deleted files; allocated file correctly skipped). GPT/NTFS/ext4/APFS deferred
+- [x] ✅ **Fragmentation-aware (bifragment) carve — BUILT 2026-08-07** for CRC-bearing formats only (PNG). Join must be confirmed by the format's own CRC-32; checksum-less formats are deliberately never stitched (fabrication refusal). Real-host: fragmented+deleted PNG on FAT32, fragments 22 MB apart, recovered byte-exact
+- [x] ✅ **Per-format structure walkers — BUILT 2026-08-07** (`FormatStructure`): PNG chunk chain + CRC-32, JPEG marker chain. Replaced the `len >= N` stub validators, so false-positive headers no longer swallow real files
+- [ ] 🔴 Three-or-more-fragment reassembly, structure walkers for the remaining formats, PhotoRec-scale signatures
 - [ ] 🟡 Headerless-format over-carve tightening (bounded by caps today)
 
 ### #13 — Filter Search (Live Triage)

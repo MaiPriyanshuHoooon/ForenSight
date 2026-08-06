@@ -144,26 +144,8 @@ public sealed class CarvingModuleTests
         CarveUnallocatedOptIn = carveOptIn,
     };
 
-    private static byte[] MakeJpeg()
-    {
-        var body = new byte[200];
-        for (int i = 0; i < body.Length; i++) body[i] = (byte)(i % 251 + 1); // non-zero body
-        return Concat(JpegHeader, body, JpegFooter);
-    }
-
-    private static byte[] Noise(int n)
-    {
-        var b = new byte[n];
-        for (int i = 0; i < n; i++) b[i] = 0x2A;
-        return b;
-    }
-
-    private static byte[] Concat(params byte[][] parts)
-    {
-        var total = parts.Sum(p => p.Length);
-        var result = new byte[total];
-        int o = 0;
-        foreach (var p in parts) { p.CopyTo(result, o); o += p.Length; }
-        return result;
-    }
+    // Structurally REAL, because the carver walks the format's own markers now — see CarveFixtures.
+    private static byte[] MakeJpeg() => CarveFixtures.Jpeg(200);
+    private static byte[] Noise(int n) => CarveFixtures.Noise(n);
+    private static byte[] Concat(params byte[][] parts) => CarveFixtures.Concat(parts);
 }

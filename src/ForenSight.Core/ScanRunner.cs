@@ -49,13 +49,14 @@ public static class ScanRunner
         bool carveUnallocated = false,
         EphemeralFactStore? store = null,
         string? caseNumber = null,
-        bool recoverFileVaultSnapshots = false)
+        bool recoverFileVaultSnapshots = false,
+        bool carveFreeSpaceOnly = false)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
-            carveUnallocated, store, caseNumber, recoverFileVaultSnapshots);
+            carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -79,7 +80,8 @@ public static class ScanRunner
         bool carveUnallocated = false,
         EphemeralFactStore? store = null,
         string? caseNumber = null,
-        bool recoverFileVaultSnapshots = false)
+        bool recoverFileVaultSnapshots = false,
+        bool carveFreeSpaceOnly = false)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -131,6 +133,7 @@ public static class ScanRunner
             CaptureRamOptIn = captureRam,
             ContentExtractionEnabled = contentExtraction,
             CarveUnallocatedOptIn = carveUnallocated,
+            CarveFreeSpaceOnly = carveFreeSpaceOnly,
             RecoverFileVaultSnapshotsOptIn = recoverFileVaultSnapshots,
         };
 

@@ -80,6 +80,14 @@ public sealed class CollectionContext
     /// this flag (CLI <c>--carve-unallocated</c>). Writes carved bodies only to <c>--output/carved/</c>.</summary>
     public bool CarveUnallocatedOptIn { get; init; }
 
+    /// <summary>Opt-in: carve ONLY the filesystem's free extents instead of the whole surface (Gateway #12
+    /// "allocation-map-guided free-space-only scanning"). OFF by default and deliberately so — it is much
+    /// faster but it scans LESS, skipping file slack, volume slack and partially-overwritten allocated
+    /// regions, so making it the default would silently shrink the recovery surface. When the volume's
+    /// allocation map cannot be read the carver FALLS BACK to the full surface and discloses why; it never
+    /// degrades to a partial scan. CLI <c>--carve-free-space-only</c>, needs <c>--carve-unallocated</c> too.</summary>
+    public bool CarveFreeSpaceOnly { get; init; }
+
     /// <summary>Opt-in for the Gateway #11 amendment's APFS FileVault snapshot mount-and-diff
     /// (docs/gateways/deleted-file-recovery-filevault-amendment.md §10). OFF by default, NOT folded
     /// into <see cref="LabMode"/> — mirrors <see cref="CaptureRamOptIn"/> (CLI <c>--recover-filevault-snapshots</c>).</summary>

@@ -62,3 +62,7 @@ dev-provisioning.json
 # committed. Regenerate with the command in dev-license/README.md.
 /dev-license/
 sidecar/
+
+# Real case data / third-party tool reports — NEVER commit (real PII, subject IPs, USB serials)
+computer.html
+*outrider*.html

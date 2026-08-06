@@ -67,28 +67,66 @@ public sealed class CarvingModule : ICollectorModule
         await using var _ = stream;
 
         context.Progress.SetPhase("Artifact Carving");
+
+        // Free-space-only is OPT-IN and FAILS OPEN to the full surface: an unreadable allocation map must
+        // never quietly shrink the recovery surface, because a partial scan and a clean scan produce the
+        // same "N objects carved" line.
+        // The map is read either way: even in full-surface mode its CLUSTER SIZE is what lets fragment
+        // reassembly step on real allocation boundaries instead of a guess. Only the SCOPE is opt-in.
+        var freeSpace = AllocationMap.Read(stream, length);
+        var scanExtents = context.CarveFreeSpaceOnly && freeSpace.Recognised ? freeSpace.Extents : null;
+
         context.Footprint.Record(elevatedRaw ? FootprintKind.Elevation : FootprintKind.Other, Id,
             $"Carving: streaming {(length > 0 ? $"{length:N0} bytes" : "the full surface (size not reported by the device)")} " +
             $"of '{context.TargetPath}'" +
             (elevatedRaw ? "; raw device read (elevated) — read-only, no atime mutation" : "") +
             ". Sliding-window scan with header-length overlap and targeted forward footer search, so objects " +
-            "spanning window boundaries are carved whole; the whole surface is scanned (allocation-aware " +
-            "free-space-only prioritisation is a later round). Carved bodies + SHA-256/MD5 written ONLY to " +
-            "--output/carved/, never the target.");
+            "spanning window boundaries are carved whole. " +
+            (scanExtents is not null
+                ? $"SCOPE: free space ONLY (--carve-free-space-only) — allocation map read as {freeSpace!.Reason}, " +
+                  $"{scanExtents.Count:N0} free extent(s) totalling {freeSpace.TotalBytes:N0} bytes " +
+                  $"({(length > 0 ? 100.0 * freeSpace.TotalBytes / length : 0):F1}% of the surface). Allocated " +
+                  "clusters, file slack and volume slack were NOT scanned; an object spanning two free extents " +
+                  "recovers only its first fragment."
+                : context.CarveFreeSpaceOnly
+                    ? $"SCOPE: FULL surface — --carve-free-space-only was requested but the allocation map could " +
+                      $"NOT be read ({freeSpace!.Reason}), so the carve fell back to scanning everything rather " +
+                      "than guessing at a subset. Nothing was skipped."
+                    : "SCOPE: full surface (allocation-aware free-space-only prioritisation is available via " +
+                      "--carve-free-space-only).") +
+            $" The volume's allocation map was read either way, for its cluster size ({(freeSpace.ClusterBytes > 0 ? $"{freeSpace.ClusterBytes:N0} bytes" : "unavailable — a 4,096-byte default is assumed")}), " +
+            "which is the step size fragment reassembly searches on. Carved bodies + SHA-256/MD5 written " +
+            "ONLY to --output/carved/, never the target.");
 
         var carvedDir = Path.Combine(context.OutputDirectory, "carved");
         Directory.CreateDirectory(carvedDir);
 
         var facts = new List<Fact>();
         long carvedBytes = 0;
-        foreach (var hit in SignatureCarver.Carve(stream, length, SignatureCarver.DefaultSignatures(), MaxFiles, MaxTotalBytes))
+        // Cluster size comes from the allocation map when we have one — fragment boundaries only ever
+        // fall on an allocation unit, so a wrong guess just costs candidates, never correctness.
+        var reassembly = freeSpace.ClusterBytes > 0
+            ? SignatureCarver.ReassemblyOptions.Default with { ClusterSize = freeSpace.ClusterBytes }
+            : SignatureCarver.ReassemblyOptions.Default;
+
+        var hits = scanExtents is not null
+            ? SignatureCarver.Carve(stream, scanExtents, SignatureCarver.DefaultSignatures(), MaxFiles, MaxTotalBytes,
+                                    reassembly: reassembly)
+            : SignatureCarver.Carve(stream, length, SignatureCarver.DefaultSignatures(), MaxFiles, MaxTotalBytes,
+                                    reassembly: reassembly);
+
+        int reassembled = 0;
+        foreach (var hit in hits)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var fileName = $"{hit.Offset:x}_{hit.Signature.Name.Replace(' ', '_').Replace('/', '-')}.{hit.Signature.Extension}";
+            var fileName = $"{hit.Offset:x}_{hit.Signature.Name.Replace(' ', '_').Replace('/', '-')}" +
+                           (hit.IsReassembled ? "_reassembled" : "") + $".{hit.Signature.Extension}";
             var outPath = Path.Combine(carvedDir, fileName);
-            var (sha, md5, written) = await ExtractAsync(stream, hit.Offset, hit.Length, outPath, cancellationToken);
+            var fragments = hit.Fragments ?? new[] { (hit.Offset, (long)hit.Length) };
+            var (sha, md5, written) = await ExtractAsync(stream, fragments, outPath, cancellationToken);
             carvedBytes += written;
+            if (hit.IsReassembled) reassembled++;
             context.Progress.ReportItems();
 
             if (written < hit.Length)
@@ -108,15 +146,34 @@ public sealed class CarvingModule : ICollectorModule
                     ["md5"] = md5,
                     ["validated"] = hit.Signature.IsValidated ? "true" : "false",
                     ["relative_path"] = Path.GetRelativePath(context.OutputDirectory, outPath),
-                    ["source"] = "signature carve of the target byte surface (metadata-free — no original " +
-                                 "name/timestamps; recovered by header/footer signature)",
+                    // A reassembled body is NOT the same class of evidence as a contiguous one, and the
+                    // report must never let the two blur together. Both fields are always present so
+                    // "contiguous" is an explicit statement rather than an absent field.
+                    ["reassembled"] = hit.IsReassembled ? "true" : "false",
+                    ["fragments"] = fragments.Count.ToString(),
+                    ["fragment_offsets"] = string.Join(" + ", fragments.Select(f => $"0x{f.Item1:x}[{f.Item2}]")),
+                    ["source"] = hit.IsReassembled
+                        ? "signature carve, REASSEMBLED from " + fragments.Count + " non-adjacent fragments " +
+                          "(metadata-free — no original name/timestamps). The join was CONFIRMED by the " +
+                          "format's own per-chunk CRC-32, not inferred: a wrong fragment fails that check with " +
+                          "probability ~1-2^-32. Fragment byte ranges are listed in fragment_offsets so the " +
+                          "join can be independently re-derived from the source image."
+                        : "signature carve of the target byte surface (metadata-free — no original " +
+                          "name/timestamps; recovered contiguously by header/footer signature)",
                 }));
         }
 
         bool cappedOut = facts.Count >= MaxFiles || carvedBytes >= MaxTotalBytes;
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Carving: {facts.Count} object(s) carved to '{carvedDir}'. Header/footer + validator carving — " +
-            "fragmented files recover only their first fragment until fragmentation-aware carving lands." +
+            $"Carving: {facts.Count} object(s) carved to '{carvedDir}'" +
+            (reassembled > 0
+                ? $", of which {reassembled} were REASSEMBLED from non-adjacent fragments (bifragment carve). " +
+                  "Every reassembly was confirmed by the format's own CRC-32 before being emitted; candidates " +
+                  "that only looked plausible were discarded, never written."
+                : ". No object required reassembly.") +
+            " Formats carrying no checksum able to CONFIRM a join (JPEG, GIF, PDF, ZIP, TIFF, SQLite, WAV and " +
+            "the archive families) are NEVER stitched — for those a fragmented file still recovers only its " +
+            "first fragment, which is a deliberate refusal to fabricate, not a gap in coverage." +
             (cappedOut ? $" RUN STOPPED AT A CAP ({MaxFiles:N0} objects / {MaxTotalBytes:N0} bytes) — the surface " +
                          "past the last carved offset was NOT scanned; absence of a result beyond it means nothing."
                        : ""));
@@ -154,25 +211,30 @@ public sealed class CarvingModule : ICollectorModule
     /// <summary>Copy a carved object out chunk-by-chunk, hashing as it goes — a 500 MB body never lands in RAM.
     /// Returns the hashes and the byte count actually recovered (short when the surface ended early).</summary>
     private static async Task<(string Sha, string Md5, long Written)> ExtractAsync(
-        Stream source, long offset, int length, string outPath, CancellationToken ct)
+        Stream source, IReadOnlyList<(long Offset, long Length)> fragments, string outPath, CancellationToken ct)
     {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
-        var buf = new byte[Math.Min(CopyChunkBytes, length)];
+        var buf = new byte[CopyChunkBytes];
         long written = 0;
 
-        source.Seek(offset, SeekOrigin.Begin);
         await using (var outFs = new FileStream(outPath, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            while (written < length)
+            foreach (var (offset, length) in fragments)
             {
-                ct.ThrowIfCancellationRequested();
-                int n = await source.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, length - written)), ct);
-                if (n == 0) break;
-                sha.AppendData(buf, 0, n);
-                md5.AppendData(buf, 0, n);
-                await outFs.WriteAsync(buf.AsMemory(0, n), ct);
-                written += n;
+                long done = 0;
+                source.Seek(offset, SeekOrigin.Begin);
+                while (done < length)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    int n = await source.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, length - done)), ct);
+                    if (n == 0) break;
+                    sha.AppendData(buf, 0, n);
+                    md5.AppendData(buf, 0, n);
+                    await outFs.WriteAsync(buf.AsMemory(0, n), ct);
+                    done += n;
+                    written += n;
+                }
             }
         }
         return (Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant(),

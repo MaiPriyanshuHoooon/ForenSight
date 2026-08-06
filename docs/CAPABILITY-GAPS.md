@@ -14,6 +14,21 @@ two things that are actively wrong come before the things that are merely missin
 
 ---
 
+## ⛔ PARKED by user directive, 2026-08-07 — do not start without an explicit go-ahead
+
+These three keep their P-numbers and their reasoning below, but they are **out of the build order
+until the user says otherwise.** Do not pick them up as "next" no matter how high they rank.
+
+| Item | Where |
+|---|---|
+| FSEvents parses 0 records | **P0.1** |
+| FileVault RAW tier fabrication (B1) + symlinked `--output` escape (B2) | **P0.2** |
+| NSRL known-good at scale (the H1 mmap store) | **P1** |
+
+The ordering principle above still holds for everything *not* on this list.
+
+---
+
 ## P0 — Actively broken. Build these first.
 
 These are not "High" rows. They are shipped code that produces wrong or empty output while looking
@@ -86,7 +101,7 @@ healthy, which is the failure mode CLAUDE.md's Real-Host Verification Gate exist
 
 ---
 
-## P3 — Carving depth (#12) — step 1 of 3 DONE 2026-08-07
+## P3 — Carving depth (#12) — ✅ ALL THREE STEPS DONE 2026-08-07
 
 Round 1 shipped with three ceilings that together meant "recovers small, contiguous files from a
 small image". **All three traced to one root cause**: `SignatureCarver.Carve` took a `byte[]`, and
@@ -114,16 +129,137 @@ at deliberately hostile offsets — 12 bytes before the 8 MiB window boundary, a
 the old 2 GiB cap, i.e. invisible before this change), and near end-of-surface. All 4 recovered, all
 4 SHA-256 byte-exact against the planted originals, 2.5 s wall including process start.
 
-### 2. Free-space-only scan (second — biggest speed win)
-Rides on streaming: read the filesystem allocation bitmap and stream ONLY the free extents instead of
-the whole device. Same scan loop, different input ranges. Do not attempt before streaming exists.
+### 2. Free-space-only scan — ✅ DONE 2026-08-07
+`common/AllocationMap.cs` resolves a volume's free extents; `SignatureCarver.Carve` gained an
+extent-list overload. Opt-in via `--carve-free-space-only` (needs `--carve-unallocated`).
 
-### 3. Fragmented-file carve (last, hardest)
-Needs both of the above plus per-format structural reassembly. Still recovers only a fragmented
-file's first fragment.
+**Not the default, deliberately.** Free-space-only is faster but scans LESS — file slack, volume slack
+and partially-overwritten allocated regions are skipped. Making it default would silently shrink the
+recovery surface, so it is a flag and the scope is stated in the footprint log either way.
 
-**Remaining effort:** steps 2–3 only. Start each with a fresh context — this is evidence-recovery
-code whose failure mode is silently truncated output.
+**Fails OPEN, never partial.** Any map that cannot be positively parsed — GPT, NTFS, ext4, APFS, a
+corrupt BPB, a short read — falls back to the full surface and discloses the reason. There is no
+"probably fine" branch: a misread map skips exactly the regions the evidence is in, and the run would
+still print "N objects carved".
+
+Coverage: FAT16 / FAT32 / exFAT, bare or MBR-partitioned. Deferred + disclosed: GPT partition tables,
+NTFS `$Bitmap`, ext4 block-group bitmaps, APFS space-manager.
+
+**Real-host verified 2026-08-07** on volumes built with `newfs_msdos` / `newfs_exfat`, files written
+through the real macOS filesystem and then genuinely deleted:
+- FAT32 (256 MB): deleted 400 KB JPEG recovered, SHA-256 byte-exact.
+- exFAT (256 MB), one deleted + one still-allocated file: free-space run returned **only** the deleted
+  one; the allocated file was correctly never scanned.
+- The exFAT run *also came out cleaner than the full-surface run*: full-surface hit a false-positive
+  JPEG header in allocated data whose distant footer swallowed the real deleted file, so the full scan
+  **missed** evidence the free-space scan found. Skipping allocated space removes false-positive
+  headers, so this is a precision win as well as a speed one.
+- One real bug this caught that no synthetic test could: the exFAT sector/cluster shifts were being
+  read at 0x68/0x69 (actually `FileSystemRevision`/`VolumeFlags`) instead of 0x6C/0x6D, so every real
+  exFAT volume was refused. A fixture built from the same wrong constant agrees with the parser and
+  passes; only a real volume disagrees. Pinned by
+  `AllocationMapTests.ExFat_shift_fields_are_read_at_0x6C_not_0x68`.
+
+### 3. Fragmented-file carve — ✅ DONE 2026-08-07 (for formats that can prove a join)
+
+Two pieces. `FormatStructure` walks a format's own internal length fields — PNG chunk chain, JPEG
+marker chain — which does double duty: it kills false-positive headers, and when the bytes stop
+matching it reports the size the file itself DECLARED. `TryReassemble` then anchors on the end marker
+(the only places a complete file can finish), steps fragment 1 over cluster boundaries, and derives
+fragment 2's position from the declared total — one unknown instead of two.
+
+**The governing rule: a join is emitted only when the format's own checksum verifies it.** PNG's
+per-chunk CRC-32 means a wrong stitch survives with probability ~2⁻³². Formats with no payload
+checksum — JPEG, GIF, PDF, ZIP, TIFF, SQLite, WAV — are **never stitched**, because a marker chain can
+only say "parses", never "is the original". A plausible wrong join is not a missed recovery, it is a
+file the tool invented and labelled evidence. Refusing is the correct behaviour, and the test suite
+weights refusals accordingly.
+
+Facts carry `reassembled` / `fragments` / `fragment_offsets` so a join can be re-derived independently
+from the source image, and a reassembled body is never presented as the same class of evidence as a
+contiguous one.
+
+**Real-host verified 2026-08-07:** a FAT32 volume filled, holed, then handed a 1 MB PNG so the
+allocator was forced to split it — fragment 1 of 512 KB and fragment 2 **22 MB away**, with the file
+then deleted. No contiguous copy existed anywhere in the image, so reassembly was the only route.
+Recovered SHA-256 byte-exact.
+
+**Three real bugs this round, none of which a green test suite would have shown:**
+- The JPEG marker loop required 4 readable bytes but EOI is 2, so any JPEG ending flush with its
+  extent was dropped as truncated.
+- The entropy scan advanced by `n - 1`, which is **zero** when one byte remains — an infinite loop
+  reachable from any truncated JPEG on a seized image. A hang, not a wrong answer.
+- Self-review caught the scan resuming past the LAST fragment after a reassembly, which silently
+  skipped the entire gap between fragments — ordinary unallocated space that may hold other deleted
+  files. Now resumes past the first fragment. Pinned by
+  `FragmentedCarveTests.A_file_sitting_in_the_gap_between_two_fragments_is_still_found`.
+
+**Still open:** three-or-more-fragment reassembly; structure walkers for the remaining formats (only
+PNG and JPEG have one, the rest still use footer search + a length sanity check); a PhotoRec-scale
+signature set.
+
+---
+
+## ▶ THE FEATURE-COMPLETION PASS — the active build list (user-ordered, 2026-08-07)
+
+This is the list we are working through **one item at a time**, in order. It is the Big + Medium
+capability tier; the parked block above and the correctness tier (C1–C4, below) are not in it.
+
+### Strike discipline — when an item is BUILT, update all four files in the same commit
+
+1. **`DEFERRED-FEATURES.md`** — strike the row (`~~…~~`), flip 🔴/🟡/⚫ → ✅, note the commit.
+2. **`DEFERRED-FEATURE-MATRIX.md`** — same row, same glyph flip. These two are two views of one
+   ledger and only drift when one is edited alone.
+3. **`GATEWAY-TRACKER.md`** — tick `[ ]` → `[x]` in the relevant Part B/C/D section.
+4. **This file** — tick the queue row below and add the one-line real-host verification result.
+
+A row is only ticked after the Real-Host Verification Gate is satisfied *or* the row explicitly
+records what could not be verified and why. Never tick on green tests alone.
+
+### Track A — verifiable on this macOS host, no gateway needed. Build these first.
+
+| # | Item | Gateway | Status |
+|---|---|---|---|
+| A1 | Carving step 2 — free-space-only scan (read the FS allocation bitmap, stream only free extents) | #12 | **[x] DONE 2026-08-07** |
+| A2 | Carving step 3 — fragmented-file carve (per-format structural reassembly) | #12 | **[x] DONE 2026-08-07** |
+| A3 | Crypto-wallet deep parse (wallet-file internals + browser-extension wallet LevelDB) | #3 | [ ] |
+| A4 | Smart filter inside the Avalonia app (report-only today; #17 facts-grid prerequisite is built) | #13 | [ ] |
+| A5 | Licence file picker + polished refusal banner | #8 | [ ] |
+| A6 | RAM: real size probe (`hw.memsize` / `/proc/meminfo` / `GlobalMemoryStatusEx`) + capture-manifest download link in the report | #7 | [ ] |
+| A7 | Browser deleted/incognito history recovery (WAL + unallocated) | #2 | [ ] |
+
+**A8–A13 — OUTRIDER parity gaps**, found by reading a real Magnet OUTRIDER 4.2.0 report 2026-08-07
+(scan of a live Win10 host; the file is gitignored, it holds real PII). Queued AFTER A7 by user call.
+
+| # | Item | Gateway | Status |
+|---|---|---|---|
+| A8 | **Finish the active network sweep** — `--active-network-sweep` ships INERT today, and it is the only place we advertise a flag that does nothing. OUTRIDER returns IP + MAC + hostname + manufacturer; our OUI database (39,903 IEEE) is already provisioned, so only the sweep itself is missing | #6 | [ ] |
+| A9 | **EXIF Make / Model / OwnerName** on image hits — device attribution. `exif` appears **nowhere** in our source | #3/#16 | [ ] |
+| A10 | **LNK target "Deleted/Moved?" flag** — we parse `target_path` but never test whether the target still exists. OUTRIDER prints it as a column | #15 | [ ] |
+| A11 | **Scan-settings table in the report** — OUTRIDER prints all 26 toggles. Answers "what did you NOT look for?", which our footprint log does not | report | [ ] |
+| A12 | **Scan-stat header** — paths scanned / analyzed / elapsed. Their real run: 1,014,900 paths in 0:11:11 (~1,500/sec) — our perf target, now a real number | report | [ ] |
+| A13 | **Whole-word keyword toggle** + **ZIP first-tier filename scan** + **Wi-Fi currently-visible networks** + **firewall info** + **Windows services** — smaller collector gaps read off their "Collected Files (14)" list | #4/#1/#6 | [ ] |
+
+### Track B — needs a Gateway Review BEFORE any code (Planning.md §0.1)
+
+| # | Item | Gateway | Status |
+|---|---|---|---|
+| B1 | **Encrypted-Content Sweep** — review already DRAFTED (`gateways/encrypted-content-sweep.md`), only needs the user's approve/modify | #14 | [ ] awaiting approval |
+| B2 | **macOS keychain secret parse** — new secret-extraction surface (chainbreaker technique: `/var/db/SystemKey` + direct `System.keychain` parse) | #1 | [ ] review not started |
+| B3 | **EVTX (Windows event logs)** — no offline-mirrorable parser found; hand-rolled binary XML judged too risky to fold into #15 implicitly | new | [ ] review not started |
+| B4 | **Browser password/cookie/autofill decryption** (DPAPI / Keychain / NSS `key4.db`) — same weight class as B2 | #2 | [ ] review not started |
+
+### Track C — Windows/Linux-only. CANNOT satisfy the Real-Host Verification Gate on this Mac.
+
+Per CLAUDE.md these may be written here but **must not be reported as working** without a real
+Windows/Linux host. Each row records what stays unverified.
+
+| # | Item | Gateway | Status |
+|---|---|---|---|
+| C1 | `$MFT` fast-path enumeration — adopts the already-built `WindowsRawVolumeReader` (currently **zero callers**) | #3 | [ ] |
+| C2 | Windows process cmdline + owning user | #6 | [ ] |
+| C3 | RAM: court-defensible driver load **and unload** fields | #7 | [ ] |
+| C4 | Win/Linux controller-serial readers — pure **verification** task, no code to write | #8 | [ ] |
 
 ---
 
@@ -158,10 +294,9 @@ Asked 2026-08-06. Answered against the code, not preference. Three findings driv
    ssdeep, tlsh`. No size field exists to extract. So `HasSizelessSet` is permanently true for this
    source, and `FileCategoryModule.cs:95` therefore **hashes every category-matched candidate** —
    the MAG24 size prefilter can never engage for abuse.ch data.
-2. **YARA is NOT Lab-gated.** `KeywordHashAnalyzerModule.cs:154` runs it whenever the sidecar has
-   both a binary and rules — bounded only by residue-only candidacy and `MaxYaraCandidatesPerBatch`.
-   The rules are now provisioned; the moment the per-OS `yara` binary is compiled and dropped in,
-   **YARA starts running on-scene by default**.
+2. ~~**YARA is NOT Lab-gated.**~~ **FIXED 2026-08-06** — `KeywordHashAnalyzerModule.cs:160` now guards
+   the tier with `!context.LabMode` and discloses the skip on a Live run. Left here because the
+   *reasoning* below still stands; the action item is done. (Verified against source 2026-08-07.)
 3. Known-good suppression is checked BEFORE known-bad can fire (`HashMatcher.cs:28`, FTK's
    Ignore-then-Alert discipline). Without NSRL, there is nothing suppressing the candidate set that
    finding 1 forces us to hash.
@@ -176,9 +311,8 @@ Asked 2026-08-06. Answered against the code, not preference. Three findings driv
 | **YARA content rules** | **Lab** — change this | Full-content pattern matching over file bodies is exactly the "heavy analysis meant to run later at HQ" that CLAUDE.md reserves for Lab Mode. Its own gateway says "hash-first, YARA-last, never the bottleneck"; ungated in Live it *is* the bottleneck. |
 | **Keyword lists** | **Both, split** | Filename/metadata matching is cheap → Live. Matching inside file *bodies* needs content extraction, which is already Lab-gated → Lab. |
 
-**Action implied:** gate the YARA tier behind `LabMode` before the `yara` binary is provisioned,
-otherwise compiling that binary silently makes every on-scene scan slower. Small change, but it must
-land *before* the binary does, not after.
+**Action implied:** ~~gate the YARA tier behind `LabMode`~~ — **DONE 2026-08-06**, before the `yara`
+binary was provisioned, as required. Nothing outstanding in this section.
 
 ---
 
