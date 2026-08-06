@@ -41,6 +41,51 @@ These apply to every module, always — treat violations as bugs regardless of w
 - **Offline-first** — licensing, report generation, and module logic must work with zero network connectivity. No CDN links, Google Fonts, or any external request anywhere in the shipped product (desktop app or HTML report) — see UI.md §0 and §10.
 - **Honest footprint disclosure** — where zero-footprint isn't fully achievable (e.g., Windows prefetch/USBSTOR traces from merely running the exe), document it transparently in the report rather than pretending it doesn't happen.
 
+## The Real-Host Verification Gate — REQUIRED for every OS-specific collector
+
+**A passing test suite does not mean a collector works.** This codebase's correct-for-forensics rule —
+*degrade to empty and disclose, never throw* — means a **broken collector and a correct-but-empty
+collector are indistinguishable**: no exception, no failed test, just "nothing found", which is a
+legitimate forensic result. Synthetic-fixture tests build their own directories and therefore never
+touch the real OS path, so they pass either way. **This class of bug is invisible by construction.**
+
+It has already shipped through all three gates undetected. `FsEventsCollector` read `/.fseventsd`
+(committed 2026-07-30, `806e86d`) — a path that does not exist on any Catalina+ Mac, because the store
+lives on the Data volume and is **not** firmlinked to `/`. It returned zero facts on every modern Mac
+for a week, silently, having passed test-engineer, code-reviewer and security-auditor.
+
+**So, before ANY OS-specific collector is reported as done:**
+
+1. **Run it on the real host** via the CLI (elevated if the artifact needs it) and paste the actual
+   output. Not a unit test — the real binary against the real machine.
+2. **Prove it reached real data**, or that its empty result is *verifiably* legitimate. "It returned
+   empty and empty is allowed" is NOT verification — that is exactly what the bug looks like.
+3. **Assert every candidate path actually resolves on the host.** A collector whose paths ALL fail
+   `Directory.Exists`/`File.Exists` is broken, not empty. Prefer a tripwire test that fails when no
+   candidate path resolves on the matching OS (skip cleanly on other OSes).
+4. **Never trust an API to enumerate OS locations without checking it on the host.** Verified example:
+   `DriveInfo.GetDrives()` on macOS omits `/System/Volumes/Data` *and* reports an unmounted
+   `/Volumes/Macintosh HD`. It matches neither the mount table nor reality.
+5. **If you cannot run it on the real host** (no sudo, wrong OS), say so plainly and state exactly what
+   remains unverified. Do not report it as working.
+
+### macOS specifically — the System/Data volume split
+
+Since Catalina, `/` is the read-only **System** volume and user data lives on a separate **Data**
+volume. Some paths are firmlinked back onto `/` and some are not — verified on a real host:
+
+| Path | at `/` | on Data volume |
+|---|---|---|
+| `.fseventsd`, `.Spotlight-V100`, `.DocumentRevisions-V100` | ❌ MISSING | ✅ EXISTS |
+| `/Users`, `/var/log/install.log`, `/Library/LaunchAgents`, TCC db, cron tabs | ✅ (firmlinked) | ✅ |
+
+Never assume a macOS artifact is reachable under `/`. `Path.GetRelativePath` also breaks here: a
+firmlinked `/Users/x` relative to `/System/Volumes/Data` yields `../../../Users/x` (escapes the
+volume) even though both paths are the **same inode**. Resolve the volume actually holding a path with
+`stat -f %Sd` → `diskutil info` (see `MacDeletedCollector.ResolveTargetAsync`), except in Gateway #15
+modules, which are barred from spawning child processes (`OsArtifactsCliIntegrityTests
+.No_gateway15_module_spawns_a_child_process`) — there, name the fixed OS location explicitly.
+
 ## Architecture shape
 
 Single-process modular monolith (no microservices, no localhost API surface). One-directional data flow:

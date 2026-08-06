@@ -100,6 +100,7 @@ public sealed class MacDeletedRecoveryTests
     public void Parses_snapshot_metadata_name()
     {
         var val = new byte[0x2E + 8];
+        BinaryPrimitives.WriteUInt64LittleEndian(val.AsSpan(0x08), 9001);                       // sblock_oid
         BinaryPrimitives.WriteUInt64LittleEndian(val.AsSpan(0x10), 1_700_000_000_000_000_000); // create ns
         BinaryPrimitives.WriteUInt64LittleEndian(val.AsSpan(0x18), 1_700_000_100_000_000_000); // change ns
         BinaryPrimitives.WriteUInt16LittleEndian(val.AsSpan(0x2C), 4);                          // name_len
@@ -108,6 +109,7 @@ public sealed class MacDeletedRecoveryTests
         var snap = MacDeletedCollector.ParseSnapMetadata(val);
         Assert.NotNull(snap);
         Assert.Equal("snap", snap!.Value.Name);
+        Assert.Equal(9001, snap.Value.SblockOid);
         Assert.True(snap.Value.Create.Year >= 2023);
     }
 
@@ -604,6 +606,134 @@ public sealed class MacDeletedRecoveryTests
 
         Assert.Empty(facts);
         Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("unlocked but has NO local Time Machine snapshots"));
+    }
+
+    // ---- F3/F10: DiffSnapshotsAgainstLive (raw-tier diff, pure — no device I/O) ---------------------
+
+    [Fact]
+    public void DiffSnapshotsAgainstLive_refuses_the_diff_when_the_live_set_is_empty()
+    {
+        // F3: an empty `live` set (e.g. a multi-level B-tree root this pass doesn't descend) must NOT
+        // be read as "every snapshot path was deleted" — the diff must be skipped outright.
+        var live = new Dictionary<string, MacDeletedCollector.FsFile>(StringComparer.Ordinal); // EMPTY
+        var snapshotFiles = new Dictionary<string, MacDeletedCollector.FsFile>(StringComparer.Ordinal)
+        {
+            ["/Users/x/document.txt"] = new(16, "/Users/x/document.txt", "document.txt", 0x8000, 0, 0, 0, 0, new(), false),
+        };
+
+        var facts = MacDeletedCollector.DiffSnapshotsAgainstLive(
+            "crossplatform.deletedfiles", live, new[] { ("snap-1", snapshotFiles) }, out var unresolved);
+
+        Assert.Empty(facts);
+        Assert.Equal(0, unresolved);
+    }
+
+    [Fact]
+    public void DiffSnapshotsAgainstLive_deduplicates_a_path_across_snapshots_keeping_the_newest()
+    {
+        // F10: the raw tier has the same "N snapshots, N duplicate facts" shape as the mount tier —
+        // the caller passes snapshots newest-first, and the first (newest) occurrence wins.
+        var live = new Dictionary<string, MacDeletedCollector.FsFile>(StringComparer.Ordinal)
+        {
+            ["/Users/x/still-here.txt"] = new(1, "/Users/x/still-here.txt", "still-here.txt", 0x8000, 0, 0, 0, 0, new(), false),
+        };
+        var deletedFile = new MacDeletedCollector.FsFile(2, "/Users/x/deleted.txt", "deleted.txt", 0x8000, 0, 0, 0, 0, new(), false);
+        var newer = new Dictionary<string, MacDeletedCollector.FsFile> { ["/Users/x/deleted.txt"] = deletedFile };
+        var older = new Dictionary<string, MacDeletedCollector.FsFile> { ["/Users/x/deleted.txt"] = deletedFile };
+
+        var facts = MacDeletedCollector.DiffSnapshotsAgainstLive(
+            "crossplatform.deletedfiles", live, new[] { ("newer-snap", newer), ("older-snap", older) }, out _);
+
+        var fact = Assert.Single(facts);
+        Assert.Equal("newer-snap", fact.Fields["from_snapshot"]);
+    }
+
+    [Fact]
+    public void DiffSnapshotsAgainstLive_skips_a_path_whose_parent_chain_never_reached_the_root()
+    {
+        // The BuildPath-truncation half of F3: a PathComplete=false entry is not comparable across
+        // trees and must be skipped — counted in `unresolved`, never emitted as a deletion.
+        var live = new Dictionary<string, MacDeletedCollector.FsFile>(StringComparer.Ordinal)
+        {
+            ["/Users/x/still-here.txt"] = new(1, "/Users/x/still-here.txt", "still-here.txt", 0x8000, 0, 0, 0, 0, new(), false),
+        };
+        var truncated = new MacDeletedCollector.FsFile(5, "/orphan.txt", "orphan.txt", 0x8000, 0, 0, 0, 0, new(), false, PathComplete: false);
+        var snapshotFiles = new Dictionary<string, MacDeletedCollector.FsFile> { ["/orphan.txt"] = truncated };
+
+        var facts = MacDeletedCollector.DiffSnapshotsAgainstLive(
+            "crossplatform.deletedfiles", live, new[] { ("snap-1", snapshotFiles) }, out var unresolved);
+
+        Assert.Empty(facts);
+        Assert.Equal(1, unresolved);
+    }
+
+    // ---- F4: diskutil-output field validation (rejects a forged/newline-injected line) --------------
+
+    [Theory]
+    [InlineData("disk3", true)]
+    [InlineData("disk0", true)]
+    [InlineData("", false)]
+    [InlineData("disk3s5", false)]           // a slice, not a container id — the container tier expects the whole-disk id
+    [InlineData("disk3; rm -rf /", false)]   // shell metacharacters — must never reach an arg array unvalidated
+    [InlineData("../../etc/passwd", false)]
+    public void IsValidContainerRef_only_accepts_a_canonical_diskN_id(string? cref, bool expected) =>
+        Assert.Equal(expected, MacDeletedCollector.IsValidContainerRef(cref));
+
+    [Fact]
+    public void ValidatedMountPoint_rejects_a_forged_nonexistent_path()
+    {
+        // F4: the exact scenario the audit named — a forged "Mount Point:" line (e.g. via an embedded
+        // newline in a crafted volume name) pointing at a directory that doesn't exist.
+        Assert.Null(MacDeletedCollector.ValidatedMountPoint("/definitely/does/not/exist/" + Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void ValidatedMountPoint_rejects_a_relative_path() =>
+        Assert.Null(MacDeletedCollector.ValidatedMountPoint("relative/path"));
+
+    [Fact]
+    public void ValidatedMountPoint_accepts_a_real_existing_absolute_directory() =>
+        Assert.Equal(Path.GetTempPath(), MacDeletedCollector.ValidatedMountPoint(Path.GetTempPath()));
+
+    [Fact]
+    public void ValidatedMountPoint_null_input_yields_null() =>
+        Assert.Null(MacDeletedCollector.ValidatedMountPoint(null));
+
+    // ---- F7: --output vs --target container collision (pure extraction half) ------------------------
+
+    [Theory]
+    [InlineData("/dev/disk3", "disk3")]
+    [InlineData("/dev/disk0", "disk0")]
+    [InlineData("not-a-dev-path", null)]
+    [InlineData("/some/image.dd", null)]
+    public void ContainerRefFromDevicePath_extracts_only_from_a_dev_prefixed_string(string rawDevice, string? expected) =>
+        Assert.Equal(expected, MacDeletedCollector.ContainerRefFromDevicePath(rawDevice));
+
+    // ---- F8: RelativeTargetSubPath validates BOTH branches, not just the firmlink one ----------------
+
+    [Fact]
+    public void RelativeTargetSubPath_rejects_a_relative_subpath_that_does_not_exist_under_the_mountpoint()
+    {
+        // Previously only the firmlink branch validated Directory.Exists — the "normal" relative
+        // branch returned the computed string unchecked. A resolved subpath that doesn't actually
+        // exist under the mountpoint must yield null, not a guess.
+        var mountPoint = Path.GetTempPath();
+        var bogusTarget = Path.Combine(mountPoint, "definitely-does-not-exist-" + Guid.NewGuid());
+        Assert.Null(MacDeletedCollector.RelativeTargetSubPath(mountPoint, bogusTarget));
+    }
+
+    [Fact]
+    public void RelativeTargetSubPath_accepts_a_relative_subpath_that_does_exist()
+    {
+        var mountPoint = Path.GetTempPath();
+        var realSubdir = Path.Combine(mountPoint, "forensight-relsubpath-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(realSubdir);
+        try
+        {
+            var sub = MacDeletedCollector.RelativeTargetSubPath(mountPoint, realSubdir);
+            Assert.Equal(Path.GetFileName(realSubdir), sub);
+        }
+        finally { Directory.Delete(realSubdir); }
     }
 
     // ---- synthetic APFS record/node builders ----------------------------------------------------

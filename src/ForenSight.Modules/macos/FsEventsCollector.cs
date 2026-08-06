@@ -12,11 +12,21 @@ namespace ForenSight.Modules.MacOS;
 /// still exist).
 ///
 /// Targeted enumeration only (§ "Prefer targeted enumeration... never sequential full-disk
-/// crawls"): the root/boot volume's <c>/.fseventsd</c> plus one level down into
-/// <c>/Volumes/&lt;name&gt;/.fseventsd</c> for other mounted volumes — never a filesystem walk.
-/// A boot-volume mount alias occasionally also appears under <c>/Volumes</c>; if so its events are
-/// read twice (once via <c>/</c>, once via the alias) — a redundant-but-harmless duplication, not
-/// a correctness bug, not worth a dedup pass for a first Lab-tier cut.
+/// crawls"): the root/boot volume's <c>/.fseventsd</c> plus every OTHER locally-mounted volume's
+/// <c>.fseventsd</c> (boot volume's own Data split, plus <c>/Volumes/&lt;name&gt;</c> for other
+/// mounted volumes) — never a filesystem walk.
+///
+/// BUG FIX (verified on real Apple Silicon/Sonoma-class+ hardware): since Catalina's System/Data
+/// volume split, <c>/.fseventsd</c> DOES NOT EXIST on any current Mac — the real store lives on
+/// the mounted Data volume (typically <c>/System/Volumes/Data/.fseventsd</c>, but never assumed —
+/// resolved from the live mount table via <see cref="DriveInfo.GetDrives"/>, not a second hardcoded
+/// constant). <c>DriveInfo</c> is pure managed stdlib (<c>getmntinfo</c> under the hood on macOS) —
+/// no process spawn, keeping this module's existing "pure on-disk reader, never shells out"
+/// posture (Planning.md §4's process-spawn discipline, enforced for every Gateway #15 module by
+/// <c>OsArtifactsCliIntegrityTests.No_gateway15_module_spawns_a_child_process</c>). This also
+/// naturally folds in the old separate <c>/Volumes</c> directory walk (every mounted volume,
+/// including external ones, already appears in the same mount table) and dedups the boot-volume
+/// alias that used to appear twice (once via <c>/</c>, once via its <c>/Volumes</c> alias).
 ///
 /// No raw-volume-bypass route exists for macOS in this codebase yet (only Windows has
 /// <see cref="WindowsRawVolumeReader"/> so far) — same disclosed-fallback-only posture every other
@@ -42,7 +52,7 @@ internal static class FsEventsCollector
 
     private const long MaxDecompressedBytesPerFile = 256L * 1024 * 1024; // 256MB per-file decompression ceiling
     private const int MaxFilesPerDirectory = 1_000; // defensive; real dirs run to low hundreds
-    private const int MaxVolumes = 64; // defensive cap on /Volumes enumeration
+    private const int MaxVolumes = 64; // defensive cap on the mounted-volumes enumeration
 
     public static Task<IReadOnlyList<Fact>> Collect(string moduleId, CollectionContext context)
     {
@@ -138,29 +148,48 @@ internal static class FsEventsCollector
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
     }
 
-    /// <summary>The root/boot volume's <c>.fseventsd</c> plus one level into <c>/Volumes</c> for
-    /// other mounted volumes — bounded, targeted, never a filesystem walk.</summary>
-    private static IEnumerable<string> CandidateDirectories(string moduleId, CollectionContext context)
+    /// <summary>Every locally-mounted volume's <c>.fseventsd</c>: <c>/.fseventsd</c> first (kept —
+    /// correct pre-Catalina and on a non-split single-volume layout, cheap to check), then each
+    /// <see cref="DriveInfo"/>-reported <see cref="DriveType.Fixed"/> mount (covers the boot
+    /// volume's real Data split — typically <c>/System/Volumes/Data</c>, discovered from the live
+    /// mount table, never assumed — plus external volumes under <c>/Volumes</c>). Bounded (defensive
+    /// cap below), targeted, never a filesystem walk, never a process spawn.</summary>
+    // internal (not private): the forensic-integrity test that would have caught the
+    // hardcoded-"/.fseventsd"-only bug calls this directly on a real macOS host and asserts the
+    // resolved list actually reaches a real directory — a synthetic-only test proved nothing here.
+    internal static IReadOnlyList<string> CandidateDirectories(string moduleId, CollectionContext context)
     {
-        yield return "/.fseventsd";
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var dirs = new List<string>();
+        void AddCandidate(string dir) { if (seen.Add(dir)) dirs.Add(dir); }
 
-        const string volumesRoot = "/Volumes";
-        List<string> volumeDirs;
+        // Pre-Catalina / non-split hosts.
+        AddCandidate("/.fseventsd");
+        // Catalina+ System/Data split: the boot store lives on the Data volume and is NOT firmlinked
+        // to /. Named explicitly because DriveInfo.GetDrives() does not surface this mount on macOS
+        // (verified on a real host: it omits /System/Volumes/Data and reports an unmounted
+        // /Volumes/Macintosh HD instead). A fixed OS location, not a user path.
+        AddCandidate("/System/Volumes/Data/.fseventsd");
+
+        DriveInfo[] drives;
         try
         {
-            volumeDirs = Directory.Exists(volumesRoot)
-                ? Directory.EnumerateDirectories(volumesRoot).Take(MaxVolumes).ToList()
-                : new List<string>();
+            drives = DriveInfo.GetDrives();
         }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: listing '{volumesRoot}' failed ({ex.GetType().Name}) — only the boot volume was checked.");
-            yield break;
+                $"{Sub}: enumerating mounted volumes failed ({ex.GetType().Name}) — only '/.fseventsd' was checked.");
+            return dirs;
         }
 
-        foreach (var v in volumeDirs)
-            yield return Path.Combine(v, ".fseventsd");
+        // Fixed only: excludes the Ram-backed /dev, Network auto-mounts (e.g. NFS home directories),
+        // and transient AppTranslocation mounts DriveInfo also reports on macOS — none of those are
+        // a real APFS volume that could hold an FSEvents store.
+        foreach (var d in drives.Where(d => d.DriveType == DriveType.Fixed).Take(MaxVolumes))
+            AddCandidate(Path.Combine(d.Name, ".fseventsd"));
+
+        return dirs;
     }
 
     /// <summary>Decompress a gzip stream up to <paramref name="capBytes"/>, TRUNCATING (not

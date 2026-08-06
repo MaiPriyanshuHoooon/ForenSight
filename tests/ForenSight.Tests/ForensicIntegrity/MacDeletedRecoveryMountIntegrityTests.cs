@@ -85,10 +85,12 @@ public sealed class MacDeletedRecoveryMountIntegrityTests : IAsyncLifetime
             HostOs = HostOs.MacOS,
         };
 
-        var facts = await MacDeletedCollector.MountOneSnapshotAndDiffAsync(
-            "crossplatform.deletedfiles", context, _targetDir, null, "synthetic-snapshot-name", CancellationToken.None);
+        var (facts, truncated) = await MacDeletedCollector.MountOneSnapshotAndDiffAsync(
+            "crossplatform.deletedfiles", context, _targetDir, null, "synthetic-snapshot-name",
+            TimeSpan.FromMinutes(5), new HashSet<string>(StringComparer.Ordinal), CancellationToken.None);
 
         Assert.Empty(facts);
+        Assert.False(truncated);
 
         // (a) target completely untouched — no write, no timestamp mutation.
         var after = FileStat.Capture(_evidenceFile);
@@ -117,4 +119,122 @@ public sealed class MacDeletedRecoveryMountIntegrityTests : IAsyncLifetime
             .Where(n => !n.StartsWith("clr-debug-pipe-", StringComparison.Ordinal))
             .Where(n => !n.StartsWith("dotnet-diagnostic-", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);
+
+    // ---- WalkAndDiffSnapshot: the walk/diff core exercised DIRECTLY against two real directories,
+    // no mount_apfs, no root — this is the coverage the self-skipping test above cannot provide on
+    // real macOS (F1/F2/F10 would NOT have been caught without these).
+
+    /// <summary>F1: a directory symlink inside the "snapshot" pointing OUTSIDE it (simulating a
+    /// mounted external drive) must never be followed — nothing under it may ever be reported,
+    /// whether or not it happens to be absent from "live" too.</summary>
+    [Fact]
+    public void WalkAndDiffSnapshot_never_follows_a_directory_symlink_out_of_the_snapshot()
+    {
+        if (OperatingSystem.IsWindows())
+            return; // symlink creation semantics differ; POSIX fixture.
+
+        var root = Path.Combine(Path.GetTempPath(), "forensight-walkdiff-f1-" + Guid.NewGuid().ToString("N"));
+        var snapshotDir = Path.Combine(root, "snapshot");
+        var liveDir = Path.Combine(root, "live");
+        var externalDir = Path.Combine(root, "external-mounted-drive"); // stands in for a DIFFERENT live volume
+        Directory.CreateDirectory(snapshotDir);
+        Directory.CreateDirectory(liveDir);
+        Directory.CreateDirectory(externalDir);
+
+        // One genuine deletion, directly in the snapshot (present in snapshot, absent live).
+        File.WriteAllText(Path.Combine(snapshotDir, "genuinely-deleted.txt"), "x");
+
+        // A directory symlink inside the snapshot pointing OUTSIDE it, at files that are NOT part of
+        // this volume's snapshot at all.
+        File.WriteAllText(Path.Combine(externalDir, "unrelated.txt"), "x");
+        Directory.CreateSymbolicLink(Path.Combine(snapshotDir, "archive"), externalDir);
+
+        try
+        {
+            var result = MacDeletedCollector.WalkAndDiffSnapshot(
+                "crossplatform.deletedfiles", snapshotDir, liveDir, snapshotDir, "synthetic-snapshot",
+                TimeSpan.FromMinutes(5), new HashSet<string>(StringComparer.Ordinal), CancellationToken.None);
+
+            var paths = result.Facts.Select(f => f.Fields["path"]).ToList();
+            Assert.Contains("/genuinely-deleted.txt", paths);
+            Assert.DoesNotContain(paths, p => p!.Contains("unrelated", StringComparison.Ordinal));
+            Assert.DoesNotContain(paths, p => p!.Contains("archive", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>F2: a live path under an unreadable (no-execute) parent directory is genuinely still
+    /// there — File.Exists/Directory.Exists would collapse the EACCES into `false` and fabricate a
+    /// deletion. WalkAndDiffSnapshot must emit NO fact for it and count it as undeterminable instead.</summary>
+    [Fact]
+    public void WalkAndDiffSnapshot_emits_no_fact_when_the_live_parent_is_unreadable()
+    {
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess)
+            return; // POSIX permission fixture; root bypasses the permission check entirely.
+
+        var root = Path.Combine(Path.GetTempPath(), "forensight-walkdiff-f2-" + Guid.NewGuid().ToString("N"));
+        var snapshotDir = Path.Combine(root, "snapshot");
+        var liveDir = Path.Combine(root, "live");
+        Directory.CreateDirectory(Path.Combine(snapshotDir, "blocked"));
+        File.WriteAllText(Path.Combine(snapshotDir, "blocked", "secret.txt"), "x"); // present in the snapshot
+
+        var liveBlocked = Path.Combine(liveDir, "blocked");
+        Directory.CreateDirectory(liveBlocked);
+        File.WriteAllText(Path.Combine(liveBlocked, "secret.txt"), "still here, just unreadable"); // STILL LIVE
+
+        try
+        {
+            File.SetUnixFileMode(liveBlocked, UnixFileMode.None); // no read, no execute: EACCES on any lookup inside
+
+            var result = MacDeletedCollector.WalkAndDiffSnapshot(
+                "crossplatform.deletedfiles", snapshotDir, liveDir, snapshotDir, "synthetic-snapshot",
+                TimeSpan.FromMinutes(5), new HashSet<string>(StringComparer.Ordinal), CancellationToken.None);
+
+            Assert.Empty(result.Facts); // under-report, never fabricate
+            Assert.True(result.Undeterminable > 0);
+        }
+        finally
+        {
+            File.SetUnixFileMode(liveBlocked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>F10: the SAME shared reportedPaths set across two calls (simulating two snapshots,
+    /// newest-first) must dedupe — the older "snapshot" must not re-report a path the newer one
+    /// already reported.</summary>
+    [Fact]
+    public void WalkAndDiffSnapshot_deduplicates_the_same_path_across_two_calls_sharing_reportedPaths()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "forensight-walkdiff-f10-" + Guid.NewGuid().ToString("N"));
+        var newerSnap = Path.Combine(root, "newer");
+        var olderSnap = Path.Combine(root, "older");
+        var liveDir = Path.Combine(root, "live");
+        Directory.CreateDirectory(newerSnap);
+        Directory.CreateDirectory(olderSnap);
+        Directory.CreateDirectory(liveDir);
+        File.WriteAllText(Path.Combine(newerSnap, "deleted.txt"), "x");
+        File.WriteAllText(Path.Combine(olderSnap, "deleted.txt"), "x"); // same relative path, both snapshots
+
+        try
+        {
+            var reported = new HashSet<string>(StringComparer.Ordinal);
+            var newerResult = MacDeletedCollector.WalkAndDiffSnapshot(
+                "crossplatform.deletedfiles", newerSnap, liveDir, newerSnap, "newer-snapshot",
+                TimeSpan.FromMinutes(5), reported, CancellationToken.None);
+            var olderResult = MacDeletedCollector.WalkAndDiffSnapshot(
+                "crossplatform.deletedfiles", olderSnap, liveDir, olderSnap, "older-snapshot",
+                TimeSpan.FromMinutes(5), reported, CancellationToken.None);
+
+            Assert.Single(newerResult.Facts);
+            Assert.Empty(olderResult.Facts); // already reported by the newer snapshot — not duplicated
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

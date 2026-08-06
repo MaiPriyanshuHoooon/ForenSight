@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 using ForenSight.Core;
 using ForenSight.Modules.MacOS;
@@ -325,5 +326,48 @@ public sealed class MacArtifactsLabTests
         var facts = await module.CollectAsync(ctx, CancellationToken.None);
 
         Assert.Empty(facts);
+    }
+
+    // ================================================================================================
+    // Regression guard for the "/.fseventsd doesn't exist on any Catalina+ Mac" silent-degrade bug.
+    // A synthetic-fixture-only suite cannot catch this class of bug: "no FSEvents records" is a
+    // legitimate outcome, so the collector returning zero facts never throws or fails on its own.
+    // This asserts against the REAL host's actual mount layout instead.
+    // ================================================================================================
+
+    /// <summary>
+    /// Fails if the collector only ever resolves paths that don't exist on this host — exactly what
+    /// the old hardcoded-"/.fseventsd"-only code did on every Catalina+ Mac (verified: that literal
+    /// path is absent since the System/Data volume split; the real store is at
+    /// "/System/Volumes/Data/.fseventsd" on this dev host). Deliberately excludes plain "/.fseventsd"
+    /// and any "/Volumes/*" entry from the assertion: an unrelated externally-mounted volume (e.g. a
+    /// mounted disk image) can coincidentally already have a real ".fseventsd" of its own, which
+    /// would let the actual bug — the boot volume's own Data-split location never being resolved —
+    /// pass unnoticed if the assertion were "any candidate exists at all".
+    /// </summary>
+    [Fact]
+    public void CandidateDirectories_resolves_the_boot_volumes_real_data_split_location_on_this_host()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return; // meaningless off a real macOS host's mount layout — runtime-OS-gated like the collector itself
+
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.MacOS,
+        };
+
+        var candidates = FsEventsCollector.CandidateDirectories("macos.artifacts.lab", ctx);
+
+        Assert.Contains("/.fseventsd", candidates); // kept, not replaced — still correct pre-Catalina/non-split
+
+        var dataSplitCandidates = candidates
+            .Where(c => c != "/.fseventsd" && !c.StartsWith("/Volumes/", StringComparison.Ordinal))
+            .ToList();
+        Assert.NotEmpty(dataSplitCandidates); // the actual fix: something beyond the stale root constant was resolved
+        Assert.Contains(dataSplitCandidates, Directory.Exists);
     }
 }

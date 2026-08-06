@@ -118,6 +118,21 @@ internal static class MacDeletedCollector
             return facts;
         }
 
+        // F7: the gateway's approval is premised on the mountpoint living OFF the target, under
+        // --output, never a directory created on the target. Refuse rather than silently write to it.
+        var targetContainer = ContainerRefFromDevicePath(resolved.RawDevice);
+        var outputContainer = await ResolveContainerRefAsync(moduleId, context, context.OutputDirectory, ct);
+        if (targetContainer is not null && outputContainer is not null &&
+            string.Equals(targetContainer, outputContainer, StringComparison.OrdinalIgnoreCase))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"APFS FileVault snapshot mount-and-diff: REFUSED — --output ('{context.OutputDirectory}') resolves " +
+                $"to the SAME APFS container ('{outputContainer}') as --target. The gateway approval for this tier " +
+                "is premised on the mountpoint living under --output on separate/external media, never a directory " +
+                "created on the target itself. Point --output elsewhere and re-run.");
+            return facts;
+        }
+
         var locked = await IsVolumeLockedAsync(moduleId, context, resolved.VolumeName, ct);
         if (locked == true)
         {
@@ -136,11 +151,18 @@ internal static class MacDeletedCollector
             return facts;
         }
 
+        // F12: disclose the probe ITSELF (a real read of TCC.db), not just a negative outcome — every
+        // comparable read in this codebase discloses regardless of result.
+        var fda = ProbeFullDiskAccess();
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "APFS FileVault snapshot mount-and-diff: probed Full Disk Access via a 16-byte read of " +
+            $"'/Library/Application Support/com.apple.TCC/TCC.db' — result: " +
+            $"{(fda == true ? "GRANTED" : fda == false ? "DENIED" : "inconclusive")}.");
         // Settled on real hardware (§11 amendment): SIP does NOT block this mount, but Full Disk
         // Access DOES — without it the mount fails EPERM even as root with SIP on. Probe cheaply
         // (never blocks a mount that would work) so an absent-FDA run gets an actionable message
         // instead of a bare post-hoc mount failure.
-        if (ProbeFullDiskAccess() == false)
+        if (fda == false)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "APFS FileVault snapshot mount-and-diff: SKIPPED — Full Disk Access is NOT granted to this " +
@@ -152,18 +174,62 @@ internal static class MacDeletedCollector
             return facts;
         }
 
-        foreach (var snap in snapshots)
+        // F9: ONE deadline for the whole tier, not per-snapshot — macOS can keep ~24 hourly local
+        // snapshots, and a per-snapshot budget could balloon to hours on an on-scene tool.
+        var deadline = DateTime.UtcNow + SnapshotWalkBudget;
+        // F10: newest-first + a cross-run dedup set — a file deleted once must not be reported once
+        // per snapshot it happens to still be absent from.
+        var reportedPaths = new HashSet<string>(StringComparer.Ordinal);
+        var examinedSnapshots = 0;
+        var anyTruncated = false;
+        foreach (var snap in snapshots.OrderByDescending(s => s, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
-            facts.AddRange(await MountOneSnapshotAndDiffAsync(moduleId, context, resolved.MountPoint, resolved.TargetSubPath, snap, ct));
+            var remaining = deadline - DateTime.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+            {
+                anyTruncated = true;
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"APFS FileVault snapshot mount-and-diff: TOTAL time budget ({SnapshotWalkBudget.TotalMinutes:0} " +
+                    $"min, across ALL snapshots) exhausted before snapshot '{snap}' could be examined — remaining " +
+                    "snapshots SKIPPED; partial results from earlier ones kept.");
+                break;
+            }
+            var (snapFacts, truncated) = await MountOneSnapshotAndDiffAsync(
+                moduleId, context, resolved.MountPoint, resolved.TargetSubPath, snap, remaining, reportedPaths, ct);
+            facts.AddRange(snapFacts);
+            anyTruncated |= truncated;
+            examinedSnapshots++;
         }
 
+        // F11: an investigator quotes this line — a truncated/partial run must say so, not read like
+        // a clean, complete "0 found" result.
+        var partialNote = anyTruncated ? " — PARTIAL (time-budget truncated; more deleted files may exist)" : "";
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"APFS FileVault snapshot mount-and-diff: unlocked, ran against {snapshots.Count} local snapshot(s) of " +
-            $"'{resolved.VolumeName ?? resolved.MountPoint}' — {facts.Count} deleted file(s) recovered (genuine " +
-            "plaintext, read through the OS's own already-unwrapped decryption path).");
+            $"APFS FileVault snapshot mount-and-diff: unlocked, ran against {examinedSnapshots} of {snapshots.Count} " +
+            $"local snapshot(s) of '{resolved.VolumeName ?? resolved.MountPoint}' — {facts.Count} deleted file(s) " +
+            $"recovered (genuine plaintext, read through the OS's own already-unwrapped decryption path){partialNote}.");
         return facts;
     }
+
+    // F7: resolve an arbitrary path's own APFS container the same way --target's is resolved, so the
+    // mount tier can refuse when --output collides with --target (both on the SAME seized machine).
+    private static async Task<string?> ResolveContainerRefAsync(string moduleId, CollectionContext context, string path, CancellationToken ct)
+    {
+        var full = Path.GetFullPath(path);
+        var (sexit, sout, _) = await SafeRunAsync(moduleId, context, "/usr/bin/stat", new[] { "-f", "%Sd", full }, "Output Device Resolve", ct);
+        var dev = sexit == 0 ? sout.Trim() : "";
+        if (!dev.StartsWith("disk", StringComparison.Ordinal) || !dev.All(char.IsAsciiLetterOrDigit))
+            return null;
+        var (dexit, dout, _) = await SafeRunAsync(moduleId, context, "/usr/sbin/diskutil", new[] { "info", "/dev/" + dev }, "Output Device Resolve", ct);
+        if (dexit != 0) return null;
+        var cref = ParseDiskutilInfo(dout).ContainerRef;
+        return IsValidContainerRef(cref) ? cref : null;
+    }
+
+    // internal (not private): lets a test pin the F7 container-id extraction directly.
+    internal static string? ContainerRefFromDevicePath(string rawDevice) =>
+        rawDevice.StartsWith("/dev/", StringComparison.Ordinal) ? rawDevice["/dev/".Length..] : null;
 
     // ---- orchestration: container → container-omap → volume superblock summary -------------------
 
@@ -222,23 +288,41 @@ internal static class MacDeletedCollector
                 "multi-level snapshot tree) — no snapshot-diff recovery surface. Carving (Lab) is " +
                 "the metadata-free fallback. Live-tree walk saw " + live.Count + " path(s).");
         }
-        int deletedCount = 0;
-        foreach (var (_, sblockOid, sname) in snaps)
+        // An EMPTY live walk means the live tree was unreadable (multi-level B-tree root → empty dict),
+        // NOT that the volume is empty. Diffing against it would report EVERY snapshot path as deleted.
+        // Refuse the diff rather than fabricate.
+        if (live.Count == 0)
         {
-            long apsbBlk = ResolveViaOmap(dev, c.OmapOid, sblockOid, c.BlockSize);
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "APFS recovery: snapshot-vs-live diff REFUSED — the LIVE FS-tree walk resolved 0 paths (a " +
+                "multi-level B-tree root this round cannot descend, not an empty volume). Diffing against an " +
+                "empty live set would report every snapshot entry as a deleted file. No deleted-file facts are " +
+                "emitted from the raw tier; this is a disclosed under-report, never a fabricated recovery.");
+            return;
+        }
+
+        // F10: newest-first, so DiffSnapshotsAgainstLive's dedup attributes a deleted path to the
+        // snapshot closest to when it actually vanished, not just whichever the B-tree happened to
+        // enumerate first (the raw tier has the same "N snapshots, N duplicate facts" shape as the
+        // mount tier without this).
+        var perSnapshot = snaps.OrderByDescending(s => s.Xid).Select(s =>
+        {
+            long apsbBlk = ResolveViaOmap(dev, c.OmapOid, s.SblockOid, c.BlockSize);
             var sApsb = apsbBlk == 0 ? null : ReadBlockBytes(dev, apsbBlk, c.BlockSize);
             var sv = sApsb is null ? null : ParseVolumeSuperblock(sApsb);
-            if (sv is null) continue;
-            foreach (var (path, f) in WalkVolumeFiles(dev, sv.Value.VolOmapOid, sv.Value.RootTreeOid, c.BlockSize))
-                if (path != "/" && !f.IsDir && !live.ContainsKey(path))
-                {
-                    facts.Add(DeletedFileFact(moduleId, sname, f));
-                    deletedCount++;
-                }
-        }
+            return (s.Name, Files: sv is null
+                ? new Dictionary<string, FsFile>(StringComparer.Ordinal)
+                : WalkVolumeFiles(dev, sv.Value.VolOmapOid, sv.Value.RootTreeOid, c.BlockSize));
+        });
+        var deleted = DiffSnapshotsAgainstLive(moduleId, live, perSnapshot, out var unresolvedPaths);
+        facts.AddRange(deleted);
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"APFS recovery: {snaps.Count} snapshot(s), {deletedCount} deleted file(s) recovered by snapshot-vs-live " +
-            "diff. NOTE (disclosed): the FS/omap B-tree walk resolves single-LEAF trees (validated against a real " +
+            $"APFS recovery: {snaps.Count} snapshot(s), {deleted.Count} deleted file(s) recovered by snapshot-vs-live " +
+            $"diff (live tree resolved {live.Count} path(s), cross-snapshot deduplicated)." +
+            (unresolvedPaths > 0
+                ? $" {unresolvedPaths} snapshot entr(ies) were SKIPPED because their parent chain did not resolve to the volume root — their paths are not comparable across trees, so reporting them as deleted would be a guess."
+                : "") +
+            " NOTE (disclosed): the FS/omap B-tree walk resolves single-LEAF trees (validated against a real " +
             "hdiutil APFS image); multi-LEVEL B-tree descent for large volumes is the next refinement — a large " +
             "volume may under-report until then.");
     }
@@ -246,7 +330,8 @@ internal static class MacDeletedCollector
     // ---- APFS traversal (device I/O; leaf-level validated against a real image) ------------------
 
     internal sealed record FsFile(long Inode, string Path, string? Name, ushort Mode, long Create,
-        long Mod, long Change, long Access, List<(long Phys, long Len)> Extents, bool IsDir);
+        long Mod, long Change, long Access, List<(long Phys, long Len)> Extents, bool IsDir,
+        bool PathComplete = true);
 
     /// <summary>Resolve a virtual object id to its physical block via an object map: read the omap object
     /// → its B-tree root (fixed-KV) → find the (oid) key → return omap_val.paddr. Single-leaf omap (the
@@ -316,28 +401,34 @@ internal static class MacDeletedCollector
         {
             childInfo.TryGetValue(inode, out var ci);
             extents.TryGetValue(inode, out var ex);
-            var path = BuildPath(inode, childInfo);
+            var (path, complete) = BuildPath(inode, childInfo);
             files[path] = new FsFile(inode, path, ci.Name, m.Mode, m.Cr, m.Mo, m.Ch, m.Ac,
-                ex ?? new(), (m.Mode & 0xF000) == 0x4000);
+                ex ?? new(), (m.Mode & 0xF000) == 0x4000, complete);
         }
         return files;
     }
 
-    private static string BuildPath(long inode, Dictionary<long, (long Parent, string Name)> childInfo)
+    /// <summary>Rebuilds a path from the parent chain. <c>Complete</c> is false when the chain did NOT
+    /// terminate at the root inode (a parent's DIR_REC lives in another leaf) — such a path is truncated
+    /// and NOT comparable across trees, so it must never be diffed into a deletion.</summary>
+    internal static (string Path, bool Complete) BuildPath(long inode, Dictionary<long, (long Parent, string Name)> childInfo)
     {
-        if (inode == ApfsRootDirInode) return "/";
+        if (inode == ApfsRootDirInode) return ("/", true);
         var parts = new List<string>();
         long cur = inode;
+        var complete = false;
         for (int guard = 0; guard < 256 && childInfo.TryGetValue(cur, out var ci); guard++)
         {
             parts.Add(ci.Name);
             cur = ci.Parent;
-            if (cur == ApfsRootDirInode) break;
+            if (cur == ApfsRootDirInode) { complete = true; break; }
         }
         parts.Reverse();
-        return "/" + string.Join("/", parts);
+        return ("/" + string.Join("/", parts), complete);
     }
 
+    // F13: was a hand-inlined duplicate of ParseSnapMetadata below (untested, and weaker — no bounds
+    // guard on val.Length before the name-length read). Now calls the tested parser instead.
     private static List<(long Xid, long SblockOid, string Name)> EnumerateSnapshots(Stream dev, long volOmapOid, long snapOid, int bs)
     {
         var res = new List<(long, long, string)>();
@@ -348,14 +439,11 @@ internal static class MacDeletedCollector
         {
             if (k.Length < 8) continue;
             ulong hdr = BinaryPrimitives.ReadUInt64LittleEndian(k);
-            if ((int)((hdr >> 60) & 0xF) != JTypeSnapMetadata || val.Length < 0x2E) continue;
+            if ((int)((hdr >> 60) & 0xF) != JTypeSnapMetadata) continue;
             long xid = (long)(hdr & 0x0FFFFFFFFFFFFFFF);
-            long sblock = (long)BinaryPrimitives.ReadUInt64LittleEndian(val.AsSpan(8)); // sblock_oid
-            int nl = BinaryPrimitives.ReadUInt16LittleEndian(val.AsSpan(0x2C));
-            string name = 0x2E + nl <= val.Length
-                ? System.Text.Encoding.UTF8.GetString(val, 0x2E, nl).TrimEnd('\0')
-                : $"snap-{xid}";
-            res.Add((xid, sblock, name));
+            var parsed = ParseSnapMetadata(val);
+            if (parsed is null) continue; // undersized/malformed record — skip, never guess a name
+            res.Add((xid, parsed.Value.SblockOid, parsed.Value.Name));
         }
         return res;
     }
@@ -378,6 +466,31 @@ internal static class MacDeletedCollector
                 ["recoverable"] = "true",
                 ["source"] = "APFS snapshot-vs-live diff (present in snapshot, absent in live volume)",
             });
+
+    /// <summary>Pure diff (no I/O — directly testable without a device/root). Refuses outright when
+    /// <paramref name="live"/> is empty (F3 — an empty live set must never read as "everything in
+    /// every snapshot was deleted"). Otherwise walks <paramref name="snapshotsNewestFirst"/> in the
+    /// given order, deduplicating each path to its first (newest) occurrence (F10).</summary>
+    internal static List<Fact> DiffSnapshotsAgainstLive(
+        string moduleId, Dictionary<string, FsFile> live,
+        IEnumerable<(string Name, Dictionary<string, FsFile> Files)> snapshotsNewestFirst,
+        out int unresolvedPaths)
+    {
+        var facts = new List<Fact>();
+        unresolvedPaths = 0;
+        if (live.Count == 0)
+            return facts;
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (name, files) in snapshotsNewestFirst)
+            foreach (var (path, f) in files)
+            {
+                if (path == "/" || f.IsDir || live.ContainsKey(path)) continue;
+                if (!f.PathComplete) { unresolvedPaths++; continue; } // F3: truncated parent chain — not comparable
+                if (!reported.Add(path)) continue; // F10: already reported from a newer snapshot
+                facts.Add(DeletedFileFact(moduleId, name, f));
+            }
+        return facts;
+    }
 
     private static string? ApfsIso(long nanos) =>
         nanos <= 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(nanos / 1_000_000).UtcDateTime.ToString("O");
@@ -498,20 +611,22 @@ internal static class MacDeletedCollector
         return result;
     }
 
-    /// <summary>Parse a j_snap_metadata_val → (snapshot name, create time, change time). The value layout:
+    /// <summary>Parse a j_snap_metadata_val → (snapshot name, sblock_oid, create/change time). Layout:
     /// extentref_tree_oid(8) sblock_oid(8) create_time(8) change_time(8) inum(8) extentref_tree_type(4)
-    /// flags(4) name_len(2) name[]. Times are APFS nanoseconds since the Unix epoch.</summary>
-    internal static (string Name, DateTimeOffset Create, DateTimeOffset Change)? ParseSnapMetadata(ReadOnlySpan<byte> val)
+    /// flags(4) name_len(2) name[]. Times are APFS nanoseconds since the Unix epoch. THE tested parser —
+    /// EnumerateSnapshots calls this rather than re-implementing the same decode (F13).</summary>
+    internal static (string Name, long SblockOid, DateTimeOffset Create, DateTimeOffset Change)? ParseSnapMetadata(ReadOnlySpan<byte> val)
     {
         if (val.Length < 0x2E)
             return null;
+        long sblockOid = (long)BinaryPrimitives.ReadUInt64LittleEndian(val[0x08..]);
         long createNs = (long)BinaryPrimitives.ReadUInt64LittleEndian(val[0x10..]);
         long changeNs = (long)BinaryPrimitives.ReadUInt64LittleEndian(val[0x18..]);
         int nameLen = BinaryPrimitives.ReadUInt16LittleEndian(val[0x2C..]);
         if (nameLen <= 0 || 0x2E + nameLen > val.Length)
             return null;
         var name = System.Text.Encoding.UTF8.GetString(val.Slice(0x2E, nameLen)).TrimEnd('\0');
-        return (name, FromApfsNanos(createNs), FromApfsNanos(changeNs));
+        return (name, sblockOid, FromApfsNanos(createNs), FromApfsNanos(changeNs));
     }
 
     private static DateTimeOffset FromApfsNanos(long ns) =>
@@ -553,12 +668,25 @@ internal static class MacDeletedCollector
     {
         var rel = Path.GetRelativePath(mountPoint, fullTarget);
         if (rel is not ("." or "") && !rel.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(rel))
-            return rel;
+            return Directory.Exists(Path.Combine(mountPoint, rel)) ? rel : null; // F8: validate this branch too, not just the firmlink one
         // macOS firmlink: /Users/x is PHYSICALLY <DataMount>/Users/x (same inode) but is presented under
         // the System volume's /, so GetRelativePath escapes with "..". Map by stripping the leading slash.
         var firmlinked = fullTarget.TrimStart('/');
         return firmlinked.Length > 0 && Directory.Exists(Path.Combine(mountPoint, firmlinked)) ? firmlinked : null;
     }
+
+    // F4: a container id must look like "disk3" — guards the raw device open, mount_apfs's source arg,
+    // and the live-baseline path from a forged diskutil-output line (e.g. an embedded newline in a
+    // crafted external volume's name).
+    private static readonly System.Text.RegularExpressions.Regex ContainerRefPattern =
+        new(@"^disk[0-9]+$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    // internal (not private): lets a test pin the F4 forged-diskutil-line rejection directly.
+    internal static bool IsValidContainerRef(string? cref) => cref is { Length: > 0 } && ContainerRefPattern.IsMatch(cref);
+
+    // F4/F8: only an existing, absolute directory counts — never a bare parsed string, never a guess.
+    internal static string? ValidatedMountPoint(string? mp) =>
+        mp is { Length: > 0 } && Path.IsPathRooted(mp) && Directory.Exists(mp) ? mp : null;
 
     internal static async Task<ResolvedTarget?> ResolveTargetAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
@@ -576,18 +704,23 @@ internal static class MacDeletedCollector
         var (sexit, sout, _) = await SafeRunAsync(moduleId, context, "/usr/bin/stat",
             new[] { "-f", "%Sd", full }, "APFS Device Resolve", ct);
         var dev = sexit == 0 ? sout.Trim() : "";
-        if (dev.StartsWith("disk", StringComparison.Ordinal) && dev.All(c => char.IsLetterOrDigit(c)))
+        if (dev.StartsWith("disk", StringComparison.Ordinal) && dev.All(char.IsAsciiLetterOrDigit))
         {
             var (dexit, dout, _) = await SafeRunAsync(moduleId, context, "/usr/sbin/diskutil",
                 new[] { "info", "/dev/" + dev }, "APFS Folder Resolve", ct);
-            if (dexit == 0 && ParseDiskutilInfo(dout) is { ContainerRef: { Length: > 0 } cref, MountPoint: { Length: > 0 } mp } di)
+            if (dexit == 0)
             {
-                var sub = RelativeTargetSubPath(mp, full);
-                context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"APFS recovery: target '{context.TargetPath}' resolved via 'stat -f %Sd' → /dev/{dev} → container " +
-                    $"/dev/{cref}, volume '{di.VolumeName}' mounted at '{mp}'" +
-                    (sub is null ? " (target IS the volume root)." : $", target subtree '{sub}'."));
-                return new ResolvedTarget($"/dev/{cref}", mp, di.VolumeName, sub);
+                var di = ParseDiskutilInfo(dout);
+                var validMp = ValidatedMountPoint(di.MountPoint);
+                if (IsValidContainerRef(di.ContainerRef) && validMp is not null)
+                {
+                    var sub = RelativeTargetSubPath(validMp, full);
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"APFS recovery: target '{context.TargetPath}' resolved via 'stat -f %Sd' → /dev/{dev} → container " +
+                        $"/dev/{di.ContainerRef}, volume '{di.VolumeName}' mounted at '{validMp}'" +
+                        (sub is null ? " (target IS the volume root)." : $", target subtree '{sub}'."));
+                    return new ResolvedTarget($"/dev/{di.ContainerRef}", validMp, di.VolumeName, sub);
+                }
             }
         }
 
@@ -600,14 +733,18 @@ internal static class MacDeletedCollector
             if (exit == 0)
             {
                 var info = ParseDiskutilInfo(stdout);
-                if (info.ContainerRef is { Length: > 0 } containerRef)
+                if (IsValidContainerRef(info.ContainerRef))
                 {
+                    // F8: never invent a mount point from the walked-up ancestor path (that resolved the
+                    // WRONG volume — e.g. "/" for a Data-volume target). Unvalidated → null → the mount
+                    // tier's existing "no live mount point is known" skip, not a bogus mount.
+                    var validMp = ValidatedMountPoint(info.MountPoint);
                     context.Footprint.Record(FootprintKind.Other, moduleId,
                         $"APFS recovery: folder target '{context.TargetPath}' resolved via 'diskutil info {candidate}' " +
-                        $"→ container /dev/{containerRef}" + (info.MountPoint is null ? "" : $", mount point '{info.MountPoint}'") + ".");
-                    var mount = info.MountPoint ?? candidate;
-                    return new ResolvedTarget($"/dev/{containerRef}", mount, info.VolumeName,
-                        RelativeTargetSubPath(mount, Path.GetFullPath(target)));
+                        $"→ container /dev/{info.ContainerRef}" +
+                        (validMp is null ? " (no validated live mount point — mount tier will skip)." : $", mount point '{validMp}'."));
+                    return new ResolvedTarget($"/dev/{info.ContainerRef}", validMp, info.VolumeName,
+                        validMp is null ? null : RelativeTargetSubPath(validMp, Path.GetFullPath(target)));
                 }
             }
             var parent = Path.GetDirectoryName(candidate.TrimEnd(Path.DirectorySeparatorChar));
@@ -673,6 +810,16 @@ internal static class MacDeletedCollector
     // expiry we keep what was found (partial + disclosed) rather than throwing it all away.
     private static readonly TimeSpan SnapshotWalkBudget = TimeSpan.FromMinutes(5);
 
+    // Measured on macOS/.NET 8: SearchOption.AllDirectories FOLLOWS directory symlinks (walks out of the
+    // read-only mount into live storage → fabricated deletions) AND aborts the whole walk on the first
+    // unreadable directory. AttributesToSkip stops the escape; IgnoreInaccessible stops the abort.
+    private static readonly EnumerationOptions SnapshotWalkOptions = new()
+    {
+        RecurseSubdirectories = true,
+        IgnoreInaccessible = true,
+        AttributesToSkip = FileAttributes.ReparsePoint,
+    };
+
     internal static IReadOnlyList<string> ParseTmutilListLocalSnapshots(string output) =>
         output.Split('\n')
             .Select(l => l.Trim())
@@ -707,22 +854,98 @@ internal static class MacDeletedCollector
         catch (Exception) { return null; } // inconclusive — proceed and let the mount attempt decide
     }
 
-    /// <summary>A path still existing live (as EITHER a file or a directory) means it was not
-    /// deleted — checked directly rather than inferred from a materialized live-tree set, so a
-    /// TCC/permission-blocked live subtree (silently skipped by <see cref="Directory.EnumerateFileSystemEntries"/>'s
-    /// default IgnoreInaccessible) can never be misread as "absent" and fabricate a deletion.</summary>
-    internal static bool StillLive(string livePath) => File.Exists(livePath) || Directory.Exists(livePath);
+    /// <summary>Three-state liveness: true = present, false = PROVABLY absent, null = cannot determine.</summary>
+    internal enum Liveness { Present, ProvablyAbsent, Undeterminable }
+
+    /// <summary>Is a live path present, provably gone, or unknowable? <see cref="File.Exists"/> collapses
+    /// EVERY errno (EACCES/ELOOP/ENAMETOOLONG/EIO) into false, so it cannot tell "absent" from "could not
+    /// look" — and only genuine absence may be reported as a deletion. Probes the parent directory to tell
+    /// them apart; anything indeterminate returns Undeterminable and the caller must NOT emit a fact.</summary>
+    internal static Liveness CheckLiveness(string livePath)
+    {
+        // File.GetAttributes, unlike File.Exists, reports WHY it failed. Verified on macOS/.NET 8:
+        // absent => FileNotFoundException; exists-but-parent-unreadable => UnauthorizedAccessException
+        // (File.Exists returns false for BOTH — that is the fabrication bug). Also matches names
+        // containing '*'/'?' literally, unlike a search-pattern probe.
+        try
+        {
+            _ = File.GetAttributes(livePath);
+            return Liveness.Present;
+        }
+        catch (FileNotFoundException) { return Liveness.ProvablyAbsent; }
+        catch (DirectoryNotFoundException) { return Liveness.ProvablyAbsent; }
+        catch (Exception) { return Liveness.Undeterminable; }
+    }
+
+    /// <summary>Kept for callers that only need presence; never use it to conclude a deletion.</summary>
+    internal static bool StillLive(string livePath) => CheckLiveness(livePath) != Liveness.ProvablyAbsent;
+
+    internal readonly record struct SnapshotDiffResult(List<Fact> Facts, long Examined, bool Truncated, long Undeterminable);
+
+    /// <summary>The walk/diff core, pulled out of <see cref="MountOneSnapshotAndDiffAsync"/> so it's
+    /// directly unit-testable against two REAL directories standing in for "mounted snapshot" and
+    /// "live mount point" — no real mount_apfs call, no root (test coverage for F1/F2/F10). Uses
+    /// <see cref="SnapshotWalkOptions"/> (F1: never follows a directory symlink out of the snapshot;
+    /// F14: EnumerateFiles skips directories without a per-entry Directory.Exists stat) and
+    /// <see cref="CheckLiveness"/> (F2: only a PROVEN absence becomes a fact).</summary>
+    internal static SnapshotDiffResult WalkAndDiffSnapshot(
+        string moduleId, string mountDir, string mountPoint, string walkRoot, string snapshotName,
+        TimeSpan walkBudget, HashSet<string> reportedPaths, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        long examined = 0, undeterminable = 0;
+        var truncated = false;
+        foreach (var snapPath in Directory.EnumerateFiles(walkRoot, "*", SnapshotWalkOptions))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (sw.Elapsed > walkBudget) { truncated = true; break; }
+            examined++;
+            var relative = Path.GetRelativePath(mountDir, snapPath);
+            var livePath = Path.Combine(mountPoint, relative);
+            // ONLY a provable absence is a deletion. Undeterminable (unreadable parent, ELOOP,
+            // ENAMETOOLONG…) must never be reported — under-report rather than fabricate.
+            var liveness = CheckLiveness(livePath);
+            if (liveness != Liveness.ProvablyAbsent)
+            {
+                if (liveness == Liveness.Undeterminable) undeterminable++;
+                continue;
+            }
+            // F10: already reported (this call or an earlier, newer snapshot in this run) — a file
+            // deleted once must not become N duplicate facts across N snapshots that all lack it.
+            if (!reportedPaths.Add(relative)) continue;
+
+            FileInfo? fi = null;
+            try { fi = new FileInfo(snapPath); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            facts.Add(new Fact(moduleId, "APFS Snapshot (Deleted)", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["path"] = "/" + relative.Replace('\\', '/'),
+                    ["file_name"] = Path.GetFileName(snapPath),
+                    ["from_snapshot"] = snapshotName,
+                    ["is_directory"] = "false",
+                    ["size_bytes"] = fi?.Length.ToString(),
+                    ["created_utc"] = fi is null ? null : new DateTimeOffset(fi.CreationTimeUtc).ToString("O"),
+                    ["modified_utc"] = fi is null ? null : new DateTimeOffset(fi.LastWriteTimeUtc).ToString("O"),
+                    ["recoverable"] = "true",
+                    ["source"] = "APFS mounted-snapshot diff (present in mounted read-only snapshot, absent live) — genuine plaintext via the OS's decrypted read path",
+                }));
+        }
+        return new SnapshotDiffResult(facts, examined, truncated, undeterminable);
+    }
 
     // internal (not private): lets the mount-fails-cleanup-still-runs forensic-integrity test call
     // this directly, since the elevation gate at the top of CollectAsync makes it unreachable via
     // the public entry point on any unelevated test host.
-    internal static async Task<List<Fact>> MountOneSnapshotAndDiffAsync(
-        string moduleId, CollectionContext context, string mountPoint, string? targetSubPath, string snapshotName, CancellationToken ct)
+    internal static async Task<(List<Fact> Facts, bool Truncated)> MountOneSnapshotAndDiffAsync(
+        string moduleId, CollectionContext context, string mountPoint, string? targetSubPath, string snapshotName,
+        TimeSpan walkBudget, HashSet<string> reportedPaths, CancellationToken ct)
     {
         var facts = new List<Fact>();
         var mountDir = Path.Combine(context.OutputDirectory, ".forensight-snapshot-mount-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(mountDir);
         var mounted = false;
+        var truncated = false;
 
         try
         {
@@ -733,18 +956,22 @@ internal static class MacDeletedCollector
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"APFS FileVault snapshot mount-and-diff: mount of snapshot '{snapshotName}' FAILED (exit {exit}" +
                     (stderr.Length > 0 ? $", stderr: '{Truncate(stderr)}'" : "") + ") — " + ExplainMountFailure(stderr));
-                return facts;
+                return (facts, truncated);
             }
             mounted = true;
+            // F6: the finally below cannot run on SIGKILL/power loss — disclose the residue and its
+            // recovery command UP FRONT (MemoryAcquirerRunner's pattern for its own irreversible step),
+            // since a report generated after a clean run would never mention the risk window at all.
             context.Footprint.Record(FootprintKind.TargetMount, moduleId,
                 $"APFS FileVault snapshot mount-and-diff: MOUNTED snapshot '{snapshotName}' of '{mountPoint}' READ-ONLY " +
                 $"at '{mountDir}' (mount_apfs -o ro,nobrowse -s). Transient, in-kernel mount-table entry only — zero " +
                 "bytes written to the target's persistent disk; unmounted before this module returns. Read-only is " +
                 "KERNEL-ENFORCED (verified on real hardware: a write attempt returns EROFS), not merely this code's " +
-                "discipline — a defect here physically cannot modify the snapshot.");
+                $"discipline. RESIDUE ON KILL: a SIGKILL or power loss before cleanup LEAVES THIS MOUNT on the " +
+                $"target — operator recovery: run 'umount {mountDir}' (or 'diskutil unmount force {mountDir}').");
 
             // Streamed, not materialized — a whole-volume snapshot can be millions of entries.
-            // Diffs each snapshot path against the ONE corresponding live path (StillLive) rather
+            // Diffs each snapshot path against the ONE corresponding live path (CheckLiveness) rather
             // than a pre-built live set, so an incomplete enumeration can only under-report, never
             // fabricate a deletion (§ fix: the old HashSet-vs-IgnoreInaccessible false-positive).
             // Walk only --target's subtree, not the whole volume: on a real disk the time budget would
@@ -755,45 +982,18 @@ internal static class MacDeletedCollector
                     ? $"APFS FileVault snapshot mount-and-diff: SCOPE — walking the ENTIRE snapshot ('{mountDir}'), because --target is the volume root. On a large volume the time budget may truncate before reaching user data; point --target at a narrower path to focus the search."
                     : $"APFS FileVault snapshot mount-and-diff: SCOPE — walking ONLY '{targetSubPath}' inside the snapshot (from --target '{context.TargetPath}'). Deleted files OUTSIDE this subtree are NOT examined and are not reported either way.");
 
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            long examined = 0;
-            var truncated = false;
-            foreach (var snapPath in Directory.EnumerateFileSystemEntries(walkRoot, "*", SearchOption.AllDirectories))
-            {
-                ct.ThrowIfCancellationRequested();
-                if (sw.Elapsed > SnapshotWalkBudget)
-                {
-                    truncated = true;
-                    break;
-                }
-                examined++;
-                if (Directory.Exists(snapPath))
-                    continue;
-                var relative = Path.GetRelativePath(mountDir, snapPath);
-                var livePath = Path.Combine(mountPoint, relative);
-                if (StillLive(livePath))
-                    continue;
-
-                FileInfo? fi = null;
-                try { fi = new FileInfo(snapPath); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-                facts.Add(new Fact(moduleId, "APFS Snapshot (Deleted)", FactClassification.SystemContextMetric,
-                    new Dictionary<string, string?>
-                    {
-                        ["path"] = "/" + relative.Replace('\\', '/'),
-                        ["file_name"] = Path.GetFileName(snapPath),
-                        ["from_snapshot"] = snapshotName,
-                        ["is_directory"] = "false",
-                        ["size_bytes"] = fi?.Length.ToString(),
-                        ["created_utc"] = fi is null ? null : new DateTimeOffset(fi.CreationTimeUtc).ToString("O"),
-                        ["modified_utc"] = fi is null ? null : new DateTimeOffset(fi.LastWriteTimeUtc).ToString("O"),
-                        ["recoverable"] = "true",
-                        ["source"] = "APFS mounted-snapshot diff (present in mounted read-only snapshot, absent live) — genuine plaintext via the OS's decrypted read path",
-                    }));
-            }
+            var result = WalkAndDiffSnapshot(moduleId, mountDir, mountPoint, walkRoot, snapshotName, walkBudget, reportedPaths, ct);
+            facts.AddRange(result.Facts);
+            truncated = result.Truncated;
+            if (result.Undeterminable > 0)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"APFS FileVault snapshot mount-and-diff: snapshot '{snapshotName}' — {result.Undeterminable} live-path " +
+                    "check(s) were UNDETERMINABLE (permission/path-length/symlink-loop/IO ambiguity, not proven " +
+                    "absence) and were SKIPPED, not reported as deleted.");
             if (truncated)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"APFS FileVault snapshot mount-and-diff: snapshot '{snapshotName}' walk TRUNCATED after " +
-                    $"{SnapshotWalkBudget.TotalMinutes:0} min ({examined} entries examined) — PARTIAL results kept " +
+                    $"{walkBudget.TotalMinutes:0.0} min ({result.Examined} entries examined) — PARTIAL results kept " +
                     $"({facts.Count} found so far); more deleted files may exist beyond this point.");
         }
         catch (OperationCanceledException) { throw; }
@@ -805,18 +1005,26 @@ internal static class MacDeletedCollector
         }
         finally
         {
+            // F5: never recursively unlink into a snapshot that might still be mounted. Only clean up
+            // when we know mountDir is empty by construction — never mounted, or unmount succeeded.
+            var umountOk = true;
             if (mounted)
             {
                 var (uexit, _, uerr) = await SafeRunAsync(moduleId, context, "/sbin/umount", new[] { mountDir }, "Snapshot Unmount", CancellationToken.None);
+                umountOk = uexit == 0;
                 context.Footprint.Record(FootprintKind.TargetMount, moduleId,
-                    uexit == 0
+                    umountOk
                         ? $"APFS FileVault snapshot mount-and-diff: UNMOUNTED '{mountDir}' (snapshot '{snapshotName}') — mount-table entry gone; zero bytes written to target disk."
                         : $"APFS FileVault snapshot mount-and-diff: umount of '{mountDir}' FAILED (exit {uexit}" +
-                          (uerr.Length > 0 ? $", stderr: '{Truncate(uerr)}'" : "") + ") — best-effort cleanup only.");
+                          (uerr.Length > 0 ? $", stderr: '{Truncate(uerr)}'" : "") + $") — '{mountDir}' is LEFT " +
+                          $"MOUNTED on the target; this tool will NOT recursively delete a directory that may " +
+                          $"still be a live mount. Operator recovery: run 'umount {mountDir}' (or 'diskutil " +
+                          $"unmount force {mountDir}'), then remove the emptied directory.");
             }
-            TryDeleteDir(mountDir);
+            if (!mounted || umountOk)
+                TryDeleteDir(mountDir);
         }
-        return facts;
+        return (facts, truncated);
     }
 
     private static string Truncate(string s) => s.Trim() is { Length: > 200 } t ? t[..200] + "…" : s.Trim();
@@ -841,9 +1049,12 @@ internal static class MacDeletedCollector
                "NOT a 'no deleted files found' result.";
     }
 
+    // F5: non-recursive — the caller only ever calls this once mountDir is empty by construction
+    // (never mounted, or successfully unmounted). A read-only forensic tool must never unlink() into
+    // a snapshot that might still be live.
     private static void TryDeleteDir(string path)
     {
-        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); } catch { /* best-effort */ }
+        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: false); } catch { /* best-effort */ }
     }
 
     // H1: only absolute, OS-canonical binary paths — never spawn an unqualified name.
