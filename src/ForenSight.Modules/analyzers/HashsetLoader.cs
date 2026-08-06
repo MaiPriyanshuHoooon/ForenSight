@@ -85,6 +85,9 @@ internal static class HashsetLoader
 
         foreach (var file in SidecarPaths.ListFiles(dir))
         {
+            // .hashidx is the binary mmap tier (HashMatcher.Load owns it) — never text-parse it.
+            if (file.EndsWith(".hashidx", StringComparison.OrdinalIgnoreCase))
+                continue;
             var (entries, truncated) = ParseFile(file);
             if (truncated)
             {
@@ -117,6 +120,9 @@ internal static class HashsetLoader
         var results = new List<LoadedHashset>();
         foreach (var file in SidecarPaths.ListFiles(dir))
         {
+            // .hashidx is the binary mmap tier (HashMatcher.Load owns it) — never text-parse it.
+            if (file.EndsWith(".hashidx", StringComparison.OrdinalIgnoreCase))
+                continue;
             var (entries, truncated) = ParseFile(file);
             if (truncated)
             {
@@ -158,7 +164,17 @@ internal static class HashsetLoader
                 return (new List<HashsetEntry>(), true); // whole file skipped — too large to safely buffer
 
             using var reader = new StreamReader(path);
-            var firstLine = reader.ReadLine();
+            // Format sniffing must ignore leading '#' comments/blank lines: a provenance header like
+            // "# … distinct SHA-256 …" would otherwise trip LooksLikeNsrlHeader and parse the whole
+            // file as a headed CSV whose columns don't exist -> ZERO entries, silently. Hit for real
+            // by tools/provision-sidecar.py's abuse.ch export (ProvisionedSidecarLoadTests).
+            string? firstLine;
+            while ((firstLine = reader.ReadLine()) is not null)
+            {
+                var t = firstLine.Trim();
+                if (t.Length > 0 && !t.StartsWith('#'))
+                    break;
+            }
             if (firstLine is null)
                 return (new List<HashsetEntry>(), false);
 

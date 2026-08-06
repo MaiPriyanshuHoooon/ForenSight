@@ -150,8 +150,21 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 "gap for this run, not a silent one (honest disclosure).");
         }
 
-        // ---- YARA tier — only the unresolved residue, and only if the sidecar is provisioned ---
-        if (yaraCandidates.Count > 0)
+        // ---- YARA tier — Lab Mode only, unresolved residue only, sidecar-provisioned only -------
+        // Lab gate (2026-08-06): YARA is full-content pattern matching over file BODIES — the
+        // "heavy analysis meant to run later at HQ, not on-scene" that CLAUDE.md reserves for Lab
+        // Mode, and what this gateway's own §4A means by "YARA-last, never the bottleneck".
+        // Ungated it was the bottleneck: the tier switches itself on the moment a yara binary
+        // appears in the sidecar, so provisioning one would have silently slowed every Live
+        // Triage run. Disclosed below, never silently dropped — a Live run says why it skipped.
+        if (yaraCandidates.Count > 0 && !context.LabMode)
+        {
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Keyword/Hash: {yaraCandidates.Count} file(s) were unresolved by the hash tiers and are YARA " +
+                "candidates, but the YARA tier is LAB MODE ONLY (full-content rule matching is too slow for " +
+                "on-scene triage) — skipped for this run. Re-run with --lab to scan them.");
+        }
+        else if (yaraCandidates.Count > 0)
         {
             var yaraBinary = ResolveYaraBinary(context);
             var rulesFile = ResolveYaraRules(context);

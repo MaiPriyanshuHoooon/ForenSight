@@ -23,6 +23,7 @@
        §15 launch gate now requires. NEVER shipped (test resource only). -->
   <ItemGroup>
     <None Include="Resources\dev-provisioning.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Resources\nsrl-fixture.hashidx" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

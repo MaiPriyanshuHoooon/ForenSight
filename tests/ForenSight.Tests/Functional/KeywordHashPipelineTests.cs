@@ -199,6 +199,7 @@ public sealed class KeywordHashPipelineTests
         var context = new AnalysisContext
         {
             Facts = facts,
+            LabMode = true, // YARA is Lab-only; without this the run skips at the Lab gate, not the absent-binary branch
             Progress = new ProgressBroadcaster(),
             Footprint = footprint,
             SidecarBaseDirectory = sidecar.Path, // no yara/ or yara-rules/ folders -> binary absent

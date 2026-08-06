@@ -61,3 +61,4 @@ dev-provisioning.json
 # storage-controller fingerprint, so it is useless anywhere else — and it must never be
 # committed. Regenerate with the command in dev-license/README.md.
 /dev-license/
+sidecar/

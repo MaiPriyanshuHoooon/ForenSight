@@ -4,23 +4,78 @@
 Read that first. This file is only the short "where we are + how to build" pointer — keep it slim, overwrite
 it, don't append.
 
-_Last updated: 2026-08-01._
+_Last updated: 2026-08-06._
 
-> **▶ RESUME POINT: Gateways #16, #17, #18 are all BUILT and gate-cleared.** #16/#17 are committed
-> (`02dd711` and earlier). #18 (Scan Templates, §13.1) is gate-cleared as of this session — see
-> `docs/GATEWAY-TRACKER.md`'s #18 entry for the full build/gate summary; kept slim here per this
-> file's own rule. Two small fixes from #18's code-review are UNCOMMITTED right now: `custom` is
-> the true safe default (was silently re-selecting `quick-triage` on "Start New Scan", reintroducing
-> 6 unwanted pre-toggled modules) and `FinalHits` reads the broadcaster's live snapshot (was up to
-> one poll-tick stale).
+> ## ▶ RESUME POINT — 2026-08-06 session
 >
-> **#18 in one line:** CLI backend (`--template`, `--case-number`) is exactly the approved Option B
-> design. The GUI went through several user-driven redesign rounds beyond the original approval —
-> most notably, named template cards were REMOVED from the Template screen per explicit user
-> instruction (Live/Lab mode is now the wizard's only first-screen decision; the template catalog
-> and `--template` flag still exist and are CLI-resolvable, just not surfaced as GUI cards) — and a
-> real scan-time UI freeze was found and fixed (progress was dispatching to the UI thread per ITEM,
-> ~97k times/scan; now coalesced to a ~400ms poll).
+> All work below is **UNCOMMITTED** (`git status`). Nothing is half-finished; each item is done and
+> verified, it just needs your commit.
+>
+> ### 1. Gateway #8 Release guard — BUILT ✅
+> `Directory.Build.targets` (new, repo root) → target `ForenSightReleaseAnchorGuard`. Aborts
+> `dotnet publish -c Release` with `error FSG8001` while any of the four embedded trust anchors still
+> hashes to a committed dev placeholder. Hooked `BeforeTargets="PrepareForPublish"`, **not** `Publish`
+> — `Publish` fires after `CopyFilesToPublishDirectory` and leaves the forgeable binary in `-o`.
+> Verified: Release publish exits 1 and `-o` is never created; Debug publish and `build -c Release`
+> unaffected. `ReleaseAnchorGuardPinTests` guards the pins against drift.
+> **Ceiling:** denylist of the *committed* dev hashes — a locally regenerated dev key still slips through.
+>
+> ### 2. §17 "Ship the databases" — 3 of 6 done ✅
+> `tools/provision-sidecar.py` (new) downloads + reshapes the offline DBs. **Run at HQ, never on-scene**;
+> not part of the product, never bundled. Uses `curl` (system trust store) because python's certifi
+> fails behind this network's TLS interception.
+>
+> ```
+> python3 tools/provision-sidecar.py --out ./sidecar
+> ```
+>
+> Output lives at **`sidecar/`** in the repo root — **78 MB, `.gitignore`d**, so it is on disk but never
+> committed. At packaging time copy this tree next to the binary on the USB (`SidecarPaths` resolves it
+> relative to the running executable — it is NOT compiled into the exe).
+>
+> | Provisioned | Count | Source |
+> |---|---|---|
+> | `hashsets/known-bad/abusech-malwarebazaar-sha256.txt` | 1,115,916 malware SHA-256 | abuse.ch, no auth |
+> | `oui/oui.csv` | 39,903 MAC prefixes | IEEE, no auth |
+> | `yara-rules/yara-forge-core.yar` | YARA Forge `20260802` core | licence-filtered per rule |
+>
+> **Verified by `ProvisionedSidecarLoadTests`** — the production loader reads the real files (skips
+> cleanly if `sidecar/` is absent; a skip means UNVERIFIED, not passed).
+>
+> **Found + fixed a real loader bug doing this:** `HashsetLoader.ParseFile` sniffed the format from
+> line 1 without skipping `#` comments, so a provenance header containing the text "SHA-256" tripped
+> `LooksLikeNsrlHeader` and parsed the entire 1.1M-entry file as a headed CSV → **zero entries,
+> silently**. Also serialized `KeywordHashFixRoundTests` + `ProvisionedSidecarLoadTests` into one xUnit
+> collection: those tests mutate `HashsetLoader`'s **static** size caps down to 16 bytes, which made
+> the real-file load flake when run in parallel.
+>
+> **STILL MISSING, and only one is a download problem:**
+> - 🔴 **NSRL known-good — NOT fetchable.** RDS 2026.06.1 Modern Minimal = **72,877,109 distinct
+>   SHA-256**, published only as multi-GB SQLite. `HashsetLoader` caps at **5,000,000** entries /
+>   256 MB and has no SQLite reader. **14× over budget — needs the deferred H1 mmap store first.**
+> - 🔴 **per-OS `yara` binary** — VirusTotal publishes source only, no release assets. Compile per RID.
+> - 🔴 **keyword lists** — nothing public to fetch; case/jurisdiction specific, author them into
+>   `sidecar/keywords/` + `keywords-regex/`.
+>
+> ### 3. Ledger drift sweep — all three docs re-verified against code
+> `GATEWAY-TRACKER.md`, `DEFERRED-FEATURES.md`, `DEFERRED-FEATURE-MATRIX.md` were drifting in **both**
+> directions. Closed as already-built: #7 acquirers, #8 release guard, #11 folder→device resolve, #16's
+> A1 severity-chart bug, report lazy-render + router hash guard. **And one stale-OPTIMISTIC row, the
+> dangerous kind:** FSEvents was ticked `[x]` built while returning **0 facts on every modern Mac**.
+> A `[~]` legend state now exists for "code exists, does not work on a real host".
+>
+> ### ▶ BUILD QUEUE — read `docs/CAPABILITY-GAPS.md` first
+> New file, 2026-08-06. Sequences everything left by **correctness before capability**: P0 the two
+> actively-broken things, P1 NSRL/H1, P2 EVTX, P3 carving depth, P4 the rest. Also records the
+> Live-Triage-vs-Lab decision for each database tier.
+>
+> ### ▶ DO NEXT (pick one)
+> 1. **FSEvents page format** — run `dls-magic.sh` to identify the real magic; `FsEventsParser` accepts
+>    only `1SLD`/`2SLD` and every real file fails. Blocks all FSEvents work incl. the Live-tier amendment.
+> 2. **#11 FileVault RAW-tier blockers B1/B2** — see `GATEWAY-TRACKER.md` **Part D**. B1's approved fix
+>    is *prove-completeness-or-refuse*; B2 is a symlinked `--output` escaping the F7 container check.
+>    Read against committed code only — not re-run against the hostile matrix.
+> 3. **Gateway #14** (Encrypted-Content Sweep) — drafted, awaiting your approval.
 >
 > **▶ MODEL DIRECTIVE (user, 2026-07-30, cost-driven):** **ALL coding = sonnet** (incl. `core-backend`
 > and `heavy-modules`). **opus ONLY for `test-engineer`/`code-reviewer`/`security-auditor`** — EXCEPT

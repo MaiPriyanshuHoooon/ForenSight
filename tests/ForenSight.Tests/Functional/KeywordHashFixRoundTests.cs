@@ -12,6 +12,7 @@ namespace ForenSight.Tests.Functional;
 /// caps), and M3 (a throwing analyzer must not lose already-collected facts or the report).
 /// Synthetic fixtures only.
 /// </summary>
+[Collection("HashsetLoaderStaticCaps")]
 public sealed class KeywordHashFixRoundTests
 {
     // ---- B1: a plain hash-per-line known-bad list (no sizes) can't drive the MAG24 prefilter,

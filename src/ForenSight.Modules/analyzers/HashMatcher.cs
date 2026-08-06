@@ -46,6 +46,39 @@ internal sealed class HashMatcher : IDisposable
             var store = HashSetStoreFactory.Build(set);
             (set.KnownGood ? matcher._knownGood : matcher._knownBad).Add((set, store));
         }
+
+        // H1 tier: pre-sorted `.hashidx` files are mmapped directly, never parsed into memory —
+        // the only path that can carry an NSRL-scale set (72.9M SHA-256). Loaded here rather than
+        // in HashsetLoader because they have no in-memory Entries list to return.
+        foreach (var (knownGood, dir) in new[]
+                 {
+                     (true, Path.Combine(SidecarPaths.HashsetsDir(context), "known-good")),
+                     (false, Path.Combine(SidecarPaths.HashsetsDir(context), "known-bad")),
+                 })
+        {
+            foreach (var file in SidecarPaths.ListFiles(dir))
+            {
+                if (!file.EndsWith(".hashidx", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var mapped = MappedFileHashSetStore.TryOpen(file, knownGood);
+                if (mapped is null)
+                {
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"Keyword/Hash: {(knownGood ? "known-good" : "known-bad")} index '{Path.GetFileName(file)}' " +
+                        "was REJECTED (bad magic/version, truncated, or size disagrees with its header) — NOT loaded. " +
+                        "This set contributes nothing to this run; re-run tools/provision-sidecar.py to rebuild it.");
+                    continue;
+                }
+
+                SidecarPaths.DisclosureLoad(context, moduleId,
+                    knownGood ? "known-good mmap index" : "known-bad mmap index", file, checked((int)Math.Min(mapped.Count, int.MaxValue)));
+
+                var set = new LoadedHashset(mapped.Name, knownGood,
+                    HashAlgoKind.Sha256, Array.Empty<HashsetEntry>(), Severity.High);
+                (knownGood ? matcher._knownGood : matcher._knownBad).Add((set, mapped));
+            }
+        }
         return matcher;
     }
 
