@@ -121,7 +121,7 @@ be built. Every other row is queued for the feature-completion pass.
 | Feature | What it does | Technical requirement | Priority |
 |---|---|---|---|
 | 🔴 Real signing keys | Stops the shipped product trusting a forgeable dev key | Generate the real Ed25519 keypair, content key and fingerprint salt on an offline signing station; swap the committed **dev placeholders** (`license-pubkey.bin`, `entitlements.bin`, acquirer manifest); define key rotation; apply Authenticode + macOS codesign/notarization | 🔥 Critical |
-| 🔴 Release guard | Makes it impossible to ship with the dev key by accident | Packaging build step that **fails** if the embedded pubkey still matches the known dev placeholder | 🔥 Critical |
+| ✅ Release guard | Makes it impossible to ship with the dev key by accident | **BUILT 2026-08-06.** `Directory.Build.targets` → `ForenSightReleaseAnchorGuard`: on `publish -c Release`, hashes all four embedded anchors and aborts (`error FSG8001`) if any still matches the committed dev placeholder. Fires before any file lands in `-o`. Ceiling: does not catch a *locally regenerated* dev key | ✅ Done |
 | 🟡 Licence file picker | Lets an operator load a licence from anywhere, with a clear refusal message | Enforcement is done and hard-refuses correctly; only the polished refusal banner and in-wizard file picker remain. Refusal currently shows as a plain error line | 🟠 High |
 | 🟡 Win/Linux serial readers | Binds a licence to a USB stick on Windows and Linux | `Win32_DiskDrive` / sysfs readers are parser-tested against fixtures only — never run on real hardware. They degrade cleanly on the wrong OS | 🟠 High |
 | 🟡 Exact serial mapping | Binds precisely to the right disk behind a USB bridge | Cross-bus (USB-SATA/NVMe) mount→controller mapping. Internal APFS falls back to the host's sole storage serial, disclosed | 🟡 Medium |
@@ -132,8 +132,8 @@ be built. Every other row is queued for the feature-completion pass.
 
 | Feature | What it does | Technical requirement | Priority |
 |---|---|---|---|
-| 🔴 FileVault deleted files | Recovers deleted files on an encrypted Mac — i.e. most real Macs | Read through the **mounted/unlocked** filesystem instead of the raw device when FileVault is on. Verified 2026-07-29: raw device yields only ciphertext, so nothing is recoverable today (correctly disclosed, not a bug) | 🔥 Critical |
-| 🔴 Folder → device resolve | Lets `--target /some/folder` work for deleted-file recovery on macOS | `ResolveDevice` accepts only `/dev/...` or a raw image; a directory target is skipped. Needs mount→APFS-container resolution (same gap as Gateway #5) | 🟠 High |
+| ✅ FileVault deleted files | Recovers deleted files on an encrypted Mac — i.e. most real Macs | **BUILT + committed 2026-08-06** (`e608d10`…`9ed61d7`). Snapshot mount-and-diff: mounts a local APFS snapshot read-only (`mount_apfs -o ro,nobrowse -s`) off-target and diffs each snapshot path against the live tree via per-path `CheckLiveness`, so an incomplete walk under-reports and never fabricates. Real-host no-fabrication run passed. **Requires external `--output` media.** RAW-tier blockers B1/B2 remain — see GATEWAY-TRACKER.md Part D | ✅ Done |
+| ✅ Folder → device resolve | Lets `--target /some/folder` work for deleted-file recovery on macOS | **BUILT 2026-08-06.** `MacDeletedCollector.ResolveTargetAsync` resolves a directory target via `stat -f %Sd` → `diskutil info` → container ref + validated mount point. The `stat` route is required: walking up to the nearest diskutil-recognised ancestor lands on `/` (System volume) while `/Users` is physically on the Data volume via firmlink | ✅ Done |
 | 🔴 QuickLook thumbnails | Shows a picture of a file the suspect deleted, even when the file itself is gone forever | Parse the per-user QuickLook thumbnail cache (`index.sqlite` + `thumbnails.data` under the darwin user cache dir) and flag entries whose source path no longer exists. **The highest-yield deleted-file evidence on a Mac with no snapshots** — needs no snapshot, no mount, no target-state mutation. Spec drafted 2026-08-05 as a Gateway #11 feature (`deleted-file-recovery-quicklook-thumbnails.md`), NOT its own gateway | 🔥 Critical |
 | 🔴 UsnJrnl + HFS+ | Two more sources of deleted-file evidence | Windows `$UsnJrnl` parser and HFS+ tier | 🟡 Medium |
 | 🟡 Multi-level B-tree | Recovers deleted files on large Mac volumes, not just small ones | Full multi-level APFS B-tree descent. Single-leaf trees resolve today; large volumes under-report (disclosed) | 🟠 High |
@@ -170,7 +170,7 @@ be built. Every other row is queued for the feature-completion pass.
 
 | Feature | What it does | Technical requirement | Priority |
 |---|---|---|---|
-| 🔴 **macOS firmlink path bug** | Makes three already-built macOS artifact readers actually find their data instead of silently finding nothing | **VERIFIED BROKEN 2026-08-06.** `FsEventsCollector.cs:145` hardcodes `/.fseventsd`, which **does not exist on modern macOS** — the store lives on the Data volume (`/System/Volumes/Data/.fseventsd`, 162 entries on the dev host) and, unlike `/Users`, is NOT firmlinked to `/`. The collector returns empty on every current Mac and degrades silently because an empty result is a legitimate outcome. Same confirmed pattern for `.Spotlight-V100` and `.DocumentRevisions-V100` (both MISSING at `/`, EXIST on Data). Fix: resolve the Data volume (`stat -f %Sd` → `diskutil info`, the pattern now used in `MacDeletedCollector.ResolveTargetAsync`) instead of assuming root-level paths. **Audit every hardcoded root-level macOS path for this class.** | 🔥 Critical |
+| 🟡 **macOS firmlink path bug** | Makes already-built macOS artifact readers actually find their data instead of silently finding nothing | **FSEvents half FIXED + committed 2026-08-06** — `FsEventsCollector` no longer hardcodes `/.fseventsd` (which exists on no current Mac: the store is on the Data volume and, unlike `/Users`, is NOT firmlinked to `/`); it now resolves the Data volume rather than assuming a root-level path. **STILL OPEN: the audit of every OTHER hardcoded root-level macOS path** — `.Spotlight-V100` and `.DocumentRevisions-V100` were both confirmed MISSING at `/` and present on Data, and have not been swept. Note the collector's empty result was a *legitimate* outcome, so nothing failed for a week — this is the Real-Host Verification Gate's founding case | 🔥 Critical |
 | 🔴 **FSEvents parser yields ZERO on modern macOS** | Makes the existing FSEvents collector actually produce records instead of nothing | **MEASURED 2026-08-06 on the real host: 174 log files read, `0` facts produced.** Path bug fixed (it now reads `/System/Volumes/Data/.fseventsd`), but `FsEventsParser` accepts only `1SLD` (DLS1) / `2SLD` (DLS2) and the **first page signature of every real file is unrecognized** — `FsEventsParser.cs:115` already anticipated "a future DLS3+ format". Not a single record parses. **Everything FSEvents-related is blocked on this**, including the approved-in-principle Live tier below. Needs the real page format identified, then parser support | 🔥 Critical |
 | 🔴 FSEvents as deleted-file evidence | Answers "what was deleted" on a Mac with NO snapshots — the common case | `FsEventsParser` already decodes `Removed` (0x02) / `Renamed` (0x08), i.e. macOS's own log of deletions **with paths, needing no snapshot**. But it runs only in `MacArtifactsLabModule` (Lab-gated, never on-scene) and emits `event_flags_raw: 0x00000002` into a generic artifact list rather than surfacing as deleted-file evidence. Mostly re-wiring, not new parsing. Blocked on the firmlink fix above — the collector currently reads nothing | 🟠 High |
 | 🔴 Windows event logs | Reads the Windows security/system event log — a core DFIR source | EVTX parser. Deferred because no offline-mirrorable library exists and hand-rolling binary-XML was judged too risky to do implicitly. **Likely wants its own gateway** | 🟠 High |
@@ -201,25 +201,29 @@ be built. Every other row is queued for the feature-completion pass.
 
 | Priority | Count | The short version |
 |---|---|---|
-| ✅ Done | 2 | Gateway #7's two 🔥 rows — acquirer binaries vendored + output mode reconciled — were **already built** and the ledger was stale (corrected 2026-08-05) |
-| 🔥 Critical | 4 | Licensing still trusts a dev key whose private half is generatable; hash/keyword databases are empty; deleted-file recovery finds nothing on an encrypted Mac (Gateway #11 amendment APPROVED 2026-08-05, in build) |
+| ✅ Done | 6 | #7's two acquirer rows (2026-08-05) · #8 release guard · #11 FileVault mount-and-diff + folder→device resolve · #16's A1 severity-chart fix (2026-08-06) |
+| 🔥 Critical | 5 | Real signing keys (signing-station task, now **enforced** by the release guard) · ship the databases (provisioning task) · QuickLook thumbnails · **FSEvents parses 0 records on any modern Mac** · the remaining macOS firmlink path audit. Only the last three are coding work |
 | 🟠 High | 24 | Genuine capability gaps against tier-1 tools — browser secrets, deleted history, NSRL-scale hashsets, fragmented carving, EVTX, encrypted-content reach |
 | 🟡 Medium | 26 | Depth, hardening and native-read work |
 | 🔵 Low | 19 | Polish and defensive-only items |
 | ➖ Boundary | 4 | Permanent — do not build |
-| **Total** | **79** | 73 queued, 2 done, 4 permanently out of scope |
+| **Total** | **79** | 69 queued, 6 done, 4 permanently out of scope |
 
 **Suggested order:** every 🔥 first (they are the "the feature does not actually work yet"
 clusters), then Gateway #14 since its review is already drafted and waiting, then the 🟠 rows
 grouped by gateway so one round touches one subsystem.
 
-> ⚠️ **This ledger drifts.** Two of the six 🔥 rows were found already-built on 2026-08-05 — the doc
-> had not been updated since commit `78b9f4c`. **Verify a row against current code before planning
-> work against it.** The 🟠 tier has not been re-audited and likely contains the same drift.
+> ⚠️ **This ledger drifts, in both directions.** Two of the six 🔥 rows were found already-built on
+> 2026-08-05. A further sweep on 2026-08-06 (every corrected row re-read in source) closed four more
+> and found the opposite failure too: FSEvents was ticked as *built* while parsing 0 records on any
+> real Mac. **Verify a row against current code before planning work against it**, and update all
+> three ledgers together — this file, `DEFERRED-FEATURES.md`, and `GATEWAY-TRACKER.md` are one ledger
+> in three views and only diverge when one is edited alone. The 🟠 tier is still only spot-checked.
 
 > **Note on the two remaining non-code criticals.** *Real signing keys* cannot be completed in this
 > repo by design — the Ed25519 private half must be generated on an offline signing station and never
 > enter version control; what belongs here is the **Release guard** that makes shipping the dev key
-> impossible. *Ship the databases* needs real NSRL / abuse.ch / YARA / OUI downloads plus a licence
-> review — a provisioning session, not a coding one. Realistically the critical tier closes with
-> **FileVault recovery + the release guard**, with the other two tracked as packaging checklist items.
+> impossible — **that guard is now built** (2026-08-06), so *Real signing keys* is reduced to a pure
+> signing-station checklist item. *Ship the databases* needs real NSRL / abuse.ch / YARA / OUI
+> downloads plus a licence review — a provisioning session, not a coding one. The critical tier now
+> closes with **FileVault recovery**, with the other two tracked as packaging checklist items.

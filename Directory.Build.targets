@@ -1,0 +1,40 @@
+<Project>
+
+  <!-- Gateway #8 RELEASE GUARD (docs/DEFERRED-FEATURES.md "Licensing release-guard").
+       `dotnet publish -c Release` MUST NOT produce a binary carrying the committed DEV trust anchor,
+       whose Ed25519 private half lives in tests/ForenSight.Tests/Resources/dev-provisioning.json and
+       would let anyone forge a licence, a tier entitlement, or an acquirer manifest.
+
+       The §17 signing station regenerates all four artifacts with `triage license keygen-dev` run
+       against the REAL key, drops them into src/ForenSight.Modules/Resources/, and this guard stops
+       erroring because the hashes no longer match the dev pins below.
+
+       ponytail: denylist of the four committed dev hashes, not an allowlist of the real ones — it
+       cannot catch a LOCALLY regenerated dev key swapped into Resources. Turn the pins into a
+       required $(ForenSightReleaseAnchorSha256) allowlist if that ever becomes a real workflow.
+       AnchorPinTests keeps these pins honest against the files on disk. -->
+
+  <ItemGroup>
+    <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/license-pubkey.bin"
+                           DevSha256="1fc49b5d3fd70c061f025f72e3d4117d1a9a882bb2b1eb3b2a3343a1f539d6d4" />
+    <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/entitlements.bin"
+                           DevSha256="6c2607e512cd5255ee16a8bb54193d6e7160d361683b68603d518d63a98a8d5f" />
+    <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/forensight-acquirers.manifest"
+                           DevSha256="8704aaeb2303cef5465daf2f11ffd4c7aabbdf40ba209c1726c5b73c0b970f7f" />
+    <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/forensight-acquirers.manifest.sig"
+                           DevSha256="632d9f8413331ea273425e51a6f49287dbf9e983dacd1033dc1e242f5cdcc5ed" />
+  </ItemGroup>
+
+  <!-- PrepareForPublish, not Publish: BeforeTargets="Publish" fires AFTER CopyFilesToPublishDirectory,
+       so the forgeable binary is already sitting in -o when the build errors. Verified 2026-08-06. -->
+  <Target Name="ForenSightReleaseAnchorGuard" BeforeTargets="PrepareForPublish" Condition="'$(Configuration)' == 'Release'">
+    <GetFileHash Files="@(ForenSightTrustAnchor)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_ForenSightAnchorHash" />
+    </GetFileHash>
+    <!-- Batched: one error per anchor file still matching its dev pin. MSBuild string == is case-insensitive. -->
+    <Error Condition="'%(_ForenSightAnchorHash.FileHash)' == '%(_ForenSightAnchorHash.DevSha256)'"
+           Code="FSG8001"
+           Text="RELEASE GUARD: %(_ForenSightAnchorHash.Filename)%(_ForenSightAnchorHash.Extension) is still the committed DEV placeholder (sha256 %(_ForenSightAnchorHash.DevSha256)). Its private half is in the repo, so this build would ship a forgeable trust anchor. Regenerate the anchor set on the offline signing station (Planning.md §17 / docs/gateways/licensing.md §7 Q9), replace the files in src/ForenSight.Modules/Resources/, and update the pins in Directory.Build.targets. Publish -c Debug to bypass for a local smoke test." />
+  </Target>
+
+</Project>
