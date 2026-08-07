@@ -75,6 +75,7 @@ internal static class BrowserSqliteAcquisition
                 // stay open for the rest of the process's life, well past this collector's own
                 // scope, which is its own quiet integrity smell even though it isn't the
                 // scratch-cleanup failure the WAL-copy branch above has.
+                // ponytail: T4 — a dbPath containing '?'/'#' breaks this query-string append (pre-existing, not in this change set); URI-escape or a query-param builder if a real target ever hits it.
                 var uri = new Uri(dbPath).AbsoluteUri;
                 var conn = new SqliteConnection($"Data Source={uri}?mode=ro&immutable=1;Pooling=False");
                 await conn.OpenAsync(ct);

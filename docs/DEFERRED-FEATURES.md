@@ -23,7 +23,8 @@
 - 🟡 **macOS/Linux acquisition uses read-only `FileStream`, not raw volume** (no Unix raw-volume machinery); `atime` touch on `strictatime` mounts accepted + logged rather than prevented. Ties to the missing Windows/Unix raw-volume reader.
 
 ## Gateway #3 — File Category
-- 🔴 **Lab-Mode depth:** external catalog override/merge, wider/deeper roots, deep structural parse of wallet-file internals + browser-extension wallet LevelDB (e.g. MetaMask), bulk collect-to-export. (`file-category.md` §160)
+- 🟡 **Lab-Mode depth:** external catalog override/merge, wider/deeper roots, ~~deep structural parse of wallet-file internals + browser-extension wallet LevelDB (e.g. MetaMask)~~ ✅ **BUILT 2026-08-07 (A3)**, bulk collect-to-export. (`file-category.md` §160)
+  - A3 shipped the wallet deep parse only. Still deferred in this row: external catalog override/merge, wider/deeper roots, bulk collect-to-export.
 - 🟡 **Windows `$MFT` fast-path enumeration** falls back to standard enumeration until the Gateway #1 raw-volume reader exists.
 - 🟡 **Elevated all-users home discovery uses directory enumeration, not the OS user list** (`ponytail:` upgrade path marked in code). (RESUME-HERE item 3)
 

@@ -39,6 +39,14 @@
     <EmbeddedResource Include="Resources\scan-templates.json" />
   </ItemGroup>
 
+  <!-- A3 wallet-secret shape guard (JsonHelpers.LooksLikeSecret round-3 audit fix): the canonical
+       BIP-39 English wordlist (2048 words, public domain, github.com/bitcoin/bips), ~13KB, so a
+       seed-phrase check can require real wordlist membership instead of "any 8 lowercase words"
+       (which false-positived on ordinary free-text evidence labels). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\bip39-english.txt" />
+  </ItemGroup>
+
   <!-- Gateway #7 (docs/gateways/ram-acquisition.md §4 Option C + §6.1): the vendored physical-memory
        acquirers, embedded so a single-file publish carries them (USB-sidecar override still honored).
        avml = Linux x86-64 ELF (AVML, MIT); winpmem.exe = Windows x86-64 PE (WinPmem, Apache-2.0).

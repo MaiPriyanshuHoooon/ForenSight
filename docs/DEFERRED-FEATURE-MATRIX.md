@@ -54,7 +54,7 @@ be built. Every other row is queued for the feature-completion pass.
 
 | Feature | What it does | Technical requirement | Priority |
 |---|---|---|---|
-| 🔴 Wallet deep parse | Looks inside crypto-wallet files and browser wallet extensions | Structural parse of wallet internals plus MetaMask-style extension LevelDB. Lab-Mode depth | 🟠 High |
+| ~~✅ Wallet deep parse~~ | ~~Looks inside crypto-wallet files and browser wallet extensions~~ | ~~Structural parse of wallet internals plus MetaMask-style extension LevelDB. Lab-Mode depth~~ **BUILT 2026-08-07 (A3)** — Bitcoin Core BDB+SQLite, Electrum, Ethereum keystore, Exodus inventory, 10 Chromium extension wallets via a hand-rolled LevelDB reader | 🟠 High |
 | 🔴 Catalog override | Lets a lab supply its own file-category rules | External catalog file that merges over the embedded one, plus wider/deeper walk roots and bulk collect-to-export | 🟡 Medium |
 | 🟡 MFT fast enumeration | Finds files far faster on Windows | Switch the walk to `$MFT` enumeration via the built raw-volume reader instead of standard directory enumeration | 🟡 Medium |
 | 🟡 Real user list | Finds every user account reliably on a shared machine | Read the OS user list instead of enumerating home directories (`ponytail:` upgrade path already marked in code) | 🔵 Low |

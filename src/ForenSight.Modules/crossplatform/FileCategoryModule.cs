@@ -65,51 +65,107 @@ public sealed class FileCategoryModule : ICollectorModule
         }
 
         var knownBad = HashsetLoader.LoadKnownBadSizeIndex(context.SidecarBaseDirectory, Id, context.Footprint);
-        if (!knownBad.AnySetLoaded)
-            return encryptionFacts.Count == 0 ? facts : facts.Concat(encryptionFacts).ToList();
-
-        var candidates = facts
-            .Select(f => (
-                Path: f.Fields.GetValueOrDefault("path"),
-                Size: long.TryParse(f.Fields.GetValueOrDefault("size_bytes"), out var s) ? s : (long?)null))
-            .Where(c => c.Path is not null)
-            .Select(c => (Path: c.Path!, Size: c.Size))
-            .ToList();
-
         var hashFacts = new List<Fact>();
 
-        if (knownBad.Sizes.Count > 0)
+        if (knownBad.AnySetLoaded)
         {
-            // Honest footprint disclosure (§4): hashing is an EXTRA full-content read per
-            // promoted candidate, beyond the walk's metadata-only posture. Each individual
-            // promoted read is logged by FileHashProvider; this entry discloses the tier ran.
-            context.Footprint.Record(FootprintKind.Other, Id,
-                $"File Categories: operator-loaded known-bad hashset(s) enabled collection-time hashing — " +
-                $"{knownBad.Sizes.Count} distinct file size(s) in the MAG24 prefilter. Only category-matched " +
-                "files whose size appears in a loaded set are opened for a full-content MD5/SHA256 read (each " +
-                "one logged individually below); this read uses the standard file API with a read-only shared " +
-                "handle, so it carries the same atime posture already disclosed for Stage-2 signature reads.");
-            hashFacts.AddRange(FileHashProvider.ComputeHashFacts(Id, candidates, knownBad.Sizes, context));
+            var candidates = facts
+                .Select(f => (
+                    Path: f.Fields.GetValueOrDefault("path"),
+                    Size: long.TryParse(f.Fields.GetValueOrDefault("size_bytes"), out var s) ? s : (long?)null))
+                .Where(c => c.Path is not null)
+                .Select(c => (Path: c.Path!, Size: c.Size))
+                .ToList();
+
+            if (knownBad.Sizes.Count > 0)
+            {
+                // Honest footprint disclosure (§4): hashing is an EXTRA full-content read per
+                // promoted candidate, beyond the walk's metadata-only posture. Each individual
+                // promoted read is logged by FileHashProvider; this entry discloses the tier ran.
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"File Categories: operator-loaded known-bad hashset(s) enabled collection-time hashing — " +
+                    $"{knownBad.Sizes.Count} distinct file size(s) in the MAG24 prefilter. Only category-matched " +
+                    "files whose size appears in a loaded set are opened for a full-content MD5/SHA256 read (each " +
+                    "one logged individually below); this read uses the standard file API with a read-only shared " +
+                    "handle, so it carries the same atime posture already disclosed for Stage-2 signature reads.");
+                hashFacts.AddRange(FileHashProvider.ComputeHashFacts(Id, candidates, knownBad.Sizes, context));
+            }
+
+            if (knownBad.HasSizelessSet)
+            {
+                // B1 fix: a plain hash-per-line known-bad list (the common abuse.ch/MalwareBazaar MD5
+                // export shape) carries no sizes at all, so it can never drive the MAG24 prefilter —
+                // without this fallback it would silently match nothing. Hash every category-matched
+                // candidate instead (still bounded by FileHashProvider.MaxHashBytes), skipping any
+                // path the sized pass above already hashed so this never reads a file twice.
+                var alreadyHashed = hashFacts.Select(f => f.Fields["path"]).ToHashSet(StringComparer.Ordinal);
+                var remaining = candidates.Where(c => !alreadyHashed.Contains(c.Path));
+
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    "File Categories: a size-less known-bad hashset was loaded (no per-entry sizes to " +
+                    "prefilter on) — falling back to hashing every category-matched candidate file " +
+                    "bounded by the same per-file size cap as the " +
+                    "prefiltered path. Each promoted read is logged individually below.");
+                hashFacts.AddRange(FileHashProvider.ComputeHashFacts(Id, remaining, sizeIndex: null, context));
+            }
         }
 
-        if (knownBad.HasSizelessSet)
-        {
-            // B1 fix: a plain hash-per-line known-bad list (the common abuse.ch/MalwareBazaar MD5
-            // export shape) carries no sizes at all, so it can never drive the MAG24 prefilter —
-            // without this fallback it would silently match nothing. Hash every category-matched
-            // candidate instead (still bounded by FileHashProvider.MaxHashBytes), skipping any
-            // path the sized pass above already hashed so this never reads a file twice.
-            var alreadyHashed = hashFacts.Select(f => f.Fields["path"]).ToHashSet(StringComparer.Ordinal);
-            var remaining = candidates.Where(c => !alreadyHashed.Contains(c.Path));
+        var result = facts.Concat(encryptionFacts).Concat(hashFacts).ToList();
+        var walletDeepParseFacts = await RunWalletDeepParseAsync(facts, context, cancellationToken);
+        return walletDeepParseFacts.Count == 0 ? result : result.Concat(walletDeepParseFacts).ToList();
+    }
 
+    // A3 crypto-wallet deep parse (docs/CAPABILITY-GAPS.md A3, Gateway #3 §5, already approved) —
+    // Lab-Mode-only, layered AFTER the walk exactly like EncryptionFileTriage/the hash tier above.
+    private async Task<IReadOnlyList<Fact>> RunWalletDeepParseAsync(
+        IReadOnlyList<Fact> walkFacts, CollectionContext context, CancellationToken ct)
+    {
+        if (!context.LabMode)
+        {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "File Categories: a size-less known-bad hashset was loaded (no per-entry sizes to " +
-                "prefilter on) — falling back to hashing every category-matched candidate file " +
-                "bounded by the same per-file size cap as the " +
-                "prefiltered path. Each promoted read is logged individually below.");
-            hashFacts.AddRange(FileHashProvider.ComputeHashFacts(Id, remaining, sizeIndex: null, context));
+                "Wallet deep parse (wallet-file internals + browser-extension wallet LevelDB, e.g. " +
+                "MetaMask) is LAB MODE ONLY (full structural parsing is beyond Live Triage's on-scene " +
+                "budget) — skipped for this run. Re-run with --lab to parse wallet file internals and " +
+                "scan Chromium wallet-extension storage.");
+            return Array.Empty<Fact>();
         }
 
-        return facts.Concat(encryptionFacts).Concat(hashFacts).ToList();
+        var scratchDir = Path.Combine(Path.GetTempPath(), "forensight-wallet-scratch-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(scratchDir);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Wallet deep parse: could not create scratch directory '{scratchDir}' — {ex.GetType().Name}: {ex.Message}. Stage skipped.");
+            return Array.Empty<Fact>();
+        }
+
+        // M1 fix: disclosed unconditionally, not only on failure — on macOS GetTempPath() is on
+        // the Data volume (the target), and a WAL-mode wallet.dat gets byte-copied here.
+        context.Footprint.Record(FootprintKind.Other, Id,
+            $"Wallet deep parse: scratch directory '{scratchDir}' created for locked-DB WAL copies (Path.GetTempPath() — on macOS this is the target's Data volume, not a separate disk); deleted before this stage returns.");
+
+        try
+        {
+            var walletContents = await WalletFileParser.RunAsync(Id, walkFacts, scratchDir, context, ct);
+            var browserWallets = BrowserWalletExtensions.Run(Id, context);
+            return walletContents.Concat(browserWallets).ToList();
+        }
+        // Security-audit BLOCKING 3/4 containment: an uncaught bug anywhere in this hand-rolled,
+        // adversarial-bytes stage must never wipe the walk/encryption/hash Facts it's concatenated with.
+        catch (Exception ex)
+        {
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Wallet deep parse: stage aborted by an unexpected {ex.GetType().Name}: {ex.Message}. Every other File Category fact is unaffected.");
+            return Array.Empty<Fact>();
+        }
+        finally
+        {
+            try { Directory.Delete(scratchDir, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 }

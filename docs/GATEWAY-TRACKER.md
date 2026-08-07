@@ -109,7 +109,7 @@ pass after every gateway is reviewed.
 - [ ] 🟡 macOS/Linux uses read-only `FileStream`, not raw volume (atime touch logged, not prevented)
 
 ### #3 — File Category
-- [ ] 🔴 Lab-Mode depth: external catalog override/merge, wider roots, wallet-file internals, bulk export
+- [~] 🟡 Lab-Mode depth: external catalog override/merge, wider roots, ~~wallet-file internals~~ **[x] BUILT 2026-08-07 (A3)**, bulk export
 - [ ] 🟡 Windows `$MFT` fast-path enumeration (falls back to standard enumeration)
 - [ ] 🟡 Elevated all-users home discovery via directory enumeration, not the OS user list
 

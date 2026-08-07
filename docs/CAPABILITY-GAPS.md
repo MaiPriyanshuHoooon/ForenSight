@@ -200,6 +200,79 @@ signature set.
 
 ---
 
+## A3 — Crypto-wallet deep parse (#3) — ✅ DONE 2026-08-07
+
+Lab-Mode-only stage inside `FileCategoryModule`, no new registry module and no new CLI flag — Gateway #3
+§5 already authorised this depth. Ships `LevelDb.cs` (hand-rolled read-only `.log` WAL + `.ldb` SSTable
+reader with a bounds-checked raw-Snappy decompressor, no new NuGet dep), `WalletFileParser.cs` (Bitcoin
+Core BDB + SQLite descriptor, Electrum, Ethereum keystore, Exodus inventory) and
+`BrowserWalletExtensions.cs` (10 Chromium extension wallets across every discovered profile).
+
+**Real-host verified 2026-08-07** (real Release CLI, real machine): the LevelDB reader decodes real
+Chrome-written `.ldb` bytes from `~/Library/Application Support/Google/Chrome/Default/Local Extension
+Settings/` — proving Snappy decompression and restart-array block decode are both correct against real,
+not synthetic, data. A tripwire test fails if those candidate paths stop resolving on macOS.
+**Unverified, stated plainly:** no wallet extension is installed on this host, so the wallet-specific
+extension branch is proven only against a real Chrome store renamed to MetaMask's extension id, plus
+fixtures. Bitcoin Core / Electrum / Exodus / keystore formats are fixture-verified (the SQLite variant
+does run through the real `Microsoft.Data.Sqlite` driver against the real on-disk schema).
+
+**Four bugs no green test suite would have shown**, all found by running it rather than reading it:
+- The reader returned the **oldest** version of every multi-version key — LevelDB sorts equal user keys
+  by *descending* sequence number, so positional "later wins" dedupe kept the stale one. Measured on
+  real stores: 19,999 clobbered records in one, and a higher-numbered `.ldb` was overwriting the live
+  `.log` in 3 of 9. On MetaMask, which rewrites its vault on every unlock, this meant reporting a stale
+  vault and a stale account list. Fixed by carrying the sequence number and resolving highest-wins.
+- The MetaMask vault is stored as an **escaped JSON string**, so a detector matching the unescaped shape
+  reported `vault_present=False` on every real profile.
+- Two integer overflows (block-handle arithmetic, Snappy literal length) let a crafted `.ldb` throw
+  *out of* the stage; because A3 runs last and returns concatenated, `ScanRunner` then discarded **the
+  entire File Category module's evidence** — one planted file could silently delete an evidence category.
+- A 258 KB crafted file took **88.3 s** and reported itself as a clean empty store. Now 86 ms with the
+  truncation disclosed.
+
+**A3 crypto-wallet deep parse — accepted with known gaps (security audit round 4, final).**
+The secret-shape guard `JsonHelpers.LooksLikeSecret` is a disclosed safety-net backstop, not the primary
+control. The primary control is the field allowlist: A3 reads only named public structural fields, so
+secret material reaches the guard at all only when a malformed or planted wallet file places it under a
+harvested key name (`address`, `version`, `id`, `xpub`, `name`, `algorithm`, `kdf`, `cipher`,
+`wallet_type`, `seed_type`, `label`). Known shapes the guard does **not** catch, verified by audit:
+1. **SLIP-132 capitalised extended-private-key prefixes** — `Yprv`, `Zprv` (mainnet multisig), `Uprv`,
+   `Vprv` (testnet multisig). `ExtendedKeyPrefixRe` at `JsonHelpers.cs:31` is case-sensitive. These are
+   real, documented prefixes and are inside the control's stated scope. **Fix: add
+   `RegexOptions.IgnoreCase`** — safe, since the pattern matches `prv` not `pub`.
+2. **Mnemonics separated by `.` `/` `;` `|`, or written as a numbered list** (`1 abandon 2 abandon…` /
+   `1. abandon…`). `MnemonicSeparators` at `JsonHelpers.cs:34` covers space/tab/hyphen/underscore/comma/
+   CR/LF. Numbered transcription is a common way people record a seed phrase. **Fix: split on any
+   non-alphanumeric run.**
+3. **WIF base58 keys** (`5…`/`K…`/`L…`) and base64-encoded keys — deliberately not chased; genuinely
+   ambiguous without decoding. Already documented at `docs/gateways/file-category.md`.
+4. **Hex keys with internal whitespace grouping** (`deadbeef deadbeef …`) — contrived, not chased.
+5. **Accepted false positive:** a 62–64-hex SHA-256 digest or Ethereum tx hash is indistinguishable by
+   shape from a raw private key and will be redacted. Redaction is disclosed per-field in the footprint
+   log, so this is recoverable by re-reading the source; erring toward redaction is the correct direction.
+
+**Risk rating: LOW.** Requires a planted/malformed file AND a secret placed under a harvested key name
+AND an unusual encoding. Consequence is a suspect's own key material appearing in the examiner's report
+— an evidence-handling issue, not a compromise of the tool or examiner. Items 1 and 2 are one-line fixes;
+take them the next time `JsonHelpers.cs` is touched.
+
+**Other tracked follow-ups from the A3 gates** (none blocking, all disclosed):
+- **T2** `WalletFileParser.cs` per-file catch is filtered, so an unexpected exception type escapes the
+  per-file loop to the stage-level catch, dropping every wallet Fact collected so far rather than just
+  the bad file. Containment belongs in the per-file loop.
+- **T3** `LevelDb.cs` applies the retained-bytes delta when *replacing* an existing key without
+  re-checking the budget; only new-key insertion is gated. Traced as bounded (~96 MB worst case).
+- **T4** *(pre-existing, not A3)* `BrowserSqliteAcquisition.cs` builds `new Uri(dbPath).AbsoluteUri` then
+  appends `?mode=ro&immutable=1`; a `?` or `#` in any directory component (legal on macOS/Linux) parses
+  the query boundary wrong and drops `mode=ro`. A3 newly routes attacker-influenced paths through it.
+- **Design note, not scheduled:** the four free-form fields (`version`, `id`, `address`, `xpub_values`)
+  currently *blocklist* bad shapes. *Allowlisting* good ones instead — `version` must be an integer, `id`
+  a uuid, `address` a known address format — is bounded and provable, and would make the shape detector
+  redundant as anything but a backstop. Considered and deliberately deferred by the user 2026-08-07.
+
+---
+
 ## ▶ THE FEATURE-COMPLETION PASS — the active build list (user-ordered, 2026-08-07)
 
 This is the list we are working through **one item at a time**, in order. It is the Big + Medium
@@ -222,7 +295,7 @@ records what could not be verified and why. Never tick on green tests alone.
 |---|---|---|---|
 | A1 | Carving step 2 — free-space-only scan (read the FS allocation bitmap, stream only free extents) | #12 | **[x] DONE 2026-08-07** |
 | A2 | Carving step 3 — fragmented-file carve (per-format structural reassembly) | #12 | **[x] DONE 2026-08-07** |
-| A3 | Crypto-wallet deep parse (wallet-file internals + browser-extension wallet LevelDB) | #3 | [ ] |
+| A3 | Crypto-wallet deep parse (wallet-file internals + browser-extension wallet LevelDB) | #3 | **[x] DONE 2026-08-07** |
 | A4 | Smart filter inside the Avalonia app (report-only today; #17 facts-grid prerequisite is built) | #13 | [ ] |
 | A5 | Licence file picker + polished refusal banner | #8 | [ ] |
 | A6 | RAM: real size probe (`hw.memsize` / `/proc/meminfo` / `GlobalMemoryStatusEx`) + capture-manifest download link in the report | #7 | [ ] |

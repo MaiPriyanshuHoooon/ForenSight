@@ -45,20 +45,35 @@ internal static class ChromiumBrowserCollector
         string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
     {
         var facts = new List<Fact>();
-        var homes = BrowserHomes.ResolveHomeDirectories(moduleId, context);
         var anyProfile = false;
 
+        foreach (var (browser, profileDir, cacheDir) in DiscoverAllProfiles(moduleId, context, BrowserHomes.ResolveHomeDirectories(moduleId, context)))
+        {
+            anyProfile = true;
+            await CollectProfileAsync(moduleId, browser, profileDir, cacheDir, scratchDir, facts, context, ct);
+        }
+
+        if (anyProfile)
+            facts.Add(DisclosureFact(moduleId, "Chromium-family"));
+
+        return facts;
+    }
+
+    /// <summary>
+    /// Every (browser, profileDir, cacheDir) this collector would visit, across every resolved
+    /// home — the ONE discovery loop, reused by A3's Browser Wallet Extensions stage
+    /// (docs/gateways/file-category.md §5) instead of a second copy that could drift. A
+    /// permission-denied profile root is skipped and disclosed here, not silently dropped.
+    /// </summary>
+    public static IEnumerable<(string Browser, string ProfileDir, string? CacheDir)> DiscoverAllProfiles(
+        string moduleId, CollectionContext context, IReadOnlyList<string> homes)
+    {
         foreach (var home in homes)
         {
             foreach (var root in DiscoverRoots(context.HostOs, home))
             {
-                // DiscoverProfileDirs itself now absorbs EPERM/IO failures enumerating the
-                // profile root (see its own try/catch). This is a second, cheap layer at the
-                // one call site that actually holds a FootprintLog — belt-and-suspenders so a
-                // future change to the pure discovery function can't silently regress into
-                // aborting the whole scan over one bad browser root, and so the skip gets a
-                // footprint entry (matching SubArtifactRunner's skip-and-log pattern one level
-                // down, for individual sub-artifacts).
+                // DiscoverProfileDirs already absorbs EPERM/IO failures internally; this is the
+                // one call site with a FootprintLog, so the skip is disclosed here.
                 List<(string Browser, string ProfileDir, string? CacheDir)> profiles;
                 try
                 {
@@ -71,18 +86,10 @@ internal static class ChromiumBrowserCollector
                     continue;
                 }
 
-                foreach (var (browser, profileDir, cacheDir) in profiles)
-                {
-                    anyProfile = true;
-                    await CollectProfileAsync(moduleId, browser, profileDir, cacheDir, scratchDir, facts, context, ct);
-                }
+                foreach (var p in profiles)
+                    yield return p;
             }
         }
-
-        if (anyProfile)
-            facts.Add(DisclosureFact(moduleId, "Chromium-family"));
-
-        return facts;
     }
 
     // ---- Profile discovery (gateway §4) ----------------------------------------------------
