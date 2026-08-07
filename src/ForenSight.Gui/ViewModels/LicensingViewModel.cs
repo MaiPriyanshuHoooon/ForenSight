@@ -1,6 +1,7 @@
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using ForenSight.Core;
+using ForenSight.Gui.Models;
 using ForenSight.Modules.Licensing;
 
 namespace ForenSight.Gui.ViewModels;
@@ -14,9 +15,7 @@ namespace ForenSight.Gui.ViewModels;
 /// </summary>
 public sealed partial class LicensingViewModel : ViewModelBase
 {
-    // Default licence sidecar location on the tool media (the USB). Resolved from the running binary's
-    // own directory — never a hardcoded absolute path.
-    private static readonly string DefaultLicensePath = System.IO.Path.Combine(AppContext.BaseDirectory, "license.forensight");
+    private readonly ScanSession _session;
 
     [ObservableProperty] private bool _isActive;
     [ObservableProperty] private string _statusLabel = "Checking licence…";
@@ -25,19 +24,29 @@ public sealed partial class LicensingViewModel : ViewModelBase
     [ObservableProperty] private string _deviceFingerprint = "reading device serial…";
     [ObservableProperty] private string _boundFingerprint = "—";
     [ObservableProperty] private bool _leVerified;
+    [ObservableProperty] private string _licensePath;
     [ObservableProperty] private string _gateNotice =
         "Your licence is tied to the USB drive this tool runs from. Keep the file named 'license.forensight' " +
-        "next to the program. It is checked entirely on this computer — no internet connection is needed at any point.";
+        "next to the program, or browse to it from anywhere on this computer. It is checked entirely locally — " +
+        "no internet connection is needed at any point.";
 
-    public LicensingViewModel()
+    public LicensingViewModel(ScanSession session)
     {
-        // Serial read spawns system tools (async) — never block the UI thread. Load off-thread, then
-        // marshal the results back onto the UI thread for the bindings.
+        _session = session;
+        _licensePath = _session.EffectiveLicensePath;
+        _ = LoadAsync();
+    }
+
+    public void SetLicensePath(string path)
+    {
+        _session.LicensePath = path;
+        LicensePath = _session.EffectiveLicensePath;
         _ = LoadAsync();
     }
 
     private async Task LoadAsync()
     {
+        var licensePath = _session.EffectiveLicensePath;
         var footprint = new FootprintLog();
         string statusLabel, tier = "—", expiry = "—", deviceFp, boundFp = "—";
         bool isActive = false, le = false;
@@ -47,13 +56,13 @@ public sealed partial class LicensingViewModel : ViewModelBase
             var (fp, source, _) = await LicenseService.ReadFingerprintAsync(footprint, CancellationToken.None);
             deviceFp = fp ?? $"UNREADABLE (via {source})";
 
-            if (!System.IO.File.Exists(DefaultLicensePath))
+            if (!System.IO.File.Exists(licensePath))
             {
                 statusLabel = "Unlicensed — no licence file found";
             }
             else
             {
-                var gate = await LicenseService.CreateGateAsync(DefaultLicensePath, footprint, CancellationToken.None);
+                var gate = await LicenseService.CreateGateAsync(licensePath, footprint, CancellationToken.None);
                 var d = gate.Decision;
                 isActive = d.IsValid;
                 statusLabel = d.IsValid

@@ -11,6 +11,12 @@ namespace ForenSight.Gui.Models;
 /// </summary>
 public sealed class ScanSession
 {
+    public static readonly string DefaultLicensePath = System.IO.Path.Combine(AppContext.BaseDirectory, "license.forensight");
+
+    public string? LicensePath { get; set; }
+
+    public string EffectiveLicensePath => string.IsNullOrWhiteSpace(LicensePath) ? DefaultLicensePath : LicensePath;
+
     public bool LabMode { get; set; }
     public string TargetPath { get; set; } = "";
     public string OutputDirectory { get; set; } = "";

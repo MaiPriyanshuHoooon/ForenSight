@@ -16,6 +16,16 @@
 
       <Border Classes="glassCard" Padding="20">
         <StackPanel Spacing="18">
+          <StackPanel Spacing="6">
+            <TextBlock Text="LICENCE FILE" Classes="microLabel" />
+            <Grid ColumnDefinitions="*,Auto">
+              <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
+                <TextBlock Text="{Binding LicensePath}" Classes="mono body" TextWrapping="Wrap" />
+              </Border>
+              <Button Grid.Column="1" Classes="ghost" Content="Browse…" Click="OnBrowseLicenseClicked" />
+            </Grid>
+          </StackPanel>
+
           <!-- The pill tracks the real decision. It was previously pinned to the "inactive" class
                with a rose foreground, so a perfectly valid licence still rendered as a red
                failure badge. -->

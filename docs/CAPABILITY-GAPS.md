@@ -296,8 +296,8 @@ records what could not be verified and why. Never tick on green tests alone.
 | A1 | Carving step 2 — free-space-only scan (read the FS allocation bitmap, stream only free extents) | #12 | **[x] DONE 2026-08-07** |
 | A2 | Carving step 3 — fragmented-file carve (per-format structural reassembly) | #12 | **[x] DONE 2026-08-07** |
 | A3 | Crypto-wallet deep parse (wallet-file internals + browser-extension wallet LevelDB) | #3 | **[x] DONE 2026-08-07** |
-| A4 | Smart filter inside the Avalonia app (report-only today; #17 facts-grid prerequisite is built) | #13 | [ ] |
-| A5 | Licence file picker + polished refusal banner | #8 | [ ] |
+| A4 | ~~Smart filter inside the Avalonia app (report-only today; #17 facts-grid prerequisite is built)~~ | #13 | **[x] SKIPPED 2026-08-07 (user decision)** — see note below |
+| A5 | Licence file picker + polished refusal banner | #8 | **[x] DONE 2026-08-07** |
 | A6 | RAM: real size probe (`hw.memsize` / `/proc/meminfo` / `GlobalMemoryStatusEx`) + capture-manifest download link in the report | #7 | [ ] |
 | A7 | Browser deleted/incognito history recovery (WAL + unallocated) | #2 | [ ] |
 
@@ -312,6 +312,35 @@ records what could not be verified and why. Never tick on green tests alone.
 | A11 | **Scan-settings table in the report** — OUTRIDER prints all 26 toggles. Answers "what did you NOT look for?", which our footprint log does not | report | [ ] |
 | A12 | **Scan-stat header** — paths scanned / analyzed / elapsed. Their real run: 1,014,900 paths in 0:11:11 (~1,500/sec) — our perf target, now a real number | report | [ ] |
 | A13 | **Whole-word keyword toggle** + **ZIP first-tier filename scan** + **Wi-Fi currently-visible networks** + **firewall info** + **Windows services** — smaller collector gaps read off their "Collected Files (14)" list | #4/#1/#6 | [ ] |
+
+**A5 — real-host verified 2026-08-07.** Ran the built GUI (`ForenSight.Gui` Debug binary) through all
+three licence states: (1) no `license.forensight` present → Live Scan shows the Critical-red banner
+"No licence found" with the exact checked default path, Licensing tab shows the "Unlicensed" pill; (2)
+`dev-license/license.forensight` (a real Ed25519-signed, host-bound licence) picked via the native
+`OpenFilePickerAsync` dialog from a non-default path → Licensing tab flips to "Licensed", FULL tier,
+LE-verified True, matching fingerprints, and the SAME path is what the scan gate re-checks; (3) a
+freshly-minted expired licence picked from `~/Desktop` → banner headline correctly reads "Licence
+refused" (not "No licence found", since `LicenseStatus.Expired != Missing`) with the real
+`FailureReason` text and the newly-picked path. No divergence observed between the Licensing tab and
+the Live Scan gate in any of the three runs.
+
+**A4 — deliberately skipped, user decision 2026-08-07.** Live Triage is designed to be fast (fast
+hash/metadata/high-value-dirs only), and the report already ships the smart filter — the matching
+engine (`FactFilter`/`SmartMatch`) is OS-agnostic, shared, and already doing the work there.
+
+**Corrected against source (the matrix/tracker rows below were stale):** a per-fact live grid WAS built
+(Gateway #17, 2026-07-31) but was then DELIBERATELY REMOVED by Gateway #18 (2026-08-01) — binding
+~40k individual facts into the UI was the single largest cause of a scan-time freeze. It was replaced
+with an aggregate "`<Module> — <sub-artifact> · N collected`" readout (`LiveScanViewModel.Activity`,
+`LiveScanView.axaml`), which has no per-row surface to attach a filter box to. So A4 isn't "the grid
+exists, wire a filter in" — it's "re-introduce the per-row grid a prior gate-cleared performance fix
+removed, or design a filtered view of an aggregate, neither of which is a small addition." Given the
+report is available the moment the scan ends and already covers the need, that investment isn't worth
+it. Caveat for the record: this holds best for Live Triage's fast metadata pass — a Lab-Mode sweep
+(carving/RAM/content extraction on a large volume) can run much longer, and during that window the GUI
+is still just the aggregate readout. Not judged sufficient to change the call, but worth revisiting if
+slow Lab-Mode passes become a common on-scene path. Nothing is lost if this is revisited later — the
+filter engine itself is unaffected.
 
 ### Track B — needs a Gateway Review BEFORE any code (Planning.md §0.1)
 

@@ -5,7 +5,7 @@
              x:Class="ForenSight.Gui.Views.LiveScanView"
              x:DataType="vm:LiveScanViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
 
     <TextBlock Grid.Row="0" Text="Live scan" Classes="sectionHeading" Margin="0,0,0,16" />
 
@@ -19,6 +19,15 @@
       <Button Grid.Column="1" Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsRunning}" />
     </Grid>
 
+    <Border Grid.Row="2" Classes="severity-critical" CornerRadius="10" BorderBrush="{StaticResource CriticalRedBrush}"
+            BorderThickness="1" Padding="16" Margin="0,0,0,16" IsVisible="{Binding LicenceRefused}">
+      <StackPanel Spacing="8">
+        <TextBlock Text="{Binding LicenceRefusalHeadline}" Classes="cardHeading" Foreground="{StaticResource CriticalRedBrush}" />
+        <TextBlock Text="{Binding LicenceRefusalDetail}" Classes="body" TextWrapping="Wrap" Foreground="{StaticResource CriticalRedBrush}" />
+        <Button Classes="ghost" Content="Choose a different licence file…" Click="OnChooseLicenseClicked" HorizontalAlignment="Left" />
+      </StackPanel>
+    </Border>
+
     <!-- Ring — the single dominant surface on this screen. LIVE-updating: solid fill, explicitly no
          blur (UI.md §3/§10 perf rule). Center text (artifact count) is a SIBLING of the rotating
          Ellipse inside the shared Panel, never a descendant — only the two Ellipses ever get
@@ -31,7 +40,7 @@
          attached) applies, so a completed/cancelled/failed scan shows a plain static ring instead
          of one still spinning as if live. The glow is hidden outright rather than given its own
          static variant — a frozen pulsing-glow-shaped decoration reads as more "off" than "done". -->
-    <Border Grid.Row="2" Classes="liveSurface" Padding="18" Margin="0,0,0,16">
+    <Border Grid.Row="3" Classes="liveSurface" Padding="18" Margin="0,0,0,16">
       <StackPanel Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center">
         <Panel Width="220" Height="220" HorizontalAlignment="Center">
           <Ellipse Classes="spinnerGlow" Width="220" Height="220" IsVisible="{Binding IsRunning}" />
@@ -52,7 +61,7 @@
     <!-- Show/Hide details toggle — facts grid + log stream (Row 4) collapse behind this, default
          SHOWN (the ring is the at-a-glance surface, but the detail is what's actually read).
          Reuses the existing "ghost" button style (same as Cancel above), no new class. -->
-    <Button Grid.Row="3" Classes="ghost" HorizontalAlignment="Left" Margin="0,0,0,12" Command="{Binding ToggleDetailsCommand}">
+    <Button Grid.Row="4" Classes="ghost" HorizontalAlignment="Left" Margin="0,0,0,12" Command="{Binding ToggleDetailsCommand}">
       <StackPanel Orientation="Horizontal" Spacing="6">
         <TextBlock Text="▾ Show details" IsVisible="{Binding !ShowDetails}" />
         <TextBlock Text="▴ Hide details" IsVisible="{Binding ShowDetails}" />
@@ -64,7 +73,7 @@
          rather than Star sizing, which has no meaning inside an Auto-sized parent row. Collapses to
          zero height for free when IsVisible flips false (Auto rows measure collapsed children as
          zero), no converter needed. -->
-    <Grid Grid.Row="4" RowDefinitions="Auto,Auto" IsVisible="{Binding ShowDetails}">
+    <Grid Grid.Row="5" RowDefinitions="Auto,Auto" IsVisible="{Binding ShowDetails}">
       <!-- Live facts grid (Gateway #17, docs/gateways/gui-live-scan-facts-grid.md §5.2) — the
            structured, sortable-by-severity equivalent of the log stream below: bulk-replaced from the
            ephemeral fact store on a ~400ms poll while IsRunning, never per-item. LIVE-updating surface:

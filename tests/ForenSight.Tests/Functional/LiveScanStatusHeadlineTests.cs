@@ -68,4 +68,19 @@ public sealed class LiveScanStatusHeadlineTests
 
         Assert.Equal("Scan cancelled", vm.StatusHeadline);
     }
+
+    [Fact]
+    public void A5_licence_refusal_reads_as_its_own_headline_not_scan_cancelled()
+    {
+        var vm = new LiveScanViewModel(new ScanSession())
+        {
+            IsRunning = false,
+            IsComplete = false,
+            ErrorMessage = null,
+            LicenceRefused = true,
+            LicenceRefusalHeadline = "No licence found",
+        };
+
+        Assert.Equal("No licence found", vm.StatusHeadline);
+    }
 }

@@ -163,7 +163,7 @@ pass after every gateway is reviewed.
 - ⚫ In-process self-hash (Q3) not implemented — OS code-signing is primary tamper layer
 - [ ] 🔴 §17 packaging homework: real Ed25519 keypair on offline signing station, Authenticode/codesign, key-rotation path — **now enforced by the release guard**, so this can no longer be forgotten silently
 - [x] Release guard — `Directory.Build.targets` → `ForenSightReleaseAnchorGuard` aborts `publish -c Release` on any dev placeholder; `ReleaseAnchorGuardPinTests` guards the pins against drift (2026-08-06)
-- [ ] 🟡 GUI scan-launch gate enforced; polished refusal banner + in-wizard licence picker deferred
+- [x] ✅ GUI scan-launch gate enforced; polished refusal banner + in-wizard licence picker — **DONE 2026-08-07 (A5)**, real-host verified (missing / non-default-path valid / expired)
 - [ ] 🟡 Valid licence + zero-entitlement tier reports as a plain empty scan (should report distinctly)
 - ❌ CSAM (§7) — out of scope, latent gate placeholder kept harmless
 
@@ -189,7 +189,7 @@ pass after every gateway is reviewed.
 - [ ] 🟡 Headerless-format over-carve tightening (bounded by caps today)
 
 ### #13 — Filter Search (Live Triage)
-- [ ] 🔴 Smart filter not wired into the Avalonia GUI (needs the GUI facts-grid prerequisite above)
+- [x] ⚫ Smart filter not wired into the Avalonia GUI — **SKIPPED by user decision 2026-08-07 (A4)**. Not "prerequisite now built" (that claim was stale) — Gateway #17's live facts grid was removed by #18 for a scan-freeze fix and replaced with an aggregate readout with no per-row surface. Report already covers the need.
 - [ ] 🟡 Smart-match thesaurus recall bounded by the curated `thesaurus.json` map (~24 concept groups)
 - [ ] 🟡 CLI `filter` output uncapped + unmasked (report caps at 500; CLI doesn't)
 

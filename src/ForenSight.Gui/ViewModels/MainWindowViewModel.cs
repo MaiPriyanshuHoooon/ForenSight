@@ -24,7 +24,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public ModuleSelectionViewModel ModuleStep { get; }
     public LiveScanViewModel LiveScanStep { get; }
     public ResultHandoffViewModel ResultStep { get; }
-    public LicensingViewModel Licensing { get; } = new();
+    public LicensingViewModel Licensing { get; }
 
     /// <summary>The "open a saved index and search it" application mode. Not a wizard step: it runs
     /// with NO scan in progress, so it's a standalone sidebar section beside Scan/Licensing.</summary>
@@ -112,6 +112,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ModuleStep = new ModuleSelectionViewModel(_registry);
         LiveScanStep = new LiveScanViewModel(_session);
         ResultStep = new ResultHandoffViewModel(_session);
+        Licensing = new LicensingViewModel(_session);
 
         LiveScanStep.Completed += () =>
         {

@@ -61,13 +61,6 @@ public sealed partial class ModuleChecklistItem : ObservableObject
 /// </summary>
 public sealed partial class LiveScanViewModel : ViewModelBase
 {
-    // §15 launch gate (docs/gateways/licensing.md §7 Q7 / M1): the GUI scan path enforces the licence
-    // exactly like the CLI. Default licence sidecar location on the tool media — resolved from the
-    // running binary's own directory, never a hardcoded absolute path (§3). A polished refusal banner +
-    // an in-wizard licence-file picker are the DEFERRED GUI-UX follow-up (DEFERRED-FEATURES.md §Gateway-#8);
-    // this is the minimal fail-closed enforcement.
-    private static readonly string LicenseSidecarPath = System.IO.Path.Combine(AppContext.BaseDirectory, "license.forensight");
-
     private readonly ScanSession _session;
     private CancellationTokenSource? _cts;
 
@@ -146,15 +139,26 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(StatusHeadline))]
     private string? _errorMessage;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusHeadline))]
+    private bool _licenceRefused;
+
+    [ObservableProperty]
+    private string _licenceRefusalHeadline = "";
+
+    [ObservableProperty]
+    private string _licenceRefusalDetail = "";
+
     /// <summary>What the header actually shows: the live phase while running, otherwise an
     /// unambiguous terminal state. Cancellation sets neither <see cref="IsComplete"/> nor
     /// <see cref="ErrorMessage"/> (it only appends a log line) — anything not IsRunning and not
     /// IsComplete and without an error is, by elimination, a cancelled run.</summary>
-    public string StatusHeadline => (IsRunning, IsComplete, ErrorMessage) switch
+    public string StatusHeadline => (IsRunning, IsComplete, LicenceRefused, ErrorMessage) switch
     {
-        (true, _, _) => Phase,
-        (false, true, _) => "Scan complete",
-        (false, false, { Length: > 0 }) => "Scan failed",
+        (true, _, _, _) => Phase,
+        (false, true, _, _) => "Scan complete",
+        (false, _, true, _) => LicenceRefusalHeadline,
+        (false, false, false, { Length: > 0 }) => "Scan failed",
         _ => "Scan cancelled",
     };
 
@@ -192,6 +196,12 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         _session = session;
     }
 
+    public void RetryWithLicensePath(string path)
+    {
+        _session.LicensePath = path;
+        Start();
+    }
+
     public void Start()
     {
         if (IsRunning)
@@ -202,6 +212,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         ItemsProcessed = 0;
         Hits = 0;
         ErrorMessage = null;
+        LicenceRefused = false;
         IsComplete = false;
         IsRunning = true;
 
@@ -274,16 +285,17 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             // Q7 FAIL-CLOSED: verify the licence BEFORE any module runs. An invalid/absent licence
             // hard-refuses the scan (nothing is collected, nothing written). The same gate is passed
             // into ScanRunner so its launch assert + per-dispatch ReVerifyEntitled (Q8) also run.
+            var licensePath = _session.EffectiveLicensePath;
             var gate = await ForenSight.Modules.Licensing.LicenseService.CreateGateAsync(
-                LicenseSidecarPath, footprint, token, scanTargetPath: target);
+                licensePath, footprint, token, scanTargetPath: target);
             if (!gate.Decision.IsValid)
             {
                 Dispatcher.UIThread.Post(() =>
                 {
                     IsRunning = false;
-                    ErrorMessage = $"Licence refused ({gate.Decision.Status}): {gate.Decision.FailureReason}";
-                    LogLines.Add($"LICENCE REFUSED — nothing was scanned. {ErrorMessage}");
-                    LogLines.Add($"Place a valid signed licence at '{LicenseSidecarPath}' and retry.");
+                    LicenceRefusalHeadline = gate.Decision.Status == LicenseStatus.Missing ? "No licence found" : "Licence refused";
+                    LicenceRefusalDetail = $"{gate.Decision.Status}: {gate.Decision.FailureReason} (checked '{licensePath}')";
+                    LicenceRefused = true;
                 });
                 return;
             }
@@ -295,7 +307,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             if (indexLicenceBound)
             {
                 var (indexKey, keyDecision) = await ForenSight.Modules.Licensing.LicenseService.DeriveIndexKeyAsync(
-                    LicenseSidecarPath, footprint, token);
+                    licensePath, footprint, token);
                 if (indexKey is null)
                 {
                     Dispatcher.UIThread.Post(() =>
