@@ -144,6 +144,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     private bool _licenceRefused;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusHeadline))]
     private string _licenceRefusalHeadline = "";
 
     [ObservableProperty]
@@ -198,7 +199,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
 
     public void RetryWithLicensePath(string path)
     {
-        _session.LicensePath = path;
+        _session.SetLicensePath(path);
         Start();
     }
 

@@ -9,9 +9,10 @@ namespace ForenSight.Gui.ViewModels;
 /// <summary>
 /// Licensing tab, wired to the real launch-time gate via <see cref="LicenseService"/> — the SAME code
 /// path the CLI's `license status` and the scan launch gate use, so there is no divergent GUI logic.
-/// It reads this host's live tool-media fingerprint and, if a licence file is present at the default
-/// sidecar location, shows the verified status / tier / expiry / bound fingerprint. Read-only display;
-/// it never mutates licence state and never runs a scan.
+/// It reads this host's live tool-media fingerprint and, using whichever licence path <see cref="ScanSession"/>
+/// currently holds (the default sidecar location, or a path picked here or from the Live Scan retry banner),
+/// shows the verified status / tier / expiry / bound fingerprint. Read-only display; it never mutates
+/// licence state and never runs a scan.
 /// </summary>
 public sealed partial class LicensingViewModel : ViewModelBase
 {
@@ -34,12 +35,14 @@ public sealed partial class LicensingViewModel : ViewModelBase
     {
         _session = session;
         _licensePath = _session.EffectiveLicensePath;
+        _session.LicensePathChanged += OnSessionLicensePathChanged;
         _ = LoadAsync();
     }
 
-    public void SetLicensePath(string path)
+    public void SetLicensePath(string path) => _session.SetLicensePath(path);
+
+    private void OnSessionLicensePathChanged()
     {
-        _session.LicensePath = path;
         LicensePath = _session.EffectiveLicensePath;
         _ = LoadAsync();
     }

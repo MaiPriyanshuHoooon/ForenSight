@@ -1,0 +1,273 @@
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Threading;
+using ForenSight.Core;
+using ForenSight.Gui.Models;
+using ForenSight.Gui.ViewModels;
+using ForenSight.Tests.ForensicIntegrity;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+internal static class HeadlessAvaloniaBoot
+{
+    private static readonly object Gate = new();
+    private static bool _started;
+
+    internal static void Ensure()
+    {
+        lock (Gate)
+        {
+            if (_started)
+                return;
+            _started = true;
+
+            var ready = new ManualResetEventSlim();
+            Exception? failure = null;
+
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    AppBuilder.Configure<Application>()
+                        .UseHeadless(new AvaloniaHeadlessPlatformOptions())
+                        .SetupWithoutStarting();
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                    ready.Set();
+                    return;
+                }
+                ready.Set();
+                Dispatcher.UIThread.MainLoop(CancellationToken.None);
+            })
+            { IsBackground = true };
+            thread.Start();
+
+            if (!ready.Wait(TimeSpan.FromSeconds(15)))
+                throw new TimeoutException("Headless Avalonia setup did not complete within 15s.");
+            if (failure is not null)
+                throw new InvalidOperationException("Headless Avalonia setup failed.", failure);
+        }
+    }
+}
+
+public sealed class LicensePickerAndRefusalTests
+{
+    private sealed class FastCollectorModule : ICollectorModule
+    {
+        public string Id => "crossplatform.osmetrics";
+        public string DisplayName => "OS Artifacts";
+        public IReadOnlySet<HostOs> SupportedOs { get; } =
+            new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
+
+        public Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Fact>>(new List<Fact>
+            {
+                new(Id, "Marker", FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?> { ["marker"] = "1" }),
+            });
+    }
+
+    public LicensePickerAndRefusalTests() => HeadlessAvaloniaBoot.Ensure();
+
+    private static void PumpUntil(Func<bool> condition, int timeoutMs = 8000)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (!condition())
+        {
+            if (Environment.TickCount64 > deadline)
+                throw new TimeoutException("condition was not met within the timeout");
+            Thread.Sleep(10);
+        }
+    }
+
+    private static ScanSession NewSession(string targetDir, string outputDir) => new()
+    {
+        SelectedModules = new ICollectorModule[] { new FastCollectorModule() },
+        TargetPath = targetDir,
+        OutputDirectory = outputDir,
+    };
+
+    [Fact]
+    public void SetLicensePath_is_read_identically_by_the_licensing_tab_and_the_scan_gate()
+    {
+        using var scratch = new TempDirectory();
+        var target = Path.Combine(scratch.Path, "target");
+        Directory.CreateDirectory(target);
+        var session = NewSession(target, Path.Combine(scratch.Path, "output"));
+        var licensing = new LicensingViewModel(session);
+        var liveScan = new LiveScanViewModel(session);
+        var chosen = Path.Combine(scratch.Path, "chosen.forensight");
+
+        licensing.SetLicensePath(chosen);
+
+        Assert.Equal(chosen, licensing.LicensePath);
+        Assert.Equal(chosen, session.EffectiveLicensePath);
+
+        liveScan.Start();
+        PumpUntil(() => liveScan.LicenceRefused);
+
+        Assert.Contains($"checked '{chosen}'", liveScan.LicenceRefusalDetail);
+        Assert.Equal(session.EffectiveLicensePath, chosen);
+        Assert.Equal(licensing.LicensePath, chosen);
+    }
+
+    [Fact]
+    public void No_path_chosen_falls_back_to_the_default_path_exactly()
+    {
+        var session = new ScanSession();
+
+        Assert.Null(session.LicensePath);
+        Assert.Equal(ScanSession.DefaultLicensePath, session.EffectiveLicensePath);
+        Assert.Equal(Path.Combine(AppContext.BaseDirectory, "license.forensight"), ScanSession.DefaultLicensePath);
+
+        var licensing = new LicensingViewModel(session);
+        Assert.Equal(ScanSession.DefaultLicensePath, licensing.LicensePath);
+    }
+
+    [Fact]
+    public void No_licence_refuses_with_the_missing_headline_and_leaves_the_general_error_unset()
+    {
+        using var scratch = new TempDirectory();
+        var target = Path.Combine(scratch.Path, "target");
+        Directory.CreateDirectory(target);
+        var session = NewSession(target, Path.Combine(scratch.Path, "output"));
+        session.SetLicensePath(Path.Combine(scratch.Path, "does-not-exist.forensight"));
+        var liveScan = new LiveScanViewModel(session);
+
+        liveScan.Start();
+        PumpUntil(() => liveScan.LicenceRefused);
+
+        Assert.True(liveScan.LicenceRefused);
+        Assert.Equal("No licence found", liveScan.LicenceRefusalHeadline);
+        Assert.False(liveScan.IsRunning);
+        Assert.Null(liveScan.ErrorMessage);
+        Assert.Equal("No licence found", liveScan.StatusHeadline);
+    }
+
+    [Fact]
+    public async Task Retry_with_a_valid_licence_clears_the_refusal_and_the_scan_completes()
+    {
+        using var scratch = new TempDirectory();
+        var target = Path.Combine(scratch.Path, "target");
+        Directory.CreateDirectory(target);
+        var session = NewSession(target, Path.Combine(scratch.Path, "output"));
+        session.SetLicensePath(Path.Combine(scratch.Path, "does-not-exist.forensight"));
+        var liveScan = new LiveScanViewModel(session);
+
+        liveScan.Start();
+        PumpUntil(() => liveScan.LicenceRefused);
+        Assert.True(liveScan.LicenceRefused);
+
+        var validLicenseDir = Path.Combine(scratch.Path, "license");
+        Directory.CreateDirectory(validLicenseDir);
+        var validPath = await DevLicense.IssueAsync(Path.Combine(validLicenseDir, "valid.forensight"));
+
+        liveScan.RetryWithLicensePath(validPath);
+        PumpUntil(() => liveScan.IsComplete || liveScan.ErrorMessage is not null || liveScan.LicenceRefused);
+
+        Assert.False(liveScan.LicenceRefused);
+        Assert.Null(liveScan.ErrorMessage);
+        Assert.True(liveScan.IsComplete);
+        Assert.NotNull(session.Result);
+        Assert.True(File.Exists(session.Result!.ReportPath));
+    }
+
+    [Fact]
+    public void Retry_with_a_second_invalid_licence_updates_the_detail_to_the_new_reason()
+    {
+        using var scratch = new TempDirectory();
+        var target = Path.Combine(scratch.Path, "target");
+        Directory.CreateDirectory(target);
+        var session = NewSession(target, Path.Combine(scratch.Path, "output"));
+        session.SetLicensePath(Path.Combine(scratch.Path, "does-not-exist.forensight"));
+        var liveScan = new LiveScanViewModel(session);
+
+        liveScan.Start();
+        PumpUntil(() => liveScan.LicenceRefused);
+        var firstDetail = liveScan.LicenceRefusalDetail;
+        var firstHeadline = liveScan.LicenceRefusalHeadline;
+        Assert.Contains("Missing", firstDetail);
+        Assert.Equal("No licence found", firstHeadline);
+
+        var malformedPath = Path.Combine(scratch.Path, "malformed.forensight");
+        File.WriteAllText(malformedPath, "not a licence file");
+
+        liveScan.RetryWithLicensePath(malformedPath);
+        PumpUntil(() => liveScan.LicenceRefused && liveScan.LicenceRefusalDetail != firstDetail);
+
+        Assert.NotEqual(firstDetail, liveScan.LicenceRefusalDetail);
+        Assert.Contains("Malformed", liveScan.LicenceRefusalDetail);
+        Assert.DoesNotContain("Missing", liveScan.LicenceRefusalDetail);
+        Assert.Equal("Licence refused", liveScan.LicenceRefusalHeadline);
+        Assert.NotEqual(firstHeadline, liveScan.LicenceRefusalHeadline);
+    }
+
+    [Fact]
+    public async Task A_non_licence_failure_sets_the_general_error_and_never_the_refusal_banner()
+    {
+        using var scratch = new TempDirectory();
+        var target = Path.Combine(scratch.Path, "target");
+        Directory.CreateDirectory(target);
+        var conflictingOutputPath = Path.Combine(scratch.Path, "output-is-a-file");
+        File.WriteAllText(conflictingOutputPath, "x");
+        var session = NewSession(target, conflictingOutputPath);
+
+        var licenseDir = Path.Combine(scratch.Path, "license");
+        Directory.CreateDirectory(licenseDir);
+        session.SetLicensePath(await DevLicense.IssueAsync(Path.Combine(licenseDir, "valid.forensight")));
+
+        var liveScan = new LiveScanViewModel(session);
+        liveScan.Start();
+        PumpUntil(() => liveScan.ErrorMessage is not null || liveScan.LicenceRefused || liveScan.IsComplete);
+
+        Assert.NotNull(liveScan.ErrorMessage);
+        Assert.False(liveScan.LicenceRefused);
+        Assert.False(liveScan.IsComplete);
+        Assert.Equal("Scan failed", liveScan.StatusHeadline);
+    }
+
+    [Fact]
+    public void SetLicensePath_and_RetryWithLicensePath_never_read_or_write_under_the_scan_target()
+    {
+        using var scratch = new TempDirectory();
+        var target = Path.Combine(scratch.Path, "target");
+        Directory.CreateDirectory(target);
+        var markerPath = Path.Combine(target, "evidence.txt");
+        File.WriteAllText(markerPath, "synthetic evidence, not real case data");
+        var before = new FileInfo(markerPath);
+        var beforeSnapshot = (before.Length, File.GetLastWriteTimeUtc(markerPath),
+            File.GetLastAccessTimeUtc(markerPath), File.GetCreationTimeUtc(markerPath));
+
+        var aPath = Path.Combine(scratch.Path, "a.forensight");
+        var bPath = Path.Combine(scratch.Path, "b.forensight");
+        var session = NewSession(target, Path.Combine(scratch.Path, "output"));
+        var licensing = new LicensingViewModel(session);
+        licensing.SetLicensePath(aPath);
+        var liveScan = new LiveScanViewModel(session);
+        liveScan.RetryWithLicensePath(bPath);
+        PumpUntil(() => liveScan.LicenceRefused);
+
+        Assert.Equal(bPath, session.EffectiveLicensePath);
+        Assert.Equal(bPath, licensing.LicensePath);
+
+        var after = new FileInfo(markerPath);
+        var afterSnapshot = (after.Length, File.GetLastWriteTimeUtc(markerPath),
+            File.GetLastAccessTimeUtc(markerPath), File.GetCreationTimeUtc(markerPath));
+        Assert.Equal(beforeSnapshot, afterSnapshot);
+    }
+
+    [Fact]
+    public void SetLicensePath_completes_synchronously_without_needing_a_dispatcher_pump()
+    {
+        var session = new ScanSession();
+        var licensing = new LicensingViewModel(session);
+        var chosen = Path.Combine(Path.GetTempPath(), "sync-check.forensight");
+
+        licensing.SetLicensePath(chosen);
+
+        Assert.Equal(chosen, licensing.LicensePath);
+    }
+}

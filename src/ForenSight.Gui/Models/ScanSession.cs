@@ -13,7 +13,15 @@ public sealed class ScanSession
 {
     public static readonly string DefaultLicensePath = System.IO.Path.Combine(AppContext.BaseDirectory, "license.forensight");
 
-    public string? LicensePath { get; set; }
+    public string? LicensePath { get; private set; }
+
+    public event Action? LicensePathChanged;
+
+    public void SetLicensePath(string? path)
+    {
+        LicensePath = path;
+        LicensePathChanged?.Invoke();
+    }
 
     public string EffectiveLicensePath => string.IsNullOrWhiteSpace(LicensePath) ? DefaultLicensePath : LicensePath;
 

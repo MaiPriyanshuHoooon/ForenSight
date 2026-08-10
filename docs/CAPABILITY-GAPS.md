@@ -313,16 +313,30 @@ records what could not be verified and why. Never tick on green tests alone.
 | A12 | **Scan-stat header** — paths scanned / analyzed / elapsed. Their real run: 1,014,900 paths in 0:11:11 (~1,500/sec) — our perf target, now a real number | report | [ ] |
 | A13 | **Whole-word keyword toggle** + **ZIP first-tier filename scan** + **Wi-Fi currently-visible networks** + **firewall info** + **Windows services** — smaller collector gaps read off their "Collected Files (14)" list | #4/#1/#6 | [ ] |
 
-**A5 — real-host verified 2026-08-07.** Ran the built GUI (`ForenSight.Gui` Debug binary) through all
-three licence states: (1) no `license.forensight` present → Live Scan shows the Critical-red banner
-"No licence found" with the exact checked default path, Licensing tab shows the "Unlicensed" pill; (2)
-`dev-license/license.forensight` (a real Ed25519-signed, host-bound licence) picked via the native
-`OpenFilePickerAsync` dialog from a non-default path → Licensing tab flips to "Licensed", FULL tier,
-LE-verified True, matching fingerprints, and the SAME path is what the scan gate re-checks; (3) a
-freshly-minted expired licence picked from `~/Desktop` → banner headline correctly reads "Licence
-refused" (not "No licence found", since `LicenseStatus.Expired != Missing`) with the real
-`FailureReason` text and the newly-picked path. No divergence observed between the Licensing tab and
-the Live Scan gate in any of the three runs.
+**A5 — built, code-reviewed, fixed, real-host verified 2026-08-07/10.** Ran the built GUI
+(`ForenSight.Gui` Debug binary) through all three licence states: (1) no `license.forensight` present
+→ Live Scan shows the refusal banner "No licence found" with the exact checked default path, Licensing
+tab shows the "Unlicensed" pill; (2) `dev-license/license.forensight` (a real Ed25519-signed,
+host-bound licence) picked via the native `OpenFilePickerAsync` dialog from a non-default path →
+Licensing tab flips to "Licensed", FULL tier, LE-verified True, matching fingerprints, and the SAME path
+is what the scan gate re-checks; (3) a freshly-minted expired licence picked from `~/Desktop` → banner
+headline correctly reads "Licence refused" (not "No licence found", since `LicenseStatus.Expired !=
+Missing`) with the real `FailureReason` text and the newly-picked path.
+
+**Code review (2026-08-10) found and fixed two blocking bugs the manual run above didn't exercise:**
+(1) `LiveScanViewModel.RetryWithLicensePath` wrote `ScanSession.LicensePath` directly, bypassing
+`LicensingViewModel`'s own cached copy — after a banner retry, the Licensing tab kept showing the
+PREVIOUS licence's status while the scan gate used the new one. Fixed by making `ScanSession` the sole
+owner of the path (private setter, `SetLicensePath` + a `LicensePathChanged` event `LicensingViewModel`
+subscribes to) — no cached copies anywhere. (2) An unreadable licence file (permission-denied, deleted
+between pick and check) threw an unhandled exception out of `LicenseGate.CreateAsync` instead of
+resolving to a refusal, dead-ending the operator since the re-pick button lives inside the refusal
+banner. Fixed with a try/catch in the gate resolving to `LicenseStatus.Malformed` — verified on the real
+host with a `chmod 000` licence file, producing a clean structured refusal instead of a crash. **Also
+corrected the severity color:** the banner initially used the Critical/CSAM red token, which UI.md
+reserves for CSAM-tier findings only — switched to `HighRoseBrush`, the same token the Search screen's
+"INDEX REFUSED" banner already uses. No divergence observed between the Licensing tab and the Live Scan
+gate after the fix, in any of the three states, including a retry sequence.
 
 **A4 — deliberately skipped, user decision 2026-08-07.** Live Triage is designed to be fast (fast
 hash/metadata/high-value-dirs only), and the report already ships the smart filter — the matching

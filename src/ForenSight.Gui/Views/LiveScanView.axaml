@@ -19,11 +19,11 @@
       <Button Grid.Column="1" Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsRunning}" />
     </Grid>
 
-    <Border Grid.Row="2" Classes="severity-critical" CornerRadius="10" BorderBrush="{StaticResource CriticalRedBrush}"
+    <Border Grid.Row="2" CornerRadius="10" Background="rgba(244,63,94,0.10)" BorderBrush="{StaticResource HighRoseBrush}"
             BorderThickness="1" Padding="16" Margin="0,0,0,16" IsVisible="{Binding LicenceRefused}">
       <StackPanel Spacing="8">
-        <TextBlock Text="{Binding LicenceRefusalHeadline}" Classes="cardHeading" Foreground="{StaticResource CriticalRedBrush}" />
-        <TextBlock Text="{Binding LicenceRefusalDetail}" Classes="body" TextWrapping="Wrap" Foreground="{StaticResource CriticalRedBrush}" />
+        <TextBlock Text="{Binding LicenceRefusalHeadline}" Classes="cardHeading" Foreground="{StaticResource HighRoseBrush}" />
+        <TextBlock Text="{Binding LicenceRefusalDetail}" Classes="body" TextWrapping="Wrap" Foreground="{StaticResource HighRoseBrush}" />
         <Button Classes="ghost" Content="Choose a different licence file…" Click="OnChooseLicenseClicked" HorizontalAlignment="Left" />
       </StackPanel>
     </Border>

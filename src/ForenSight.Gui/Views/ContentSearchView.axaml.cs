@@ -37,17 +37,7 @@ public partial class ContentSearchView : UserControl
         if (DataContext is not ContentSearchViewModel vm)
             return;
 
-        var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel is null)
-            return;
-
-        var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "Choose the licence file that created this index",
-            AllowMultiple = false,
-        });
-
-        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path)
+        if (await LicenseFilePicker.PickLicenceAsync(this) is { } path)
             vm.LicensePath = path;
     }
 

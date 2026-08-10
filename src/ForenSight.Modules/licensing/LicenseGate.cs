@@ -83,7 +83,18 @@ internal sealed class LicenseGate : ILicenseGate
                 "No licence file supplied or found. A forensic tool refuses to run unlicensed: nothing runs, " +
                 "no degraded free tier.", disclosures);
 
-        var file = LicenseCodec.TryParseFile(await File.ReadAllTextAsync(licensePath, ct));
+        string licenseText;
+        try
+        {
+            licenseText = await File.ReadAllTextAsync(licensePath, ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Fatal(LicenseStatus.Malformed,
+                $"Licence file '{licensePath}' could not be read ({ex.GetType().Name}: {ex.Message}).", disclosures);
+        }
+
+        var file = LicenseCodec.TryParseFile(licenseText);
         if (file is null)
             return Fatal(LicenseStatus.Malformed, $"Licence file '{licensePath}' is not valid ForenSight licence JSON.", disclosures);
 

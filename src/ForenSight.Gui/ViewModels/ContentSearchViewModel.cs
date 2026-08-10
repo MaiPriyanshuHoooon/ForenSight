@@ -95,7 +95,7 @@ public sealed partial class ContentSearchViewModel : ViewModelBase
     [ObservableProperty] private string _indexPath = "";
     [ObservableProperty] private string _passphrase = "";
     [ObservableProperty] private bool _useLicenseBoundKey;
-    [ObservableProperty] private string _licensePath = System.IO.Path.Combine(AppContext.BaseDirectory, "license.forensight");
+    [ObservableProperty] private string _licensePath = ScanSession.DefaultLicensePath;
 
     [ObservableProperty] private bool _isOpening;
 
