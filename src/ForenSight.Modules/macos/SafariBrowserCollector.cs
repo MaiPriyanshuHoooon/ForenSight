@@ -27,6 +27,7 @@ internal static class SafariBrowserCollector
     private const string SubCookies = "Cookies (Metadata)";
     private const string SubTopSites = "Top Sites";
     private const string SubDisclosure = "Recoverability Disclosure";
+    private const string SubDeletedHistory = "Deleted History (Recovered)";
     private const string FdaGuidance =
         "Safari data is protected by macOS Full Disk Access (TCC). Grant this application Full " +
         "Disk Access in System Settings > Privacy & Security > Full Disk Access, then re-run the scan.";
@@ -68,14 +69,19 @@ internal static class SafariBrowserCollector
             }
         }
 
+        var historyDbPath = Path.Combine(safariDir, "History.db");
         using (var historyConn = await OpenWithFdaHandlingAsync(
-                   Path.Combine(safariDir, "History.db"), scratchDir, moduleId, SubHistory, context, ct))
+                   historyDbPath, scratchDir, moduleId, SubHistory, context, ct))
         {
             if (historyConn is not null)
             {
                 anyData = true;
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubHistory,
                     () => Task.FromResult(ReadHistory(historyConn, moduleId)), ct);
+
+                if (context.LabMode)
+                    await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDeletedHistory,
+                        () => Task.FromResult(ReadDeletedHistory(historyConn, moduleId, historyDbPath, context.Footprint)), ct);
             }
         }
 
@@ -91,7 +97,7 @@ internal static class SafariBrowserCollector
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
             () => Task.FromResult(ReadCookies(moduleId, cookiesDir, context)), ct);
 
-        if (anyData || facts.Count > 0)
+        if (!context.LabMode && (anyData || facts.Count > 0))
             facts.Add(DisclosureFact(moduleId));
 
         return facts;
@@ -323,6 +329,102 @@ internal static class SafariBrowserCollector
             return null;
         try { return MacEpoch.AddSeconds(secondsSince2001); }
         catch (ArgumentOutOfRangeException) { return null; }
+    }
+
+    // ---- Deleted history recovery (Lab Mode only, gateway §5 #8) ----------------------------
+    private static IReadOnlyList<Fact> ReadDeletedHistory(SqliteConnection conn, string moduleId, string historyDbPath, FootprintLog footprint)
+    {
+        var liveVisitIds = new HashSet<long>();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT id FROM history_visits;";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                liveVisitIds.Add(reader.GetInt64(0));
+        }
+
+        var liveItemUrlById = new Dictionary<long, string>();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT id, url FROM history_items;";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                if (!reader.IsDBNull(1))
+                    liveItemUrlById[reader.GetInt64(0)] = reader.GetString(1);
+        }
+
+        var outcome = SqliteDeletedRecords.Scan(historyDbPath);
+        SqliteDeletedRecords.RecordFailureFootprint(footprint, moduleId, SubDeletedHistory, "Safari", "History.db", outcome);
+        var matchedCounts = new Dictionary<SqliteRecoverySource, int>();
+        var facts = new List<Fact>();
+
+        foreach (var cell in outcome.Cells)
+        {
+            if (!LooksLikeSafariHistoryVisitRow(cell, out var historyItem, out var visitTime, out var title))
+                continue;
+
+            matchedCounts[cell.Source] = matchedCounts.GetValueOrDefault(cell.Source) + 1;
+
+            if (liveVisitIds.Contains(cell.RowId))
+                continue;
+
+            liveItemUrlById.TryGetValue(historyItem, out var url);
+
+            facts.Add(new Fact(moduleId, SubDeletedHistory, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = "Safari",
+                    ["url"] = url,
+                    ["title"] = title,
+                    ["visit_utc"] = SafeMacDate(visitTime)?.ToString("O"),
+                    ["recovered_from"] = cell.Source.ToString().ToLowerInvariant(),
+                    ["source_page_number"] = cell.PageNumber.ToString(),
+                    ["rowid"] = cell.RowId.ToString(),
+                    ["history_item_id"] = historyItem.ToString(),
+                }));
+        }
+
+        facts.Add(new Fact(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
+            SqliteDeletedRecords.BuildMeasuredDisclosureFields("Safari", "History.db", outcome, matchedCounts)));
+
+        return facts;
+    }
+
+    /// <summary>Safari `history_visits` shape: id, history_item INTEGER NOT NULL, visit_time REAL
+    /// NOT NULL, title TEXT, load_successful/http_non_get/synthesized/redirect_source/
+    /// redirect_destination/origin/generation/attributes/score — 10-15 payload columns depending
+    /// on macOS version. id decodes as an explicit NULL placeholder rather than being omitted —
+    /// confirmed against a real, live `history_visits` leaf cell on this host (serials
+    /// [0, 3, 7, 69, 9, 8, 8, 0, 0, 9, 2, 8, 1] — position 0 NULL, position 2 float64/REAL for
+    /// visit_time). visit_time being a REAL at position 2 is a rare, distinguishing fingerprint
+    /// among these stores; the plausible-date range check on it is a second, independent filter
+    /// against a false-positive freeblock/page-gap guess.</summary>
+    private static bool LooksLikeSafariHistoryVisitRow(
+        SqliteRecoveredCell cell, out long historyItem, out double visitTime, out string? title)
+    {
+        historyItem = 0; visitTime = 0; title = null;
+        var v = cell.Values;
+        if (v.Count < 10 || v.Count > 15)
+            return false;
+        if (v[0].Kind != SqliteValueKind.Null)
+            return false;
+        if (v[1].Kind != SqliteValueKind.Integer)
+            return false;
+        if (v[2].Kind != SqliteValueKind.Float)
+            return false;
+        if (v[3].Kind != SqliteValueKind.Text && v[3].Kind != SqliteValueKind.Null)
+            return false;
+
+        historyItem = v[1].AsInteger;
+        visitTime = v[2].AsFloat;
+        title = v[3].Kind == SqliteValueKind.Text ? v[3].AsText : null;
+
+        if (!double.IsFinite(visitTime))
+            return false;
+        var asDate = SafeMacDate(visitTime);
+        var plausibleStart = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var plausibleEnd = new DateTimeOffset(2035, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        return asDate is { } d && d > plausibleStart && d < plausibleEnd;
     }
 
     private static Fact DisclosureFact(string moduleId) =>

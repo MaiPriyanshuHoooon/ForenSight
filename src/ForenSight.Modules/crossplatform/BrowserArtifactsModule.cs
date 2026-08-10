@@ -26,6 +26,15 @@ public sealed class BrowserArtifactsModule : ICollectorModule
 
         context.Progress.SetPhase("Command Execution");
 
+        if (!context.LabMode)
+        {
+            context.Footprint.Record(FootprintKind.Other, Id,
+                "Deleted History (Recovered): skipped for every browser/profile — Lab Mode is off. Deleted-" +
+                "record recovery (rollback-journal pre-images, WAL frame images, main-DB freelist/freeblock/" +
+                "page-gap scanning) is a Lab-tier deep-recovery pass locked to --lab by docs/gateways/" +
+                "browser-artifacts.md §5 #8, never the default Live Triage path.");
+        }
+
         // Gateway §5 #2: locked-DB byte copies live in a scratch-scoped temp location — never
         // the target volume, never in-memory-only (SQLite needs a real file path to replay a
         // WAL against). Created fresh per scan, deleted before this method returns regardless

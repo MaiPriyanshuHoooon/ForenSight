@@ -31,6 +31,7 @@ internal static class ChromiumBrowserCollector
     private const string SubSessions = "Open Tabs / Sessions";
     private const string SubCache = "Cache (Metadata)";
     private const string SubDisclosure = "Recoverability Disclosure";
+    private const string SubDeletedHistory = "Deleted History (Recovered)";
 
     /// <summary>
     /// <see cref="CacheBase"/> is set only where the OS keeps browser cache OUTSIDE the profile
@@ -53,7 +54,7 @@ internal static class ChromiumBrowserCollector
             await CollectProfileAsync(moduleId, browser, profileDir, cacheDir, scratchDir, facts, context, ct);
         }
 
-        if (anyProfile)
+        if (!context.LabMode && anyProfile)
             facts.Add(DisclosureFact(moduleId, "Chromium-family"));
 
         return facts;
@@ -172,8 +173,9 @@ internal static class ChromiumBrowserCollector
         string moduleId, string browser, string profileDir, string? cacheDir, string scratchDir,
         List<Fact> facts, CollectionContext context, CancellationToken ct)
     {
+        var historyPath = System.IO.Path.Combine(profileDir, "History");
         using (var historyConn = await BrowserSqliteAcquisition.OpenAsync(
-                   System.IO.Path.Combine(profileDir, "History"), scratchDir, moduleId, SubHistory, context.Footprint, ct))
+                   historyPath, scratchDir, moduleId, SubHistory, context.Footprint, ct))
         {
             if (historyConn is not null)
             {
@@ -183,6 +185,10 @@ internal static class ChromiumBrowserCollector
                     () => Task.FromResult(ReadDownloads(historyConn, moduleId, browser, profileDir)), ct);
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSearchTerms,
                     () => Task.FromResult(ReadSearchTerms(historyConn, moduleId, browser, profileDir)), ct);
+
+                if (context.LabMode)
+                    await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDeletedHistory,
+                        () => Task.FromResult(ReadDeletedHistory(historyConn, moduleId, browser, profileDir, historyPath, context.Footprint)), ct);
             }
         }
 
@@ -578,6 +584,91 @@ internal static class ChromiumBrowserCollector
                     ["note"] = "directory-level metadata only — cache blob content never carved on-scene",
                 }),
         };
+    }
+
+    // ---- Deleted history recovery (Lab Mode only, gateway §5 #8) ----------------------------
+    private static IReadOnlyList<Fact> ReadDeletedHistory(
+        SqliteConnection conn, string moduleId, string browser, string profileDir, string historyPath, FootprintLog footprint)
+    {
+        var liveUrlByRowId = new Dictionary<long, string?>();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT id, url FROM urls;";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                liveUrlByRowId[reader.GetInt64(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
+        }
+
+        var outcome = SqliteDeletedRecords.Scan(historyPath);
+        SqliteDeletedRecords.RecordFailureFootprint(footprint, moduleId, SubDeletedHistory, browser, System.IO.Path.GetFileName(profileDir), outcome);
+        var matchedCounts = new Dictionary<SqliteRecoverySource, int>();
+        var facts = new List<Fact>();
+
+        foreach (var cell in outcome.Cells)
+        {
+            if (!LooksLikeChromiumUrlsRow(cell, out var url, out var title, out var visitCount, out var lastVisitTime))
+                continue;
+
+            matchedCounts[cell.Source] = matchedCounts.GetValueOrDefault(cell.Source) + 1;
+
+            if (liveUrlByRowId.TryGetValue(cell.RowId, out var liveUrl) && liveUrl == url)
+                continue;
+
+            facts.Add(new Fact(moduleId, SubDeletedHistory, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = browser,
+                    ["profile"] = System.IO.Path.GetFileName(profileDir),
+                    ["url"] = url,
+                    ["title"] = title,
+                    ["visit_count"] = visitCount?.ToString(),
+                    ["last_visit_utc"] = BrowserSqliteAcquisition.FromChromeTime(lastVisitTime)?.ToString("O"),
+                    ["recovered_from"] = cell.Source.ToString().ToLowerInvariant(),
+                    ["source_page_number"] = cell.PageNumber.ToString(),
+                    ["rowid"] = cell.RowId.ToString(),
+                }));
+        }
+
+        facts.Add(new Fact(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
+            SqliteDeletedRecords.BuildMeasuredDisclosureFields(browser, System.IO.Path.GetFileName(profileDir), outcome, matchedCounts)));
+
+        return facts;
+    }
+
+    /// <summary>Chromium `urls` shape: id, url, title, visit_count, typed_count, last_visit_time
+    /// NOT NULL, hidden — 7 payload columns, stable across Chromium versions. Real-host capture
+    /// against a live Brave `urls` leaf cell (serials [0, 69, 99, 8, 8, 8, 8]) confirms SQLite
+    /// writes an explicit serial-type 0 (NULL) placeholder for the INTEGER PRIMARY KEY / rowid-
+    /// alias `id` column rather than omitting it — the payload is 7 serial types, not 6.
+    /// typed_count is decoded but not surfaced as a fact field (matches the live
+    /// <see cref="ReadHistory"/> field set).</summary>
+    private static bool LooksLikeChromiumUrlsRow(
+        SqliteRecoveredCell cell, out string? url, out string? title, out long? visitCount, out long lastVisitTime)
+    {
+        url = null; title = null; visitCount = null; lastVisitTime = 0;
+        var v = cell.Values;
+        if (v.Count != 7)
+            return false;
+        if (v[0].Kind != SqliteValueKind.Null)
+            return false;
+        if (v[1].Kind != SqliteValueKind.Text || string.IsNullOrEmpty(v[1].AsText) || v[1].AsText!.Length > 2048)
+            return false;
+        if (v[2].Kind != SqliteValueKind.Text && v[2].Kind != SqliteValueKind.Null)
+            return false;
+        if (v[3].Kind != SqliteValueKind.Integer && v[3].Kind != SqliteValueKind.Null)
+            return false;
+        if (v[4].Kind != SqliteValueKind.Integer && v[4].Kind != SqliteValueKind.Null)
+            return false;
+        if (v[5].Kind != SqliteValueKind.Integer)
+            return false;
+        if (v[6].Kind != SqliteValueKind.Integer && v[6].Kind != SqliteValueKind.Null)
+            return false;
+
+        url = v[1].AsText;
+        title = v[2].Kind == SqliteValueKind.Text ? v[2].AsText : null;
+        visitCount = v[3].Kind == SqliteValueKind.Integer ? v[3].AsInteger : null;
+        lastVisitTime = v[5].AsInteger;
+        return true;
     }
 
     private static Fact DisclosureFact(string moduleId, string family) =>

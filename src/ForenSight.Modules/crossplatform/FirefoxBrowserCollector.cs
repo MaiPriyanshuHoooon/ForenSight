@@ -25,6 +25,7 @@ internal static class FirefoxBrowserCollector
     private const string SubExtensions = "Extensions";
     private const string SubSessions = "Open Tabs / Sessions";
     private const string SubDisclosure = "Recoverability Disclosure";
+    private const string SubDeletedHistory = "Deleted History (Recovered)";
 
     public static async Task<IReadOnlyList<Fact>> CollectAsync(
         string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
@@ -46,7 +47,7 @@ internal static class FirefoxBrowserCollector
             }
         }
 
-        if (anyProfile)
+        if (!context.LabMode && anyProfile)
             facts.Add(DisclosureFact(moduleId));
 
         return facts;
@@ -140,8 +141,9 @@ internal static class FirefoxBrowserCollector
         string moduleId, string profileDir, string scratchDir,
         List<Fact> facts, CollectionContext context, CancellationToken ct)
     {
+        var placesPath = Path.Combine(profileDir, "places.sqlite");
         using (var placesConn = await BrowserSqliteAcquisition.OpenAsync(
-                   Path.Combine(profileDir, "places.sqlite"), scratchDir, moduleId, SubHistory, context.Footprint, ct))
+                   placesPath, scratchDir, moduleId, SubHistory, context.Footprint, ct))
         {
             if (placesConn is not null)
             {
@@ -151,6 +153,10 @@ internal static class FirefoxBrowserCollector
                     () => Task.FromResult(ReadDownloads(placesConn, moduleId, profileDir)), ct);
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubBookmarks,
                     () => Task.FromResult(ReadBookmarks(placesConn, moduleId, profileDir)), ct);
+
+                if (context.LabMode)
+                    await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDeletedHistory,
+                        () => Task.FromResult(ReadDeletedHistory(placesConn, moduleId, profileDir, placesPath, context.Footprint)), ct);
             }
         }
 
@@ -401,6 +407,101 @@ internal static class FirefoxBrowserCollector
             }
         }
         return facts;
+    }
+
+    // ---- Deleted history recovery (Lab Mode only, gateway §5 #8) ----------------------------
+    private static IReadOnlyList<Fact> ReadDeletedHistory(
+        SqliteConnection conn, string moduleId, string profileDir, string placesPath, FootprintLog footprint)
+    {
+        var liveUrlByRowId = new Dictionary<long, string?>();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT id, url FROM moz_places;";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                liveUrlByRowId[reader.GetInt64(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
+        }
+
+        var outcome = SqliteDeletedRecords.Scan(placesPath);
+        SqliteDeletedRecords.RecordFailureFootprint(footprint, moduleId, SubDeletedHistory, "Firefox", Path.GetFileName(profileDir), outcome);
+        var matchedCounts = new Dictionary<SqliteRecoverySource, int>();
+        var facts = new List<Fact>();
+
+        foreach (var cell in outcome.Cells)
+        {
+            if (!LooksLikeFirefoxPlacesRow(cell, out var url, out var title, out var visitCount, out var lastVisitDate))
+                continue;
+
+            matchedCounts[cell.Source] = matchedCounts.GetValueOrDefault(cell.Source) + 1;
+
+            if (liveUrlByRowId.TryGetValue(cell.RowId, out var liveUrl) && liveUrl == url)
+                continue;
+
+            facts.Add(new Fact(moduleId, SubDeletedHistory, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = "Firefox",
+                    ["profile"] = Path.GetFileName(profileDir),
+                    ["url"] = url,
+                    ["title"] = title,
+                    ["visit_count"] = visitCount?.ToString(),
+                    ["last_visit_utc"] = lastVisitDate is { } lvd ? BrowserSqliteAcquisition.FromFirefoxTime(lvd)?.ToString("O") : null,
+                    ["recovered_from"] = cell.Source.ToString().ToLowerInvariant(),
+                    ["source_page_number"] = cell.PageNumber.ToString(),
+                    ["rowid"] = cell.RowId.ToString(),
+                }));
+        }
+
+        facts.Add(new Fact(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
+            SqliteDeletedRecords.BuildMeasuredDisclosureFields("Firefox", Path.GetFileName(profileDir), outcome, matchedCounts)));
+
+        return facts;
+    }
+
+    /// <summary>Firefox `moz_places` shape: id, url, title, rev_host, visit_count, hidden, typed,
+    /// frecency, last_visit_date, guid, foreign_count, url_hash, description, preview_image_url,
+    /// site_name, origin_id — column count has drifted across Firefox versions (older builds
+    /// carry fewer trailing columns), so only the stable leading id/url/title/rev_host shape is
+    /// position-matched; last_visit_date is found by scanning for the one integer column that
+    /// decodes to a plausible 2000-2035 date, not by fixed position. id is expected to decode as
+    /// an explicit NULL placeholder, not be omitted — confirmed against a real Chromium/Safari
+    /// INTEGER PRIMARY KEY rowid-alias column on this host (see
+    /// <see cref="ChromiumBrowserCollector"/>'s equivalent matcher) and assumed to hold for
+    /// Firefox's own stock-SQLite writer too.</summary>
+    private static bool LooksLikeFirefoxPlacesRow(
+        SqliteRecoveredCell cell, out string? url, out string? title, out long? visitCount, out long? lastVisitDate)
+    {
+        url = null; title = null; visitCount = null; lastVisitDate = null;
+        var v = cell.Values;
+        if (v.Count < 11 || v.Count > 19)
+            return false;
+        if (v[0].Kind != SqliteValueKind.Null)
+            return false;
+        if (v[1].Kind != SqliteValueKind.Text || string.IsNullOrEmpty(v[1].AsText) || v[1].AsText!.Length > 2048)
+            return false;
+        if (v[2].Kind != SqliteValueKind.Text && v[2].Kind != SqliteValueKind.Null)
+            return false;
+        if (v[3].Kind != SqliteValueKind.Text && v[3].Kind != SqliteValueKind.Null)
+            return false;
+
+        url = v[1].AsText;
+        title = v[2].Kind == SqliteValueKind.Text ? v[2].AsText : null;
+        visitCount = v[4].Kind == SqliteValueKind.Integer ? v[4].AsInteger : null;
+
+        var plausibleStart = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var plausibleEnd = new DateTimeOffset(2035, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        for (int i = 4; i < v.Count; i++)
+        {
+            if (v[i].Kind != SqliteValueKind.Integer)
+                continue;
+            var asDate = BrowserSqliteAcquisition.FromFirefoxTime(v[i].AsInteger);
+            if (asDate is { } d && d > plausibleStart && d < plausibleEnd)
+            {
+                lastVisitDate = v[i].AsInteger;
+                break;
+            }
+        }
+        return true;
     }
 
     private static Fact DisclosureFact(string moduleId) =>
