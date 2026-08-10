@@ -43,21 +43,13 @@ public sealed class MemoryAcquirerRunnerTests
         var ctx = Context(output, sidecar, footprint);
         var spec = FakeSpec(sidecar.Path, provision: true, exitCode: 0);
 
-        var decision = PredictCapacity(output.Path);
-        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None);
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None, forcedCapacity: Roomy);
 
         Assert.True(outcome.Degraded);
-        if (decision.Verdict == CapacityVerdict.HardRefuse)
-        {
-            Assert.Contains("insufficient", outcome.DegradedReason); // never reached exec anyway
-        }
-        else
-        {
-            Assert.Contains("self-integrity refusal", outcome.DegradedReason);
-            Assert.False(outcome.DriverOrModuleLoaded);
-            Assert.Null(outcome.DestinationPath);
-            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("REFUSED") && e.Detail.Contains("self-integrity"));
-        }
+        Assert.Contains("self-integrity refusal", outcome.DegradedReason);
+        Assert.False(outcome.DriverOrModuleLoaded);
+        Assert.Null(outcome.DestinationPath);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("REFUSED") && e.Detail.Contains("self-integrity"));
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
     }
 
@@ -70,7 +62,7 @@ public sealed class MemoryAcquirerRunnerTests
         var ctx = Context(output, sidecar, footprint);
 
         var spec = FakeSpec(sidecar.Path, provision: false, exitCode: 0);
-        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None);
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None, forcedCapacity: Roomy);
 
         Assert.True(outcome.Degraded);
         Assert.Contains("not provisioned", outcome.DegradedReason);
@@ -93,21 +85,10 @@ public sealed class MemoryAcquirerRunnerTests
         var ctx = Context(output, sidecar, footprint);
         var spec = FakeSpec(sidecar.Path, provision: true, exitCode: 0);
 
-        var decision = PredictCapacity(output.Path);
         // Synthetic acquirer isn't in the shipped signed manifest, so pass a permissive verifier to
         // reach the run/hash/purge path under test. The DEFAULT (real manifest) refusal is asserted
         // separately in Default_manifest_verifier_refuses_to_exec_an_unpinned_synthetic_acquirer.
-        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None, AllowAll);
-
-        if (decision.Verdict == CapacityVerdict.HardRefuse)
-        {
-            // This host's destination has less free space than even a compressed RAM-sized image
-            // — the pre-flight gate must refuse BEFORE the acquirer is ever extracted or run.
-            Assert.True(outcome.Degraded);
-            Assert.Contains("insufficient", outcome.DegradedReason);
-            Assert.Empty(Directory.GetFileSystemEntries(output.Path));
-            return;
-        }
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None, AllowAll, Roomy);
 
         // Happy path: the image landed under --output, hashed on write in one pass, extracted
         // binary + its scratch work dir purged regardless of the successful outcome (§6.1).
@@ -151,28 +132,16 @@ public sealed class MemoryAcquirerRunnerTests
         var ctx = Context(output, sidecar, footprint);
         var spec = FakeSpec(sidecar.Path, provision: true, exitCode: 7);
 
-        var decision = PredictCapacity(output.Path);
         // Synthetic acquirer isn't in the shipped signed manifest, so pass a permissive verifier to
         // reach the run/hash/purge path under test. The DEFAULT (real manifest) refusal is asserted
         // separately in Default_manifest_verifier_refuses_to_exec_an_unpinned_synthetic_acquirer.
-        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None, AllowAll);
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None, AllowAll, Roomy);
 
         Assert.True(outcome.Degraded);
 
-        if (decision.Verdict == CapacityVerdict.HardRefuse)
-        {
-            Assert.Contains("insufficient", outcome.DegradedReason);
-        }
-        else
-        {
-            // Acquirer ran, exited non-zero (the HVCI/VBS-block analog) — never a fake/zero-byte
-            // image left behind, never a throw out of AcquireAsync.
-            Assert.Contains("run failed", outcome.DegradedReason);
-            // §6 Q1: an unprivileged failure is attributed to likely-missing-elevation, not just the
-            // generic exception type. (Test runs unprivileged; guard so it stays correct if elevated.)
-            if (!Environment.IsPrivilegedProcess)
-                Assert.Contains("likely missing elevation", outcome.DegradedReason);
-        }
+        Assert.Contains("run failed", outcome.DegradedReason);
+        if (!Environment.IsPrivilegedProcess)
+            Assert.Contains("likely missing elevation", outcome.DegradedReason);
 
         // Whether the gate refused pre-flight or the acquirer ran and failed, the try/finally
         // purge must leave --output with NOTHING orphaned — no extracted binary, no scratch dir,
@@ -194,28 +163,42 @@ public sealed class MemoryAcquirerRunnerTests
         var ctx = Context(output, sidecar, footprint);
         var spec = FakeSpecZeroByteImage(sidecar.Path);
 
-        var decision = PredictCapacity(output.Path);
         // Synthetic acquirer isn't in the shipped signed manifest, so pass a permissive verifier to
         // reach the run/hash/purge path under test. The DEFAULT (real manifest) refusal is asserted
         // separately in Default_manifest_verifier_refuses_to_exec_an_unpinned_synthetic_acquirer.
-        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None, AllowAll);
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None, AllowAll, Roomy);
 
         Assert.True(outcome.Degraded);
 
-        if (decision.Verdict == CapacityVerdict.HardRefuse)
-        {
-            Assert.Contains("insufficient", outcome.DegradedReason);
-        }
-        else
-        {
-            Assert.Contains("0-byte", outcome.DegradedReason);
-            Assert.Null(outcome.DestinationPath);
-            Assert.Null(outcome.Sha256);
-            Assert.Null(outcome.ByteCount);
-        }
+        Assert.Contains("0-byte", outcome.DegradedReason);
+        Assert.Null(outcome.DestinationPath);
+        Assert.Null(outcome.Sha256);
+        Assert.Null(outcome.ByteCount);
 
         // Never a bogus success left on disk: the empty image (and any orphaned .sha256) is purged.
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
+    }
+
+    [Fact]
+    public async Task Hard_refuse_verdict_never_extracts_or_runs_the_acquirer_and_leaves_output_untouched()
+    {
+        using var output = new TempDirectory();
+        using var sidecar = new TempDirectory();
+        var footprint = new FootprintLog();
+        var ctx = Context(output, sidecar, footprint);
+        var spec = FakeSpec(sidecar.Path, provision: true, exitCode: 0);
+
+        var outcome = await MemoryAcquirerRunner.AcquireAsync("crossplatform.ramacquisition", spec, ctx, CancellationToken.None, AllowAll, NoRoom);
+
+        Assert.True(outcome.Degraded);
+        Assert.Contains("insufficient destination free space", outcome.DegradedReason);
+        Assert.False(outcome.DriverOrModuleLoaded);
+        Assert.Null(outcome.DestinationPath);
+        Assert.Null(outcome.Sha256);
+        Assert.Empty(Directory.GetFileSystemEntries(output.Path));
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("KERNEL CODE"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("HARD-REFUSED"));
     }
 
     // ---- helpers ----
@@ -240,12 +223,11 @@ public sealed class MemoryAcquirerRunnerTests
             BuildArgs: (dest, _) => new[] { dest });
     }
 
-    private static CapacityDecision PredictCapacity(string outputDir)
-    {
-        var ram = RamCapacityCheck.EstimatePhysicalRamBytes();
-        var free = RamCapacityCheck.AvailableFreeBytes(outputDir);
-        return RamCapacityCheck.Decide(ram, free, compressionAvailable: true);
-    }
+    private static readonly CapacityDecision Roomy =
+        new(CapacityVerdict.OkUncompressed, RequiredBytes: 1024, FreeBytes: 1L << 40, CompressedEstimateBytes: 512);
+
+    private static readonly CapacityDecision NoRoom =
+        new(CapacityVerdict.HardRefuse, RequiredBytes: 1L << 40, FreeBytes: 4096, CompressedEstimateBytes: 1L << 39);
 
     private static CollectionContext Context(TempDirectory output, TempDirectory sidecar, FootprintLog footprint) =>
         new()

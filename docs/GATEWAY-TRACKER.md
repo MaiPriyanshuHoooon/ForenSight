@@ -140,13 +140,13 @@ pass after every gateway is reviewed.
 ### #7 — Per-OS RAM Acquisition
 - [x] Vendored acquirer binaries (AVML 7.5 MB / WinPmem 5.3 MB) embedded + SHA-256s match the signed manifest — verified 2026-08-05
 - [x] AVML positional-output vs. stdout-streaming reconciliation — `avml [--compress] <dest>` / `winpmem --format raw -o <dest>`, runner hashes the persisted file (`MemoryAcquirerRunner.cs:225`)
-- [ ] 🔴 Authoritative per-OS RAM-size probe (`hw.memsize`/`/proc/meminfo`/`GlobalMemoryStatusEx`)
+- [x] Authoritative per-OS RAM-size probe (`hw.memsize`/`/proc/meminfo`/`GlobalMemoryStatusEx`) — A6, 2026-08-10; `RamCapacityCheck.ProbePhysicalRam()`, source disclosed in the footprint + `physical_ram_source`. Real-host verified on macOS (8,589,934,592 B, byte-exact vs `sysctl -n hw.memsize`)
 - [ ] 🔴 LiME `.ko` module-load fallback (Linux)
 - [ ] 🔴 Windows `MiniDumpWriteDump` degraded consolation (no selective-process minidump)
 - [ ] 🔴 AFF4 + Microsoft crash-dump `.dmp` output formats
 - [ ] 🔴 Dump parsing (Volatility-style) + live process-memory scanning — Lab-Mode/future gateway
 - [ ] 🔴 macOS physical RAM image — Apple Silicon: near-permanent boundary (SIP/Secure Boot)
-- [ ] 🔴 Report capture-manifest download link in report.html
+- [x] Report capture-manifest download link in report.html — built `2999911`, first render-verified 2026-08-10 (A6): href resolves to the sibling image (200, exact bytes), no page errors
 - [ ] 🟡 FAT32 4GB single-file limit not pre-checked
 - [ ] 🟡 GB-scale plausibility floor on capture size
 - [ ] 🟡 `relativeHref` `..`-segment guard (defensive-only, not attacker-reachable today)

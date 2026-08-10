@@ -29,6 +29,10 @@ function fmtBytes(byteCountStr) {
   return `${i === 0 ? v : v.toFixed(2)} ${units[i]} (${n.toLocaleString()} bytes)`;
 }
 
+function ramSizeIsFallback(fields) {
+  return (fields.physical_ram_source ?? "").includes("FALLBACK");
+}
+
 function boolLabel(value) {
   if (value === "true") return "Yes";
   if (value === "false") return "No";
@@ -118,6 +122,8 @@ function renderRamManifestCard(fact) {
       row("Host OS", f.os),
       row("Mechanism", f.mechanism, { valueClass: "text-text-primary" }),
       row("Format", f.format),
+      row(ramSizeIsFallback(f) ? "RAM size on host (lower-bound estimate)" : "Physical RAM on host", fmtBytes(f.physical_ram_bytes)),
+      row("RAM size probe", f.physical_ram_source, { mono: true }),
       row("Elevated at capture time", boolLabel(f.elevated)),
       row("Kernel driver/module loaded", boolLabel(f.driver_or_module_loaded)),
       row("Acquire start (UTC)", fmtDateTimeUtc(f.acquire_start_utc)),

@@ -98,6 +98,19 @@ public sealed class ReportGeneratorTests
         Assert.Contains("facts.csv", template);
     }
 
+    [Fact]
+    public void Embedded_template_is_not_stale_relative_to_the_ram_manifest_field_contract()
+    {
+        using var stream = typeof(ReportGenerator).Assembly
+            .GetManifestResourceStream("ForenSight.Core.Resources.template.html");
+        Assert.NotNull(stream);
+        using var reader = new StreamReader(stream!);
+        var template = reader.ReadToEnd();
+
+        Assert.Contains("physical_ram_bytes", template);
+        Assert.Contains("physical_ram_source", template);
+    }
+
     /// <summary>
     /// Product policy (locked, docs/gateways/doc-ocr-content-extraction.md §6 Q7/Q9 superseded):
     /// the on-screen report renders EVERY field in cleartext — no masking mechanism exists in

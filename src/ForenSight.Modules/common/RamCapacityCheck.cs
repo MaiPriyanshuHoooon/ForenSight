@@ -1,3 +1,8 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Text;
+
 namespace ForenSight.Modules.Common;
 
 /// <summary>The pre-flight capacity verdict (docs/gateways/ram-acquisition.md §6 Q5, LOCKED).</summary>
@@ -51,15 +56,127 @@ internal static class RamCapacityCheck
         return new CapacityDecision(CapacityVerdict.HardRefuse, required, freeBytes, compressed);
     }
 
-    /// <summary>Physical RAM size estimate, cross-platform, no P/Invoke: the GC's view of total
-    /// available (physical / cgroup-limited) memory. Honest for a pre-flight "dump ≈ RAM size" sizing
-    /// — not a precise SMBIOS read, which the actual acquirer reports authoritatively when it runs.
-    /// ponytail: this can UNDER-estimate physical RAM under a cgroup/heap limit and it drives a
-    /// HardRefuse, so the real path should probe hw.memsize (macOS) / /proc/meminfo (Linux) /
-    /// GlobalMemoryStatusEx (Windows P/Invoke, per-OS) — deferred to the §17 provisioning round
-    /// (review defect E), where the real acquirer is in hand to validate against.</summary>
-    public static long EstimatePhysicalRamBytes() =>
-        GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+    private const long MinPlausibleRamBytes = 64L * 1024 * 1024;
+    private const long MaxPlausibleRamBytes = 1L << 48;
+
+    public static (long Bytes, string Source) ProbePhysicalRam() => MemoizedProbe.Value;
+
+    private static readonly Lazy<(long Bytes, string Source)> MemoizedProbe =
+        new(ProbePhysicalRamUncached, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static (long Bytes, string Source) ProbePhysicalRamUncached()
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var probed = WindowsTotalPhys();
+                if (IsPlausible(probed))
+                    return (probed, "GlobalMemoryStatusEx.ullTotalPhys");
+            }
+            else if (OperatingSystem.IsMacOS())
+            {
+                var probed = MacTotalPhys();
+                if (IsPlausible(probed))
+                    return (probed, "sysctlbyname hw.memsize");
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                var probed = ParseMemTotalBytes(TryReadMeminfo("/proc/meminfo"));
+                if (IsPlausible(probed))
+                    return (probed, "/proc/meminfo MemTotal");
+            }
+        }
+        catch
+        {
+        }
+
+        return (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes,
+            "GC.TotalAvailableMemoryBytes FALLBACK — the authoritative OS RAM-size probe was unavailable or returned " +
+            "an implausible value on this host; this value can UNDER-report physical RAM under a cgroup/container " +
+            "memory limit, so treat it as a lower bound rather than a measured hardware capacity");
+    }
+
+    public static bool IsPlausible(long ramBytes) =>
+        ramBytes >= MinPlausibleRamBytes && ramBytes <= MaxPlausibleRamBytes;
+
+    public static long ParseMemTotalBytes(string? meminfo)
+    {
+        if (string.IsNullOrEmpty(meminfo))
+            return 0;
+
+        foreach (var line in meminfo.Split('\n'))
+        {
+            if (!line.StartsWith("MemTotal:", StringComparison.Ordinal))
+                continue;
+            var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2
+                || !long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var kb)
+                || kb <= 0
+                || kb > long.MaxValue / 1024)
+                return 0;
+            if (parts.Length > 2 && !parts[2].Equals("kB", StringComparison.OrdinalIgnoreCase))
+                return 0;
+            return kb * 1024;
+        }
+        return 0;
+    }
+
+    private static string? TryReadMeminfo(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var buffer = new byte[MeminfoReadCap];
+            var read = stream.ReadAtLeast(buffer, MeminfoReadCap, throwOnEndOfStream: false);
+            return Encoding.UTF8.GetString(buffer, 0, read);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private const int MeminfoReadCap = 64 * 1024;
+
+    [SupportedOSPlatform("macos")]
+    private static long MacTotalPhys()
+    {
+        long value = 0;
+        nint size = sizeof(long);
+        return sysctlbyname("hw.memsize", ref value, ref size, IntPtr.Zero, 0) == 0 && size == sizeof(long) && value > 0
+            ? value
+            : 0;
+    }
+
+    [DllImport("libc", CharSet = CharSet.Ansi)]
+    private static extern int sysctlbyname(string name, ref long oldp, ref nint oldlenp, IntPtr newp, nint newlen);
+
+    [SupportedOSPlatform("windows")]
+    private static long WindowsTotalPhys()
+    {
+        var status = new MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+        return GlobalMemoryStatusEx(ref status) && status.ullTotalPhys <= long.MaxValue
+            ? (long)status.ullTotalPhys
+            : 0;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx lpBuffer);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatusEx
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
 
     /// <summary>Free bytes on the volume ACTUALLY backing <paramref name="destinationDir"/>, or -1
     /// if it cannot be determined — the caller discloses the skip and refuses rather than guessing.

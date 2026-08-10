@@ -68,17 +68,24 @@ public sealed class RamAcquisitionModuleTests
         var manifest = Assert.Single(facts, f => f.SubArtifact == "RAM Capture Manifest");
         Assert.Equal("true", manifest.Fields["degraded"]);
         Assert.Equal("false", manifest.Fields["driver_or_module_loaded"]);
-        Assert.Contains("run failed", manifest.Fields["degraded_reason"]);
         Assert.DoesNotContain("PARTIAL", manifest.Fields["mechanism"]!); // minidump path never entered off-Windows
         Assert.Null(manifest.Fields["partial_dumps"]);
         Assert.Null(manifest.Fields["destination_path"]);
         Assert.Null(manifest.Fields["sha256"]);
         // Never a throw, never a fake image — the extracted binary + any partial image are purged.
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
-        // Confirms this took the REAL extract-and-run path (not the "acquirer not provisioned"
-        // skip) — the key new risk this round: a real ~5MB PE gets written to disk then purged.
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("not provisioned"));
+
+        if (PredictRealSpec(output.Path, RamAcquisitionModule.WindowsSpec()).Verdict == CapacityVerdict.HardRefuse)
+        {
+            Assert.Contains("insufficient destination free space", manifest.Fields["degraded_reason"]);
+            Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
+        }
+        else
+        {
+            Assert.Contains("run failed", manifest.Fields["degraded_reason"]);
+            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
+        }
     }
 
     [Fact]
@@ -96,11 +103,49 @@ public sealed class RamAcquisitionModuleTests
         var manifest = Assert.Single(facts, f => f.SubArtifact == "RAM Capture Manifest");
         Assert.Equal("true", manifest.Fields["degraded"]);
         Assert.Equal("false", manifest.Fields["driver_or_module_loaded"]);
-        Assert.Contains("run failed", manifest.Fields["degraded_reason"]);
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("not provisioned"));
+
+        if (PredictRealSpec(output.Path, RamAcquisitionModule.LinuxSpec()).Verdict == CapacityVerdict.HardRefuse)
+            Assert.Contains("insufficient destination free space", manifest.Fields["degraded_reason"]);
+        else
+        {
+            Assert.Contains("run failed", manifest.Fields["degraded_reason"]);
+            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
+        }
     }
+
+    [Theory]
+    [InlineData("windows")]
+    [InlineData("linux")]
+    public async Task Real_acquirer_spec_extracts_verifies_and_purges_regardless_of_this_host_free_space(string which)
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        using var sidecar = new TempDirectory();
+        var footprint = new FootprintLog();
+        var ctx = Context(target, output, sidecar, footprint, HostOs.Linux, captureRam: true);
+        var spec = which == "windows" ? RamAcquisitionModule.WindowsSpec() : RamAcquisitionModule.LinuxSpec();
+        var roomy = new CapacityDecision(CapacityVerdict.OkUncompressed, 1024, 1L << 40, 512);
+
+        var outcome = await MemoryAcquirerRunner.AcquireAsync(
+            "crossplatform.ramacquisition", spec, ctx, CancellationToken.None, forcedCapacity: roomy);
+
+        Assert.True(outcome.Degraded);
+        Assert.False(outcome.DriverOrModuleLoaded); // a FAILED capture never claims a kernel load
+        Assert.Null(outcome.DestinationPath);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extracted the") && e.Detail.Contains("sha256="));
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("not provisioned"));
+        Assert.DoesNotContain("self-integrity", outcome.DegradedReason ?? "");
+        Assert.Contains("run failed", outcome.DegradedReason);
+        Assert.Empty(Directory.GetFileSystemEntries(output.Path));
+    }
+
+    private static CapacityDecision PredictRealSpec(string outputDir, AcquirerSpec spec) =>
+        RamCapacityCheck.Decide(
+            RamCapacityCheck.ProbePhysicalRam().Bytes,
+            RamCapacityCheck.AvailableFreeBytes(outputDir),
+            spec.SupportsCompression);
 
     [Fact]
     public void Embedded_avml_and_winpmem_resources_resolve_and_are_not_empty_placeholders()
@@ -184,6 +229,9 @@ public sealed class RamAcquisitionModuleTests
         Assert.Null(f["degraded_reason"]);
         Assert.Null(f["partial_dumps"]);
         Assert.Contains("no kernel module loaded", f["footprint_disclosure"]);
+        Assert.Matches(@"^[1-9][0-9]*$", f["physical_ram_bytes"]);
+        Assert.True(RamCapacityCheck.IsPlausible(long.Parse(f["physical_ram_bytes"]!)));
+        Assert.False(string.IsNullOrWhiteSpace(f["physical_ram_source"]));
     }
 
     [Fact]

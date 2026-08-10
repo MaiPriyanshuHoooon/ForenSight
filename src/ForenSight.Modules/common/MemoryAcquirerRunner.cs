@@ -68,7 +68,8 @@ internal static class MemoryAcquirerRunner
 
     public static async Task<AcquireOutcome> AcquireAsync(
         string moduleId, AcquirerSpec spec, CollectionContext context, CancellationToken ct,
-        Func<string, string, (bool Allowed, string Detail)>? integrityVerifier = null)
+        Func<string, string, (bool Allowed, string Detail)>? integrityVerifier = null,
+        CapacityDecision? forcedCapacity = null)
     {
         // Up-front elevation disclosure (§6 Q1 "elevation-gated + disclosed"): physical RAM capture
         // needs admin/root to load the driver/module and read physical memory. Reuse the same
@@ -95,8 +96,8 @@ internal static class MemoryAcquirerRunner
         }
 
         // (2) Mandatory pre-flight capacity check BEFORE any driver/module load (§6 Q5, LOCKED).
-        var ramBytes = RamCapacityCheck.EstimatePhysicalRamBytes();
-        var freeBytes = RamCapacityCheck.AvailableFreeBytes(context.OutputDirectory);
+        var (ramBytes, ramSource) = RamCapacityCheck.ProbePhysicalRam();
+        var freeBytes = forcedCapacity?.FreeBytes ?? RamCapacityCheck.AvailableFreeBytes(context.OutputDirectory);
         if (freeBytes < 0)
         {
             resourceStream?.Dispose();
@@ -108,10 +109,10 @@ internal static class MemoryAcquirerRunner
                 "destination free space undeterminable — capture refused pre-flight.");
         }
 
-        var capacity = RamCapacityCheck.Decide(ramBytes, freeBytes, spec.SupportsCompression);
+        var capacity = forcedCapacity ?? RamCapacityCheck.Decide(ramBytes, freeBytes, spec.SupportsCompression);
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"RAM: pre-flight capacity check — RAM≈{Gib(ramBytes)}, required≈{Gib(capacity.RequiredBytes)}, " +
-            $"destination free={Gib(freeBytes)} → {capacity.Verdict}.");
+            $"RAM: pre-flight capacity check — RAM≈{Gib(ramBytes)} (size probe: {ramSource}), " +
+            $"required≈{Gib(capacity.RequiredBytes)}, destination free={Gib(freeBytes)} → {capacity.Verdict}.");
         if (capacity.Verdict == CapacityVerdict.HardRefuse)
         {
             resourceStream?.Dispose();

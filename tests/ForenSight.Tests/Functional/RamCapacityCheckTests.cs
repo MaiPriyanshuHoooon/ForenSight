@@ -59,9 +59,57 @@ public sealed class RamCapacityCheckTests
     }
 
     [Fact]
-    public void EstimatePhysicalRamBytes_returns_a_positive_real_value()
+    public void ProbePhysicalRam_uses_the_authoritative_os_probe_not_the_gc_fallback()
     {
-        Assert.True(RamCapacityCheck.EstimatePhysicalRamBytes() > 0);
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux())
+            return;
+
+        var (bytes, source) = RamCapacityCheck.ProbePhysicalRam();
+        var expected =
+            OperatingSystem.IsWindows() ? "GlobalMemoryStatusEx.ullTotalPhys"
+            : OperatingSystem.IsMacOS() ? "sysctlbyname hw.memsize"
+            : "/proc/meminfo MemTotal";
+        Assert.Equal(expected, source);
+        Assert.DoesNotContain("FALLBACK", source);
+        Assert.True(RamCapacityCheck.IsPlausible(bytes), $"{bytes} is outside the plausible-RAM window");
+
+        var gcView = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        Assert.InRange(bytes, gcView, gcView * 4);
+    }
+
+    [Theory]
+    [InlineData(64L * 1024 * 1024, true)]
+    [InlineData((1L << 48), true)]
+    [InlineData(8L * 1024 * 1024 * 1024, true)]
+    [InlineData(1024, false)]                       // a tampered "MemTotal: 1 kB"
+    [InlineData(9223372036853760, false)]           // a tampered ~8.4 PiB MemTotal
+    [InlineData(0, false)]
+    [InlineData(-1024, false)]                      // an overflowed parse
+    public void IsPlausible_rejects_sizes_no_real_machine_has(long bytes, bool expected)
+    {
+        Assert.Equal(expected, RamCapacityCheck.IsPlausible(bytes));
+    }
+
+    [Theory]
+    [InlineData("MemTotal:       16316948 kB\nMemFree:  100 kB\n", 16316948L * 1024)]
+    [InlineData("MemFree:  100 kB\nMemTotal:\t8000 kB", 8000L * 1024)]
+    [InlineData("MemTotal:       16316948", 16316948L * 1024)]
+    [InlineData("MemTotalHuge:   999 kB\n", 0L)]
+    [InlineData("MemTotal:       16316948 MB\n", 0L)]
+    [InlineData("MemTotal:       notanumber kB\n", 0L)]
+    [InlineData("MemTotal:       0 kB\n", 0L)]
+    [InlineData("MemTotal:       9223372036854775807 kB\n", 0L)]  // kb*1024 would wrap negative
+    [InlineData("MemTotal:       9007199254740993 kB\n", 0L)]     // just past long.MaxValue/1024
+    [InlineData("", 0L)]
+    public void ParseMemTotalBytes_reads_kb_and_rejects_every_other_shape(string meminfo, long expected)
+    {
+        Assert.Equal(expected, RamCapacityCheck.ParseMemTotalBytes(meminfo));
+    }
+
+    [Fact]
+    public void ParseMemTotalBytes_returns_zero_for_null_never_throws()
+    {
+        Assert.Equal(0, RamCapacityCheck.ParseMemTotalBytes(null));
     }
 
     [Fact]

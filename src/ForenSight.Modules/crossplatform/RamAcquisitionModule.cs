@@ -118,7 +118,11 @@ public sealed class RamAcquisitionModule : ICollectorModule
             "reports all sources restricted — it is never silently attempted, and it is not built in this round " +
             "(per-kernel-build burden). No LiME module was loaded.");
 
-        var spec = new AcquirerSpec(
+        return await MemoryAcquirerRunner.AcquireAsync(Id, LinuxSpec(), context, ct);
+    }
+
+    internal static AcquirerSpec LinuxSpec() =>
+        new(
             HostOs.Linux,
             Mechanism: "AVML (MIT) — userspace /proc/kcore→/dev/crash→/dev/mem, no kernel module",
             Format: "LiME",
@@ -129,14 +133,14 @@ public sealed class RamAcquisitionModule : ICollectorModule
             SupportsCompression: true, // AVML --compress writes compressed LiME
             // `avml [--compress] <dest>` — AVML writes the LiME image to the positional dest path itself.
             BuildArgs: (dest, compress) => compress ? new[] { "--compress", dest } : new[] { dest });
-        return await MemoryAcquirerRunner.AcquireAsync(Id, spec, context, ct);
-    }
 
     // ---- Windows: vendored WinPmem (own signed .sys driver) → raw; absent-skip -----------------
 
-    private async Task<AcquireOutcome> AcquireWindowsAsync(CollectionContext context, CancellationToken ct)
-    {
-        var spec = new AcquirerSpec(
+    private async Task<AcquireOutcome> AcquireWindowsAsync(CollectionContext context, CancellationToken ct) =>
+        await MemoryAcquirerRunner.AcquireAsync(Id, WindowsSpec(), context, ct);
+
+    internal static AcquirerSpec WindowsSpec() =>
+        new(
             HostOs.Windows,
             Mechanism: "WinPmem (Apache-2.0) — own signed .sys driver, SCM-loaded (kernel-mode physical read)",
             Format: "raw",
@@ -151,8 +155,6 @@ public sealed class RamAcquisitionModule : ICollectorModule
             SupportsCompression: false,
             // `winpmem.exe --format raw -o <dest>` — WinPmem writes the raw image to the -o path itself.
             BuildArgs: (dest, _) => new[] { "--format", "raw", "-o", dest });
-        return await MemoryAcquirerRunner.AcquireAsync(Id, spec, context, ct);
-    }
 
     // ---- neutral manifest fact (the §0.2/§4 fact shape; carries every field the report-frontend
     // round needs — filename + output-relative path for a <a download> link, format, byte count,
@@ -162,14 +164,18 @@ public sealed class RamAcquisitionModule : ICollectorModule
     // capture, or a PartialDumps minidump outcome) and assert the full manifest field-shape
     // directly — no real host can produce a successful capture (no AVML/WinPmem binary matches
     // this dev machine's arch), so this is the only way to test the report-contract field set.
-    internal Fact ManifestFact(AcquireOutcome o, DateTimeOffset start, DateTimeOffset end, string outputDir) =>
-        new(Id, "RAM Capture Manifest", FactClassification.SystemContextMetric,
+    internal Fact ManifestFact(AcquireOutcome o, DateTimeOffset start, DateTimeOffset end, string outputDir)
+    {
+        var (physicalRamBytes, ramSource) = RamCapacityCheck.ProbePhysicalRam();
+        return new(Id, "RAM Capture Manifest", FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
                 ["os"] = o.Os.ToString(),
                 ["mechanism"] = o.Mechanism,
                 ["driver_or_module_loaded"] = o.DriverOrModuleLoaded ? "true" : "false",
                 ["format"] = o.Format,
+                ["physical_ram_bytes"] = physicalRamBytes.ToString(),
+                ["physical_ram_source"] = ramSource,
                 ["destination_path"] = o.DestinationPath,
                 ["filename"] = o.DestinationPath is null ? null : Path.GetFileName(o.DestinationPath),
                 // Path RELATIVE to --output so report.html (written to the same folder) can offer a
@@ -186,6 +192,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
                 ["partial_dumps"] = o.PartialDumps is { Count: > 0 } d ? string.Join("; ", d) : null,
                 ["footprint_disclosure"] = FootprintDisclosure(o),
             });
+    }
 
     private static string FootprintDisclosure(AcquireOutcome o) => o.Degraded
         ? $"DEGRADED — {o.DegradedReason}"
