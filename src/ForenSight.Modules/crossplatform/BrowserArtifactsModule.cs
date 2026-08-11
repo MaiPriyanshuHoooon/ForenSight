@@ -52,7 +52,17 @@ public sealed class BrowserArtifactsModule : ICollectorModule
             "read of Bookmarks/Preferences/Local State/sessionstore-style files) goes through the " +
             "standard file API, not a raw sector read, and may therefore update atime unless the " +
             "volume/host has NtfsDisableLastAccessUpdate set; disclosed here for the same reason " +
-            "as the Unix case, not hidden. A hard exclusive lock on Windows would additionally " +
+            "as the Unix case, not hidden. This build also runs with System.IO.DisableFileLocking, " +
+            "so on macOS/Linux the process no longer takes .NET's advisory flock on a target file " +
+            "it reads — one fewer interaction with the evidence, and the reason a DB held open by a " +
+            "running browser is readable at all (the switch is consulted only by the Unix FileStream " +
+            "implementation; on Windows it is inert and share modes govern instead). " +
+            "In Lab Mode the deleted-record recovery pass additionally READS two target artifacts " +
+            "nothing read before: the rollback journal ('<store>-journal') and, when present, the " +
+            "WAL ('<store>-wal'), both opened read-only and never written, plus up to three extra " +
+            "read-only opens of the main store itself. A per-scan scratch directory is created under " +
+            "the SYSTEM TEMP of the examining workstation (never the target volume) and deleted " +
+            "before this module returns. A hard exclusive lock on Windows would additionally " +
             "require that same unbuilt raw-volume reader to recover and is skipped-and-logged per " +
             "profile instead (see BrowserSqliteAcquisition).");
 

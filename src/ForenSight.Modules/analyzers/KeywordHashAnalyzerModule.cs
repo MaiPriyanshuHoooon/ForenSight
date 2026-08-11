@@ -218,6 +218,12 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         SidecarPaths.DisclosureLoad(context, Id, "YARA rules file", rulesPath, entryCount: 1);
     }
 
+    private static string? RecoveredProvenance(Fact source) =>
+        source.Fields.TryGetValue("recovered_from", out var from) && from is not null
+            ? $"{from} — this finding derives from a RECOVERED deleted record, not a live row; " +
+              "its column boundaries and identity are reconstructed, so weigh it accordingly"
+            : null;
+
     private Fact BuildFinding(Fact source, string fieldName, string matchKind, string listName, string matchedValue, Severity severity) =>
         new(Id, matchKind == "keyword" ? "Keyword Hit" : "Regex Hit", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
@@ -228,6 +234,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["listName"] = listName,
                 ["fieldName"] = fieldName,
                 ["matchedValue"] = Truncate(matchedValue),
+                ["sourceRecoveredFrom"] = RecoveredProvenance(source),
             },
             severity);
 
@@ -241,6 +248,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["fieldName"] = fieldName,
                 ["matchedValue"] = Truncate(hit.MatchedValue),
                 ["checksumValid"] = hit.ChecksumValid.ToString(),
+                ["sourceRecoveredFrom"] = RecoveredProvenance(source),
             },
             severity);
 

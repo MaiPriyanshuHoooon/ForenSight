@@ -103,7 +103,7 @@ pass after every gateway is reviewed.
 
 ### #2 — Browser Artifacts
 - [ ] 🔴 Cookie/login/autofill decryption (Lab Mode) — DPAPI/Keychain/NSS `key4.db`
-- [ ] 🔴 Deleted/incognito history recovery from WAL + unallocated space
+- [x] 🔴 Deleted history recovery from journal/WAL page images + in-DB free space — **BUILT 2026-08-11 (A7)**, Lab-Mode only, real-host verified (3 rows recovered). Incognito remains unrecoverable by construction and is disclosed as such; free-space DISK carving not wired in
 - [ ] 🔴 Cache-object carving, LevelDB/Local-Storage deep parse, cross-artifact timeline correlation
 - [ ] 🔴 SNSS session URL parsing (metadata-only today)
 - [ ] 🟡 macOS/Linux uses read-only `FileStream`, not raw volume (atime touch logged, not prevented)

@@ -54,7 +54,12 @@ internal readonly struct SqliteValue
     public byte[]? AsBlob => _blob;
 }
 
-/// <summary>One candidate row recovered from a table-leaf (0x0d) page image. Schema matching
+/// <summary>One candidate row recovered from a table-leaf (0x0d) page image. <c>RowIdKnown</c> is
+/// true ONLY when an authoritative cell-pointer walk produced the cell — journal, WAL and freelist
+/// page images. Anything found by scanning free space (freeblock chains, cell-pointer/content gaps)
+/// is inferred: no cell pointer vouches for where the record starts, so even a rowid that decodes
+/// cleanly there may be bytes that were never a rowid. Those carry <c>RowIdKnown = false</c>, are
+/// deduped on content rather than identity, and must be reported as inferred. Schema matching
 /// (does this look like a known history table?) is deliberately NOT done here — every browser
 /// collector owns its own column-shape check against its own schema, over the same raw cells.</summary>
 internal sealed record SqliteRecoveredCell(
@@ -62,7 +67,8 @@ internal sealed record SqliteRecoveredCell(
     IReadOnlyList<SqliteValue> Values,
     SqliteRecoverySource Source,
     long PageNumber,
-    int? WalSaltGeneration);
+    int? WalSaltGeneration,
+    bool RowIdKnown = true);
 
 /// <summary>
 /// Decodes SQLite table-leaf (page type 0x0d) b-tree pages into raw candidate records, sourced
@@ -88,7 +94,7 @@ internal static class SqliteDeletedRecords
     private const long MaxAllocatedPagesScanned = 65_536;
     private const int MaxFreelistTrunkPages = 4_000;
 
-    public sealed record FreelistMeasurement(int LeafPageCount, int NonZeroLeafPageCount);
+    public sealed record FreelistMeasurement(int LeafPageCount, int NonZeroLeafPageCount, bool NotScanned = false);
 
     public sealed record JournalMeasurement(bool Present, long SizeBytes, int PageImagesDecoded, int PageNumbersOutOfRange, string? ReadFailure = null);
 
@@ -106,7 +112,8 @@ internal static class SqliteDeletedRecords
     /// companion-file-specific failure that leaves the main-DB measurement intact. None of these
     /// failure states may be read as "nothing recoverable" — a real-host probe with Brave running
     /// reproduced exactly the total-failure case: the main "History" file was locked by .NET's
-    /// advisory Unix flock (fixed process-wide via System.IO.DisableFileLocking), and the old code
+    /// advisory Unix flock (fixed via System.IO.DisableFileLocking, which the runtime consults only in
+    /// the Unix FileStream implementation — on Windows it is inert and Win32 share modes govern), and the old code
     /// folded that failure into the same all-zero shape a genuine empty result produces —
     /// indistinguishable, and wrong.
     /// </summary>
@@ -118,9 +125,17 @@ internal static class SqliteDeletedRecords
         string? FailureReason,
         FreelistMeasurement Freelist,
         JournalMeasurement Journal,
-        WalMeasurement Wal);
+        WalMeasurement Wal,
+        int UndecodableCells = 0);
 
     private static readonly FreelistMeasurement EmptyFreelist = new(0, 0);
+    private static readonly FreelistMeasurement NotReachedFreelist = new(0, 0, NotScanned: true);
+    private const int MinResyncRecordBytes = 6;
+    private const int MaxRecordColumns = 2_000;
+    private const int MaxCellPointersPerPage = 4_096;
+    private const int MaxResyncDecodeAttempts = 8_192;
+    private const int MaxResyncHeaderBytes = 64;
+    private const int MinResyncColumns = 3;
     private static readonly JournalMeasurement EmptyJournal = new(false, 0, 0, 0);
     private static readonly WalMeasurement EmptyWal = new(false, 0, 0, 0);
 
@@ -138,19 +153,19 @@ internal static class SqliteDeletedRecords
     /// corrupt main DB is reported as a non-null <see cref="ScanOutcome.FailureReason"/> — neither
     /// case is conflated with a genuine zero-recovery measurement.
     /// </summary>
-    public static ScanOutcome Scan(string mainDbPath, int maxRecords = DefaultMaxRecords)
+    public static ScanOutcome Scan(string mainDbPath, CancellationToken ct, int maxRecords = DefaultMaxRecords)
     {
         try
         {
-            return ScanCore(mainDbPath, maxRecords);
+            return ScanCore(mainDbPath, maxRecords, ct);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return FailureOutcome($"{ex.GetType().Name}: {ex.Message}");
         }
     }
 
-    private static ScanOutcome ScanCore(string mainDbPath, int maxRecords)
+    private static ScanOutcome ScanCore(string mainDbPath, int maxRecords, CancellationToken ct)
     {
         if (!File.Exists(mainDbPath))
             return NotPresentOutcome;
@@ -201,28 +216,48 @@ internal static class SqliteDeletedRecords
 
         var cells = new List<SqliteRecoveredCell>();
         int skippedOverflow = 0;
+        int undecodable = 0;
         bool capHit = false;
         var failures = new List<string>();
 
-        var freelist = ScanFreelist(mainDbPath, pageSize, pageCount, freelistTrunk, cells, ref skippedOverflow, maxRecords, ref capHit, failures);
-        if (!capHit)
-            ScanAllocatedPageFreeSpace(mainDbPath, pageSize, pageCount, cells, ref skippedOverflow, maxRecords, ref capHit, failures);
-
         var journalPath = mainDbPath + "-journal";
-        var journal = ScanJournal(journalPath, pageSize, pageCount, cells, ref skippedOverflow, maxRecords, ref capHit);
+        var journal = ScanJournal(journalPath, pageSize, pageCount, cells, ref skippedOverflow, ref undecodable, maxRecords, ref capHit, ct);
 
         var walPath = mainDbPath + "-wal";
-        var wal = ScanWal(walPath, cells, ref skippedOverflow, maxRecords, ref capHit);
+        var wal = ScanWal(walPath, cells, ref skippedOverflow, ref undecodable, maxRecords, ref capHit, ct);
+
+        var notReached = new List<string>();
+
+        FreelistMeasurement freelist;
+        if (capHit)
+        {
+            freelist = NotReachedFreelist;
+            notReached.Add("freelist leaf pages");
+            notReached.Add("freeblock chains and cell-pointer/content gaps of allocated pages");
+        }
+        else
+        {
+            freelist = ScanFreelist(mainDbPath, pageSize, pageCount, freelistTrunk, cells, ref skippedOverflow, ref undecodable, maxRecords, ref capHit, failures, ct);
+            if (capHit)
+                notReached.Add("freeblock chains and cell-pointer/content gaps of allocated pages");
+            else
+                ScanAllocatedPageFreeSpace(mainDbPath, pageSize, pageCount, cells, ref skippedOverflow, ref undecodable, maxRecords, ref capHit, failures, ct);
+        }
+
+        if (notReached.Count > 0)
+            failures.Add($"the {maxRecords:N0}-record scan cap was reached while decoding the rollback journal and WAL, " +
+                         $"so these sources were NOT scanned at all and their zero counts are not measurements: " +
+                         $"{string.Join("; ", notReached)}");
 
         var freeSpaceFailure = failures.Count > 0 ? string.Join(" | ", failures) : null;
 
-        return new ScanOutcome(cells, skippedOverflow, capHit, true, freeSpaceFailure, freelist, journal, wal);
+        return new ScanOutcome(cells, skippedOverflow, capHit, true, freeSpaceFailure, freelist, journal, wal, undecodable);
     }
 
     // ---- Main-DB free space: freelist leaf pages -------------------------------------------
     private static FreelistMeasurement ScanFreelist(
         string mainDbPath, int pageSize, long pageCount, long freelistTrunk,
-        List<SqliteRecoveredCell> cells, ref int skippedOverflow, int maxRecords, ref bool capHit, List<string> failures)
+        List<SqliteRecoveredCell> cells, ref int skippedOverflow, ref int undecodable, int maxRecords, ref bool capHit, List<string> failures, CancellationToken ct)
     {
         if (freelistTrunk <= 0 || freelistTrunk > pageCount)
             return new FreelistMeasurement(0, 0);
@@ -238,6 +273,7 @@ internal static class SqliteDeletedRecords
 
             while (trunk > 0 && trunk <= pageCount && visited.Add(trunk) && visited.Count <= MaxFreelistTrunkPages)
             {
+                ct.ThrowIfCancellationRequested();
                 if (!TryReadPage(stream, trunk, pageSize, trunkBuffer))
                     break;
 
@@ -268,7 +304,7 @@ internal static class SqliteDeletedRecords
                         continue;
                     }
                     TryDecodeTableLeafPage(leafBuffer, leafPgno, isPage1: false, SqliteRecoverySource.Freelist, null,
-                        cells, ref skippedOverflow, maxRecords);
+                        cells, ref skippedOverflow, ref undecodable, maxRecords);
                 }
                 trunk = nextTrunk;
             }
@@ -284,7 +320,7 @@ internal static class SqliteDeletedRecords
     // ---- Main-DB free space: per-allocated-page freeblock chain + cell-ptr/content gap ------
     private static void ScanAllocatedPageFreeSpace(
         string mainDbPath, int pageSize, long pageCount,
-        List<SqliteRecoveredCell> cells, ref int skippedOverflow, int maxRecords, ref bool capHit, List<string> failures)
+        List<SqliteRecoveredCell> cells, ref int skippedOverflow, ref int undecodable, int maxRecords, ref bool capHit, List<string> failures, CancellationToken ct)
     {
         try
         {
@@ -294,6 +330,7 @@ internal static class SqliteDeletedRecords
 
             for (long pgno = 1; pgno <= budgetPages; pgno++)
             {
+                ct.ThrowIfCancellationRequested();
                 if (cells.Count >= maxRecords)
                 {
                     capHit = true;
@@ -318,9 +355,12 @@ internal static class SqliteDeletedRecords
                     int nextFreeblock = (buffer[freeblock] << 8) | buffer[freeblock + 1];
                     int freeblockSize = (buffer[freeblock + 2] << 8) | buffer[freeblock + 3];
                     int candidateStart = freeblock + 4;
+                    int freeblockEnd = freeblockSize > 4 && freeblock + freeblockSize <= buffer.Length
+                        ? freeblock + freeblockSize
+                        : buffer.Length;
 
                     if (freeblockSize > 4 && candidateStart < buffer.Length)
-                        TryAddHeuristicCell(buffer, candidateStart, pgno, SqliteRecoverySource.Freeblock, cells, ref skippedOverflow);
+                        ResyncRecords(buffer, candidateStart, freeblockEnd, pgno, SqliteRecoverySource.Freeblock, cells, maxRecords);
 
                     freeblock = nextFreeblock;
                     if (cells.Count >= maxRecords)
@@ -331,8 +371,9 @@ internal static class SqliteDeletedRecords
                 }
 
                 int ptrArrayEnd = hdrOff + 8 + 2 * ncells;
-                if (cellContentStart > ptrArrayEnd && ptrArrayEnd < buffer.Length)
-                    TryAddHeuristicCell(buffer, ptrArrayEnd, pgno, SqliteRecoverySource.PageGap, cells, ref skippedOverflow);
+                int gapEnd = Math.Min(cellContentStart, buffer.Length);
+                if (gapEnd > ptrArrayEnd && ptrArrayEnd < buffer.Length)
+                    ResyncRecords(buffer, ptrArrayEnd, gapEnd, pgno, SqliteRecoverySource.PageGap, cells, maxRecords);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -341,21 +382,10 @@ internal static class SqliteDeletedRecords
         }
     }
 
-    private static void TryAddHeuristicCell(
-        byte[] page, int cellStart, long pageNumber, SqliteRecoverySource source,
-        List<SqliteRecoveredCell> cells, ref int skippedOverflow)
-    {
-        var result = TryDecodeCell(page, cellStart, out var rowId, out var values);
-        if (result == CellDecodeResult.Ok)
-            cells.Add(new SqliteRecoveredCell(rowId, values!, source, pageNumber, null));
-        else if (result == CellDecodeResult.Overflow)
-            skippedOverflow++;
-    }
-
     // ---- Rollback journal pre-images --------------------------------------------------------
     private static JournalMeasurement ScanJournal(
         string journalPath, int pageSize, long pageCount,
-        List<SqliteRecoveredCell> cells, ref int skippedOverflow, int maxRecords, ref bool capHit)
+        List<SqliteRecoveredCell> cells, ref int skippedOverflow, ref int undecodable, int maxRecords, ref bool capHit, CancellationToken ct)
     {
         if (!File.Exists(journalPath))
             return new JournalMeasurement(false, 0, 0, 0);
@@ -375,12 +405,27 @@ internal static class SqliteDeletedRecords
             return new JournalMeasurement(true, size, 0, 0, $"{ex.GetType().Name}: {ex.Message}");
         }
 
-        int stride = 4 + pageSize + 4;
-        int offset = 512;
+        int journalPageSize = pageSize;
+        int headerBytes = 512;
+        if (bytes.Length >= 28 &&
+            bytes[0] == 0xd9 && bytes[1] == 0xd5 && bytes[2] == 0x05 && bytes[3] == 0xf9 &&
+            bytes[4] == 0x20 && bytes[5] == 0xa1 && bytes[6] == 0x63 && bytes[7] == 0xd7)
+        {
+            long declaredSector = ReadUInt32BE(bytes, 20);
+            long declaredPageSize = ReadUInt32BE(bytes, 24);
+            if (declaredSector >= 512 && declaredSector <= 65536 && (declaredSector & (declaredSector - 1)) == 0)
+                headerBytes = (int)declaredSector;
+            if (declaredPageSize >= 512 && declaredPageSize <= 65536 && (declaredPageSize & (declaredPageSize - 1)) == 0)
+                journalPageSize = (int)declaredPageSize;
+        }
+
+        int stride = 4 + journalPageSize + 4;
+        int offset = headerBytes;
         int decoded = 0, outOfRange = 0;
 
         while (offset + stride <= bytes.Length)
         {
+            ct.ThrowIfCancellationRequested();
             long pgno = ReadUInt32BE(bytes, offset);
             if (pgno < 1 || pgno > pageCount)
             {
@@ -395,9 +440,9 @@ internal static class SqliteDeletedRecords
                 break;
             }
 
-            var image = bytes.AsSpan(offset + 4, pageSize).ToArray();
+            var image = bytes.AsSpan(offset + 4, journalPageSize).ToArray();
             if (TryDecodeTableLeafPage(image, pgno, isPage1: pgno == 1, SqliteRecoverySource.Journal, null,
-                    cells, ref skippedOverflow, maxRecords))
+                    cells, ref skippedOverflow, ref undecodable, maxRecords))
                 decoded++;
 
             offset += stride;
@@ -408,7 +453,7 @@ internal static class SqliteDeletedRecords
 
     // ---- WAL frame page images ---------------------------------------------------------------
     private static WalMeasurement ScanWal(
-        string walPath, List<SqliteRecoveredCell> cells, ref int skippedOverflow, int maxRecords, ref bool capHit)
+        string walPath, List<SqliteRecoveredCell> cells, ref int skippedOverflow, ref int undecodable, int maxRecords, ref bool capHit, CancellationToken ct)
     {
         if (!File.Exists(walPath))
             return new WalMeasurement(false, 0, 0, 0);
@@ -427,6 +472,11 @@ internal static class SqliteDeletedRecords
         {
             return new WalMeasurement(true, size, 0, 0, $"{ex.GetType().Name}: {ex.Message}");
         }
+
+        if (bytes.Length < 32)
+            return new WalMeasurement(true, size, 0, 0,
+                "the -wal file shrank between the size sample and the read (a live browser checkpoint-truncated it); " +
+                "no frames were measured and this is NOT a zero-recovery result");
 
         long magic = ReadUInt32BE(bytes, 0);
         if (magic != 0x377f0682 && magic != 0x377f0683)
@@ -464,7 +514,7 @@ internal static class SqliteDeletedRecords
             {
                 var image = bytes.AsSpan(offset + 24, walPageSize).ToArray();
                 if (TryDecodeTableLeafPage(image, pgno, isPage1: pgno == 1, SqliteRecoverySource.Wal, genIndex,
-                        cells, ref skippedOverflow, maxRecords))
+                        cells, ref skippedOverflow, ref undecodable, maxRecords))
                     decoded++;
             }
 
@@ -477,13 +527,13 @@ internal static class SqliteDeletedRecords
     // ---- Table-leaf (0x0d) page decode, authoritative cell-pointer-array walk ---------------
     private static bool TryDecodeTableLeafPage(
         byte[] page, long pageNumber, bool isPage1, SqliteRecoverySource source, int? walSaltGeneration,
-        List<SqliteRecoveredCell> cells, ref int skippedOverflow, int maxRecords)
+        List<SqliteRecoveredCell> cells, ref int skippedOverflow, ref int undecodable, int maxRecords)
     {
         int hdrOff = isPage1 ? 100 : 0;
         if (page.Length < hdrOff + 8 || page[hdrOff] != 0x0d)
             return false;
 
-        int ncells = (page[hdrOff + 3] << 8) | page[hdrOff + 4];
+        int ncells = Math.Min((page[hdrOff + 3] << 8) | page[hdrOff + 4], MaxCellPointersPerPage);
         int ptrArrayStart = hdrOff + 8;
 
         for (int i = 0; i < ncells; i++)
@@ -499,11 +549,13 @@ internal static class SqliteDeletedRecords
             if (cellStart <= 0 || cellStart >= page.Length)
                 continue;
 
-            var result = TryDecodeCell(page, cellStart, out var rowId, out var values);
+            var result = TryDecodeCell(page, cellStart, out var rowId, out var values, out _);
             if (result == CellDecodeResult.Ok)
                 cells.Add(new SqliteRecoveredCell(rowId, values!, source, pageNumber, walSaltGeneration));
             else if (result == CellDecodeResult.Overflow)
                 skippedOverflow++;
+            else
+                undecodable++;
         }
 
         return true;
@@ -511,14 +563,106 @@ internal static class SqliteDeletedRecords
 
     private enum CellDecodeResult { Ok, Overflow, Invalid }
 
+    /// <summary>
+    /// Recovers records from a region of free space that has no surviving cell boundary: a freeblock
+    /// (whose own 4-byte [next, size] header physically overwrites the freed cell's payload-length and
+    /// rowid varints) and the gap between the cell-pointer array and the cell content area. Because
+    /// those leading bytes are destroyed, this decodes the RECORD only — header-size varint, serial
+    /// types, column bodies — and never invents a rowid: every cell it produces is marked
+    /// <c>RowIdKnown = false</c>, and callers must dedup it on content rather than on rowid.
+    ///
+    /// A candidate is accepted only on an exact structural fit: the serial-type header must consume
+    /// itself precisely, the column bodies must consume the declared payload precisely, and the whole
+    /// record must fit inside the free region. Nothing partially-decoded is emitted, which is what
+    /// keeps a resynced row an evidentiary claim rather than a guess.
+    /// </summary>
+    private static void ResyncRecords(
+        byte[] page, int regionStart, int regionEnd, long pageNumber, SqliteRecoverySource source,
+        List<SqliteRecoveredCell> cells, int maxRecords)
+    {
+        if (regionStart < 0 || regionEnd > page.Length || regionEnd - regionStart < MinResyncRecordBytes)
+            return;
+
+        int offset = regionStart;
+        int attempts = 0;
+        while (offset < regionEnd - MinResyncRecordBytes && cells.Count < maxRecords)
+        {
+            if (++attempts > MaxResyncDecodeAttempts)
+                return;
+
+            if (TryDecodeCell(page, offset, out long intactRowId, out var intactValues, out int cellConsumed) == CellDecodeResult.Ok &&
+                intactRowId > 0 && cellConsumed >= MinResyncRecordBytes && offset + cellConsumed <= regionEnd)
+            {
+                cells.Add(new SqliteRecoveredCell(intactRowId, intactValues!, source, pageNumber, null, RowIdKnown: false));
+                offset += cellConsumed;
+            }
+            else if (TryDecodeRecordAt(page, offset, regionEnd, page.Length, out var values, out int consumed))
+            {
+                cells.Add(new SqliteRecoveredCell(0, values!, source, pageNumber, null, RowIdKnown: false));
+                offset += consumed;
+            }
+            else
+            {
+                offset++;
+            }
+        }
+    }
+
+    /// <summary>Decodes a bare SQLite record (no cell header) at <paramref name="offset"/>, bounded by
+    /// <paramref name="regionEnd"/>. Returns false unless the header and the bodies both close exactly.</summary>
+    private static bool TryDecodeRecordAt(byte[] page, int offset, int headerLimit, int bodyLimit, out List<SqliteValue>? values, out int consumed)
+    {
+        values = null;
+        consumed = 0;
+
+        if (!TryReadVarint(page, offset, out long headerSize, out int hn) || headerSize < hn || headerSize > MaxResyncHeaderBytes)
+            return false;
+
+        int headerEnd = offset + (int)headerSize;
+        if (headerEnd <= offset || headerEnd > headerLimit)
+            return false;
+
+        var serialTypes = new List<long>();
+        int hpos = offset + hn;
+        while (hpos < headerEnd)
+        {
+            if (!TryReadVarint(page, hpos, out long serialType, out int sn) || serialType < 0)
+                return false;
+            if (serialTypes.Count >= MaxRecordColumns)
+                return false;
+            serialTypes.Add(serialType);
+            hpos += sn;
+        }
+        if (hpos != headerEnd || serialTypes.Count < MinResyncColumns)
+            return false;
+
+        var vals = new List<SqliteValue>(serialTypes.Count);
+        int dpos = headerEnd;
+        foreach (var serialType in serialTypes)
+        {
+            if (!TryReadSerialValue(page, dpos, serialType, bodyLimit, out var value, out int len))
+                return false;
+            vals.Add(value);
+            dpos += len;
+        }
+
+        if (dpos > bodyLimit)
+            return false;
+
+        values = vals;
+        consumed = dpos - offset;
+        return consumed > 0;
+    }
+
     /// <summary>Decodes one table-leaf cell starting at <paramref name="cellStart"/>: payload-length
     /// varint, rowid varint, record header (header-size varint + serial-type varints), then the
     /// column bodies. Overflow cells (payload larger than this page's local-storage limit) are
     /// reported as <see cref="CellDecodeResult.Overflow"/> and never partially read.</summary>
-    private static CellDecodeResult TryDecodeCell(byte[] page, int cellStart, out long rowId, out List<SqliteValue>? values)
+    private static CellDecodeResult TryDecodeCell(byte[] page, int cellStart, out long rowId, out List<SqliteValue>? values, out int consumed)
     {
         rowId = 0;
         values = null;
+        consumed = 0;
         int pos = cellStart;
 
         if (!TryReadVarint(page, pos, out long payloadLength, out int n1) || payloadLength < 0)
@@ -556,6 +700,8 @@ internal static class SqliteDeletedRecords
         {
             if (!TryReadVarint(page, hpos, out long serialType, out int sn))
                 return CellDecodeResult.Invalid;
+            if (serialTypes.Count >= MaxRecordColumns)
+                return CellDecodeResult.Invalid;
             serialTypes.Add(serialType);
             hpos += sn;
         }
@@ -575,6 +721,7 @@ internal static class SqliteDeletedRecords
             return CellDecodeResult.Invalid;
 
         values = vals;
+        consumed = payloadEnd - cellStart;
         return CellDecodeResult.Ok;
     }
 
@@ -592,7 +739,7 @@ internal static class SqliteDeletedRecords
             case 6: length = 8; return TryReadInt(page, offset, length, payloadEnd, out value);
             case 7:
                 length = 8;
-                if (offset + length > payloadEnd || offset + length > page.Length) { length = 0; return false; }
+                if (offset < 0 || offset > payloadEnd - length || offset > page.Length - length) { length = 0; return false; }
                 long bits = 0;
                 for (int i = 0; i < 8; i++) bits = (bits << 8) | page[offset + i];
                 value = SqliteValue.Float(BitConverter.Int64BitsToDouble(bits));
@@ -600,28 +747,27 @@ internal static class SqliteDeletedRecords
             case 8: length = 0; value = SqliteValue.Integer(0); return true;
             case 9: length = 0; value = SqliteValue.Integer(1); return true;
             default:
-                if (serialType < 12) { length = 0; return false; }
-                if (serialType % 2 == 0)
-                {
-                    length = (int)((serialType - 12) / 2);
-                    if (length < 0 || offset + length > payloadEnd || offset + length > page.Length) { length = 0; return false; }
-                    value = SqliteValue.Blob(page.AsSpan(offset, length).ToArray());
-                    return true;
-                }
-                else
-                {
-                    length = (int)((serialType - 13) / 2);
-                    if (length < 0 || offset + length > payloadEnd || offset + length > page.Length) { length = 0; return false; }
-                    value = SqliteValue.Text(System.Text.Encoding.UTF8.GetString(page, offset, length));
-                    return true;
-                }
+                length = 0;
+                if (serialType < 12)
+                    return false;
+                long declared = (serialType - (serialType % 2 == 0 ? 12 : 13)) / 2;
+                if (declared < 0 || declared > page.Length)
+                    return false;
+                int declaredLength = (int)declared;
+                if (offset < 0 || offset > payloadEnd - declaredLength || offset > page.Length - declaredLength)
+                    return false;
+                length = declaredLength;
+                value = serialType % 2 == 0
+                    ? SqliteValue.Blob(page.AsSpan(offset, length).ToArray())
+                    : SqliteValue.Text(System.Text.Encoding.UTF8.GetString(page, offset, length));
+                return true;
         }
     }
 
     private static bool TryReadInt(byte[] page, int offset, int length, int payloadEnd, out SqliteValue value)
     {
         value = SqliteValue.Null;
-        if (offset + length > payloadEnd || offset + length > page.Length)
+        if (offset < 0 || length < 0 || offset > payloadEnd - length || offset > page.Length - length)
             return false;
         long v = 0;
         for (int i = 0; i < length; i++)
@@ -686,8 +832,7 @@ internal static class SqliteDeletedRecords
     private static long ReadUInt32BE(byte[] buf, int offset) =>
         ((long)buf[offset] << 24) | ((long)buf[offset + 1] << 16) | ((long)buf[offset + 2] << 8) | buf[offset + 3];
 
-    private static FileStream OpenReadOnly(string path) =>
-        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+    private static FileStream OpenReadOnly(string path) => UnlockedFileReader.OpenRead(path);
 
     private static long SafeLength(string path)
     {
@@ -713,9 +858,55 @@ internal static class SqliteDeletedRecords
     /// "History" caught: the old code emitted freelist_leaf_pages=0/journal_present=false exactly
     /// as it would for a real empty result).
     /// </summary>
+    /// <summary>
+    /// Runs <paramref name="sqlPrefix"/> (ending at the column an IN-list applies to) against at most
+    /// <paramref name="batchSize"/> keys per statement. Recovery dedup only ever needs the live rows
+    /// matching the &lt;= <see cref="DefaultMaxRecords"/> candidates it actually recovered, so this
+    /// replaces the unbounded whole-table slurp that materialised every URL in a profile's history
+    /// (100+ MB on a heavy profile) to answer a question about at most a couple of thousand rows.
+    /// </summary>
+    public static void QueryByKeys(
+        Microsoft.Data.Sqlite.SqliteConnection conn, string sqlPrefix, IReadOnlyList<object> keys,
+        Action<Microsoft.Data.Sqlite.SqliteDataReader> onRow, int batchSize = 500)
+    {
+        for (int start = 0; start < keys.Count; start += batchSize)
+        {
+            using var cmd = conn.CreateCommand();
+            var names = new List<string>();
+            for (int j = start; j < Math.Min(start + batchSize, keys.Count); j++)
+            {
+                var name = "@p" + (j - start);
+                names.Add(name);
+                cmd.Parameters.AddWithValue(name, keys[j]);
+            }
+            cmd.CommandText = $"{sqlPrefix} IN ({string.Join(",", names)});";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                onRow(reader);
+        }
+    }
+
+    /// <summary>Disclosure for a profile whose store could not be examined at all — the DB never
+    /// opened (TCC/FDA denial, hard lock, missing file) or the recovery pass threw before it could
+    /// measure anything. Emitted so that a profile ALWAYS carries a disclosure: an absent section
+    /// is indistinguishable from "nothing was deleted", which is the one reading this module must
+    /// never permit.</summary>
+    public static Dictionary<string, string?> BuildUnexaminedDisclosureFields(
+        string browserFamily, string profile, string reason) =>
+        new()
+        {
+            ["browser_family"] = browserFamily,
+            ["profile"] = profile,
+            ["read_failed"] = "true",
+            ["statement"] = $"Deleted-record recovery did not run for this profile: {RedactExaminerPaths(reason)}. Its freelist, rollback " +
+                             "journal and WAL were NOT examined — this is an unresolved read failure, NOT evidence " +
+                             "that no deleted browsing history exists in this store.",
+        };
+
     public static Dictionary<string, string?> BuildMeasuredDisclosureFields(
         string browserFamily, string profile, ScanOutcome outcome,
-        IReadOnlyDictionary<SqliteRecoverySource, int> matchedCountsBySource)
+        IReadOnlyDictionary<SqliteRecoverySource, int> matchedCountsBySource,
+        int suppressedAsStillLive = 0)
     {
         var fields = new Dictionary<string, string?>
         {
@@ -733,13 +924,23 @@ internal static class SqliteDeletedRecords
             outcome.Freelist == EmptyFreelist && outcome.Journal == EmptyJournal && outcome.Wal == EmptyWal)
         {
             fields["read_failed"] = "true";
-            fields["statement"] = $"Could not read this store: {totalFailure}. Freelist/journal/WAL were NOT " +
+            fields["statement"] = $"Could not read this store: {RedactExaminerPaths(totalFailure)}. Freelist/journal/WAL were NOT " +
                                    "measured and this must not be read as a zero-recovery result — it is an " +
                                    "unresolved read failure, not evidence of an absence of deleted data.";
             return fields;
         }
 
         var freelist = outcome.Freelist;
+        if (freelist.NotScanned)
+        {
+            fields["secure_delete_inferred_active"] = "unknown";
+            fields["freelist_statement"] = "the main DB's free space was NOT scanned — the record cap was reached while " +
+                                            "decoding the rollback journal and WAL, which are scanned first because they " +
+                                            "carry whole pre-image pages. No freelist measurement exists for this profile " +
+                                            "and no conclusion about deleted rows in the main DB may be drawn from its absence.";
+        }
+        else
+        {
         string freelistStatement = freelist.LeafPageCount == 0
             ? "main DB currently has 0 freelist pages (no free space to inspect) — this establishes no evidence " +
               "either way about whether this store zeroes freed pages."
@@ -758,14 +959,16 @@ internal static class SqliteDeletedRecords
         fields["freelist_leaf_pages_nonzero"] = freelist.NonZeroLeafPageCount.ToString();
         fields["secure_delete_inferred_active"] = secureDeleteInferred;
         fields["freelist_statement"] = freelistStatement;
+        }
+
         if (outcome.FailureReason is { } partialFailure)
-            fields["partial_read_failure"] = partialFailure;
+            fields["partial_read_failure"] = RedactExaminerPaths(partialFailure);
 
         fields["journal_present"] = outcome.Journal.Present.ToString();
         if (outcome.Journal.ReadFailure is { } journalFailure)
         {
             fields["journal_read_failed"] = "true";
-            fields["journal_read_failure_reason"] = journalFailure;
+            fields["journal_read_failure_reason"] = RedactExaminerPaths(journalFailure);
         }
         else
         {
@@ -777,7 +980,7 @@ internal static class SqliteDeletedRecords
         if (outcome.Wal.ReadFailure is { } walFailure)
         {
             fields["wal_read_failed"] = "true";
-            fields["wal_read_failure_reason"] = walFailure;
+            fields["wal_read_failure_reason"] = RedactExaminerPaths(walFailure);
         }
         else
         {
@@ -791,6 +994,18 @@ internal static class SqliteDeletedRecords
         fields["rows_matched_freelist"] = matchedCountsBySource.GetValueOrDefault(SqliteRecoverySource.Freelist).ToString();
         fields["rows_matched_freeblock"] = matchedCountsBySource.GetValueOrDefault(SqliteRecoverySource.Freeblock).ToString();
         fields["rows_matched_page_gap"] = matchedCountsBySource.GetValueOrDefault(SqliteRecoverySource.PageGap).ToString();
+        fields["rows_matched_but_still_live"] = suppressedAsStillLive.ToString();
+        fields["live_comparison_note"] = "a candidate is only reported as deleted when it is absent from the live " +
+                                          "table. On a live target the live rows are read from the WAL-checkpointed " +
+                                          "scratch copy while the recovery scan reads the on-target files, so a page " +
+                                          "visited between those two reads can appear as a deletion. Re-run against a " +
+                                          "quiesced or imaged target when a single row's status is decisive.";
+        fields["rows_matched_note"] = "the rows_matched_* counts above are records whose SHAPE matched this " +
+                                       $"browser's history schema; {suppressedAsStillLive} of them were then suppressed because the row is " +
+                                       "still present in the live table and is therefore not a deletion. Emitted " +
+                                       "deleted-history facts = matched minus suppressed.";
+        fields["journal_page_numbers_out_of_range"] = outcome.Journal.PageNumbersOutOfRange.ToString();
+        fields["undecodable_cells"] = outcome.UndecodableCells.ToString();
         fields["skipped_overflow_cells"] = outcome.SkippedOverflowCells.ToString();
         fields["scan_capped"] = outcome.RecordCapHit.ToString();
         fields["statement"] = IncognitoStatement;
@@ -800,19 +1015,29 @@ internal static class SqliteDeletedRecords
     /// <summary>Fix 2 companion: mirrors the "could not read this store" disclosure into the
     /// footprint log so a read failure is visible there too, not only inside the fact fields.
     /// A no-op when the store is simply absent or was read successfully.</summary>
+    /// <summary>Failure reasons are built from exception messages, which on the scratch-copy path
+    /// carry the EXAMINER's temp layout (/var/folders/…/forensight-browser-scratch-…). Target paths
+    /// belong in an evidence document; the examining workstation's private directory structure does
+    /// not, so it is replaced before any of this reaches the report or the footprint log.</summary>
+    private static string RedactExaminerPaths(string message)
+    {
+        var temp = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar);
+        return string.IsNullOrEmpty(temp) ? message : message.Replace(temp, "<examiner scratch>", StringComparison.Ordinal);
+    }
+
     public static void RecordFailureFootprint(
         FootprintLog footprint, string moduleId, string subArtifact, string browserFamily, string profile, ScanOutcome outcome)
     {
         if (outcome.MainDbPresent && outcome.FailureReason is { } reason)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact} ({browserFamily}, {profile}): deleted-record recovery could not read this store — {reason}");
+                $"{subArtifact} ({browserFamily}, {profile}): deleted-record recovery could not read this store — {RedactExaminerPaths(reason)}");
 
         if (outcome.Journal.Present && outcome.Journal.ReadFailure is { } journalReason)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact} ({browserFamily}, {profile}): rollback journal exists but could not be read — {journalReason}");
+                $"{subArtifact} ({browserFamily}, {profile}): rollback journal exists but could not be read — {RedactExaminerPaths(journalReason)}");
 
         if (outcome.Wal.Present && outcome.Wal.ReadFailure is { } walReason)
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact} ({browserFamily}, {profile}): WAL exists but could not be read — {walReason}");
+                $"{subArtifact} ({browserFamily}, {profile}): WAL exists but could not be read — {RedactExaminerPaths(walReason)}");
     }
 }

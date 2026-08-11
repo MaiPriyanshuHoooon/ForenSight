@@ -81,7 +81,14 @@ internal static class SafariBrowserCollector
 
                 if (context.LabMode)
                     await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDeletedHistory,
-                        () => Task.FromResult(ReadDeletedHistory(historyConn, moduleId, historyDbPath, context.Footprint)), ct);
+                        () => Task.FromResult(ReadDeletedHistory(historyConn, moduleId, historyDbPath, context.Footprint, ct)), ct);
+            }
+            else if (context.LabMode)
+            {
+                facts.Add(new Fact(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
+                    SqliteDeletedRecords.BuildUnexaminedDisclosureFields("Safari", "History.db",
+                        "'History.db' could not be opened — on macOS this is usually a Full Disk Access (TCC) denial; " +
+                        "see the footprint log for the acquisition failure")));
             }
         }
 
@@ -332,41 +339,79 @@ internal static class SafariBrowserCollector
     }
 
     // ---- Deleted history recovery (Lab Mode only, gateway §5 #8) ----------------------------
-    private static IReadOnlyList<Fact> ReadDeletedHistory(SqliteConnection conn, string moduleId, string historyDbPath, FootprintLog footprint)
+    private static IReadOnlyList<Fact> ReadDeletedHistory(SqliteConnection conn, string moduleId, string historyDbPath, FootprintLog footprint, CancellationToken ct)
     {
-        var liveVisitIds = new HashSet<long>();
-        using (var cmd = conn.CreateCommand())
+        try
         {
-            cmd.CommandText = "SELECT id FROM history_visits;";
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
-                liveVisitIds.Add(reader.GetInt64(0));
+            return ReadDeletedHistoryCore(conn, moduleId, historyDbPath, footprint, ct);
         }
-
-        var liveItemUrlById = new Dictionary<long, string>();
-        using (var cmd = conn.CreateCommand())
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            cmd.CommandText = "SELECT id, url FROM history_items;";
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
-                if (!reader.IsDBNull(1))
-                    liveItemUrlById[reader.GetInt64(0)] = reader.GetString(1);
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"{SubDeletedHistory}: the recovery pass over 'History.db' failed — {ex.GetType().Name}: {ex.Message}. " +
+                "Disclosed in the report as an unexamined store.");
+            return new List<Fact>
+            {
+                new(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
+                    SqliteDeletedRecords.BuildUnexaminedDisclosureFields("Safari", "History.db",
+                        $"the recovery pass failed with {ex.GetType().Name}: {ex.Message}")),
+            };
         }
+    }
 
-        var outcome = SqliteDeletedRecords.Scan(historyDbPath);
+    private static IReadOnlyList<Fact> ReadDeletedHistoryCore(SqliteConnection conn, string moduleId, string historyDbPath, FootprintLog footprint, CancellationToken ct)
+    {
+        var outcome = SqliteDeletedRecords.Scan(historyDbPath, ct);
         SqliteDeletedRecords.RecordFailureFootprint(footprint, moduleId, SubDeletedHistory, "Safari", "History.db", outcome);
         var matchedCounts = new Dictionary<SqliteRecoverySource, int>();
         var facts = new List<Fact>();
 
+        var candidates = new List<(SqliteRecoveredCell Cell, long HistoryItem, double VisitTime, string? Title)>();
         foreach (var cell in outcome.Cells)
         {
-            if (!LooksLikeSafariHistoryVisitRow(cell, out var historyItem, out var visitTime, out var title))
+            if (!LooksLikeSafariHistoryVisitRow(cell, out var candidateItem, out var candidateVisitTime, out var candidateTitle))
                 continue;
-
             matchedCounts[cell.Source] = matchedCounts.GetValueOrDefault(cell.Source) + 1;
+            candidates.Add((cell, candidateItem, candidateVisitTime, candidateTitle));
+        }
 
-            if (liveVisitIds.Contains(cell.RowId))
+        var liveVisitById = new Dictionary<long, (long HistoryItem, double VisitTime)>();
+        var liveVisitContent = new HashSet<(long HistoryItem, double VisitTime)>();
+        var liveItemUrlById = new Dictionary<long, string>();
+        if (candidates.Count > 0)
+        {
+            var visitIdKeys = candidates.Where(c => c.Cell.RowIdKnown).Select(c => (object)c.Cell.RowId).Distinct().ToList();
+            SqliteDeletedRecords.QueryByKeys(conn, "SELECT id, history_item, visit_time FROM history_visits WHERE id", visitIdKeys,
+                reader => liveVisitById[reader.GetInt64(0)] =
+                    (reader.IsDBNull(1) ? 0L : reader.GetInt64(1), reader.IsDBNull(2) ? 0d : Math.Round(reader.GetDouble(2), 3)));
+
+            var itemKeys = candidates.Select(c => (object)c.HistoryItem).Distinct().ToList();
+            SqliteDeletedRecords.QueryByKeys(conn, "SELECT history_item, visit_time FROM history_visits WHERE history_item", itemKeys,
+                reader => liveVisitContent.Add(
+                    (reader.IsDBNull(0) ? 0L : reader.GetInt64(0), reader.IsDBNull(1) ? 0d : Math.Round(reader.GetDouble(1), 3))));
+
+            SqliteDeletedRecords.QueryByKeys(conn, "SELECT id, url FROM history_items WHERE id", itemKeys,
+                reader => { if (!reader.IsDBNull(1)) liveItemUrlById[reader.GetInt64(0)] = reader.GetString(1); });
+        }
+
+        int suppressedAsLive = 0;
+        foreach (var (cell, historyItem, visitTime, title) in candidates)
+        {
+            var candidateTime = Math.Round(visitTime, 3);
+            if (cell.RowIdKnown)
+            {
+                if (liveVisitById.TryGetValue(cell.RowId, out var live) &&
+                    live.HistoryItem == historyItem && live.VisitTime == candidateTime)
+                {
+                    suppressedAsLive++;
+                    continue;
+                }
+            }
+            else if (liveVisitContent.Contains((historyItem, candidateTime)))
+            {
+                suppressedAsLive++;
                 continue;
+            }
 
             liveItemUrlById.TryGetValue(historyItem, out var url);
 
@@ -377,15 +422,28 @@ internal static class SafariBrowserCollector
                     ["url"] = url,
                     ["title"] = title,
                     ["visit_utc"] = SafeMacDate(visitTime)?.ToString("O"),
-                    ["recovered_from"] = cell.Source.ToString().ToLowerInvariant(),
+                    ["recovered_from"] = cell.RowIdKnown
+                        ? cell.Source.ToString().ToLowerInvariant()
+                        : cell.Source.ToString().ToLowerInvariant() + "-resync",
                     ["source_page_number"] = cell.PageNumber.ToString(),
-                    ["rowid"] = cell.RowId.ToString(),
+                    ["rowid"] = cell.RowIdKnown
+                        ? cell.RowId.ToString()
+                        : cell.RowId > 0
+                            ? $"{cell.RowId} (INFERRED — recovered by scanning free space, where no cell pointer vouches for the record boundary; deduped on content, not on this id)"
+                            : "unknown — the freeblock header overwrote this record's rowid varint; deduped on content, not on rowid",
                     ["history_item_id"] = historyItem.ToString(),
+                    ["url_resolution"] = url is null
+                        ? "the parent history_items row is also deleted, so this visit's URL could not be resolved"
+                        : cell.RowIdKnown
+                            ? null
+                            : "the URL was NOT recovered with this record — it was joined from the LIVE history_items " +
+                              $"table using history_item={historyItem}, an integer decoded from free space. If those " +
+                              "bytes were never a history_item id, this URL belongs to an unrelated visit.",
                 }));
         }
 
         facts.Add(new Fact(moduleId, SubDisclosure, FactClassification.SystemContextMetric,
-            SqliteDeletedRecords.BuildMeasuredDisclosureFields("Safari", "History.db", outcome, matchedCounts)));
+            SqliteDeletedRecords.BuildMeasuredDisclosureFields("Safari", "History.db", outcome, matchedCounts, suppressedAsLive)));
 
         return facts;
     }
@@ -419,7 +477,7 @@ internal static class SafariBrowserCollector
         visitTime = v[2].AsFloat;
         title = v[3].Kind == SqliteValueKind.Text ? v[3].AsText : null;
 
-        if (!double.IsFinite(visitTime))
+        if (!double.IsFinite(visitTime) || visitTime <= 0 || historyItem <= 0)
             return false;
         var asDate = SafeMacDate(visitTime);
         var plausibleStart = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);

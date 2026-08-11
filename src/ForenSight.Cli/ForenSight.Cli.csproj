@@ -16,9 +16,6 @@
        and taking any lock — advisory or not — on a suspect's file is itself an interaction with
        the target this tool must never perform. Disabling it process-wide is the root-cause fix
        for every FileStream reader in ForenSight.Modules, not just the browser collectors. -->
-  <ItemGroup>
-    <RuntimeHostConfigurationOption Include="System.IO.DisableFileLocking" Value="true" />
-  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\ForenSight.Core\ForenSight.Core.csproj" />

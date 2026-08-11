@@ -240,6 +240,44 @@ public sealed class KeywordHashAnalyzerTests
     }
 
     [Fact]
+    public async Task AnalyzeAsync_tags_a_finding_built_from_a_recovered_deleted_record_with_its_provenance_but_not_a_finding_from_a_live_row()
+    {
+        using var sidecar = new TempDirectory();
+        Directory.CreateDirectory(Path.Combine(sidecar.Path, "keywords"));
+        File.WriteAllText(Path.Combine(sidecar.Path, "keywords", "terms.txt"), "ransomware\n");
+
+        var facts = new List<Fact>
+        {
+            new("crossplatform.browser", "Deleted History (Recovered)", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["url"] = "https://example.invalid/payment-notes",
+                    ["title"] = "ransomware negotiation notes",
+                    ["recovered_from"] = "pagegap-resync",
+                }),
+            new("crossplatform.filecategory", "Notes", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?> { ["content"] = "planning a ransomware deployment" }),
+        };
+
+        var context = new AnalysisContext
+        {
+            Facts = facts,
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            SidecarBaseDirectory = sidecar.Path,
+        };
+
+        var findings = await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
+
+        var recoveredFinding = Assert.Single(findings, f => f.Fields.GetValueOrDefault("sourceSubArtifact") == "Deleted History (Recovered)");
+        Assert.Contains("pagegap-resync", recoveredFinding.Fields["sourceRecoveredFrom"]!);
+        Assert.Contains("RECOVERED deleted record", recoveredFinding.Fields["sourceRecoveredFrom"]!);
+
+        var liveFinding = Assert.Single(findings, f => f.Fields.GetValueOrDefault("sourceSubArtifact") == "Notes");
+        Assert.Null(liveFinding.Fields["sourceRecoveredFrom"]);
+    }
+
+    [Fact]
     public async Task AnalyzeAsync_returns_empty_and_never_throws_when_no_sidecar_data_is_provisioned()
     {
         using var emptySidecar = new TempDirectory();

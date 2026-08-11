@@ -98,8 +98,7 @@ internal static class BrowserSqliteAcquisition
     /// </summary>
     private static async Task CopyReadOnlyAsync(string source, string destination, CancellationToken ct)
     {
-        await using var src = new FileStream(source, FileMode.Open, FileAccess.Read,
-            FileShare.ReadWrite | FileShare.Delete, bufferSize: 81920, useAsync: true);
+        await using var src = UnlockedFileReader.OpenRead(source);
         await using var dst = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None,
             bufferSize: 81920, useAsync: true);
         await src.CopyToAsync(dst, ct);
@@ -112,7 +111,7 @@ internal static class BrowserSqliteAcquisition
     /// epoch) → UTC. Returns null for the sentinel 0/negative "never" value.</summary>
     public static DateTimeOffset? FromChromeTime(long? microsecondsSince1601)
     {
-        if (microsecondsSince1601 is null or <= 0)
+        if (microsecondsSince1601 is null or <= 0 || microsecondsSince1601.Value > long.MaxValue / 10)
             return null;
         var epoch1601 = new DateTimeOffset(1601, 1, 1, 0, 0, 0, TimeSpan.Zero);
         try { return epoch1601.AddTicks(microsecondsSince1601.Value * 10); }
@@ -122,7 +121,7 @@ internal static class BrowserSqliteAcquisition
     /// <summary>Firefox epoch (microseconds since 1970-01-01 UTC) → UTC.</summary>
     public static DateTimeOffset? FromFirefoxTime(long? microsecondsSince1970)
     {
-        if (microsecondsSince1970 is null or <= 0)
+        if (microsecondsSince1970 is null or <= 0 || microsecondsSince1970.Value > long.MaxValue / 10)
             return null;
         try { return DateTimeOffset.UnixEpoch.AddTicks(microsecondsSince1970.Value * 10); }
         catch (ArgumentOutOfRangeException) { return null; }
