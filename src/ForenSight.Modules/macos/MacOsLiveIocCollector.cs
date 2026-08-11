@@ -46,18 +46,12 @@ internal static class MacOsLiveIocCollector
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Network Connections",
             () => CollectNetworkConnectionsAsync(moduleId, context, ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Connected Devices (ARP)",
-            () => CollectArpAsync(moduleId, context, ct), ct);
+            () => ActiveNetworkSweep.CollectConnectedDevicesAsync(
+                context, moduleId, () => CollectArpAsync(moduleId, context, ct), ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "External IP",
             () => CollectExternalIpAsync(moduleId, context, ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Persistence",
             () => Task.FromResult(CollectPersistence(moduleId, context)), ct);
-
-        // §6 Q2 LOCKED: passive-only. The flag is accepted and footprint-disclosed but the sweep
-        // itself never runs — no extra LAN packets regardless of this flag's value.
-        if (context.ActiveNetworkSweepOptIn)
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: --active-network-sweep flag accepted but active subnet discovery is NOT " +
-                "implemented in v1 — passive ARP-cache read only ran.");
 
         // Binary Integrity Mapping (§0.2): a BOUNDED set — process images + persistence targets
         // that look like real absolute paths — never a disk walk.
@@ -178,7 +172,8 @@ internal static class MacOsLiveIocCollector
                 ["owner_status"] = r.Pid is not null ? "resolved" : "degraded/unknown",
             });
 
-    // ---- Connected Devices (ARP) — passive read only (§6 Q2) --------------------------------
+    // ---- Connected Devices (ARP) — passive `arp -an` read (§6 Q2); ActiveNetworkSweep.cs layers
+    // the opt-in probe + diff on top of this same read, tagging discovery_method -----------------
 
     private static async Task<IReadOnlyList<Fact>> CollectArpAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {

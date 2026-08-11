@@ -76,9 +76,11 @@ var bitlockerKeyOption = new Option<bool>("--bitlocker-recovery-key")
 };
 var activeNetworkSweepOption = new Option<bool>("--active-network-sweep")
 {
-    Description = "OPT-IN: active subnet device discovery for Live/IoC. " +
-                  "v1 NOTE: the flag lands INERT — accepted and footprint-logged, but the sweep " +
-                  "itself is not implemented; the passive ARP-cache read still runs regardless.",
+    Description = "OPT-IN: active subnet device discovery for Live/IoC. Sends one UDP datagram " +
+                  "per candidate host on eligible /24-or-narrower interfaces to make the host's own " +
+                  "IP stack ARP-resolve them, then re-reads the passive ARP cache. Emits packets " +
+                  "onto the LAN, observable by other machines on that segment — fully footprint-" +
+                  "disclosed (subnets + datagram count). Skipped in Lab Mode. Off by default.",
 };
 var screenshotOption = new Option<bool>("--screenshot")
 {

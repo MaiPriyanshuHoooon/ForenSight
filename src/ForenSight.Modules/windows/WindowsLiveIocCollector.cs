@@ -53,16 +53,12 @@ internal static class WindowsLiveIocCollector
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Network Connections",
             () => Task.FromResult(CollectNetworkConnections(moduleId, context)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Connected Devices (ARP)",
-            () => Task.FromResult(CollectArp(moduleId, context)), ct);
+            () => ActiveNetworkSweep.CollectConnectedDevicesAsync(
+                context, moduleId, () => Task.FromResult(CollectArp(moduleId, context)), ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "External IP",
             () => CollectExternalIpAsync(moduleId, context, ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Persistence",
             () => CollectPersistenceAsync(moduleId, context, ct), ct);
-
-        if (context.ActiveNetworkSweepOptIn)
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                "Live/IoC: --active-network-sweep flag accepted but active subnet discovery is NOT " +
-                "implemented in v1 — passive ARP-cache read only ran.");
 
         var integrityCandidates = facts
             .Where(f => f.SubArtifact is "Process Snapshot" or "Persistence")
