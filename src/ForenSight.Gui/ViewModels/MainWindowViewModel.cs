@@ -214,6 +214,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.OutputDirectory = TemplateStep.OutputDirectory;
             _session.SelectedModules = ModuleStep.SelectedModules;
             _session.CaseNumber = TemplateStep.CaseNumber;
+            _session.TemplateId = TemplateStep.Selected.Template.Id;
             _session.CaptureRam = ModuleStep.CaptureRam;
             _session.RecoverFileVaultSnapshots = ModuleStep.RecoverFileVaultSnapshots;
             _session.ContentExtraction = ModuleStep.ContentExtraction;

@@ -19,7 +19,12 @@ public sealed record ScanMetadata(
     DateTimeOffset ScanEndUtc,
     HostOs HostOs,
     string PrivilegeLevel,
-    List<ModuleRun> ModulesRun);
+    List<ModuleRun> ModulesRun,
+    string TargetPath,
+    string? ScanTemplateId,
+    long ItemsProcessed,
+    long Hits,
+    List<ScanSetting> Settings);
 
 /// <summary>Root object injected into the report's data island. PascalCase per the contract.</summary>
 public sealed record ReportPayload(

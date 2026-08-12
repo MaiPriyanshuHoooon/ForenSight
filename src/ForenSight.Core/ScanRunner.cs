@@ -50,13 +50,14 @@ public static class ScanRunner
         EphemeralFactStore? store = null,
         string? caseNumber = null,
         bool recoverFileVaultSnapshots = false,
-        bool carveFreeSpaceOnly = false)
+        bool carveFreeSpaceOnly = false,
+        string? templateId = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
-            carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly);
+            carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -81,7 +82,8 @@ public static class ScanRunner
         EphemeralFactStore? store = null,
         string? caseNumber = null,
         bool recoverFileVaultSnapshots = false,
-        bool carveFreeSpaceOnly = false)
+        bool carveFreeSpaceOnly = false,
+        string? templateId = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -241,6 +243,8 @@ public static class ScanRunner
 
             progress.SetPhase("Report Generation");
 
+            var telemetry = progress.Snapshot;
+
             var metadata = new ScanMetadata(
                 ToolVersion: "1.0.0",
                 CaseNumber: caseNumber,
@@ -248,7 +252,12 @@ public static class ScanRunner
                 ScanEndUtc: scanEnd,
                 HostOs: context.HostOs,
                 PrivilegeLevel: Environment.IsPrivilegedProcess ? "Elevated (root)" : "Standard (unprivileged)",
-                ModulesRun: modulesRun);
+                ModulesRun: modulesRun,
+                TargetPath: target,
+                ScanTemplateId: templateId,
+                ItemsProcessed: telemetry.ItemsProcessed,
+                Hits: telemetry.Hits,
+                Settings: ScanSettings.Describe(context));
 
             var allFacts = factStore.All().ToList();
 

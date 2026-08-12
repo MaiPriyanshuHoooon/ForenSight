@@ -26,12 +26,25 @@ public sealed class ReportGeneratorTests
         return html[start..end];
     }
 
+    private static CollectionContext SampleContext(bool bitLockerRecoveryKey = false) =>
+        new()
+        {
+            TargetPath = "/tmp/target",
+            OutputDirectory = "/tmp/out",
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.MacOS,
+            BitLockerRecoveryKeyOptIn = bitLockerRecoveryKey,
+        };
+
     private static ReportPayload SamplePayload(IReadOnlyDictionary<string, string?> fields) =>
         new(
             new ScanMetadata(
                 "1.0.0", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, HostOs.MacOS,
                 "Standard (unprivileged)",
-                new List<ModuleRun> { new("crossplatform.osmetrics", "OS Artifacts") }),
+                new List<ModuleRun> { new("crossplatform.osmetrics", "OS Artifacts") },
+                "/tmp/target", "quick-triage", 4200, 7,
+                ScanSettings.Describe(SampleContext())),
             new List<Fact> { new("crossplatform.osmetrics", "Test", FactClassification.SystemContextMetric, fields) },
             new List<FootprintEntry>());
 
@@ -96,6 +109,80 @@ public sealed class ReportGeneratorTests
         Assert.Contains("•", template); // the mask character itself, U+2022 BULLET
         // The CSV export filename suffix, confirming the export path itself was actually built in.
         Assert.Contains("facts.csv", template);
+    }
+
+    /// <summary>
+    /// A11 — the scan-settings table exists to answer "what did the tool NOT look for?", so the OFF
+    /// rows are the whole point: a table that lists only what ran is the footprint log again. This
+    /// pins that every toggle is described on a default (all-off) run and that its state reads "Off".
+    /// </summary>
+    [Fact]
+    public void Scan_settings_describe_every_toggle_including_the_off_ones()
+    {
+        var settings = ScanSettings.Describe(SampleContext());
+
+        Assert.Equal(10, settings.Count);
+        Assert.All(settings, s => Assert.Equal(ScanSettings.StateOff, s.State));
+        Assert.All(settings, s => Assert.False(string.IsNullOrWhiteSpace(s.Name)));
+        Assert.All(settings, s => Assert.False(string.IsNullOrWhiteSpace(s.Note)));
+        Assert.Contains(settings, s => s.Name.Contains("Lab Mode", StringComparison.Ordinal));
+        Assert.Contains(settings, s => s.Name.Contains("BitLocker", StringComparison.Ordinal));
+        Assert.Contains(settings, s => s.Name.Contains("RAM capture", StringComparison.Ordinal));
+    }
+
+    /// <summary>A flag accepted on the CLI but inert on this host must say so in its own row, rather
+    /// than showing a bare "On" that implies it did something.</summary>
+    [Fact]
+    public void A_flag_that_is_inert_on_this_host_says_so_instead_of_reading_as_on()
+    {
+        var bitlocker = Assert.Single(
+            ScanSettings.Describe(SampleContext(bitLockerRecoveryKey: true)),
+            s => s.Name.Contains("BitLocker", StringComparison.Ordinal));
+
+        Assert.Equal(ScanSettings.StateInert, bitlocker.State);
+        Assert.Contains("Windows-only", bitlocker.Note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A11/A12 — the report frontend parses these names verbatim, and a renamed field makes its row
+    /// vanish silently with a green suite (the bug caught in the A6 round). Pins the built bundle
+    /// against the contract: the ScanMetadata field names the new views read, the fixed three-value
+    /// settings-state vocabulary, and the visible headings — all survive esbuild minification.
+    /// </summary>
+    [Fact]
+    public void Embedded_template_is_not_stale_relative_to_the_scan_settings_and_stat_header_contract()
+    {
+        using var stream = typeof(ReportGenerator).Assembly
+            .GetManifestResourceStream("ForenSight.Core.Resources.template.html");
+        Assert.NotNull(stream);
+        using var reader = new StreamReader(stream!);
+        var template = reader.ReadToEnd();
+
+        Assert.Contains("ItemsProcessed", template);
+        Assert.Contains("ScanTemplateId", template);
+        Assert.Contains("TargetPath", template);
+        Assert.Contains(ScanSettings.StateInert, template);
+        Assert.Contains("Scan settings", template);
+        Assert.Contains("Items processed", template);
+        Assert.Contains("Elapsed", template);
+    }
+
+    [Fact]
+    public async Task Scan_settings_and_stat_header_fields_reach_the_data_island()
+    {
+        using var dir = new TempDirectory();
+        await ReportGenerator.WriteAsync(
+            dir.Path, SamplePayload(new Dictionary<string, string?> { ["k"] = "v" }), CancellationToken.None);
+        using var doc = JsonDocument.Parse(IslandJson(
+            await File.ReadAllTextAsync(Path.Combine(dir.Path, "report.html"))));
+
+        var meta = doc.RootElement.GetProperty("ScanMetadata");
+        Assert.Equal(4200, meta.GetProperty("ItemsProcessed").GetInt64());
+        Assert.Equal(7, meta.GetProperty("Hits").GetInt64());
+        Assert.Equal("/tmp/target", meta.GetProperty("TargetPath").GetString());
+        Assert.Equal("quick-triage", meta.GetProperty("ScanTemplateId").GetString());
+        Assert.Equal(10, meta.GetProperty("Settings").GetArrayLength());
+        Assert.Equal(ScanSettings.StateOff, meta.GetProperty("Settings")[0].GetProperty("State").GetString());
     }
 
     [Fact]

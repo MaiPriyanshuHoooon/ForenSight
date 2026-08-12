@@ -69,6 +69,7 @@ internal static class LnkJumpListCollector
         // capability exists yet). No-op on a live boot-volume scan. One disclosure covers all three
         // sub-collectors below since they all enumerate under the same host-rooted recentDir.
         WindowsHiveAccess.DiscloseHostRootedEnumeration(moduleId, context, "LNK + JumpLists", recentDir);
+        DiscloseHostRootedTargetCheck(moduleId, context);
 
         var facts = new List<Fact>();
         facts.AddRange(CollectLnkFiles(moduleId, context, raw, recentDir, ct));
@@ -77,6 +78,50 @@ internal static class LnkJumpListCollector
         facts.AddRange(CollectCustomDestinations(
             moduleId, context, raw, Path.Combine(recentDir, "CustomDestinations"), ct));
         return facts;
+    }
+
+    private static readonly TimeSpan TargetProbeDeadline = TimeSpan.FromSeconds(3);
+
+    internal enum TargetLiveness { Present, Missing, Undeterminable }
+
+    internal static TargetLiveness ProbeTargetLiveness(string? targetPath, TimeSpan deadline)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath))
+            return TargetLiveness.Undeterminable;
+
+        var task = Task.Run(() => CheckExistence(targetPath));
+        if (task.Wait(deadline))
+            return task.Result;
+
+        _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+        return TargetLiveness.Undeterminable;
+    }
+
+    private static TargetLiveness CheckExistence(string targetPath)
+    {
+        try
+        {
+            _ = File.GetAttributes(targetPath);
+            return TargetLiveness.Present;
+        }
+        catch (FileNotFoundException) { return TargetLiveness.Missing; }
+        catch (DirectoryNotFoundException) { return TargetLiveness.Missing; }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { return TargetLiveness.Undeterminable; }
+    }
+
+    private static void DiscloseHostRootedTargetCheck(string moduleId, CollectionContext context)
+    {
+        if (WindowsHiveAccess.IsTargetHostBootVolume(
+                context.TargetPath, Environment.GetFolderPath(Environment.SpecialFolder.Windows)))
+            return;
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{LnkSub}: each LNK's 'target_status' existence check is HOST-ROOTED (tests this " +
+            $"EXAMINER process's own live filesystem view via File.GetAttributes), not the requested " +
+            $"target ('{context.TargetPath}') — there is no raw target-volume existence-probe " +
+            "capability for an arbitrary path. Do not treat target_status as evidence about the " +
+            "target volume when the target is not this machine's own boot volume.");
     }
 
     private static IReadOnlyList<string> ListFiles(
@@ -354,13 +399,33 @@ internal static class LnkJumpListCollector
     }
 
     private static Fact BuildFact(
-        string moduleId, string sub, string sourceFile, string? appId, string? entryId, LnkParser.Parsed parsed) =>
-        new(moduleId, sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+        string moduleId, string sub, string sourceFile, string? appId, string? entryId, LnkParser.Parsed parsed)
+    {
+        var liveness = parsed.TargetPath is null
+            ? (TargetLiveness?)null
+            : ProbeTargetLiveness(parsed.TargetPath, TargetProbeDeadline);
+
+        return new(moduleId, sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
             ["source_file"] = sourceFile,
             ["app_id"] = appId,
             ["entry_id"] = entryId,
             ["target_path"] = parsed.TargetPath,
+            ["target_status"] = liveness switch
+            {
+                TargetLiveness.Present => "exists",
+                TargetLiveness.Missing => "missing",
+                TargetLiveness.Undeterminable => "undeterminable",
+                _ => null, // no target_path recorded — nothing to check
+            },
+            ["target_status_note"] = liveness switch
+            {
+                TargetLiveness.Undeterminable =>
+                    "Existence could not be determined (permission error, unreachable network path, " +
+                    $"removed volume, or the {TargetProbeDeadline.TotalSeconds:0}s probe timed out) — " +
+                    "NOT reported as deleted; under-reporting is preferred to fabricating a deletion.",
+                _ => null,
+            },
             ["drive_type"] = parsed.DriveType,
             ["volume_serial_number"] = parsed.VolumeSerialNumber?.ToString("X8"),
             ["volume_label"] = parsed.VolumeLabel,
@@ -375,4 +440,5 @@ internal static class LnkJumpListCollector
                 ? "Present but not decoded (shell-item zoo out of bounded scope, see LnkParser doc) — size only."
                 : null,
         });
+    }
 }

@@ -412,7 +412,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
             encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
             indexExporter, carveUnallocated, caseNumber: caseNumber, recoverFileVaultSnapshots: recoverFileVaultSnapshots,
-            carveFreeSpaceOnly: carveFreeSpaceOnly);
+            carveFreeSpaceOnly: carveFreeSpaceOnly, templateId: resolvedTemplate?.Id);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

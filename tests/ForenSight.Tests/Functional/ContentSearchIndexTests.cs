@@ -32,7 +32,8 @@ public sealed class ContentSearchIndexTests
     private static async Task<string> BuildIndexAsync(string dir, string passphrase, IReadOnlyList<Fact> facts)
     {
         var metadata = new ScanMetadata("1.0.0", null, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow,
-            HostOsDetector.Current, "Standard", new List<ModuleRun> { new("crossplatform.contentextraction", "Document Content") });
+            HostOsDetector.Current, "Standard", new List<ModuleRun> { new("crossplatform.contentextraction", "Document Content") },
+            dir, null, 0, 0, new List<ScanSetting>());
         var exporter = ContentIndexExporter.WithPassphrase(passphrase);
         await exporter.ExportAsync(facts, metadata, dir, new FootprintLog(), CancellationToken.None);
         return Path.Combine(dir, ContentIndexExporter.FileName);

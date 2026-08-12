@@ -335,7 +335,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     carveUnallocated: carveUnallocated,
                     store: _factStore,
                     caseNumber: caseNumber,
-                    recoverFileVaultSnapshots: recoverFileVaultSnapshots),
+                    recoverFileVaultSnapshots: recoverFileVaultSnapshots,
+                    templateId: _session.TemplateId),
                 token);
             _session.Result = result;
             // progress.Snapshot.Hits, not the observable Hits property — Hits only updates on the

@@ -35,6 +35,11 @@ public sealed class ScanSession
     /// <c>caseNumber</c> param as null when blank.</summary>
     public string CaseNumber { get; set; } = "";
 
+    /// <summary>Id of the Gateway #18 scan template the operator picked, copied from
+    /// <c>TemplateSelectorViewModel.Selected</c> and threaded to <see cref="ScanRunner.RunAsync"/>'s
+    /// <c>templateId</c> so the report's scan-settings table can name the profile this run used.</summary>
+    public string? TemplateId { get; set; }
+
     /// <summary>Opt-in §8 RAM capture (docs/gateways/ram-acquisition.md §6 Q6) — the GUI mirror of
     /// the CLI <c>--capture-ram</c> flag, threaded to <see cref="ScanRunner.RunAsync"/>.</summary>
     public bool CaptureRam { get; set; }
@@ -78,6 +83,7 @@ public sealed class ScanSession
         OutputDirectory = "";
         SelectedModules = Array.Empty<ICollectorModule>();
         CaseNumber = "";
+        TemplateId = null;
         CaptureRam = false;
         ContentExtraction = false;
         CarveUnallocated = false;
