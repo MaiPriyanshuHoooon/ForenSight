@@ -10,6 +10,7 @@ Two companion files, and nothing else:
 |---|---|
 | **`WHATS-LEFT.md`** | The same list in plain English, one short line per item. For reading, not for working. |
 | **`CAPABILITY-GAPS.md`** | The **evidence archive** — real-host verification records and defect write-ups for work already done (A1–A13, P0–P3 reasoning). Not a status file. |
+| **`VM-TEST-PLAN.md`** | The ⚠️ backlog, turned into a runnable checklist for the Windows/Linux VMs. Every ⚠️ row below is there with the command to run and what counts as a pass. **Added 2026-08-13.** |
 
 ---
 
@@ -18,7 +19,7 @@ Two companion files, and nothing else:
 | | Count |
 |---|---|
 | Gateways approved + built | **17 of 18** (#14 drafted, awaiting approval) |
-| Tracked items **built + verified** | **22** |
+| Tracked items **built + verified** | **31** |
 | Tracked items **closed by decision** (built nothing, deliberately) | **1** |
 | Tracked items **open** | **100** |
 | Permanent boundaries (never build) | **5** |
@@ -28,9 +29,17 @@ Open items by priority:
 | Priority | Count | Meaning |
 |---|---|---|
 | 🔥 Critical | **7** | Ships broken, or blocks a headline claim. Do first. |
-| 🟠 High | **23** | A real capability a tier-1 tool has and we don't. |
-| 🟡 Medium | **43** | Depth, hardening, native-read work. |
-| 🔵 Low | **27** | Polish, defensive-only, convenience. |
+| 🟠 High | **15** | A real capability a tier-1 tool has and we don't. |
+| 🟡 Medium | **48** | Depth, hardening, native-read work. |
+| 🔵 Low | **30** | Polish, defensive-only, convenience. |
+
+**Last round: A9–A13 shipped 2026-08-13.** 9 items closed, 9 new ones opened by the gates — which is
+why the total barely moved. Tests **1010 → 1092**. Three gates found **9 blocking defects**, none of
+which a green test suite could see. Full record in `CAPABILITY-GAPS.md`.
+
+> ⚠️ **The single largest verification debt is not in this table.** Almost every Windows and Linux
+> code path in ForenSight has **never executed on its own operating system** — this project has only
+> ever been developed on macOS. See **`VM-TEST-PLAN.md`**.
 
 3 of the 7 🔥 are **PARKED by user directive (2026-08-07)** — do not start without an explicit
 go-ahead: FSEvents parser (#15-1), FileVault RAW fabrication B1/B2 (#11-1, #11-2), plus NSRL at
@@ -189,17 +198,33 @@ provisioning/signing-station tasks.
 ## OUTRIDER parity gaps (A9–A13)
 
 > Found 2026-08-07 by reading a real Magnet OUTRIDER 4.2.0 report (live Win10 host; the file is
-> gitignored, it holds real PII). A8 shipped 2026-08-12. **These are the active build list.**
+> gitignored, it holds real PII). A8 shipped 2026-08-12. **A9–A13 shipped 2026-08-13** — all three
+> gates run, full record in `CAPABILITY-GAPS.md`. Tests **1010 → 1092**.
 
-- [ ] 🟠 **A9 EXIF Make / Model / OwnerName** on image hits — device attribution. `exif` appears **nowhere** in our source. SixLabors.ImageSharp 2.1.11 is already referenced (Core + Modules) and exposes `ExifProfile` — no new dependency. Gateway #3/#16.
-- [ ] 🟠 **A10 LNK target "Deleted/Moved?" flag.** We parse `target_path` but never test whether the target still exists. OUTRIDER prints it as a column. Gateway #15. ⚠️ Windows-only.
-- [ ] 🟠 **A11 Scan-settings table in the report.** OUTRIDER prints all 26 toggles. Answers *"what did you NOT look for?"*, which the footprint log does not.
-- [ ] 🟠 **A12 Scan-stat header** — paths scanned / analyzed / elapsed. Their real run: 1,014,900 paths in 0:11:11 (~1,500/sec) — our perf target, now a real number.
-- [ ] 🟠 **A13a Whole-word keyword toggle.** Gateway #4.
-- [ ] 🟡 **A13b ZIP first-tier filename scan** — read the central directory's filenames without extracting. Gateway #3.
-- [ ] 🟡 **A13c Wi-Fi currently-visible networks** (not just saved ones). Gateway #6.
-- [ ] 🟡 **A13d Firewall configuration.** Gateway #6.
-- [ ] 🟡 **A13e Windows services list.** Gateway #6. ⚠️ Windows-only.
+- [x] 🟠 **A9 EXIF Make/Model/OwnerName/SerialNumber** — `ThumbnailStage.ExtractExifFields`, ImageSharp `ExifProfile`, no new dependency. **Real-host verified:** `Apple`/`iPhone 15 Pro` and `OnePlus`/`OnePlus Nord CE 2`, matching independent `mdls` ground truth. **Disclosed ceiling:** EXIF is read only from `High`/`CriticalFde`/`CriticalIoc` facts (it rides Gateway #16's "only touch what an analyzer already flagged" posture), so an ordinary image row carries no camera attribution — see the new open row **rpt-5**.
+- [x] 🟠 **A10 LNK target "Deleted/Moved?" flag** — tri-state `exists`/`missing`/**`undeterminable`**, 3s per-probe deadline, per-scan probe budget. ⚠️ **Windows-only, never executed on Windows.** Two blocking defects were fixed here that have never run on a real host — see `VM-TEST-PLAN.md` P0.4.
+- [x] 🟠 **A11 Scan-settings table** — `ScanSettings.Describe` + `scan-integrity.js`. Renders every option *including the OFF ones*, each with a plain-English "what this means for this report" note. **Render-verified** in headless Chromium, zero page errors. Known gap: `--sidecar` and `--export-index` are not yet rows — see **rpt-6**.
+- [x] 🟠 **A12 Scan-stat header** — items processed / hits / elapsed, derived from `ProgressBroadcaster` + the existing `ScanStartUtc`/`ScanEndUtc` (no redundant field). **Render-verified:** 1,617 items / 39 hits. Only one honest count exists today, labelled precisely — OUTRIDER's separate "paths scanned vs analyzed" split is not fabricated.
+- [x] 🟠 **A13a Whole-word keyword toggle — WAS ALREADY BUILT** (verified in source 2026-08-12; the row was written off the OUTRIDER report without checking our code). `KeywordMatcher.cs:31,36,39` compiles `\b(?:…)\b` vs unanchored per list, and `LoadKeywordLists:167` makes whole-word the **default**, with `<name>.substr.txt` the opt-out, on the stated reasoning that *"IRS" should not fire on "SHIRT"*. Parity plus a safer default. No work was needed.
+- [x] 🟡 **A13b ZIP first-tier filename scan** — `ZipEntryScanner`, central directory only, never extracts. **Real-host verified:** 3 real host archives, 75/75, 66/66, 1/1 entries. Hardened against a central-directory bomb by walking the CD before `ZipArchive` is constructed. **ZIP64 (>65,534 entries) is skipped-and-disclosed** — see **#3-4**.
+- [x] 🟡 **A13c Wi-Fi currently-visible networks** — **macOS is impossible and says so** (`airport` removed in macOS 14+; `system_profiler` reports only the current network; CoreWLAN `scanForNetworks` needs Location Services, i.e. a GUI prompt + TCC record on the seized host). Windows `netsh` and Linux `nmcli --rescan no` / `iw scan dump` are built to read **cached results only**, never triggering a radio scan. macOS disclosure verified; ⚠️ **Win/Linux never executed** — `VM-TEST-PLAN.md` P0.2.
+- [x] 🟡 **A13d Firewall configuration** — macOS `socketfilterfw`, Windows `netsh advfirewall`, Linux `ufw` → `iptables` fallback. **Real-host verified on macOS:** `state=disabled, stealth_mode=off, block_all=disabled` + 9 allowed-app rows, byte-matching live `socketfilterfw`. ⚠️ Win/Linux unverified.
+- [x] 🟡 **A13e Windows services list** — name, display name, decoded start type, run-as account, plus unquoted-path-with-spaces and outside-system-dirs tells. ⚠️ **Windows-only, never executed.** Both derived flags had blocking defects fixed in review/audit; verifying them is `VM-TEST-PLAN.md` P0.1.
+
+## Found by the A9–A13 gates (2026-08-13) — new open rows
+
+> Surfaced by code review and security audit during the A9–A13 round. The blocking findings were
+> fixed in-round; these are what was deliberately left, each with the reason.
+
+- [ ] 🟠 **net-1 `ExternalIpProbe` makes a real HTTPS GET to `api.ipify.org` on every Live/IoC run**, from the machine under examination, and it is **not operator-gated**. It is pre-existing, gateway-approved (§0.2) and footprint-disclosed under `FootprintKind.Network` — but it contradicts the offline-first pillar, and it is now conspicuously **missing from the new A11 settings table**, which an analyst will read as the authority on what the tool did. Give it either a settings row or its own opt-in flag. *(Audit, not-fixed-flagged.)*
+- [ ] 🟡 **rpt-5 A9's EXIF severity gate is a real parity gap.** EXIF is read only from `High`/`CriticalFde`/`CriticalIoc` facts, so an ordinary image row shows no camera attribution while OUTRIDER surfaces it across the image set. The *architecture* is right (widening it means opening every image on the target, which is the footprint posture Live Triage refuses). The **misleading-inference half is now fixed** — the A11 settings table carries an always-On row stating the gate and that absence of attribution is not evidence about the file. What remains open is the capability itself.
+- [ ] 🟡 **rpt-6 The settings table is not yet exhaustive, and now says so.** `--sidecar` (loading a known-bad hashset turns on full file-body reads + hashing) and `--export-index` (writes a persistent encrypted index of evidence content) have no rows. Adding them needs new `CollectionContext` fields. The prose was corrected to name the gaps rather than overclaim "every collection option this build exposes."
+- [ ] 🟡 **core-4 Three copies of the sanitizer, and the weakest one has the most callers.** `ThumbnailStage.Sanitize` and `ZipEntryScanner.Sanitize` are byte-identical and strip **bidi overrides**; `EncryptionScan.Sanitize` — used by every Linux/macOS collector — strips control characters only. A `U+202E` in an SSID, app path or filename renders a report row as a different string than the one recorded. Promote the bidi-aware implementation into one shared `ForenSight.Core` helper and delete the other two.
+- [ ] 🟡 **#3-4 ZIP64 archives (>65,534 entries) are now skipped-and-disclosed, not listed.** A side effect of the central-directory-bomb guard. Confirm this is the intended trade before shipping — a legitimate large archive is now invisible except as a disclosed skip.
+- [ ] 🔵 **#3-5 `ZipScanBudget`'s 500-archive-per-scan cap is untested.** It lives one layer up from `ZipEntryScanner`, in `FileCategoryEngine`; it was untested before this round and still is.
+- [ ] 🔵 **#6-7 `ParseIwDevInterfaceName` silently takes the first wireless interface.** A multi-radio Linux host reports one interface's cache as if it were the whole host's view. The `interface` field makes it traceable, but nothing discloses that other radios were not read.
+- [ ] 🔵 **#6-8 macOS firewall emits an all-null `State` fact when `socketfilterfw` output is unrecognised** (`exit == 0` + unparsed → `state: null`, no footprint note). Same silent-empty class as the localized-Windows finding, lower impact because the fact is at least visible.
+- [ ] 🔵 **#15-22 `ExpandServiceImageRoot` mis-expands `\??\UNC\server\share`** into `C:\Windows\UNC\server\share`, under-reporting a UNC-hosted service as inside the system dirs. Under-reports rather than fabricates. ⚠️ Windows-only.
 
 ## Report & Desktop GUI (cross-cutting)
 

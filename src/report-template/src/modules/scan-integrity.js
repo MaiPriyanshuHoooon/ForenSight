@@ -111,8 +111,12 @@ function settingsCard(meta) {
     el(
       "p",
       { class: "text-[13px] text-text-secondary leading-relaxed mb-3" },
-      "Every collection option this build exposes, with the state it was actually in for this scan — " +
-        "including the ones that were OFF. An option shown as Off was never attempted, so nothing in this " +
+      "The collection options listed below are shown with the state they were actually in for this scan — " +
+        "including the ones that were OFF. This table is NOT the complete command line, and must not be read " +
+        "as one: two further options this build accepts are not yet recorded here — the known-bad hashset " +
+        "sidecar (which, when a hashset is loaded, additionally reads and hashes matched file bodies) and " +
+        "persistent search-index export with its key source. Consult the footprint log and the run's own " +
+        "command line for those. An option shown as Off was never attempted, so nothing in this " +
         "report may be read as a finding about it: “nothing of that kind was found” and “the tool never " +
         "looked for it” are different statements, and this table is what tells them apart. An option shown " +
         "as On (inert) was requested by the operator but could do nothing on this host or in this mode, for " +

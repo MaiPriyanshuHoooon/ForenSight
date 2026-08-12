@@ -116,13 +116,16 @@ public sealed class ReportGeneratorTests
     {
         var settings = ScanSettings.Describe(SampleContext());
 
-        Assert.Equal(10, settings.Count);
-        Assert.All(settings, s => Assert.Equal(ScanSettings.StateOff, s.State));
+        Assert.Equal(11, settings.Count);
         Assert.All(settings, s => Assert.False(string.IsNullOrWhiteSpace(s.Name)));
         Assert.All(settings, s => Assert.False(string.IsNullOrWhiteSpace(s.Note)));
         Assert.Contains(settings, s => s.Name.Contains("Lab Mode", StringComparison.Ordinal));
         Assert.Contains(settings, s => s.Name.Contains("BitLocker", StringComparison.Ordinal));
         Assert.Contains(settings, s => s.Name.Contains("RAM capture", StringComparison.Ordinal));
+
+        var exif = Assert.Single(settings, s => s.Name.Contains("EXIF", StringComparison.Ordinal));
+        Assert.Equal(ScanSettings.StateOn, exif.State);
+        Assert.All(settings.Where(s => s != exif), s => Assert.Equal(ScanSettings.StateOff, s.State));
     }
 
     [Fact]
@@ -168,7 +171,7 @@ public sealed class ReportGeneratorTests
         Assert.Equal(7, meta.GetProperty("Hits").GetInt64());
         Assert.Equal("/tmp/target", meta.GetProperty("TargetPath").GetString());
         Assert.Equal("quick-triage", meta.GetProperty("ScanTemplateId").GetString());
-        Assert.Equal(10, meta.GetProperty("Settings").GetArrayLength());
+        Assert.Equal(11, meta.GetProperty("Settings").GetArrayLength());
         Assert.Equal(ScanSettings.StateOff, meta.GetProperty("Settings")[0].GetProperty("State").GetString());
     }
 

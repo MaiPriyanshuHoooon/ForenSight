@@ -530,9 +530,16 @@ internal static class FileCategoryEngine
             "individually named in this footprint log, so this report cannot claim exhaustive " +
             "coverage of every subdirectory under a walked root. Additionally: every '.zip' file " +
             "this walk touches (matched or not) has its ZIP CENTRAL DIRECTORY read to list entry " +
-            "filenames only — no entry is ever extracted or decompressed. A single scan reads at " +
-            $"most {ZipEntryScanner.MaxArchivesPerScan} archives this way (logged once, if hit); " +
-            "an oversized/malformed archive is skipped silently, and a single archive's own entry-" +
-            "count/filename-length caps are logged individually, per archive, when they truncate " +
-            "its listed entries.");
+            "filenames only — no entry is ever extracted or decompressed. That read opens the " +
+            "archive with a read-only shared handle, so mtime/ctime cannot move, but it IS a real " +
+            "file-body read and MAY update the archive's last-access time depending on OS/mount " +
+            "policy (relatime/strictatime/noatime) — there is no O_NOATIME-equivalent on this read " +
+            "path, the same posture already disclosed for Stage-2 signature reads. A single scan " +
+            "reads at " +
+            $"most {ZipEntryScanner.MaxArchivesPerScan} archives this way (logged once, if hit); an " +
+            "archive above the source-size ceiling is skipped silently and never opened; an archive " +
+            "whose end-of-central-directory record is unreadable or declares more entries than the " +
+            "hard ceiling is skipped without being opened and IS logged individually; and a single " +
+            "archive's own entry-count/filename-length caps are logged individually, per archive, when " +
+            "they truncate its listed entries.");
 }

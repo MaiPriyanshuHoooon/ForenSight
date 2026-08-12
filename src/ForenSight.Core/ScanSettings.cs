@@ -39,7 +39,7 @@ public static class ScanSettings
             (context.BitLockerRecoveryKeyOptIn, windows) switch
             {
                 (true, true) => On("BitLocker recovery-key read",
-                    "The BitLocker recovery key and protectors the operating system already holds were read for every BitLocker volume found. This reads a real secret and is itemised in the footprint log."),
+                    "Enabled: for every BitLocker volume found, the recovery key and protectors the operating system already holds were requested. This asks the OS for a real secret. Whether a key was actually returned for any given volume is stated per volume in the footprint log and in the volume's own facts — this row records that the option was ON, not that a key was obtained."),
                 (true, false) => Inert("BitLocker recovery-key read",
                     $"The flag was accepted but is inert on {os}: BitLocker recovery-key extraction is a Windows-only capability. No recovery key was read on this host."),
                 (false, true) => Off("BitLocker recovery-key read",
@@ -55,13 +55,13 @@ public static class ScanSettings
                 (true, false) => On("Active network sweep (subnet device discovery)",
                     "One UDP datagram per candidate host was emitted on eligible interfaces so this host's own IP stack would resolve them. Emitted packets are observable by other machines on that network segment and every subnet swept is itemised in the footprint log."),
                 (false, _) => Off("Active network sweep (subnet device discovery)",
-                    "NOT looked for. No packet was emitted onto the network — only the passive ARP cache the host already held was read."),
+                    "NOT looked for. No packet was emitted onto the network by this tool. Device discovery was limited to the passive ARP cache the host already held, and then only if a module that reads it was part of this run."),
             },
 
             (context.ScreenshotOptIn, mac) switch
             {
                 (true, true) => On("Desktop screenshot capture",
-                    "A screenshot of the live desktop was captured and written to the report output folder only."),
+                    "Enabled: a screenshot of the live desktop was attempted, written to the report output folder only. Whether a frame was actually captured (a locked screen, no logged-in GUI session, or a denied screen-recording permission all prevent it) is stated in the footprint log — this row records that the option was ON, not that an image exists."),
                 (true, false) => Inert("Desktop screenshot capture",
                     $"The flag was accepted but is inert on {os}: desktop capture is implemented for macOS only in this version. No screenshot was taken."),
                 (false, _) => Off("Desktop screenshot capture",
@@ -71,9 +71,9 @@ public static class ScanSettings
             (context.CaptureRamOptIn, mac) switch
             {
                 (true, true) => On("RAM capture",
-                    "Logical volatile state was collected. macOS on Apple Silicon has no physical memory image path, so no raw memory image was produced."),
+                    "Enabled: logical volatile state collection was attempted; what it returned is in the footprint log and the volatile-state facts. macOS on Apple Silicon has no physical memory image path, so no raw memory image was produced."),
                 (true, false) => On("RAM capture",
-                    "A physical memory image was acquired to the output destination. This loads a kernel driver or module on Windows and Linux, itemised in the footprint log."),
+                    $"Enabled: physical memory acquisition to the output destination was attempted on {os}, which loads a kernel driver or module. Whether the acquisition actually succeeded, and what driver/module was loaded, is stated in the footprint log and the acquisition manifest — this row records that the option was ON, not that an image exists."),
                 (false, _) => Off("RAM capture",
                     "NOT looked for. No memory was acquired and no acquisition driver or kernel module was loaded on the target."),
             },
@@ -81,7 +81,7 @@ public static class ScanSettings
             (context.ContentExtractionEnabled, context.LabMode) switch
             {
                 (true, true) => On("Document and OCR content extraction",
-                    "Document, e-mail and image bodies under the target were opened and parsed, and scanned material was passed to the OCR sidecar."),
+                    "Enabled: document, e-mail and image bodies under the target were opened and parsed, and scanned material was passed to the OCR sidecar where one was present. Per-file parse failures and a missing OCR sidecar are stated in the footprint log — this row records that the option was ON."),
                 (true, false) => Inert("Document and OCR content extraction",
                     "The flag was accepted but is inert without Lab Mode, which is off for this run. No document, e-mail or image body was opened or OCR'd."),
                 (false, _) => Off("Document and OCR content extraction",
@@ -91,7 +91,7 @@ public static class ScanSettings
             (context.CarveUnallocatedOptIn, context.LabMode) switch
             {
                 (true, true) => On("Unallocated-space signature carving",
-                    "The target surface was scanned for file signatures and every matching body was carved into the output folder and hashed."),
+                    "Enabled: the target surface was scanned for file signatures, and every matching body the carver could reach was written to the output folder and hashed. Whether the raw surface was readable at all (carving needs elevation and a readable block device) is stated in the footprint log — this row records that the option was ON, not that anything was recovered."),
                 (true, false) => Inert("Unallocated-space signature carving",
                     "The flag was accepted but is inert without Lab Mode, which is off for this run. Nothing was carved."),
                 (false, _) => Off("Unallocated-space signature carving",
@@ -109,6 +109,15 @@ public static class ScanSettings
                 (false, false) => Off("Carving restricted to free space only",
                     "Not set. Had carving been enabled it would have covered the whole target surface rather than free extents alone."),
             },
+
+            On("Preview thumbnail and camera/EXIF attribution on flagged files",
+                "Always on, and deliberately NARROW: a preview thumbnail and the EXIF Make/Model/Owner/" +
+                "Serial tags are read ONLY from facts an analyzer already scored High or Critical AND " +
+                "that carry a file path that still exists. No other file is opened by this stage. So the " +
+                "ABSENCE of camera attribution on a row means only that the row was not in that flagged " +
+                "subset — it does NOT mean the file carried no EXIF, and it is NOT evidence that the file " +
+                "is unrelated to a camera. Every file this stage did open is named individually in the " +
+                "footprint log."),
 
             (context.RecoverFileVaultSnapshotsOptIn, mac) switch
             {

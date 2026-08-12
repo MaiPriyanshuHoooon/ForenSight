@@ -218,8 +218,6 @@ internal static class MacOsLiveIocCollector
         };
     }
 
-    // ---- Wi-Fi Networks (Visible) -------------------------------------------------------------
-
     private static IReadOnlyList<Fact> CollectWifiVisibleNetworksUnsupported(string moduleId, CollectionContext context)
     {
         context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -233,8 +231,6 @@ internal static class MacOsLiveIocCollector
             "('Saved Wi-Fi Networks').");
         return Array.Empty<Fact>();
     }
-
-    // ---- Firewall (Application Firewall — real, verified on this dev Mac) ---------------------
 
     private static async Task<IReadOnlyList<Fact>> CollectFirewallAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
@@ -280,8 +276,8 @@ internal static class MacOsLiveIocCollector
                     new Dictionary<string, string?>
                     {
                         ["record_type"] = "Allowed App",
-                        ["app_path"] = row.AppPath,
-                        ["permission"] = row.Permission,
+                        ["app_path"] = EncryptionScan.Sanitize(row.AppPath),
+                        ["permission"] = row.Permission is null ? null : EncryptionScan.Sanitize(row.Permission),
                     }));
         }
         else

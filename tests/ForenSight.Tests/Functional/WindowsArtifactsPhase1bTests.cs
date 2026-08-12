@@ -572,6 +572,42 @@ public sealed class WindowsArtifactsPhase1bTests
         Assert.Equal(LnkJumpListCollector.TargetLiveness.Undeterminable, liveness);
     }
 
+    [Theory]
+    [InlineData(@"\\attacker.example.com\share\bait.docx")]
+    [InlineData(@"\\10.0.0.5\c$\x")]
+    [InlineData(@"\\?\UNC\server\share\x")]
+    [InlineData(@"..\..\Users\Public\x")]
+    [InlineData("relative.docx")]
+    [InlineData("")]
+    public void IsProbeableLocalPath_refuses_every_lnk_target_that_would_make_this_machine_talk_to_the_network(string targetPath)
+    {
+        Assert.False(LnkJumpListCollector.IsProbeableLocalPath(targetPath));
+    }
+
+    [Fact]
+    public void IsProbeableLocalPath_still_allows_an_ordinary_local_drive_letter_path()
+    {
+        var root = OperatingSystem.IsWindows()
+            ? Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows))!
+            : @"C:\";
+        Assert.True(LnkJumpListCollector.IsProbeableLocalPath(root + @"Users\suspect\report.docx"));
+    }
+
+    [Fact]
+    public void ProbeTargetLiveness_reports_undeterminable_when_the_deadline_is_exceeded_rather_than_fabricating_present_or_missing()
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            var liveness = LnkJumpListCollector.ProbeTargetLiveness(tempFile, TimeSpan.Zero);
+            Assert.Equal(LnkJumpListCollector.TargetLiveness.Undeterminable, liveness);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
     [Fact]
     public void DiscloseHostRootedTargetCheck_runs_end_to_end_and_discloses_exactly_once_on_any_host_os()
     {

@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Tests.ForensicIntegrity;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Metadata.Profiles.Exif;
 using SixLabors.ImageSharp.PixelFormats;
@@ -74,7 +75,9 @@ public sealed class ThumbnailStageExifTests
         var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
 
         Assert.DoesNotContain(ThumbnailStage.ExifMakeField, result[0].Fields.Keys);
-        Assert.DoesNotContain(ThumbnailStage.ThumbnailField, result[0].Fields.Keys) ;
+        Assert.DoesNotContain(ThumbnailStage.ExifModelField, result[0].Fields.Keys);
+        Assert.DoesNotContain(ThumbnailStage.ExifOwnerNameField, result[0].Fields.Keys);
+        Assert.DoesNotContain(ThumbnailStage.ExifSerialNumberField, result[0].Fields.Keys);
     }
 
     [Fact]
@@ -226,5 +229,25 @@ public sealed class ThumbnailStageExifTests
         var result = ThumbnailStage.Attach(new[] { Flagged(path, severity) }, new FootprintLog(), CancellationToken.None);
 
         Assert.Equal("Apple", result[0].Fields[ThumbnailStage.ExifMakeField]);
+    }
+
+    [Fact]
+    public void ReadingExifData_DoesNotMutateTimestamps()
+    {
+        using var dir = new TempDirectory();
+        var path = WriteJpegWithExif(dir.Path, "exif-timestamps.jpg", profile =>
+        {
+            profile.SetValue(ExifTag.Make, "Apple");
+            profile.SetValue(ExifTag.Model, "iPhone 15 Pro");
+        });
+        var before = FileStat.Capture(path);
+
+        var result = ThumbnailStage.Attach(new[] { Flagged(path) }, new FootprintLog(), CancellationToken.None);
+        Assert.Equal("Apple", result[0].Fields[ThumbnailStage.ExifMakeField]);
+
+        var after = FileStat.Capture(path);
+        Assert.Equal(before.SizeBytes, after.SizeBytes);
+        Assert.Equal(before.MtimeEpoch, after.MtimeEpoch);
+        Assert.Equal(before.CtimeEpoch, after.CtimeEpoch);
     }
 }

@@ -304,13 +304,54 @@ internal static class WindowsLiveIocParsers
         Environment.SpecialFolder.ProgramFilesX86,
     };
 
-    public static bool? IsOutsideSystemDirs(string exePath) => IsOutsideSystemDirs(exePath, SystemDirCandidates.Select(Environment.GetFolderPath));
+    public static bool? IsOutsideSystemDirs(string exePath) =>
+        IsOutsideSystemDirs(
+            ExpandServiceImageRoot(exePath, Environment.GetFolderPath(Environment.SpecialFolder.Windows)),
+            SystemDirCandidates.Select(Environment.GetFolderPath));
 
     public static bool? IsOutsideSystemDirs(string exePath, IEnumerable<string> systemDirs)
     {
         var dirs = systemDirs.Where(d => !string.IsNullOrEmpty(d)).ToList();
         if (dirs.Count == 0)
             return null;
-        return !dirs.Any(d => exePath.StartsWith(d, StringComparison.OrdinalIgnoreCase));
+        if (HasRelativeSegment(exePath))
+            return null;
+        return !dirs.Any(d => IsUnderDirectory(exePath, d));
+    }
+
+    private static bool HasRelativeSegment(string path) =>
+        path.Split('\\', '/').Any(segment => segment is "." or "..");
+
+    public static string ExpandServiceImageRoot(string exePath, string? windowsDir)
+    {
+        var path = exePath.Trim().Trim('"');
+        if (path.Length == 0 || string.IsNullOrEmpty(windowsDir))
+            return path;
+
+        if (path.StartsWith(@"\??\", StringComparison.Ordinal))
+            path = path[4..];
+
+        var root = windowsDir.TrimEnd('\\', '/');
+        if (path.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase))
+            return root + "\\" + path[@"\SystemRoot\".Length..];
+        if (path.StartsWith(@"%SystemRoot%", StringComparison.OrdinalIgnoreCase))
+            return root + "\\" + path[@"%SystemRoot%".Length..].TrimStart('\\', '/');
+
+        if (path.Length >= 2 && path[1] == ':')
+            return path;
+        if (path.StartsWith(@"\\", StringComparison.Ordinal))
+            return path;
+        if (path.StartsWith('\\') || path.StartsWith('/'))
+            return path;
+
+        return root + "\\" + path;
+    }
+
+    private static bool IsUnderDirectory(string path, string directory)
+    {
+        var dir = directory.TrimEnd('\\', '/');
+        if (dir.Length == 0 || !path.StartsWith(dir, StringComparison.OrdinalIgnoreCase))
+            return false;
+        return path.Length == dir.Length || path[dir.Length] is '\\' or '/';
     }
 }

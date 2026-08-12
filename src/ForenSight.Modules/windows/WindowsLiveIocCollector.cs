@@ -295,11 +295,11 @@ internal static class WindowsLiveIocCollector
                 {
                     ["type"] = "Service",
                     ["name"] = name,
-                    ["display_name"] = svc?.GetValue("DisplayName")?.ToString(),
-                    ["target"] = imagePath,
+                    ["display_name"] = Clean(svc?.GetValue("DisplayName")?.ToString()),
+                    ["target"] = EncryptionScan.Sanitize(imagePath),
                     ["launch_dir"] = $@"HKLM\{servicesPath}\{name}",
                     ["start_type"] = WindowsLiveIocParsers.DecodeServiceStartType(svc?.GetValue("Start")?.ToString()),
-                    ["run_as_account"] = svc?.GetValue("ObjectName")?.ToString(),
+                    ["run_as_account"] = Clean(svc?.GetValue("ObjectName")?.ToString()),
                     ["binary_path_unquoted_with_spaces"] = WindowsLiveIocParsers.IsUnquotedServicePathWithSpaces(imagePath).ToString(),
                     ["binary_path_outside_system_dirs"] = WindowsLiveIocParsers.IsOutsideSystemDirs(exePath)?.ToString(),
                     ["reconcile_with"] = "OS Artifacts: 'scheduled tasks/services (Win)' is textually listed " +
@@ -369,6 +369,8 @@ internal static class WindowsLiveIocCollector
         return facts;
     }
 
+    private static string? Clean(string? value) => value is null ? null : EncryptionScan.Sanitize(value);
+
     private static readonly string NetshPath = System.IO.Path.Combine(Environment.SystemDirectory, "netsh.exe");
 
     private static async Task<IReadOnlyList<Fact>> CollectWifiVisibleNetworksAsync(string moduleId, CollectionContext context, CancellationToken ct)
@@ -408,15 +410,31 @@ internal static class WindowsLiveIocCollector
             facts.Add(new Fact(moduleId, "Wi-Fi Networks (Visible)", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
-                    ["ssid"] = row.Ssid,
-                    ["bssid"] = row.Bssid,
-                    ["authentication"] = row.Authentication,
-                    ["encryption"] = row.Encryption,
-                    ["signal"] = row.Signal,
-                    ["channel"] = row.Channel,
-                    ["radio_type"] = row.RadioType,
+                    ["ssid"] = EncryptionScan.Sanitize(row.Ssid),
+                    ["bssid"] = Clean(row.Bssid),
+                    ["authentication"] = Clean(row.Authentication),
+                    ["encryption"] = Clean(row.Encryption),
+                    ["signal"] = Clean(row.Signal),
+                    ["channel"] = Clean(row.Channel),
+                    ["radio_type"] = Clean(row.RadioType),
                     ["source"] = "netsh wlan show networks mode=bssid",
                 }));
+
+        if (facts.Count == 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: 'netsh wlan show networks mode=bssid' succeeded but ZERO network rows could be " +
+                "parsed from its output. This is degraded/unknown, NOT a finding of 'no networks in range'. " +
+                "The parser matches the ENGLISH netsh field labels ('SSID n :', 'BSSID n :'), so a " +
+                "localized (non-English) Windows install produces exactly this outcome even when networks " +
+                "are visible. Do not read the absence of this sub-artifact as evidence.");
+        else
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: visible Wi-Fi networks read from the WLAN AutoConfig service's CACHED " +
+                "visible-network list ('netsh wlan show networks mode=bssid'). This reads the list the " +
+                "OS already held; ForenSight did not request a scan. The list MAY BE STALE and an empty " +
+                "or short list is NOT evidence that no networks were in range. Field labels other than " +
+                "SSID/BSSID (authentication, encryption, channel, radio type) are parsed from ENGLISH " +
+                "netsh output and may be absent on a localized Windows install.");
         return facts;
     }
 
@@ -456,11 +474,20 @@ internal static class WindowsLiveIocCollector
                 new Dictionary<string, string?>
                 {
                     ["record_type"] = "State",
-                    ["profile"] = row.Profile,
-                    ["state"] = row.State,
-                    ["policy"] = row.Policy,
+                    ["profile"] = EncryptionScan.Sanitize(row.Profile),
+                    ["state"] = Clean(row.State),
+                    ["policy"] = Clean(row.Policy),
                     ["source"] = "netsh advfirewall show allprofiles",
                 }));
+
+        if (facts.Count == 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: 'netsh advfirewall show allprofiles' succeeded but ZERO profile blocks could be " +
+                "parsed from its output — firewall state degraded/unknown, NOT recorded as absent. The " +
+                "parser matches the ENGLISH netsh labels ('<name> Profile Settings:', 'State', 'Firewall " +
+                "Policy'), so a localized (non-English) Windows install produces exactly this outcome even " +
+                "when all three profiles are configured. Do not read the absence of this sub-artifact as " +
+                "evidence that no firewall is enabled.");
         return facts;
     }
 }

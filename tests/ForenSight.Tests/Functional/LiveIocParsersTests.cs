@@ -123,6 +123,142 @@ public sealed class LiveIocParsersTests
         Assert.Equal("aa:bb:cc:dd:ee:ff", MacOsLiveIocParsers.NormalizeMac("aa:bb:cc:dd:ee:ff"));
     }
 
+    [Fact]
+    public void MacOs_ParseFirewallGlobalState_matches_real_socketfilterfw_getglobalstate_output()
+    {
+        Assert.Equal("disabled", MacOsLiveIocParsers.ParseFirewallGlobalState("Firewall is disabled. (State = 0)"));
+        Assert.Equal("enabled", MacOsLiveIocParsers.ParseFirewallGlobalState("Firewall is enabled. (State = 1)"));
+        Assert.Null(MacOsLiveIocParsers.ParseFirewallGlobalState("unrecognised output"));
+        Assert.Null(MacOsLiveIocParsers.ParseFirewallGlobalState(""));
+    }
+
+    [Fact]
+    public void MacOs_ParseFirewallStealthMode_matches_real_socketfilterfw_getstealthmode_output()
+    {
+        Assert.Equal("off", MacOsLiveIocParsers.ParseFirewallStealthMode("Stealth mode is off."));
+        Assert.Equal("on", MacOsLiveIocParsers.ParseFirewallStealthMode("Stealth mode is on."));
+        Assert.Null(MacOsLiveIocParsers.ParseFirewallStealthMode("nothing relevant here"));
+    }
+
+    [Fact]
+    public void MacOs_ParseFirewallBlockAll_matches_real_socketfilterfw_getblockall_output()
+    {
+        Assert.Equal("disabled", MacOsLiveIocParsers.ParseFirewallBlockAll("Block all DIRECTION is disabled."));
+        Assert.Equal("enabled", MacOsLiveIocParsers.ParseFirewallBlockAll("Block all DIRECTION is enabled."));
+        Assert.Null(MacOsLiveIocParsers.ParseFirewallBlockAll("nothing relevant here"));
+    }
+
+    [Fact]
+    public void MacOs_ParseFirewallAllowSigned_extracts_builtin_and_downloaded_independently()
+    {
+        var both = MacOsLiveIocParsers.ParseFirewallAllowSigned(
+            "Automatically allow built-in signed software to receive incoming connections? enabled\n" +
+            "Automatically allow downloaded signed software to receive incoming connections? disabled\n");
+        Assert.Equal("enabled", both.Builtin);
+        Assert.Equal("disabled", both.Downloaded);
+
+        var neither = MacOsLiveIocParsers.ParseFirewallAllowSigned("unrelated line\nanother unrelated line\n");
+        Assert.Null(neither.Builtin);
+        Assert.Null(neither.Downloaded);
+    }
+
+    [Fact]
+    public void MacOs_ParseFirewallListApps_pairs_each_app_path_with_its_following_permission_line()
+    {
+        const string output =
+            "1 : /Applications/Signal.app\n(Allow incoming connections)\n" +
+            "2 : /System/Library/CoreServices/AirPlayXPCHelper\n(Block incoming connections)\n" +
+            "3 : /Applications/NoPermissionLine.app\n";
+
+        var rows = MacOsLiveIocParsers.ParseFirewallListApps(output);
+
+        Assert.Equal(3, rows.Count);
+        Assert.Equal("/Applications/Signal.app", rows[0].AppPath);
+        Assert.Equal("Allow incoming connections", rows[0].Permission);
+        Assert.Equal("/System/Library/CoreServices/AirPlayXPCHelper", rows[1].AppPath);
+        Assert.Equal("Block incoming connections", rows[1].Permission);
+        Assert.Equal("/Applications/NoPermissionLine.app", rows[2].AppPath);
+        Assert.Null(rows[2].Permission);
+    }
+
+    [Fact]
+    public void MacOs_ParseFirewallListApps_returns_empty_for_output_with_no_numbered_rows()
+    {
+        Assert.Empty(MacOsLiveIocParsers.ParseFirewallListApps(""));
+        Assert.Empty(MacOsLiveIocParsers.ParseFirewallListApps("no colon here at all\nnot numbered: either\n"));
+    }
+
+    [Fact]
+    public void MacOs_firewall_parsers_never_throw_on_hostile_or_pathological_input()
+    {
+        foreach (var pathological in new[]
+        {
+            "", "   ", new string('Z', 10_000),
+            "State = 1 State = 0 both present is contradictory",
+            "1 : \n(unterminated",
+        })
+        {
+            _ = MacOsLiveIocParsers.ParseFirewallGlobalState(pathological);
+            _ = MacOsLiveIocParsers.ParseFirewallStealthMode(pathological);
+            _ = MacOsLiveIocParsers.ParseFirewallBlockAll(pathological);
+            _ = MacOsLiveIocParsers.ParseFirewallAllowSigned(pathological);
+            _ = MacOsLiveIocParsers.ParseFirewallListApps(pathological);
+        }
+    }
+
+    [Fact]
+    public void MacOs_socketfilterfw_binary_resolves_on_this_host()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return;
+        Assert.True(File.Exists("/usr/libexec/ApplicationFirewall/socketfilterfw"),
+            "the macOS Application Firewall CLI moved or was removed — CollectFirewallAsync's fixed path no longer resolves on this host, which means the collector is silently producing a legitimate-looking empty result instead of real facts.");
+    }
+
+    [Fact]
+    public async Task MacOs_Firewall_RealHostRun_ProducesRealStateStealthAndBlockAll()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return;
+
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        var footprint = new FootprintLog();
+        var ctx = new CollectionContext
+        {
+            TargetPath = target.Path, OutputDirectory = output.Path,
+            Progress = new ProgressBroadcaster(), Footprint = footprint, HostOs = HostOs.MacOS,
+        };
+
+        var facts = await MacOsLiveIocCollector.CollectAsync("macos.liveioc", ctx, CancellationToken.None);
+
+        var firewallState = Assert.Single(facts, f => f.SubArtifact == "Firewall" && f.Fields.ContainsKey("state"));
+        Assert.Contains(firewallState.Fields["state"], new[] { "enabled", "disabled" });
+        Assert.Contains(firewallState.Fields["stealth_mode"], new[] { "on", "off" });
+        Assert.Contains(firewallState.Fields["block_all"], new[] { "enabled", "disabled" });
+    }
+
+    [Fact]
+    public async Task MacOs_Wifi_RealHostRun_FiresTheUnsupportedDisclosure_NotASilentEmptyResult()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return;
+
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        var footprint = new FootprintLog();
+        var ctx = new CollectionContext
+        {
+            TargetPath = target.Path, OutputDirectory = output.Path,
+            Progress = new ProgressBroadcaster(), Footprint = footprint, HostOs = HostOs.MacOS,
+        };
+
+        var facts = await MacOsLiveIocCollector.CollectAsync("macos.liveioc", ctx, CancellationToken.None);
+
+        Assert.DoesNotContain(facts, f => f.SubArtifact == "Wi-Fi Networks (Visible)");
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("unsupported on this macOS version"));
+    }
+
     // ============================================================================================
     // Windows — synthetic MIB_*TABLE_OWNER_PID / MIB_IPNETTABLE buffers, built to the documented
     // iphlpapi.h layout, never a real Windows run (fixture-tested, §6 Q6/Q7).
@@ -254,6 +390,187 @@ public sealed class LiveIocParsersTests
         buffer[offset + 1] = (byte)port;
     }
 
+    [Fact]
+    public void Windows_ParseWlanShowNetworks_pairs_each_bssid_with_its_owning_ssid_block()
+    {
+        const string output =
+            "SSID 1 : HomeNetwork\n" +
+            "    Network type            : Infrastructure\n" +
+            "    Authentication          : WPA2-Personal\n" +
+            "    Encryption               : CCMP\n" +
+            "    BSSID 1                 : aa:bb:cc:dd:ee:ff\n" +
+            "         Signal             : 78%\n" +
+            "         Radio type         : 802.11ac\n" +
+            "         Channel            : 6\n" +
+            "    BSSID 2                 : 11:22:33:44:55:66\n" +
+            "         Signal             : 40%\n" +
+            "         Radio type         : 802.11n\n" +
+            "         Channel            : 6\n" +
+            "SSID 2 : CoffeeShopWiFi\n" +
+            "    Authentication          : Open\n" +
+            "    Encryption               : None\n" +
+            "    BSSID 1                 : 77:88:99:aa:bb:cc\n" +
+            "         Signal             : 55%\n" +
+            "         Radio type         : 802.11ax\n" +
+            "         Channel            : 11\n";
+
+        var rows = WindowsLiveIocParsers.ParseWlanShowNetworks(output);
+
+        Assert.Equal(3, rows.Count);
+        Assert.Equal("HomeNetwork", rows[0].Ssid);
+        Assert.Equal("aa:bb:cc:dd:ee:ff", rows[0].Bssid);
+        Assert.Equal("WPA2-Personal", rows[0].Authentication);
+        Assert.Equal("78%", rows[0].Signal);
+        Assert.Equal("HomeNetwork", rows[1].Ssid);
+        Assert.Equal("11:22:33:44:55:66", rows[1].Bssid);
+        Assert.Equal("CoffeeShopWiFi", rows[2].Ssid);
+        Assert.Equal("77:88:99:aa:bb:cc", rows[2].Bssid);
+        Assert.Equal("Open", rows[2].Authentication);
+    }
+
+    [Fact]
+    public void Windows_ParseWlanShowNetworks_returns_empty_when_no_adapter_or_networks_present()
+    {
+        Assert.Empty(WindowsLiveIocParsers.ParseWlanShowNetworks("There is 0 network currently visible.\n"));
+        Assert.Empty(WindowsLiveIocParsers.ParseWlanShowNetworks(""));
+    }
+
+    [Fact]
+    public void Windows_ParseAdvFirewallShowAllProfiles_splits_each_profile_block()
+    {
+        const string output =
+            "Domain Profile Settings:\n" +
+            "----------------------------------------------------------------------\n" +
+            "State                                 ON\n" +
+            "Firewall Policy                       BlockInbound,AllowOutbound\n" +
+            "\n" +
+            "Private Profile Settings:\n" +
+            "----------------------------------------------------------------------\n" +
+            "State                                 OFF\n" +
+            "Firewall Policy                       AllowInbound,AllowOutbound\n" +
+            "\n" +
+            "Public Profile Settings:\n" +
+            "----------------------------------------------------------------------\n" +
+            "State                                 ON\n" +
+            "Firewall Policy                       BlockInbound,BlockOutbound\n";
+
+        var rows = WindowsLiveIocParsers.ParseAdvFirewallShowAllProfiles(output);
+
+        Assert.Equal(3, rows.Count);
+        Assert.Equal("Domain", rows[0].Profile);
+        Assert.Equal("ON", rows[0].State);
+        Assert.Equal("BlockInbound,AllowOutbound", rows[0].Policy);
+        Assert.Equal("Private", rows[1].Profile);
+        Assert.Equal("OFF", rows[1].State);
+        Assert.Equal("Public", rows[2].Profile);
+        Assert.Equal("ON", rows[2].State);
+        Assert.Equal("BlockInbound,BlockOutbound", rows[2].Policy);
+    }
+
+    [Fact]
+    public void Windows_ParseAdvFirewallShowAllProfiles_returns_empty_for_unrecognised_output()
+    {
+        Assert.Empty(WindowsLiveIocParsers.ParseAdvFirewallShowAllProfiles(""));
+        Assert.Empty(WindowsLiveIocParsers.ParseAdvFirewallShowAllProfiles("access is denied\n"));
+    }
+
+    [Fact]
+    public void Windows_wifi_and_firewall_parsers_never_throw_on_hostile_or_pathological_input()
+    {
+        foreach (var pathological in new[]
+        {
+            "", "   ", new string('Q', 10_000),
+            "SSID 1 : \nBSSID 1 : not-a-real-mac\n",
+            "Domain Profile Settings:\nState\nFirewall Policy\n",
+        })
+        {
+            _ = WindowsLiveIocParsers.ParseWlanShowNetworks(pathological);
+            _ = WindowsLiveIocParsers.ParseAdvFirewallShowAllProfiles(pathological);
+        }
+    }
+
+    [Theory]
+    [InlineData("0", "Boot")]
+    [InlineData("1", "System")]
+    [InlineData("2", "Automatic")]
+    [InlineData("3", "Manual")]
+    [InlineData("4", "Disabled")]
+    [InlineData("9", "9")]
+    [InlineData(null, null)]
+    public void Windows_DecodeServiceStartType_maps_the_documented_registry_start_codes(string? raw, string? expected)
+    {
+        Assert.Equal(expected, WindowsLiveIocParsers.DecodeServiceStartType(raw));
+    }
+
+    [Theory]
+    [InlineData(@"C:\Windows\System32\svchost.exe -k netsvcs", @"C:\Windows\System32\svchost.exe")]
+    [InlineData(@"""C:\Program Files\App\app.exe"" -flag value", @"C:\Program Files\App\app.exe")]
+    [InlineData(@"C:\NoExeExtensionHere", @"C:\NoExeExtensionHere")]
+    public void Windows_ExtractServiceExecutablePath_isolates_the_leading_executable_token(string imagePath, string expected)
+    {
+        Assert.Equal(expected, WindowsLiveIocParsers.ExtractServiceExecutablePath(imagePath));
+    }
+
+    [Fact]
+    public void Windows_IsUnquotedServicePathWithSpaces_flags_the_classic_service_path_hijack_shape()
+    {
+        Assert.True(WindowsLiveIocParsers.IsUnquotedServicePathWithSpaces(@"C:\Program Files\App\app.exe -k svc"));
+        Assert.False(WindowsLiveIocParsers.IsUnquotedServicePathWithSpaces(@"""C:\Program Files\App\app.exe"" -k svc"));
+        Assert.False(WindowsLiveIocParsers.IsUnquotedServicePathWithSpaces(@"C:\NoSpacesHere\app.exe"));
+    }
+
+    [Fact]
+    public void Windows_IsOutsideSystemDirs_flags_a_path_outside_the_supplied_system_directories()
+    {
+        var systemDirs = new[] { @"C:\Windows", @"C:\Program Files", @"C:\Program Files (x86)" };
+
+        Assert.False(WindowsLiveIocParsers.IsOutsideSystemDirs(@"C:\Windows\System32\svchost.exe", systemDirs));
+        Assert.True(WindowsLiveIocParsers.IsOutsideSystemDirs(@"C:\Users\Public\evil.exe", systemDirs));
+        Assert.Null(WindowsLiveIocParsers.IsOutsideSystemDirs(@"C:\Anything\app.exe", Array.Empty<string>()));
+    }
+
+    [Fact]
+    public void Windows_IsOutsideSystemDirs_requires_a_path_separator_boundary_not_a_bare_string_prefix()
+    {
+        var systemDirs = new[] { @"C:\Windows", @"C:\Program Files", @"C:\Program Files (x86)" };
+
+        Assert.True(WindowsLiveIocParsers.IsOutsideSystemDirs(@"C:\WindowsTemp\evil.exe", systemDirs));
+        Assert.True(WindowsLiveIocParsers.IsOutsideSystemDirs(@"C:\Program Files Common\evil.exe", systemDirs));
+        Assert.False(WindowsLiveIocParsers.IsOutsideSystemDirs(@"C:\Windows", systemDirs));
+    }
+
+    [Theory]
+    [InlineData(@"\SystemRoot\System32\drivers\afd.sys", @"C:\Windows\System32\drivers\afd.sys")]
+    [InlineData(@"\??\C:\Windows\System32\drivers\afd.sys", @"C:\Windows\System32\drivers\afd.sys")]
+    [InlineData(@"system32\DRIVERS\vgauth.sys", @"C:\Windows\system32\DRIVERS\vgauth.sys")]
+    [InlineData(@"%SystemRoot%\System32\svchost.exe", @"C:\Windows\System32\svchost.exe")]
+    [InlineData(@"C:\Users\Public\evil.exe", @"C:\Users\Public\evil.exe")]
+    [InlineData(@"\\server\share\svc.exe", @"\\server\share\svc.exe")]
+    public void Windows_ExpandServiceImageRoot_resolves_the_registry_driver_path_forms_against_SystemRoot(
+        string imagePath, string expected)
+    {
+        Assert.Equal(expected, WindowsLiveIocParsers.ExpandServiceImageRoot(imagePath, @"C:\Windows"));
+    }
+
+    [Fact]
+    public void Windows_kernel_driver_service_paths_are_not_reported_as_outside_the_system_dirs()
+    {
+        var systemDirs = new[] { @"C:\Windows", @"C:\Program Files", @"C:\Program Files (x86)" };
+
+        foreach (var imagePath in new[]
+        {
+            @"\SystemRoot\System32\drivers\afd.sys",
+            @"system32\DRIVERS\vgauth.sys",
+            @"\??\C:\Windows\System32\drivers\tcpip.sys",
+        })
+        {
+            var exe = WindowsLiveIocParsers.ExtractServiceExecutablePath(imagePath);
+            var expanded = WindowsLiveIocParsers.ExpandServiceImageRoot(exe, @"C:\Windows");
+            Assert.False(WindowsLiveIocParsers.IsOutsideSystemDirs(expanded, systemDirs),
+                $"'{imagePath}' is a normal Windows driver — reporting it as outside the system directories fabricates a suspicious finding on every driver service on the host.");
+        }
+    }
+
     // ============================================================================================
     // Linux — synthetic /proc text fixtures, built to the documented /proc/net/{tcp,arp} and
     // /proc/<pid>/stat layouts, never a real Linux run (fixture-tested, §6 Q6/Q7).
@@ -369,6 +686,123 @@ public sealed class LiveIocParsersTests
         var raw = System.Text.Encoding.UTF8.GetBytes("/usr/bin/python3\0-m\0http.server\0");
         Assert.Equal("/usr/bin/python3 -m http.server", LinuxLiveIocParsers.ParseCmdline(raw));
         Assert.Null(LinuxLiveIocParsers.ParseCmdline(Array.Empty<byte>()));
+    }
+
+    [Fact]
+    public void Linux_ParseNmcliWifiListLine_unescapes_colon_within_the_bssid_field()
+    {
+        var row = LinuxLiveIocParsers.ParseNmcliWifiListLine(
+            @"HomeWiFi:AA\:BB\:CC\:DD\:EE\:FF:78:WPA2:6:2437 MHz");
+
+        Assert.NotNull(row);
+        Assert.Equal("HomeWiFi", row!.Value.Ssid);
+        Assert.Equal("AA:BB:CC:DD:EE:FF", row.Value.Bssid);
+        Assert.Equal("78", row.Value.Signal);
+        Assert.Equal("WPA2", row.Value.Security);
+        Assert.Equal("6", row.Value.Channel);
+        Assert.Equal("2437 MHz", row.Value.Freq);
+    }
+
+    [Fact]
+    public void Linux_ParseNmcliWifiListLine_treats_an_empty_leading_field_as_a_hidden_ssid()
+    {
+        var row = LinuxLiveIocParsers.ParseNmcliWifiListLine(@":11\:22\:33\:44\:55\:66:40::11:2462 MHz");
+
+        Assert.NotNull(row);
+        Assert.Null(row!.Value.Ssid);
+        Assert.Equal("11:22:33:44:55:66", row.Value.Bssid);
+        Assert.Null(row.Value.Security);
+    }
+
+    [Fact]
+    public void Linux_ParseNmcliWifiListLine_returns_null_for_a_malformed_short_line()
+    {
+        Assert.Null(LinuxLiveIocParsers.ParseNmcliWifiListLine(""));
+        Assert.Null(LinuxLiveIocParsers.ParseNmcliWifiListLine("too:few:fields"));
+    }
+
+    [Fact]
+    public void Linux_ParseIwDevInterfaceName_extracts_the_first_interface_name()
+    {
+        const string output = "phy#0\n\tInterface wlan0\n\t\tifindex 3\n\t\ttype managed\n";
+        Assert.Equal("wlan0", LinuxLiveIocParsers.ParseIwDevInterfaceName(output));
+        Assert.Null(LinuxLiveIocParsers.ParseIwDevInterfaceName("no interface here\n"));
+    }
+
+    [Fact]
+    public void Linux_ParseIwScan_splits_each_bss_block_and_pairs_it_with_ssid_freq_and_signal()
+    {
+        const string output =
+            "BSS aa:bb:cc:dd:ee:ff(on wlan0)\n" +
+            "\tfreq: 2412\n" +
+            "\tsignal: -45.00 dBm\n" +
+            "\tSSID: TestNet\n" +
+            "BSS 11:22:33:44:55:66(on wlan0) -- associated\n" +
+            "\tfreq: 5180\n" +
+            "\tsignal: -60.00 dBm\n" +
+            "\tSSID: OtherNet\n";
+
+        var rows = LinuxLiveIocParsers.ParseIwScan(output);
+
+        Assert.Equal(2, rows.Count);
+        Assert.Equal("aa:bb:cc:dd:ee:ff", rows[0].Bssid);
+        Assert.Equal("2412", rows[0].Freq);
+        Assert.Equal("-45.00 dBm", rows[0].SignalDbm);
+        Assert.Equal("TestNet", rows[0].Ssid);
+        Assert.Equal("11:22:33:44:55:66", rows[1].Bssid);
+        Assert.Equal("OtherNet", rows[1].Ssid);
+    }
+
+    [Fact]
+    public void Linux_ParseUfwStatus_extracts_active_or_inactive()
+    {
+        Assert.Equal("active", LinuxLiveIocParsers.ParseUfwStatus("Status: active\nTo    Action    From\n"));
+        Assert.Equal("inactive", LinuxLiveIocParsers.ParseUfwStatus("Status: inactive\n"));
+        Assert.Null(LinuxLiveIocParsers.ParseUfwStatus("unrelated output\n"));
+    }
+
+    [Fact]
+    public void Linux_ParseIptablesChainPolicies_maps_each_builtin_chain_to_its_default_policy()
+    {
+        const string output =
+            "Chain INPUT (policy ACCEPT)\n" +
+            "target     prot opt source               destination\n" +
+            "\n" +
+            "Chain FORWARD (policy DROP)\n" +
+            "\n" +
+            "Chain OUTPUT (policy ACCEPT)\n";
+
+        var policies = LinuxLiveIocParsers.ParseIptablesChainPolicies(output);
+
+        Assert.Equal(3, policies.Count);
+        Assert.Equal("ACCEPT", policies["INPUT"]);
+        Assert.Equal("DROP", policies["FORWARD"]);
+        Assert.Equal("ACCEPT", policies["OUTPUT"]);
+    }
+
+    [Fact]
+    public void Linux_ParseIptablesChainPolicies_returns_empty_for_output_with_no_chain_lines()
+    {
+        Assert.Empty(LinuxLiveIocParsers.ParseIptablesChainPolicies(""));
+        Assert.Empty(LinuxLiveIocParsers.ParseIptablesChainPolicies("iptables: command not found\n"));
+    }
+
+    [Fact]
+    public void Linux_wifi_and_firewall_parsers_never_throw_on_hostile_or_pathological_input()
+    {
+        foreach (var pathological in new[]
+        {
+            "", "   ", new string('W', 10_000),
+            "BSS \n\tfreq: \n\tsignal: not-a-number\n",
+            "Chain (policy )\n",
+        })
+        {
+            _ = LinuxLiveIocParsers.ParseNmcliWifiListLine(pathological);
+            _ = LinuxLiveIocParsers.ParseIwDevInterfaceName(pathological);
+            _ = LinuxLiveIocParsers.ParseIwScan(pathological);
+            _ = LinuxLiveIocParsers.ParseUfwStatus(pathological);
+            _ = LinuxLiveIocParsers.ParseIptablesChainPolicies(pathological);
+        }
     }
 
     // ============================================================================================

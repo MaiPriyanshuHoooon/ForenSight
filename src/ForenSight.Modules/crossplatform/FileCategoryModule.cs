@@ -43,6 +43,8 @@ public sealed class FileCategoryModule : ICollectorModule
 
         var facts = await FileCategoryEngine.ScanAsync(Id, context, cancellationToken, residueSink);
 
+        var categoryMatches = facts.Where(f => f.Fields.ContainsKey("category")).ToList();
+
         // ---- opt-in collection-time hashing (docs/gateways/keyword-hash.md §0.1/§3 MAG24, §5 #6) ----
         // OFF by default: this stays a zero-read no-op unless the operator actually loaded a
         // known-bad sidecar hashset, so without one this module's behavior (and its no-file-body-
@@ -56,7 +58,7 @@ public sealed class FileCategoryModule : ICollectorModule
         var encryptionFacts = new List<Fact>();
         if (residueSink is not null)
         {
-            var matchedFiles = facts
+            var matchedFiles = categoryMatches
                 .Select(f => f.Fields.GetValueOrDefault("path"))
                 .Where(p => p is not null)
                 .Select(p => p!)
@@ -69,7 +71,7 @@ public sealed class FileCategoryModule : ICollectorModule
 
         if (knownBad.AnySetLoaded)
         {
-            var candidates = facts
+            var candidates = categoryMatches
                 .Select(f => (
                     Path: f.Fields.GetValueOrDefault("path"),
                     Size: long.TryParse(f.Fields.GetValueOrDefault("size_bytes"), out var s) ? s : (long?)null))

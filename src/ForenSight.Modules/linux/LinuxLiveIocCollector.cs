@@ -440,8 +440,6 @@ internal static class LinuxLiveIocCollector
             });
     }
 
-    // ---- Wi-Fi Networks (Visible) — CACHED scan results only, never an active rescan ----------
-
     private const int MaxVisibleNetworks = 512;
 
     private static async Task<IReadOnlyList<Fact>> CollectVisibleWifiAsync(string moduleId, CollectionContext context, CancellationToken ct)
@@ -452,17 +450,23 @@ internal static class LinuxLiveIocCollector
         if (nmcli is not null)
         {
             var (exit, stdout, _) = await ProcessRunner.RunAsync(
-                nmcli, new[] { "-t", "-f", "SSID,BSSID,SIGNAL,SECURITY,CHAN,FREQ", "dev", "wifi", "list" },
+                nmcli, new[] { "-t", "-f", "SSID,BSSID,SIGNAL,SECURITY,CHAN,FREQ", "dev", "wifi", "list", "--rescan", "no" },
                 moduleId, "Wi-Fi Networks (Visible)", context.Footprint, ct, DefaultTimeout);
 
             if (exit == 0)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     "Live/IoC: visible Wi-Fi networks read from NetworkManager's CACHED scan list " +
-                    "('nmcli dev wifi list', deliberately WITHOUT '--rescan yes') — no radio scan was " +
-                    "triggered and no probe frames were emitted by this tool. The list therefore " +
-                    "reflects what the host last scanned on its own and MAY BE STALE; an empty or " +
-                    "short list is NOT evidence that no networks were in range.");
+                    "('nmcli dev wifi list --rescan no'). '--rescan no' is REQUIRED and deliberate: " +
+                    "nmcli's default is '--rescan auto', which triggers a fresh radio scan whenever the " +
+                    "host's last scan is more than 30 seconds old — on a seized host that is almost " +
+                    "always true, so the default would have emitted probe frames from the evidence " +
+                    "machine. With '--rescan no' no radio scan was triggered and no probe frames were " +
+                    "emitted by this tool. The list therefore reflects what the host last scanned on " +
+                    "its own and MAY BE STALE; an empty or short list is NOT evidence that no networks " +
+                    "were in range. (NetworkManager older than 1.12 does not accept '--rescan' at all " +
+                    "and fails the command rather than scanning — the 'iw ... scan dump' fallback below " +
+                    "then applies.)");
 
                 foreach (var line in stdout.Split('\n'))
                 {
@@ -553,8 +557,6 @@ internal static class LinuxLiveIocCollector
         return facts;
     }
 
-    // ---- Firewall (ufw first, iptables policy fallback) --------------------------------------
-
     private static async Task<IReadOnlyList<Fact>> CollectFirewallAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
         var facts = new List<Fact>();
@@ -590,6 +592,31 @@ internal static class LinuxLiveIocCollector
                 "configured: nftables-only and kernel-level configurations are invisible to both.");
             return facts;
         }
+
+        var legacyLoaded = File.Exists("/proc/net/ip_tables_names");
+        var nftablesLoaded = Directory.Exists("/sys/module/nf_tables");
+        if (!legacyLoaded && !nftablesLoaded)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: 'iptables -L -n' was NOT run and firewall rules were not enumerated. Neither " +
+                "netfilter backend is registered in this kernel right now ('/proc/net/ip_tables_names' is " +
+                "absent, so the legacy ip_tables module is not loaded, and '/sys/module/nf_tables' is " +
+                "absent, so the nftables backend is not loaded either). Running the listing anyway would " +
+                "have made the kernel AUTOLOAD those modules — a change to the seized machine's live " +
+                "kernel state caused solely by this tool, visible afterwards in 'lsmod' — so it was " +
+                "deliberately skipped to keep the host's kernel state as found. No fact is asserted here: " +
+                "this is a NOT-COLLECTED result, not a finding that no firewall is configured.");
+            return facts;
+        }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Live/IoC: about to run 'iptables -L -n' on the target. The netfilter backend is ALREADY " +
+            $"loaded on this host ({(legacyLoaded ? "'/proc/net/ip_tables_names' present" : "'/sys/module/nf_tables' present")}), " +
+            "which is why the listing was allowed to run: this tool does not run it when it would cause " +
+            "the kernel to autoload ip_tables/iptable_filter/x_tables or nf_tables, since that would " +
+            "change the seized machine's live kernel state. Nothing is written to disk and no rule is " +
+            "added or removed. '-n' is used so no reverse-DNS lookup and therefore no network traffic is " +
+            "generated by the listing itself.");
 
         var (ipExit, ipOut, _) = await ProcessRunner.RunAsync(
             iptables, new[] { "-L", "-n" }, moduleId, "Firewall", context.Footprint, ct, DefaultTimeout);

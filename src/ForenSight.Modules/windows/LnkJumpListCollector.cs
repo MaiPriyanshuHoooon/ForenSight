@@ -72,15 +72,52 @@ internal static class LnkJumpListCollector
         DiscloseHostRootedTargetCheck(moduleId, context);
 
         var facts = new List<Fact>();
-        facts.AddRange(CollectLnkFiles(moduleId, context, raw, recentDir, ct));
+        var budget = new ProbeBudget();
+        facts.AddRange(CollectLnkFiles(moduleId, context, raw, recentDir, budget, ct));
         facts.AddRange(CollectAutomaticDestinations(
-            moduleId, context, raw, Path.Combine(recentDir, "AutomaticDestinations"), ct));
+            moduleId, context, raw, Path.Combine(recentDir, "AutomaticDestinations"), budget, ct));
         facts.AddRange(CollectCustomDestinations(
-            moduleId, context, raw, Path.Combine(recentDir, "CustomDestinations"), ct));
+            moduleId, context, raw, Path.Combine(recentDir, "CustomDestinations"), budget, ct));
         return facts;
     }
 
     private static readonly TimeSpan TargetProbeDeadline = TimeSpan.FromSeconds(3);
+
+    private const int MaxTargetProbes = 2_000;
+
+    private static readonly TimeSpan TargetProbeTotalBudget = TimeSpan.FromMinutes(2);
+
+    private sealed class ProbeBudget
+    {
+        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+        private int _used;
+
+        public bool TryConsume()
+        {
+            if (_used >= MaxTargetProbes || _clock.Elapsed > TargetProbeTotalBudget)
+                return false;
+            _used++;
+            return true;
+        }
+    }
+
+    internal static bool IsProbeableLocalPath(string path)
+    {
+        if (path.StartsWith(@"\\", StringComparison.Ordinal))
+            return false;
+        if (path.Length < 3 || path[1] != ':' || path[2] is not ('\\' or '/'))
+            return false;
+        if (!OperatingSystem.IsWindows())
+            return true;
+        try
+        {
+            return new DriveInfo(path[..1]).DriveType is not (DriveType.Network or DriveType.NoRootDirectory);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     internal enum TargetLiveness { Present, Missing, Undeterminable }
 
@@ -114,14 +151,32 @@ internal static class LnkJumpListCollector
     {
         if (WindowsHiveAccess.IsTargetHostBootVolume(
                 context.TargetPath, Environment.GetFolderPath(Environment.SpecialFolder.Windows)))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{LnkSub}: the target IS this machine's own boot volume, so each parsed LNK's " +
+                "'target_status' WAS probed against this live filesystem with File.GetAttributes — a " +
+                "real metadata read of a path chosen by seized-media content, which may update that " +
+                "path's last-access time depending on OS/mount policy. A LNK target path is " +
+                "attacker-controllable, so probing is deliberately restricted to LOCAL FIXED/REMOVABLE " +
+                "drive-letter paths: UNC ('\\\\server\\share'), mapped network drives, and non-rooted " +
+                "paths are NEVER probed, because opening them would make this machine transmit to a " +
+                "destination named by the evidence (an SMB/WebDAV connect, and on Windows an NTLM " +
+                $"credential exchange). Probing also stops after {MaxTargetProbes} probes or " +
+                $"{TargetProbeTotalBudget.TotalMinutes:0} minutes in this run, whichever comes first. " +
+                "Every LNK that was not probed for any of these reasons carries " +
+                "target_status='undeterminable' with the reason in 'target_status_note' — it is NEVER " +
+                "reported as 'missing'.");
             return;
+        }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{LnkSub}: each LNK's 'target_status' existence check is HOST-ROOTED (tests this " +
-            $"EXAMINER process's own live filesystem view via File.GetAttributes), not the requested " +
-            $"target ('{context.TargetPath}') — there is no raw target-volume existence-probe " +
-            "capability for an arbitrary path. Do not treat target_status as evidence about the " +
-            "target volume when the target is not this machine's own boot volume.");
+            $"{LnkSub}: 'target_status' was NOT PROBED for any LNK in this run. The only existence " +
+            "check available is HOST-ROOTED (it tests this EXAMINER process's own live filesystem view " +
+            "via File.GetAttributes) and the requested target " +
+            $"('{context.TargetPath}') is not this machine's own boot volume — there is no raw " +
+            "target-volume existence-probe capability for an arbitrary path. Every LNK therefore " +
+            "carries target_status='undeterminable' rather than an 'exists'/'missing' verdict that " +
+            "would describe the examiner's machine instead of the evidence.");
     }
 
     private static IReadOnlyList<string> ListFiles(
@@ -146,7 +201,7 @@ internal static class LnkJumpListCollector
     }
 
     private static IReadOnlyList<Fact> CollectLnkFiles(
-        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, string recentDir, CancellationToken ct)
+        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, string recentDir, ProbeBudget budget, CancellationToken ct)
     {
         var facts = new List<Fact>();
         foreach (var file in ListFiles(moduleId, context, recentDir, "*.lnk", LnkSub))
@@ -165,13 +220,13 @@ internal static class LnkJumpListCollector
                 continue;
             }
 
-            facts.Add(BuildFact(moduleId, LnkSub, file, appId: null, entryId: null, parsed));
+            facts.Add(BuildFact(moduleId, context, budget, LnkSub, file, appId: null, entryId: null, parsed));
         }
         return facts;
     }
 
     private static IReadOnlyList<Fact> CollectAutomaticDestinations(
-        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, string dir, CancellationToken ct)
+        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, string dir, ProbeBudget budget, CancellationToken ct)
     {
         var facts = new List<Fact>();
         foreach (var file in ListFiles(moduleId, context, dir, "*.automaticDestinations-ms", AutoDestSub))
@@ -184,7 +239,7 @@ internal static class LnkJumpListCollector
 
             var appId = Path.GetFileNameWithoutExtension(file);
             facts.AddRange(RunCfbParseWithWatchdog(moduleId, context, file, CfbParseDeadline,
-                () => ParseAutomaticDestinationsBody(moduleId, context, file, appId, bytes)));
+                () => ParseAutomaticDestinationsBody(moduleId, context, budget, file, appId, bytes)));
         }
         return facts;
     }
@@ -250,7 +305,7 @@ internal static class LnkJumpListCollector
     /// collector's own thread, and returns its facts into a list scoped to this ONE attempt (never
     /// shared with an abandoned/still-running prior attempt).</summary>
     private static List<Fact> ParseAutomaticDestinationsBody(
-        string moduleId, CollectionContext context, string file, string appId, byte[] bytes)
+        string moduleId, CollectionContext context, ProbeBudget budget, string file, string appId, byte[] bytes)
     {
         var facts = new List<Fact>();
 
@@ -297,7 +352,7 @@ internal static class LnkJumpListCollector
                 if (parsed is null)
                     return; // not every stream need be a shell-link record; skip silently, not an error
 
-                facts.Add(BuildFact(moduleId, AutoDestSub, file, appId, entryId: item.Name, parsed));
+                facts.Add(BuildFact(moduleId, context, budget, AutoDestSub, file, appId, entryId: item.Name, parsed));
             }, recursive: false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -312,7 +367,7 @@ internal static class LnkJumpListCollector
     }
 
     private static IReadOnlyList<Fact> CollectCustomDestinations(
-        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, string dir, CancellationToken ct)
+        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, string dir, ProbeBudget budget, CancellationToken ct)
     {
         var facts = new List<Fact>();
         foreach (var file in ListFiles(moduleId, context, dir, "*.customDestinations-ms", CustomDestSub))
@@ -340,7 +395,7 @@ internal static class LnkJumpListCollector
                 if (parsed is null)
                     continue;
 
-                facts.Add(BuildFact(moduleId, CustomDestSub, file, appId, entryId: (entryIndex++).ToString(), parsed));
+                facts.Add(BuildFact(moduleId, context, budget, CustomDestSub, file, appId, entryId: (entryIndex++).ToString(), parsed));
             }
         }
         return facts;
@@ -398,10 +453,43 @@ internal static class LnkJumpListCollector
         return true;
     }
 
-    private static Fact BuildFact(
-        string moduleId, string sub, string sourceFile, string? appId, string? entryId, LnkParser.Parsed parsed)
+    private static string? NotProbedReason(CollectionContext context, string? targetPath, ProbeBudget budget)
     {
-        var liveness = parsed.TargetPath is null
+        if (targetPath is null)
+            return null;
+
+        if (!WindowsHiveAccess.IsTargetHostBootVolume(
+                context.TargetPath, Environment.GetFolderPath(Environment.SpecialFolder.Windows)))
+            return "NOT PROBED. The only existence check available here is host-rooted (it tests this " +
+                   "EXAMINER process's own live filesystem), and the requested target is not this " +
+                   "machine's own boot volume — so a probe result would describe the examiner's " +
+                   "machine, not the evidence. Reported as undeterminable rather than fabricating an " +
+                   "'exists'/'missing' verdict about a volume that was never asked.";
+
+        if (!IsProbeableLocalPath(targetPath))
+            return "NOT PROBED. This target path is a UNC/network share, a mapped network drive, or " +
+                   "not a rooted local drive-letter path. A LNK's target path is seized-media content " +
+                   "and therefore attacker-controllable: probing it would have made this machine open " +
+                   "a connection to a destination named by the evidence (an SMB/WebDAV connect, and on " +
+                   "Windows an NTLM credential exchange with whatever answers). No packet was emitted " +
+                   "and no verdict is asserted — reported as undeterminable, never as 'missing'.";
+
+        if (!budget.TryConsume())
+            return $"NOT PROBED. The per-scan existence-probe budget ({MaxTargetProbes} probes or " +
+                   $"{TargetProbeTotalBudget.TotalMinutes:0} minutes, whichever comes first) was " +
+                   "already spent by earlier LNKs in this run — the cap exists so a planted folder of " +
+                   "LNKs pointing at unreachable paths cannot stall the scan. Reported as " +
+                   "undeterminable, never as 'missing'.";
+
+        return null;
+    }
+
+    private static Fact BuildFact(
+        string moduleId, CollectionContext context, ProbeBudget budget, string sub, string sourceFile, string? appId, string? entryId, LnkParser.Parsed parsed)
+    {
+        var notProbedReason = NotProbedReason(context, parsed.TargetPath, budget);
+
+        var liveness = parsed.TargetPath is null || notProbedReason is not null
             ? (TargetLiveness?)null
             : ProbeTargetLiveness(parsed.TargetPath, TargetProbeDeadline);
 
@@ -416,7 +504,7 @@ internal static class LnkJumpListCollector
                 TargetLiveness.Present => "exists",
                 TargetLiveness.Missing => "missing",
                 TargetLiveness.Undeterminable => "undeterminable",
-                _ => null, // no target_path recorded — nothing to check
+                _ => parsed.TargetPath is null ? null : "undeterminable",
             },
             ["target_status_note"] = liveness switch
             {
@@ -424,6 +512,7 @@ internal static class LnkJumpListCollector
                     "Existence could not be determined (permission error, unreachable network path, " +
                     $"removed volume, or the {TargetProbeDeadline.TotalSeconds:0}s probe timed out) — " +
                     "NOT reported as deleted; under-reporting is preferred to fabricating a deletion.",
+                null => notProbedReason,
                 _ => null,
             },
             ["drive_type"] = parsed.DriveType,

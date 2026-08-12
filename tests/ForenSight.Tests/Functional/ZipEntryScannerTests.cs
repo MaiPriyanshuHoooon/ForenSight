@@ -25,6 +25,51 @@ public sealed class ZipEntryScannerTests
         return path;
     }
 
+    private static string WriteCentralDirectoryBomb(string dir, string name, int records)
+    {
+        var path = Path.Combine(dir, name);
+        using var fs = File.Create(path);
+
+        var record = new byte[46];
+        record[0] = 0x50; record[1] = 0x4B; record[2] = 0x01; record[3] = 0x02;
+        for (var i = 0; i < records; i++)
+            fs.Write(record);
+
+        var eocd = new byte[22];
+        eocd[0] = 0x50; eocd[1] = 0x4B; eocd[2] = 0x05; eocd[3] = 0x06;
+        eocd[10] = 0x01;
+        BitConverter.GetBytes((uint)(records * 46)).CopyTo(eocd, 12);
+        BitConverter.GetBytes(0u).CopyTo(eocd, 16);
+        fs.Write(eocd);
+
+        return path;
+    }
+
+    [Fact]
+    public void CentralDirectoryBomb_IsSkippedWholeAndDisclosed_NotMaterialisedIntoMemory()
+    {
+        using var dir = new TempDirectory();
+        var path = WriteCentralDirectoryBomb(dir.Path, "bomb.zip", 200_000);
+        var footprint = new FootprintLog();
+
+        var fact = ZipEntryScanner.Scan("test.module", path, footprint);
+
+        Assert.Null(fact);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("record hard ceiling"));
+    }
+
+    [Fact]
+    public void ArchiveWithACentralDirectoryUnderTheCeiling_IsStillListedNormally()
+    {
+        using var dir = new TempDirectory();
+        var path = WriteZip(dir.Path, "ordinary.zip", new[] { "a.txt", "b/c.txt" });
+
+        var fact = ZipEntryScanner.Scan("test.module", path, new FootprintLog());
+
+        Assert.NotNull(fact);
+        Assert.Equal("2", fact!.Fields["listed_entry_count"]);
+    }
+
     [Fact]
     public void NormalZip_ListsAllEntryNamesAndCounts()
     {
@@ -176,12 +221,13 @@ public sealed class ZipEntryScannerTests
 
         Assert.NotNull(fact);
         Assert.Equal("5", fact!.Fields["listed_entry_count"]);
-        var entries = fact.Fields["entries"]!;
-        Assert.Contains("etc/passwd", entries);
-        Assert.Contains("etc/shadow", entries);
-        Assert.Contains("SAM", entries);
-        Assert.DoesNotContain(entries, char.IsControl);
-        Assert.Contains('�', entries);
+        var entries = fact.Fields["entries"]!.Split('\n');
+        Assert.Equal(5, entries.Length);
+        Assert.Contains(entries, e => e.Contains("etc/passwd"));
+        Assert.Contains(entries, e => e.Contains("etc/shadow"));
+        Assert.Contains(entries, e => e.Contains("SAM"));
+        Assert.All(entries, e => Assert.DoesNotContain(e, char.IsControl));
+        Assert.Contains(entries, e => e.Contains('�'));
 
         var after = SnapshotTree(dir.Path);
         var newEntries = after.Except(before.Append(Path.Combine(dir.Path, "hostile.zip"))).ToList();

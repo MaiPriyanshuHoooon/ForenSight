@@ -8,7 +8,7 @@ One short line per item, no jargon. The full technical detail for every line her
 | | |
 |---|---|
 | Gateways designed + built | **17 of 18** — only "Encrypted-Content Sweep" is still waiting on your approval |
-| Features **finished** | **22** |
+| Features **finished** | **31** |
 | Features **deliberately skipped** | **1** |
 | Features **still to build** | **100** |
 | Things we will **never** build | **5** |
@@ -18,9 +18,18 @@ Of the 100 left:
 | | How many | What it means |
 |---|---|---|
 | 🔥 Must fix | **7** | Either broken today, or blocking something we claim the tool does |
-| 🟠 Important | **23** | A real thing a top-tier tool does and we don't |
-| 🟡 Nice to have | **43** | Makes existing features deeper or tougher |
-| 🔵 Polish | **27** | Small, cosmetic, or defensive-only |
+| 🟠 Important | **15** | A real thing a top-tier tool does and we don't |
+| 🟡 Nice to have | **48** | Makes existing features deeper or tougher |
+| 🔵 Polish | **30** | Small, cosmetic, or defensive-only |
+
+**Latest: the OUTRIDER catch-up list (A9–A13) is done, 13 Aug.** Nine features closed — but the
+review and audit opened nine new smaller items, which is why the total didn't drop. That's normal
+and it's the process working: the gates found **9 serious bugs that all the tests passed straight
+over.**
+
+> ⚠️ **The biggest gap isn't in this list.** Nearly all the Windows and Linux code has **never once
+> been run on Windows or Linux** — everything so far was built on a Mac. That's what the VM testing
+> is for: see **`VM-TEST-PLAN.md`**.
 
 Three of the 🔥 are **paused on your instruction** and won't be picked up without you saying so.
 Two more aren't coding at all — they're the signing keys and the databases, which have to be done
@@ -40,13 +49,24 @@ outside this repo.
 
 ## 🟠 Important (23)
 
-**The OUTRIDER catch-up list — this is what we're building now:**
+**The OUTRIDER catch-up list — ALL DONE, 13 Aug:**
 
-- [ ] **A9** Camera make/model/owner from photos, so you can tie an image to a device.
-- [ ] **A10** Mark a shortcut whose real file has been deleted or moved.
-- [ ] **A11** A "what we looked for" table in the report — so it's clear what was *not* searched.
-- [ ] **A12** A header showing how many files were scanned and how long it took.
-- [ ] **A13a** Whole-word-only keyword matching (so "cat" stops matching "category").
+- [x] **A9** Camera make/model/owner from photos ✅ *proved on two real photos — iPhone 15 Pro and OnePlus Nord CE 2.* One limit: shown only on already-flagged images, and the report now says so out loud.
+- [x] **A10** Mark a shortcut whose real file has been deleted or moved ⚠️ *Windows-only — needs the VM.*
+- [x] **A11** A "what we looked for" table ✅ *including what we did NOT look for, which is the whole point of it.*
+- [x] **A12** A header showing how much was scanned and how long it took ✅
+- [x] **A13a** Whole-word-only keyword matching — **was already built.** It's the default; a list named `something.substr.txt` opts back into loose matching. The row was wrong, not the code.
+- [x] **A13b** List filenames inside ZIPs without opening them ✅ *read 3 real archives on this Mac.*
+- [x] **A13c** Wi-Fi networks in range ⚠️ *impossible on modern macOS without popping a permission box on the seized machine — so Windows/Linux only, and the report explains why.*
+- [x] **A13d** Firewall settings ✅ *matches what this Mac actually reports.*
+- [x] **A13e** Windows services, including dodgy-looking install paths ⚠️ *Windows-only — needs the VM.*
+
+**New, small items the review and audit turned up (details in `BACKLOG.md`):**
+
+- [ ] **net-1** The tool quietly asks an internet server for your public IP on every live scan, and nothing lets you turn that off. 🟠
+- [ ] **rpt-5 / rpt-6** Camera info only appears on flagged images; the settings table is missing two options. 🟡
+- [ ] **core-4** Three near-identical text-cleaning functions, and the weakest one is the most used. 🟡
+- [ ] Four smaller ones — very large ZIPs now skipped, Linux multi-antenna Wi-Fi, two silent-empty edge cases. 🟡🔵
 
 **Everything else in this tier:**
 
@@ -73,7 +93,7 @@ outside this repo.
 
 Depth and hardening. Nothing here is broken — it's existing features going further.
 
-- [ ] **A13b–A13e** ZIP contents by filename · currently-visible Wi-Fi · firewall settings · Windows services list.
+- [x] **A13b–A13e** — all built 13 Aug, listed above.
 - [ ] **#1-3, #6-4** Mac facts are gathered by running small system commands; doing it natively would leave fewer traces.
 - [ ] **#2-2, #2-3** Browser cache/local-storage depth; Mac/Linux reads still touch file timestamps.
 - [ ] **#3-1** Let a lab supply its own file-category rules.
