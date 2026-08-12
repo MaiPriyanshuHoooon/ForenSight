@@ -84,7 +84,7 @@ be built. Every other row is queued for the feature-completion pass.
 
 | Feature | What it does | Technical requirement | Priority |
 |---|---|---|---|
-| ⚫ Active network sweep | Finds other devices on the suspect's network | `--active-network-sweep` **exists but does nothing**. Needs real subnet discovery (emits packets — must be disclosed). Passive ARP-cache read is all that runs today | 🟠 High |
+| ✅ Active network sweep | Finds other devices on the suspect's network | ~~`--active-network-sweep` **exists but does nothing**~~ **BUILT A8 2026-08-12** — UDP-probe-then-re-read-ARP subnet discovery, `discovery_method` provenance on every fact, interface-type allowlist so VPN/overlay NICs cannot be swept, full footprint disclosure incl. CIDR + interface + probed/accepted/refused counts + the host's own ARP-cache mutation | 🟠 High |
 | ⚫ Windows/Linux screenshot | Captures what was on screen at seizure | Only macOS captures. Windows and Linux accept the flag and disclose it as inert | 🟡 Medium |
 | 🟡 Windows process detail | Shows the full command line and owning user of each running process | Populate cmdline + owner fields; extend socket tables past IPv4-only | 🟠 High |
 | 🟡 macOS native live reads | Lists processes and connections without helper programs | libproc P/Invoke instead of `lsof`/`ps`/`arp` shell-outs (struct-layout risk is why it was deferred) | 🟡 Medium |

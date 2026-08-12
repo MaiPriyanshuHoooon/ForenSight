@@ -228,13 +228,11 @@ internal static class LinuxLiveIocCollector
         return map;
     }
 
-    // ---- Connected Devices (ARP) — passive read only (§6 Q2) --------------------------------
-
-    private static IReadOnlyList<Fact> CollectArp(string moduleId, CollectionContext context)
+    private static IReadOnlyList<Fact>? CollectArp(string moduleId, CollectionContext context)
     {
         var content = TryReadSmallFile("/proc/net/arp");
         if (content is null)
-            return Array.Empty<Fact>();
+            return null;
 
         var oui = OuiLookup.Load(moduleId, context);
         var facts = new List<Fact>();

@@ -171,13 +171,11 @@ internal static class WindowsLiveIocCollector
         return facts;
     }
 
-    // ---- Connected Devices (ARP) — passive read only (§6 Q2) --------------------------------
-
-    private static IReadOnlyList<Fact> CollectArp(string moduleId, CollectionContext context)
+    private static IReadOnlyList<Fact>? CollectArp(string moduleId, CollectionContext context)
     {
         var raw = WindowsLiveIocInterop.TryGetIpNetTable();
         if (raw is null)
-            return Array.Empty<Fact>();
+            return null;
 
         var oui = OuiLookup.Load(moduleId, context);
         var facts = new List<Fact>();

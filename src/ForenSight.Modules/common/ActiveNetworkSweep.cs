@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -5,57 +6,50 @@ using ForenSight.Core;
 
 namespace ForenSight.Modules.Common;
 
-/// <summary>
-/// OS-agnostic implementation of the Live/IoC §0.2 active subnet sweep (docs/gateways/live-ioc.md
-/// §6 Q2, LOCKED). No raw ARP crafting: it sends one UDP datagram per candidate host to a closed
-/// discard port so the OS's own IP stack performs ARP resolution as a side effect, then hands the
-/// re-read of the passive ARP cache back to the caller for diffing. Never reads a reply. Never
-/// performs reverse-DNS or any other name resolution — LAN-local only (locked constraint).
-///
-/// Shared by all three per-OS Live/IoC collectors — each keeps owning its own passive-cache read
-/// + parser (<c>CollectArpAsync</c>/<c>CollectArp</c>); this type owns only the flag/eligibility
-/// gate, the probe emission, the settle wait, and the pre/post diff + <c>discovery_method</c>
-/// tagging that is identical regardless of OS.
-/// </summary>
 internal static class ActiveNetworkSweep
 {
     private const int MaxSweptAddresses = 1024;
     private const int MinAllowedPrefixLength = 24;
+    private const int MaxHostRangePrefixLength = 30;
     private const int DiscardPort = 9;
     private static readonly TimeSpan SettleDelay = TimeSpan.FromMilliseconds(1500);
 
-    internal readonly record struct SweepOutcome(bool Ran, IReadOnlyList<string> SubnetsCidr, int DatagramsSent, string? SkippedReason);
+    internal readonly record struct SweptSubnet(string Cidr, string InterfaceName)
+    {
+        public override string ToString() => $"{Cidr} on {InterfaceName}";
+    }
 
-    /// <summary>
-    /// Runs the whole sub-artifact: reads the passive ARP cache via <paramref name="readPassiveArpCache"/>
-    /// once as the pre-sweep baseline, and — only when the flag is on, the target is the live host,
-    /// and at least one eligible /24-or-narrower IPv4 interface exists — probes the subnet(s), waits
-    /// for the cache to settle, re-reads the SAME passive path, and diffs. Every fact returned carries
-    /// a <c>discovery_method</c> field: <c>passive_arp_cache</c> for anything present before the sweep,
-    /// <c>active_sweep</c> for anything that only appeared afterward. Always footprint-discloses why
-    /// the sweep ran or was skipped — never a silent no-op.
-    /// </summary>
+    internal readonly record struct SweepOutcome(bool Ran, IReadOnlyList<SweptSubnet> Subnets, int DatagramsSent, string? SkippedReason);
+
     public static async Task<IReadOnlyList<Fact>> CollectConnectedDevicesAsync(
         CollectionContext context,
         string moduleId,
-        Func<Task<IReadOnlyList<Fact>>> readPassiveArpCache,
+        Func<Task<IReadOnlyList<Fact>?>> readPassiveArpCache,
         CancellationToken ct)
     {
         var pre = await readPassiveArpCache();
+        if (pre is null)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: ARP-cache read failed — the passive_arp_cache/active_sweep provenance diff cannot " +
+                "be trusted for this pass; any device reported below is conservatively tagged " +
+                "passive_arp_cache rather than risking a false active_sweep attribution.");
 
         var outcome = await RunAsync(context, moduleId, ct);
         if (!outcome.Ran)
-            return Tag(pre, "passive_arp_cache");
+            return pre is null ? Array.Empty<Fact>() : Tag(pre, "passive_arp_cache");
 
         var post = await readPassiveArpCache();
-        return MergeAndTag(pre, post);
+        if (post is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: post-sweep ARP-cache re-read failed — cannot confirm which devices, if any, the " +
+                "sweep surfaced; falling back to the pre-sweep snapshot only.");
+            return pre is null ? Array.Empty<Fact>() : Tag(pre, "passive_arp_cache");
+        }
+
+        return pre is null ? Tag(post, "passive_arp_cache") : MergeAndTag(pre, post);
     }
 
-    /// <summary>Everything <see cref="CollectConnectedDevicesAsync"/> does with a pre- and
-    /// post-sweep passive read, pulled out so it is unit-testable with synthetic facts instead of
-    /// a real probe run. A device present pre-sweep stays <c>passive_arp_cache</c> even if it is
-    /// also in <paramref name="post"/>; only a device that is NEW in <paramref name="post"/> is
-    /// <c>active_sweep</c> — an entry that legitimately vanished between reads is not dropped.</summary>
     internal static IReadOnlyList<Fact> MergeAndTag(IReadOnlyList<Fact> pre, IReadOnlyList<Fact> post)
     {
         var preKeys = pre.Select(ArpKey).ToHashSet();
@@ -71,9 +65,10 @@ internal static class ActiveNetworkSweep
         facts.Select(f => f with { Fields = new Dictionary<string, string?>(f.Fields) { ["discovery_method"] = discoveryMethod } })
              .ToList();
 
-    /// <summary>Gate + probe stage only (no ARP read). Always footprint-logs the outcome —
-    /// which reason it skipped for, or the CIDR(s)/datagram count/timestamp when it ran.</summary>
-    internal static async Task<SweepOutcome> RunAsync(CollectionContext context, string moduleId, CancellationToken ct)
+    internal static async Task<SweepOutcome> RunAsync(
+        CollectionContext context, string moduleId, CancellationToken ct,
+        Func<(IReadOnlyList<IPAddress> Targets, IReadOnlyList<SweptSubnet> Subnets, bool SawTooWide, bool SawNoHostRange)>? forcedEnumeration = null,
+        Func<IReadOnlyList<IPAddress>, CancellationToken, Task<(int Attempted, int Accepted)>>? forcedProbeSender = null)
     {
         if (!context.ActiveNetworkSweepOptIn)
             return Skip(context, moduleId, "flag off — --active-network-sweep was not set");
@@ -83,31 +78,62 @@ internal static class ActiveNetworkSweep
                 "non-live target — Lab Mode targets a mounted image/export, not the live host; sweeping " +
                 "would probe the examiner's own LAN and misattribute discovered devices to the seized device");
 
-        var (targets, subnets, sawEligibleInterface) = EnumerateTargets(context, moduleId);
+        var (targets, subnets, sawTooWide, sawNoHostRange) = forcedEnumeration is not null
+            ? forcedEnumeration()
+            : EnumerateTargets();
 
         if (targets.Count == 0)
-            return Skip(context, moduleId, sawEligibleInterface
-                ? "prefix too wide — every eligible interface's subnet is wider than /24 (would emit too " +
-                  "many packets); refused, not attempted"
-                : "no eligible interface — no Up, non-loopback, non-tunnel, non-link-local IPv4 interface " +
-                  "with a /24-or-narrower prefix was found");
+        {
+            if (sawTooWide)
+                return Skip(context, moduleId,
+                    "prefix too wide — every eligible interface's subnet is wider than /24 (would emit too " +
+                    "many packets); refused, not attempted");
+            if (sawNoHostRange)
+                return Skip(context, moduleId,
+                    "no usable host range — every eligible interface's subnet is /31 or /32 (point-to-point " +
+                    "sized, no other host addresses to probe)");
+            return Skip(context, moduleId,
+                "no eligible interface — no Up Ethernet/Wi-Fi interface with a non-link-local IPv4 " +
+                "/24-to-/30 address was found (VPN/tunnel/virtual interfaces are never eligible, allowlist, " +
+                "not blacklist)");
+        }
 
         if (targets.Count > MaxSweptAddresses)
             return Skip(context, moduleId,
                 $"cap exceeded — {targets.Count} candidate addresses exceeds the {MaxSweptAddresses}-address " +
                 "hard cap (belt-and-suspenders alongside the /24 prefix limit)");
 
-        var sent = await SendProbesAsync(targets, ct);
+        var (attempted, accepted) = forcedProbeSender is not null
+            ? await forcedProbeSender(targets, ct)
+            : await SendProbesAsync(targets, ct);
+
+        if (attempted == 0)
+            return Skip(context, moduleId,
+                "no datagram attempted — the local IP stack refused to create the UDP socket (sandbox/" +
+                "entitlement denial, or IPv4 unavailable) or the run was cancelled before the first probe; " +
+                "zero addresses were probed, so nothing was emitted onto the LAN and no device in this pass " +
+                "may be attributed to the sweep");
+
+        var subnetList = string.Join(", ", subnets.Select(s => s.ToString()));
+        context.Footprint.Record(FootprintKind.Network, moduleId,
+            $"Live/IoC active sweep RAN: subnet(s) {subnetList} swept, {attempted} address(es) " +
+            $"probed on port {DiscardPort} (discard, no reply read), of which {accepted} UDP datagram(s) were " +
+            $"accepted by the local IP stack and {attempted - accepted} were refused by it (EHOSTUNREACH/ENOBUFS " +
+            "— the normal result when a neighbour entry for that address already exists but is unresolved, e.g. " +
+            "from an earlier sweep in this same investigation). Each attempted address causes the local IP " +
+            "stack to solicit that address unless the send failed before reaching the wire, so probed addresses " +
+            "are potentially observable by anything on that LAN segment. No reverse-DNS or other name " +
+            "resolution was performed. This also causes the seized host's OWN ARP/neighbour cache to gain or " +
+            $"refresh an entry — resolved or (incomplete) — for each of the {attempted} probed address(es) " +
+            $"across {subnetList}; any entry left (incomplete) is a non-answering address the tool itself " +
+            "created and is NOT evidence of prior target activity. Any device tagged active_sweep in the " +
+            "resulting facts is one that first appeared in the cache during or after this window — that is " +
+            "temporal correlation with the sweep, not proof the sweep caused it; ordinary background traffic " +
+            $"in the same ~1.5s window would be indistinguishable. Timestamp: {DateTimeOffset.UtcNow:O}.");
 
         await Task.Delay(SettleDelay, ct);
 
-        context.Footprint.Record(FootprintKind.Network, moduleId,
-            $"Live/IoC active sweep RAN: subnet(s) {string.Join(", ", subnets)} swept, {sent} UDP datagram(s) " +
-            $"emitted to port {DiscardPort} (discard, no reply read) — these packets reached machines beyond " +
-            "the seized host and are observable by anything on that LAN segment. No reverse-DNS or other " +
-            $"name resolution was performed. Timestamp: {DateTimeOffset.UtcNow:O}.");
-
-        return new SweepOutcome(true, subnets, sent, null);
+        return new SweepOutcome(true, subnets, accepted, null);
     }
 
     private static SweepOutcome Skip(CollectionContext context, string moduleId, string reason)
@@ -115,43 +141,48 @@ internal static class ActiveNetworkSweep
         context.Footprint.Record(FootprintKind.Network, moduleId,
             $"Live/IoC active sweep NOT run — {reason}. Passive ARP-cache read is the only connected-device " +
             "surface for this pass.");
-        return new SweepOutcome(false, Array.Empty<string>(), 0, reason);
+        return new SweepOutcome(false, Array.Empty<SweptSubnet>(), 0, reason);
     }
 
-    private static async Task<int> SendProbesAsync(IReadOnlyList<IPAddress> targets, CancellationToken ct)
+    private static async Task<(int Attempted, int Accepted)> SendProbesAsync(IReadOnlyList<IPAddress> targets, CancellationToken ct)
     {
         var payload = new byte[] { 0 };
-        var sent = 0;
+        var attempted = 0;
+        var accepted = 0;
         try
         {
             using var socket = new UdpClient(AddressFamily.InterNetwork);
             foreach (var target in targets)
             {
+                if (ct.IsCancellationRequested)
+                    break;
                 try
                 {
+                    attempted++;
                     await socket.SendAsync(payload, new IPEndPoint(target, DiscardPort), ct);
-                    sent++;
+                    accepted++;
                 }
                 catch (SocketException)
                 {
-                    // One unreachable/refused host degrades that one probe, never the sweep (§4).
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
                 }
             }
         }
-        catch (SocketException)
+        catch (Exception)
         {
-            // Socket could not be created at all (e.g. sandboxed/no network capability) — degrade
-            // to whatever was already sent (0) rather than throw.
         }
-        return sent;
+        return (attempted, accepted);
     }
 
-    private static (IReadOnlyList<IPAddress> Targets, IReadOnlyList<string> Subnets, bool SawEligibleInterface) EnumerateTargets(
-        CollectionContext context, string moduleId)
+    private static (IReadOnlyList<IPAddress> Targets, IReadOnlyList<SweptSubnet> Subnets, bool SawTooWide, bool SawNoHostRange) EnumerateTargets()
     {
         var targets = new List<IPAddress>();
-        var subnets = new List<string>();
-        var sawEligibleInterface = false;
+        var subnets = new List<SweptSubnet>();
+        var sawTooWide = false;
+        var sawNoHostRange = false;
 
         NetworkInterface[] interfaces;
         try
@@ -160,17 +191,14 @@ internal static class ActiveNetworkSweep
         }
         catch (NetworkInformationException)
         {
-            return (targets, subnets, sawEligibleInterface);
+            return (targets, subnets, sawTooWide, sawNoHostRange);
         }
 
         foreach (var nic in interfaces)
         {
             if (nic.OperationalStatus != OperationalStatus.Up)
                 continue;
-            if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel or NetworkInterfaceType.Ppp)
-                continue;
-            if (nic.Name.StartsWith("utun", StringComparison.OrdinalIgnoreCase) ||
-                nic.Name.StartsWith("tun", StringComparison.OrdinalIgnoreCase))
+            if (nic.NetworkInterfaceType is not (NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211))
                 continue;
 
             IPInterfaceProperties props;
@@ -190,21 +218,27 @@ internal static class ActiveNetworkSweep
                 if (IsLinkLocal(ua.Address))
                     continue;
 
-                sawEligibleInterface = true;
-
-                if (ua.PrefixLength < MinAllowedPrefixLength || ua.PrefixLength > 32)
+                if (ua.PrefixLength < MinAllowedPrefixLength)
+                {
+                    sawTooWide = true;
                     continue;
+                }
+                if (ua.PrefixLength > MaxHostRangePrefixLength)
+                {
+                    sawNoHostRange = true;
+                    continue;
+                }
 
                 var cidr = ComputeCidr(ua.Address, ua.PrefixLength);
-                if (subnets.Contains(cidr))
-                    continue; // already queued via another interface sharing the subnet
+                if (subnets.Any(s => s.Cidr == cidr))
+                    continue;
 
-                subnets.Add(cidr);
+                subnets.Add(new SweptSubnet(cidr, nic.Name));
                 targets.AddRange(EnumerateHosts(ua.Address, ua.PrefixLength));
             }
         }
 
-        return (targets, subnets, sawEligibleInterface);
+        return (targets, subnets, sawTooWide, sawNoHostRange);
     }
 
     private static bool IsLinkLocal(IPAddress address)
@@ -213,17 +247,15 @@ internal static class ActiveNetworkSweep
         return b.Length == 4 && b[0] == 169 && b[1] == 254;
     }
 
-    private static uint ToUInt32(IPAddress address)
+    private static uint ToUInt32(IPAddress address) => BinaryPrimitives.ReadUInt32BigEndian(address.GetAddressBytes());
+
+    private static IPAddress FromUInt32(uint value)
     {
-        var b = address.GetAddressBytes();
-        return (uint)((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]);
+        Span<byte> bytes = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(bytes, value);
+        return new IPAddress(bytes);
     }
 
-    private static IPAddress FromUInt32(uint value) =>
-        new(new[] { (byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value });
-
-    // internal (not private): lets a synthetic test cover the CIDR/host-range math directly,
-    // without needing a real NetworkInterface — see ActiveNetworkSweepTests.
     internal static string ComputeCidr(IPAddress address, int prefixLength)
     {
         var mask = prefixLength == 0 ? 0u : 0xFFFFFFFFu << (32 - prefixLength);
@@ -233,8 +265,8 @@ internal static class ActiveNetworkSweep
 
     internal static IEnumerable<IPAddress> EnumerateHosts(IPAddress address, int prefixLength)
     {
-        if (prefixLength is < MinAllowedPrefixLength or > 30)
-            yield break; // /31 and /32 have no usable other-host range
+        if (prefixLength is < MinAllowedPrefixLength or > MaxHostRangePrefixLength)
+            yield break;
 
         var mask = 0xFFFFFFFFu << (32 - prefixLength);
         var self = ToUInt32(address);

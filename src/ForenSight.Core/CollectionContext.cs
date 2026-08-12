@@ -48,15 +48,6 @@ public sealed class CollectionContext
     /// requirement disclosed in the report, not enforced here (CLI <c>--bitlocker-recovery-key</c>).</summary>
     public bool BitLockerRecoveryKeyOptIn { get; init; }
 
-    /// <summary>Opt-in flag for the Live/IoC §0.2 active subnet discovery (docs/gateways/live-ioc.md
-    /// §6 Q2, LOCKED). OFF by default — passive ARP-cache read is always what runs otherwise. When
-    /// set AND the target is the live host (never in <see cref="LabMode"/>) AND at least one eligible
-    /// /24-or-narrower IPv4 interface is Up, <c>ActiveNetworkSweep</c> sends one UDP datagram per
-    /// candidate host to a closed discard port (no raw ARP crafting, no reply read, no reverse-DNS),
-    /// waits ~1.5s for the cache to settle, then re-reads the SAME passive path and diffs — every
-    /// "Connected Devices (ARP)" fact carries a <c>discovery_method</c> of <c>passive_arp_cache</c> or
-    /// <c>active_sweep</c>. Every run/skip is footprint-disclosed, including the CIDR(s) swept and
-    /// datagram count when it runs (CLI <c>--active-network-sweep</c>).</summary>
     public bool ActiveNetworkSweepOptIn { get; init; }
 
     /// <summary>Opt-in for the Live/IoC §0.2 desktop screenshot (docs/gateways/live-ioc.md §6 Q5).

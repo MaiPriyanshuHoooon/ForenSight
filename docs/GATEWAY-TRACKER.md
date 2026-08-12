@@ -132,7 +132,7 @@ pass after every gateway is reviewed.
 - [ ] 🟡 macOS live collection is CLI-based (`lsof`/`ps`/`arp`), not libproc P/Invoke
 - [ ] 🟡 Windows: process cmdline/owning-user unpopulated; sockets IPv4-only
 - ⚫ Screenshot inert on Windows & Linux
-- ⚫ `--active-network-sweep` flag exists, unimplemented
+- ✅ `--active-network-sweep` implemented (A8, 2026-08-12) — §6 Q2 opt-in active subnet discovery, real-host verified, three gates run
 - [ ] 🟡 macOS login-items persistence unenumerated (NSKeyedArchiver)
 - [ ] 🟡 Linux `USER_HZ=100` assumed, not read from system
 - ➖ Live process-memory scanning, deep malware classification/sandboxing — **permanent hard boundary**

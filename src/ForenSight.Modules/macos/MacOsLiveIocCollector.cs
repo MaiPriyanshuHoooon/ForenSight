@@ -172,14 +172,13 @@ internal static class MacOsLiveIocCollector
                 ["owner_status"] = r.Pid is not null ? "resolved" : "degraded/unknown",
             });
 
-    // ---- Connected Devices (ARP) — passive `arp -an` read (§6 Q2); ActiveNetworkSweep.cs layers
-    // the opt-in probe + diff on top of this same read, tagging discovery_method -----------------
-
-    private static async Task<IReadOnlyList<Fact>> CollectArpAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    private static async Task<IReadOnlyList<Fact>?> CollectArpAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
         var (exit, stdOut, _) = await ProcessRunner.RunAsync(
             ArpPath, new[] { "-an" }, moduleId, "Connected Devices (ARP)", context.Footprint, ct, DefaultTimeout);
-        if (exit != 0 || string.IsNullOrWhiteSpace(stdOut))
+        if (exit != 0)
+            return null;
+        if (string.IsNullOrWhiteSpace(stdOut))
             return Array.Empty<Fact>();
 
         var oui = OuiLookup.Load(moduleId, context);

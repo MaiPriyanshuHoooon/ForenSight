@@ -425,7 +425,17 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         // Contain any failure to stderr + non-zero exit. An unhandled exception would abort
         // the process and let the OS crash reporter (e.g. macOS CrashReporter) write an .ips
         // file onto the target machine — a forbidden write. Write NOTHING but stderr here.
-        Console.Error.WriteLine($"scan failed: {ex.GetType().Name}: {ex.Message}");
+        Console.Error.WriteLine(ex is OperationCanceledException
+            ? "scan cancelled before completion — no report was generated for this run."
+            : $"scan failed: {ex.GetType().Name}: {ex.Message}");
+
+        var partialFootprint = Path.Combine(parseResult.GetValue(outputOption)!, "footprint.json");
+        if (File.Exists(partialFootprint))
+            Console.Error.WriteLine(
+                $"PARTIAL footprint log written to {partialFootprint} — it discloses every side effect " +
+                "(spawned children, elevation, network emissions) ForenSight had caused up to the moment " +
+                "this run stopped, and its final entry marks the run as incomplete. Retain it with the case: " +
+                "an interrupted scan still owes a disclosure record.");
         return 1;
     }
 });

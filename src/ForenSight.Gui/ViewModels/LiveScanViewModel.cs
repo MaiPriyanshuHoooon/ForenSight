@@ -353,10 +353,16 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         }
         catch (OperationCanceledException)
         {
+            var partialFootprint = Path.Combine(output, "footprint.json");
+            var footprintWritten = File.Exists(partialFootprint);
             Dispatcher.UIThread.Post(() =>
             {
                 IsRunning = false;
-                LogLines.Add("Scan cancelled by operator.");
+                LogLines.Add("Scan cancelled by operator — no report was generated for this run.");
+                if (footprintWritten)
+                    LogLines.Add($"PARTIAL footprint log written to {partialFootprint} — it discloses every side " +
+                        "effect (spawned children, elevation, network emissions) caused before the cancellation, " +
+                        "and its final entry marks the run as incomplete. Retain it with the case.");
             });
         }
         catch (Exception ex)

@@ -118,109 +118,60 @@ public static class ScanRunner
         using var ownedStore = store is null ? new EphemeralFactStore() : null;
         var factStore = store ?? ownedStore!;
 
-        var context = new CollectionContext
+        try
         {
-            TargetPath = target,
-            OutputDirectory = output,
-            LabMode = labMode,
-            Progress = progress,
-            Footprint = footprint,
-            SidecarBaseDirectory = sidecar,
-            EncryptionFileTriageEnabled = encryptionFileTriage,
-            BitLockerRecoveryKeyOptIn = bitLockerRecoveryKey,
-            ActiveNetworkSweepOptIn = activeNetworkSweep,
-            ScreenshotOptIn = screenshot,
-            CaptureRamOptIn = captureRam,
-            ContentExtractionEnabled = contentExtraction,
-            CarveUnallocatedOptIn = carveUnallocated,
-            CarveFreeSpaceOnly = carveFreeSpaceOnly,
-            RecoverFileVaultSnapshotsOptIn = recoverFileVaultSnapshots,
-        };
-
-        progress.SetPhase("Initialization");
-
-        var scanStart = DateTimeOffset.UtcNow;
-
-        // Collection phase — every selected collector feeds the SAME store in registry order,
-        // each credited as its own ModuleRun. A collector throwing must not kill the rest of the
-        // run (mirrors the per-analyzer M3 containment below): footprint-log it, drop its (absent)
-        // facts, keep going; a genuine cancellation still propagates. A failed collector is not
-        // credited in ModulesRun, exactly like a failed analyzer.
-        var modulesRun = new List<ModuleRun>();
-        foreach (var module in modules)
-        {
-            // Q8 REDUNDANT re-verification at module dispatch (docs/gateways/licensing.md §7 Q8): not
-            // the launch site, a SECOND crypto check — the gate re-derives the entitlement key from the
-            // licence + live fingerprint and re-runs the AES-256-GCM decryption for THIS module id.
-            // There is no cached "isEntitled" boolean to patch; a jump that skips the launch gate still
-            // hits this per-module crypto gate. A non-entitled/failed module is skipped + disclosed,
-            // never a hard-crash of the whole run.
-            if (!licenseGate.ReVerifyEntitled(module.Id))
+            var context = new CollectionContext
             {
-                footprint.Record(FootprintKind.Other, module.Id,
-                    $"Licence gate: module '{module.Id}' is not entitled by the current licence (tier/LE gate, " +
-                    "re-verified at dispatch) — skipped. Its facts are absent from this report.");
-                continue;
-            }
-
-            progress.SetPhase($"Collecting: {module.DisplayName}");
-            try
-            {
-                var facts = await module.CollectAsync(context, cancellationToken);
-                foreach (var fact in facts)
-                    factStore.Add(fact);
-                modulesRun.Add(new(module.Id, module.DisplayName));
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                footprint.Record(FootprintKind.Other, module.Id,
-                    $"Collector '{module.DisplayName}' failed and was skipped for the rest of this run — " +
-                    $"{ex.GetType().Name}: {ex.Message}. Facts from other collectors are unaffected; " +
-                    "the report still generates.");
-            }
-        }
-
-        // Phase 2 — analyzers over the collected facts. Deliberately a plain "collectors then
-        // analyzers" sequence, not a DAG: every analyzer sees the same immutable snapshot of
-        // collector facts (never each other's findings), so ordering between analyzers can
-        // never matter. Analyzers have zero target access by construction (IAnalyzerModule).
-        if (analyzers.Count > 0)
-        {
-            progress.SetPhase("Analysis");
-
-            // M2(a): every list/hashset/rule an analyzer loads this run resolves relative to this
-            // one directory — logging it once, up front, is what makes the rest of the footprint
-            // log's file-name-only disclosures (SidecarPaths.DisclosureLoad) reproducible: without
-            // the base directory, "loaded known-bad hashset 'malware.txt'" doesn't say WHICH USB.
-            footprint.Record(FootprintKind.Other, "analyzers",
-                $"Analysis phase: sidecar base directory = '{sidecar}' (keywords/, keywords-regex/, " +
-                "hashsets/, yara/, yara-rules/ resolve relative to this — never the target, never the network).");
-
-            var analysisContext = new AnalysisContext
-            {
-                Facts = factStore.All().ToList(),
+                TargetPath = target,
+                OutputDirectory = output,
                 LabMode = labMode,
                 Progress = progress,
                 Footprint = footprint,
                 SidecarBaseDirectory = sidecar,
+                EncryptionFileTriageEnabled = encryptionFileTriage,
+                BitLockerRecoveryKeyOptIn = bitLockerRecoveryKey,
+                ActiveNetworkSweepOptIn = activeNetworkSweep,
+                ScreenshotOptIn = screenshot,
+                CaptureRamOptIn = captureRam,
+                ContentExtractionEnabled = contentExtraction,
+                CarveUnallocatedOptIn = carveUnallocated,
+                CarveFreeSpaceOnly = carveFreeSpaceOnly,
+                RecoverFileVaultSnapshotsOptIn = recoverFileVaultSnapshots,
             };
-            foreach (var analyzer in analyzers)
+
+            progress.SetPhase("Initialization");
+
+            var scanStart = DateTimeOffset.UtcNow;
+
+            // Collection phase — every selected collector feeds the SAME store in registry order,
+            // each credited as its own ModuleRun. A collector throwing must not kill the rest of the
+            // run (mirrors the per-analyzer M3 containment below): footprint-log it, drop its (absent)
+            // facts, keep going; a genuine cancellation still propagates. A failed collector is not
+            // credited in ModulesRun, exactly like a failed analyzer.
+            var modulesRun = new List<ModuleRun>();
+            foreach (var module in modules)
             {
-                // M3: an analyzer throwing (e.g. a quarantined/corrupt sidecar `yara` binary
-                // surfacing a Win32Exception through YaraRunner) must not take the whole run down
-                // AFTER collection already succeeded — the collected facts and report are more
-                // valuable than a hard failure here. Contain per-analyzer, footprint-log, move on;
-                // a genuine cancellation still propagates (never swallowed).
+                // Q8 REDUNDANT re-verification at module dispatch (docs/gateways/licensing.md §7 Q8): not
+                // the launch site, a SECOND crypto check — the gate re-derives the entitlement key from the
+                // licence + live fingerprint and re-runs the AES-256-GCM decryption for THIS module id.
+                // There is no cached "isEntitled" boolean to patch; a jump that skips the launch gate still
+                // hits this per-module crypto gate. A non-entitled/failed module is skipped + disclosed,
+                // never a hard-crash of the whole run.
+                if (!licenseGate.ReVerifyEntitled(module.Id))
+                {
+                    footprint.Record(FootprintKind.Other, module.Id,
+                        $"Licence gate: module '{module.Id}' is not entitled by the current licence (tier/LE gate, " +
+                        "re-verified at dispatch) — skipped. Its facts are absent from this report.");
+                    continue;
+                }
+
+                progress.SetPhase($"Collecting: {module.DisplayName}");
                 try
                 {
-                    var findings = await analyzer.AnalyzeAsync(analysisContext, cancellationToken);
-                    foreach (var finding in findings)
-                        factStore.Add(finding);
-                    modulesRun.Add(new ModuleRun(analyzer.Id, analyzer.DisplayName));
+                    var facts = await module.CollectAsync(context, cancellationToken);
+                    foreach (var fact in facts)
+                        factStore.Add(fact);
+                    modulesRun.Add(new(module.Id, module.DisplayName));
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -228,78 +179,170 @@ public static class ScanRunner
                 }
                 catch (Exception ex)
                 {
-                    footprint.Record(FootprintKind.Other, analyzer.Id,
-                        $"Analyzer '{analyzer.DisplayName}' failed and was skipped for the rest of this run — " +
-                        $"{ex.GetType().Name}: {ex.Message}. Facts already collected/analyzed are unaffected; " +
+                    footprint.Record(FootprintKind.Other, module.Id,
+                        $"Collector '{module.DisplayName}' failed and was skipped for the rest of this run — " +
+                        $"{ex.GetType().Name}: {ex.Message}. Facts from other collectors are unaffected; " +
                         "the report still generates.");
                 }
             }
+
+            // Phase 2 — analyzers over the collected facts. Deliberately a plain "collectors then
+            // analyzers" sequence, not a DAG: every analyzer sees the same immutable snapshot of
+            // collector facts (never each other's findings), so ordering between analyzers can
+            // never matter. Analyzers have zero target access by construction (IAnalyzerModule).
+            if (analyzers.Count > 0)
+            {
+                progress.SetPhase("Analysis");
+
+                // M2(a): every list/hashset/rule an analyzer loads this run resolves relative to this
+                // one directory — logging it once, up front, is what makes the rest of the footprint
+                // log's file-name-only disclosures (SidecarPaths.DisclosureLoad) reproducible: without
+                // the base directory, "loaded known-bad hashset 'malware.txt'" doesn't say WHICH USB.
+                footprint.Record(FootprintKind.Other, "analyzers",
+                    $"Analysis phase: sidecar base directory = '{sidecar}' (keywords/, keywords-regex/, " +
+                    "hashsets/, yara/, yara-rules/ resolve relative to this — never the target, never the network).");
+
+                var analysisContext = new AnalysisContext
+                {
+                    Facts = factStore.All().ToList(),
+                    LabMode = labMode,
+                    Progress = progress,
+                    Footprint = footprint,
+                    SidecarBaseDirectory = sidecar,
+                };
+                foreach (var analyzer in analyzers)
+                {
+                    // M3: an analyzer throwing (e.g. a quarantined/corrupt sidecar `yara` binary
+                    // surfacing a Win32Exception through YaraRunner) must not take the whole run down
+                    // AFTER collection already succeeded — the collected facts and report are more
+                    // valuable than a hard failure here. Contain per-analyzer, footprint-log, move on;
+                    // a genuine cancellation still propagates (never swallowed).
+                    try
+                    {
+                        var findings = await analyzer.AnalyzeAsync(analysisContext, cancellationToken);
+                        foreach (var finding in findings)
+                            factStore.Add(finding);
+                        modulesRun.Add(new ModuleRun(analyzer.Id, analyzer.DisplayName));
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        footprint.Record(FootprintKind.Other, analyzer.Id,
+                            $"Analyzer '{analyzer.DisplayName}' failed and was skipped for the rest of this run — " +
+                            $"{ex.GetType().Name}: {ex.Message}. Facts already collected/analyzed are unaffected; " +
+                            "the report still generates.");
+                    }
+                }
+            }
+            var scanEnd = DateTimeOffset.UtcNow;
+
+            progress.SetPhase("Report Generation");
+
+            var metadata = new ScanMetadata(
+                ToolVersion: "1.0.0",
+                CaseNumber: caseNumber,
+                ScanStartUtc: scanStart,
+                ScanEndUtc: scanEnd,
+                HostOs: context.HostOs,
+                PrivilegeLevel: Environment.IsPrivilegedProcess ? "Elevated (root)" : "Standard (unprivileged)",
+                ModulesRun: modulesRun);
+
+            var allFacts = factStore.All().ToList();
+
+            // Gateway #10 content-index export (docs/gateways/content-search-index.md §6). Runs BEFORE
+            // footprint.json/report.html are written so its footprint disclosures (index path, size, its
+            // own SHA-256, encryption key class, that it holds extracted content at rest) land in BOTH.
+            // Built from the already-materialised fact snapshot — the :memory: store is untouched and still
+            // wipes on Dispose. Lab-gated: the CLI supplies a non-null exporter ONLY on --lab --export-index,
+            // and this belt refuses to export outside Lab Mode regardless (Q3).
+            if (indexExporter is not null)
+            {
+                if (!labMode)
+                {
+                    footprint.Record(FootprintKind.Other, "search.contentindex",
+                        "Content-index export was requested but Lab Mode is off — skipped. The persistent " +
+                        "search index is Lab-Mode-only; no index.db was written.");
+                }
+                else
+                {
+                    progress.SetPhase("Content Index Export");
+                    await indexExporter.ExportAsync(allFacts, metadata, output, footprint, cancellationToken);
+                }
+            }
+
+            // Gateway #16 (docs/gateways/critical-hits-thumbnails.md §5 Option B, §6.1): the Critical Hits
+            // thumbnail pass. Strictly AFTER every analyzer (severity is final — a collector never knows it)
+            // and BEFORE facts.json/report.html are serialized, so the embedded base64 previews ride the
+            // normal Fields dictionary into both. Deliberately placed AFTER the content-index export above:
+            // ContentIndexModel.BuildBody indexes every non-empty field VALUE, so an FTS index built from
+            // thumbnail-bearing facts would swallow megabytes of base64 as searchable "text". Runs in both
+            // Live Triage and Lab Mode (§6.1.6 — a report-render step, not a target-facing collection pass).
+            // Fails per-file, never per-batch: a fact whose file is missing/oversized/undecodable is simply
+            // returned unmodified, with no ThumbnailBase64 key at all.
+            allFacts = ThumbnailStage.Attach(allFacts, footprint, cancellationToken);
+
+            var factsPath = Path.Combine(output, "facts.json");
+            var footprintPath = Path.Combine(output, "footprint.json");
+
+            await File.WriteAllTextAsync(
+                factsPath,
+                JsonSerializer.Serialize(allFacts, ForenSightJsonContext.Default.ListFact),
+                cancellationToken);
+            await WriteFootprintAsync(output, footprint, cancellationToken);
+
+            var payload = new ReportPayload(metadata, allFacts, footprint.Snapshot().ToList());
+            var reportPath = Path.Combine(output, "report.html");
+            await ReportGenerator.WriteAsync(output, payload, cancellationToken);
+
+            progress.SetPhase("Complete");
+
+            return new ScanRunResult(allFacts, footprint.Snapshot(), metadata, factsPath, footprintPath, reportPath);
         }
-        var scanEnd = DateTimeOffset.UtcNow;
-
-        progress.SetPhase("Report Generation");
-
-        var metadata = new ScanMetadata(
-            ToolVersion: "1.0.0",
-            CaseNumber: caseNumber,
-            ScanStartUtc: scanStart,
-            ScanEndUtc: scanEnd,
-            HostOs: context.HostOs,
-            PrivilegeLevel: Environment.IsPrivilegedProcess ? "Elevated (root)" : "Standard (unprivileged)",
-            ModulesRun: modulesRun);
-
-        var allFacts = factStore.All().ToList();
-
-        // Gateway #10 content-index export (docs/gateways/content-search-index.md §6). Runs BEFORE
-        // footprint.json/report.html are written so its footprint disclosures (index path, size, its
-        // own SHA-256, encryption key class, that it holds extracted content at rest) land in BOTH.
-        // Built from the already-materialised fact snapshot — the :memory: store is untouched and still
-        // wipes on Dispose. Lab-gated: the CLI supplies a non-null exporter ONLY on --lab --export-index,
-        // and this belt refuses to export outside Lab Mode regardless (Q3).
-        if (indexExporter is not null)
+        catch (Exception ex)
         {
-            if (!labMode)
+            footprint.Record(FootprintKind.Other, "scan", TerminationDisclosure(ex, progress.Snapshot.Phase, output));
+            try
             {
-                footprint.Record(FootprintKind.Other, "search.contentindex",
-                    "Content-index export was requested but Lab Mode is off — skipped. The persistent " +
-                    "search index is Lab-Mode-only; no index.db was written.");
+                await WriteFootprintAsync(output, footprint, CancellationToken.None);
             }
-            else
+            catch (Exception writeEx)
             {
-                progress.SetPhase("Content Index Export");
-                await indexExporter.ExportAsync(allFacts, metadata, output, footprint, cancellationToken);
+                throw new AggregateException(
+                    "The scan terminated early AND the partial footprint log could not be persisted — this run " +
+                    "has no on-disk disclosure record. Any side effects already caused on the target, including " +
+                    "any network emissions, are recorded nowhere.", ex, writeEx);
             }
+            throw;
         }
+    }
 
-        // Gateway #16 (docs/gateways/critical-hits-thumbnails.md §5 Option B, §6.1): the Critical Hits
-        // thumbnail pass. Strictly AFTER every analyzer (severity is final — a collector never knows it)
-        // and BEFORE facts.json/report.html are serialized, so the embedded base64 previews ride the
-        // normal Fields dictionary into both. Deliberately placed AFTER the content-index export above:
-        // ContentIndexModel.BuildBody indexes every non-empty field VALUE, so an FTS index built from
-        // thumbnail-bearing facts would swallow megabytes of base64 as searchable "text". Runs in both
-        // Live Triage and Lab Mode (§6.1.6 — a report-render step, not a target-facing collection pass).
-        // Fails per-file, never per-batch: a fact whose file is missing/oversized/undecodable is simply
-        // returned unmodified, with no ThumbnailBase64 key at all.
-        allFacts = ThumbnailStage.Attach(allFacts, footprint, cancellationToken);
-
-        var factsPath = Path.Combine(output, "facts.json");
-        var footprintPath = Path.Combine(output, "footprint.json");
-
-        await File.WriteAllTextAsync(
-            factsPath,
-            JsonSerializer.Serialize(allFacts, ForenSightJsonContext.Default.ListFact),
-            cancellationToken);
-        await File.WriteAllTextAsync(
-            footprintPath,
+    private static Task WriteFootprintAsync(string output, FootprintLog footprint, CancellationToken cancellationToken) =>
+        File.WriteAllTextAsync(
+            Path.Combine(output, "footprint.json"),
             JsonSerializer.Serialize(footprint.Snapshot().ToList(), ForenSightJsonContext.Default.ListFootprintEntry),
             cancellationToken);
 
-        var payload = new ReportPayload(metadata, allFacts, footprint.Snapshot().ToList());
-        var reportPath = Path.Combine(output, "report.html");
-        await ReportGenerator.WriteAsync(output, payload, cancellationToken);
+    private static string TerminationDisclosure(Exception ex, string phase, string output)
+    {
+        var cause = ex is OperationCanceledException
+            ? $"SCAN CANCELLED BEFORE COMPLETION — the operator interrupted this run during phase '{phase}' " +
+              $"at {DateTimeOffset.UtcNow:u}."
+            : $"SCAN TERMINATED BEFORE COMPLETION — this run failed during phase '{phase}' at " +
+              $"{DateTimeOffset.UtcNow:u} with {ex.GetType().Name}: {ex.Message}.";
 
-        progress.SetPhase("Complete");
+        var facts = File.Exists(Path.Combine(output, "facts.json")) ? "present" : "NOT written";
+        var report = File.Exists(Path.Combine(output, "report.html")) ? "present" : "NOT written";
 
-        return new ScanRunResult(allFacts, footprint.Snapshot(), metadata, factsPath, footprintPath, reportPath);
+        return cause +
+            " THIS FOOTPRINT LOG IS PARTIAL: it contains every side effect ForenSight had recorded up to " +
+            "that moment and nothing after it. Modules that had not started, or had not finished, " +
+            "contributed nothing to it — the absence of an entry here is NOT evidence that the tool did " +
+            "nothing of that kind. It must never be presented as the complete footprint of a finished " +
+            $"scan. Output folder state at termination: facts.json {facts}, report.html {report}; an " +
+            "incomplete scan deliberately produces no finished report, and any facts file present is " +
+            "whatever an earlier stage had already written, not the scan's full result.";
     }
 }
