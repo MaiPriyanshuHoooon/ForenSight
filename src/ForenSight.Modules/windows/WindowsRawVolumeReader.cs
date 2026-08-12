@@ -17,7 +17,7 @@ namespace ForenSight.Modules.Windows;
 ///     never routes through the file API, so no artifact's atime/mtime/ctime is touched.
 ///
 /// This is a REUSABLE PRIMITIVE, not a collector — it registers nothing and emits no facts. Browser
-/// Artifacts and File Category are also waiting on it (docs/DEFERRED-FEATURES.md, Gateway #1), so the
+/// Artifacts and File Category are also waiting on it (docs/BACKLOG.md #1-1), so the
 /// API is deliberately generic: "give me the bytes of this absolute Windows path" / "give me $MFT as
 /// a stream".
 ///

@@ -1,9 +1,19 @@
-# Biggest capability gaps — the build queue
+# CAPABILITY-GAPS — the evidence archive + build order
 
-**This is a sequenced queue, not a fourth ledger.** The full row-by-row inventory lives in
-`DEFERRED-FEATURE-MATRIX.md` (79 rows), `DEFERRED-FEATURES.md` (the prose reasoning) and
-`GATEWAY-TRACKER.md` (the checkbox view). This file answers one question only: **what do we build
-next, and why that order.**
+> **Re-scoped 2026-08-12. This file is NO LONGER a status file.** The three ledgers it used to point
+> at (`DEFERRED-FEATURE-MATRIX.md`, `DEFERRED-FEATURES.md`, `GATEWAY-TRACKER.md`) have been merged
+> into **`BACKLOG.md`** — one row per item, ticked there and nowhere else. `WHATS-LEFT.md` is the
+> plain-English view of the same list.
+>
+> What stays here, and why it is worth keeping: the **real-host verification records and defect
+> write-ups** for work already done (A1–A13, B1, P0–P3). Every one of those records exists because a
+> green test suite could not have caught the bug it describes. Do not condense them into `BACKLOG.md`
+> — that file is a checklist; this one is the proof.
+>
+> **When an item ships:** tick it in `BACKLOG.md`, update its line in `WHATS-LEFT.md`, and append the
+> verification record here.
+
+This file answers one question: **what do we build next, and why that order.**
 
 Every claim here was verified against source on 2026-08-06, not copied between docs. Re-verify
 before starting an item — this repo's ledgers have drifted in both directions before.
@@ -278,13 +288,11 @@ take them the next time `JsonHelpers.cs` is touched.
 This is the list we are working through **one item at a time**, in order. It is the Big + Medium
 capability tier; the parked block above and the correctness tier (C1–C4, below) are not in it.
 
-### Strike discipline — when an item is BUILT, update all four files in the same commit
+### Strike discipline — when an item is BUILT, update all three files in the same commit
 
-1. **`DEFERRED-FEATURES.md`** — strike the row (`~~…~~`), flip 🔴/🟡/⚫ → ✅, note the commit.
-2. **`DEFERRED-FEATURE-MATRIX.md`** — same row, same glyph flip. These two are two views of one
-   ledger and only drift when one is edited alone.
-3. **`GATEWAY-TRACKER.md`** — tick `[ ]` → `[x]` in the relevant Part B/C/D section.
-4. **This file** — tick the queue row below and add the one-line real-host verification result.
+1. **`BACKLOG.md`** — tick `[ ]` → `[x]`, move the row into the ✅ BUILT section, note the commit.
+2. **`WHATS-LEFT.md`** — tick the matching plain-English line and fix the counts at the top.
+3. **This file** — append the real-host verification record and the defect log for the round.
 
 A row is only ticked after the Real-Host Verification Gate is satisfied *or* the row explicitly
 records what could not be verified and why. Never tick on green tests alone.
@@ -416,10 +424,29 @@ filter engine itself is unaffected.
 | B3 | **EVTX (Windows event logs)** — no offline-mirrorable parser found; hand-rolled binary XML judged too risky to fold into #15 implicitly | new | [ ] review not started |
 | B4 | **Browser password/cookie/autofill decryption** (DPAPI / Keychain / NSS `key4.db`) — same weight class as B2 | #2 | [ ] review not started |
 
-### Track C — Windows/Linux-only. CANNOT satisfy the Real-Host Verification Gate on this Mac.
+### Track C — MERGED INTO `BACKLOG.md` (2026-08-12)
 
-Per CLAUDE.md these may be written here but **must not be reported as working** without a real
-Windows/Linux host. Each row records what stays unverified.
+The old C1–C11 rows are now ordinary backlog items under their owning gateway, so they stop living
+in a separate list that only this file knew about. Their new IDs:
+
+| Old | New | What it was |
+|---|---|---|
+| C1 | `#3-2` | `$MFT` fast-path enumeration ⚠️ |
+| C2 | `#6-1` | Windows process cmdline + owning user ⚠️ |
+| C3 | `#7-1` | RAM driver load **and unload** fields ⚠️ |
+| C4 | `#8-2` | Win/Linux controller-serial readers — pure verification, no code ⚠️ |
+| C5 | `test-1` | `HeadlessAvaloniaBoot` aborts the whole test run |
+| C6 | `#7-2` | RAM manifest reports the examiner's host in Lab Mode |
+| C7 | `core-2` | No per-module timeout in `ScanRunner` |
+| C8 | `core-1` | Live/IoC modules read the live host regardless of `--target` |
+| C9 | `test-2` | `Nothing_is_emitted_outside_the_declared_output_directory` is flaky |
+| C10 | `core-3` | Interactive Ctrl-C cancellation unverified |
+| C11 | `#6-2` | ARP collector reports broadcast/multicast as devices |
+
+⚠️ = per CLAUDE.md, may be written on this Mac but **must not be reported as working** without a
+real Windows/Linux host. The original full text of each row is below, retained as the record.
+
+<details><summary>Original Track C rows (2026-08-12, superseded by the IDs above)</summary>
 
 | # | Item | Gateway | Status |
 |---|---|---|---|
@@ -435,25 +462,15 @@ Windows/Linux host. Each row records what stays unverified.
 | C10 | **Interactive Ctrl-C cancellation is unverified.** B1's footprint flush is proven on the real host with `SIGTERM` (0.29s, partial log written, marker present), but **not** with an interactive `SIGINT`: a non-interactive shell sets `SIGINT` to `SIG_IGN` in background children, so the test harness cannot deliver the operator's actual gesture. `System.CommandLine` documents `ProcessTerminationTimeout` as defaulting to 2s and handling Ctrl-C/SIGINT/SIGTERM, and `SIGTERM` demonstrably cancels, so the wiring is very likely correct for both — but "very likely" is not the standard for the one gesture an operator will actually use to stop a sweep mid-emission. Verify in a real terminal | core | [ ] |
 | C11 | **The passive ARP collector reports broadcast and multicast addresses as "connected devices".** On this host `172.20.10.15` (subnet broadcast), `255.255.255.255` and `224.0.0.251` (mDNS multicast) all appear as devices with MAC `ff:ff:ff:ff:ff:ff`, inflating the device count in every report the tool has produced. Pre-existing, predates A8 and unaffected by it; surfaced by the A8 code review and confirmed by the audit | #6 | [ ] |
 
+</details>
+
 ---
 
-## P4 — The rest, ranked within their gateway
+## P4 — everything else
 
-Pull the full text from `DEFERRED-FEATURE-MATRIX.md`. Grouped here only so nothing gets lost.
-
-| Gateway | High items left |
-|---|---|
-| **#2 Browser** | Password/cookie decryption (DPAPI/Keychain/NSS) · deleted + incognito history recovery |
-| **#7 RAM** | ~~Real RAM-size probe~~ (A6, done) · ~~capture-manifest download link in the report~~ (A6, done) · court-defensible driver load **and unload** fields |
-| **#14 Encrypted sweep** | Sweep any folder · catch small encrypted files — **gateway still drafted, awaiting approval** |
-| **#1 OS Artifacts** | macOS keychain secret parse (**gateway-worthy on its own**) · adopt the raw volume reader into existing collectors |
-| **#8 Licensing** | Licence file picker + polished refusal banner · Win/Linux controller-serial readers unverified on real hardware |
-| **#13 Filter** | Smart filter inside the Avalonia app (report-only today; its #17 facts-grid prerequisite is now built) |
-| **#3 File Category** | Crypto-wallet deep parse · `$MFT` fast-path enumeration |
-| **#6 Live IoC** | Windows process cmdline + owning user · active network sweep (flag exists, inert) |
-| **#11 Deleted files** | Multi-level APFS B-tree descent (single-leaf only today → large volumes under-report) |
-| **Report/GUI** | Mask `pin`/`token`/`credential`/`ssh_keys`, not just password-shaped keys · date-filter UTC/local skew · detail-row DOM still eager within a built view |
-| **§17 Packaging** | NativeAOT single-file publish must extract no native libs to target temp |
+**Merged into `BACKLOG.md` (2026-08-12).** It was a hand-maintained summary of a list that already
+existed, which is exactly how the four files drifted apart. Read `BACKLOG.md` — it is grouped by
+gateway and priority, which is what this table was trying to be.
 
 ---
 

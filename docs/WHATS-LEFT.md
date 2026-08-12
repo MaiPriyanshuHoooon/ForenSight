@@ -1,0 +1,114 @@
+# What's left — the plain-English version
+
+One short line per item, no jargon. The full technical detail for every line here lives in
+**`BACKLOG.md`** (same order, same IDs). Updated 2026-08-12.
+
+## Where we are
+
+| | |
+|---|---|
+| Gateways designed + built | **17 of 18** — only "Encrypted-Content Sweep" is still waiting on your approval |
+| Features **finished** | **22** |
+| Features **deliberately skipped** | **1** |
+| Features **still to build** | **100** |
+| Things we will **never** build | **5** |
+
+Of the 100 left:
+
+| | How many | What it means |
+|---|---|---|
+| 🔥 Must fix | **7** | Either broken today, or blocking something we claim the tool does |
+| 🟠 Important | **23** | A real thing a top-tier tool does and we don't |
+| 🟡 Nice to have | **43** | Makes existing features deeper or tougher |
+| 🔵 Polish | **27** | Small, cosmetic, or defensive-only |
+
+Three of the 🔥 are **paused on your instruction** and won't be picked up without you saying so.
+Two more aren't coding at all — they're the signing keys and the databases, which have to be done
+outside this repo.
+
+---
+
+## 🔥 Must fix (7)
+
+- [ ] **#15-1** ⛔ The Mac file-activity log (FSEvents) reads 174 files and finds **nothing**. The format changed and our reader doesn't know the new one. *Paused.*
+- [ ] **#15-2** ⛔-adjacent Other Mac folders may have the same "we're looking in the wrong place" bug. Two are already confirmed wrong. Nobody has checked the rest.
+- [ ] **#11-1** ⛔ On a truncated or damaged disk image, deleted-file recovery can report a file as deleted **when it wasn't**. *Paused.*
+- [ ] **#11-2** ⛔ If someone points `--output` at a shortcut, the tool can write onto the seized disk. *Paused.*
+- [ ] **#11-3** Mac thumbnail cache — shows you a **picture** of a deleted file even when the file is gone forever. Best deleted-file evidence on a Mac. Not built.
+- [ ] **#8-1** The real signing keys still need making on an offline machine. *Not coding — the build already refuses to ship without them.*
+- [ ] **pkg-1** Half the offline databases aren't bundled yet. *Not coding — downloading, licence-checking and packaging.*
+
+## 🟠 Important (23)
+
+**The OUTRIDER catch-up list — this is what we're building now:**
+
+- [ ] **A9** Camera make/model/owner from photos, so you can tie an image to a device.
+- [ ] **A10** Mark a shortcut whose real file has been deleted or moved.
+- [ ] **A11** A "what we looked for" table in the report — so it's clear what was *not* searched.
+- [ ] **A12** A header showing how many files were scanned and how long it took.
+- [ ] **A13a** Whole-word-only keyword matching (so "cat" stops matching "category").
+
+**Everything else in this tier:**
+
+- [ ] **#1-1** Windows disk reader is built but nothing uses it yet.
+- [ ] **#1-2** Mac keychain passwords — the OS pops a prompt per item, so we currently get none.
+- [ ] **#2-1** Saved browser passwords/cookies are recorded as "present" but never decrypted.
+- [ ] **#4-1** ⛔ The national known-good hash database is 14× too big for how we load it. *Paused.*
+- [ ] **#6-1** Windows: we don't show what command a running program was started with, or who runs it.
+- [ ] **#6-2** Network broadcast addresses are being listed as if they were real devices. Inflates the device count in every report so far.
+- [ ] **#7-1** Memory capture doesn't record when the driver was **unloaded** — needed in court.
+- [ ] **#7-2** In Lab Mode the report shows **your** computer's RAM size, not the seized machine's.
+- [ ] **#8-2** USB licence-binding works on Mac; never actually run on Windows or Linux hardware.
+- [ ] **#11-4** Deleted-file recovery under-reports on large Mac drives.
+- [ ] **#14-1** Encrypted-file detection only looks in known folders — miss anything in `/tmp`. *Needs your gateway approval.*
+- [ ] **#14-2** Encrypted files under 5 MB are skipped entirely. *Needs your gateway approval.*
+- [ ] **#15-3** macOS already logs its own deletions with full paths — we collect it but don't surface it as deleted-file evidence.
+- [ ] **#15-4** Windows Event Logs aren't read at all. Biggest missing evidence source we have.
+- [ ] **rpt-1** Exported CSV/JSON hides passwords but not PINs, tokens or SSH keys.
+- [ ] **core-1** Pointing at a seized disk still reads **your** machine's processes and network — and now can send packets on your lab's network. Same root cause as #7-2.
+- [ ] **pkg-2** We claim the tool leaves nothing behind; the single-file build hasn't been proven to.
+- [ ] **pkg-3** Final round: app icon, splash screen, signed installers, antivirus compatibility.
+
+## 🟡 Nice to have (43)
+
+Depth and hardening. Nothing here is broken — it's existing features going further.
+
+- [ ] **A13b–A13e** ZIP contents by filename · currently-visible Wi-Fi · firewall settings · Windows services list.
+- [ ] **#1-3, #6-4** Mac facts are gathered by running small system commands; doing it natively would leave fewer traces.
+- [ ] **#2-2, #2-3** Browser cache/local-storage depth; Mac/Linux reads still touch file timestamps.
+- [ ] **#3-1** Let a lab supply its own file-category rules.
+- [ ] **#3-2** Much faster file listing on Windows.
+- [ ] **#4-2, #4-3** Malware rules re-read every file (should scan in memory); a bad keyword list can still slow a scan.
+- [ ] **#5-1, #5-2** Stronger proof a file really is encrypted; read Mac disk-encryption headers directly.
+- [ ] **#6-3** Screenshot at seizure works on Mac only.
+- [ ] **#7-3 – #7-7** Memory capture: Linux fallback, Windows partial dump, reading dumps, ARM Linux, and no successful real capture yet.
+- [ ] **#8-3, #8-4** Licence binding is approximate for internal drives; a licence that allows nothing looks like a successful empty scan.
+- [ ] **#11-5 – #11-7** More deleted-file sources (Windows journal, HFS+), tougher parsers, retry when unmounting fails.
+- [ ] **#12-1** Carving: files split into 3+ pieces, and many more file types.
+- [ ] **#15-5 – #15-14** Spotlight, Mac unified logs, compressed Linux logs, multi-user coverage, and several parser accuracy limits.
+- [ ] **rpt-2 – rpt-4** Say clearly when part of a scan failed; big reports still build every row; date filter can drop untimed rows.
+- [ ] **core-2, core-3** No per-module timeout; Ctrl-C cancel proven by signal but not by an actual keypress.
+- [ ] **test-1, test-2** Two flaky tests. One can abort the whole run, so a single green number can't be trusted yet.
+
+## 🔵 Polish (27)
+
+Small stuff. Full list in `BACKLOG.md` — file-type odds and ends, CLI conveniences, defensive
+guards for things nobody can currently reach, and a handful of low-value artifact parsers.
+
+---
+
+## ❌ We will never build these (5)
+
+- Breaking encryption or cracking passwords.
+- Scanning the memory of running programs / malware sandboxing.
+- CSAM detection — out of scope by your directive.
+- Capturing physical RAM on Apple Silicon — the OS makes it impossible. We say so instead of faking it.
+- BitLocker recovery on Mac/Linux — the flag exists and correctly does nothing.
+
+---
+
+**One rule worth repeating:** a feature is only ticked off after it has been **run on a real
+machine** and shown to reach real data. A passing test suite proves nothing here — this tool is
+built to return "nothing found" rather than crash, so a completely broken collector and a correctly
+empty one look identical to a test. That exact bug shipped once already and went unnoticed for a
+week.
