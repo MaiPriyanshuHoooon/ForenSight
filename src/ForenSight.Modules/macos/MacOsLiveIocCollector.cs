@@ -33,6 +33,7 @@ internal static class MacOsLiveIocCollector
     private const string NetstatPath = "/usr/sbin/netstat";
     private const string ArpPath = "/usr/sbin/arp";
     private const string ScreenCapturePath = "/usr/sbin/screencapture";
+    private const string SocketFilterFwPath = "/usr/libexec/ApplicationFirewall/socketfilterfw";
 
     public static async Task<IReadOnlyList<Fact>> CollectAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
@@ -52,6 +53,10 @@ internal static class MacOsLiveIocCollector
             () => CollectExternalIpAsync(moduleId, context, ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Persistence",
             () => Task.FromResult(CollectPersistence(moduleId, context)), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Wi-Fi Networks (Visible)",
+            () => Task.FromResult(CollectWifiVisibleNetworksUnsupported(moduleId, context)), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Firewall",
+            () => CollectFirewallAsync(moduleId, context, ct), ct);
 
         // Binary Integrity Mapping (§0.2): a BOUNDED set — process images + persistence targets
         // that look like real absolute paths — never a disk walk.
@@ -211,6 +216,81 @@ internal static class MacOsLiveIocCollector
             new(moduleId, "External IP", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?> { ["external_ip"] = ip }),
         };
+    }
+
+    // ---- Wi-Fi Networks (Visible) -------------------------------------------------------------
+
+    private static IReadOnlyList<Fact> CollectWifiVisibleNetworksUnsupported(string moduleId, CollectionContext context)
+    {
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "Live/IoC: currently-visible Wi-Fi network scanning is unsupported on this macOS version — " +
+            "the 'airport' binary is removed (Apple80211.framework/Versions/Current/Resources/airport no " +
+            "longer exists), 'system_profiler SPAirPortDataType' reports only the interface and its " +
+            "CURRENT associated network (no neighbor-network list), and the remaining API (CoreWLAN " +
+            "scanForNetworks) requires Location Services authorization — a GUI prompt plus a TCC record " +
+            "written to the seized machine, which this tool's zero-footprint/read-only posture refuses. " +
+            "Saved/preferred Wi-Fi networks ARE collected separately by the OS Metrics module " +
+            "('Saved Wi-Fi Networks').");
+        return Array.Empty<Fact>();
+    }
+
+    // ---- Firewall (Application Firewall — real, verified on this dev Mac) ---------------------
+
+    private static async Task<IReadOnlyList<Fact>> CollectFirewallAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+
+        var (stateExit, stateOut, _) = await ProcessRunner.RunAsync(
+            SocketFilterFwPath, new[] { "--getglobalstate" }, moduleId, "Firewall", context.Footprint, ct, DefaultTimeout);
+        if (stateExit != 0)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: 'socketfilterfw --getglobalstate' failed (exit={stateExit}) — firewall state degraded/unknown.");
+            return facts;
+        }
+
+        var (stealthExit, stealthOut, _) = await ProcessRunner.RunAsync(
+            SocketFilterFwPath, new[] { "--getstealthmode" }, moduleId, "Firewall", context.Footprint, ct, DefaultTimeout);
+        var (blockAllExit, blockAllOut, _) = await ProcessRunner.RunAsync(
+            SocketFilterFwPath, new[] { "--getblockall" }, moduleId, "Firewall", context.Footprint, ct, DefaultTimeout);
+        var (allowSignedExit, allowSignedOut, _) = await ProcessRunner.RunAsync(
+            SocketFilterFwPath, new[] { "--getallowsigned" }, moduleId, "Firewall", context.Footprint, ct, DefaultTimeout);
+        var allowSigned = allowSignedExit == 0
+            ? MacOsLiveIocParsers.ParseFirewallAllowSigned(allowSignedOut)
+            : new MacOsLiveIocParsers.FirewallAllowSignedRow(null, null);
+
+        facts.Add(new Fact(moduleId, "Firewall", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["record_type"] = "State",
+                ["state"] = MacOsLiveIocParsers.ParseFirewallGlobalState(stateOut),
+                ["stealth_mode"] = stealthExit == 0 ? MacOsLiveIocParsers.ParseFirewallStealthMode(stealthOut) : null,
+                ["block_all"] = blockAllExit == 0 ? MacOsLiveIocParsers.ParseFirewallBlockAll(blockAllOut) : null,
+                ["allow_signed_builtin"] = allowSigned.Builtin,
+                ["allow_signed_downloaded"] = allowSigned.Downloaded,
+                ["source"] = SocketFilterFwPath,
+            }));
+
+        var (appsExit, appsOut, _) = await ProcessRunner.RunAsync(
+            SocketFilterFwPath, new[] { "--listapps" }, moduleId, "Firewall", context.Footprint, ct, DefaultTimeout);
+        if (appsExit == 0)
+        {
+            foreach (var row in MacOsLiveIocParsers.ParseFirewallListApps(appsOut))
+                facts.Add(new Fact(moduleId, "Firewall", FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["record_type"] = "Allowed App",
+                        ["app_path"] = row.AppPath,
+                        ["permission"] = row.Permission,
+                    }));
+        }
+        else
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: 'socketfilterfw --listapps' failed (exit={appsExit}) — allowed-app list degraded/unknown.");
+        }
+
+        return facts;
     }
 
     // ---- Persistence (§6 Q1: enumerated + tagged to reconcile with OS Artifacts) -------------

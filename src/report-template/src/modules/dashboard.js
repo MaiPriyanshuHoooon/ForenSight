@@ -1,14 +1,41 @@
-import { el, slug } from "./dom.js";
+import { el, slug, fmtDuration } from "./dom.js";
 import { chartCard, emptyChartCard } from "./kebab.js";
 import { statTile, statTileLink, widgetCard, rankedList } from "./widgets.js";
 import { countFactsBySubArtifact, factsByModuleTotal, factsBySubArtifactGrouped, severityMixCounts, severityMixByModule } from "./data.js";
 import { renderFactsBar, renderFactsSunburst, renderFactsTreemap, renderSeverityStackedBar, renderSeverityDoughnut, renderCategoryDonut } from "./charts.js";
 import { categoricalColorMap } from "./theme.js";
 
+function scanStatHeader(meta) {
+  const elapsedMs = new Date(meta.ScanEndUtc).getTime() - new Date(meta.ScanStartUtc).getTime();
+  const items = typeof meta.ItemsProcessed === "number" ? meta.ItemsProcessed : null;
+  const hits = typeof meta.Hits === "number" ? meta.Hits : null;
+  const rate = items != null && Number.isFinite(elapsedMs) && elapsedMs >= 1000 ? Math.round(items / (elapsedMs / 1000)) : null;
+
+  return el("div", { class: "mb-5" }, [
+    el("div", { class: "grid grid-cols-2 lg:grid-cols-4 gap-4" }, [
+      statTile("Items processed", items ?? "—"),
+      statTile("Hits flagged", hits ?? "—", hits > 0 ? "text-warning-amber" : "text-text-primary"),
+      statTile("Elapsed", fmtDuration(meta.ScanStartUtc, meta.ScanEndUtc)),
+      statTile("Items per second", rate ?? "—"),
+    ]),
+    el(
+      "p",
+      { class: "text-[12px] text-text-muted leading-relaxed mt-3" },
+      "Real measured counts from this run, not estimates. “Items processed” is the tool's own live " +
+        "telemetry counter — the artifact records and matched files each module actually examined and " +
+        "emitted, incremented as the work happened. It is deliberately NOT a count of every filesystem " +
+        "path enumerated: ForenSight does not measure a separate enumerated-path total, so no such figure " +
+        "is stated anywhere in this report. “Elapsed” is wall-clock time from scan start to scan end, and " +
+        "“items per second” is that counter divided by it — shown only where the run lasted at least one " +
+        "second, since a shorter run cannot support a meaningful rate."
+    ),
+  ]);
+}
+
 /** Dashboard view (Planning.md §12.2 / UI.md §4 v2.1): leads with KPIs +
  * summary charts only. All meta-prose (disclosure, footprint log, elevation
  * notes) lives in the Scan Integrity view instead — see scan-integrity.js. */
-export function renderDashboard(container, { modules, factsByModule, facts, totalFacts, subArtifactCount, footprintCount, elevationCount }) {
+export function renderDashboard(container, { modules, factsByModule, facts, scanMetadata, totalFacts, subArtifactCount, footprintCount, elevationCount }) {
   container.appendChild(el("h1", { class: "text-[24px] font-semibold text-text-primary mb-1" }, "Dashboard"));
   container.appendChild(
     el(
@@ -17,6 +44,8 @@ export function renderDashboard(container, { modules, factsByModule, facts, tota
       "Scan summary — facts collected and severity mix. See Scan Integrity for the footprint log and honest-disclosure statement."
     )
   );
+
+  container.appendChild(scanStatHeader(scanMetadata ?? {}));
 
   container.appendChild(
     el("div", { class: "grid grid-cols-2 lg:grid-cols-4 gap-4" }, [

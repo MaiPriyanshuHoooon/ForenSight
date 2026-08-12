@@ -57,6 +57,44 @@ used for this payload -- the frontend parser assumes PascalCase throughout.
 | `HostOs` | `string` | `"Windows"` \| `"MacOS"` \| `"Linux"` \| `"Unknown"`. **Action item for core-backend:** `HostOs` (`src/ForenSight.Core/HostOs.cs`) currently has no `[JsonConverter(typeof(JsonStringEnumConverter<HostOs>))]` attribute like `FactClassification`/`FootprintKind` do, so it would serialize as a raw int today. Add the same converter attribute (or convert to string when building the DTO) before wiring this up -- the frontend only ever parses the string form. |
 | `PrivilegeLevel` | `string` | Free text, e.g. `"Elevated (root)"` / `"Standard (unprivileged)"` -- mirrors the phrasing collectors already write into `FootprintEntry.Detail` for elevation records (see `MacOsMetricsCollector`), so the header statement and the footprint log agree instead of restating privilege two different ways. |
 | `ModulesRun` | `{ "Id": string, "DisplayName": string }[]` | One entry per collector module that ran, e.g. `{"Id": "crossplatform.osmetrics", "DisplayName": "OS Artifacts"}` -- sourced from `ICollectorModule.Id` / `.DisplayName` via the `ModuleRegistry`. **Both fields required**: the frontend never hardcodes a module id -> display-name lookup (same "registry is the only source of truth" rule the backend already follows for OS gating), it only ever renders what this array gives it. |
+| `TargetPath` | `string` | The `--target` the scan actually read, verbatim. Rendered in the Scan Integrity metadata card so the report states its own scope. |
+| `ScanTemplateId` | `string \| null` | Id of the Gateway #18 scan template the run expanded from (`--template`, or the GUI's template step), or `null` when modules were selected individually. The frontend renders `null` as "None — modules selected individually", never a bare dash. |
+| `ItemsProcessed` | `number` (int64) | **A11/A12 scan-stat header.** `ProgressBroadcaster.Snapshot.ItemsProcessed` captured at scan end -- the tool's own real telemetry counter, incremented by collectors/analyzers as work happened. It counts artifact records and matched files each module actually examined and emitted. It is **NOT** a count of enumerated filesystem paths: ForenSight does not measure an enumerated-path total, and no second counter may be derived from this one and relabelled as one (a fabricated statistic in an evidence document is worse than a missing one). |
+| `Hits` | `number` (int64) | `ProgressBroadcaster.Snapshot.Hits` captured at scan end -- the real count of IoC/alert flags analyzers raised. A genuinely distinct counter from `ItemsProcessed`, not a rename of it. |
+| `Settings` | `ScanSetting[]` | **A11 scan-settings table**, see below. |
+
+**Elapsed time is deliberately NOT a field.** It is `ScanEndUtc - ScanStartUtc`, computed by the
+frontend (`dom.js`'s `fmtDuration`). Do not add a redundant stored duration -- two representations
+of the same measurement can disagree.
+
+### `ScanSetting` (inside `ScanMetadata.Settings`)
+
+```jsonc
+{ "Name": "BitLocker recovery-key read", "State": "On (inert)", "Note": "The flag was accepted but is inert on MacOS: …" }
+```
+
+Produced by `ScanSettings.Describe(CollectionContext)` (`src/ForenSight.Core/ScanSettings.cs`), one
+entry per collection toggle the build exposes -- currently 10, in a fixed order. All three fields are
+non-null strings.
+
+- `State` is a **fixed three-value vocabulary**, `ScanSettings.StateOn` / `StateInert` / `StateOff`:
+  `"On"` | `"On (inert)"` | `"Off"`. The frontend maps these to badge colors
+  (accent-cyan / warning-amber / muted) via an exact-match lookup and falls back to the `Off` styling
+  for an unrecognised value -- it never parses `Note` to infer state. `"On (inert)"` means the
+  operator passed the flag but it could do nothing on this host or in this mode (e.g.
+  `--bitlocker-recovery-key` on macOS, `--screenshot` off macOS, `--content-extraction` without
+  `--lab`); it exists so an accepted-but-inert flag never renders as a bare `"On"` implying it did
+  something.
+- **Every toggle is emitted on every scan, including the OFF ones -- that is the entire point of the
+  table.** It answers the question the footprint log cannot: *what did the tool NOT look for?* A
+  settings list filtered down to what ran is just the footprint log again. `Note` on an `Off` row
+  states plainly that the thing was never attempted, so "no encrypted files were found" and "the
+  tool never looked for encrypted files" stay distinguishable on the stand.
+- **No secret-bearing input is ever included.** `Describe` reads only `CollectionContext`, which by
+  construction holds no credentials; `--license` (a path), `--index-passphrase` and
+  `--index-license-bound` are CLI/export-time concerns that never reach it. `SidecarBaseDirectory`
+  is likewise excluded -- it is a tool-media path, already disclosed once in the footprint log, not
+  a collection setting.
 
 ### `Facts[]` -- mirrors `Fact.cs` exactly
 

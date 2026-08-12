@@ -284,20 +284,74 @@ internal static class WindowsLiveIocCollector
             if (string.IsNullOrWhiteSpace(imagePath))
                 continue; // most subkeys here have no ImagePath at all (driver params etc.) — not a service
 
+            var exePath = ExtractServiceExecutablePath(imagePath);
+
             yield return new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["type"] = "Service",
                     ["name"] = name,
+                    ["display_name"] = svc?.GetValue("DisplayName")?.ToString(),
                     ["target"] = imagePath,
                     ["launch_dir"] = $@"HKLM\{servicesPath}\{name}",
-                    ["start_type"] = svc?.GetValue("Start")?.ToString(),
+                    ["start_type"] = DecodeServiceStartType(svc?.GetValue("Start")?.ToString()),
+                    ["run_as_account"] = svc?.GetValue("ObjectName")?.ToString(),
+                    ["binary_path_unquoted_with_spaces"] = IsUnquotedServicePathWithSpaces(imagePath).ToString(),
+                    ["binary_path_outside_system_dirs"] = IsOutsideSystemDirs(exePath)?.ToString(),
                     ["reconcile_with"] = "OS Artifacts: 'scheduled tasks/services (Win)' is textually listed " +
                                           "there per but not yet enumerated by that module in this build" +
                                           "tag exists so a future OS-Artifacts service list reconciles against " +
                                           "this one instead of double-counting.",
                 });
         }
+    }
+
+    private static string? DecodeServiceStartType(string? raw) => raw switch
+    {
+        "0" => "Boot",
+        "1" => "System",
+        "2" => "Automatic",
+        "3" => "Manual",
+        "4" => "Disabled",
+        _ => raw,
+    };
+
+    private static string ExtractServiceExecutablePath(string imagePath)
+    {
+        var trimmed = imagePath.TrimStart();
+        if (trimmed.StartsWith('"'))
+        {
+            var close = trimmed.IndexOf('"', 1);
+            return close > 0 ? trimmed[1..close] : trimmed.Trim('"');
+        }
+        var exeIdx = trimmed.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        return exeIdx >= 0 ? trimmed[..(exeIdx + 4)] : trimmed;
+    }
+
+    private static bool IsUnquotedServicePathWithSpaces(string imagePath)
+    {
+        var trimmed = imagePath.TrimStart();
+        if (trimmed.StartsWith('"'))
+            return false;
+        return ExtractServiceExecutablePath(trimmed).Contains(' ');
+    }
+
+    private static readonly Environment.SpecialFolder[] SystemDirCandidates =
+    {
+        Environment.SpecialFolder.Windows,
+        Environment.SpecialFolder.ProgramFiles,
+        Environment.SpecialFolder.ProgramFilesX86,
+    };
+
+    private static bool? IsOutsideSystemDirs(string exePath)
+    {
+        var systemDirs = SystemDirCandidates
+            .Select(Environment.GetFolderPath)
+            .Where(d => !string.IsNullOrEmpty(d))
+            .ToList();
+        if (systemDirs.Count == 0)
+            return null;
+        return !systemDirs.Any(d => exePath.StartsWith(d, StringComparison.OrdinalIgnoreCase));
     }
 
     private static async Task<IReadOnlyList<Fact>> ScanScheduledTasksAsync(string moduleId, CollectionContext context, CancellationToken ct)

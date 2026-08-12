@@ -120,7 +120,7 @@ function buildViews(contentPane, lazyViews, { modules, factsByModule, facts, foo
   contentPane.appendChild(integrityView);
   lazyViews.register("scan-integrity", () => renderScanIntegrity(integrityView, { scanMetadata, footprintEntries }));
 
-  renderDashboard(dashboardView, { modules, factsByModule, facts, totalFacts, subArtifactCount, footprintCount, elevationCount });
+  renderDashboard(dashboardView, { modules, factsByModule, facts, scanMetadata, totalFacts, subArtifactCount, footprintCount, elevationCount });
 
   // All views start hidden; the router (below) unhides exactly one. Class-
   // based, not the `hidden` attribute — see router.js's apply() for why.

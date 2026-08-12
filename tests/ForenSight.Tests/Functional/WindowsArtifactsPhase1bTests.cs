@@ -530,4 +530,64 @@ public sealed class WindowsArtifactsPhase1bTests
         Assert.Equal((record.Length, record.Length), slices[1]);
         Assert.Equal((record.Length * 2, record.Length), slices[2]); // last slice runs to EOF
     }
+
+    // ---- A10: LnkJumpListCollector.ProbeTargetLiveness (tri-state existence, never fabricate) -----
+
+    [Fact]
+    public void ProbeTargetLiveness_reports_present_for_a_real_file()
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            var liveness = LnkJumpListCollector.ProbeTargetLiveness(tempFile, TimeSpan.FromSeconds(3));
+            Assert.Equal(LnkJumpListCollector.TargetLiveness.Present, liveness);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
+    public void ProbeTargetLiveness_reports_missing_only_for_a_provably_absent_path()
+    {
+        var missingPath = Path.Combine(Path.GetTempPath(), $"forensight-a10-missing-{Guid.NewGuid():N}.txt");
+        var liveness = LnkJumpListCollector.ProbeTargetLiveness(missingPath, TimeSpan.FromSeconds(3));
+        Assert.Equal(LnkJumpListCollector.TargetLiveness.Missing, liveness);
+    }
+
+    [Fact]
+    public void ProbeTargetLiveness_reports_undeterminable_for_a_null_or_empty_target_path()
+    {
+        Assert.Equal(LnkJumpListCollector.TargetLiveness.Undeterminable,
+            LnkJumpListCollector.ProbeTargetLiveness(null, TimeSpan.FromSeconds(3)));
+        Assert.Equal(LnkJumpListCollector.TargetLiveness.Undeterminable,
+            LnkJumpListCollector.ProbeTargetLiveness("   ", TimeSpan.FromSeconds(3)));
+    }
+
+    [Fact]
+    public void ProbeTargetLiveness_never_throws_and_returns_undeterminable_for_an_invalid_path()
+    {
+        var liveness = LnkJumpListCollector.ProbeTargetLiveness("\0invalid\0path", TimeSpan.FromSeconds(3));
+        Assert.Equal(LnkJumpListCollector.TargetLiveness.Undeterminable, liveness);
+    }
+
+    [Fact]
+    public void DiscloseHostRootedTargetCheck_runs_end_to_end_and_discloses_exactly_once_on_any_host_os()
+    {
+        var footprint = new FootprintLog();
+        var ctx = new CollectionContext
+        {
+            TargetPath = "C:",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            HostOs = HostOs.Windows,
+        };
+
+        LnkJumpListCollector.Collect("windows.artifacts", ctx, raw: null, CancellationToken.None);
+
+        var hits = footprint.Snapshot().Where(e => e.Detail.Contains("HOST-ROOTED") && e.Detail.Contains("target_status")).ToList();
+        Assert.Single(hits);
+    }
 }

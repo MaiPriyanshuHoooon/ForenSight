@@ -111,11 +111,6 @@ public sealed class ReportGeneratorTests
         Assert.Contains("facts.csv", template);
     }
 
-    /// <summary>
-    /// A11 — the scan-settings table exists to answer "what did the tool NOT look for?", so the OFF
-    /// rows are the whole point: a table that lists only what ran is the footprint log again. This
-    /// pins that every toggle is described on a default (all-off) run and that its state reads "Off".
-    /// </summary>
     [Fact]
     public void Scan_settings_describe_every_toggle_including_the_off_ones()
     {
@@ -130,8 +125,6 @@ public sealed class ReportGeneratorTests
         Assert.Contains(settings, s => s.Name.Contains("RAM capture", StringComparison.Ordinal));
     }
 
-    /// <summary>A flag accepted on the CLI but inert on this host must say so in its own row, rather
-    /// than showing a bare "On" that implies it did something.</summary>
     [Fact]
     public void A_flag_that_is_inert_on_this_host_says_so_instead_of_reading_as_on()
     {
@@ -143,12 +136,6 @@ public sealed class ReportGeneratorTests
         Assert.Contains("Windows-only", bitlocker.Note, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// A11/A12 — the report frontend parses these names verbatim, and a renamed field makes its row
-    /// vanish silently with a green suite (the bug caught in the A6 round). Pins the built bundle
-    /// against the contract: the ScanMetadata field names the new views read, the fixed three-value
-    /// settings-state vocabulary, and the visible headings — all survive esbuild minification.
-    /// </summary>
     [Fact]
     public void Embedded_template_is_not_stale_relative_to_the_scan_settings_and_stat_header_contract()
     {

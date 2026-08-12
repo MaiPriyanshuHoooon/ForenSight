@@ -182,4 +182,85 @@ internal static class MacOsLiveIocParsers
         var octets = raw.Split(':');
         return string.Join(':', octets.Select(o => o.Length == 1 ? "0" + o : o));
     }
+
+    public static string? ParseFirewallGlobalState(string output)
+    {
+        if (output.Contains("State = 1", StringComparison.Ordinal)) return "enabled";
+        if (output.Contains("State = 0", StringComparison.Ordinal)) return "disabled";
+        return null;
+    }
+
+    public static string? ParseFirewallStealthMode(string output)
+    {
+        var line = output.Split('\n').FirstOrDefault(l => l.Contains("stealth mode", StringComparison.OrdinalIgnoreCase));
+        if (line is null)
+            return null;
+        var trimmed = line.TrimEnd().TrimEnd('.');
+        if (trimmed.EndsWith("on", StringComparison.OrdinalIgnoreCase)) return "on";
+        if (trimmed.EndsWith("off", StringComparison.OrdinalIgnoreCase)) return "off";
+        return null;
+    }
+
+    public static string? ParseFirewallBlockAll(string output)
+    {
+        var line = output.Split('\n').FirstOrDefault(l => l.Contains("block all", StringComparison.OrdinalIgnoreCase));
+        if (line is null)
+            return null;
+        var trimmed = line.TrimEnd().TrimEnd('.');
+        if (trimmed.EndsWith("enabled", StringComparison.OrdinalIgnoreCase)) return "enabled";
+        if (trimmed.EndsWith("disabled", StringComparison.OrdinalIgnoreCase)) return "disabled";
+        return null;
+    }
+
+    public readonly record struct FirewallAllowSignedRow(string? Builtin, string? Downloaded);
+
+    public static FirewallAllowSignedRow ParseFirewallAllowSigned(string output)
+    {
+        string? builtin = null, downloaded = null;
+        foreach (var raw in output.Split('\n'))
+        {
+            var line = raw.Trim().TrimEnd('.');
+            if (line.Length == 0)
+                continue;
+            string? state = line.EndsWith("enabled", StringComparison.OrdinalIgnoreCase) ? "enabled"
+                : line.EndsWith("disabled", StringComparison.OrdinalIgnoreCase) ? "disabled" : null;
+            if (state is null)
+                continue;
+            if (line.Contains("built-in", StringComparison.OrdinalIgnoreCase))
+                builtin = state;
+            else if (line.Contains("downloaded", StringComparison.OrdinalIgnoreCase))
+                downloaded = state;
+        }
+        return new FirewallAllowSignedRow(builtin, downloaded);
+    }
+
+    public readonly record struct FirewallAppRow(string AppPath, string? Permission);
+
+    public static IReadOnlyList<FirewallAppRow> ParseFirewallListApps(string output)
+    {
+        var rows = new List<FirewallAppRow>();
+        var lines = output.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i].TrimEnd();
+            var colon = line.IndexOf(':');
+            if (colon <= 0)
+                continue;
+            if (!int.TryParse(line[..colon].Trim(), out _))
+                continue;
+            var path = line[(colon + 1)..].Trim();
+            if (path.Length == 0)
+                continue;
+
+            string? permission = null;
+            if (i + 1 < lines.Length)
+            {
+                var next = lines[i + 1].Trim();
+                if (next.StartsWith('(') && next.EndsWith(')'))
+                    permission = next[1..^1];
+            }
+            rows.Add(new FirewallAppRow(path, permission));
+        }
+        return rows;
+    }
 }

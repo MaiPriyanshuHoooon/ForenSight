@@ -34,8 +34,8 @@ function detailField(label, value) {
 
 function metaRow(label, value) {
   return el("div", { class: "flex items-baseline justify-between gap-4 py-1.5 border-b border-border-rest last:border-0" }, [
-    el("span", { class: "text-[12px] uppercase tracking-[0.5px] text-text-muted" }, label),
-    el("span", { class: "text-[13px] text-text-secondary mono text-right" }, value ?? "—"),
+    el("span", { class: "text-[12px] uppercase tracking-[0.5px] text-text-muted shrink-0" }, label),
+    el("span", { class: "text-[13px] text-text-secondary mono text-right break-words min-w-0" }, value ?? "—"),
   ]);
 }
 
@@ -45,13 +45,81 @@ function metadataCard(meta) {
     el("h2", { class: "text-[18px] font-semibold text-text-primary mb-3" }, "Scan metadata"),
     el("div", { class: "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-1" }, [
       metaRow("Tool version", meta.ToolVersion),
+      metaRow("Case number", meta.CaseNumber),
       metaRow("Scan start (UTC)", fmtDateTimeUtc(meta.ScanStartUtc)),
       metaRow("Scan end (UTC)", fmtDateTimeUtc(meta.ScanEndUtc)),
       metaRow("Duration", fmtDuration(meta.ScanStartUtc, meta.ScanEndUtc)),
       metaRow("Host OS", meta.HostOs),
       metaRow("Privilege level", meta.PrivilegeLevel),
+      metaRow("Target scanned", meta.TargetPath),
+      metaRow("Scan template", meta.ScanTemplateId ?? "None — modules selected individually"),
+      metaRow("Items processed", meta.ItemsProcessed == null ? null : String(meta.ItemsProcessed)),
       metaRow("Modules run", String(modulesRun.length)),
     ]),
+  ]);
+}
+
+const SETTING_STATE_STYLE = {
+  On: "text-accent-cyan border-accent-cyan/50 bg-accent-cyan/10",
+  "On (inert)": "text-warning-amber border-warning-amber/50 bg-warning-amber/10",
+  Off: "text-text-muted border-border-rest bg-bg-tertiary",
+};
+
+function settingStateBadge(state) {
+  const style = Object.hasOwn(SETTING_STATE_STYLE, state) ? SETTING_STATE_STYLE[state] : SETTING_STATE_STYLE.Off;
+  return el(
+    "span",
+    { class: `text-[10px] font-medium uppercase tracking-[0.5px] px-2 py-0.5 rounded-full inline-flex items-center border whitespace-nowrap ${style}` },
+    state
+  );
+}
+
+function settingsCard(meta) {
+  const settings = Array.isArray(meta.Settings) ? meta.Settings : [];
+
+  const body =
+    settings.length === 0
+      ? [el("p", { class: "text-[13px] text-warning-amber" }, "No scan settings were recorded for this scan — this report cannot state which collection options were enabled or disabled.")]
+      : [
+          el("div", { class: "overflow-x-auto rounded-lg border border-border-rest" }, [
+            el("table", { class: "w-full text-[14px]", style: "table-layout:fixed" }, [
+              el("colgroup", {}, [el("col", { style: "width:300px" }), el("col", { style: "width:120px" }), el("col", {})]),
+              el("thead", {}, [
+                el("tr", { class: "text-left border-b border-border-rest" }, [
+                  el("th", { class: "px-3 py-2 text-[12px] uppercase tracking-[0.5px] text-text-muted font-medium" }, "Setting"),
+                  el("th", { class: "px-3 py-2 text-[12px] uppercase tracking-[0.5px] text-text-muted font-medium" }, "State"),
+                  el("th", { class: "px-3 py-2 text-[12px] uppercase tracking-[0.5px] text-text-muted font-medium" }, "What this means for this report"),
+                ]),
+              ]),
+              el(
+                "tbody",
+                {},
+                settings.map((s) =>
+                  el("tr", { class: "border-b border-border-rest/60 align-top" }, [
+                    el("td", { class: "px-3 py-2 text-[13px] text-text-primary break-words" }, s.Name),
+                    el("td", { class: "px-3 py-2" }, settingStateBadge(s.State)),
+                    el("td", { class: "px-3 py-2 text-[13px] text-text-secondary break-words" }, s.Note),
+                  ])
+                )
+              ),
+            ]),
+          ]),
+        ];
+
+  return el("div", { class: "glass-card p-5" }, [
+    el("h2", { class: "text-[18px] font-semibold text-text-primary mb-1" }, "Scan settings"),
+    el(
+      "p",
+      { class: "text-[13px] text-text-secondary leading-relaxed mb-3" },
+      "Every collection option this build exposes, with the state it was actually in for this scan — " +
+        "including the ones that were OFF. An option shown as Off was never attempted, so nothing in this " +
+        "report may be read as a finding about it: “nothing of that kind was found” and “the tool never " +
+        "looked for it” are different statements, and this table is what tells them apart. An option shown " +
+        "as On (inert) was requested by the operator but could do nothing on this host or in this mode, for " +
+        "the reason given in its own row. Secrets and credentials the operator supplied (licence file paths, " +
+        "index passphrases) are deliberately excluded — this table lists settings, never key material."
+    ),
+    ...body,
   ]);
 }
 
@@ -205,6 +273,7 @@ export function renderScanIntegrity(container, { scanMetadata, footprintEntries 
 
   const stack = el("div", { class: "space-y-4" });
   stack.appendChild(metadataCard(meta));
+  stack.appendChild(settingsCard(meta));
   stack.appendChild(integrityStatementCard());
   stack.appendChild(elevationNotesCard(footprintEntries.filter((e) => e.Kind === "Elevation")));
 

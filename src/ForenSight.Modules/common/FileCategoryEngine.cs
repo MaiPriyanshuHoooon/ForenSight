@@ -44,6 +44,15 @@ internal static class FileCategoryEngine
     // — the walk's behaviour is byte-identical, so existing File Category behaviour never changes.
     private const int MaxResiduePerWalkTarget = 5000;
 
+    private sealed class ZipScanBudget
+    {
+        private int _remaining;
+        private int _exhaustedLogged;
+        public ZipScanBudget(int max) => _remaining = max;
+        public bool TryConsume() => Interlocked.Decrement(ref _remaining) >= 0;
+        public bool ShouldLogExhausted() => Interlocked.CompareExchange(ref _exhaustedLogged, 1, 0) == 0;
+    }
+
     public static async Task<IReadOnlyList<Fact>> ScanAsync(
         string moduleId, CollectionContext context, CancellationToken ct,
         System.Collections.Concurrent.ConcurrentBag<string>? residueSink = null)
@@ -121,6 +130,7 @@ internal static class FileCategoryEngine
         }
 
         var facts = new ConcurrentBag<Fact>();
+        var zipBudget = new ZipScanBudget(ZipEntryScanner.MaxArchivesPerScan);
 
         // ---- dir-presence checks: cheap stat() calls, no enumeration cost, sequential -------
         foreach (var (rule, dir, onRemovable, sourceVolume) in presenceChecks)
@@ -136,7 +146,7 @@ internal static class FileCategoryEngine
         await Parallel.ForEachAsync(targets, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Environment.ProcessorCount },
             (target, token) =>
             {
-                var matched = WalkOne(moduleId, target, context, token, residueSink);
+                var matched = WalkOne(moduleId, target, context, token, residueSink, zipBudget);
                 if (matched.Count > 0)
                 {
                     foreach (var fact in matched)
@@ -152,7 +162,7 @@ internal static class FileCategoryEngine
     // ---- one enumeration pass over one resolved directory, matched against every rule that
     // shares its (directory, recursion, entry-kind) shape ------------------------------------
     private static List<Fact> WalkOne(string moduleId, WalkTarget target, CollectionContext context, CancellationToken ct,
-        System.Collections.Concurrent.ConcurrentBag<string>? residueSink = null)
+        System.Collections.Concurrent.ConcurrentBag<string>? residueSink = null, ZipScanBudget? zipBudget = null)
     {
         var residueCount = 0;
         var residueDropped = 0;
@@ -230,6 +240,23 @@ internal static class FileCategoryEngine
                         matchedThisEntry = true;
                     }
                     break; // one category fact per matched entry, even if two rules in this group both match it
+                }
+
+                if (target.EntryKind == RuleEntryKind.File && zipBudget is not null
+                    && string.Equals(Path.GetExtension(name), ".zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (zipBudget.TryConsume())
+                    {
+                        var zipFact = ZipEntryScanner.Scan(moduleId, entry, context.Footprint);
+                        if (zipFact is not null)
+                            results.Add(zipFact);
+                    }
+                    else if (zipBudget.ShouldLogExhausted())
+                    {
+                        context.Footprint.Record(FootprintKind.Other, moduleId,
+                            $"Archive scan: reached the {ZipEntryScanner.MaxArchivesPerScan}-archive-per-scan cap — " +
+                            "remaining .zip files walked by File Category Scanner will NOT have their entry names listed.");
+                    }
                 }
 
                 // Encryption/FDE §9.2 residue capture — an unclassified FILE this walk touched but
@@ -501,5 +528,11 @@ internal static class FileCategoryEngine
             "EnumerationOptions.IgnoreInaccessible=true, so any subdirectory this process cannot " +
             "read is silently skipped by the .NET enumerator during the walk — it is NOT " +
             "individually named in this footprint log, so this report cannot claim exhaustive " +
-            "coverage of every subdirectory under a walked root.");
+            "coverage of every subdirectory under a walked root. Additionally: every '.zip' file " +
+            "this walk touches (matched or not) has its ZIP CENTRAL DIRECTORY read to list entry " +
+            "filenames only — no entry is ever extracted or decompressed. A single scan reads at " +
+            $"most {ZipEntryScanner.MaxArchivesPerScan} archives this way (logged once, if hit); " +
+            "an oversized/malformed archive is skipped silently, and a single archive's own entry-" +
+            "count/filename-length caps are logged individually, per archive, when they truncate " +
+            "its listed entries.");
 }

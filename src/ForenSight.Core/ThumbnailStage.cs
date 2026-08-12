@@ -2,6 +2,7 @@ using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Gif;
 using SixLabors.ImageSharp.Formats.Tiff;
 using SixLabors.ImageSharp.Metadata;
+using SixLabors.ImageSharp.Metadata.Profiles.Exif;
 using SixLabors.ImageSharp.Processing;
 
 namespace ForenSight.Core;
@@ -48,6 +49,13 @@ public static class ThumbnailStage
     /// <summary>Field key carrying the media type of <see cref="ThumbnailField"/> —
     /// <c>image/jpeg</c> or <c>image/png</c>. Emitted together with it, never alone.</summary>
     public const string MimeField = "ThumbnailMime";
+
+    public const string ExifMakeField = "ExifMake";
+    public const string ExifModelField = "ExifModel";
+    public const string ExifOwnerNameField = "ExifOwnerName";
+    public const string ExifSerialNumberField = "ExifSerialNumber";
+
+    private const int MaxExifFieldLength = 256;
 
     /// <summary>Source-size ceiling checked BEFORE any decode is attempted (§4.6 belt 1, §6.1.4).
     /// 25 MB is generous for a photo/screenshot — a flagged file above it is skipped (disclosed, no
@@ -168,8 +176,8 @@ public static class ThumbnailStage
         return result;
     }
 
-    /// <summary>Null = this fact does not qualify, or nothing decodable came back — caller keeps the
-    /// original fact unmodified (no key added).</summary>
+    /// <summary>Null = this fact does not qualify, or nothing decodable/EXIF-bearing came back —
+    /// caller keeps the original fact unmodified (no key added).</summary>
     private static Fact? WithThumbnail(Fact fact, FootprintLog footprint)
     {
         if (fact.Severity is not (Severity.High or Severity.CriticalFde or Severity.CriticalIoc))
@@ -183,15 +191,21 @@ public static class ThumbnailStage
         if (!File.Exists(path))
             return null;
 
-        var (base64, mime) = RenderWithWatchdog(path, footprint);
-        if (base64 is null)
+        var (base64, mime, exifFields) = RenderWithWatchdog(path, footprint);
+        if (base64 is null && (exifFields is null || exifFields.Count == 0))
             return null;
 
-        var fields = new Dictionary<string, string?>(fact.Fields)
+        var fields = new Dictionary<string, string?>(fact.Fields);
+        if (base64 is not null)
         {
-            [ThumbnailField] = base64,
-            [MimeField] = mime,
-        };
+            fields[ThumbnailField] = base64;
+            fields[MimeField] = mime;
+        }
+        if (exifFields is not null)
+        {
+            foreach (var (key, value) in exifFields)
+                fields[key] = value;
+        }
         return fact with { Fields = fields };
     }
 
@@ -200,7 +214,7 @@ public static class ThumbnailStage
     /// failed" from "never got a handle at all" (security-audit gate, low finding #5: logging "opened…
     /// READ-ONLY" for a file that was never actually opened asserts a target read that never
     /// happened).</summary>
-    private readonly record struct RenderOutcome(string? Base64, string? Mime, bool Opened, string Detail);
+    private readonly record struct RenderOutcome(string? Base64, string? Mime, bool Opened, string Detail, IReadOnlyDictionary<string, string?>? ExifFields);
 
     /// <summary>Runs <see cref="Render"/> under the <see cref="RenderDeadline"/> watchdog (see that
     /// field's doc comment) and performs the §4.5 footprint disclosure — one entry per file this stage
@@ -208,7 +222,7 @@ public static class ThumbnailStage
     /// whatever the emitting analyzer already did (neither EncryptionFileTriage — 4KB header only —
     /// nor KeywordHashAnalyzerModule — streamed hash, buffer not retained — still holds these bytes by
     /// the time this stage runs), so it is disclosed, never silent.</summary>
-    private static (string? Base64, string? Mime) RenderWithWatchdog(string path, FootprintLog footprint)
+    private static (string? Base64, string? Mime, IReadOnlyDictionary<string, string?>? ExifFields) RenderWithWatchdog(string path, FootprintLog footprint)
     {
         var task = Task.Run(() => Render(path));
         if (!task.Wait(RenderDeadline))
@@ -238,7 +252,7 @@ public static class ThumbnailStage
             "(additional target read beyond the emitting analyzer's; may update the file's last-access " +
             "time depending on OS/mount policy — no O_NOATIME-equivalent on this read path — mtime/ctime " +
             $"unchanged) — {outcome.Detail}.");
-        return (outcome.Base64, outcome.Mime);
+        return (outcome.Base64, outcome.Mime, outcome.ExifFields);
     }
 
     private static RenderOutcome Render(string path)
@@ -255,19 +269,21 @@ public static class ThumbnailStage
             if (stream.Length == 0 || stream.Length > MaxSourceBytes)
                 return new RenderOutcome(null, null, opened,
                     $"{stream.Length:N0} bytes is outside the 0 < n <= {MaxSourceBytes / (1024 * 1024)}MB " +
-                    "source-size window — not decoded, no thumbnail");
+                    "source-size window — not decoded, no thumbnail", null);
 
             // Header-only sniff FIRST: format + declared (first-frame) dimensions without allocating
             // the full pixel buffer.
             var info = Image.Identify(FirstFrameOnly, stream, out var format);
             if (info is null)
-                return new RenderOutcome(null, null, opened, "no recognised image format in the header — no thumbnail");
+                return new RenderOutcome(null, null, opened, "no recognised image format in the header — no thumbnail", null);
+
+            var exifFields = ExtractExifFields(info.Metadata.ExifProfile);
 
             var declaredPixels = (long)info.Width * info.Height;
             if (declaredPixels > MaxSourcePixels)
                 return new RenderOutcome(null, null, opened,
                     $"declared canvas {info.Width}x{info.Height} ({declaredPixels:N0}px) exceeds the " +
-                    $"{MaxSourcePixels:N0}px decode cap (decompression-bomb guard) — not decoded, no thumbnail");
+                    $"{MaxSourcePixels:N0}px decode cap (decompression-bomb guard) — not decoded, no thumbnail", exifFields);
 
             stream.Position = 0;
             // FirstFrameOnly (see that field's doc comment): forces the GIF/TIFF decoders to materialize
@@ -302,7 +318,7 @@ public static class ThumbnailStage
 
             var detail = $"{info.Width}x{info.Height} -> {image.Width}x{image.Height} " +
                          $"{(hasAlpha ? "PNG" : "JPEG")} thumbnail embedded ({mem.Length:N0} bytes)";
-            return new RenderOutcome(Convert.ToBase64String(mem.GetBuffer(), 0, (int)mem.Length), hasAlpha ? "image/png" : "image/jpeg", opened, detail);
+            return new RenderOutcome(Convert.ToBase64String(mem.GetBuffer(), 0, (int)mem.Length), hasAlpha ? "image/png" : "image/jpeg", opened, detail, exifFields);
         }
         catch (Exception ex)
         {
@@ -310,7 +326,39 @@ public static class ThumbnailStage
             // with an image extension (§0.1 — expected, not an error), an unreadable/locked file, or an
             // ImageSharp decoder refusing the bytes. All degrade to "no thumbnail on this fact"; the
             // other facts' thumbnails and the report itself are unaffected.
-            return new RenderOutcome(null, null, opened, $"not decodable as an image ({ex.GetType().Name}) — no thumbnail");
+            return new RenderOutcome(null, null, opened, $"not decodable as an image ({ex.GetType().Name}) — no thumbnail", null);
+        }
+    }
+
+    private static IReadOnlyDictionary<string, string?>? ExtractExifFields(ExifProfile? profile)
+    {
+        if (profile is null)
+            return null;
+
+        var fields = new Dictionary<string, string?>();
+        TryAddExifField(fields, ExifMakeField, profile, ExifTag.Make);
+        TryAddExifField(fields, ExifModelField, profile, ExifTag.Model);
+        TryAddExifField(fields, ExifOwnerNameField, profile, ExifTag.OwnerName);
+        TryAddExifField(fields, ExifSerialNumberField, profile, ExifTag.SerialNumber);
+        return fields.Count > 0 ? fields : null;
+    }
+
+    private static void TryAddExifField(Dictionary<string, string?> fields, string key, ExifProfile profile, ExifTag<string> tag)
+    {
+        try
+        {
+            var value = profile.GetValue(tag);
+            if (value?.Value is not { } raw)
+                return;
+            var cleaned = Sanitize(raw).Trim();
+            if (cleaned.Length == 0)
+                return;
+            if (cleaned.Length > MaxExifFieldLength)
+                cleaned = cleaned[..MaxExifFieldLength];
+            fields[key] = cleaned;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
         }
     }
 
