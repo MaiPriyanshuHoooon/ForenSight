@@ -150,7 +150,8 @@ public sealed class FileCategoryCliIntegrityTests : IClassFixture<FileCategoryCl
 
         using var facts = ParseFacts();
         var keystoreHits = facts.RootElement.EnumerateArray()
-            .Where(f => f.GetProperty("Fields").GetProperty("app").GetString() == "Ethereum Keystore")
+            .Where(f => f.GetProperty("Fields").TryGetProperty("app", out var app) &&
+                        app.GetString() == "Ethereum Keystore")
             .ToList();
 
         // Exactly the cap, not 2005 — the cap stopped the walk of THIS group partway through.

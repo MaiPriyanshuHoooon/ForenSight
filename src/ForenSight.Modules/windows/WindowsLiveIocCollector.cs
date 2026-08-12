@@ -59,6 +59,10 @@ internal static class WindowsLiveIocCollector
             () => CollectExternalIpAsync(moduleId, context, ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Persistence",
             () => CollectPersistenceAsync(moduleId, context, ct), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Wi-Fi Networks (Visible)",
+            () => CollectWifiVisibleNetworksAsync(moduleId, context, ct), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Firewall",
+            () => CollectFirewallAsync(moduleId, context, ct), ct);
 
         var integrityCandidates = facts
             .Where(f => f.SubArtifact is "Process Snapshot" or "Persistence")
@@ -284,7 +288,7 @@ internal static class WindowsLiveIocCollector
             if (string.IsNullOrWhiteSpace(imagePath))
                 continue; // most subkeys here have no ImagePath at all (driver params etc.) — not a service
 
-            var exePath = ExtractServiceExecutablePath(imagePath);
+            var exePath = WindowsLiveIocParsers.ExtractServiceExecutablePath(imagePath);
 
             yield return new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
@@ -294,64 +298,16 @@ internal static class WindowsLiveIocCollector
                     ["display_name"] = svc?.GetValue("DisplayName")?.ToString(),
                     ["target"] = imagePath,
                     ["launch_dir"] = $@"HKLM\{servicesPath}\{name}",
-                    ["start_type"] = DecodeServiceStartType(svc?.GetValue("Start")?.ToString()),
+                    ["start_type"] = WindowsLiveIocParsers.DecodeServiceStartType(svc?.GetValue("Start")?.ToString()),
                     ["run_as_account"] = svc?.GetValue("ObjectName")?.ToString(),
-                    ["binary_path_unquoted_with_spaces"] = IsUnquotedServicePathWithSpaces(imagePath).ToString(),
-                    ["binary_path_outside_system_dirs"] = IsOutsideSystemDirs(exePath)?.ToString(),
+                    ["binary_path_unquoted_with_spaces"] = WindowsLiveIocParsers.IsUnquotedServicePathWithSpaces(imagePath).ToString(),
+                    ["binary_path_outside_system_dirs"] = WindowsLiveIocParsers.IsOutsideSystemDirs(exePath)?.ToString(),
                     ["reconcile_with"] = "OS Artifacts: 'scheduled tasks/services (Win)' is textually listed " +
                                           "there per but not yet enumerated by that module in this build" +
                                           "tag exists so a future OS-Artifacts service list reconciles against " +
                                           "this one instead of double-counting.",
                 });
         }
-    }
-
-    private static string? DecodeServiceStartType(string? raw) => raw switch
-    {
-        "0" => "Boot",
-        "1" => "System",
-        "2" => "Automatic",
-        "3" => "Manual",
-        "4" => "Disabled",
-        _ => raw,
-    };
-
-    private static string ExtractServiceExecutablePath(string imagePath)
-    {
-        var trimmed = imagePath.TrimStart();
-        if (trimmed.StartsWith('"'))
-        {
-            var close = trimmed.IndexOf('"', 1);
-            return close > 0 ? trimmed[1..close] : trimmed.Trim('"');
-        }
-        var exeIdx = trimmed.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
-        return exeIdx >= 0 ? trimmed[..(exeIdx + 4)] : trimmed;
-    }
-
-    private static bool IsUnquotedServicePathWithSpaces(string imagePath)
-    {
-        var trimmed = imagePath.TrimStart();
-        if (trimmed.StartsWith('"'))
-            return false;
-        return ExtractServiceExecutablePath(trimmed).Contains(' ');
-    }
-
-    private static readonly Environment.SpecialFolder[] SystemDirCandidates =
-    {
-        Environment.SpecialFolder.Windows,
-        Environment.SpecialFolder.ProgramFiles,
-        Environment.SpecialFolder.ProgramFilesX86,
-    };
-
-    private static bool? IsOutsideSystemDirs(string exePath)
-    {
-        var systemDirs = SystemDirCandidates
-            .Select(Environment.GetFolderPath)
-            .Where(d => !string.IsNullOrEmpty(d))
-            .ToList();
-        if (systemDirs.Count == 0)
-            return null;
-        return !systemDirs.Any(d => exePath.StartsWith(d, StringComparison.OrdinalIgnoreCase));
     }
 
     private static async Task<IReadOnlyList<Fact>> ScanScheduledTasksAsync(string moduleId, CollectionContext context, CancellationToken ct)
@@ -410,6 +366,101 @@ internal static class WindowsLiveIocCollector
                                           "for future reconciliation, no current double-count.",
                 }));
         }
+        return facts;
+    }
+
+    private static readonly string NetshPath = System.IO.Path.Combine(Environment.SystemDirectory, "netsh.exe");
+
+    private static async Task<IReadOnlyList<Fact>> CollectWifiVisibleNetworksAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        if (!File.Exists(NetshPath))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: netsh.exe not found at the trusted System32 path — Wi-Fi visible-network surface skipped (no PATH/CWD fallback, H1 discipline).");
+            return Array.Empty<Fact>();
+        }
+
+        int exit;
+        string stdOut;
+        try
+        {
+            (exit, stdOut, _) = await ProcessRunner.RunAsync(
+                NetshPath, new[] { "wlan", "show", "networks", "mode=bssid" }, moduleId, "Wi-Fi Networks (Visible)", context.Footprint, ct, DefaultTimeout);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or TimeoutException or InvalidOperationException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: 'netsh wlan show networks mode=bssid' could not be run ({ex.GetType().Name}) — Wi-Fi visible-network surface skipped.");
+            return Array.Empty<Fact>();
+        }
+
+        if (exit != 0)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: 'netsh wlan show networks mode=bssid' exited {exit} (no Wi-Fi adapter, adapter " +
+                "disabled, or the Wireless AutoConfig service isn't running) — Wi-Fi visible-network surface " +
+                "degraded/unknown, not silently 'no networks'.");
+            return Array.Empty<Fact>();
+        }
+
+        var facts = new List<Fact>();
+        foreach (var row in WindowsLiveIocParsers.ParseWlanShowNetworks(stdOut))
+            facts.Add(new Fact(moduleId, "Wi-Fi Networks (Visible)", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["ssid"] = row.Ssid,
+                    ["bssid"] = row.Bssid,
+                    ["authentication"] = row.Authentication,
+                    ["encryption"] = row.Encryption,
+                    ["signal"] = row.Signal,
+                    ["channel"] = row.Channel,
+                    ["radio_type"] = row.RadioType,
+                    ["source"] = "netsh wlan show networks mode=bssid",
+                }));
+        return facts;
+    }
+
+    private static async Task<IReadOnlyList<Fact>> CollectFirewallAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        if (!File.Exists(NetshPath))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: netsh.exe not found at the trusted System32 path — Firewall surface skipped (no PATH/CWD fallback, H1 discipline).");
+            return Array.Empty<Fact>();
+        }
+
+        int exit;
+        string stdOut;
+        try
+        {
+            (exit, stdOut, _) = await ProcessRunner.RunAsync(
+                NetshPath, new[] { "advfirewall", "show", "allprofiles" }, moduleId, "Firewall", context.Footprint, ct, DefaultTimeout);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or TimeoutException or InvalidOperationException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: 'netsh advfirewall show allprofiles' could not be run ({ex.GetType().Name}) — Firewall surface skipped.");
+            return Array.Empty<Fact>();
+        }
+
+        if (exit != 0)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: 'netsh advfirewall show allprofiles' exited {exit} — Firewall surface degraded/unknown, not silently 'no firewall'.");
+            return Array.Empty<Fact>();
+        }
+
+        var facts = new List<Fact>();
+        foreach (var row in WindowsLiveIocParsers.ParseAdvFirewallShowAllProfiles(stdOut))
+            facts.Add(new Fact(moduleId, "Firewall", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["record_type"] = "State",
+                    ["profile"] = row.Profile,
+                    ["state"] = row.State,
+                    ["policy"] = row.Policy,
+                    ["source"] = "netsh advfirewall show allprofiles",
+                }));
         return facts;
     }
 }

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 
 namespace ForenSight.Modules.Windows;
 
@@ -153,4 +154,163 @@ internal static class WindowsLiveIocParsers
 
     private static string FormatIPv4(ReadOnlySpan<byte> fourBytes) =>
         new IPAddress(fourBytes).ToString();
+
+    public readonly record struct WlanNetworkRow(
+        string Ssid, string? Authentication, string? Encryption, string? Bssid, string? Signal, string? Channel, string? RadioType);
+
+    private static readonly Regex SsidHeaderRegex = new(@"^SSID\s+\d+\s*:\s*(.*)$", RegexOptions.Compiled);
+    private static readonly Regex BssidHeaderRegex = new(@"^BSSID\s+\d+\s*:\s*(.*)$", RegexOptions.Compiled);
+
+    public static IReadOnlyList<WlanNetworkRow> ParseWlanShowNetworks(string output)
+    {
+        var rows = new List<WlanNetworkRow>();
+        string? ssid = null, auth = null, enc = null;
+        string? bssid = null, signal = null, channel = null, radioType = null;
+
+        void FlushBssid()
+        {
+            if (ssid is not null && bssid is not null)
+                rows.Add(new WlanNetworkRow(ssid, auth, enc, bssid, signal, channel, radioType));
+            bssid = null;
+            signal = null;
+            channel = null;
+            radioType = null;
+        }
+
+        foreach (var raw in output.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0)
+                continue;
+
+            var ssidMatch = SsidHeaderRegex.Match(line);
+            if (ssidMatch.Success)
+            {
+                FlushBssid();
+                ssid = ssidMatch.Groups[1].Value.Trim();
+                auth = null;
+                enc = null;
+                continue;
+            }
+            if (ssid is null)
+                continue;
+
+            var bssidMatch = BssidHeaderRegex.Match(line);
+            if (bssidMatch.Success)
+            {
+                FlushBssid();
+                bssid = bssidMatch.Groups[1].Value.Trim();
+                continue;
+            }
+
+            var colon = line.IndexOf(':');
+            if (colon <= 0)
+                continue;
+            var key = line[..colon].Trim();
+            var value = line[(colon + 1)..].Trim();
+            if (value.Length == 0)
+                continue;
+
+            if (key.StartsWith("Authentication", StringComparison.OrdinalIgnoreCase)) auth = value;
+            else if (key.StartsWith("Encryption", StringComparison.OrdinalIgnoreCase)) enc = value;
+            else if (key.StartsWith("Signal", StringComparison.OrdinalIgnoreCase)) signal = value;
+            else if (key.StartsWith("Channel", StringComparison.OrdinalIgnoreCase)) channel = value;
+            else if (key.StartsWith("Radio type", StringComparison.OrdinalIgnoreCase)) radioType = value;
+        }
+        FlushBssid();
+        return rows;
+    }
+
+    public readonly record struct FirewallProfileRow(string Profile, string? State, string? Policy);
+
+    public static IReadOnlyList<FirewallProfileRow> ParseAdvFirewallShowAllProfiles(string output)
+    {
+        var rows = new List<FirewallProfileRow>();
+        string? profile = null, state = null, policy = null;
+
+        void Flush()
+        {
+            if (profile is not null)
+                rows.Add(new FirewallProfileRow(profile, state, policy));
+            state = null;
+            policy = null;
+        }
+
+        foreach (var raw in output.Split('\n'))
+        {
+            var trimmed = raw.Trim();
+            if (trimmed.Length == 0)
+                continue;
+
+            var idx = trimmed.IndexOf("Profile Settings:", StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0)
+            {
+                Flush();
+                profile = trimmed[..idx].Trim();
+                continue;
+            }
+            if (profile is null)
+                continue;
+
+            if (trimmed.StartsWith("State", StringComparison.OrdinalIgnoreCase))
+            {
+                var rest = trimmed["State".Length..].Trim();
+                if (rest.Length > 0) state = rest;
+            }
+            else if (trimmed.StartsWith("Firewall Policy", StringComparison.OrdinalIgnoreCase))
+            {
+                var rest = trimmed["Firewall Policy".Length..].Trim();
+                if (rest.Length > 0) policy = rest;
+            }
+        }
+        Flush();
+        return rows;
+    }
+
+    public static string? DecodeServiceStartType(string? raw) => raw switch
+    {
+        "0" => "Boot",
+        "1" => "System",
+        "2" => "Automatic",
+        "3" => "Manual",
+        "4" => "Disabled",
+        _ => raw,
+    };
+
+    public static string ExtractServiceExecutablePath(string imagePath)
+    {
+        var trimmed = imagePath.TrimStart();
+        if (trimmed.StartsWith('"'))
+        {
+            var close = trimmed.IndexOf('"', 1);
+            return close > 0 ? trimmed[1..close] : trimmed.Trim('"');
+        }
+        var exeIdx = trimmed.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        return exeIdx >= 0 ? trimmed[..(exeIdx + 4)] : trimmed;
+    }
+
+    public static bool IsUnquotedServicePathWithSpaces(string imagePath)
+    {
+        var trimmed = imagePath.TrimStart();
+        if (trimmed.StartsWith('"'))
+            return false;
+        return ExtractServiceExecutablePath(trimmed).Contains(' ');
+    }
+
+    private static readonly Environment.SpecialFolder[] SystemDirCandidates =
+    {
+        Environment.SpecialFolder.Windows,
+        Environment.SpecialFolder.ProgramFiles,
+        Environment.SpecialFolder.ProgramFilesX86,
+    };
+
+    public static bool? IsOutsideSystemDirs(string exePath) => IsOutsideSystemDirs(exePath, SystemDirCandidates.Select(Environment.GetFolderPath));
+
+    public static bool? IsOutsideSystemDirs(string exePath, IEnumerable<string> systemDirs)
+    {
+        var dirs = systemDirs.Where(d => !string.IsNullOrEmpty(d)).ToList();
+        if (dirs.Count == 0)
+            return null;
+        return !dirs.Any(d => exePath.StartsWith(d, StringComparison.OrdinalIgnoreCase));
+    }
 }

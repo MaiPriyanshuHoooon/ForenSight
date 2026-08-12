@@ -171,4 +171,134 @@ internal static class LinuxLiveIocParsers
         var parts = System.Text.Encoding.UTF8.GetString(raw).Split('\0', StringSplitOptions.RemoveEmptyEntries);
         return parts.Length > 0 ? string.Join(' ', parts) : null;
     }
+
+    public static List<string> SplitNmcliTerseLine(string line)
+    {
+        var fields = new List<string>();
+        var current = new System.Text.StringBuilder();
+        for (var i = 0; i < line.Length; i++)
+        {
+            var c = line[i];
+            if (c == '\\' && i + 1 < line.Length)
+            {
+                current.Append(line[i + 1]);
+                i++;
+                continue;
+            }
+            if (c == ':')
+            {
+                fields.Add(current.ToString());
+                current.Clear();
+                continue;
+            }
+            current.Append(c);
+        }
+        fields.Add(current.ToString());
+        return fields;
+    }
+
+    public readonly record struct NmcliWifiRow(string? Ssid, string? Bssid, string? Signal, string? Security, string? Channel, string? Freq);
+
+    public static NmcliWifiRow? ParseNmcliWifiListLine(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+            return null;
+        var f = SplitNmcliTerseLine(line);
+        if (f.Count < 6)
+            return null;
+        return new NmcliWifiRow(
+            string.IsNullOrEmpty(f[0]) ? null : f[0],
+            string.IsNullOrEmpty(f[1]) ? null : f[1],
+            string.IsNullOrEmpty(f[2]) ? null : f[2],
+            string.IsNullOrEmpty(f[3]) ? null : f[3],
+            string.IsNullOrEmpty(f[4]) ? null : f[4],
+            string.IsNullOrEmpty(f[5]) ? null : f[5]);
+    }
+
+    public static string? ParseIwDevInterfaceName(string output)
+    {
+        foreach (var raw in output.Split('\n'))
+        {
+            var trimmed = raw.Trim();
+            if (trimmed.StartsWith("Interface ", StringComparison.Ordinal))
+                return trimmed["Interface ".Length..].Trim();
+        }
+        return null;
+    }
+
+    public readonly record struct IwScanRow(string Bssid, string? Ssid, string? Freq, string? SignalDbm);
+
+    public static IReadOnlyList<IwScanRow> ParseIwScan(string output)
+    {
+        var rows = new List<IwScanRow>();
+        string? bssid = null, ssid = null, freq = null, signal = null;
+
+        void Flush()
+        {
+            if (bssid is not null)
+                rows.Add(new IwScanRow(bssid, ssid, freq, signal));
+            ssid = null;
+            freq = null;
+            signal = null;
+        }
+
+        foreach (var raw in output.Split('\n'))
+        {
+            var trimmed = raw.Trim();
+            if (trimmed.StartsWith("BSS ", StringComparison.Ordinal))
+            {
+                Flush();
+                var rest = trimmed["BSS ".Length..];
+                var parenIdx = rest.IndexOf('(');
+                bssid = (parenIdx >= 0 ? rest[..parenIdx] : rest).Trim();
+                continue;
+            }
+            if (bssid is null)
+                continue;
+
+            if (trimmed.StartsWith("freq:", StringComparison.Ordinal))
+                freq = trimmed["freq:".Length..].Trim();
+            else if (trimmed.StartsWith("signal:", StringComparison.Ordinal))
+                signal = trimmed["signal:".Length..].Trim();
+            else if (trimmed.StartsWith("SSID:", StringComparison.Ordinal))
+                ssid = trimmed["SSID:".Length..].Trim();
+        }
+        Flush();
+        return rows;
+    }
+
+    public static string? ParseUfwStatus(string output)
+    {
+        foreach (var raw in output.Split('\n'))
+        {
+            var trimmed = raw.Trim();
+            if (trimmed.StartsWith("Status:", StringComparison.OrdinalIgnoreCase))
+                return trimmed["Status:".Length..].Trim();
+        }
+        return null;
+    }
+
+    public static IReadOnlyDictionary<string, string> ParseIptablesChainPolicies(string output)
+    {
+        var map = new Dictionary<string, string>();
+        foreach (var raw in output.Split('\n'))
+        {
+            var trimmed = raw.Trim();
+            if (!trimmed.StartsWith("Chain ", StringComparison.Ordinal))
+                continue;
+            var openParen = trimmed.IndexOf('(');
+            if (openParen < 0)
+                continue;
+            var name = trimmed["Chain ".Length..openParen].Trim();
+            var policyIdx = trimmed.IndexOf("policy ", openParen, StringComparison.Ordinal);
+            if (policyIdx < 0)
+                continue;
+            var rest = trimmed[(policyIdx + "policy ".Length)..];
+            var closeParen = rest.IndexOf(')');
+            var policy = closeParen >= 0 ? rest[..closeParen].Trim() : rest.Trim();
+            if (name.Length > 0 && policy.Length > 0)
+                map[name] = policy;
+        }
+        return map;
+    }
 }

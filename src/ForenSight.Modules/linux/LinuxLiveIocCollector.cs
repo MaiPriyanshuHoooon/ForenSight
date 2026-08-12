@@ -26,6 +26,31 @@ internal static class LinuxLiveIocCollector
     // a kernel built with a non-default value (disclosed in the footprint either way).
     private const double AssumedClockTicksPerSecond = 100.0;
 
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
+
+    private static readonly string[] NmcliCandidates = { "/usr/bin/nmcli", "/bin/nmcli" };
+    private static readonly string[] UfwCandidates = { "/usr/sbin/ufw", "/sbin/ufw", "/usr/bin/ufw" };
+    private static readonly string[] IptablesCandidates = { "/usr/sbin/iptables", "/sbin/iptables" };
+
+    private static string? ResolveBinary(string[] candidates)
+    {
+        foreach (var candidate in candidates)
+        {
+            try
+            {
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+        return null;
+    }
+
     public static async Task<IReadOnlyList<Fact>> CollectAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
         if (context.HostOs != HostOs.Linux)
@@ -44,6 +69,10 @@ internal static class LinuxLiveIocCollector
             () => CollectExternalIpAsync(moduleId, context, ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Persistence",
             () => Task.FromResult(CollectPersistence(moduleId, context)), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Wi-Fi Networks (Visible)",
+            () => CollectVisibleWifiAsync(moduleId, context, ct), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Firewall",
+            () => CollectFirewallAsync(moduleId, context, ct), ct);
 
         var integrityCandidates = facts
             .Where(f => f.SubArtifact is "Process Snapshot" or "Persistence")
@@ -409,6 +438,189 @@ internal static class LinuxLiveIocCollector
                 ["hook_snippet_first_4kb"] = snippet,
                 ["reconcile_with"] = "OS Artifacts: none — no shell-profile enumeration exists there.",
             });
+    }
+
+    // ---- Wi-Fi Networks (Visible) — CACHED scan results only, never an active rescan ----------
+
+    private const int MaxVisibleNetworks = 512;
+
+    private static async Task<IReadOnlyList<Fact>> CollectVisibleWifiAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+
+        var nmcli = ResolveBinary(NmcliCandidates);
+        if (nmcli is not null)
+        {
+            var (exit, stdout, _) = await ProcessRunner.RunAsync(
+                nmcli, new[] { "-t", "-f", "SSID,BSSID,SIGNAL,SECURITY,CHAN,FREQ", "dev", "wifi", "list" },
+                moduleId, "Wi-Fi Networks (Visible)", context.Footprint, ct, DefaultTimeout);
+
+            if (exit == 0)
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    "Live/IoC: visible Wi-Fi networks read from NetworkManager's CACHED scan list " +
+                    "('nmcli dev wifi list', deliberately WITHOUT '--rescan yes') — no radio scan was " +
+                    "triggered and no probe frames were emitted by this tool. The list therefore " +
+                    "reflects what the host last scanned on its own and MAY BE STALE; an empty or " +
+                    "short list is NOT evidence that no networks were in range.");
+
+                foreach (var line in stdout.Split('\n'))
+                {
+                    if (facts.Count >= MaxVisibleNetworks)
+                    {
+                        context.Footprint.Record(FootprintKind.Other, moduleId,
+                            $"Live/IoC: visible Wi-Fi network list truncated at {MaxVisibleNetworks} entries — remainder not recorded.");
+                        break;
+                    }
+                    var row = LinuxLiveIocParsers.ParseNmcliWifiListLine(line);
+                    if (row is not { } r || (r.Ssid is null && r.Bssid is null))
+                        continue;
+
+                    facts.Add(new Fact(moduleId, "Wi-Fi Networks (Visible)", FactClassification.SystemContextMetric,
+                        new Dictionary<string, string?>
+                        {
+                            ["ssid"] = r.Ssid is null ? null : EncryptionScan.Sanitize(r.Ssid),
+                            ["bssid"] = r.Bssid is null ? null : EncryptionScan.Sanitize(r.Bssid),
+                            ["signal"] = r.Signal is null ? null : EncryptionScan.Sanitize(r.Signal),
+                            ["security"] = r.Security is null ? null : EncryptionScan.Sanitize(r.Security),
+                            ["channel"] = r.Channel is null ? null : EncryptionScan.Sanitize(r.Channel),
+                            ["frequency"] = r.Freq is null ? null : EncryptionScan.Sanitize(r.Freq),
+                            ["source"] = "nmcli cached scan list (no rescan requested)",
+                        }));
+                }
+                return facts;
+            }
+
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: 'nmcli dev wifi list' failed (exit={exit}) — falling back to 'iw ... scan dump'.");
+        }
+
+        var iw = ResolveBinary(new[] { "/usr/sbin/iw", "/sbin/iw", "/usr/bin/iw" });
+        if (iw is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: visible Wi-Fi networks NOT collected — neither 'nmcli' nor 'iw' is present " +
+                "on this host. This is a missing-tool result, NOT evidence that no wireless networks " +
+                "were in range and NOT evidence that the host has no wireless interface.");
+            return facts;
+        }
+
+        var (devExit, devOut, _) = await ProcessRunner.RunAsync(
+            iw, new[] { "dev" }, moduleId, "Wi-Fi Networks (Visible)", context.Footprint, ct, DefaultTimeout);
+        var iface = devExit == 0 ? LinuxLiveIocParsers.ParseIwDevInterfaceName(devOut) : null;
+        if (iface is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: 'iw dev' reported no wireless interface — visible Wi-Fi networks not collected.");
+            return facts;
+        }
+
+        var (scanExit, scanOut, _) = await ProcessRunner.RunAsync(
+            iw, new[] { "dev", iface, "scan", "dump" }, moduleId, "Wi-Fi Networks (Visible)", context.Footprint, ct, DefaultTimeout);
+        if (scanExit != 0)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: 'iw dev {EncryptionScan.Sanitize(iface)} scan dump' failed (exit={scanExit}) — " +
+                "visible Wi-Fi networks degraded/unknown.");
+            return facts;
+        }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Live/IoC: visible Wi-Fi networks read from the kernel's CACHED scan results for " +
+            $"'{EncryptionScan.Sanitize(iface)}' ('iw ... scan dump', deliberately NOT 'iw ... scan', " +
+            "which would trigger an active scan and emit probe frames from the seized host). The list " +
+            "MAY BE STALE; an empty list is NOT evidence that no networks were in range.");
+
+        foreach (var r in LinuxLiveIocParsers.ParseIwScan(scanOut))
+        {
+            if (facts.Count >= MaxVisibleNetworks)
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Live/IoC: visible Wi-Fi network list truncated at {MaxVisibleNetworks} entries — remainder not recorded.");
+                break;
+            }
+            facts.Add(new Fact(moduleId, "Wi-Fi Networks (Visible)", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["ssid"] = r.Ssid is null ? null : EncryptionScan.Sanitize(r.Ssid),
+                    ["bssid"] = EncryptionScan.Sanitize(r.Bssid),
+                    ["signal"] = r.SignalDbm is null ? null : EncryptionScan.Sanitize(r.SignalDbm),
+                    ["frequency"] = r.Freq is null ? null : EncryptionScan.Sanitize(r.Freq),
+                    ["interface"] = EncryptionScan.Sanitize(iface),
+                    ["source"] = "iw cached scan dump (no active scan triggered)",
+                }));
+        }
+        return facts;
+    }
+
+    // ---- Firewall (ufw first, iptables policy fallback) --------------------------------------
+
+    private static async Task<IReadOnlyList<Fact>> CollectFirewallAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+
+        var ufw = ResolveBinary(UfwCandidates);
+        if (ufw is not null)
+        {
+            var (exit, stdout, _) = await ProcessRunner.RunAsync(
+                ufw, new[] { "status" }, moduleId, "Firewall", context.Footprint, ct, DefaultTimeout);
+            var status = exit == 0 ? LinuxLiveIocParsers.ParseUfwStatus(stdout) : null;
+            if (status is not null)
+            {
+                facts.Add(new Fact(moduleId, "Firewall", FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["backend"] = "ufw",
+                        ["state"] = EncryptionScan.Sanitize(status),
+                    }));
+                return facts;
+            }
+
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: 'ufw status' did not yield a parseable status (exit={exit}, typically an " +
+                "unprivileged run) — falling back to iptables chain policies.");
+        }
+
+        var iptables = ResolveBinary(IptablesCandidates);
+        if (iptables is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: firewall configuration NOT collected — neither 'ufw' nor 'iptables' is " +
+                "present on this host. A missing management tool is NOT evidence that no firewall is " +
+                "configured: nftables-only and kernel-level configurations are invisible to both.");
+            return facts;
+        }
+
+        var (ipExit, ipOut, _) = await ProcessRunner.RunAsync(
+            iptables, new[] { "-L", "-n" }, moduleId, "Firewall", context.Footprint, ct, DefaultTimeout);
+        if (ipExit != 0)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: 'iptables -L -n' failed (exit={ipExit}, typically requires root) — " +
+                "firewall state degraded/unknown, NOT recorded as absent.");
+            return facts;
+        }
+
+        var policies = LinuxLiveIocParsers.ParseIptablesChainPolicies(ipOut);
+        if (policies.Count == 0)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Live/IoC: 'iptables -L -n' returned no parseable chain policies — firewall state " +
+                "degraded/unknown, NOT recorded as absent.");
+            return facts;
+        }
+
+        foreach (var (chain, policy) in policies)
+            facts.Add(new Fact(moduleId, "Firewall", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["backend"] = "iptables",
+                    ["chain"] = EncryptionScan.Sanitize(chain),
+                    ["default_policy"] = EncryptionScan.Sanitize(policy),
+                    ["scope"] = "default chain policies only — individual rules are not enumerated in v1",
+                }));
+
+        return facts;
     }
 
     // ---- small bounded /proc reads — never throw, never atime-sensitive (procfs is synthetic) ---
