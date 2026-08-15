@@ -50,7 +50,7 @@ The collector emits *"PID 1234, image `…\AppData\Local\Temp\a.exe`, establishe
 | TCP/UDP conns + listeners + PID | `libproc` `proc_pidfdinfo`(`PROC_PIDFDSOCKETINFO`), or `lsof -i -n -P` / `netstat -anv` arg-array **[TK]** | Collector — libproc/CLI | mac |
 | Connected-device scan (IP/MAC/hostname) | **passive** ARP-cache read: `GetIpNetTable` (Win) / `/proc/net/arp` (Linux) / `arp -an` (mac) — Q2 governs active sweep | Collector — passive host-state read | all |
 | OUI→manufacturer | offline IEEE OUI table as a **USB sidecar** file (no network lookup) | Collector — local table | all |
-| External IP | attempt-if-online-else-skip HTTPS lookup (Gateway #1 pattern, footprint-logged) | Collector — gateway-approved egress | all |
+| External IP | **OPT-IN `--external-ip`, OFF by default** (`net-1`, amends Gateway #1 §5 decision #2) — one HTTPS lookup, attempt-if-online-else-skip when enabled; when disabled, zero egress and a footprint line saying it was deliberately not sought | Collector — gateway-approved, operator-authorised egress | all |
 | Persistence: autoruns/services/tasks | Run keys, Task Scheduler (COM/`schtasks`), services (WMI/SCM), Startup folders, WMI event subs **[TK]** | Collector — Q1 boundary w/ OS Artifacts | Win |
 | Persistence: LaunchAgents/Daemons/login items/cron | `~/Library/LaunchAgents`, `/Library/Launch{Agents,Daemons}`, login items, `/etc/cron*`, `~/.zshrc` **[TK]** | Collector — plist/file read | mac |
 | Persistence: systemd/cron/rc/profile | systemd units, `/etc/cron*` + `/var/spool/cron`, `/etc/rc.local`, `~/.bashrc`, `.desktop` autostart **[TK]** | Collector — file read | Linux |

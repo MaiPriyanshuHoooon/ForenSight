@@ -51,13 +51,15 @@ public static class ScanRunner
         string? caseNumber = null,
         bool recoverFileVaultSnapshots = false,
         bool carveFreeSpaceOnly = false,
-        string? templateId = null)
+        string? templateId = null,
+        bool externalIp = false)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
-            carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId);
+            carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
+            externalIp);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -83,7 +85,8 @@ public static class ScanRunner
         string? caseNumber = null,
         bool recoverFileVaultSnapshots = false,
         bool carveFreeSpaceOnly = false,
-        string? templateId = null)
+        string? templateId = null,
+        bool externalIp = false)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -133,6 +136,7 @@ public static class ScanRunner
                 EncryptionFileTriageEnabled = encryptionFileTriage,
                 BitLockerRecoveryKeyOptIn = bitLockerRecoveryKey,
                 ActiveNetworkSweepOptIn = activeNetworkSweep,
+                ExternalIpOptIn = externalIp,
                 ScreenshotOptIn = screenshot,
                 CaptureRamOptIn = captureRam,
                 ContentExtractionEnabled = contentExtraction,

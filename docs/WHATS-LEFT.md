@@ -2,7 +2,7 @@
 
 One short line per item, no jargon. This is now the **only** status file; the separate technical
 `BACKLOG.md` ledger was folded in here and deleted on 2026-08-15, so the IDs below are the ones cited
-from `VM-TEST-PLAN.md`, `CLAUDE.md` and a few source comments. Updated 2026-08-15.
+from `VM-TEST-PLAN.md`, `CLAUDE.md` and a few source comments. Updated 2026-08-16.
 
 **Tick a box in the same commit that ships the item.** A row is only ticked once it has been run on
 a real machine of that OS — see the rule at the bottom of this file.
@@ -12,17 +12,17 @@ a real machine of that OS — see the rule at the bottom of this file.
 | | |
 |---|---|
 | Gateways designed + built | **17 of 18** — only "Encrypted-Content Sweep" is still waiting on your approval |
-| Features **finished** | **31** |
+| Features **finished** | **32** |
 | Features **deliberately skipped** | **1** |
-| Features **still to build** | **100** |
+| Features **still to build** | **99** |
 | Things we will **never** build | **5** |
 
-Of the 100 left:
+Of the 99 left:
 
 | | How many | What it means |
 |---|---|---|
 | 🔥 Must fix | **7** | Either broken today, or blocking something we claim the tool does |
-| 🟠 Important | **15** | A real thing a top-tier tool does and we don't |
+| 🟠 Important | **14** | A real thing a top-tier tool does and we don't |
 | 🟡 Nice to have | **48** | Makes existing features deeper or tougher |
 | 🔵 Polish | **30** | Small, cosmetic, or defensive-only |
 
@@ -67,7 +67,7 @@ outside this repo.
 
 **New, small items the review and audit turned up:**
 
-- [ ] **net-1** 🟠 **NEXT UP — agreed to fix.** The tool quietly asks an internet server for your public IP on every live scan, and nothing lets you turn that off. On a seized machine that is an outbound connection the operator never authorised and cannot suppress — it can appear in the suspect's own network logs, and on a covert job it is a disclosure risk. Partly reduced 15 Aug: macOS was firing the probe **twice** per scan (OS Artifacts and Live/IoC both collected External IP); OS Artifacts now delegates it, so one module owns it. The remaining fix is an explicit opt-out (and a decision on whether it should be opt-**in**), plus making the skip path disclose that the external IP was deliberately not sought.
+- [x] **net-1** 🟠 **Done 16 Aug — and it is opt-IN, not opt-out.** The tool used to ask an internet server for your public IP on every live scan with no way to turn it off. On a seized machine that is an outbound connection the operator never authorised and cannot recall. Opt-out was the wrong shape: offline-first means the default pass emits **nothing**, so the lookup now runs only under an explicit `--external-ip`. **Proven on the Windows VM, 16 Aug:** the default `crossplatform.liveioc` run emits **0** External IP facts and discloses *"NOT sought — the external-IP lookup is opt-in (`--external-ip`) and was not enabled for this run. No outbound request was made and no packet left this host … NOT a finding that the target has no internet connectivity."*; the same scan with `--external-ip` returns a real public IP (`106.192.203.69`) and logs *"GET https://api.ipify.org succeeded."* Gated once inside `ExternalIpProbe`, before any `HttpClient` is constructed, so all three OS collectors are covered by one guard and there is structurally no path to a request when it is off. The report's scan-settings table carries its own row saying a blank external IP is a deliberate choice. Earlier, 15 Aug: macOS was firing the probe **twice** per scan (OS Artifacts and Live/IoC both collected it); OS Artifacts now delegates, so one module owns it.
 - [ ] **rpt-5 / rpt-6** Camera info only appears on flagged images; the settings table is missing two options. 🟡
 - [ ] **core-4** Three near-identical text-cleaning functions, and the weakest one is the most used. 🟡
 - [ ] Four smaller ones — very large ZIPs now skipped, Linux multi-antenna Wi-Fi, two silent-empty edge cases. 🟡🔵

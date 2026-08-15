@@ -873,7 +873,8 @@ public sealed class LiveIocParsersTests
     // instead of a second implementation"). Never asserts a specific online/offline OUTCOME (that
     // would depend on this machine's live network state); asserts the CONTRACT that survives the
     // extraction regardless of which branch actually runs: never throws, and discloses exactly one
-    // footprint entry whose wording matches the branch actually taken.
+    // footprint entry whose wording matches the branch actually taken. Opts IN explicitly since
+    // net-1 — the default is now no egress at all, covered by ExternalIpProbeTests.
     // ============================================================================================
 
     [Fact]
@@ -884,6 +885,7 @@ public sealed class LiveIocParsersTests
         {
             TargetPath = "/unused", OutputDirectory = "/unused",
             Progress = new ProgressBroadcaster(), Footprint = footprint, SidecarBaseDirectory = "/unused",
+            ExternalIpOptIn = true,
         };
 
         string? ip = null;

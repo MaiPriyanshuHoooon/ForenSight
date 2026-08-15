@@ -21,6 +21,21 @@ internal static class ExternalIpProbe
     /// </summary>
     public static async Task<string?> TryGetAsync(string moduleId, string subArtifact, CollectionContext context, CancellationToken ct)
     {
+        // net-1: opt-IN, not opt-out. This is the ONLY outbound request the tool makes, and on a
+        // seized machine it is an unauthorised connection the operator cannot un-send — it lands in
+        // the suspect's own network logs and blows a covert job. Offline-first (CLAUDE.md §3) means
+        // the default pass emits nothing. Gated here, in the one shared probe, so all three OS
+        // collectors are covered by a single guard.
+        if (!context.ExternalIpOptIn)
+        {
+            context.Footprint.Record(FootprintKind.Network, moduleId,
+                $"{subArtifact}: NOT sought — the external-IP lookup is opt-in (--external-ip) and was " +
+                "not enabled for this run. No outbound request was made and no packet left this host. " +
+                "The absence of an external IP in this report is a deliberate choice, NOT a finding " +
+                "that the target has no internet connectivity.");
+            return null;
+        }
+
         if (!NetworkInterface.GetIsNetworkAvailable())
         {
             context.Footprint.Record(FootprintKind.Network, moduleId,

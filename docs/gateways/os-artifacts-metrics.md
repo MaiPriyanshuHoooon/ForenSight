@@ -124,7 +124,11 @@ Route each sub-artifact to the mechanism that fits its *nature*, not a one-size 
 ## 5. Locked decisions (approved 2026-07-15)
 
 1. **Windows locked-hive access → raw-volume NTFS read.** Read hive bytes directly off the volume, bypassing the file API; never VSS (a shadow copy is a write). The zero-footprint / no-`atime`-mutation path per Planning.md §4.
-2. **External-IP lookup → attempt if online, else skip-and-log.** One outbound request only when connectivity exists; skipped-and-logged otherwise, preserving offline-first (§3). This is the sole network-touching sub-artifact.
+2. ~~**External-IP lookup → attempt if online, else skip-and-log.**~~ **AMENDED 2026-08-16 — user-approved (`net-1`): the external-IP lookup is OPT-IN and OFF by default (`--external-ip`).**
+
+   Attempt-if-online was the wrong default. This is the tool's *only* outbound request, and it fires **from the seized machine** — it is egress the operator never authorised, cannot recall, and could not switch off. It lands in the suspect's own network logs and in any monitoring on that segment, which on a covert job is a disclosure risk in itself. Offline-first (§3) means the default pass emits nothing onto the network.
+
+   **What still stands:** when enabled, the mechanism is unchanged — one HTTPS GET, offline degrades to skip-and-log, never blocks a scan. **What is added:** the OFF path is not silent. The footprint log records that the external IP was *deliberately not sought*, and the report's scan-settings table carries an explicit row saying a blank external IP is a choice, not a finding that the target had no connectivity. Gated once in `ExternalIpProbe`, so all three OS collectors inherit it. Still the sole network-touching sub-artifact — and now the sole one that never runs unasked.
 3. ~~**Elevation UX → mirror OUTRIDER's normal-vs-admin split.**~~ **AMENDED 2026-08-16 — user-approved: ForenSight runs ELEVATED ONLY.** There is no unprivileged tier to build or verify. Running the tool with administrator/root rights is the operating premise of the product, not a mode.
 
    This is already true in practice and was discovered, not designed: the licence gate hard-fails before any collector starts (`SerialUnreadable` — reading the storage-media controller serial requires elevation), so **no unprivileged code path in any module is reachable at all**. On Windows it is also the only workable posture: the OS holds `SOFTWARE`/`SYSTEM` exclusively open, so unelevated OS Artifacts would return near-nothing regardless.

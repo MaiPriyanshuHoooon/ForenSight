@@ -82,6 +82,14 @@ var activeNetworkSweepOption = new Option<bool>("--active-network-sweep")
                   "onto the LAN, observable by other machines on that segment — fully footprint-" +
                   "disclosed (subnets + datagram count). Skipped in Lab Mode. Off by default.",
 };
+var externalIpOption = new Option<bool>("--external-ip")
+{
+    Description = "OPT-IN: look up the target's public IP for Live/IoC via one HTTPS GET to " +
+                  "api.ipify.org. This is the ONLY outbound request the tool makes — on a seized " +
+                  "machine it is egress the operator cannot recall, visible in the suspect's own " +
+                  "network logs. Off by default; when off, the footprint log records that the " +
+                  "external IP was deliberately not sought.",
+};
 var screenshotOption = new Option<bool>("--screenshot")
 {
     Description = "OPT-IN: capture a desktop screenshot for Live/IoC, " +
@@ -184,6 +192,7 @@ scanCommand.Options.Add(sidecarOption);
 scanCommand.Options.Add(encryptionFileTriageOption);
 scanCommand.Options.Add(bitlockerKeyOption);
 scanCommand.Options.Add(activeNetworkSweepOption);
+scanCommand.Options.Add(externalIpOption);
 scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
@@ -210,6 +219,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var encryptionFileTriage = parseResult.GetValue(encryptionFileTriageOption);
         var bitlockerKey = parseResult.GetValue(bitlockerKeyOption);
         var activeNetworkSweep = parseResult.GetValue(activeNetworkSweepOption);
+        var externalIp = parseResult.GetValue(externalIpOption);
         var screenshot = parseResult.GetValue(screenshotOption);
         var captureRam = parseResult.GetValue(captureRamOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
@@ -307,6 +317,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             encryptionFileTriage = encryptionFileTriage || resolvedTemplate.Flag("encryptionFileTriage");
             bitlockerKey = bitlockerKey || resolvedTemplate.Flag("bitlockerRecoveryKey");
             activeNetworkSweep = activeNetworkSweep || resolvedTemplate.Flag("activeNetworkSweep");
+            externalIp = externalIp || resolvedTemplate.Flag("externalIp");
             screenshot = screenshot || resolvedTemplate.Flag("screenshot");
             captureRam = captureRam || resolvedTemplate.Flag("captureRam");
             contentExtraction = contentExtraction || resolvedTemplate.Flag("contentExtraction");
@@ -412,7 +423,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
             encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
             indexExporter, carveUnallocated, caseNumber: caseNumber, recoverFileVaultSnapshots: recoverFileVaultSnapshots,
-            carveFreeSpaceOnly: carveFreeSpaceOnly, templateId: resolvedTemplate?.Id);
+            carveFreeSpaceOnly: carveFreeSpaceOnly, templateId: resolvedTemplate?.Id, externalIp: externalIp);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

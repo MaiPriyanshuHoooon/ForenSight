@@ -58,6 +58,12 @@ public static class ScanSettings
                     "NOT looked for. No packet was emitted onto the network by this tool. Device discovery was limited to the passive ARP cache the host already held, and then only if a module that reads it was part of this run."),
             },
 
+            context.ExternalIpOptIn
+                ? On("External IP lookup (outbound internet request)",
+                    "Enabled: one HTTPS GET was made from this host to a public IP-echo service (api.ipify.org) to learn the target's public IP. That is an outbound connection originating from the target machine — it is observable by anyone watching that network and may appear in the target's own logs. Whether it returned an address is stated in the footprint log.")
+                : Off("External IP lookup (outbound internet request)",
+                    "NOT looked for. No outbound internet request was made and no packet left this host for the internet, so this scan cannot say what the target's public IP is. A blank external IP here means the lookup was deliberately not performed — it is NOT a finding that the machine was offline or had no internet connectivity."),
+
             (context.ScreenshotOptIn, mac) switch
             {
                 (true, true) => On("Desktop screenshot capture",

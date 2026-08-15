@@ -116,7 +116,7 @@ public sealed class ReportGeneratorTests
     {
         var settings = ScanSettings.Describe(SampleContext());
 
-        Assert.Equal(11, settings.Count);
+        Assert.Equal(12, settings.Count);
         Assert.All(settings, s => Assert.False(string.IsNullOrWhiteSpace(s.Name)));
         Assert.All(settings, s => Assert.False(string.IsNullOrWhiteSpace(s.Note)));
         Assert.Contains(settings, s => s.Name.Contains("Lab Mode", StringComparison.Ordinal));
@@ -171,7 +171,7 @@ public sealed class ReportGeneratorTests
         Assert.Equal(7, meta.GetProperty("Hits").GetInt64());
         Assert.Equal("/tmp/target", meta.GetProperty("TargetPath").GetString());
         Assert.Equal("quick-triage", meta.GetProperty("ScanTemplateId").GetString());
-        Assert.Equal(11, meta.GetProperty("Settings").GetArrayLength());
+        Assert.Equal(12, meta.GetProperty("Settings").GetArrayLength());
         Assert.Equal(ScanSettings.StateOff, meta.GetProperty("Settings")[0].GetProperty("State").GetString());
     }
 

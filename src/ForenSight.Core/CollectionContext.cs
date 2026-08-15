@@ -50,6 +50,13 @@ public sealed class CollectionContext
 
     public bool ActiveNetworkSweepOptIn { get; init; }
 
+    /// <summary>Opt-in for the Live/IoC External IP lookup (net-1; amends docs/gateways/
+    /// os-artifacts-metrics.md §5 decision #2 from attempt-by-default to opt-in). OFF by default —
+    /// it is the only outbound request the tool makes, and on a seized machine it is an egress the
+    /// operator never authorised and cannot recall. When false the probe emits nothing and discloses
+    /// that the external IP was deliberately not sought (CLI <c>--external-ip</c>).</summary>
+    public bool ExternalIpOptIn { get; init; }
+
     /// <summary>Opt-in for the Live/IoC §0.2 desktop screenshot (docs/gateways/live-ioc.md §6 Q5).
     /// OFF by default. macOS is the only v1-implemented capture path (`screencapture`, output-folder
     /// only); Windows/Linux accept the flag but disclose it as inert in v1 (CLI <c>--screenshot</c>).</summary>

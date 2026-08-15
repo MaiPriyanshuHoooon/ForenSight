@@ -42,9 +42,9 @@ public sealed class ScanSession
     public bool CaptureRam { get; set; }
 
     /// <summary>Opt-in Gateway #18 template flags (§6.1) mirroring the CLI's own opt-in flags,
-    /// threaded to <see cref="ScanRunner.RunAsync"/>. <c>activeNetworkSweep</c>/<c>screenshot</c>
-    /// are deliberately not carried here — no GUI toggle exists for them, ScanRunner's defaults
-    /// (both false) handle it.</summary>
+    /// threaded to <see cref="ScanRunner.RunAsync"/>. <c>activeNetworkSweep</c>/<c>screenshot</c>/
+    /// <c>externalIp</c> are deliberately not carried here — no GUI toggle exists for them, and
+    /// ScanRunner's defaults (all false) handle it, so a GUI scan emits nothing onto the network.</summary>
     public bool ContentExtraction { get; set; }
     public bool CarveUnallocated { get; set; }
     public bool EncryptionFileTriage { get; set; }
