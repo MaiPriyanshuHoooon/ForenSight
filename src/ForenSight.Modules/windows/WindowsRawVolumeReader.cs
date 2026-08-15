@@ -469,28 +469,19 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             var mft = new Mft(mftStream, false);
             recordCount = mft.FileRecords.Count;
 
-            // GetFullParentPath returns the record's parent directory rooted at "." (e.g. ".\Windows\
-            // System32\config"); unresolvable chains come back containing "PathUnknown". Key on the
-            // normalized full path so a caller can ask by ordinary Windows path.
+            // Parent chains are walked here rather than through the library's GetFullParentPath: that
+            // method resolves names through an internal directory map the public Mft(stream, bool)
+            // constructor never populates (only the file-path-based MftFile.Load does, and the $MFT is
+            // read from raw sectors here, not from a file). Called on a stream-constructed Mft it
+            // returns "PathUnknown" for EVERY record, which left this index EMPTY and the raw route
+            // silently serving nothing — measured on the VM as "269,366 allocated FILE records, 0
+            // path-resolvable files", costing every OS-locked artifact (SYSTEM/SOFTWARE/NTUSER.DAT →
+            // Shimcache, Run Keys, USB history) on a live Windows host.
             //
-            // This loop is INSIDE the catch below on purpose: every call in it is a library call over
-            // attacker-controlled data, and GetFullParentPath in particular walks a parent-reference
-            // chain — a crafted CYCLIC parent chain is the classic hostile-$MFT input.
-            index = new Dictionary<string, FileRecord>(recordCount, StringComparer.Ordinal);
-            foreach (var (recordKey, record) in mft.FileRecords)
-            {
-                if (record.IsDirectory())
-                    continue;
-                var name = record.GetFileNameAttributeFromFileRecord()?.FileInfo?.FileName;
-                if (string.IsNullOrEmpty(name))
-                    continue;
-                var parent = mft.GetFullParentPath(recordKey);
-                if (parent is null || parent.Contains("PathUnknown", StringComparison.Ordinal))
-                    continue;
-                var full = NormalizePath(parent + "\\" + name);
-                if (full is not null)
-                    index[full] = record; // last writer wins on a hardlink/name collision — same body either way
-            }
+            // This loop is INSIDE the catch below on purpose: every call in it reads attacker-
+            // controlled data, and the parent walk is the classic hostile-$MFT input — a crafted
+            // CYCLIC parent chain, which BuildPathIndex bounds with a visited set and a depth cap.
+            index = BuildPathIndex(mft, recordCount);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -508,6 +499,18 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             return null;
         }
 
+        // Tripwire for the exact failure above: a volume with records but NOTHING resolvable is a
+        // broken index, not a legitimately empty one, and it degrades every caller to the standard
+        // API without any single caller being able to tell. Say so once, loudly.
+        if (index.Count == 0 && recordCount > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Raw-volume reader: the $MFT of '{_volumePath}' parsed to {recordCount:N0} allocated FILE " +
+                "records but NOT ONE resolved to a full path, so the raw route can serve no read at all. " +
+                "That combination is a defect in this reader, not a property of the volume — treat every " +
+                "'was NOT read by the raw route' line below as unexplained, and treat any OS-locked " +
+                "artifact (SYSTEM/SOFTWARE/NTUSER.DAT and everything derived from them) as MISSING from " +
+                "this run rather than absent from the target.");
+
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
             $"Raw-volume reader: parsed the $MFT of '{_volumePath}' in memory ({recordCount:N0} " +
             $"allocated FILE records, {index.Count:N0} path-resolvable files). Read entirely via raw " +
@@ -521,6 +524,83 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         // record walk that keeps only the handful of requested paths instead of a full index.
         _pathIndex = index;
         return _pathIndex;
+    }
+
+    /// <summary>NTFS reserves FILE record 5 for the volume root directory — the anchor every parent
+    /// chain must terminate at for a path to be considered resolved.</summary>
+    private const uint RootDirectoryEntry = 5;
+
+    /// <summary>A parent chain longer than this is a crafted/corrupt $MFT, not a real directory tree
+    /// (NTFS itself stops well short of it) — refused rather than walked.</summary>
+    private const int MaxParentDepth = 128;
+
+    /// <summary>Builds the absolute-path → FILE-record index by walking each file's own $FILE_NAME
+    /// parent reference up to the root directory, memoizing directory paths on the way so a deep tree
+    /// costs one walk per directory rather than one per file. A chain that cycles, exceeds
+    /// <see cref="MaxParentDepth"/>, hits a missing/non-directory parent, or dies on a nameless
+    /// record yields NO entry for that file — refuse rather than key a record under a half-built path
+    /// that would attribute one file's bytes to another's name.</summary>
+    internal static Dictionary<string, FileRecord> BuildPathIndex(Mft mft, int recordCount)
+    {
+        var byEntry = new Dictionary<uint, FileRecord>(recordCount);
+        foreach (var record in mft.FileRecords.Values)
+            byEntry[record.EntryNumber] = record;
+
+        var directoryPaths = new Dictionary<uint, string?> { [RootDirectoryEntry] = string.Empty };
+        var index = new Dictionary<string, FileRecord>(recordCount, StringComparer.Ordinal);
+
+        foreach (var record in mft.FileRecords.Values)
+        {
+            if (record.IsDirectory())
+                continue;
+            var fileInfo = record.GetFileNameAttributeFromFileRecord()?.FileInfo;
+            var name = fileInfo?.FileName;
+            if (string.IsNullOrEmpty(name) || fileInfo!.ParentMftRecord is not { } parentRef)
+                continue;
+            if (ResolveDirectoryPath(parentRef.MftEntryNumber, byEntry, directoryPaths) is not { } parent)
+                continue;
+            var full = NormalizePath(parent.Length == 0 ? name : parent + "\\" + name);
+            if (full is not null)
+                index[full] = record; // last writer wins on a hardlink/name collision — same body either way
+        }
+        return index;
+    }
+
+    private static string? ResolveDirectoryPath(
+        uint entry, Dictionary<uint, FileRecord> byEntry, Dictionary<uint, string?> memo)
+    {
+        if (memo.TryGetValue(entry, out var cached))
+            return cached;
+
+        var chain = new List<uint>();
+        var seen = new HashSet<uint>();
+        string? basePath = null;
+        for (var current = entry; ; )
+        {
+            if (memo.TryGetValue(current, out var hit)) { basePath = hit; break; }
+            if (!seen.Add(current) || chain.Count >= MaxParentDepth) break; // cyclic or absurdly deep
+            if (!byEntry.TryGetValue(current, out var record) || !record.IsDirectory()) break;
+            chain.Add(current);
+            if (record.GetFileNameAttributeFromFileRecord()?.FileInfo?.ParentMftRecord is not { } parentRef)
+                break;
+            current = parentRef.MftEntryNumber;
+        }
+
+        // Walk back down, naming and memoizing each directory. Once basePath is null every level
+        // below it stays null — a directory whose own ancestry is unresolved has no resolved path.
+        for (var i = chain.Count - 1; i >= 0; i--)
+        {
+            if (basePath is not null)
+            {
+                var name = byEntry[chain[i]].GetFileNameAttributeFromFileRecord()?.FileInfo?.FileName;
+                basePath = string.IsNullOrEmpty(name) ? null
+                    : basePath.Length == 0 ? name : basePath + "\\" + name;
+            }
+            memo[chain[i]] = basePath;
+        }
+        if (chain.Count == 0)
+            memo[entry] = basePath;
+        return memo[entry];
     }
 
     /// <summary>Normalize a Windows path to the index's key form: drop a drive letter or a leading
