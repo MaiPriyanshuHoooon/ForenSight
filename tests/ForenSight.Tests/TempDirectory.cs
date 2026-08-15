@@ -22,3 +22,16 @@ internal sealed class TempDirectory : IDisposable
         catch { /* best-effort cleanup of our own scratch dir */ }
     }
 }
+
+/// <summary>Share-permissive fixture reads, mirroring how production reads a target file.</summary>
+internal static class TestFile
+{
+    // File.ReadAllBytes opens with FileShare.Read, declaring it tolerates no writers — so on Windows it is refused whenever a fixture deliberately holds the DB open (a live browser). Unix never enforced this, which is why these reads passed there.
+    public static byte[] ReadAllBytesShared(string path)
+    {
+        using var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var ms = new MemoryStream();
+        s.CopyTo(ms);
+        return ms.ToArray();
+    }
+}

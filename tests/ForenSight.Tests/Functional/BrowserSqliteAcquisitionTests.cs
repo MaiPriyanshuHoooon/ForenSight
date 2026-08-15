@@ -27,7 +27,7 @@ public sealed class BrowserSqliteAcquisitionTests
         using var scratch = new TempDirectory();
         var dbPath = Path.Combine(target.Path, "History");
 
-        await using (var conn = new SqliteConnection($"Data Source={dbPath}"))
+        await using (var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
         {
             await conn.OpenAsync();
             await Exec(conn, "CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT)");
@@ -42,7 +42,7 @@ public sealed class BrowserSqliteAcquisitionTests
 
         var beforeEntries = Directory.GetFileSystemEntries(target.Path).OrderBy(x => x, StringComparer.Ordinal).ToArray();
         var beforeStat = FileStat.Capture(dbPath);
-        var beforeBytes = await File.ReadAllBytesAsync(dbPath);
+        var beforeBytes = TestFile.ReadAllBytesShared(dbPath);
 
         var footprint = new FootprintLog();
         var acquired = await BrowserSqliteAcquisition.OpenAsync(
@@ -55,7 +55,7 @@ public sealed class BrowserSqliteAcquisitionTests
 
         var afterEntries = Directory.GetFileSystemEntries(target.Path).OrderBy(x => x, StringComparer.Ordinal).ToArray();
         var afterStat = FileStat.Capture(dbPath);
-        var afterBytes = await File.ReadAllBytesAsync(dbPath);
+        var afterBytes = TestFile.ReadAllBytesShared(dbPath);
 
         Assert.Equal(beforeEntries, afterEntries); // zero new files created in the target dir (no -wal/-shm)
         Assert.Equal(beforeBytes, afterBytes); // byte-for-byte unchanged — never opened read-write
@@ -83,7 +83,7 @@ public sealed class BrowserSqliteAcquisitionTests
         // for the whole test. Closing the LAST connection to a WAL-mode database triggers
         // SQLite's own automatic checkpoint-on-close, which would erase the exact scenario
         // (un-checkpointed rows sitting only in the -wal) this test needs to hold still.
-        await using var liveBrowserConn = new SqliteConnection($"Data Source={dbPath}");
+        await using var liveBrowserConn = new SqliteConnection($"Data Source={dbPath};Pooling=False");
         await liveBrowserConn.OpenAsync();
         await Exec(liveBrowserConn, "PRAGMA journal_mode=WAL;");
         await Exec(liveBrowserConn, "CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT)");
@@ -97,14 +97,14 @@ public sealed class BrowserSqliteAcquisitionTests
 
         // Prove the fixture actually represents the WAL blind spot Option A would have missed:
         // the pending row's bytes are not present anywhere in the main DB file itself.
-        var mainFileBytesAtFixtureTime = await File.ReadAllBytesAsync(dbPath);
+        var mainFileBytesAtFixtureTime = TestFile.ReadAllBytesShared(dbPath);
         Assert.DoesNotContain("wal-pending", Encoding.UTF8.GetString(mainFileBytesAtFixtureTime));
 
         await Task.Delay(1100);
 
         var beforeEntries = Directory.GetFileSystemEntries(target.Path).OrderBy(x => x, StringComparer.Ordinal).ToArray();
         var beforeStats = beforeEntries.ToDictionary(f => f, FileStat.Capture);
-        var beforeBytes = beforeEntries.ToDictionary(f => f, File.ReadAllBytes);
+        var beforeBytes = beforeEntries.ToDictionary(f => f, TestFile.ReadAllBytesShared);
 
         var footprint = new FootprintLog();
         var acquired = await BrowserSqliteAcquisition.OpenAsync(
@@ -120,7 +120,7 @@ public sealed class BrowserSqliteAcquisitionTests
 
         foreach (var f in beforeEntries)
         {
-            Assert.Equal(beforeBytes[f], File.ReadAllBytes(f)); // target triad bytes unchanged — copy was read-only
+            Assert.Equal(beforeBytes[f], TestFile.ReadAllBytesShared(f)); // target triad bytes unchanged — copy was read-only
             var afterStat = FileStat.Capture(f);
             Assert.Equal(beforeStats[f].SizeBytes, afterStat.SizeBytes);
             Assert.Equal(beforeStats[f].MtimeEpoch, afterStat.MtimeEpoch); // content never touched
@@ -202,7 +202,7 @@ public sealed class BrowserSqliteAcquisitionTests
         Assert.Contains("skipped", entry.Detail);
 
         // The target file itself was never touched by the failed query attempt.
-        Assert.Equal(garbage, await File.ReadAllBytesAsync(dbPath));
+        Assert.Equal(garbage, TestFile.ReadAllBytesShared(dbPath));
         Assert.Equal(beforeStat.SizeBytes, FileStat.Capture(dbPath).SizeBytes);
         Assert.Equal(beforeStat.MtimeEpoch, FileStat.Capture(dbPath).MtimeEpoch);
         Assert.Equal(beforeStat.CtimeEpoch, FileStat.Capture(dbPath).CtimeEpoch);

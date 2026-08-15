@@ -29,7 +29,7 @@ public sealed class SqliteDeletedRecordsIntegrityTests
         using var dir = new TempDirectory();
         var dbPath = Path.Combine(dir.Path, "History");
 
-        await using (var conn = new SqliteConnection($"Data Source={dbPath}"))
+        await using (var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
         {
             await conn.OpenAsync();
             await Exec(conn, "CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, typed_count INTEGER, last_visit_time INTEGER NOT NULL, hidden INTEGER)");
@@ -49,7 +49,7 @@ public sealed class SqliteDeletedRecordsIntegrityTests
         var tracked = new[] { dbPath, dbPath + "-journal", dbPath + "-wal" };
         var beforeEntries = Directory.GetFileSystemEntries(dir.Path).OrderBy(x => x, StringComparer.Ordinal).ToArray();
         var beforeStats = tracked.ToDictionary(f => f, FileStat.Capture);
-        var beforeBytes = tracked.ToDictionary(f => f, File.ReadAllBytes);
+        var beforeBytes = tracked.ToDictionary(f => f, TestFile.ReadAllBytesShared);
 
         var outcome = SqliteDeletedRecords.Scan(dbPath, CancellationToken.None);
         Assert.True(outcome.MainDbPresent);
@@ -59,7 +59,7 @@ public sealed class SqliteDeletedRecordsIntegrityTests
 
         foreach (var f in tracked)
         {
-            Assert.Equal(beforeBytes[f], File.ReadAllBytes(f)); // byte-for-byte unchanged
+            Assert.Equal(beforeBytes[f], TestFile.ReadAllBytesShared(f)); // byte-for-byte unchanged
             var afterStat = FileStat.Capture(f);
             Assert.Equal(beforeStats[f].SizeBytes, afterStat.SizeBytes);
             Assert.Equal(beforeStats[f].MtimeEpoch, afterStat.MtimeEpoch);
@@ -133,7 +133,7 @@ public sealed class SqliteDeletedRecordsIntegrityTests
         // doc comment for the real-file repro), and closing a WAL-mode connection auto-checkpoints
         // — either would leave nothing for CollectProfileAsync to actually recover, defeating the
         // "proves the run did real work" assertion below.
-        await using var conn = new SqliteConnection($"Data Source={historyPath}");
+        await using var conn = new SqliteConnection($"Data Source={historyPath};Pooling=False");
         await conn.OpenAsync();
         await Exec(conn, "PRAGMA journal_mode=WAL;");
         await Exec(conn, "CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, typed_count INTEGER, last_visit_time INTEGER NOT NULL, hidden INTEGER)");
@@ -144,7 +144,7 @@ public sealed class SqliteDeletedRecordsIntegrityTests
         await Task.Delay(1100);
         var tracked = Directory.GetFileSystemEntries(profileDir.Path).OrderBy(x => x, StringComparer.Ordinal).ToArray();
         var beforeStats = tracked.ToDictionary(f => f, FileStat.Capture);
-        var beforeBytes = tracked.ToDictionary(f => f, File.ReadAllBytes);
+        var beforeBytes = tracked.ToDictionary(f => f, TestFile.ReadAllBytesShared);
 
         var method = typeof(ChromiumBrowserCollector).GetMethod("CollectProfileAsync", BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new MissingMethodException(nameof(ChromiumBrowserCollector), "CollectProfileAsync");
@@ -170,7 +170,7 @@ public sealed class SqliteDeletedRecordsIntegrityTests
 
         foreach (var f in tracked)
         {
-            Assert.Equal(beforeBytes[f], File.ReadAllBytes(f)); // byte-for-byte unchanged — read-only copy, never opened read-write
+            Assert.Equal(beforeBytes[f], TestFile.ReadAllBytesShared(f)); // byte-for-byte unchanged — read-only copy, never opened read-write
             var afterStat = FileStat.Capture(f);
             Assert.Equal(beforeStats[f].SizeBytes, afterStat.SizeBytes);
             Assert.Equal(beforeStats[f].MtimeEpoch, afterStat.MtimeEpoch);
