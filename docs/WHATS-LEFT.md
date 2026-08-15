@@ -76,7 +76,8 @@ outside this repo.
 
 **Everything else in this tier:**
 
-- [ ] **#1-1** Windows disk reader is built but nothing uses it yet.
+- [x] **#1-1** Windows disk reader — it *was* wired in, but it had never resolved a single file: two defects (a missing directory map, and unaligned volume reads) meant it served nothing and every locked artifact was quietly lost. Fixed and proven on the VM, 15 Aug — 399,262 paths resolved, every phase-1a/1b artifact now reads off raw sectors.
+- [ ] **amc-1** On a freshly built machine most Amcache entries hold only a program ID and a hash — no path, publisher or version. Confirmed to be the hive's own content, not our parsing, so there is nothing to fix here; noted so a thin Amcache table is not mistaken for a bug. 🔵
 - [ ] **#1-2** Mac keychain passwords — the OS pops a prompt per item, so we currently get none.
 - [ ] **#2-1** Saved browser passwords/cookies are recorded as "present" but never decrypted.
 - [ ] **#4-1** ⛔ The national known-good hash database is 14× too big for how we load it. *Paused.*

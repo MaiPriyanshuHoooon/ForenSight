@@ -40,15 +40,46 @@ Updated 2026-08-15.
 
 ## P1 — Windows collector surface (never run on Windows)
 
-- [ ] Prefetch — count, run counts, last-run times vs `C:\Windows\Prefetch`
-- [ ] Amcache / Shimcache — known-executed programs appear
-- [ ] USB history — plug a stick in first, compare with `reg query ...\USBSTOR`
-- [ ] Run keys — `reg query` plus a second user profile
-- [ ] LNK / JumpLists — vs `%APPDATA%\Microsoft\Windows\Recent`
-- [ ] Scheduled tasks — vs `schtasks /query /fo LIST`
+**The whole tier was gated behind one defect.** `WindowsRawVolumeReader` resolved **zero** paths from a
+269k-record $MFT, so it served no read at all and every OS-locked hive fell back to a file API that
+cannot open them — Shimcache, Run Keys and Mounted Devices returned nothing. Two bugs, both fixed and
+committed: the MFT library's `GetFullParentPath` needs a directory map the stream constructor never
+builds (so the parent chain is now walked directly), and a `\\.\C:` handle rejects any read that is
+not sector-aligned (so reads are widened to sector bounds). Raw fallbacks went **383 → 3**, and those 3
+are `C:\Users\{All Users,Default User,Public}\NTUSER.DAT`, which genuinely do not exist. Every
+artifact below is now read off raw sectors: no atime touched, no file lock applies.
+
+- [x] Prefetch — **397 facts = 397 `.pf` on disk**, zero parse errors. Every record carries 1–8 last-run
+  timestamps (the Win8+ maximum) and `run_count` equals `min(run_count, 8)` timestamps for all 397.
+  Cross-checked against an independent signal: median gap between the newest parsed run time and the
+  `.pf` file's own mtime is **10.1s**, the documented prefetch flush delay; 352/385 within 60s. The one
+  3-hour outlier (`DLLHOST.EXE-95797F8F`) resolves cleanly — that file's *creation* time matches our
+  second parsed run to 5s, and its mtime matches the first to 6s.
+- [x] Amcache — **524 facts, reconciled exactly against Windows itself.** Only 4 of 524 carry
+  `LowerCaseLongPath`/publisher/version/size; the rest have just `ProgramId` + `FileId`. That is the
+  hive, not the parser: `reg load` of a copy reports the same **524 subkeys, 4 with LowerCaseLongPath**,
+  and the first subkey really does hold only those two values. Our own executed binaries
+  (`triage.exe`, `winpmem.exe`) appear with SHA-1s.
+- [x] Shimcache — **460 facts**, containing our own executed binaries at their real paths
+  (`...\out\ram2\.forensight-acquirer-*\winpmem.exe`, `...\bin\Debug\net8.0\triage.exe`,
+  `schtasks.exe`). Proven to reach real data, not just to parse.
+- [x] USB history — **empty proven legitimate**: `HKLM\SYSTEM\CurrentControlSet\Enum\USBSTOR` does not
+  exist on this VM (`Get-Item` confirms), and the collector said so —
+  `'ControlSet001\Enum\USBSTOR' not found in this SYSTEM hive — skipped`. The positive case still needs
+  a real stick. Mounted Devices **4 = 4** exactly (`C:`, the CD-ROM volume GUID, `D:`, `E:`).
+- [x] Run keys — **6 facts**: the 2 HKLM entries plus Priyanshu's 2 HKCU entries, matching `reg query`
+  exactly, plus 2 from the `Default`/`Default User` profile hives that a live HKCU query structurally
+  cannot see. Needed a fix — see the commit; HKCU was returning nothing at all.
+- [x] LNK / JumpLists — LNK covered by P0.4 above. AutomaticDestinations needed a fix (streams were read
+  after their backing buffer was disposed) and now yields **9 facts** with real targets (Desktop,
+  Downloads, Documents, Pictures) and correct statuses; CustomDestinations 8.
+- [x] Scheduled tasks — **249 distinct tasks = `Get-ScheduledTask` 249**, set-identical apart from case
+  (we read the on-disk directory name, the API reports the registered case). 251 facts, not 249, because
+  `MareBackup` has three `<Exec>` actions and each gets its own fact with its own arguments — correct,
+  not a duplicate.
 - [ ] $MFT timeline (Lab, needs elevation) — parses a real NTFS $MFT
 - [ ] $UsnJrnl (Lab) — vs `fsutil usn readjournal C:`
-- [ ] Raw volume reader — can it read `\\.\C:` at all (zero production callers today)
+- [x] Raw volume reader — opens `\\.\C:` and now resolves **399,262 paths** from 269,569 FILE records, and every phase-1a/1b artifact reads through it. It had **zero** working reads before today; see the note above.
 - [ ] Hive access — target mounted as a directory, disclosure is honest
 - [ ] OS metrics — installed apps, users, network config
 - [ ] Live IoC — processes/sockets; cmdline + owning user are a known gap, confirm don't be surprised
