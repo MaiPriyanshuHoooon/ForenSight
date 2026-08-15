@@ -88,10 +88,12 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
 
 ### Also found in the Lab run
 
-- **54,587 PII "hits" out of 322,309 Lab facts came from `$MFT` file *names*** — Windows update package
-  names matching the phone-number regex (`39552-1075-4199`, `checksumValid: False`). On a real case this
-  buries the report. The PII engine should not run phone/card patterns over `$MFT` filename fields, or
-  such hits need to be scored down. Logged as `pii-1`.
+- [x] **54,587 PII "hits" out of 322,309 Lab facts came from `$MFT` file *names*** — 54,457 of them
+  phone matches, and every one a Windows build number (`26100.8972`, `1000.26100.8972`) inside a WinSxS
+  component filename. **Fixed**: a dot-separated build number is not a phone number, checked by value
+  shape rather than by adding `file_name` to the field deny list — `file_name` on a full $MFT timeline
+  is exactly where a real phone-number filename would surface, so gating the field would have lost the
+  lead. Re-run on the same volume: **377 hits**, and genuine dotted phone formats still match.
 
 ## P3 — RAM acquisition (has never succeeded anywhere)
 
