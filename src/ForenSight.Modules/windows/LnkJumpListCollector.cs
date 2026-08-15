@@ -87,7 +87,7 @@ internal static class LnkJumpListCollector
 
     private static readonly TimeSpan TargetProbeTotalBudget = TimeSpan.FromMinutes(2);
 
-    private sealed class ProbeBudget
+    internal sealed class ProbeBudget
     {
         private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
         private int _used;
@@ -455,8 +455,15 @@ internal static class LnkJumpListCollector
 
     private static string? NotProbedReason(CollectionContext context, string? targetPath, ProbeBudget budget)
     {
+        // No LinkInfo target to probe — say so instead of leaving target_status blank.
         if (targetPath is null)
-            return null;
+            return "NOT PROBED. No target path was recoverable from this LNK: its LinkInfo structure " +
+                   "is absent or unreadable. Real shortcuts routinely carry the target only in the " +
+                   "LinkTargetIDList's shell items or in an ExtraData block (e.g. the " +
+                   "EnvironmentVariableDataBlock a UNC/unresolvable target is stored in), neither of " +
+                   "which this bounded parser decodes — see LnkParser's scope note. Absence of a " +
+                   "target path here is a parser-scope limit, NOT evidence that the shortcut had no " +
+                   "target, so no exists/missing verdict is asserted.";
 
         if (!WindowsHiveAccess.IsTargetHostBootVolume(
                 context.TargetPath, Environment.GetFolderPath(Environment.SpecialFolder.Windows)))
@@ -484,12 +491,12 @@ internal static class LnkJumpListCollector
         return null;
     }
 
-    private static Fact BuildFact(
+    internal static Fact BuildFact(
         string moduleId, CollectionContext context, ProbeBudget budget, string sub, string sourceFile, string? appId, string? entryId, LnkParser.Parsed parsed)
     {
         var notProbedReason = NotProbedReason(context, parsed.TargetPath, budget);
 
-        var liveness = parsed.TargetPath is null || notProbedReason is not null
+        var liveness = notProbedReason is not null
             ? (TargetLiveness?)null
             : ProbeTargetLiveness(parsed.TargetPath, TargetProbeDeadline);
 
@@ -504,7 +511,7 @@ internal static class LnkJumpListCollector
                 TargetLiveness.Present => "exists",
                 TargetLiveness.Missing => "missing",
                 TargetLiveness.Undeterminable => "undeterminable",
-                _ => parsed.TargetPath is null ? null : "undeterminable",
+                _ => "undeterminable",
             },
             ["target_status_note"] = liveness switch
             {

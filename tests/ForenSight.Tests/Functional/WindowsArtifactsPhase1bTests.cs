@@ -473,6 +473,26 @@ public sealed class WindowsArtifactsPhase1bTests
         HostOs = HostOs.Windows,
     };
 
+    // Real Windows 11 host check (VM P0.4): 4 of 6 LNKs under Recent\ carry no LinkInfo at all — the
+    // target lives in the shell-item ID list or an ExtraData block this bounded parser does not
+    // decode. Those facts used to emit target_status=null with no note: a blank cell indistinguishable
+    // from a broken collector. Must be an explicit undeterminable + reason.
+    [Fact]
+    public void Lnk_with_no_recoverable_target_path_is_undeterminable_with_a_reason_never_blank()
+    {
+        var parsed = new LnkParser.Parsed(
+            CreationTimeUtc: null, AccessTimeUtc: null, WriteTimeUtc: null, FileSize: 0,
+            HasTargetIdList: false, TargetIdListSize: 0, TargetPath: null, DriveType: null,
+            VolumeSerialNumber: null, VolumeLabel: null, NetworkShareName: null);
+
+        var fact = LnkJumpListCollector.BuildFact(
+            "windows.artifacts", NewTestContext(new FootprintLog()), new LnkJumpListCollector.ProbeBudget(),
+            "LNK Files", @"C:\Users\x\AppData\Roaming\Microsoft\Windows\Recent\unc.lnk", null, null, parsed);
+
+        Assert.Equal("undeterminable", fact.Fields["target_status"]);
+        Assert.Contains("NOT PROBED", fact.Fields["target_status_note"]);
+    }
+
     [Fact]
     public void RunCfbParseWithWatchdog_abandons_a_parse_that_exceeds_the_deadline_and_returns_promptly()
     {

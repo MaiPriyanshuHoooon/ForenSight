@@ -98,16 +98,16 @@ Linux:   triage scan -m crossplatform.liveioc ...        # nmcli / iw
 - [ ] **Localization:** on non-English Windows, confirm you get the *degraded* disclosure and not a silent zero.
 
 ## P0.4 — A10 LNK target Deleted/Moved flag (Windows)
-- [ ] `target_status` is `exists` / `missing` / `undeterminable` — never blank.
-- [ ] Make a shortcut, delete its target, rescan → `missing`.
-- [ ] **Anti-fabrication check:** scan a *mounted evidence volume* (not the boot volume). Every `target_status` must be `undeterminable` with a `target_status_note`, NOT `missing`. Gate 2 fixed a bug where a file present on the evidence disk was reported as deleted by the suspect. This fix has never run.
-- [ ] Point a shortcut at a dead UNC path (`\\10.255.255.1\share\x`) → `undeterminable` within ~3s, no hang.
-- [ ] **Watch total runtime** with many dead-target LNKs — there is a 3s per-LNK deadline but **no aggregate budget** (`WHATS-LEFT.md` M3). Time it.
+- [x] `target_status` is `exists` / `missing` / `undeterminable` — never blank. *(Win, 15 Aug — needed a fix; see the results log.)*
+- [x] Make a shortcut, delete its target, rescan → `missing`. *(Win, 15 Aug.)*
+- [x] **Anti-fabrication check** *(Win, 15 Aug — real 256MB NTFS VHDX mounted as E:, all 14 statuses `undeterminable`)*: scan a *mounted evidence volume* (not the boot volume). Every `target_status` must be `undeterminable` with a `target_status_note`, NOT `missing`. Gate 2 fixed a bug where a file present on the evidence disk was reported as deleted by the suspect. This fix has never run.
+- [x] Point a shortcut at a dead UNC path → `undeterminable`, no hang. *(Win, 15 Aug. Note: a UNC target is never probed at all, so there is no 3s wait to observe. A shortcut made against a real, then-removed SMB share was needed — a shortcut to an unreachable UNC stores its target in an ExtraData block with no LinkInfo, which this parser does not decode.)*
+- [!] **Watch total runtime** with many dead-target LNKs *(still unexercised — every dead local target on the VM answers instantly; needs a black-holing mapped network drive)* — there is a 3s per-LNK deadline but **no aggregate budget** (`WHATS-LEFT.md` M3). Time it.
 
 ## P0.5 — A9 EXIF + A13b ZIP (cross-platform, verified on macOS only)
-- [ ] Copy a real camera photo onto each VM; confirm `ExifMake`/`ExifModel` appear (note: only on High/Critical-severity facts — see the A9 gate note in `WHATS-LEFT.md`).
-- [ ] Confirm ZIP `Archive Contents` facts list entry names with correct `declared_entry_count` / `listed_entry_count`.
-- [ ] Confirm no `.zip` gets a full-content hash read unless it was a genuine category match (Gate 2's B5 fix).
+- [x] Copy a real camera photo onto each VM *(Win, 15 Aug — Nikon D7500)*; confirm `ExifMake`/`ExifModel` appear (note: only on High/Critical-severity facts — see the A9 gate note in `WHATS-LEFT.md`).
+- [x] Confirm ZIP `Archive Contents` facts list entry names with correct `declared_entry_count` / `listed_entry_count`. *(Win, 15 Aug — 3/3, names matched Windows' own reader.)*
+- [x] Confirm no `.zip` gets a full-content hash read unless it was a genuine category match (Gate 2's B5 fix). *(Win, 15 Aug — the footprint promoted only the JPEG. Structurally unviolatable: only files inside a catalog rule's own directory are ever walked.)*
 
 ---
 
@@ -219,8 +219,9 @@ Fill this in as you go. **"Empty, no explanation" is a FAIL, not a pass.**
 | P0.2 wifi | Linux | | | `nmcli dev wifi list` | |
 | P0.3 firewall | Win | | | `netsh advfirewall` | |
 | P0.3 firewall | Linux | | | `ufw status` / `iptables -L` | |
-| P0.4 LNK | Win | | | manual shortcut test | |
-| P0.5 EXIF/ZIP | both | | | known photo + zip | |
+| P0.4 LNK | Win | **PASS** (15 Aug) | 14 LNK/JumpList facts: exists 9 / missing 1 / undeterminable 4, zero blanks | shortcuts seeded by hand; `-t E:` = a real mounted NTFS VHDX | Fixed: no-LinkInfo LNKs emitted a blank `target_status`. `-t E:` → all 14 undeterminable. Dead UNC never probed, no hang. Aggregate probe budget still unexercised. |
+| P0.5 EXIF/ZIP | Win | **PASS** (15 Aug) | `ExifMake=NIKON CORPORATION`, `ExifModel=NIKON D7500` + thumbnail on a High `Hash Match`; ZIP declared 3 / listed 3 | `[IO.Compression.ZipFile]::OpenRead` for the ZIP; the JPEG's own EXIF for the camera fields | Fixed first: the camera JPEG embedded in **both** seed scripts was invalid base64 and had never been written on any host. |
+| P0.5 EXIF/ZIP | Linux | | | known photo + zip | |
 | P1.x | Win | | | | |
 | P2.x | Linux | | | | |
 | P3 RAM | both | | | | |

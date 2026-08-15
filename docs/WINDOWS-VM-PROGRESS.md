@@ -20,6 +20,7 @@ Updated 2026-08-15.
 - [x] 3 fixture-locking failures — browser sqlite x2, sqlite deleted records
 - [x] 5 RAM-acquisition tests that assumed the Windows minidump fallback was unreachable
 - [x] Full suite green, 1100/1100, unfiltered — plus fixed test-1, the headless-GUI crash that aborted the whole run
+- [x] Two more test-side Mac assumptions, found while running P0.4/P0.5 — `FileCategoryModuleTests` asserted no fact path may contain `AppData` (correct on a Mac, wrong on Windows where a real Electrum/Exodus install lives exactly there; now asserts the invariant it actually meant — every path fully qualified and outside the test's own working directory), and `push-to-vm.sh` never shipped `tools/`, so a repo-file tripwire read a stale copy. **1103/1103 green on the VM.**
 
 ## P0 — newest code, highest risk
 
@@ -30,11 +31,12 @@ Updated 2026-08-15.
 - [!] Wi-Fi — **cannot verify the no-radio-scan emission check on this VM** (no wireless hardware). Needs a Windows host with a real Wi-Fi adapter. Still open.
 - [x] Firewall — Domain/Private/Public all `ON`, policy `BlockInbound,AllowOutbound`, exactly matching `netsh advfirewall show allprofiles state`; source string disclosed on every fact
 - [ ] Firewall — non-English Windows gives a degraded disclosure, not a silent zero (needs a localized Windows install)
-- [ ] LNK — `target_status` never blank; delete a target, rescan, expect `missing`
-- [ ] LNK — on a mounted evidence volume every status is `undeterminable`, never `missing`
-- [ ] LNK — dead UNC target resolves in ~3s, no hang
-- [ ] EXIF — real camera photo yields `ExifMake` / `ExifModel`
-- [ ] ZIP — entry names listed, `declared_entry_count` vs `listed_entry_count` correct
+- [x] LNK — `target_status` never blank. Seeded three shortcuts under `Recent\`; live target → `exists`, target deleted after the shortcut was made → `missing`. **Bug found and fixed:** 4 of the 6 real LNKs on this host carry no LinkInfo at all (Windows stores an unresolvable/UNC target in an ExtraData `EnvironmentVariableDataBlock`, and shell-namespace links like `ms-settings` carry only an ID list) — those emitted `target_status: null` with a `null` note, a blank cell indistinguishable from a broken collector. Now `undeterminable` + a note naming the parser-scope limit. Final counts on C:: **exists 9 / missing 1 / undeterminable 4, zero blanks.**
+- [x] LNK — on a mounted evidence volume every status is `undeterminable`, never `missing`. Created a real 256 MB NTFS VHDX, mounted as `E:`, scanned `-t E:` — **all 14 LNK/JumpList facts `undeterminable`**, including the two whose targets provably exist on C:. Gate 2's anti-fabrication fix confirmed on a real host for the first time.
+- [x] LNK — dead UNC target, no hang. A shortcut made against a live `\\WINDOWS_VM\p04share` (then the share was removed) parses to `network_share=\\WINDOWS_VM\P04SHARE`, `target_path=\\WINDOWS_VM\P04SHARE\unc-target.txt`, `undeterminable`, with the "no packet was emitted" note — the UNC branch is never probed at all, so there is no 3s wait to observe. Whole `windows.artifacts` run: 98s (vs 88s without the dead-UNC LNK).
+- [!] LNK — the **aggregate** probe budget (2000 probes / 2 min) is still unexercised: every dead local target on this host answers instantly, and the only slow shape is a mapped network drive that black-holes. Needs a host with one.
+- [x] EXIF — real camera photo yields `ExifMake: NIKON CORPORATION` / `ExifModel: NIKON D7500`, plus a 4088-char base64 thumbnail, on the `Hash Match` fact (Severity High). **Bug found and fixed first:** the camera JPEG embedded in *both* seed scripts was 4605 base64 chars — one past a multiple of 4 — so `FromBase64String` / `base64 -d` threw and the photo had **never** been written on any VM. Both scripts repaired; a tripwire test now decodes the blob and asserts the EXIF strings survive.
+- [x] ZIP — `Archive Contents` reports `declared_entry_count` 3 / `listed_entry_count` 3 with `docs\statement.txt`, `ledger.csv`, `readme.txt`, matching what `[IO.Compression.ZipFile]::OpenRead` reports for the same archive. The zip took **no** full-content hash read (footprint shows only the JPEG promoted, via the size prefilter) — Gate 2's B5 fix holds, and structurally cannot be violated: only files inside a catalog rule's own directory are ever walked.
 
 ## P1 — Windows collector surface (never run on Windows)
 
@@ -75,6 +77,20 @@ Updated 2026-08-15.
 - [ ] Real Ctrl-C mid-scan still writes `footprint.json` with the cancellation marker
 - [ ] NativeAOT single-file extracts no native libs to the target's temp
 - [ ] Report opens in a browser with no errors, print stylesheet clean
+
+## What is currently on the VM (so a re-run reproduces)
+
+- Binary: `C:\Users\Priyanshu\bin\triage.exe` (`dotnet publish -c Debug -r win-x64`, built on the VM).
+- Licence: `C:\Users\Priyanshu\vm.lic`. The committed-workflow `dev-license\license.forensight` on the
+  VM is **refused (SerialMismatch, `bound fingerprint` reads empty)** and was re-minted rather than
+  debugged — worth a look before P4.
+- `E:` = a 256 MB NTFS VHDX at `C:\evidence.vhdx`, label `EVIDENCE`, mounted by `diskpart`. Detach with
+  `diskpart` → `select vdisk file=C:\evidence.vhdx` → `detach vdisk`.
+- LNK fixtures in `%APPDATA%\Microsoft\Windows\Recent\zz-p04-*.lnk`; targets `lnk-target-live.txt`
+  (present) and `lnk-target-doomed.txt` (deleted) in the home directory.
+- P0.5 fixtures in `%APPDATA%\Electrum\wallets\` (`DSC_0041.jpg`, `p05-archive.zip`) and the known-bad
+  hashset `C:\Users\Priyanshu\bin\hashsets\known-bad\p05-photos.txt`.
+- `push-to-vm.sh` now ships `tools/` as well as `src`/`tests` — a repo-file tripwire test reads it.
 
 ## Still blocked on the Linux VM
 

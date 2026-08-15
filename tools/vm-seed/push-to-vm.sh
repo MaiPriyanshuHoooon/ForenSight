@@ -10,7 +10,7 @@ cd "$REPO"
 # COPYFILE_DISABLE: macOS bsdtar otherwise emits AppleDouble ._* siblings, and a ._ForenSight.sln makes MSBuild refuse the folder.
 COPYFILE_DISABLE=1 tar czf - \
   --exclude='*/bin' --exclude='*/obj' --exclude='node_modules' --exclude='.git' \
-  src tests ForenSight.sln Directory.Build.targets \
+  src tests tools ForenSight.sln Directory.Build.targets \
   | ssh "$VM" "tar xzf - -C \"$REMOTE\""
 
 echo "pushed $REPO -> $VM:$REMOTE"

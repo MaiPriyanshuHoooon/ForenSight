@@ -55,12 +55,12 @@ outside this repo.
 
 **The OUTRIDER catch-up list — ALL DONE, 13 Aug:**
 
-- [x] **A9** Camera make/model/owner from photos ✅ *proved on two real photos — iPhone 15 Pro and OnePlus Nord CE 2.* One limit: shown only on already-flagged images, and the report now says so out loud.
-- [x] **A10** Mark a shortcut whose real file has been deleted or moved ⚠️ *Windows-only — needs the VM.*
+- [x] **A9** Camera make/model/owner from photos ✅ *proved on two real photos — iPhone 15 Pro and OnePlus Nord CE 2, and now on Windows too (Nikon D7500, 15 Aug).* One limit: shown only on already-flagged images, and the report now says so out loud.
+- [x] **A10** Mark a shortcut whose real file has been deleted or moved ✅ *proved on the Windows VM, 15 Aug — exists/missing on the boot volume, and every status `undeterminable` when the target is a separate mounted volume.* Fixed there: shortcuts with no readable target used to show a blank status instead of saying why.
 - [x] **A11** A "what we looked for" table ✅ *including what we did NOT look for, which is the whole point of it.*
 - [x] **A12** A header showing how much was scanned and how long it took ✅
 - [x] **A13a** Whole-word-only keyword matching — **was already built.** It's the default; a list named `something.substr.txt` opts back into loose matching. The row was wrong, not the code.
-- [x] **A13b** List filenames inside ZIPs without opening them ✅ *read 3 real archives on this Mac.*
+- [x] **A13b** List filenames inside ZIPs without opening them ✅ *read 3 real archives on this Mac, and one on the Windows VM, 15 Aug — counts matched Windows' own reader.*
 - [x] **A13c** Wi-Fi networks in range ⚠️ *impossible on modern macOS without popping a permission box on the seized machine — so Windows/Linux only, and the report explains why.*
 - [x] **A13d** Firewall settings ✅ *matches what this Mac actually reports.*
 - [x] **A13e** Windows services, including dodgy-looking install paths ⚠️ *Windows-only — needs the VM.*
@@ -71,6 +71,8 @@ outside this repo.
 - [ ] **rpt-5 / rpt-6** Camera info only appears on flagged images; the settings table is missing two options. 🟡
 - [ ] **core-4** Three near-identical text-cleaning functions, and the weakest one is the most used. 🟡
 - [ ] Four smaller ones — very large ZIPs now skipped, Linux multi-antenna Wi-Fi, two silent-empty edge cases. 🟡🔵
+- [x] **seed-1** The camera photo built into both VM seed scripts was corrupt and had never once been written — the scripts carried on regardless, so a missing photo looked like a failing EXIF feature. Fixed 15 Aug, with a test that decodes the blob. 🟠
+- [ ] **lnk-2** Nothing has yet exercised the shortcut prober's overall time/count budget — it needs a machine with a network drive that never answers. 🔵
 
 **Everything else in this tier:**
 

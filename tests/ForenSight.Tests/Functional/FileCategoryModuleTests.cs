@@ -238,14 +238,22 @@ public sealed class FileCategoryModuleTests
         // deliberately home-TOP-LEVEL, not namespaced under "AppData" — that is genuinely where
         // Dropbox lives on a real Windows install too — so if this dev machine happens to run
         // real Dropbox (it does), the Windows rule set legitimately, correctly matches it. What
-        // must never happen is a match against an AppData/Program-Files-shaped path, which cannot
-        // exist on this host — that would mean ResolveSystemBase's NullIfEmpty guard regressed
-        // back to walking a relative "" base off the test process's working directory.
+        // must never happen is a match resolved off a relative "" base — that would mean
+        // ResolveSystemBase's NullIfEmpty guard regressed and the walk crawled the test process's
+        // own working directory. Asserted as "every path is fully qualified and outside the working
+        // directory" rather than "no path contains AppData": on a real Windows host an AppData match
+        // is the correct answer (a genuine Electrum/Exodus/Cryptomator install lives exactly there),
+        // so the old assertion failed on Windows for doing its job. Found on the VM, 2026-08-15.
         var context = NewContext(HostOs.Windows);
 
         var facts = await new FileCategoryModule().CollectAsync(context, CancellationToken.None);
 
-        Assert.DoesNotContain(facts, f => f.Fields["path"]!.Contains("AppData", StringComparison.Ordinal));
+        var cwd = Directory.GetCurrentDirectory();
+        foreach (var path in facts.Select(f => f.Fields["path"]!))
+        {
+            Assert.True(Path.IsPathFullyQualified(path), $"catalog walk produced a relative path: '{path}'");
+            Assert.False(path.StartsWith(cwd, StringComparison.Ordinal), $"catalog walk crawled its own working directory: '{path}'");
+        }
 
         // The upfront Stage-1/Stage-2 disclosure must still fire regardless of hit count — it is
         // a MECHANISM disclosure ("this is how the module reads files"), not a per-hit one.
