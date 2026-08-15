@@ -106,19 +106,23 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             return null;
         }
 
-        // Rung 3 — resolve the drive letter from the requested target.
-        var drive = RawVolume.DriveLetter(context.TargetPath);
-        if (drive is null)
+        // Rung 3 — resolve the VOLUME that actually holds the target. Ask the OS rather than reading
+        // the drive letter off the path: a volume mounted as a directory ('C:\evidence-mnt') spells
+        // "C" but is a different disk, and deriving \\.\C: from it opened a raw handle on the
+        // EXAMINER'S boot disk and served its bytes as the evidence's (VM, 2026-08-15). The volume
+        // GUID device path addresses the right disk in both cases.
+        var volumePath = WindowsVolumeIdentity.TryGetVolumeGuidPath(context.TargetPath)?.TrimEnd('\\')
+            ?? (RawVolume.DriveLetter(context.TargetPath) is { } drive ? $@"\\.\{drive}:" : null);
+        if (volumePath is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Raw-volume reader: not opened — could not derive a drive letter from target " +
-                $"'{context.TargetPath}'. Raw access is addressed per-volume (\\\\.\\C:), so a target " +
-                "without a drive letter (e.g. a UNC path) has no raw route; the caller falls back to the " +
-                "disclosed standard-API path.");
+                $"Raw-volume reader: not opened — could not resolve the volume holding target " +
+                $"'{context.TargetPath}'. Raw access is addressed per-volume, so a target with no " +
+                "resolvable local volume (e.g. a UNC path) has no raw route; the caller falls back to " +
+                "the disclosed standard-API path.");
             return null;
         }
 
-        var volumePath = $@"\\.\{drive}:";
         FileStream? volume = null;
         try
         {

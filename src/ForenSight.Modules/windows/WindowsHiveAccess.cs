@@ -220,10 +220,32 @@ internal static class WindowsHiveAccess
             "count as evidence about the target volume.");
     }
 
-    /// <summary>Pure comparison (no I/O) backing <see cref="DiscloseHostRootedEnumeration"/> — split
-    /// out so it is directly unit-testable against synthetic path strings rather than a real host's
-    /// actual Windows directory.</summary>
+    /// <summary>Backs <see cref="DiscloseHostRootedEnumeration"/>: is the requested target actually
+    /// this examiner machine's own boot volume, so that host-rooted reads legitimately ARE the
+    /// target's? On a real Windows host this asks the OS which volume holds each path
+    /// (<see cref="WindowsVolumeIdentity"/>), because a drive-letter comparison cannot see a volume
+    /// mounted as a DIRECTORY — <c>C:\evidence-mnt</c> is a different disk that spells "C". Off
+    /// Windows, or when the volume cannot be resolved, it falls back to
+    /// <see cref="DriveLettersMatch"/> so the logic stays unit-testable against synthetic paths.</summary>
     internal static bool IsTargetHostBootVolume(string? targetPath, string? hostWindowsDir)
+    {
+        if (OperatingSystem.IsWindows()
+            && WindowsVolumeIdentity.TryGetVolumeGuidPath(targetPath) is { } targetVolume)
+        {
+            // Resolved for real: the volume GUIDs decide, and a host side we cannot resolve means
+            // "not provably the same volume" — which degrades to a disclosure rather than to a
+            // fabricated exists/missing verdict about the examiner's own machine.
+            return string.Equals(
+                targetVolume, WindowsVolumeIdentity.TryGetVolumeGuidPath(hostWindowsDir), StringComparison.OrdinalIgnoreCase);
+        }
+
+        return DriveLettersMatch(targetPath, hostWindowsDir);
+    }
+
+    /// <summary>Pure string comparison (no I/O), used off-Windows and when a volume will not resolve.
+    /// Kept separate so it stays directly unit-testable against synthetic path strings — and so its
+    /// blind spot (a volume mounted as a directory) is named in one place.</summary>
+    internal static bool DriveLettersMatch(string? targetPath, string? hostWindowsDir)
     {
         var targetDrive = DriveLetterOf(targetPath);
         var hostDrive = DriveLetterOf(hostWindowsDir);

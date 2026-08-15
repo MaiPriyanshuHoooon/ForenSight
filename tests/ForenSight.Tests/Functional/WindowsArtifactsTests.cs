@@ -271,6 +271,41 @@ public sealed class WindowsArtifactsTests
         Assert.False(WindowsHiveAccess.IsTargetHostBootVolume("C:", null));
     }
 
+    // VM P1.10: a whole separate volume mounted as a DIRECTORY ('mountvol C:\evidence-mnt\ ...') is
+    // the normal way an examiner attaches seized media without burning a drive letter, and the pure
+    // string comparison reads it as the C: volume. That is why it is now only the FALLBACK: on the
+    // real host the OS is asked which volume holds the path. Pinning the blind spot here so nobody
+    // "simplifies" the volume lookup back out.
+    [Fact]
+    public void DriveLettersMatch_cannot_see_a_volume_mounted_as_a_directory()
+    {
+        Assert.True(WindowsHiveAccess.DriveLettersMatch(@"C:\evidence-mnt", @"C:\Windows"));
+        Assert.False(WindowsHiveAccess.DriveLettersMatch(@"D:\mnt\evidence", @"C:\Windows"));
+    }
+
+    // Real-host tripwire (CLAUDE.md's verification gate): the volume lookup must actually resolve on
+    // a live Windows machine. If the interop silently returns null everywhere, IsTargetHostBootVolume
+    // quietly degrades back to the drive-letter comparison this fix exists to replace — and nothing
+    // else would fail.
+    [Fact]
+    public void WindowsVolumeIdentity_resolves_a_real_volume_on_a_real_windows_host()
+    {
+        if (!OperatingSystem.IsWindows())
+            return; // nothing to assert off-Windows; the fallback path is covered above
+
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var volume = WindowsVolumeIdentity.TryGetVolumeGuidPath(windows);
+
+        Assert.False(string.IsNullOrEmpty(volume), $"could not resolve the volume holding '{windows}'");
+        Assert.StartsWith(@"\\?\Volume{", volume, StringComparison.OrdinalIgnoreCase);
+        Assert.True(WindowsVolumeIdentity.OnSameVolume(windows, Path.GetPathRoot(windows)));
+
+        // A relative or drive-relative path must NOT be answered: GetVolumePathNameW would resolve it
+        // against this process's current directory and report the tool's own volume as the evidence's.
+        Assert.Null(WindowsVolumeIdentity.TryGetVolumeGuidPath("/tmp"));
+        Assert.Null(WindowsVolumeIdentity.TryGetVolumeGuidPath("C:"));
+    }
+
     [Fact]
     public void DiscloseHostRootedEnumeration_runs_end_to_end_without_throwing_on_any_host_os()
     {
