@@ -80,7 +80,8 @@ outside this repo.
 - [ ] **#4-1** ⛔ The national known-good hash database is 14× too big for how we load it. *Paused.*
 - [ ] **#6-1** Windows: we don't show what command a running program was started with, or who runs it.
 - [ ] **#6-2** Network broadcast addresses are being listed as if they were real devices. Inflates the device count in every report so far.
-- [ ] **#7-1** Memory capture doesn't record when the driver was **unloaded** — needed in court.
+- [ ] **#7-1** 🔥 **Worse than previously recorded — confirmed on the Windows VM 15 Aug.** The driver is not merely un-recorded on unload, the **service is never removed at all**. After a failed capture, `winpmem` remains registered in SCM (`HKLM\SYSTEM\CurrentControlSet\Services\winpmem`, StartType Manual) pointing at an already-deleted `%TEMP%\*.sys`. That is a permanent, undisclosed modification to the seized machine, and it showed up in our own service listing as a phantom entry. Must uninstall the service in a `finally`, and disclose it.
+- [ ] **#7-15** 🔥 **Windows full RAM capture is impossible with the shipped acquirer.** WinPmem's driver is on Microsoft's vulnerable-driver blocklist (on by default in Win11): `could not start service: This driver has been blocked from loading`. Not HVCI — VBS is off on the test VM. Needs a Gateway Review to select a non-blocklisted acquirer. Two contributing bugs already fixed 15 Aug: wrong CLI args (`--format raw -o` → `acquire <dest>`) and an unevidenced "blocked by HVCI/VBS" claim hardcoded onto every non-zero exit.
 - [ ] **#7-2** In Lab Mode the report shows **your** computer's RAM size, not the seized machine's.
 - [ ] **#8-2** USB licence-binding works on Mac; never actually run on Windows or Linux hardware.
 - [ ] **#11-4** Deleted-file recovery under-reports on large Mac drives.

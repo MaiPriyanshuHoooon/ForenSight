@@ -23,8 +23,9 @@ Updated 2026-08-15.
 
 ## P0 — newest code, highest risk
 
-- [ ] Services — `binary_path_outside_system_dirs` must be False for ordinary MS driver services
-- [ ] Services — count reconciles with `sc query type= service state= all`
+- [x] Services — `binary_path_outside_system_dirs` False for 586/589; the 3 True are Defender's real `ProgramData\...\Platform` paths, genuinely outside system dirs. Gate 2's `ExpandServiceImageRoot` fix confirmed working: all 55 Boot + 24 System drivers resolve False.
+- [x] Services — 589 vs `sc query` 577, difference fully explained: **+24** per-user service *templates* (`CDPUserSvc`, `OneSyncSvc`, …) which SCM lists only as per-session instances; **−11** core filesystem drivers (`Ntfs`, `Null`, `Beep`, `fastfat`, …) whose registry entries have an **empty ImagePath** (verified) and which our collector skips; **−1** `winpmem`, our own leftover — see the footprint finding below.
+- [x] Services — `start_type` decodes all five values (Boot 55 / System 24 / Automatic 87 / Manual 407 / Disabled 16); `display_name`, `run_as_account` populated; `binary_path_unquoted_with_spaces` False for all 589
 - [ ] Wi-Fi — SSIDs match `netsh wlan show networks mode=bssid`
 - [ ] Wi-Fi — confirm the tool triggers no radio scan
 - [ ] Firewall — profiles match `netsh advfirewall show allprofiles`
