@@ -125,7 +125,11 @@ Route each sub-artifact to the mechanism that fits its *nature*, not a one-size 
 
 1. **Windows locked-hive access → raw-volume NTFS read.** Read hive bytes directly off the volume, bypassing the file API; never VSS (a shadow copy is a write). The zero-footprint / no-`atime`-mutation path per Planning.md §4.
 2. **External-IP lookup → attempt if online, else skip-and-log.** One outbound request only when connectivity exists; skipped-and-logged otherwise, preserving offline-first (§3). This is the sole network-touching sub-artifact.
-3. **Elevation UX → mirror OUTRIDER's normal-vs-admin split.** Always run the unprivileged tier, surface a clear "N sub-artifacts require elevation" notice, never hard-fail (§4 graceful degradation). Privilege actually used is written to the footprint log.
+3. ~~**Elevation UX → mirror OUTRIDER's normal-vs-admin split.**~~ **AMENDED 2026-08-16 — user-approved: ForenSight runs ELEVATED ONLY.** There is no unprivileged tier to build or verify. Running the tool with administrator/root rights is the operating premise of the product, not a mode.
+
+   This is already true in practice and was discovered, not designed: the licence gate hard-fails before any collector starts (`SerialUnreadable` — reading the storage-media controller serial requires elevation), so **no unprivileged code path in any module is reachable at all**. On Windows it is also the only workable posture: the OS holds `SOFTWARE`/`SYSTEM` exclusively open, so unelevated OS Artifacts would return near-nothing regardless.
+
+   **What still stands:** the privilege actually used is written to the footprint log on every run, and an elevation-gated sub-artifact that cannot be read still degrades with an honest disclosure rather than a silent zero (§4). What is dropped is the *dual-tier UX* — do not build, test, or verify a normal-vs-admin split, and do not treat an unelevated pass as a gate on any module.
 4. **macOS collection → CLI shell-out for v1.** `system_profiler`/`scutil`/`dscl` via argument arrays (UAC-proven, faster to ship); each child process's PID/Unified-Log trace is logged in the footprint report. Native IOKit/SystemConfiguration reads deferred as a later low-footprint optimization.
 
 ---
