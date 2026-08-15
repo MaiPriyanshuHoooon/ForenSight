@@ -113,7 +113,27 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
 
 *(P5 deferred to its own session. One preliminary result was captured on 15 Aug and is worth keeping.)*
 
-- [ ] Zero-footprint — nothing written outside `--output`. **Preliminary census** of everything written
+- [x] Zero-footprint — **NTFS change-journal census, 16 Aug: no collector writes anything outside
+  `--output`.** Method upgraded from the mtime walk below to a USN-journal diff, which also catches
+  files created *and deleted* inside the scan window (an mtime walk misses exactly those). Every
+  off-output write on a full `windows.artifacts` run traces to one of three causes, none of them a
+  collector: (1) **running the exe at all** — `C:\Windows\Prefetch\TRIAGE.EXE-<hash>.pf`, plus
+  Amcache/Shimcache entries; (2) **the licence gate's PowerShell child** —
+  `%LOCALAPPDATA%\Temp\__PSScriptPolicyTest_<random>.ps1/.psm1` created then deleted (leaving
+  `$Extend\$Deleted` + journal records), `…\PowerShell\StartupProfileData-NonInteractive` rewritten,
+  and `Microsoft-Windows-PowerShell%4Operational.evtx` (seen on 1 of 3 runs — EVTX flushing is
+  periodic); (3) **OS background churn we did not cause** (TokenBroker cache, EBWebView Breadcrumbs,
+  unrelated `.pf` files, scheduled-task caches). Both (1) and (2) were **entirely undisclosed** — 16
+  footprint entries, zero mentioning an execution trace — and are now disclosed on every run.
+  ⚠️ Two census bugs found and fixed mid-audit, both of which produced *plausible* wrong output:
+  `fsutil file queryfilenamebyid` silently fails without a `0x` prefix on the 128-bit ID, and `Reason`
+  precedes `Parent file ID` in a USN record, so emitting a row on `Reason` pairs every file with the
+  **previous** row's directory (that version confidently reported `…\EBWebView\facts.json`).
+- [x] Prefetch/USBSTOR traces from running the exe are disclosed, not hidden — added 16 Aug and
+  confirmed in `footprint.json` on the real host, under module `scan` (execution trace) and module
+  `licensing` (the PowerShell child's residue). Pinned by `SelfExecutionFootprintTests`.
+- [ ] ~~Zero-footprint~~ *(superseded by the change-journal census above; kept for the method note.)*
+  **Preliminary census** of everything written
   anywhere on `C:` during a `windows.artifacts` run, excluding `--output`: `Windows\Prefetch\
   TRIAGE.EXE-*.pf` (our own execution trace — the documented honest-disclosure case), `Windows\Prefetch\
   POWERSHELL.EXE-*.pf` plus two PowerShell EVTX logs (caused by the **licence fingerprint's own child
@@ -125,7 +145,24 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
   `windows.artifacts` scan: `SYSTEM`, `SOFTWARE`, `Amcache.hve`, `NTUSER.DAT`, 40 prefetch files and 20
   LNKs, comparing atime/mtime/ctime. This is what the raw-read fixes bought — before them every one of
   those artifacts was read through the file API, which is what touches atime.
-- [ ] Real Ctrl-C mid-scan still writes `footprint.json` with the cancellation marker
+- [x] Real Ctrl-C mid-scan still writes `footprint.json` with the cancellation marker — **and it did NOT,
+  until 16 Aug.** A real keypress in the VM's own console (thank you, manual test) left the output folder
+  **created but completely empty** — no `footprint.json`, so every side effect already caused on the seized
+  machine was recorded nowhere. Cause: System.CommandLine's `ProcessTerminationTimeout` defaults to **2s** —
+  it cancels the token, waits 2s, then force-kills with exit code 130, destroying any cancellation path that
+  needs longer than 2s to unwind. Now set to 30s. **Re-proven by keypress:** folder holds `footprint.json`
+  ONLY (7 entries), with the `SCAN CANCELLED BEFORE COMPLETION` marker and the execution-trace disclosure,
+  and no half-finished report. macOS passes the same test because a small scan unwinds inside 2s — which is
+  exactly why the Windows keypress was worth insisting on.
+  ⚠️ **Ctrl-C cannot be delivered over SSH — do not try again.** It is a console control event, not a signal.
+  Five headless attempts established this: attaching to the child's console wedges it; a separate helper
+  reports success but CTRL_C is inert for the whole session (sshd creates it with `CREATE_NEW_PROCESS_GROUP`,
+  where CTRL_C is disabled and inherited), while `CTRL_BREAK_EVENT` in the same setup *does* land. Use an
+  interactive console and a human keypress.
+  ⚠️ **Harness warning that cost three false findings.** A process launched as a background job (`&`) from a
+  **non-interactive** shell inherits `SIGINT` as *ignored*, so `kill -INT` does nothing and the scan runs to
+  completion — which looks exactly like "Ctrl-C is broken". Reset it first:
+  `perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' <cmd>`.
 - [ ] NativeAOT single-file extracts no native libs to the target's temp
 - [ ] Report opens in a browser with no errors, print stylesheet clean
 

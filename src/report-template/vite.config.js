@@ -15,5 +15,13 @@ export default defineConfig({
     // Air-gapped target: keep console/debugger stripped, no sourcemap shipped
     // inside the single file.
     sourcemap: false,
+    // Vite's DEFAULT css target is old enough that the minifier downleveled
+    // `backdrop-filter` to `-webkit-backdrop-filter` and DROPPED the standard property. Modern
+    // Chromium no longer accepts the prefixed form (CSS.supports('-webkit-backdrop-filter',
+    // 'blur(10px)') === false), so every one of the report's 315 glass cards rendered flat — the
+    // whole UI.md "Dark Glass" surface was silently dead in the shipped report, and Firefox never
+    // had it either. Naming modern targets makes the minifier emit the standard property; safari15
+    // stays in the list so the -webkit- alias is ALSO emitted for older Safari.
+    cssTarget: ["chrome111", "edge111", "firefox121", "safari15"],
   },
 });

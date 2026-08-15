@@ -147,6 +147,8 @@ public static class ScanRunner
 
             progress.SetPhase("Initialization");
 
+            RecordSelfExecutionFootprint(footprint, target);
+
             var scanStart = DateTimeOffset.UtcNow;
 
             // Collection phase — every selected collector feeds the SAME store in registry order,
@@ -330,6 +332,34 @@ public static class ScanRunner
             }
             throw;
         }
+    }
+
+    // Planning.md §4 honest-footprint disclosure: merely RUNNING the tool marks the machine it runs
+    // on, and that cannot be avoided without writing to the target. Recorded on every scan from the
+    // one path both the CLI and GUI share, so no entry point can omit it.
+    private static void RecordSelfExecutionFootprint(FootprintLog footprint, string target)
+    {
+        var detail = HostOsDetector.Current == HostOs.Windows
+            ? "ForenSight's own execution leaves traces on the machine it executes on. These are caused by " +
+              "Windows recording that a program ran, NOT by anything this tool writes, and they cannot be " +
+              "suppressed without modifying the target — which this tool never does. Verified on Windows 11 " +
+              "by an NTFS change-journal census of a full scan (2026-08-16): 'Windows\\Prefetch\\" +
+              "TRIAGE.EXE-<hash>.pf' is created or updated, and the executed binary is recorded in " +
+              "'Amcache.hve' (with its SHA-1) and in the AppCompat Shimcache at its real path. The licence " +
+              "gate's own PowerShell child adds the entries listed under the 'licensing' module below. " +
+              "The same census found NO write outside the report output folder attributable to any " +
+              "collector. IMPORTANT: these traces land on the machine this process RUNS on. When that " +
+              "machine is the evidence — a live on-scene triage — they are on the evidence, and this " +
+              "paragraph is the disclosure of that fact. When the target is an attached/mounted volume, " +
+              "they are on the examiner's own workstation instead."
+            : $"ForenSight's own execution leaves traces on the machine it executes on. The specific " +
+              $"artifacts have been enumerated by change-journal census on Windows only; no equivalent " +
+              $"census has been run on {HostOsDetector.Current}, so this entry lists none for this host. " +
+              "The ABSENCE of a list here is a gap in our verification, NOT a claim that running the tool " +
+              "on this OS leaves no trace — it must never be read as one.";
+
+        footprint.Record(FootprintKind.Other, "scan",
+            detail + $" Target for this run: '{target}'.");
     }
 
     private static Task WriteFootprintAsync(string output, FootprintLog footprint, CancellationToken cancellationToken) =>

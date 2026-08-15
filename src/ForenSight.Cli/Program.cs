@@ -754,4 +754,14 @@ filterCommand.SetAction(async (parseResult, ct) =>
 });
 root.Subcommands.Add(filterCommand);
 
-return await root.Parse(args).InvokeAsync();
+// An interrupted scan still owes a disclosure record (see ScanRunner's termination handler, which
+// persists a PARTIAL footprint.json on cancellation). System.CommandLine's default
+// ProcessTerminationTimeout is 2 SECONDS: on Ctrl-C it cancels the token, waits 2s, then force-kills
+// with exit code 130 — so any cancellation path that takes longer than 2s to unwind is destroyed
+// mid-write. Confirmed by a real Ctrl-C keypress on the Windows VM (2026-08-16): windows.artifacts
+// left `--output` CREATED BUT COMPLETELY EMPTY — no footprint.json at all, every side effect already
+// caused on the seized machine recorded nowhere. Isolated repro against the same package: 8s of
+// cleanup is LOST at the 2s default and COMPLETES at 30s. macOS masked this because a small scan
+// unwinds inside 2s. 30s is chosen to cover writing a large footprint log to slow evidence media.
+return await root.Parse(args).InvokeAsync(
+    new InvocationConfiguration { ProcessTerminationTimeout = TimeSpan.FromSeconds(30) });

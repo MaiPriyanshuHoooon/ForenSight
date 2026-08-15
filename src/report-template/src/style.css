@@ -60,8 +60,8 @@ body {
    (it is a finished static document), so it is safe to use everywhere here. */
 .glass-card {
   background: var(--color-glass-bg);
-  backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
   border: 1px solid var(--color-glass-border);
   border-radius: 0.75rem;
 }
@@ -94,8 +94,8 @@ dialog.lightbox::backdrop {
      indistinguishable from the page). Black at partial opacity darkens
      against ANY theme underneath it, dark or light. */
   background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 
 /* §5 signature hover-glow — identity interaction, applied consistently to
@@ -297,8 +297,8 @@ dialog.lightbox::backdrop {
   z-index: 30;
   padding: 0.25rem;
   background: var(--color-bg-surface);
-  backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
   border: 1px solid var(--color-glass-border);
   border-radius: 0.625rem;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
@@ -431,8 +431,8 @@ dialog.lightbox::backdrop {
   }
   .glass-card {
     background: var(--color-bg-surface) !important;
-    backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
     border: 1px solid var(--color-border-rest) !important;
     box-shadow: none !important;
   }

@@ -20,6 +20,10 @@ internal static class HeadlessAvaloniaBoot
 
     internal static Exception? LoopFailure;
 
+    /// <summary>Never set in-suite — the pump thread is IsBackground and dies with the host. It
+    /// exists so the pump loop has a termination condition rather than being a bare while(true).</summary>
+    internal static volatile bool Stop;
+
     internal static void Ensure()
     {
         lock (Gate)
@@ -46,12 +50,21 @@ internal static class HeadlessAvaloniaBoot
                     return;
                 }
                 ready.Set();
-                // An unhandled throw here is on a background thread and takes the whole test host with it — Avalonia's headless MainLoop raises PlatformNotSupportedException on Windows, which aborted the entire 1100-test run mid-way.
-                // Swallowing it silently was its own trap: once the loop is gone NOTHING on the UI
-                // thread ever runs again, so every later test sits in PumpUntil until its deadline and
-                // reports "condition was not met" — a symptom that says nothing about the real cause.
-                // Record it so the next occurrence names itself instead of costing an afternoon.
-                try { Dispatcher.UIThread.MainLoop(CancellationToken.None); }
+                // Do NOT call Dispatcher.UIThread.MainLoop() here. It is unsupported on the headless
+                // platform and throws PlatformNotSupportedException — on BOTH Windows and macOS, not
+                // Windows-only as first recorded. The loop then died immediately, so every UI-thread
+                // wait in this file failed as collateral: 6 tests red in roughly half of full-suite
+                // runs while all 8 passed in isolation, on both hosts. Pumping the queue directly is
+                // the supported headless equivalent, and it runs on the dispatcher's OWN thread,
+                // which is the only thread allowed to drain it.
+                try
+                {
+                    while (!Stop)
+                    {
+                        Dispatcher.UIThread.RunJobs();
+                        Thread.Sleep(5);
+                    }
+                }
                 catch (Exception ex) { LoopFailure = ex; }
                 LoopExited = true;
             })

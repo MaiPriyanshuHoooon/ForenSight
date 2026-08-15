@@ -40,6 +40,24 @@ internal static class SerialReaderWindows
                 "-NoProfile", "-NonInteractive", "-Command",
                 "Get-CimInstance Win32_DiskDrive | Select-Object DeviceID,SerialNumber | ConvertTo-Json -Compress",
             };
+            // §4 honest disclosure: ProcessRunner records the SPAWN, but a PowerShell child also
+            // LITTERS the target, and that residue was invisible in the report until the 16 Aug
+            // change-journal census found it. Recorded before the spawn so it is disclosed even if
+            // the child then fails or times out — the files are written either way.
+            footprint.Record(FootprintKind.Other, "licensing",
+                "Device Serial: starting a PowerShell child WRITES to the target, over and above the " +
+                "spawn recorded separately below. Verified by NTFS change-journal census on Windows 11 " +
+                "(2026-08-16), per run: AMSI script-policy probe files '%LOCALAPPDATA%\\Temp\\" +
+                "__PSScriptPolicyTest_<random>.ps1/.psm1' are created and then deleted (deletion leaves " +
+                "a record in '$Extend\\$Deleted' and in the change journal — deleted is not erased), and " +
+                "'%LOCALAPPDATA%\\Microsoft\\Windows\\PowerShell\\StartupProfileData-NonInteractive' is " +
+                "rewritten. A PowerShell Operational event-log write " +
+                "('Microsoft-Windows-PowerShell%4Operational.evtx') was observed on one of three census " +
+                "runs — event-log flushing is periodic, so treat it as expected on any given run rather " +
+                "than absent. This is the licence gate reading the controller serial, so it happens on " +
+                "EVERY run, before any module is selected, and it cannot be switched off without " +
+                "disabling licence enforcement.");
+
             var (exit, stdout, _) = ProcessRunner.RunAsync(
                 powershell, args, "licensing", "Device Serial", footprint, CancellationToken.None, TimeSpan.FromSeconds(30))
                 .GetAwaiter().GetResult();
