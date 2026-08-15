@@ -37,62 +37,38 @@ internal static class MacOsMetricsCollector
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
             $"Process privilege at scan start = {(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")}.");
 
-        await RunSubArtifactAsync(moduleId, context, facts, "USB Device History",
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "USB Device History",
             () => CollectUsbDevicesAsync(moduleId, context, ct), ct);
-        await RunSubArtifactAsync(moduleId, context, facts, "Recently Logged-On Users",
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Recently Logged-On Users",
             () => CollectLoggedOnUsersAsync(moduleId, context, ct), ct);
-        await RunSubArtifactAsync(moduleId, context, facts, "Installed Applications",
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Installed Applications",
             () => CollectInstalledApplicationsAsync(moduleId, context, ct), ct);
-        await RunSubArtifactAsync(moduleId, context, facts, "Active Network Connections",
-            () => CollectNetworkConnectionsAsync(moduleId, context, ct), ct);
-        await RunSubArtifactAsync(moduleId, context, facts, "Mapped Network Drives",
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Mapped Network Drives",
             () => CollectMappedDrivesAsync(moduleId, context, ct), ct);
-        await RunSubArtifactAsync(moduleId, context, facts, "Saved Wi-Fi Networks",
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Saved Wi-Fi Networks",
             () => CollectWifiNetworksAsync(moduleId, context, ct), ct);
-        await RunSubArtifactAsync(moduleId, context, facts, "User Accounts",
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "User Accounts",
             () => CollectUserAccountsAsync(moduleId, context, ct), ct);
-        await RunSubArtifactAsync(moduleId, context, facts, "OS Install Info",
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "OS Install Info",
             () => CollectOsInstallInfoAsync(moduleId, context, ct), ct);
-        await RunSubArtifactAsync(moduleId, context, facts, "Hardware Footprint",
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Hardware Footprint",
             () => CollectHardwareFootprintAsync(moduleId, context, ct), ct);
-        await RunSubArtifactAsync(moduleId, context, facts, "External IP",
-            () => CollectExternalIpAsync(moduleId, context, ct), ct);
 
-        // Scheduled tasks / services are Windows-only per Planning.md §7 — intentionally
-        // not attempted on macOS (there is no in-scope equivalent to route here).
-
+        DiscloseDelegatedSubArtifacts(moduleId, context);
         return facts;
     }
 
-    /// <summary>Runs one sub-artifact's collector; any failure is caught, logged to the
-    /// footprint, and skipped rather than aborting the whole module (§4).</summary>
-    private static async Task RunSubArtifactAsync(
-        string moduleId,
-        CollectionContext context,
-        List<Fact> facts,
-        string subArtifact,
-        Func<Task<IReadOnlyList<Fact>>> collect,
-        CancellationToken ct)
-    {
-        try
-        {
-            var result = await collect();
-            facts.AddRange(result);
-            if (result.Count > 0)
-                context.Progress.ReportItems(result.Count);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            // Covers TCC/Full Disk Access denials, missing CLI tools, timeouts, malformed
-            // JSON — never crash the module (§4 graceful degradation).
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{subArtifact}: skipped — {ex.GetType().Name}: {ex.Message}");
-        }
-    }
+    /// <summary>Names the sub-artifacts in this module's §7 scope that are collected by a DIFFERENT
+    /// module on macOS, so an investigator never reads their absence here as absence on the host.
+    /// Same routing rule Windows and Linux follow — one module owns each artifact, no double-count.</summary>
+    private static void DiscloseDelegatedSubArtifacts(string moduleId, CollectionContext context) =>
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "OS Artifacts (macOS): active network connections and the external-IP lookup are deliberately " +
+            "NOT collected here — 'Live System Artifacts & IoC Radar' already collects both, and a second " +
+            "copy would double-count in the report (the external-IP duplicate also meant TWO outbound " +
+            "requests per scan from one machine). Scheduled tasks / services are Windows-only in this " +
+            "module's §7 scope; macOS launchd persistence is collected by 'macOS Artifacts'. Their absence " +
+            "from this section is a routing decision, not a finding about the target.");
 
     // ---- USB connection history (best-effort v1: current-session snapshot) ---------------
     private static async Task<IReadOnlyList<Fact>> CollectUsbDevicesAsync(string moduleId, CollectionContext context, CancellationToken ct)
@@ -199,39 +175,6 @@ internal static class MacOsMetricsCollector
                         ["last_modified"] = GetString(app, "lastModified") ?? GetString(app, "last_modified"),
                         ["path"] = GetString(app, "path"),
                     }));
-
-        return facts;
-    }
-
-    // ---- Active network connections (live state — no on-disk artifact) --------------------
-    private static async Task<IReadOnlyList<Fact>> CollectNetworkConnectionsAsync(string moduleId, CollectionContext context, CancellationToken ct)
-    {
-        var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
-            "/usr/sbin/netstat", new[] { "-an", "-p", "tcp" },
-            moduleId, "Active Network Connections", context.Footprint, ct, DefaultTimeout);
-        if (exitCode != 0 || string.IsNullOrWhiteSpace(stdOut))
-            return Array.Empty<Fact>();
-
-        var facts = new List<Fact>();
-        foreach (var line in stdOut.Split('\n'))
-        {
-            var trimmed = line.Trim();
-            if (!trimmed.StartsWith("tcp", StringComparison.OrdinalIgnoreCase))
-                continue; // skips header row and non-tcp noise
-
-            var tokens = trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (tokens.Length < 4)
-                continue;
-
-            facts.Add(new Fact(moduleId, "Active Network Connections", FactClassification.SystemContextMetric,
-                new Dictionary<string, string?>
-                {
-                    ["proto"] = tokens[0],
-                    ["local_address"] = tokens[3],
-                    ["foreign_address"] = tokens.Length > 4 ? tokens[4] : null,
-                    ["state"] = tokens.Length > 5 ? tokens[5] : null,
-                }));
-        }
 
         return facts;
     }
@@ -467,23 +410,6 @@ internal static class MacOsMetricsCollector
                     ["physical_memory"] = GetString(hw, "physical_memory"),
                     ["cpu_type"] = GetString(hw, "cpu_type"),
                 }),
-        };
-    }
-
-    // ---- External IP (the sole network-touching sub-artifact) -----------------------------
-    // Locked decision #2: attempt if online, else skip-and-log. Never blocks the module. Shared
-    // with the Live/IoC collector via ExternalIpProbe (docs/gateways/live-ioc.md §0.2 row 3) so
-    // there is exactly one "attempt-if-online-else-skip" implementation, not two.
-    private static async Task<IReadOnlyList<Fact>> CollectExternalIpAsync(string moduleId, CollectionContext context, CancellationToken ct)
-    {
-        var ip = await ExternalIpProbe.TryGetAsync(moduleId, "External IP", context, ct);
-        if (ip is null)
-            return Array.Empty<Fact>();
-
-        return new List<Fact>
-        {
-            new(moduleId, "External IP", FactClassification.SystemContextMetric,
-                new Dictionary<string, string?> { ["external_ip"] = ip }),
         };
     }
 

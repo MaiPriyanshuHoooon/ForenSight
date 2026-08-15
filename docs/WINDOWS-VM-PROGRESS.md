@@ -143,8 +143,47 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
   hashset `C:\Users\Priyanshu\bin\hashsets\known-bad\p05-photos.txt`.
 - `push-to-vm.sh` now ships `tools/` as well as `src`/`tests` — a repo-file tripwire test reads it.
 
+## osm-1 — OS Artifacts, Windows sub-collector (built 15 Aug, was a stub)
+
+- [x] Runs and produces real facts — **48**, elevated, `-t C:`, everything off raw sectors.
+- [x] Installed Applications **39 = 33 + 5 + 1**, reconciled exactly against `Get-ChildItem` over
+      HKLM 64-bit, `WOW6432Node` and HKCU Uninstall keys. Names/versions/publishers/uninstall
+      strings all populated. `Win32_Product` never touched (it would rewrite MSI state on evidence).
+- [x] User Accounts **4**, exactly the 4 SIDs in `ProfileList`: three well-known system SIDs typed
+      as such, plus the one real user carrying an NTUSER.DAT-mtime last-use proxy.
+- [x] Saved Wi-Fi Networks **2**, exactly the `NetworkList` profiles (`Network`, `Network 2`), both
+      correctly typed `wired` — this VM has no radio. SYSTEMTIME blobs decode to sane local stamps.
+- [x] OS Install Info — build `26200.9168`, 25H2, install date, owner, computer name; carries the
+      note that ProductName still literally says "Windows 10 Pro" on a build-26200 Windows 11 box.
+- [x] Mapped Network Drives **0** — proven legitimate, `HKCU:\Network` genuinely has no subkeys.
+- [x] Saved Wi-Fi Passwords **0** — `netsh wlan show profiles` exits 1 and the run discloses
+      "no Wi-Fi adapter … degraded/unknown, NOT a finding of 'no saved networks'". Honest degradation
+      confirmed; the happy path is still unexercised (no radio on this VM, same gap as P0's Wi-Fi row).
+- [!] **Bug found and fixed: time zone read as `4294966966`.** `TimeZoneInformation\Bias` is a SIGNED
+      minute count in a REG_DWORD and was being read unsigned. India (UTC+5:30) stores `0xfffffeb6`
+      = **-330**. Now reports `-330` plus a derived `UTC+05:30`, with a regression test pinning the
+      exact bad value.
+- [!] **Bug found and fixed: Hardware Footprint was an entirely blank row.** The firmware/SMBIOS
+      values under `Control\SystemInformation` are published by the kernel at boot and are **never
+      flushed to the on-disk SYSTEM hive**, so the hive-only read returned nothing while `reg query`
+      on the same host showed `VMware, Inc.` / `VMware20,1` / a real BIOS version. This is precisely
+      the broken-vs-legitimately-empty trap. Now reads the LIVE key read-only (which is what Gateway
+      #1 §4 Option C routes volatile hardware state to anyway), hive as fallback, and the source is
+      named on every fact. Verified: manufacturer, model, BIOS version/date and hardware ID all match
+      `reg query` exactly. `SystemFamily`/`SystemSKU`/`BIOSVendor` stay blank — confirmed those values
+      genuinely do not exist in that key on this host.
+> **ForenSight runs elevated only** (product decision, 15 Aug). There is no unelevated pass to run:
+> the licence check itself hard-fails without elevation (`SerialUnreadable` — the disk controller
+> serial needs it), so no unelevated path in any collector is reachable at all. Gateway #1 locked
+> decision #3 ("mirror OUTRIDER's normal-vs-admin split") is void in practice and should be amended
+> in the gateway doc.
+
 ## Still blocked on the Linux VM
 
 These are `crossplatform.*` — a Windows tick only clears half. Not done until Linux too.
 
 - [ ] Wi-Fi, firewall, live IoC, EXIF, ZIP, RAM acquisition, licensing — Linux half
+- [ ] **osm-1 Linux half** — `LinuxOsMetricsCollector` is written (dpkg status, os-release,
+      machine-id, DMI/sysfs, `/proc/mounts`, `/sys/bus/usb`, NetworkManager `.nmconnection`) but has
+      **never executed on a Linux host**. Its path tripwire test exists and skips off-Linux, so today
+      it proves nothing. Treat as unverified, not as working.

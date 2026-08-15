@@ -66,3 +66,7 @@ sidecar/
 # Real case data / third-party tool reports — NEVER commit (real PII, subject IPs, USB serials)
 computer.html
 *outrider*.html
+
+# VM scan outputs pulled back for inspection — evidence artefacts, never committed
+vm-results/
+out/

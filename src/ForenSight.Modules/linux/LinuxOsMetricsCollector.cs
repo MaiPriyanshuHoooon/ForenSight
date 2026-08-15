@@ -1,30 +1,505 @@
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Linux;
 
 /// <summary>
-/// Linux sub-collector for the OS Artifacts / Operating System Metrics module. STUB —
-/// runtime-OS-gated, returns empty until fleshed out artifact-by-artifact. Per-sub-artifact
-/// routing plan (direct config/file reads vs. argument-array CLI vs. elevation-gated
-/// `.nmconnection` PSK reads): see docs/gateways/os-artifacts-metrics.md §5.
+/// Linux sub-collector for the OS Artifacts / Operating System Metrics module (Gateway #1,
+/// docs/gateways/os-artifacts-metrics.md §4 Option C + §5). Everything here is a DIRECT config/sysfs
+/// file read — no `dpkg`/`nmcli`/`lsusb` shell-out at all, which is strictly below the footprint
+/// budget Option A's Unix path allowed (UAC's shell-to-native-tools idiom): no child PID, no process
+/// accounting entry, nothing for the target's own audit log to record beyond an open().
+///
+/// Deliberately NOT collected here, because another module already collects them and a second copy
+/// would double-count in the report: user accounts + logon history (linux.artifacts reads
+/// passwd/group, wtmp/btmp/utmp and lastlog), RPM-family installed packages and dpkg/apt/dnf install
+/// history (linux.artifacts), active network connections + external IP (crossplatform.liveioc).
+/// <see cref="DiscloseDelegatedSubArtifacts"/> says so in the footprint log so an empty row here is
+/// never read as a finding about the target.
 /// </summary>
 internal static class LinuxOsMetricsCollector
 {
-    public static Task<IReadOnlyList<Fact>> CollectAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    private const int MaxPackages = 100_000;   // a full desktop install is ~2-4k; this is defensive
+    private const int MaxUsbDevices = 500;
+    private const int MaxWifiProfiles = 500;
+
+    private static readonly string[] NetworkFsTypes =
+    {
+        "nfs", "nfs4", "cifs", "smb3", "smbfs", "sshfs", "fuse.sshfs", "ceph", "glusterfs", "afs", "davfs", "9p",
+    };
+
+    public static async Task<IReadOnlyList<Fact>> CollectAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
         // Runtime OS gate (§4): never executes a Linux-only code path off-host, never throws.
         if (context.HostOs != HostOs.Linux)
-            return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
+            return Array.Empty<Fact>();
 
-        // Not implemented yet — ponytail: smallest working slice is the macOS collector;
-        // flesh this out artifact-by-artifact per the plan above when Linux is the target.
-        // Disclosed for the same reason as the Windows sub-collector: the module is listed and runs,
-        // so a silent zero reads as a finding about the target instead of a missing feature.
-        context.Footprint.Record(FootprintKind.Other, moduleId,
-            "OS Artifacts: the LINUX sub-collector is NOT IMPLEMENTED — no installed-package, " +
-            "user-account, network-configuration or OS-version fact was collected on this host, and " +
-            "none was attempted. This is a missing feature, NOT a finding about the target. The " +
-            "macOS sub-collector is the implemented one; Windows and Linux are still stubs.");
-        return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
+        var facts = new List<Fact>();
+
+        // Elevation gates the DMI serials and every NetworkManager connection file — record the
+        // privilege once, up front, whether or not those reads are then reached.
+        context.Footprint.Record(FootprintKind.Elevation, moduleId,
+            $"Process privilege at scan start = {(Environment.IsPrivilegedProcess ? "elevated (root)" : "unprivileged")}.");
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Installed Applications",
+            () => Task.FromResult(CollectInstalledPackages(moduleId, context, ct)), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "OS Install Info",
+            () => Task.FromResult(CollectOsInstallInfo(moduleId, context)), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Hardware Footprint",
+            () => Task.FromResult(CollectHardwareFootprint(moduleId, context)), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Mapped Network Drives",
+            () => Task.FromResult(CollectMappedDrives(moduleId, context)), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "USB Device History",
+            () => Task.FromResult(CollectUsbDevices(moduleId, context, ct)), ct);
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Saved Wi-Fi Networks",
+            () => Task.FromResult(CollectSavedWifi(moduleId, context, ct)), ct);
+
+        DiscloseDelegatedSubArtifacts(moduleId, context);
+        return facts;
     }
+
+    // ---- Installed packages (dpkg status database) --------------------------------------------
+    private static IReadOnlyList<Fact> CollectInstalledPackages(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        const string statusPath = "/var/lib/dpkg/status";
+        if (!File.Exists(statusPath))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Installed Applications: '/var/lib/dpkg/status' does not exist — this is not a dpkg-based " +
+                "distribution. On an RPM-family host the installed-package list comes from the 'Package " +
+                "History (RPM database)' sub-artifact of the Linux Artifacts module instead; on anything " +
+                "else (Arch/pacman, Alpine/apk, NixOS) NO package list is collected by this build at all.");
+            return Array.Empty<Fact>();
+        }
+
+        var facts = ParseDpkgStatus(File.ReadLines(statusPath), moduleId, statusPath, out var skippedNotInstalled, ct);
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Installed Applications: {facts.Count} package(s) read from the dpkg status database " +
+            $"('{statusPath}', read-only); {skippedNotInstalled} record(s) in a non-installed state " +
+            "(removed-but-configured, half-installed, deinstall-pending) were excluded from the count but " +
+            "DO exist in the database — a removed package still leaving a record there can itself be " +
+            "evidentially interesting. Snap/Flatpak/AppImage applications are NOT in this database and are " +
+            "not collected by this build.");
+        return facts;
+    }
+
+    /// <summary>Parses dpkg's RFC822-style status database: stanzas separated by blank lines,
+    /// continuation lines indented. Split out from the file read so it is directly testable against
+    /// synthetic stanzas on any host.</summary>
+    internal static List<Fact> ParseDpkgStatus(
+        IEnumerable<string> lines, string moduleId, string source, out int skippedNotInstalled, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var skipped = 0;
+
+        void Flush()
+        {
+            if (fields.Count == 0)
+                return;
+
+            // dpkg's Status is three fields: "<want> <error-flag> <state>". Only want=install AND
+            // state=installed means the package is genuinely present. The state must be compared
+            // WHOLE — "half-installed" and "not-installed" both contain "installed" as a substring,
+            // so a Contains() test reports removed and broken packages as installed.
+            var status = fields.GetValueOrDefault("Status") ?? "";
+            var statusFields = status.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (statusFields.Length != 3
+                || !statusFields[0].Equals("install", StringComparison.OrdinalIgnoreCase)
+                || !statusFields[2].Equals("installed", StringComparison.OrdinalIgnoreCase))
+            {
+                skipped++;
+                fields.Clear();
+                return;
+            }
+
+            facts.Add(new Fact(moduleId, "Installed Applications", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["name"] = Clean(fields.GetValueOrDefault("Package")),
+                    ["version"] = Clean(fields.GetValueOrDefault("Version")),
+                    ["publisher"] = Clean(fields.GetValueOrDefault("Maintainer")),
+                    ["architecture"] = Clean(fields.GetValueOrDefault("Architecture")),
+                    ["section"] = Clean(fields.GetValueOrDefault("Section")),
+                    ["installed_size_kb"] = Clean(fields.GetValueOrDefault("Installed-Size")),
+                    ["status"] = Clean(status),
+                    ["source"] = source,
+                }));
+            fields.Clear();
+        }
+
+        foreach (var line in lines)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (facts.Count >= MaxPackages)
+                break;
+
+            if (line.Length == 0)
+            {
+                Flush();
+                continue;
+            }
+            if (line[0] == ' ' || line[0] == '\t')
+                continue; // continuation of the previous field (long Description) — not needed
+
+            var colon = line.IndexOf(':');
+            if (colon > 0)
+                fields[line[..colon]] = line[(colon + 1)..].Trim();
+        }
+        Flush();
+
+        skippedNotInstalled = skipped;
+        return facts;
+    }
+
+    // ---- OS install info (os-release, machine-id, time zone) ----------------------------------
+    private static IReadOnlyList<Fact> CollectOsInstallInfo(string moduleId, CollectionContext context)
+    {
+        var os = ReadKeyValueFile("/etc/os-release") ?? ReadKeyValueFile("/usr/lib/os-release");
+        var machineId = ReadFirstLine("/etc/machine-id");
+        var hostname = ReadFirstLine("/etc/hostname");
+        if (os is null && machineId is null && hostname is null)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "OS Install Info: none of /etc/os-release, /etc/machine-id or /etc/hostname could be read — " +
+                "unexpected on any systemd-era Linux. Empty is a read failure here, not a finding.");
+            return Array.Empty<Fact>();
+        }
+
+        // /etc/machine-id is written ONCE at first boot after install and never rewritten, so its
+        // mtime is the standard install-date proxy. A metadata-only stat: never opens the file.
+        string? installDateUtc = null;
+        try
+        {
+            if (File.Exists("/etc/machine-id"))
+                installDateUtc = File.GetLastWriteTimeUtc("/etc/machine-id").ToString("o");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* left null */ }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "OS Install Info: read from /etc/os-release, /etc/machine-id and /etc/hostname. " +
+            "'install_date_utc' is the mtime of /etc/machine-id — a PROXY (that file is written once at " +
+            "first boot after install), not a recorded install timestamp, and it is wrong for a cloned or " +
+            "imaged system whose machine-id was regenerated later.");
+
+        return new List<Fact>
+        {
+            new(moduleId, "OS Install Info", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["os_version"] = Clean(os?.GetValueOrDefault("PRETTY_NAME") ?? os?.GetValueOrDefault("NAME")),
+                    ["distribution_id"] = Clean(os?.GetValueOrDefault("ID")),
+                    ["version_id"] = Clean(os?.GetValueOrDefault("VERSION_ID")),
+                    ["build_id"] = Clean(os?.GetValueOrDefault("BUILD_ID")),
+                    ["kernel"] = Clean(Environment.OSVersion.VersionString),
+                    ["computer_name"] = Clean(hostname),
+                    ["machine_id"] = Clean(machineId),
+                    ["time_zone"] = TimeZoneInfo.Local.Id,
+                    ["install_date_utc"] = installDateUtc,
+                    ["install_date_source"] = installDateUtc is null ? null : "/etc/machine-id mtime (proxy)",
+                }),
+        };
+    }
+
+    // ---- Hardware footprint (DMI/SMBIOS via sysfs) ---------------------------------------------
+    private static IReadOnlyList<Fact> CollectHardwareFootprint(string moduleId, CollectionContext context)
+    {
+        const string dmi = "/sys/class/dmi/id";
+        var uuid = ReadFirstLine($"{dmi}/product_uuid");     // 0400 root-only
+        var serial = ReadFirstLine($"{dmi}/product_serial"); // 0400 root-only
+        var vendor = ReadFirstLine($"{dmi}/sys_vendor");
+
+        if (!Environment.IsPrivilegedProcess && (uuid is null || serial is null))
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                "Hardware Footprint: the DMI system UUID and chassis serial (/sys/class/dmi/id/product_uuid, " +
+                "product_serial) are mode 0400 root-only and were NOT readable in this unprivileged run — " +
+                "they are blank because of the privilege level, not because the firmware lacks them.");
+
+        var cpu = ReadKeyValueFile("/proc/cpuinfo", ':');
+        var mem = ReadKeyValueFile("/proc/meminfo", ':');
+        if (vendor is null && uuid is null && cpu is null)
+            return Array.Empty<Fact>();
+
+        return new List<Fact>
+        {
+            new(moduleId, "Hardware Footprint", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["platform_uuid"] = Clean(uuid),
+                    ["serial_number"] = Clean(serial),
+                    ["system_manufacturer"] = Clean(vendor),
+                    ["model_name"] = Clean(ReadFirstLine($"{dmi}/product_name")),
+                    ["model_version"] = Clean(ReadFirstLine($"{dmi}/product_version")),
+                    ["board_vendor"] = Clean(ReadFirstLine($"{dmi}/board_vendor")),
+                    ["bios_vendor"] = Clean(ReadFirstLine($"{dmi}/bios_vendor")),
+                    ["bios_version"] = Clean(ReadFirstLine($"{dmi}/bios_version")),
+                    ["bios_release_date"] = Clean(ReadFirstLine($"{dmi}/bios_date")),
+                    ["cpu_type"] = Clean(cpu?.GetValueOrDefault("model name")),
+                    ["physical_memory"] = Clean(mem?.GetValueOrDefault("MemTotal")),
+                    ["ceiling"] = "DMI values are what the FIRMWARE reports — a virtual machine reports its " +
+                                  "hypervisor's synthetic values here, not physical hardware.",
+                }),
+        };
+    }
+
+    // ---- Mapped network drives (mounted network filesystems) -----------------------------------
+    private static IReadOnlyList<Fact> CollectMappedDrives(string moduleId, CollectionContext context)
+    {
+        const string mounts = "/proc/mounts";
+        if (!File.Exists(mounts))
+            return Array.Empty<Fact>();
+
+        var facts = new List<Fact>();
+        foreach (var line in File.ReadLines(mounts))
+        {
+            // "source mountpoint fstype options dump pass"
+            var tokens = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (tokens.Length < 3 || !NetworkFsTypes.Contains(tokens[2], StringComparer.OrdinalIgnoreCase))
+                continue;
+
+            facts.Add(new Fact(moduleId, "Mapped Network Drives", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    // /proc/mounts octal-escapes spaces and tabs in paths (\040, \011).
+                    ["source"] = Clean(UnescapeMountPath(tokens[0])),
+                    ["mount_point"] = Clean(UnescapeMountPath(tokens[1])),
+                    ["fs_type"] = Clean(tokens[2]),
+                    ["options"] = Clean(tokens.Length > 3 ? tokens[3] : null),
+                }));
+        }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "Mapped Network Drives: network filesystems MOUNTED RIGHT NOW, read from /proc/mounts. A share " +
+            "configured but not currently mounted does not appear here — the persistent configuration is a " +
+            "separate artifact ('Mount Config (fstab)' in the Linux Artifacts module). A user-session GVFS/" +
+            "KIO mount (GNOME/KDE file-manager network browsing) is a FUSE mount in that user's namespace " +
+            "and is not listed in this process's /proc/mounts view.");
+        return facts;
+    }
+
+    // ---- USB devices (currently attached, via sysfs) --------------------------------------------
+    private static IReadOnlyList<Fact> CollectUsbDevices(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        const string usbRoot = "/sys/bus/usb/devices";
+        if (!Directory.Exists(usbRoot))
+            return Array.Empty<Fact>();
+
+        var facts = new List<Fact>();
+        foreach (var dev in Directory.EnumerateDirectories(usbRoot).Take(MaxUsbDevices))
+        {
+            ct.ThrowIfCancellationRequested();
+            var vendorId = ReadFirstLine(Path.Combine(dev, "idVendor"));
+            if (vendorId is null)
+                continue; // interface node (e.g. "1-1:1.0"), not a device node
+
+            facts.Add(new Fact(moduleId, "USB Device History", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["name"] = Clean(ReadFirstLine(Path.Combine(dev, "product"))),
+                    ["vendor_id"] = Clean(vendorId),
+                    ["product_id"] = Clean(ReadFirstLine(Path.Combine(dev, "idProduct"))),
+                    ["manufacturer"] = Clean(ReadFirstLine(Path.Combine(dev, "manufacturer"))),
+                    ["serial_num"] = Clean(ReadFirstLine(Path.Combine(dev, "serial"))),
+                    ["sysfs_node"] = Clean(Path.GetFileName(dev)),
+                    ["scope"] = "currently-attached snapshot (/sys/bus/usb/devices) — NOT a history",
+                }));
+        }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "USB Device History: this is a snapshot of what is PLUGGED IN RIGHT NOW (sysfs), not a history. " +
+            "Linux keeps no USBSTOR-equivalent registry of past devices — historical attachments live in " +
+            "the kernel log (journald / /var/log/kern.log), which the Linux Artifacts module collects " +
+            "separately. An empty result means nothing is currently attached, NOT that nothing ever was.");
+        return facts;
+    }
+
+    // ---- Saved Wi-Fi networks + elevation-gated PSKs ---------------------------------------------
+    private static IReadOnlyList<Fact> CollectSavedWifi(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        const string nmDir = "/etc/NetworkManager/system-connections";
+        if (!Directory.Exists(nmDir))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Saved Wi-Fi Networks: '{nmDir}' does not exist — this host does not use NetworkManager " +
+                "(systemd-networkd, netplan-with-networkd, iwd or ConnMan store saved networks elsewhere, " +
+                "and none of those is read by this build). Not a finding of 'no saved networks'.");
+            return Array.Empty<Fact>();
+        }
+
+        // The whole directory is mode 0700 and each file 0600 (they hold PSKs) — an unprivileged run
+        // cannot even list it, which is a privilege outcome and must never look like an empty result.
+        var elevated = Environment.IsPrivilegedProcess;
+        context.Footprint.Record(FootprintKind.Elevation, moduleId,
+            $"Saved Wi-Fi Networks/Passwords: privilege at time of attempt = {(elevated ? "elevated (root)" : "unprivileged")}. " +
+            "NetworkManager connection files are root-only (0700 dir / 0600 files) because they contain " +
+            "cleartext PSKs.");
+
+        List<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(nmDir).Take(MaxWifiProfiles).ToList();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                $"Saved Wi-Fi Networks: listing '{nmDir}' failed ({ex.GetType().Name}) — running unprivileged " +
+                "is the usual cause. This says NOTHING about whether saved networks exist on this host.");
+            return Array.Empty<Fact>();
+        }
+
+        var facts = new List<Fact>();
+        foreach (var file in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            Dictionary<string, Dictionary<string, string>> sections;
+            try
+            {
+                sections = LinuxIniParser.Parse(File.ReadLines(file));
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                    $"Saved Wi-Fi Networks: '{Path.GetFileName(file)}' unreadable ({ex.GetType().Name}) — skipped.");
+                continue;
+            }
+
+            var connection = sections.GetValueOrDefault("connection");
+            var wifi = sections.GetValueOrDefault("wifi") ?? sections.GetValueOrDefault("802-11-wireless");
+            var security = sections.GetValueOrDefault("wifi-security") ?? sections.GetValueOrDefault("802-11-wireless-security");
+            var connectionType = connection?.GetValueOrDefault("type");
+
+            // NetworkManager stores wired/VPN/mobile connections in the same directory; keep them,
+            // typed, rather than pretending every profile is Wi-Fi.
+            var ssid = wifi?.GetValueOrDefault("ssid") ?? connection?.GetValueOrDefault("id");
+            facts.Add(new Fact(moduleId, "Saved Wi-Fi Networks", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["ssid"] = Clean(ssid),
+                    ["network_type"] = Clean(connectionType),
+                    ["profile_uuid"] = Clean(connection?.GetValueOrDefault("uuid")),
+                    ["key_management"] = Clean(security?.GetValueOrDefault("key-mgmt")),
+                    ["interface"] = Clean(connection?.GetValueOrDefault("interface-name")),
+                    ["last_connected_utc"] = UnixSecondsToUtc(connection?.GetValueOrDefault("timestamp")),
+                    ["source"] = Clean(file),
+                }));
+
+            var psk = security?.GetValueOrDefault("psk");
+            if (psk is not null)
+                facts.Add(new Fact(moduleId, "Saved Wi-Fi Passwords", FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["ssid"] = Clean(ssid),
+                        ["password"] = Clean(psk),
+                        ["source"] = Clean(file),
+                    }));
+        }
+
+        if (facts.Count > 0)
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                "Saved Wi-Fi Passwords: any cleartext PSK below was read directly out of a NetworkManager " +
+                "connection file using root privilege. A profile whose 'psk-flags' tell NetworkManager to " +
+                "keep the secret in the user's login keyring stores NO psk in this file, so an absent " +
+                "password does not mean the network is open.");
+        return facts;
+    }
+
+    /// <summary>Names the sub-artifacts in this module's §7 scope that are collected by a DIFFERENT
+    /// module on Linux, so an investigator never reads their absence here as absence on the host.</summary>
+    private static void DiscloseDelegatedSubArtifacts(string moduleId, CollectionContext context) =>
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "OS Artifacts (Linux): several sub-artifacts in this module's scope are deliberately NOT " +
+            "collected here because another module already collects them, and a second copy would " +
+            "double-count in the report — user accounts (passwd/group), logon history (wtmp/btmp/utmp, " +
+            "lastlog), RPM-family installed packages, dpkg/apt/dnf install history and the fstab mount " +
+            "configuration all come from 'Linux Artifacts'; active network connections, external IP, " +
+            "firewall and visible Wi-Fi come from 'Live System Artifacts & IoC Radar'. Scheduled tasks / " +
+            "services are Windows-only in this module's §7 scope (Linux cron/systemd persistence is " +
+            "collected by 'Linux Artifacts'). Their absence from this section is a routing decision, not " +
+            "a finding about the target.");
+
+    // ---- Shared helpers ---------------------------------------------------------------------------
+
+    /// <summary>Reads a small single-value file (sysfs attribute, /etc/hostname, /etc/machine-id).
+    /// Missing/permission-denied/binary-sysfs-quirk all return null — every caller treats null as
+    /// "not available" and the enclosing sub-artifact discloses why.</summary>
+    private static string? ReadFirstLine(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+            foreach (var line in File.ReadLines(path))
+                return line.Trim() is { Length: > 0 } v ? v : null;
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Reads a KEY=VALUE (os-release) or "key : value" (/proc/cpuinfo, /proc/meminfo) file
+    /// into a dictionary, keeping the FIRST occurrence of each key — /proc/cpuinfo repeats every
+    /// field once per core, and the first core's values are the ones to report.</summary>
+    private static Dictionary<string, string>? ReadKeyValueFile(string path, char separator = '=')
+    {
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var line in File.ReadLines(path))
+            {
+                var idx = line.IndexOf(separator);
+                if (idx <= 0)
+                    continue;
+                var key = line[..idx].Trim();
+                var value = line[(idx + 1)..].Trim().Trim('"');
+                if (key.Length > 0 && !result.ContainsKey(key))
+                    result[key] = value;
+            }
+            return result;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>/proc/mounts octal-escapes space, tab, newline and backslash in paths.</summary>
+    internal static string UnescapeMountPath(string raw)
+    {
+        if (!raw.Contains('\\'))
+            return raw;
+
+        var sb = new System.Text.StringBuilder(raw.Length);
+        for (var i = 0; i < raw.Length; i++)
+        {
+            // Octal digits are validated BEFORE decoding — a lone backslash or a "\xyz" passes
+            // through untouched rather than throwing on a hostile mount name.
+            if (raw[i] == '\\' && i + 3 < raw.Length
+                && IsOctal(raw[i + 1]) && IsOctal(raw[i + 2]) && IsOctal(raw[i + 3]))
+            {
+                sb.Append((char)((raw[i + 1] - '0') * 64 + (raw[i + 2] - '0') * 8 + (raw[i + 3] - '0')));
+                i += 3;
+            }
+            else
+            {
+                sb.Append(raw[i]);
+            }
+        }
+        return sb.ToString();
+
+        static bool IsOctal(char c) => c is >= '0' and <= '7';
+    }
+
+    private static string? UnixSecondsToUtc(string? value) =>
+        long.TryParse(value, out var seconds) && seconds > 0
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime.ToString("o")
+            : null;
+
+    /// <summary>Null-preserving control-character scrub — every value here comes off a seized device.</summary>
+    private static string? Clean(string? value) => value is null ? null : EncryptionScan.Sanitize(value);
 }

@@ -31,9 +31,14 @@ public sealed class OsMetricsModule : ICollectorModule
         // is itself defensively OS-gated (never blindly executes a wrong-OS code path) and
         // never throws — a failed sub-artifact is caught internally and logged to Footprint,
         // it never aborts the whole module (mirrors OUTRIDER's "run what we can" UX).
+        // Windows is out of the switch for the same reason LiveIocModule does it: its collector is
+        // [SupportedOSPlatform("windows")]-attributed (it opens the live registry), and only this
+        // direct HostOs + IsWindows() call form is recognized by the analyzer — a switch arm is not.
+        if (context.HostOs == HostOs.Windows && OperatingSystem.IsWindows())
+            return await WindowsOsMetricsCollector.CollectAsync(Id, context, cancellationToken);
+
         return context.HostOs switch
         {
-            HostOs.Windows => await WindowsOsMetricsCollector.CollectAsync(Id, context, cancellationToken),
             HostOs.MacOS => await MacOsMetricsCollector.CollectAsync(Id, context, cancellationToken),
             HostOs.Linux => await LinuxOsMetricsCollector.CollectAsync(Id, context, cancellationToken),
             _ => Array.Empty<Fact>(),
