@@ -26,10 +26,10 @@ Updated 2026-08-15.
 - [x] Services — `binary_path_outside_system_dirs` False for 586/589; the 3 True are Defender's real `ProgramData\...\Platform` paths, genuinely outside system dirs. Gate 2's `ExpandServiceImageRoot` fix confirmed working: all 55 Boot + 24 System drivers resolve False.
 - [x] Services — 589 vs `sc query` 577, difference fully explained: **+24** per-user service *templates* (`CDPUserSvc`, `OneSyncSvc`, …) which SCM lists only as per-session instances; **−11** core filesystem drivers (`Ntfs`, `Null`, `Beep`, `fastfat`, …) whose registry entries have an **empty ImagePath** (verified) and which our collector skips; **−1** `winpmem`, our own leftover — see the footprint finding below.
 - [x] Services — `start_type` decodes all five values (Boot 55 / System 24 / Automatic 87 / Manual 407 / Disabled 16); `display_name`, `run_as_account` populated; `binary_path_unquoted_with_spaces` False for all 589
-- [ ] Wi-Fi — SSIDs match `netsh wlan show networks mode=bssid`
-- [ ] Wi-Fi — confirm the tool triggers no radio scan
-- [ ] Firewall — profiles match `netsh advfirewall show allprofiles`
-- [ ] Firewall — non-English Windows gives a degraded disclosure, not a silent zero
+- [x] Wi-Fi — empty result **proven legitimate**: VM has 0 802.11 adapters and `wlansvc` is stopped. Critically it did NOT report "no networks" — it disclosed `netsh ... exited 1 (no Wi-Fi adapter, adapter disabled, or Wireless AutoConfig not running) — surface degraded/unknown, not silently 'no networks'`. Honest-degradation confirmed.
+- [!] Wi-Fi — **cannot verify the no-radio-scan emission check on this VM** (no wireless hardware). Needs a Windows host with a real Wi-Fi adapter. Still open.
+- [x] Firewall — Domain/Private/Public all `ON`, policy `BlockInbound,AllowOutbound`, exactly matching `netsh advfirewall show allprofiles state`; source string disclosed on every fact
+- [ ] Firewall — non-English Windows gives a degraded disclosure, not a silent zero (needs a localized Windows install)
 - [ ] LNK — `target_status` never blank; delete a target, rescan, expect `missing`
 - [ ] LNK — on a mounted evidence volume every status is `undeterminable`, never `missing`
 - [ ] LNK — dead UNC target resolves in ~3s, no hang
