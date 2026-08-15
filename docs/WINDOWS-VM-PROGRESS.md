@@ -163,7 +163,21 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
   **non-interactive** shell inherits `SIGINT` as *ignored*, so `kill -INT` does nothing and the scan runs to
   completion — which looks exactly like "Ctrl-C is broken". Reset it first:
   `perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' <cmd>`.
-- [ ] NativeAOT single-file extracts no native libs to the target's temp
+- [~] NativeAOT single-file extracts no native libs to the target's temp — **half-answered, and the other
+  half is a gap between the docs and the build.** What ships today is NOT NativeAOT: `PublishAot` appears
+  nowhere in any csproj, and the VM binary is built `-r win-x64 --self-contained -p:PublishSingleFile=true`,
+  i.e. a self-extracting bundle. For THAT shape the answer is clean and confirmed twice: no extraction
+  directory exists under the target's `%TEMP%` (no `.net*`, nothing matching `*triage*`,
+  `DOTNET_BUNDLE_EXTRACT_BASE_DIR` unset), and the independent NTFS change-journal census of a full scan
+  recorded no such writes either. **NativeAOT itself remains unverified because it has never been built** —
+  CLAUDE.md §12 names it as the settled decision, so the shipped artifact does not currently match the
+  documented tech stack. Enabling it is a real piece of work (needs the MSVC toolchain on the VM, and AOT's
+  reflection limits must be walked — the JSON layer is already source-generated via `ForenSightJsonContext`,
+  which is the encouraging part) and deserves its own session rather than being tacked onto P5.
+  **Blocked on tooling, checked 16 Aug:** the VM has no MSVC toolchain (`link.exe` absent), no Visual Studio,
+  no Windows SDK and no cached `runtime.win-x64.microsoft.dotnet.ilcompiler` — all required for an AOT
+  win-x64 publish. Installing VS Build Tools + the Windows SDK on the VM is a prerequisite before this row
+  can even be attempted, and it cannot be worked around by cross-publishing from the Mac.
 - [ ] Report opens in a browser with no errors, print stylesheet clean
 
 ## What is currently on the VM (so a re-run reproduces)
