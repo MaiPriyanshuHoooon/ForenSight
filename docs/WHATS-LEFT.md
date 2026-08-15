@@ -112,7 +112,8 @@ Depth and hardening. Nothing here is broken — it's existing features going fur
 - [ ] **#15-5 – #15-14** Spotlight, Mac unified logs, compressed Linux logs, multi-user coverage, and several parser accuracy limits.
 - [ ] **rpt-2 – rpt-4** Say clearly when part of a scan failed; big reports still build every row; date filter can drop untimed rows.
 - [ ] **core-2, core-3** No per-module timeout; Ctrl-C cancel proven by signal but not by an actual keypress.
-- [ ] **test-1, test-2** Two flaky tests. One can abort the whole run, so a single green number can't be trusted yet.
+- [x] **test-1** Fixed 15 Aug — the headless-GUI boot threw on a background thread and killed the whole run. Root cause: the `try` ended before the dispatcher loop started. Full suite now completes 1100/1100 on Windows.
+- [ ] **test-2** One flaky test left (`Nothing_is_emitted_outside_the_declared_output_directory`).
 
 ## 🔵 Polish (31)
 

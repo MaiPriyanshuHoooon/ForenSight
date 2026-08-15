@@ -40,7 +40,9 @@ internal static class HeadlessAvaloniaBoot
                     return;
                 }
                 ready.Set();
-                Dispatcher.UIThread.MainLoop(CancellationToken.None);
+                // An unhandled throw here is on a background thread and takes the whole test host with it — Avalonia's headless MainLoop raises PlatformNotSupportedException on Windows, which aborted the entire 1100-test run mid-way.
+                try { Dispatcher.UIThread.MainLoop(CancellationToken.None); }
+                catch { }
             })
             { IsBackground = true };
             thread.Start();

@@ -24,7 +24,9 @@ namespace ForenSight.Tests.Functional;
 public sealed class MemoryAcquirerRunnerTests
 {
     private const string FixtureContent = "FORENSIGHT-SYNTHETIC-RAM-IMAGE-FIXTURE-0123456789ABCDEF";
-    private const string SidecarRelPath = "acquirers/fake-ram-acquirer";
+    // The runner execs this fixture directly, so on Windows it has to be a .cmd batch file — a #!/bin/sh script is not executable there.
+    private static readonly string SidecarRelPath =
+        OperatingSystem.IsWindows() ? "acquirers/fake-ram-acquirer.cmd" : "acquirers/fake-ram-acquirer";
 
     // Permissive stand-in for the Ed25519-signed acquirer manifest check, so the synthetic acquirer
     // (which is not pinned in the shipped manifest) can reach the run/hash/purge path under test.
@@ -119,7 +121,8 @@ public sealed class MemoryAcquirerRunnerTests
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("KERNEL CODE")); // LoadsKernelCode disclosure
         // M1 chain-of-custody: the extracted acquirer's own SHA-256 is footprint-logged before spawn.
-        var acquirerSha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(sidecar.Path, "acquirers", "fake-ram-acquirer")))).ToLowerInvariant();
+        var acquirerSha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(
+            Path.Combine(sidecar.Path, SidecarRelPath.Replace('/', Path.DirectorySeparatorChar))))).ToLowerInvariant();
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains($"sha256={acquirerSha}") && e.Detail.Contains("extracted the"));
     }
 
@@ -205,11 +208,12 @@ public sealed class MemoryAcquirerRunnerTests
 
     private static AcquirerSpec FakeSpecZeroByteImage(string sidecarBaseDir)
     {
-        var full = Path.Combine(sidecarBaseDir, "acquirers", "fake-ram-acquirer");
+        var full = Path.Combine(sidecarBaseDir, SidecarRelPath.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        // Creates the destination file but writes nothing to it, then exits 0 — the exit-0/
-        // 0-byte-file failure mode, distinct from a non-zero exit or a missing file entirely.
-        File.WriteAllText(full, "#!/bin/sh\n: > \"$1\"\nexit 0\n");
+        // Creates the destination file but writes nothing to it, then exits 0 — the exit-0/0-byte-file failure mode, distinct from a non-zero exit or a missing file entirely.
+        File.WriteAllText(full, OperatingSystem.IsWindows()
+            ? "@echo off\r\ntype nul > \"%~1\"\r\nexit /b 0\r\n"
+            : "#!/bin/sh\n: > \"$1\"\nexit 0\n");
 
         return new AcquirerSpec(
             HostOs.Linux,
@@ -243,13 +247,17 @@ public sealed class MemoryAcquirerRunnerTests
     {
         if (provision)
         {
-            var full = Path.Combine(sidecarBaseDir, "acquirers", "fake-ram-acquirer");
+            var full = Path.Combine(sidecarBaseDir, SidecarRelPath.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-            // The acquirer WRITES THE IMAGE FILE ITSELF to the dest path ($1) — AVML/WinPmem are
-            // file-output tools, not stdout streamers. Runner then hashes the persisted file.
-            var script = exitCode == 0
-                ? $"#!/bin/sh\nprintf '%s' '{FixtureContent}' > \"$1\"\n"
-                : $"#!/bin/sh\nexit {exitCode}\n";
+            // The acquirer WRITES THE IMAGE FILE ITSELF to the dest path — AVML/WinPmem are file-output tools, not stdout streamers. Runner then hashes the persisted file.
+            // The batch "<nul set /p" idiom writes the payload with no trailing newline (matching printf '%s'), and the explicit exit /b 0 is required because set /p leaves errorlevel 1 on EOF stdin.
+            var script = OperatingSystem.IsWindows()
+                ? (exitCode == 0
+                    ? $"@echo off\r\n<nul set /p \"={FixtureContent}\" > \"%~1\"\r\nexit /b 0\r\n"
+                    : $"@echo off\r\nexit /b {exitCode}\r\n")
+                : (exitCode == 0
+                    ? $"#!/bin/sh\nprintf '%s' '{FixtureContent}' > \"$1\"\n"
+                    : $"#!/bin/sh\nexit {exitCode}\n");
             File.WriteAllText(full, script);
         }
 

@@ -59,10 +59,11 @@ public sealed class RamAcquisitionModuleTests
         var footprint = new FootprintLog();
         var module = new RamAcquisitionModule();
 
-        // The embedded WinPmem is a Windows x86-64 PE — it extracts but cannot exec on macOS arm64,
-        // so the full capture degrades honestly. The §8.3 minidump fallback is Windows-runtime-gated,
-        // so on this non-Windows host it is NEVER entered (mechanism stays WinPmem, not the PARTIAL
-        // minidump label) — proving OS-gating.
+        // Off-Windows only: this proves the §8.3 minidump fallback is Windows-runtime-gated and NEVER entered here, so the mechanism stays WinPmem rather than the PARTIAL minidump label.
+        // On a real Windows host the fallback legitimately fires and writes dumps, which is the P3 VM-verification item, not this gating test.
+        if (OperatingSystem.IsWindows())
+            return;
+
         var facts = await module.CollectAsync(Context(target, output, sidecar, footprint, HostOs.Windows, captureRam: true), CancellationToken.None);
 
         var manifest = Assert.Single(facts, f => f.SubArtifact == "RAM Capture Manifest");
@@ -137,6 +138,16 @@ public sealed class RamAcquisitionModuleTests
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extracted the") && e.Detail.Contains("sha256="));
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("not provisioned"));
         Assert.DoesNotContain("self-integrity", outcome.DegradedReason ?? "");
+
+        // On a Windows host the windows spec's failed capture hands off to the §8.3 minidump consolation, which rewords the reason and legitimately leaves its labeled PARTIAL dumps under --output.
+        if (OperatingSystem.IsWindows() && which == "windows")
+        {
+            Assert.Contains("full physical RAM capture unavailable", outcome.DegradedReason);
+            Assert.All(Directory.GetFileSystemEntries(output.Path),
+                p => Assert.StartsWith("minidump-", Path.GetFileName(p)));
+            return;
+        }
+
         Assert.Contains("run failed", outcome.DegradedReason);
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
     }

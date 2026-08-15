@@ -17,9 +17,9 @@ Updated 2026-08-15.
 
 - [x] Windows locked-file gap — false doc claim corrected, test pins the honest per-OS ceiling, 3/3 green on VM
 - [x] 7 test-side OS assumptions — liveioc, ramacq manifest, browser scratch, manage-bde, 2x host-rooted disclosure, fde prescan
-- [ ] 3 fixture-locking failures — browser sqlite x2, sqlite deleted records
-- [ ] 5 RAM-acquisition tests that assumed the Windows minidump fallback was unreachable
-- [ ] Full suite green, 1100/1100, unfiltered
+- [x] 3 fixture-locking failures — browser sqlite x2, sqlite deleted records
+- [x] 5 RAM-acquisition tests that assumed the Windows minidump fallback was unreachable
+- [x] Full suite green, 1100/1100, unfiltered — plus fixed test-1, the headless-GUI crash that aborted the whole run
 
 ## P0 — newest code, highest risk
 
