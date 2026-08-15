@@ -553,17 +553,44 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         {
             if (record.IsDirectory())
                 continue;
-            var fileInfo = record.GetFileNameAttributeFromFileRecord()?.FileInfo;
-            var name = fileInfo?.FileName;
-            if (string.IsNullOrEmpty(name) || fileInfo!.ParentMftRecord is not { } parentRef)
-                continue;
-            if (ResolveDirectoryPath(parentRef.MftEntryNumber, byEntry, directoryPaths) is not { } parent)
-                continue;
-            var full = NormalizePath(parent.Length == 0 ? name : parent + "\\" + name);
-            if (full is not null)
-                index[full] = record; // last writer wins on a hardlink/name collision — same body either way
+            // EVERY $FILE_NAME, not just the first: a long-named file also carries a DOS 8.3 alias
+            // ('AM_DEL~1.PF'), and the library's single-attribute helper may hand back either one. On
+            // the VM it returned the 8.3 alias for 375 of 397 prefetch files, so callers asking for
+            // the real name missed and silently fell back to the standard API. Indexing under both
+            // names means a caller hits whichever form it holds.
+            foreach (var fileInfo in NameAttributes(record))
+            {
+                var name = fileInfo.FileName;
+                if (string.IsNullOrEmpty(name) || fileInfo.ParentMftRecord is not { } parentRef)
+                    continue;
+                if (ResolveDirectoryPath(parentRef.MftEntryNumber, byEntry, directoryPaths) is not { } parent)
+                    continue;
+                var full = NormalizePath(parent.Length == 0 ? name : parent + "\\" + name);
+                if (full is not null)
+                    index[full] = record; // last writer wins on a hardlink/name collision — same body either way
+            }
         }
         return index;
+    }
+
+    /// <summary>Every $FILE_NAME attribute on a record (long name, DOS 8.3 alias, POSIX name).</summary>
+    private static IEnumerable<MFT.Attributes.FileInfo> NameAttributes(FileRecord record) =>
+        record.Attributes.OfType<MFT.Attributes.FileName>().Select(a => a.FileInfo).Where(i => i is not null);
+
+    /// <summary>A directory's own name for path building — the Windows/POSIX name in preference to a
+    /// DOS 8.3 alias, so a built path reads the way a caller spells it.</summary>
+    private static string? DirectoryName(FileRecord record)
+    {
+        string? fallback = null;
+        foreach (var info in NameAttributes(record))
+        {
+            if (string.IsNullOrEmpty(info.FileName))
+                continue;
+            if (info.NameType != NameTypes.Dos)
+                return info.FileName;
+            fallback ??= info.FileName;
+        }
+        return fallback;
     }
 
     private static string? ResolveDirectoryPath(
@@ -592,7 +619,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         {
             if (basePath is not null)
             {
-                var name = byEntry[chain[i]].GetFileNameAttributeFromFileRecord()?.FileInfo?.FileName;
+                var name = DirectoryName(byEntry[chain[i]]);
                 basePath = string.IsNullOrEmpty(name) ? null
                     : basePath.Length == 0 ? name : basePath + "\\" + name;
             }
@@ -647,7 +674,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// Shares this reader's volume handle, so it is single-threaded and only valid until
     /// <see cref="Dispose"/>.</summary>
     private Stream OpenRunStream(IReadOnlyList<(long LengthClusters, long StartLcn)> runs, long length) =>
-        new RunStream(_volume, runs, _geometry.BytesPerCluster, length);
+        new RunStream(_volume, runs, _geometry.BytesPerCluster, _geometry.BytesPerSector, length);
 
     private sealed class RunStream : Stream
     {
@@ -661,12 +688,21 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         // no volume read and no disclosure. Separate concepts, separate storage.
         private readonly bool[] _runSparse;
         private readonly long _length;
+        // A handle on \\.\C: rejects any read whose byte offset or length is not sector-aligned with
+        // ERROR_INVALID_PARAMETER ("The parameter is incorrect"). Every read is therefore widened to
+        // sector bounds through _scratch and the requested slice copied out. Without this the raw
+        // route only ever worked for files whose size happened to be a sector multiple: on the VM,
+        // registry hives (always whole 4KiB bins) read fine while 380 of 397 prefetch files — real
+        // sizes, arbitrary tails — failed on their very first read and fell back to the file API.
+        private readonly int _bytesPerSector;
+        private byte[] _scratch = Array.Empty<byte>();
         private long _position;
 
         public RunStream(Stream volume, IReadOnlyList<(long LengthClusters, long StartLcn)> runs,
-            long bytesPerCluster, long length)
+            long bytesPerCluster, int bytesPerSector, long length)
         {
             _volume = volume;
+            _bytesPerSector = bytesPerSector > 0 ? bytesPerSector : 512;
             var offsets = new List<long>(runs.Count);
             var lengths = new List<long>(runs.Count);
             var sparse = new List<bool>(runs.Count);
@@ -744,11 +780,10 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 }
                 else
                 {
-                    _volume.Seek(_runVolumeOffset[i] + intra, SeekOrigin.Begin);
-                    n = _volume.Read(buffer, offset, n);
                     // Throw rather than return 0: CopyTo/ReadAllBytesCapped treat 0 as clean EOF, so
                     // returning it here would silently produce a SHORT body that looks complete.
                     // TryReadFile catches IOException and discloses the fallback.
+                    n = ReadSectorAligned(_runVolumeOffset[i] + intra, buffer, offset, n);
                     if (n <= 0)
                         throw new IOException(
                             $"raw volume read returned no data at offset {_runVolumeOffset[i] + intra} — " +
@@ -758,6 +793,35 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 return n;
             }
             return 0;
+        }
+
+        /// <summary>Reads <paramref name="count"/> bytes from <paramref name="volumeOffset"/> by
+        /// widening the request to sector bounds and copying the wanted slice out. Runs are
+        /// cluster-aligned and cluster-length, and a cluster is a whole number of sectors, so the
+        /// widened window never leaves the run it belongs to.</summary>
+        private int ReadSectorAligned(long volumeOffset, byte[] buffer, int offset, int count)
+        {
+            long alignedOffset = volumeOffset - volumeOffset % _bytesPerSector;
+            int lead = (int)(volumeOffset - alignedOffset);
+            int alignedCount = checked((lead + count + _bytesPerSector - 1) / _bytesPerSector * _bytesPerSector);
+            if (_scratch.Length < alignedCount)
+                _scratch = new byte[alignedCount];
+
+            _volume.Seek(alignedOffset, SeekOrigin.Begin);
+            int filled = 0;
+            while (filled < alignedCount)
+            {
+                int read = _volume.Read(_scratch, filled, alignedCount - filled);
+                if (read <= 0)
+                    break; // short at end of volume — report what the lead offset actually covers
+                filled += read;
+            }
+            if (filled <= lead)
+                return 0;
+
+            int usable = Math.Min(count, filled - lead);
+            _scratch.AsSpan(lead, usable).CopyTo(buffer.AsSpan(offset, usable));
+            return usable;
         }
 
         public override long Seek(long offset, SeekOrigin origin)
