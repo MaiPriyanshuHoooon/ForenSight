@@ -10,12 +10,15 @@
     <AssemblyName>triage</AssemblyName>
   </PropertyGroup>
 
-  <!-- .NET on Unix takes an advisory flock per FileStream to emulate Windows FileShare semantics.
-       That is wrong for a read-only forensic reader on two counts: it makes reads of a live
-       target file (a running browser's SQLite DB, an open log) fail outright instead of sharing,
-       and taking any lock — advisory or not — on a suspect's file is itself an interaction with
-       the target this tool must never perform. Disabling it process-wide is the root-cause fix
-       for every FileStream reader in ForenSight.Modules, not just the browser collectors. -->
+  <!-- Do NOT reintroduce the process-wide file-locking switch here (the System.IO one that
+       TargetReadLockingTests greps for; its exact name is deliberately not spelled out, because
+       that test asserts the literal string is absent from this file). .NET on Unix takes an advisory flock per
+       FileStream, which is wrong for a read-only forensic reader — but the process-wide switch was
+       REJECTED as the fix, and TargetReadLockingTests pins it out of the shipping csprojs. Reads
+       that must not lock the target go through UnlockedFileReader instead, which is per-read and
+       honest about its per-OS ceiling (Unix reads through an exclusive handle; Windows cannot and
+       the caller discloses it). This comment previously argued the opposite and outlived the
+       decision. -->
 
   <ItemGroup>
     <ProjectReference Include="..\ForenSight.Core\ForenSight.Core.csproj" />

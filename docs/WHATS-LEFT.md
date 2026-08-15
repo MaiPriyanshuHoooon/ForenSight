@@ -14,7 +14,7 @@ a real machine of that OS — see the rule at the bottom of this file.
 | Gateways designed + built | **17 of 18** — only "Encrypted-Content Sweep" is still waiting on your approval |
 | Features **finished** | **32** |
 | Features **deliberately skipped** | **1** |
-| Features **still to build** | **99** |
+| Features **still to build** | **99** |  <!-- net-1/core-5/test-2 closed; pkg-4/lic-1 opened -->
 | Things we will **never** build | **5** |
 
 Of the 99 left:
@@ -22,7 +22,7 @@ Of the 99 left:
 | | How many | What it means |
 |---|---|---|
 | 🔥 Must fix | **7** | Either broken today, or blocking something we claim the tool does |
-| 🟠 Important | **14** | A real thing a top-tier tool does and we don't |
+| 🟠 Important | **16** | A real thing a top-tier tool does and we don't |
 | 🟡 Nice to have | **48** | Makes existing features deeper or tougher |
 | 🔵 Polish | **30** | Small, cosmetic, or defensive-only |
 
@@ -101,6 +101,30 @@ outside this repo.
 - [ ] **core-1** Pointing at a seized disk still reads **your** machine's processes and network — and now can send packets on your lab's network. Same root cause as #7-2.
 - [~] **pkg-2** We claim the tool leaves nothing behind. **Half-proven 16 Aug:** an NTFS change-journal census on Windows shows **no collector writes anything outside `--output`**, and the writes that do happen (our own Prefetch/Amcache trace, and the litter from the licence gate's PowerShell child) are now **disclosed on every run** instead of being silently absent from the report. Still to prove: the same census against the **NativeAOT single-file** build, which may extract native libraries to the target's temp.
 - [ ] **pkg-3** Final round: app icon, splash screen, signed installers, antivirus compatibility.
+- [ ] **pkg-4** 🟠 **The publish story isn't set up yet — its own session.** `ForenSight.Cli.csproj` sets
+  `IsAotCompatible` (so AOT warnings are *analysed*) but never `PublishAot`, and carries no
+  `RuntimeIdentifiers`, no `PublishSingleFile`, no `SelfContained`, and no product/version/icon metadata —
+  every publish flag is typed by hand on the command line today. So the shipped artifact is a
+  self-extracting single-file bundle, **not** the NativeAOT build CLAUDE.md §12 settles on. What IS verified
+  (16 Aug): that bundle extracts nothing to the target's `%TEMP%` — no `.net*` dir, nothing matching
+  `*triage*`, and the NTFS change-journal census of a full scan saw no such write either. **Blocked before
+  it can even be attempted:** the VM has no MSVC toolchain, no Visual Studio, no Windows SDK and no cached
+  ILCompiler, all required for an AOT win-x64 publish, and cross-publishing from the Mac is ruled out
+  (NuGet times out fetching the Windows runtime packs). Prerequisite: install VS Build Tools + Windows SDK
+  on the VM. Then walk AOT's reflection limits — the JSON layer is already source-generated via
+  `ForenSightJsonContext`, which is normally the hard part. Pairs naturally with **pkg-3**, since icon,
+  version metadata and signing all land in the same csproj work.
+- [ ] **lic-1** 🟠 **The licence gate shells out to PowerShell on every single run, and that is now the
+  largest remaining source of on-target writes.** `SerialReaderWindows` runs `powershell -NoProfile
+  -NonInteractive -Command Get-CimInstance Win32_DiskDrive` to read the controller serial. Measured cost on
+  the seized machine per run (NTFS change-journal census, 16 Aug): AMSI probe files
+  `%LOCALAPPDATA%\Temp\__PSScriptPolicyTest_<random>.ps1/.psm1` created then deleted (deletion is itself
+  journaled and lands in `$Extend\$Deleted`), `…\PowerShell\StartupProfileData-NonInteractive` rewritten,
+  a `POWERSHELL.EXE` prefetch entry, and a PowerShell Operational EVTX write. All of it is now **disclosed**
+  (16 Aug) rather than hidden, but disclosure is not removal. A native WMI/SetupAPI read would delete the
+  whole category at once. It also happens *before any module is selected*, so it is unavoidable on every
+  run including a refused one — and NativeAOT will force the question anyway, since a child-process
+  shell-out is exactly what **pkg-4** wants gone. Do it with pkg-4, not before.
 
 ## 🟡 Nice to have (43)
 
