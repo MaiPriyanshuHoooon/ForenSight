@@ -217,7 +217,7 @@ internal static class MemoryAcquirerRunner
             var (exit, stderr) = await RunAcquirerAsync(moduleId, spec, extractedBinary, workDir, imagePath, compress, context, ct);
 
             string? failure =
-                exit != 0 ? $"acquirer exited {exit} (on Windows: WinPmem driver likely blocked by HVCI/VBS/Secured-core){StderrSnippet(stderr)}"
+                exit != 0 ? $"acquirer exited {exit}{StderrSnippet(stderr)}"
                 : !File.Exists(imagePath) ? "acquirer exited 0 but wrote no image file"
                 : null;
 

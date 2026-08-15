@@ -153,8 +153,8 @@ public sealed class RamAcquisitionModule : ICollectorModule
             // raw can't do (AFF4 compresses, but Q2 LOCKED Windows=raw). ponytail: wire AFF4+compress
             // if on-scene space pressure demands it — §17 provisioning round.
             SupportsCompression: false,
-            // `winpmem.exe --format raw -o <dest>` — WinPmem writes the raw image to the -o path itself.
-            BuildArgs: (dest, _) => new[] { "--format", "raw", "-o", dest });
+            // `winpmem.exe acquire <dest>` — verified against the embedded binary's own `help acquire` on a real Windows host 2026-08-15; it is subcommand-based and has NO --format or top-level -o flag, so the previous args made every Windows capture fail with "unknown long flag '--format'".
+            BuildArgs: (dest, _) => new[] { "acquire", dest });
 
     // ---- neutral manifest fact (the §0.2/§4 fact shape; carries every field the report-frontend
     // round needs — filename + output-relative path for a <a download> link, format, byte count,
