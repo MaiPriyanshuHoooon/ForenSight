@@ -277,19 +277,20 @@ public sealed class WindowsArtifactsTests
         var footprint = new FootprintLog();
         var ctx = new CollectionContext
         {
-            TargetPath = "C:",
+            TargetPath = NonBootTarget(),
             OutputDirectory = Path.GetTempPath(),
             Progress = new ProgressBroadcaster(),
             Footprint = footprint,
             HostOs = HostOs.Windows,
         };
 
-        // The pure gate (IsTargetHostBootVolume) is proven directly above; this exercises the public
-        // entry point end-to-end. On this non-Windows dev host, Environment.GetFolderPath(
-        // SpecialFolder.Windows) resolves to an empty string, so the "is this the boot volume" check
-        // can't resolve a boot drive and the method discloses (fail toward disclosing, never toward
-        // silently assuming a match) — asserting it runs and records exactly one entry, never throws.
+        // The pure gate (IsTargetHostBootVolume) is proven directly above; this exercises the public entry point end-to-end and must record exactly one disclosure without throwing.
+        // Off Windows SpecialFolder.Windows is empty so no boot drive resolves and it discloses defensively; on Windows a non-boot target letter creates the real host/target mismatch the disclosure exists for.
         WindowsHiveAccess.DiscloseHostRootedEnumeration("windows.artifacts", ctx, "Prefetch", @"C:\Windows\Prefetch");
         Assert.Single(footprint.Snapshot());
     }
+
+    // A drive letter that is never the host boot volume, so the host/target comparison is a guaranteed mismatch on a real Windows host.
+    internal static string NonBootTarget() =>
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows).StartsWith("Z", StringComparison.OrdinalIgnoreCase) ? "Y:" : "Z:";
 }

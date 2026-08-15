@@ -28,14 +28,11 @@ public sealed class BrowserArtifactsModuleTests
     [Fact]
     public async Task CollectAsync_deletes_its_scratch_directory_after_completion_even_though_it_ran()
     {
-        // Force HostOs.Windows while running on this macOS test host: BrowserArtifactsModule
-        // supports Windows (so the module-level scratch-dir create/run/delete lifecycle
-        // actually executes), but every Chrome/Edge/Brave/Vivaldi/Opera/Firefox profile path
-        // it will probe is built from $HOME/AppData/... — a path shape that does not exist on
-        // this Mac's real home directory — and SafariBrowserCollector gates itself off on any
-        // non-macOS HostOs before touching anything. Net effect: the real scratch-dir
-        // create-then-delete code path runs for real, while zero real personal browser data on
-        // this dev/CI machine is ever touched (test-engineer mandate: no real case/user data).
+        // Off-Windows only: the forced-Windows probe path $HOME/AppData/... does not exist here, so the scratch create-then-delete runs for real while no personal browser data is touched.
+        // On a real Windows host that path IS the live user profile, so this would read actual Edge/Chrome data — banned by the no-real-user-data rule; Windows scratch lifecycle is covered by the CLI integrity fixtures' synthetic HOME instead.
+        if (OperatingSystem.IsWindows())
+            return;
+
         var context = NewContext(HostOs.Windows);
         var before = CountBrowserScratchDirs();
 

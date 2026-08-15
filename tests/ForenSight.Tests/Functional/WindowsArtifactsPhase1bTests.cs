@@ -614,7 +614,8 @@ public sealed class WindowsArtifactsPhase1bTests
         var footprint = new FootprintLog();
         var ctx = new CollectionContext
         {
-            TargetPath = "C:",
+            // A non-boot letter on Windows: with target C: the host IS the boot volume, so there is no host/target discrepancy and nothing to disclose.
+            TargetPath = WindowsArtifactsTests.NonBootTarget(),
             OutputDirectory = Path.GetTempPath(),
             Progress = new ProgressBroadcaster(),
             Footprint = footprint,

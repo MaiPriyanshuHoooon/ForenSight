@@ -299,7 +299,7 @@ public sealed class EncryptionDetectionTests
     }
 
     [Fact]
-    public async Task Module_never_throws_when_forced_to_windows_on_a_non_windows_host_manage_bde_absent()
+    public async Task Module_never_throws_when_forced_to_windows_and_discloses_the_bitlocker_path()
     {
         // Extends the gating pattern above to the THIRD per-OS FDE path (Windows/BitLocker):
         // manage-bde doesn't exist on this Mac, so TryRunAsync's Win32Exception catch must
@@ -327,10 +327,11 @@ public sealed class EncryptionDetectionTests
         Assert.DoesNotContain(forcedWindows, f => f.SubArtifact == "BitLocker Recovery Key");
         Assert.DoesNotContain(forcedWindows, f => f.Fields.ContainsKey("recovery_password"));
 
-        // H1: manage-bde is now resolved to an ABSOLUTE System32 path before any spawn; on this
-        // Mac that path doesn't exist, so the BitLocker surface is skipped at resolution (never a
-        // PATH/CWD spawn of a possibly-planted binary). The skip is disclosed, still no throw.
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("BitLocker surface skipped"));
+        // H1: manage-bde resolves to an ABSOLUTE System32 path before any spawn, never a PATH/CWD spawn of a possibly-planted binary.
+        // Off Windows that path is absent so the surface is skipped and the skip is disclosed; on Windows it exists and really runs, so the invariant there is that the spawn was disclosed at all.
+        Assert.Contains(ctx.Footprint.Snapshot(), e => OperatingSystem.IsWindows()
+            ? e.Detail.Contains("manage-bde")
+            : e.Detail.Contains("BitLocker surface skipped"));
     }
 
     // ---- encryption/ sidecar dictionary + thresholds: disclosure + clean defaults ------------

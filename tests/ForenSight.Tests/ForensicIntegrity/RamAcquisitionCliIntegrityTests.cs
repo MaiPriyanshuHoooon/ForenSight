@@ -68,9 +68,10 @@ public sealed class RamAcquisitionCliIntegrityTests : IClassFixture<RamAcquisiti
     [Fact]
     public void Capture_on_run_produces_the_real_macos_honest_unsupported_manifest_and_real_82_facts()
     {
-        // Real macOS run (this dev host is Apple Silicon): the physical path is an honest
-        // "unsupported" manifest fact, and the §8.2 logical volatile-state collector is the
-        // module's real macOS deliverable — sanity gate that this isn't vacuously empty.
+        // macOS-only by construction: this pins the Apple Silicon honest-"unsupported" manifest shape. Windows has a real acquirer plus the §8.3 minidump fallback, so its manifest is a different deliverable and belongs in the P3 VM verification, not here.
+        if (!OperatingSystem.IsMacOS())
+            return;
+
         using var facts = JsonDocument.Parse(_f.FactsJson2);
         var all = facts.RootElement.EnumerateArray().ToList();
 
@@ -100,13 +101,14 @@ public sealed class RamAcquisitionCliIntegrityTests : IClassFixture<RamAcquisiti
     [Fact]
     public void Both_output_directories_contain_exactly_the_core_report_files_no_stray_image_or_binary()
     {
-        // §4/§6.1: any memory image + any extracted acquirer binary must land ONLY under --output
-        // and be purged after the run. On this macOS host the physical path never produces an
-        // image at all (honest-unsupported), so the honest baseline is: nothing but the three
-        // core report files, in EITHER run — no stray .raw/.lime image, no leftover acquirer
-        // binary, no orphaned ".forensight-acquirer-*" scratch directory.
-        var expected = new HashSet<string?> { "facts.json", "footprint.json", "report.html" };
-        Assert.Equal(expected, Directory.GetFileSystemEntries(_f.OutputDirOff).Select(Path.GetFileName).ToHashSet());
-        Assert.Equal(expected, Directory.GetFileSystemEntries(_f.OutputDirOn).Select(Path.GetFileName).ToHashSet());
+        // §4/§6.1: any memory image + any extracted acquirer binary must land ONLY under --output and be purged after the run.
+        // The three core report files are always present; the only tolerated extras are the Windows §8.3 minidump fallback's own dumps and hash sidecars, which are a by-design deliverable, never a leftover acquirer binary or orphaned ".forensight-acquirer-*" scratch dir.
+        var core = new HashSet<string?> { "facts.json", "footprint.json", "report.html" };
+        foreach (var dir in new[] { _f.OutputDirOff, _f.OutputDirOn })
+        {
+            var entries = Directory.GetFileSystemEntries(dir).Select(Path.GetFileName).ToList();
+            Assert.Equal(core, entries.Where(core.Contains).ToHashSet());
+            Assert.All(entries.Where(e => !core.Contains(e)), e => Assert.Matches(@"^minidump-.+\.dmp(\.(md5|sha256))?$", e!));
+        }
     }
 }

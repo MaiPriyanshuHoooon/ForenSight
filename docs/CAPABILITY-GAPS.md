@@ -2,15 +2,15 @@
 
 > **Re-scoped 2026-08-12. This file is NO LONGER a status file.** The three ledgers it used to point
 > at (`DEFERRED-FEATURE-MATRIX.md`, `DEFERRED-FEATURES.md`, `GATEWAY-TRACKER.md`) have been merged
-> into **`BACKLOG.md`** — one row per item, ticked there and nowhere else. `WHATS-LEFT.md` is the
+> into **`WHATS-LEFT.md`** — one row per item, ticked there and nowhere else. `WHATS-LEFT.md` is the
 > plain-English view of the same list.
 >
 > What stays here, and why it is worth keeping: the **real-host verification records and defect
 > write-ups** for work already done (A1–A13, B1, P0–P3). Every one of those records exists because a
-> green test suite could not have caught the bug it describes. Do not condense them into `BACKLOG.md`
+> green test suite could not have caught the bug it describes. Do not condense them into `WHATS-LEFT.md`
 > — that file is a checklist; this one is the proof.
 >
-> **When an item ships:** tick it in `BACKLOG.md`, update its line in `WHATS-LEFT.md`, and append the
+> **When an item ships:** tick it in `WHATS-LEFT.md`, update its line in `WHATS-LEFT.md`, and append the
 > verification record here.
 
 This file answers one question: **what do we build next, and why that order.**
@@ -290,7 +290,7 @@ capability tier; the parked block above and the correctness tier (C1–C4, below
 
 ### Strike discipline — when an item is BUILT, update all three files in the same commit
 
-1. **`BACKLOG.md`** — tick `[ ]` → `[x]`, move the row into the ✅ BUILT section, note the commit.
+1. **`WHATS-LEFT.md`** — tick `[ ]` → `[x]`, move the row into the ✅ BUILT section, note the commit.
 2. **`WHATS-LEFT.md`** — tick the matching plain-English line and fix the counts at the top.
 3. **This file** — append the real-host verification record and the defect log for the round.
 
@@ -411,7 +411,7 @@ budget was escalated as "minutes of wall clock"; the real ceiling was ~16.6 hour
 starvation — blocking, not deferrable, and chasing it is what surfaced the credential leak at the same
 call site.
 
-**Left open deliberately, now tracked in `BACKLOG.md`:** `ExternalIpProbe`'s ungated HTTPS GET to
+**Left open deliberately, now tracked in `WHATS-LEFT.md`:** `ExternalIpProbe`'s ungated HTTPS GET to
 `api.ipify.org` from the examined machine (`net-1`), the EXIF capability gap itself (`rpt-5`), the two
 missing settings rows (`rpt-6`), the three divergent `Sanitize` copies where the weakest has the most
 callers (`core-4`), ZIP64 now skipped-and-disclosed (`#3-4`), and four smaller rows.
@@ -509,7 +509,7 @@ filter engine itself is unaffected.
 | B3 | **EVTX (Windows event logs)** — no offline-mirrorable parser found; hand-rolled binary XML judged too risky to fold into #15 implicitly | new | [ ] review not started |
 | B4 | **Browser password/cookie/autofill decryption** (DPAPI / Keychain / NSS `key4.db`) — same weight class as B2 | #2 | [ ] review not started |
 
-### Track C — MERGED INTO `BACKLOG.md` (2026-08-12)
+### Track C — MERGED INTO `WHATS-LEFT.md` (2026-08-12)
 
 The old C1–C11 rows are now ordinary backlog items under their owning gateway, so they stop living
 in a separate list that only this file knew about. Their new IDs:
@@ -553,8 +553,8 @@ real Windows/Linux host. The original full text of each row is below, retained a
 
 ## P4 — everything else
 
-**Merged into `BACKLOG.md` (2026-08-12).** It was a hand-maintained summary of a list that already
-existed, which is exactly how the four files drifted apart. Read `BACKLOG.md` — it is grouped by
+**Merged into `WHATS-LEFT.md` (2026-08-12).** It was a hand-maintained summary of a list that already
+existed, which is exactly how the four files drifted apart. Read `WHATS-LEFT.md` — it is grouped by
 gateway and priority, which is what this table was trying to be.
 
 ---

@@ -21,7 +21,7 @@ namespace ForenSight.Modules.Common;
 /// <c>ContentExtractionModule.CollectAsync</c>'s per-file wall-clock deadline — it keeps the SCAN
 /// moving, but cannot kill the underlying synchronous loop, so a worker thread can leak until
 /// process exit on a truly hostile file. Upgrade path: align MsgReader/OpenMcdf on a mutually
-/// compatible version once one exists (§17 revisit, tracked in docs/BACKLOG.md).
+/// compatible version once one exists (§17 revisit, tracked in docs/WHATS-LEFT.md).
 /// </summary>
 internal static class ContentExtraction
 {
@@ -143,7 +143,7 @@ internal static class ContentExtraction
     /// Task against a timeout and moves the SCAN on regardless, but it cannot forcibly kill a
     /// running synchronous loop — an abandoned call can leak one worker thread/core until process
     /// exit. Full removal of that residual is blocked on the MsgReader/OpenMcdf version coupling;
-    /// tracked as a §17 revisit (align them once a clean combo exists), logged in docs/BACKLOG.md.
+    /// tracked as a §17 revisit (align them once a clean combo exists), logged in docs/WHATS-LEFT.md.
     /// </summary>
     public static async Task<IReadOnlyList<Fact>> ExtractAsync(
         string moduleId, string path, CollectionContext context, string scratchDir,

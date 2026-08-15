@@ -49,13 +49,12 @@ public sealed class EncryptionCliIntegrityTests : IClassFixture<EncryptionCliInt
     [Fact]
     public void The_fde_prescan_actually_ran_and_produced_real_facts()
     {
-        // Sanity gate: fdesetup/diskutil are real binaries on this host, so the §9.1 pre-scan
-        // must have produced at least one "FDE Volume State" fact from the FileVault provider —
-        // proving the assertions above aren't vacuously true because nothing ran at all.
+        // Sanity gate: the platform's FDE binaries are real on this host, so the §9.1 pre-scan must have produced at least one "FDE Volume State" fact — proving the assertions above aren't vacuously true because nothing ran at all.
+        var expectedProvider = OperatingSystem.IsWindows() ? "BitLocker" : "FileVault";
         using var facts = JsonDocument.Parse(_f.FactsJson1);
         Assert.Contains(facts.RootElement.EnumerateArray(),
             f => f.GetProperty("SubArtifact").GetString() == "FDE Volume State"
-                 && f.GetProperty("Fields").GetProperty("os_provider").GetString()!.Contains("FileVault"));
+                 && f.GetProperty("Fields").GetProperty("os_provider").GetString()!.Contains(expectedProvider));
     }
 
     [Fact]

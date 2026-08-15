@@ -1,7 +1,11 @@
-# What's left — the plain-English version
+# What's left — the single ledger
 
-One short line per item, no jargon. The full technical detail for every line here lives in
-**`BACKLOG.md`** (same order, same IDs). Updated 2026-08-12.
+One short line per item, no jargon. This is now the **only** status file; the separate technical
+`BACKLOG.md` ledger was folded in here and deleted on 2026-08-15, so the IDs below are the ones cited
+from `VM-TEST-PLAN.md`, `CLAUDE.md` and a few source comments. Updated 2026-08-15.
+
+**Tick a box in the same commit that ships the item.** A row is only ticked once it has been run on
+a real machine of that OS — see the rule at the bottom of this file.
 
 ## Where we are
 
@@ -61,7 +65,7 @@ outside this repo.
 - [x] **A13d** Firewall settings ✅ *matches what this Mac actually reports.*
 - [x] **A13e** Windows services, including dodgy-looking install paths ⚠️ *Windows-only — needs the VM.*
 
-**New, small items the review and audit turned up (details in `BACKLOG.md`):**
+**New, small items the review and audit turned up:**
 
 - [ ] **net-1** The tool quietly asks an internet server for your public IP on every live scan, and nothing lets you turn that off. 🟠
 - [ ] **rpt-5 / rpt-6** Camera info only appears on flagged images; the settings table is missing two options. 🟡
@@ -110,10 +114,42 @@ Depth and hardening. Nothing here is broken — it's existing features going fur
 - [ ] **core-2, core-3** No per-module timeout; Ctrl-C cancel proven by signal but not by an actual keypress.
 - [ ] **test-1, test-2** Two flaky tests. One can abort the whole run, so a single green number can't be trusted yet.
 
-## 🔵 Polish (27)
+## 🔵 Polish (31)
 
-Small stuff. Full list in `BACKLOG.md` — file-type odds and ends, CLI conveniences, defensive
-guards for things nobody can currently reach, and a handful of low-value artifact parsers.
+Small stuff — file-type odds and ends, CLI conveniences, defensive guards for things nobody can
+currently reach, and a handful of low-value artifact parsers.
+
+- [ ] **#2-4** Say which browser tabs were open, not just that a session file exists.
+- [ ] **#3-3** Read the real OS user list instead of guessing from home-folder names.
+- [ ] **#3-5** The 500-archives-per-scan ZIP cap has never been tested.
+- [ ] **#4-4** A `--hash-all` flag for when the hash list carries no file sizes.
+- [ ] **#4-5** A filename with a newline in it could smuggle a fake path into malware findings.
+- [ ] **#4-6** A file whose name starts with `-` can still be misread as a command flag.
+- [ ] **#5-3** Only ZIP's "is it encrypted" bit is read; RAR and 7z aren't.
+- [ ] **#6-5** Mac login items — partial recovery only.
+- [ ] **#6-6** Linux process start times assume a fixed clock tick that isn't always right.
+- [ ] **#6-7** On a machine with two Wi-Fi adapters we silently use the first one.
+- [ ] **#6-8** Mac firewall reports an all-blank result when it doesn't recognise the output.
+- [ ] **#7-8** Memory images can't be written in the AFF4 or `.dmp` formats other tools expect.
+- [ ] **#7-9** Writing a >4 GB memory image to a FAT32 stick will fail; we don't check first.
+- [ ] **#7-10** No sanity floor on a suspiciously small memory image.
+- [ ] **#7-11** Windows memory capture doesn't ask for the debug privilege it may need.
+- [ ] **#7-12** A crafted path in a report link isn't guarded against `..` escapes.
+- [ ] **#7-13** We don't detect when the output drive forbids running programs.
+- [ ] **#7-14** Nothing stops you pointing memory capture's output at the seized disk itself.
+- [ ] **#8-5** The tool's self-integrity check re-reads its own file instead of checking in memory.
+- [ ] **#11-8** Two operator foot-guns in deleted-file recovery aren't written down anywhere.
+- [ ] **#12-2** Carving without a file header sometimes grabs more than it should.
+- [ ] **#13-1** The search thesaurus misses some obvious synonyms.
+- [ ] **#13-2** A few CLI filter combinations aren't accepted that should be.
+- [ ] **#15-15** No test guards a Linux log reader that keeps the wrong end of a long file.
+- [ ] **#15-16** Only 6 old Amcache fields are decoded; older Windows installs lose detail.
+- [ ] **#15-17** Mac login-item files are read as loose text, not properly unpacked.
+- [ ] **#15-18** Four small Mac artifacts aren't read at all (`.DS_Store`, recent items, Gatekeeper DB, disk log).
+- [ ] **#15-19** Linux GVFS metadata, and the old RPM database format, aren't read.
+- [ ] **#15-20** Windows shortcut files: the embedded target-ID list isn't decoded.
+- [ ] **#15-21** Rotated logs (`.1`, `.gz`) are never looked at, on any OS.
+- [ ] **#15-22** A rare UNC service path (`\??\UNC\...`) is expanded wrongly.
 
 ---
 

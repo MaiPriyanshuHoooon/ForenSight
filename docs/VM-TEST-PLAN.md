@@ -20,7 +20,7 @@ forensics and it creates one specific, dangerous blind spot:
 
 This has already happened here. `FsEventsCollector` read `/.fseventsd`, a path that exists on no
 modern Mac, and returned zero facts on every machine for a week — after passing test-engineer, code
-review **and** security audit. It is still open (`BACKLOG.md` #15-1).
+review **and** security audit. It is still open (`WHATS-LEFT.md` #15-1).
 
 It happened twice more in the A9–A13 round, both caught only by code review, not by tests:
 
@@ -102,10 +102,10 @@ Linux:   triage scan -m crossplatform.liveioc ...        # nmcli / iw
 - [ ] Make a shortcut, delete its target, rescan → `missing`.
 - [ ] **Anti-fabrication check:** scan a *mounted evidence volume* (not the boot volume). Every `target_status` must be `undeterminable` with a `target_status_note`, NOT `missing`. Gate 2 fixed a bug where a file present on the evidence disk was reported as deleted by the suspect. This fix has never run.
 - [ ] Point a shortcut at a dead UNC path (`\\10.255.255.1\share\x`) → `undeterminable` within ~3s, no hang.
-- [ ] **Watch total runtime** with many dead-target LNKs — there is a 3s per-LNK deadline but **no aggregate budget** (`BACKLOG.md` M3). Time it.
+- [ ] **Watch total runtime** with many dead-target LNKs — there is a 3s per-LNK deadline but **no aggregate budget** (`WHATS-LEFT.md` M3). Time it.
 
 ## P0.5 — A9 EXIF + A13b ZIP (cross-platform, verified on macOS only)
-- [ ] Copy a real camera photo onto each VM; confirm `ExifMake`/`ExifModel` appear (note: only on High/Critical-severity facts — see the A9 gate note in `BACKLOG.md`).
+- [ ] Copy a real camera photo onto each VM; confirm `ExifMake`/`ExifModel` appear (note: only on High/Critical-severity facts — see the A9 gate note in `WHATS-LEFT.md`).
 - [ ] Confirm ZIP `Archive Contents` facts list entry names with correct `declared_entry_count` / `listed_entry_count`.
 - [ ] Confirm no `.zip` gets a full-content hash read unless it was a genuine category match (Gate 2's B5 fix).
 
@@ -124,14 +124,14 @@ triage scan -m windows.artifacts -t C: -o C:\out --lab --license <lic> --case-nu
 | # | Collector | Verify against | Done |
 |---|---|---|---|
 | 1.1 | **Prefetch** (`PrefetchCollector`) | `C:\Windows\Prefetch\*.pf` — count + run counts + last-run times | [ ] |
-| 1.2 | **Amcache / Shimcache** (`AmcacheShimcacheCollector`, `ShimcacheParser`) | Known-executed programs. Note `BACKLOG.md` #15-16: only 6 legacy Amcache field IDs are decoded | [ ] |
+| 1.2 | **Amcache / Shimcache** (`AmcacheShimcacheCollector`, `ShimcacheParser`) | Known-executed programs. Note `WHATS-LEFT.md` #15-16: only 6 legacy Amcache field IDs are decoded | [ ] |
 | 1.3 | **USB history** (`UsbRegistryCollector`) | Plug in a USB stick first. Compare with `reg query HKLM\SYSTEM\CurrentControlSet\Enum\USBSTOR` | [ ] |
 | 1.4 | **Run keys** (`RunKeysCollector`) | `reg query HKLM\...\Run` + per-user hives. **Multi-user check:** create a 2nd user profile | [ ] |
 | 1.5 | **LNK / JumpLists** (`LnkJumpListCollector`, `LnkParser`) | `%APPDATA%\Microsoft\Windows\Recent`. Also P0.4 above | [ ] |
 | 1.6 | **Scheduled Tasks** (`ScheduledTasksCollector`) | `schtasks /query /fo LIST` | [ ] |
 | 1.7 | **$MFT timeline** (`MftTimelineCollector`, Lab) | Needs elevation + raw volume access. Confirm it parses a real NTFS `$MFT` | [ ] |
 | 1.8 | **$UsnJrnl** (`UsnJrnlCollector`, Lab) | `fsutil usn readjournal C:` | [ ] |
-| 1.9 | **Raw volume reader** (`WindowsRawVolumeReader`) | **Has ZERO production callers** (`BACKLOG.md` #1-1). Verify it can read `\\.\C:` at all — this is the prerequisite for #1-1 and #3-2 | [ ] |
+| 1.9 | **Raw volume reader** (`WindowsRawVolumeReader`) | **Has ZERO production callers** (`WHATS-LEFT.md` #1-1). Verify it can read `\\.\C:` at all — this is the prerequisite for #1-1 and #3-2 | [ ] |
 | 1.10 | **Hive access** (`WindowsHiveAccess`) | Host-vs-target detection is a **drive-letter comparison** (#15-10) — test a target mounted as a *directory* on C: and confirm the disclosure is honest | [ ] |
 | 1.11 | **Windows OS metrics** (`WindowsOsMetricsCollector`) | Installed apps, users, network config | [ ] |
 | 1.12 | **Live IoC** (`WindowsLiveIocCollector`) | Processes/sockets. **#6-1 is a known gap**: cmdline + owning user unpopulated, sockets IPv4-only. Confirm the gap, don't be surprised by it | [ ] |
@@ -167,7 +167,7 @@ Module: `linux.artifacts`.
 
 # PRIORITY 3 — RAM acquisition (has NEVER succeeded on any machine)
 
-`BACKLOG.md` #7-7. AVML (Linux x64) and WinPmem (Windows x64) are embedded and their hashes match
+`WHATS-LEFT.md` #7-7. AVML (Linux x64) and WinPmem (Windows x64) are embedded and their hashes match
 the signed manifest, but **neither has ever executed** — they cannot run on macOS-arm64, so the
 capture path has only ever been observed failing to exec.
 
@@ -187,7 +187,7 @@ triage scan -m crossplatform.ramacquisition --capture-ram -t C: -o E:\out ...
 
 # PRIORITY 4 — licensing on real hardware
 
-`BACKLOG.md` #8-2. Pure verification, no code to write.
+`WHATS-LEFT.md` #8-2. Pure verification, no code to write.
 
 - [ ] Windows `SerialReaderWindows` (WMI `Win32_DiskDrive.SerialNumber`) returns a real serial.
 - [ ] Linux `SerialReaderLinux` (`/sys/block/<disk>/device/serial`) returns a real serial.
@@ -201,7 +201,7 @@ triage scan -m crossplatform.ramacquisition --capture-ram -t C: -o E:\out ...
 
 - [ ] **Zero-footprint:** run the scan, then confirm nothing was written outside `--output`. On Windows also check whether merely running the exe left Prefetch/USBSTOR traces — CLAUDE.md requires those be **disclosed honestly**, not hidden.
 - [ ] **No timestamp mutation:** record `atime`/`mtime`/`ctime` of a sample of target files before and after.
-- [ ] **Interactive Ctrl-C** (`BACKLOG.md` core-3): proven with `SIGTERM` only, never with a real keypress. Press Ctrl-C mid-scan and confirm `footprint.json` is still written with the cancellation marker.
+- [ ] **Interactive Ctrl-C** (`WHATS-LEFT.md` core-3): proven with `SIGTERM` only, never with a real keypress. Press Ctrl-C mid-scan and confirm `footprint.json` is still written with the cancellation marker.
 - [ ] **NativeAOT single-file publish** (#pkg-2): confirm it extracts **no native libraries** to the target's temp directory. This is a zero-footprint claim we make and have never proven.
 - [ ] **`--target` vs live host** (core-1): point `--target` at a mounted evidence volume and confirm the Live/IoC module does not report the *examiner's* processes and network as if they were the suspect's. This is a known open bug — confirm its real-world impact.
 - [ ] Report renders correctly in a browser on both OSes, no page errors, print stylesheet clean.
@@ -230,6 +230,6 @@ Fill this in as you go. **"Empty, no explanation" is a FAIL, not a pass.**
 
 ## When something fails
 
-Record it in `BACKLOG.md` with the real observed output, not a description. A collector that returns
+Record it in `WHATS-LEFT.md` with the real observed output, not a description. A collector that returns
 zero on real data is a **🔥 Critical** — it is shipped code that produces wrong output while looking
 healthy, which is the single failure mode this project treats as worse than a crash.

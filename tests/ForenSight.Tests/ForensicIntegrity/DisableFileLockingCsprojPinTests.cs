@@ -4,15 +4,8 @@ using Xunit;
 
 namespace ForenSight.Tests.ForensicIntegrity;
 
-/// <summary>
-/// The target-read lock problem is fixed by <see cref="UnlockedFileReader"/> — a per-handle
-/// <c>open(2)</c> on Unix — NOT by the process-wide <c>System.IO.DisableFileLocking</c> switch that
-/// an earlier round shipped in the Cli/Gui csprojs. That switch also stripped advisory
-/// serialization from the tool's OWN writes (report.html, facts.json, the licence high-water mark),
-/// where two runs sharing an output directory would interleave into a torn evidence report instead
-/// of failing loudly. These tests pin both halves: the global hammer stays out, and the scoped
-/// reader genuinely does what the hammer was brought in for.
-/// </summary>
+/// <summary>Pins that the process-wide DisableFileLocking hammer stays out of the shipping csprojs, and pins UnlockedFileReader's real per-OS ceiling.</summary>
+/// <remarks>Unix reads through an exclusive handle via open(2); Windows cannot and throws IOException, which callers disclose — asserting otherwise would encode a fix that does not exist.</remarks>
 public class TargetReadLockingTests
 {
     [Theory]
@@ -27,7 +20,7 @@ public class TargetReadLockingTests
     }
 
     [Fact]
-    public void Unlocked_reader_reads_a_file_another_handle_holds_exclusively()
+    public void Unlocked_reader_reads_through_an_exclusive_handle_on_unix_and_is_denied_on_windows()
     {
         using var dir = new TempDirectory();
         var path = Path.Combine(dir.Path, "History");
@@ -36,8 +29,13 @@ public class TargetReadLockingTests
 
         using var exclusive = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            Assert.Throws<IOException>(() => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            Assert.Throws<IOException>(() => UnlockedFileReader.OpenRead(path));
+            return;
+        }
+
+        Assert.Throws<IOException>(() => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
 
         using var stream = UnlockedFileReader.OpenRead(path);
         var actual = new byte[expected.Length];

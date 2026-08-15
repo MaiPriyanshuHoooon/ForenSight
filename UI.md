@@ -246,3 +246,4 @@ The static HTML report may be printed or screenshotted into a case file or evide
 2. Name the exact screen + components from §9/§4/§5.
 3. Give real data (actual counts, real-looking hashes/paths/log lines) — never placeholder lorem ipsum.
 4. Review output against §10 before accepting it.
+

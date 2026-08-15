@@ -1020,18 +1020,19 @@ public sealed class LiveIocParsersTests
     }
 
     [Fact]
-    public async Task LiveIocModule_never_throws_when_forced_to_windows_or_linux_on_this_mac()
+    public async Task LiveIocModule_never_throws_when_forced_to_a_foreign_or_native_host_os()
     {
         using var target = new TempDirectory();
         using var output = new TempDirectory();
         using var sidecar = new TempDirectory();
         var module = new LiveIocModule();
 
-        // Forced-Windows-on-Mac: OperatingSystem.IsWindows() is false here, so the real host gate
-        // inside WindowsLiveIocCollector (and LiveIocModule's own dispatch guard) short-circuits to
-        // empty — proves the CA1416 guard restructuring didn't silently break the OS-gating contract.
+        // Forced-Windows: off Windows the real-host gate short-circuits to empty, proving the CA1416 guard restructuring didn't break OS gating; ON Windows the collector legitimately runs and returns facts, so only the never-throws half holds.
         var forcedWindows = await module.CollectAsync(Context(target, output, sidecar, HostOs.Windows), CancellationToken.None);
-        Assert.Empty(forcedWindows);
+        if (OperatingSystem.IsWindows())
+            Assert.NotNull(forcedWindows);
+        else
+            Assert.Empty(forcedWindows);
 
         // Forced-Linux-on-Mac: real /proc reads will all fail/return nothing on this host, but the
         // module must degrade cleanly (empty or near-empty), never throw.
