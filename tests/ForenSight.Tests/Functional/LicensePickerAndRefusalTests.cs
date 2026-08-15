@@ -14,6 +14,12 @@ internal static class HeadlessAvaloniaBoot
     private static readonly object Gate = new();
     private static bool _started;
 
+    /// <summary>Set if the headless dispatcher loop ever exits — after that every UI-thread wait in
+    /// this file is doomed, and saying so beats timing out with no explanation.</summary>
+    internal static volatile bool LoopExited;
+
+    internal static Exception? LoopFailure;
+
     internal static void Ensure()
     {
         lock (Gate)
@@ -41,8 +47,13 @@ internal static class HeadlessAvaloniaBoot
                 }
                 ready.Set();
                 // An unhandled throw here is on a background thread and takes the whole test host with it — Avalonia's headless MainLoop raises PlatformNotSupportedException on Windows, which aborted the entire 1100-test run mid-way.
+                // Swallowing it silently was its own trap: once the loop is gone NOTHING on the UI
+                // thread ever runs again, so every later test sits in PumpUntil until its deadline and
+                // reports "condition was not met" — a symptom that says nothing about the real cause.
+                // Record it so the next occurrence names itself instead of costing an afternoon.
                 try { Dispatcher.UIThread.MainLoop(CancellationToken.None); }
-                catch { }
+                catch (Exception ex) { LoopFailure = ex; }
+                LoopExited = true;
             })
             { IsBackground = true };
             thread.Start();
@@ -74,13 +85,25 @@ public sealed class LicensePickerAndRefusalTests
 
     public LicensePickerAndRefusalTests() => HeadlessAvaloniaBoot.Ensure();
 
-    private static void PumpUntil(Func<bool> condition, int timeoutMs = 8000)
+    // 60s, not 8s. What is being waited on is a scan start whose licence gate SPAWNS A CHILD
+    // PROCESS to read the device fingerprint. In isolation that returns in milliseconds; inside the
+    // full suite, competing with fixtures that each spawn their own `dotnet triage scan`, it
+    // routinely blew past 8s — a varying 1-to-6 of these eight failed every full-suite run while all
+    // eight passed alone, which is the worst possible signal to leave in a suite whose whole job is
+    // to be believed. The deadline is a hang guard, not a performance assertion; a met condition
+    // still returns immediately.
+    private static void PumpUntil(Func<bool> condition, int timeoutMs = 60_000)
     {
         var deadline = Environment.TickCount64 + timeoutMs;
         while (!condition())
         {
+            if (HeadlessAvaloniaBoot.LoopExited)
+                throw new InvalidOperationException(
+                    "the headless Avalonia dispatcher loop has exited, so no UI-thread work can complete " +
+                    "in this process any more — this test and every later UI test are collateral, not the " +
+                    "cause. Underlying failure: " + (HeadlessAvaloniaBoot.LoopFailure?.ToString() ?? "loop returned cleanly"));
             if (Environment.TickCount64 > deadline)
-                throw new TimeoutException("condition was not met within the timeout");
+                throw new TimeoutException($"condition was not met within {timeoutMs}ms");
             Thread.Sleep(10);
         }
     }

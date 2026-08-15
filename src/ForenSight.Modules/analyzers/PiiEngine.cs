@@ -129,6 +129,8 @@ internal static class PiiEngine
                     continue;
                 if (IsDottedIpShaped(m.Value)) // "150.223.108"-style IP octet run, not a phone
                     continue;
+                if (IsVersionShaped(m.Value)) // "26100.8972"-style build number, not a phone
+                    continue;
                 hits.Add(new PiiHit(PiiKind.Phone, m.Value, m.Index, ChecksumValid: false));
             }
 
@@ -174,6 +176,37 @@ internal static class PiiEngine
                 return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// A DOT-ONLY separated digit run that does not look like a dotted phone number — i.e. a software
+    /// version or build number ("26100.8972", "1000.26100.8972"). <see cref="IsDottedIpShaped"/> only
+    /// catches runs whose every segment is a 1-3 digit value ≤255, so a build number sails past it.
+    ///
+    /// Measured, not guessed: a Lab-Mode $MFT timeline of a real Windows 11 volume produced 54,587
+    /// PII "hits", 54,457 of them phone matches, and every one came from a WinSxS component filename
+    /// carrying the build number 26100.xxxx. That is 54,587 findings an investigator has to wade
+    /// through before reaching a real one. This rule removes 99.6% of them.
+    ///
+    /// The exception carved out is the genuine dotted phone format ("555.123.4567", "+1.555.123.4567"):
+    /// 3-4 digit groups totalling 10-11 digits. A build number does not fit that shape, and a phone
+    /// number written with dots does not use 5-digit groups.
+    /// </summary>
+    private static bool IsVersionShaped(string value)
+    {
+        var parts = value.Split('.');
+        if (parts.Length < 2)
+            return false;
+        var digits = 0;
+        var everyGroupPhoneSized = true;
+        foreach (var part in parts)
+        {
+            if (part.Length == 0 || !part.All(char.IsAsciiDigit))
+                return false; // contains a non-dot separator (e.g. "212-555.0173") — not a version string
+            digits += part.Length;
+            everyGroupPhoneSized &= part.Length is 3 or 4;
+        }
+        return !(everyGroupPhoneSized && digits is >= 10 and <= 11);
     }
 
     private static readonly char[] CardSeparatorChars = { ' ', '-' };

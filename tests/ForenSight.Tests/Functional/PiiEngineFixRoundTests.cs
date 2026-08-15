@@ -123,4 +123,35 @@ public sealed class PiiEngineFixRoundTests
 
         Assert.DoesNotContain(hits, h => h.Kind == PiiKind.Phone);
     }
+
+    // ---- VM Lab-Mode run, 2026-08-15: 54,587 PII hits, 54,457 of them phone matches, EVERY one a
+    // Windows build number inside a WinSxS component filename. A version string is not a phone
+    // number regardless of which field carries it, so this is a value-shape rule, not another entry
+    // in the field-name deny list — 'file_name' on a full $MFT timeline is exactly where a real
+    // phone-number filename would show up, and blanket-gating it would lose the lead.
+    [Theory]
+    [InlineData("26100.8972")]        // the flood: Windows 11 24H2 build number
+    [InlineData("15920.100")]
+    [InlineData("1000.26100.8972")]   // same disease with one more group
+    [InlineData("26120.26100.9168")]
+    [InlineData("9221.427")]
+    public void A_dotted_build_number_in_a_filename_is_not_a_phone_number(string buildNumber)
+    {
+        var hits = PiiEngine.FindMatches(
+            "file_name", $"microsoft-windows-servicing-adm_31bf3856ad364e35_{buildNumber}_none.manifest");
+
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.Phone);
+    }
+
+    [Theory]
+    [InlineData("555.123.4567")]
+    [InlineData("+1.555.123.4567")]
+    [InlineData("212-555-0173")]
+    [InlineData("98765 43210")]
+    public void A_genuine_phone_number_in_a_filename_still_matches(string phone)
+    {
+        var hits = PiiEngine.FindMatches("file_name", $"call-log-{phone}.txt");
+
+        Assert.Contains(hits, h => h.Kind == PiiKind.Phone);
+    }
 }
