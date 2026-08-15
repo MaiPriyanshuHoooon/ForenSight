@@ -111,9 +111,20 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
 
 ## P5 — cross-cutting
 
-- [ ] Zero-footprint — nothing written outside `--output`
+*(P5 deferred to its own session. One preliminary result was captured on 15 Aug and is worth keeping.)*
+
+- [ ] Zero-footprint — nothing written outside `--output`. **Preliminary census** of everything written
+  anywhere on `C:` during a `windows.artifacts` run, excluding `--output`: `Windows\Prefetch\
+  TRIAGE.EXE-*.pf` (our own execution trace — the documented honest-disclosure case), `Windows\Prefetch\
+  POWERSHELL.EXE-*.pf` plus two PowerShell EVTX logs (caused by the **licence fingerprint's own child
+  `powershell -NoProfile ... Get-CimInstance Win32_DiskDrive`** — a footprint the tool creates on every
+  single run, worth checking is disclosed), and OS background churn we did not cause (`EventStore.db`,
+  `lastalive1.dat`, an Edge WebView breadcrumb). Nothing was written by the collectors themselves.
 - [ ] Prefetch/USBSTOR traces from running the exe are disclosed, not hidden
-- [ ] No timestamp mutation — atime/mtime/ctime sampled before and after
+- [x] No timestamp mutation — **0 mutations out of 51 artifacts** sampled before and after a full
+  `windows.artifacts` scan: `SYSTEM`, `SOFTWARE`, `Amcache.hve`, `NTUSER.DAT`, 40 prefetch files and 20
+  LNKs, comparing atime/mtime/ctime. This is what the raw-read fixes bought — before them every one of
+  those artifacts was read through the file API, which is what touches atime.
 - [ ] Real Ctrl-C mid-scan still writes `footprint.json` with the cancellation marker
 - [ ] NativeAOT single-file extracts no native libs to the target's temp
 - [ ] Report opens in a browser with no errors, print stylesheet clean
