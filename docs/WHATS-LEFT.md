@@ -72,6 +72,9 @@ outside this repo.
 - [ ] **core-4** Three near-identical text-cleaning functions, and the weakest one is the most used. 🟡
 - [ ] Four smaller ones — very large ZIPs now skipped, Linux multi-antenna Wi-Fi, two silent-empty edge cases. 🟡🔵
 - [x] **seed-1** The camera photo built into both VM seed scripts was corrupt and had never once been written — the scripts carried on regardless, so a missing photo looked like a failing EXIF feature. Fixed 15 Aug, with a test that decodes the blob. 🟠
+- [ ] **usn-1** 🔥 The Windows change-journal reader **cannot work on any live Windows machine.** The journal's data lives behind a structure our disk reader deliberately refuses to follow, and Windows blocks the ordinary way in. Confirmed on the VM 15 Aug with the journal enabled and full. It says so honestly, but it has never returned a single record and won't until the reader learns to follow that structure.
+- [ ] **osm-1** 🟠 "OS Artifacts" (installed apps, users, network config) is **not built for Windows or Linux** — only macOS. It was still offered in the module list and returned an empty section that read like a finding about the machine. It now says out loud that it is unbuilt; building it is still to do.
+- [ ] **pii-1** 🟠 In Lab mode, 54,587 of the run's findings were phone-number "hits" inside Windows update *filenames* from the disk index. Real cases would drown. Don't run phone/card patterns over raw filename fields.
 - [ ] **lnk-2** Nothing has yet exercised the shortcut prober's overall time/count budget — it needs a machine with a network drive that never answers. 🔵
 
 **Everything else in this tier:**

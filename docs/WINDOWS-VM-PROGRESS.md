@@ -77,14 +77,21 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
   (we read the on-disk directory name, the API reports the registered case). 251 facts, not 249, because
   `MareBackup` has three `<Exec>` actions and each gets its own fact with its own arguments — correct,
   not a duplicate.
-- [ ] $MFT timeline (Lab, needs elevation) — parses a real NTFS $MFT
-- [ ] $UsnJrnl (Lab) — vs `fsutil usn readjournal C:`
+- [x] $MFT timeline (Lab) — **267,722 records** parsed off a real NTFS $MFT with both SI and FN timestamp sets. Record 0 is `$MFT` itself, 405,798,912 bytes, matching the volume. 381s for the whole Lab run.
+- [!] $UsnJrnl (Lab) — **zero records, and it can never be otherwise as built.** `$Extend\$UsnJrnl`'s record uses an `$ATTRIBUTE_LIST`, which the raw reader refuses (correctly — it would truncate), and the standard API denies `$Extend\$UsnJrnl:$J` outright. Every real NTFS volume looks like this, so the collector cannot run on any live Windows host. Honestly disclosed, but a real capability gap. `fsutil usn queryjournal C:` confirms the journal is enabled and populated (32 MB, active USN range), so the empty result is entirely ours. Fixing it means following `$ATTRIBUTE_LIST` into extension records to reassemble the `:$J` runs.
 - [x] Raw volume reader — opens `\\.\C:` and now resolves **399,262 paths** from 269,569 FILE records, and every phase-1a/1b artifact reads through it. It had **zero** working reads before today; see the note above.
-- [ ] Hive access — target mounted as a directory, disclosure is honest
-- [ ] OS metrics — installed apps, users, network config
-- [ ] Live IoC — processes/sockets; cmdline + owning user are a known gap, confirm don't be surprised
-- [ ] Host-rooted enumeration disclosure fires when target is a second volume
-- [ ] `--screenshot` is inert by design and says so in the footprint log
+- [ ] Hive access — target mounted as a directory, disclosure is honest. *Volume mounted at `C:\evidence-mnt` and the scan launched; the VM powered off mid-run before results came back, so this is UNVERIFIED.*
+- [!] OS metrics — **`WindowsOsMetricsCollector` is an unimplemented stub.** The module is listed and selectable on Windows, ran, and returned 0 facts with **nothing at all in the footprint** — so the report showed an empty OS Artifacts section that reads as "this machine has no installed applications, users or network configuration". Now discloses that it is unbuilt (Linux stub too), with a tripwire test. The feature itself is still not built.
+- [x] Live IoC — sampled against native counters taken immediately either side of the scan. TCP IPv4 **15 = 15**; UDP IPv4 15 vs `Get-NetUDPEndpoint` 12 — 12 match exactly, one is a genuine duplicate row in the raw `GetExtendedUdpTable` (which `Get-NetUDPEndpoint` dedupes and we deliberately do not), two are ephemeral DNS-client sockets that came and went between samples. Processes 140 vs 139. **137 of 141 resolved a full image path** via `QueryFullProcessImageNameW`; the other 4 fall back to the Toolhelp32 short name with the reason stated. `cmdline`/`user` are null on every process — the disclosed v1 ceiling, confirmed as expected. ARP 9 of 11 native neighbours. Firewall 3/3. **`External IP` fired an outbound internet request on a live scan with no way to disable it — confirmed on the host (`net-1`).**
+- [x] Host-rooted enumeration disclosure — with `-t E:` (the real mounted NTFS volume) Prefetch, Run Keys, LNK+JumpLists and Scheduled Tasks each fire an explicit disclosure naming both the host path they actually enumerated and the target that was requested.
+- [x] `--screenshot` — accepted, disclosed as *"Windows desktop-capture is NOT implemented in v1 ... no image written"*, and the output folder holds only `facts.json` / `footprint.json` / `report.html`. Inert and honest.
+
+### Also found in the Lab run
+
+- **54,587 PII "hits" out of 322,309 Lab facts came from `$MFT` file *names*** — Windows update package
+  names matching the phone-number regex (`39552-1075-4199`, `checksumValid: False`). On a real case this
+  buries the report. The PII engine should not run phone/card patterns over `$MFT` filename fields, or
+  such hits need to be scored down. Logged as `pii-1`.
 
 ## P3 — RAM acquisition (has never succeeded anywhere)
 

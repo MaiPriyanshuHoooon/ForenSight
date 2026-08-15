@@ -18,7 +18,13 @@ internal static class LinuxOsMetricsCollector
 
         // Not implemented yet — ponytail: smallest working slice is the macOS collector;
         // flesh this out artifact-by-artifact per the plan above when Linux is the target.
-        _ = moduleId;
+        // Disclosed for the same reason as the Windows sub-collector: the module is listed and runs,
+        // so a silent zero reads as a finding about the target instead of a missing feature.
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "OS Artifacts: the LINUX sub-collector is NOT IMPLEMENTED — no installed-package, " +
+            "user-account, network-configuration or OS-version fact was collected on this host, and " +
+            "none was attempted. This is a missing feature, NOT a finding about the target. The " +
+            "macOS sub-collector is the implemented one; Windows and Linux are still stubs.");
         return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
     }
 }
