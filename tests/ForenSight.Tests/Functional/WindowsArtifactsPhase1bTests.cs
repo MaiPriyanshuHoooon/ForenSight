@@ -473,6 +473,35 @@ public sealed class WindowsArtifactsPhase1bTests
         HostOs = HostOs.Windows,
     };
 
+    // VM P1.5: the CFB's backing MemoryStream used to be scoped to the open-try, so it was disposed
+    // before VisitEntries ran. OpenMcdf reads lazily, so every GetData threw ObjectDisposedException
+    // and all four of the host's AutomaticDestinations JumpLists produced nothing — disclosed, but
+    // disclosed as a data problem when it was a lifetime bug. Parses a real CFB end to end.
+    [Fact]
+    public void AutomaticDestinations_streams_are_readable_after_the_container_is_opened()
+    {
+        byte[] container;
+        using (var cf = new OpenMcdf.CompoundFile())
+        {
+            var linkInfo = BuildLinkInfoLocalDisk(@"E:\", "secret.txt", driveType: 2, driveSerial: 0xDEADBEEF, volumeLabel: "USBDRIVE");
+            cf.RootStorage.AddStream("1").SetData(BuildLnk(BuildHeader(FlagHasLinkInfo), linkInfo: linkInfo));
+            using var ms = new MemoryStream();
+            cf.Save(ms);
+            container = ms.ToArray();
+        }
+
+        var footprint = new FootprintLog();
+        var facts = LnkJumpListCollector.ParseAutomaticDestinationsBody(
+            "windows.artifacts", NewTestContext(footprint), new LnkJumpListCollector.ProbeBudget(),
+            @"C:\Users\x\AppData\Roaming\Microsoft\Windows\Recent\AutomaticDestinations\a.automaticDestinations-ms",
+            "a", container);
+
+        var fact = Assert.Single(facts);
+        Assert.Equal("1", fact.Fields["entry_id"]);
+        Assert.Equal(@"E:\secret.txt", fact.Fields["target_path"]);
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("failed to read"));
+    }
+
     // Real Windows 11 host check (VM P0.4): 4 of 6 LNKs under Recent\ carry no LinkInfo at all — the
     // target lives in the shell-item ID list or an ExtraData block this bounded parser does not
     // decode. Those facts used to emit target_status=null with no note: a blank cell indistinguishable

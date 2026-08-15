@@ -304,15 +304,20 @@ internal static class LnkJumpListCollector
     /// runs inside <see cref="RunCfbParseWithWatchdog"/>'s background Task rather than directly on the
     /// collector's own thread, and returns its facts into a list scoped to this ONE attempt (never
     /// shared with an abandoned/still-running prior attempt).</summary>
-    private static List<Fact> ParseAutomaticDestinationsBody(
+    internal static List<Fact> ParseAutomaticDestinationsBody(
         string moduleId, CollectionContext context, ProbeBudget budget, string file, string appId, byte[] bytes)
     {
         var facts = new List<Fact>();
 
+        // The backing MemoryStream must outlive every stream read below: OpenMcdf reads lazily, so
+        // scoping it to the open-try (as `using var ms` inside that block did) disposed it before
+        // VisitEntries ran and turned EVERY GetData into an ObjectDisposedException — on the VM that
+        // silently cost all four AutomaticDestinations JumpLists while looking like a data problem.
+        using var ms = new MemoryStream(bytes, writable: false);
+
         CompoundFile cf;
         try
         {
-            using var ms = new MemoryStream(bytes, writable: false);
             cf = new CompoundFile(ms, CFSUpdateMode.ReadOnly, CFSConfiguration.Default);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

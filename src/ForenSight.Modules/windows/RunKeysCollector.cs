@@ -101,8 +101,14 @@ internal static class RunKeysCollector
                 continue;
             }
 
+            // NTUSER.DAT's root is the USER key, so its Run paths sit one level deeper than the
+            // SOFTWARE hive's — "Software\Microsoft\Windows\CurrentVersion\Run", not
+            // "Microsoft\...". Reusing the HKLM spelling here made GetKey miss every time and
+            // ScanRunKey return silently, so HKCU autostarts were never reported at all: on the VM
+            // the two real HKCU entries (OneDrive, MicrosoftEdgeAutoLaunch) were invisible while the
+            // two HKLM ones came through, which reads as "this user has no autostarts".
             foreach (var runPath in RunKeyPaths)
-                ScanRunKey(moduleId, userHive, $"HKCU ({userName})", runPath, facts);
+                ScanRunKey(moduleId, userHive, $"HKCU ({userName})", @"Software\" + runPath, facts);
         }
 
         return facts;
