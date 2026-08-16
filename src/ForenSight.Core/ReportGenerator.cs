@@ -24,7 +24,15 @@ public sealed record ScanMetadata(
     string? ScanTemplateId,
     long ItemsProcessed,
     long Hits,
-    List<ScanSetting> Settings);
+    List<ScanSetting> Settings,
+    /// SHA-256 of the facts.json written beside this report, and the number of facts in it.
+    /// The printed exhibit is deliberately a SUMMARY by default — printing every row of a large
+    /// scan runs to four figures of pages, which nobody reads and no printer should be asked for.
+    /// What makes that honest rather than lossy is this pair: the complete record is on disk, and
+    /// the exhibit names it and its hash, so any omission is verifiable rather than silent.
+    /// Null/0 only if facts.json could not be hashed (disclosed in the footprint log when so).
+    string? FactsFileSha256 = null,
+    long FactsFileFactCount = 0);
 
 /// <summary>Root object injected into the report's data island. PascalCase per the contract.</summary>
 public sealed record ReportPayload(

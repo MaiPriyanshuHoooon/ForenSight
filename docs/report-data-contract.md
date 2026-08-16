@@ -62,6 +62,15 @@ used for this payload -- the frontend parser assumes PascalCase throughout.
 | `ItemsProcessed` | `number` (int64) | **A11/A12 scan-stat header.** `ProgressBroadcaster.Snapshot.ItemsProcessed` captured at scan end -- the tool's own real telemetry counter, incremented by collectors/analyzers as work happened. It counts artifact records and matched files each module actually examined and emitted. It is **NOT** a count of enumerated filesystem paths: ForenSight does not measure an enumerated-path total, and no second counter may be derived from this one and relabelled as one (a fabricated statistic in an evidence document is worse than a missing one). |
 | `Hits` | `number` (int64) | `ProgressBroadcaster.Snapshot.Hits` captured at scan end -- the real count of IoC/alert flags analyzers raised. A genuinely distinct counter from `ItemsProcessed`, not a rename of it. |
 | `Settings` | `ScanSetting[]` | **A11 scan-settings table**, see below. |
+| `FactsFileSha256` | `string \| null` | Lowercase-hex SHA-256 of the `facts.json` written beside this report, computed from the **bytes actually persisted**, after the write and before the report is generated — never from the in-memory fact list, which would attest to something that was never on disk. `null` only when the file could not be hashed, which is disclosed in the footprint log; the frontend then states the absence rather than omitting the provenance line silently. |
+| `FactsFileFactCount` | `number` (int64) | Number of facts in that `facts.json` — the **complete, untrimmed** count, taken before the Gateway #19 report volume budget is applied, so it is normally larger than `Facts.length` in this payload. |
+
+**Why these two exist.** The printed exhibit defaults to a SUMMARY (see `print-modes.js`): printing
+every row of a real scan runs to four figures of pages — 57,989 facts measured on one Linux sweep,
+~1,700 pages — which nobody reads and which took long enough to render that a first attempt was
+abandoned. Omitting rows is only defensible if the omission is *stated and verifiable*, so the
+summary exhibit cites the complete record by fact count and hash instead of reproducing it. These
+fields are what make that citation checkable; do not render a summary exhibit without them.
 
 **Elapsed time is deliberately NOT a field.** It is `ScanEndUtc - ScanStartUtc`, computed by the
 frontend (`dom.js`'s `fmtDuration`). Do not add a redundant stored duration -- two representations

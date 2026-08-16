@@ -13,9 +13,15 @@ const NOISE_CLASS_FIELD = "noise_class";
  * matched rows (UI.md §7 print completeness) and then drop back to the on-screen page. */
 const printFlushers = new Set();
 
-/** Renders every matched row in every table — call from a `beforeprint` handler. */
+/** Renders every matched row in every table — the complete-record print. */
 export function expandTablesForPrint() {
   for (const f of printFlushers) f.expand();
+}
+
+/** Renders every matched row of just the table(s) inside `container` — the 'print what I am
+ * looking at' path, which must not pay for (or build) the other 60-odd views. */
+export function expandTableInContainer(container) {
+  for (const f of printFlushers) if (container.contains(f.container)) f.expand();
 }
 
 /** Returns every table to its current page — call from `afterprint`. */
@@ -325,7 +331,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
     class:
       "hover-glow no-print w-full sm:w-80 bg-bg-tertiary/40 border border-border-rest rounded-lg px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted mb-3",
   });
-  const resultSummary = el("p", { class: "text-[12px] text-text-muted", "aria-live": "polite" }, `Showing ${facts.length} of ${facts.length} fact(s).`);
+  const resultSummary = el("p", { class: "text-[12px] text-text-muted", "aria-live": "polite", "data-role": "result-summary" }, `Showing ${facts.length} of ${facts.length} fact(s).`);
 
   // Hidden by default when there is anything to hide, and the label always states the count — so the
   // filter announces itself rather than quietly shrinking the table.
@@ -410,7 +416,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
   // inside the `overflow-x-auto` wrapper.
   const minTableWidth = colWidths.reduce((a, b) => a + b, 0);
   const table = el("table", { class: "text-[14px]", style: `table-layout:fixed;width:max(100%, ${minTableWidth}px)` }, [colgroup, thead, tbody]);
-  container.appendChild(el("div", { class: "overflow-x-auto rounded-lg border border-border-rest" }, [table]));
+  container.appendChild(el("div", { class: "facts-table-block overflow-x-auto rounded-lg border border-border-rest" }, [table]));
   makeColumnsResizable(table, theadRow, [...colgroup.children]);
 
   // v2.6 pagination. Even inside the report's volume budget a sub-artifact can carry thousands of
@@ -521,6 +527,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
   // any still-unbuilt views inside ITS beforeprint handler — listeners added during an event's own
   // dispatch never fire for that dispatch, so a table born there would silently print one page.
   printFlushers.add({
+    container,
     expand: () => renderRows(matchedEntries),
     restore: () => setPage(page),
   });

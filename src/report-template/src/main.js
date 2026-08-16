@@ -166,12 +166,15 @@ function renderReport(root, payload) {
   root.appendChild(skipLink);
   root.appendChild(shell);
 
-  renderTopbar(shell, { scanMetadata, payload, facts });
+  // Created before the topbar because the Export menu's print modes need to be able to build any
+  // still-unbuilt view; the topbar itself must still be appended to `shell` ahead of `body`.
+  const lazyViews = createLazyViewBuilder();
+
+  renderTopbar(shell, { scanMetadata, payload, facts, flushAllViews: () => lazyViews.flushAll() });
   body.appendChild(sidebar);
   body.appendChild(contentPane);
   shell.appendChild(body);
 
-  const lazyViews = createLazyViewBuilder();
   const viewIds = buildViews(contentPane, lazyViews, {
     modules,
     factsByModule,
@@ -211,6 +214,12 @@ function renderReport(root, payload) {
   // event is already dispatching do not fire for that dispatch, so a view built here would print
   // only its first page.)
   window.addEventListener("beforeprint", () => {
+    // A print started from the Export menu has already prepared itself for its chosen mode
+    // (print-modes.js sets data-print-mode first), so leave it alone. Anything else — a native
+    // Ctrl+P, the browser's own print command — arrives with no mode set, and MUST still get the
+    // full-record guarantee: only the current page's rows are in the DOM now, so without this a
+    // native print would silently emit 250 rows of a 10,000-row artifact and look complete.
+    if (document.documentElement.dataset.printMode) return;
     lazyViews.flushAll();
     expandTablesForPrint();
   });

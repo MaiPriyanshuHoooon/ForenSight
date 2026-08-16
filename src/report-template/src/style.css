@@ -428,6 +428,26 @@ dialog.lightbox::backdrop {
   flex: 0 0 auto;
   text-align: center;
 }
+/* The Export menu's print items carry a second explanatory line (what the exhibit contains, the
+   page estimate), so they stack. Scoped to its own class, NOT `.kebab-item`: the chart ⋮ menus
+   reuse that class with a leading check glyph (`.kebab-item-check`) which must stay on one
+   baseline beside its label. */
+.kebab-item-stacked {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+.kebab-section-label {
+  padding: 0.45rem 0.6rem 0.2rem;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--color-text-muted);
+}
+.kebab-section-label:not(:first-child) {
+  margin-top: 0.2rem;
+  border-top: 1px solid var(--color-border-rest);
+}
 
 /* Severity tokens — four fixed tiers, used identically everywhere (badges,
    chart segments, table flags). Never recolor per component. */
@@ -629,4 +649,45 @@ dialog.lightbox::backdrop {
 
   /* Every page of every table prints — paging is a screen affordance only. */
   .page-hidden { display: table-row !important; }
+
+  /* Blocks that exist only for the printed exhibit (print-modes.js's completeness and filter
+     stamps). Hidden on screen by the unlayered rule further down this file. */
+  .print-only { display: block !important; }
+
+  /* ---- Print modes (print-modes.js) --------------------------------------------------------
+     One button could not serve both jobs print was being asked to do — a readable case-file
+     document, and a complete record. A full-record print of a real scan is four figures of pages.
+     The complete record lives in facts.json (hash-anchored in ScanMetadata), so the default
+     exhibit summarises and CITES it rather than reproducing it. */
+
+  /* SUMMARY: each artifact's heading, severity, component strip and charts print; the row tables
+     do not. Critical Hits (High + Critical) is its own view and still prints in full, so the
+     findings that matter are never summarised away — only the bulk record is. */
+  :root[data-print-mode="summary"] .facts-table-block { display: none !important; }
+
+  /* CURRENT VIEW: print exactly what is on screen. The base rule above un-hides every view for
+     print-completeness; this deliberately overrides it, and the exhibit says so on its face via
+     the PARTIAL EXHIBIT stamp — a subset that announces itself, never a silent one. */
+  :root[data-print-mode="current"] .view.view-hidden { display: none !important; }
+
+  .print-completeness-stamp,
+  .print-filter-stamp {
+    border: 1px solid var(--color-border-rest) !important;
+    background: var(--color-bg-surface) !important;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 11px;
+    line-height: 1.5;
+    break-inside: avoid;
+  }
+  .print-stamp-title {
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    margin-bottom: 4px;
+  }
+  .print-stamp-hash { margin-top: 4px; word-break: break-all; }
 }
+
+/* Print-only blocks never render on screen. Unlayered so it composes with the @media print rule
+   above rather than fighting Tailwind Preflight's layered `[hidden]` (see router.js's note). */
+.print-only { display: none; }

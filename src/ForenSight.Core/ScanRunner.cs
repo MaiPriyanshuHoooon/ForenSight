@@ -338,6 +338,12 @@ public static class ScanRunner
                 JsonSerializer.Serialize(allFacts, ForenSightJsonContext.Default.ListFact),
                 cancellationToken);
 
+            // The exhibit prints as a summary by default, so it must be able to point at the complete
+            // record and prove it is the one on disk. Hashed AFTER the write, from the bytes actually
+            // persisted — never from the in-memory list, which would attest to something that was
+            // never on disk. A hash failure degrades to null and is disclosed; it never fails the scan.
+            metadata = metadata with { FactsFileFactCount = allFacts.Count, FactsFileSha256 = await TryHashFileAsync(factsPath, footprint, cancellationToken) };
+
             // Gateway #19 layer 3 — the exhibit's volume budget. Applied AFTER facts.json is on disk.
             var (reportFacts, truncations) = ReportBudget.Apply(allFacts, reportFactCap);
             footprint.Record(FootprintKind.Other, "report",
@@ -418,6 +424,28 @@ public static class ScanRunner
 
         footprint.Record(FootprintKind.Other, "scan",
             detail + $" Target for this run: '{target}'.");
+    }
+
+    /// <summary>SHA-256 of a file just written, lowercase hex. Streams rather than reading the whole
+    /// file — facts.json on a full scan runs to tens of MB. Returns null (disclosed) on any read
+    /// failure: a missing completeness hash weakens the exhibit's provenance claim, but failing the
+    /// whole scan over it would lose the evidence entirely.</summary>
+    private static async Task<string?> TryHashFileAsync(string path, FootprintLog footprint, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            return Convert.ToHexString(await sha.ComputeHashAsync(stream, cancellationToken)).ToLowerInvariant();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            footprint.Record(FootprintKind.Other, "report",
+                $"Could not hash '{Path.GetFileName(path)}' ({ex.GetType().Name}) — the report's printed " +
+                "summary will cite the complete record without a verifying SHA-256. The file itself is " +
+                "unaffected; only the exhibit's provenance line is weaker.");
+            return null;
+        }
     }
 
     private static Task WriteFootprintAsync(string output, FootprintLog footprint, CancellationToken cancellationToken) =>

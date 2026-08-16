@@ -1,13 +1,14 @@
 import { el, fmtDateTimeUtc } from "./dom.js";
 import { toggleMenu, closeMenu } from "./menu.js";
-import { exportPdf, exportCsv, exportJson } from "./export.js";
+import { exportCsv, exportJson } from "./export.js";
+import { print, estimateCompletePageCount } from "./print-modes.js";
 
 /** Export dropdown (UI.md §4 v2.3 — replaces the "Print/Export" button): PDF
  * (existing print pipeline), CSV (facts, sensitive-masked), JSON (verbatim
  * raw payload). Glass panel, same floating-menu mechanics as the chart ⋮
  * menus (menu.js) — keyboard-operable (button + role="menu"/"menuitem",
  * Escape/outside-click to close, focus returns to the trigger). */
-function exportDropdown({ payload, facts, scanMetadata }) {
+function exportDropdown({ payload, facts, scanMetadata, flushAllViews }) {
   const menuId = "export-menu";
   const btn = el(
     "button",
@@ -22,25 +23,36 @@ function exportDropdown({ payload, facts, scanMetadata }) {
     [el("span", {}, "Export"), el("span", { "aria-hidden": "true" }, "▾")]
   );
 
-  function item(label, onActivate) {
+  function item(label, onActivate, sublabel) {
     return el(
       "button",
       {
         type: "button",
         role: "menuitem",
-        class: "kebab-item",
+        class: sublabel ? "kebab-item kebab-item-stacked" : "kebab-item",
         onClick: () => {
           closeMenu();
           btn.focus();
           onActivate();
         },
       },
-      label
+      sublabel
+        ? [el("span", { class: "block" }, label), el("span", { class: "block text-[11px] text-text-muted" }, sublabel)]
+        : label
     );
   }
 
+  const printCtx = { flushAllViews, scanMetadata };
+  // The page estimate is shown BEFORE the operator commits, not discovered at the printer. A full
+  // sweep runs to four figures of pages, which is exactly why this is not the default.
+  const completePages = estimateCompletePageCount(facts);
+
   const panel = el("div", { id: menuId, class: "kebab-panel", role: "menu", "aria-label": "Export report", hidden: true }, [
-    item("PDF (print)", exportPdf),
+    el("div", { class: "kebab-section-label" }, "Print / PDF"),
+    item("Summary exhibit", () => print("summary", printCtx), "Totals, charts and all High/Critical findings"),
+    item("This view only", () => print("current", printCtx), "What is on screen, with its filter stated"),
+    item("Complete record", () => print("complete", printCtx), `Every row — roughly ${completePages.toLocaleString()} pages`),
+    el("div", { class: "kebab-section-label" }, "Data"),
     item("CSV (facts, masked)", () => exportCsv(facts, scanMetadata)),
     item("JSON (raw payload)", () => exportJson(payload, scanMetadata)),
   ]);
