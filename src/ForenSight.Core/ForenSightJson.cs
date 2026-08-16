@@ -19,6 +19,8 @@ namespace ForenSight.Core;
 [JsonSerializable(typeof(ScanTemplateCatalog))]
 // Root object injected into the HTML report's data island (report-data-contract.md).
 // Pulls in ScanMetadata, ModuleRun and the HostOs string converter transitively.
+[JsonSerializable(typeof(FactTruncation))]
+[JsonSerializable(typeof(List<FactTruncation>))]
 [JsonSerializable(typeof(ReportPayload))]
 public partial class ForenSightJsonContext : JsonSerializerContext
 {

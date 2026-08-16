@@ -37,6 +37,9 @@
        this embedded copy is the fallback default, same precedent as file-categories.json above. -->
   <ItemGroup>
     <EmbeddedResource Include="Resources\scan-templates.json" />
+    <!-- Gateway #19 noise-classification path rules. Data, not constants, and replaceable by a
+         sidecar noise-rules.json — see NoiseClassifier. -->
+    <EmbeddedResource Include="Resources\noise-rules.json" />
   </ItemGroup>
 
   <!-- A3 wallet-secret shape guard (JsonHelpers.LooksLikeSecret round-3 audit fix): the canonical

@@ -1,0 +1,291 @@
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Analyzers;
+
+/// <summary>One high-churn path rule (Resources/noise-rules.json). <see cref="Os"/> is a
+/// <see cref="HostOs"/> name, or null/empty to apply on every OS.</summary>
+public sealed record NoiseRule(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("os")] string? Os,
+    [property: JsonPropertyName("glob")] string Glob,
+    [property: JsonPropertyName("reason")] string Reason);
+
+/// <summary>The rule file's root object.</summary>
+public sealed record NoiseRuleSet(
+    [property: JsonPropertyName("version")] int Version,
+    [property: JsonPropertyName("rules")] List<NoiseRule> Rules);
+
+/// <summary>
+/// Gateway #19 (docs/gateways/triage-noise-reduction.md) noise CLASSIFIER.
+///
+/// The single most important thing about this type: **it never removes a fact.** It adds two fields
+/// — <c>noise_class</c> and <c>noise_reason</c> — to facts that match a high-churn path rule or fall
+/// outside an operator-supplied recency window. Collection is untouched, <c>facts.json</c> stays the
+/// complete evidentiary record, and the report hides classified rows behind a one-click toggle that
+/// states the count. §0 of the gateway explains why suppressing at COLLECTION was rejected: hiding a
+/// file in a high-churn directory is a known anti-forensics technique, and every tier-one tool
+/// (OUTRIDER, KAPE, FTK/EnCase KFF) reduces volume by allowlisting scope or hash-proving known-good
+/// rather than by denylisting directories.
+///
+/// Rules are data, not constants (the UAC lesson, §2): an embedded JSON file, replaceable wholesale
+/// by a <c>noise-rules.json</c> in the tool's sidecar directory. Which source was used is disclosed
+/// in the footprint log on every run.
+/// </summary>
+public static class NoiseClassifier
+{
+    public const string NoiseClassField = "noise_class";
+    public const string NoiseReasonField = "noise_reason";
+
+    /// <summary>Value of <c>noise_class</c> for a high-churn path match.</summary>
+    public const string ClassSystemChurn = "system-churn";
+
+    /// <summary>Value of <c>noise_class</c> for a fact older than the <c>--since</c> window.</summary>
+    public const string ClassStale = "stale";
+
+    public const string RuleFileName = "noise-rules.json";
+    private const string ResourceName = "ForenSight.Modules.Resources.noise-rules.json";
+
+    // Field names that carry a filesystem path. A fact with none of these can never match a path
+    // rule — deliberately a fixed list rather than "any field that looks like a path", so a rule
+    // can never latch onto a free-text value that merely contains a slash.
+    private static readonly string[] PathFields =
+    {
+        "path", "file_path", "full_path", "target_path", "image_path", "binary_path",
+        "source_file", "directory", "parent_path", "original_path",
+    };
+
+    // Field names that carry the timestamp a recency window is measured against, most authoritative
+    // first (a file's own modified time beats a registry key's write time beats a generic stamp).
+    //
+    // The 'si_*' entries are why this list is surveyed rather than guessed: the $MFT deleted-entry
+    // walk names its timestamps si_modified_utc/si_created_utc after the STANDARD_INFORMATION
+    // attribute they come from, and it is by far the largest fact source (200,000 records on the
+    // measured full-system run). Without them --since would have silently skipped the exact records
+    // a recency filter exists to thin, and looked like it was working.
+    private static readonly string[] TimeFields =
+    {
+        "si_modified_utc", "modified_utc", "last_modified_utc", "last_modified", "mtime",
+        "si_created_utc", "created_utc", "date_created_utc", "date_added_utc",
+        "si_mft_changed_utc", "key_last_write_utc", "deletion_time_utc", "deleted_utc",
+        "last_run_utc", "last_visit_utc", "visit_utc", "start_time_utc", "start_utc",
+        "si_accessed_utc", "accessed_utc", "timestamp_utc", "timestamp", "event_time",
+    };
+
+    /// <summary>
+    /// Classify (never remove) every fact. Returns a new list in the same order: unmatched facts are
+    /// returned unchanged by reference, matched ones are copies carrying the two extra fields.
+    /// </summary>
+    /// <param name="facts">The complete post-analysis fact set.</param>
+    /// <param name="hostOs">Only rules for this OS (or OS-agnostic rules) are applied.</param>
+    /// <param name="staleBefore">Facts timestamped before this instant are classed <c>stale</c>.
+    /// Null (the default — <c>--since</c> is opt-in) disables recency classification entirely.</param>
+    public static IReadOnlyList<Fact> Classify(
+        IReadOnlyList<Fact> facts, HostOs hostOs, DateTimeOffset? staleBefore,
+        string sidecarBaseDirectory, FootprintLog footprint)
+    {
+        var (ruleSet, source) = LoadRules(sidecarBaseDirectory);
+        var applicable = ruleSet.Rules
+            .Where(r => string.IsNullOrWhiteSpace(r.Os) || string.Equals(r.Os, hostOs.ToString(), StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var result = new List<Fact>(facts.Count);
+        var churnCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var staleCount = 0;
+
+        foreach (var fact in facts)
+        {
+            // A fact an analyzer already flagged is never classified as noise. The severity floor in
+            // ReportBudget protects it from the volume cap; this protects it from the toggle, so a
+            // Medium+ finding in a temp directory cannot end up hidden by default.
+            if (fact.Severity is not null and not Core.Severity.Low)
+            {
+                result.Add(fact);
+                continue;
+            }
+
+            var matched = MatchPathRule(fact, applicable);
+            if (matched is not null)
+            {
+                churnCounts[matched.Id] = churnCounts.GetValueOrDefault(matched.Id) + 1;
+                result.Add(WithNoise(fact, ClassSystemChurn, $"[{matched.Id}] {matched.Reason}"));
+                continue;
+            }
+
+            if (staleBefore is not null && IsOlderThan(fact, staleBefore.Value))
+            {
+                staleCount++;
+                result.Add(WithNoise(fact, ClassStale,
+                    $"Timestamped before the --since cutoff of {staleBefore:u}. Classified only — the fact is " +
+                    "present in this report behind the noise toggle, and in facts.json in full."));
+                continue;
+            }
+
+            result.Add(fact);
+        }
+
+        Disclose(footprint, source, applicable.Count, churnCounts, staleCount, staleBefore, facts.Count);
+        return result;
+    }
+
+    private static Fact WithNoise(Fact fact, string noiseClass, string reason)
+    {
+        var fields = new Dictionary<string, string?>(fact.Fields, StringComparer.Ordinal)
+        {
+            [NoiseClassField] = noiseClass,
+            [NoiseReasonField] = reason,
+        };
+        return fact with { Fields = fields };
+    }
+
+    private static NoiseRule? MatchPathRule(Fact fact, IReadOnlyList<NoiseRule> rules)
+    {
+        foreach (var field in PathFields)
+        {
+            if (!fact.Fields.TryGetValue(field, out var value) || string.IsNullOrWhiteSpace(value))
+                continue;
+            var normalized = value.Replace('\\', '/');
+            foreach (var rule in rules)
+                if (GlobMatches(rule.Glob, normalized))
+                    return rule;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Minimal, case-insensitive glob: <c>**</c> spans separators, <c>*</c> does not, <c>?</c> is one
+    /// non-separator character. Deliberately not a regex compiled from the rule file — a rule file is
+    /// operator-supplied data, and handing untrusted text to the regex engine is a ReDoS surface on
+    /// a path that runs once per fact over a 200,000-fact set.
+    /// </summary>
+    internal static bool GlobMatches(string glob, string path)
+    {
+        return Match(glob.AsSpan(), path.AsSpan());
+
+        static bool Match(ReadOnlySpan<char> g, ReadOnlySpan<char> p)
+        {
+            while (true)
+            {
+                if (g.IsEmpty)
+                    return p.IsEmpty;
+
+                if (g[0] == '*')
+                {
+                    var doubleStar = g.Length > 1 && g[1] == '*';
+                    var rest = g[(doubleStar ? 2 : 1)..];
+                    // Collapse a trailing separator after ** so "**/x" also matches a bare "x".
+                    if (doubleStar && rest.Length > 0 && rest[0] == '/')
+                    {
+                        if (Match(rest[1..], p))
+                            return true;
+                    }
+                    for (var i = 0; i <= p.Length; i++)
+                    {
+                        if (Match(rest, p[i..]))
+                            return true;
+                        // A single * must not cross a separator.
+                        if (!doubleStar && i < p.Length && p[i] == '/')
+                            return false;
+                    }
+                    return false;
+                }
+
+                if (p.IsEmpty)
+                    return false;
+                if (g[0] != '?' && char.ToLowerInvariant(g[0]) != char.ToLowerInvariant(p[0]))
+                    return false;
+                if (g[0] == '?' && p[0] == '/')
+                    return false;
+                g = g[1..];
+                p = p[1..];
+            }
+        }
+    }
+
+    private static bool IsOlderThan(Fact fact, DateTimeOffset cutoff)
+    {
+        foreach (var field in TimeFields)
+        {
+            if (!fact.Fields.TryGetValue(field, out var value) || string.IsNullOrWhiteSpace(value))
+                continue;
+            if (DateTimeOffset.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                    out var parsed))
+                // First parseable timestamp wins. A fact with NO parseable timestamp is never classed
+                // stale: "we could not date it" must not read the same as "it is old".
+                return parsed < cutoff;
+        }
+        return false;
+    }
+
+    private static (NoiseRuleSet Set, string Source) LoadRules(string sidecarBaseDirectory)
+    {
+        var sidecar = Path.Combine(sidecarBaseDirectory, RuleFileName);
+        try
+        {
+            if (File.Exists(sidecar))
+            {
+                var parsed = JsonSerializer.Deserialize(File.ReadAllText(sidecar), NoiseJsonContext.Default.NoiseRuleSet);
+                if (parsed?.Rules is { Count: > 0 })
+                    return (parsed, $"sidecar override '{sidecar}'");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // Fall through to the embedded set — a malformed override must not silently disable
+            // classification, and must not take the run down either.
+        }
+
+        try
+        {
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName);
+            if (stream is not null)
+            {
+                using var reader = new StreamReader(stream);
+                var parsed = JsonSerializer.Deserialize(reader.ReadToEnd(), NoiseJsonContext.Default.NoiseRuleSet);
+                if (parsed is not null)
+                    return (parsed, "embedded default rule set");
+            }
+        }
+        catch (JsonException)
+        {
+            // fall through
+        }
+        return (new NoiseRuleSet(0, new List<NoiseRule>()), "NO RULES LOADED");
+    }
+
+    private static void Disclose(
+        FootprintLog footprint, string source, int ruleCount,
+        Dictionary<string, int> churnCounts, int staleCount, DateTimeOffset? staleBefore, int totalFacts)
+    {
+        var churnTotal = churnCounts.Values.Sum();
+        var perRule = churnCounts.Count == 0
+            ? "none matched"
+            : string.Join("; ", churnCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"));
+
+        footprint.Record(FootprintKind.Other, "analyzers",
+            $"Noise classification (Gateway #19): {ruleCount} path rule(s) active from {source}. " +
+            $"{churnTotal} of {totalFacts} fact(s) classified '{ClassSystemChurn}' (per rule: {perRule}); " +
+            $"{staleCount} classified '{ClassStale}'" +
+            (staleBefore is null
+                ? " (recency filter OFF — --since was not supplied, so no fact was classified by age)."
+                : $" against a --since cutoff of {staleBefore:u}.") +
+            " CLASSIFIED IS NOT REMOVED: every one of these facts is present in this report behind the " +
+            "noise toggle, and present in facts.json in full. No fact was excluded from collection, and a " +
+            "fact an analyzer scored Medium or above is never classified as noise at all. " +
+            "KNOWN LIMIT, stated so a low churn count is not misread as a clean machine: path rules can " +
+            "only match a fact that carries a FULL PATH. The $MFT deleted-entry walk emits 'file_name' " +
+            "alone — a deleted record's parent chain is often unrecoverable — so those records are not " +
+            "reachable by any path rule, whatever their real location was. On a full-system scan that is " +
+            "the largest single group of facts, and the recency filter (--since), which reads their " +
+            "STANDARD_INFORMATION timestamps, is the control that does apply to them.");
+    }
+}
+
+[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
+[JsonSerializable(typeof(NoiseRuleSet))]
+internal partial class NoiseJsonContext : JsonSerializerContext
+{
+}

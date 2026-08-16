@@ -30,7 +30,11 @@ public sealed record ScanMetadata(
 public sealed record ReportPayload(
     ScanMetadata ScanMetadata,
     List<Fact> Facts,
-    List<FootprintEntry> FootprintEntries);
+    List<FootprintEntry> FootprintEntries,
+    /// Gateway #19 §4 Option C: sub-artifacts whose facts did not all fit the report's volume budget.
+    /// Empty on an ordinary scan. The frontend renders one banner per entry stating carried/total;
+    /// the omitted facts are in facts.json, which is always complete.
+    List<FactTruncation>? Truncations = null);
 
 /// <summary>
 /// Injects a scan's data into the embedded single-file HTML report shell

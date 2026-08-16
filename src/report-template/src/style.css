@@ -306,6 +306,14 @@ dialog.lightbox::backdrop {
   display: none;
 }
 
+/* v2.6 pagination (facts-table.js). A paged-out row is hidden with its OWN class, never `hidden`,
+   so the two filters compose: `hidden` means "the search/facet filter excluded it", `page-hidden`
+   means "it is on another page". @media print un-hides every page — a printed exhibit must contain
+   the whole table (UI.md §7 print-completeness), not just whichever page was on screen. */
+.page-hidden {
+  display: none;
+}
+
 /* ---------------------------------------------------------------------------
  * §8 chart kebab (⋮) structure-switcher menu — small glass panel.
  * ------------------------------------------------------------------------ */
@@ -567,4 +575,7 @@ dialog.lightbox::backdrop {
      un-truncates above, so printing both would duplicate every value. */
   .fact-detail-row,
   .footprint-detail-row { display: none !important; }
+
+  /* Every page of every table prints — paging is a screen affordance only. */
+  .page-hidden { display: table-row !important; }
 }

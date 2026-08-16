@@ -90,6 +90,23 @@ var externalIpOption = new Option<bool>("--external-ip")
                   "network logs. Off by default; when off, the footprint log records that the " +
                   "external IP was deliberately not sought.",
 };
+// Gateway #19 §5 Q3 — recency CLASSIFIER, not a filter, and OFF by default. A default-on age cutoff
+// would silently change what every scan reports, and in possession cases the oldest artifact is
+// frequently the most probative.
+var sinceOption = new Option<int?>("--since")
+{
+    Description = "OPT-IN: classify facts older than N days as 'stale' so the report hides them behind " +
+                  "the noise toggle. It NEVER drops anything — stale facts remain in the report (one " +
+                  "click away) and in facts.json in full. Off by default: an age cutoff that ran on " +
+                  "every scan would quietly hide the historic tail that possession cases rely on.",
+};
+var reportCapOption = new Option<int?>("--report-fact-cap")
+{
+    Description = "Facts per sub-artifact inlined into report.html (default 5000, 0 = unlimited). " +
+                  "The cap exists because a full-system scan produced a 177 MB report no browser could " +
+                  "open. Facts scored Medium or above — and every Critical CSAM/FDE/IoC finding — are " +
+                  "EXEMPT and always carried. facts.json is never capped.",
+};
 var screenshotOption = new Option<bool>("--screenshot")
 {
     Description = "OPT-IN: capture a desktop screenshot for Live/IoC, " +
@@ -193,6 +210,8 @@ scanCommand.Options.Add(encryptionFileTriageOption);
 scanCommand.Options.Add(bitlockerKeyOption);
 scanCommand.Options.Add(activeNetworkSweepOption);
 scanCommand.Options.Add(externalIpOption);
+scanCommand.Options.Add(sinceOption);
+scanCommand.Options.Add(reportCapOption);
 scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
@@ -220,6 +239,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var bitlockerKey = parseResult.GetValue(bitlockerKeyOption);
         var activeNetworkSweep = parseResult.GetValue(activeNetworkSweepOption);
         var externalIp = parseResult.GetValue(externalIpOption);
+        var sinceDays = parseResult.GetValue(sinceOption);
+        var reportFactCap = parseResult.GetValue(reportCapOption) ?? ReportBudget.DefaultPerSubArtifactCap;
         var screenshot = parseResult.GetValue(screenshotOption);
         var captureRam = parseResult.GetValue(captureRamOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
@@ -423,7 +444,10 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
             encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
             indexExporter, carveUnallocated, caseNumber: caseNumber, recoverFileVaultSnapshots: recoverFileVaultSnapshots,
-            carveFreeSpaceOnly: carveFreeSpaceOnly, templateId: resolvedTemplate?.Id, externalIp: externalIp);
+            carveFreeSpaceOnly: carveFreeSpaceOnly, templateId: resolvedTemplate?.Id, externalIp: externalIp,
+            noiseClassifier: ForenSight.Modules.Analyzers.NoiseClassifier.Classify,
+            staleBefore: sinceDays is > 0 ? DateTimeOffset.UtcNow.AddDays(-sinceDays.Value) : null,
+            reportFactCap: reportFactCap);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

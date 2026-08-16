@@ -6,6 +6,9 @@ import { renderFactsBar, renderCategoryDonut, renderCategoryTreemap } from "./ch
 import { categoricalColorMap, categoricalColorFor, severityBadge, highestSeverityTier } from "./theme.js";
 import { makeColumnsResizable, estimateColumnWidth } from "./resizable-table.js";
 
+// Gateway #19 — the field NoiseClassifier stamps on a fact it classed as OS churn or stale.
+const NOISE_CLASS_FIELD = "noise_class";
+
 /** One truncated table cell (UI.md §4 v2.4 items 8-9): a data value renders
  * as ONE line, ellipsis-truncated — `truncate` (Tailwind's nowrap + hidden
  * overflow + ellipsis) never breaks mid-word, and relies on the table's
@@ -243,7 +246,7 @@ function filterBar(container, { primaryControl, secondaryControl, timestampField
  * investigator sees every field, cleartext, including extracted document
  * content and PII; only the CSV/JSON exports mask credential-shaped fields
  * (export.js). Search below therefore indexes every column too. */
-export function renderSubModuleView(container, { moduleName, subArtifact, facts }) {
+export function renderSubModuleView(container, { moduleName, subArtifact, facts, truncation = null }) {
   const columns = collectColumns(facts);
 
   // v2.5: order inverted — the sub-artifact title leads (and is enlarged
@@ -269,6 +272,22 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts 
     return;
   }
 
+  // Gateway #19 layer 3 — a table the report's volume budget trimmed says so on its own face, with
+  // real numbers. Never a quiet omission: an exhibit that shows 5,000 of 200,000 deleted files and
+  // does not say which it is, is a misleading exhibit.
+  if (truncation && truncation.Total > truncation.Carried) {
+    container.appendChild(
+      el("div", { class: "glass-card border border-warning-amber/40 p-3 mb-4 text-[13px] text-text-secondary" }, [
+        el("strong", { class: "text-warning-amber" }, `Showing ${truncation.Carried.toLocaleString()} of ${truncation.Total.toLocaleString()} facts. `),
+        `${(truncation.Total - truncation.Carried).toLocaleString()} are not included in this HTML exhibit, which carries a fixed number of facts per sub-artifact so it stays openable. ` +
+          "The complete, unmodified set is in facts.json beside this file. Facts scored Medium or above — and every Critical finding — are exempt from the limit and are all present here regardless of it.",
+      ])
+    );
+  }
+
+  // Gateway #19 layer 2 — noise classification is a VIEW filter, on by default, one click to undo.
+  const noiseCount = facts.filter((f) => f.Fields?.[NOISE_CLASS_FIELD]).length;
+
   // Shared, data-driven field picks (UI.md §4 v2.4 items 6-7): up to two
   // qualifying categorical fields and, separately, the primary timestamp
   // column if the sub-artifact has one. Built once so the component strip
@@ -293,7 +312,21 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts 
       "hover-glow no-print w-full sm:w-80 bg-bg-tertiary/40 border border-border-rest rounded-lg px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted mb-3",
   });
   const resultSummary = el("p", { class: "text-[12px] text-text-muted", "aria-live": "polite" }, `Showing ${facts.length} of ${facts.length} fact(s).`);
-  container.appendChild(el("div", { class: "flex flex-wrap items-center gap-3" }, [searchInput, resultSummary]));
+
+  // Hidden by default when there is anything to hide, and the label always states the count — so the
+  // filter announces itself rather than quietly shrinking the table.
+  const noiseToggle =
+    noiseCount === 0
+      ? null
+      : el("label", { class: "no-print flex items-center gap-2 text-[12px] text-text-muted cursor-pointer" }, [
+          el("input", { type: "checkbox", name: "show-noise", class: "accent-accent-cyan" }),
+          `Show ${noiseCount.toLocaleString()} system-noise fact(s) hidden by default`,
+        ]);
+  const noiseCheckbox = noiseToggle?.querySelector("input") ?? null;
+
+  container.appendChild(
+    el("div", { class: "flex flex-wrap items-center gap-3" }, [searchInput, resultSummary, noiseToggle])
+  );
 
   const colWidths = columns.map((c) => estimateColumnWidth(c, facts));
   const colgroup = el(
@@ -345,13 +378,66 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts 
   container.appendChild(el("div", { class: "overflow-x-auto rounded-lg border border-border-rest" }, [table]));
   makeColumnsResizable(table, theadRow, [...colgroup.children]);
 
+  // v2.6 pagination. Even inside the report's volume budget a sub-artifact can carry thousands of
+  // rows, and 5,000 <tr> in one scroll is both unusable and slow. Rows are already all in the DOM
+  // (print completeness needs them there), so paging is a visibility pass over the SAME rows —
+  // no rebuild, and @media print un-hides every page so the exhibit is never partial on paper.
+  const PAGE_SIZE = 250;
+  let page = 0;
+  let matchedEntries = rowEntries;
+
+  const pageLabel = el("span", { class: "text-[12px] text-text-muted" }, "");
+  const prevBtn = pageButton("‹ Prev", () => setPage(page - 1));
+  const nextBtn = pageButton("Next ›", () => setPage(page + 1));
+  const pager = el("div", { class: "no-print flex items-center gap-2 mt-3" }, [prevBtn, pageLabel, nextBtn]);
+
+  function pageButton(label, onClick) {
+    const b = el(
+      "button",
+      {
+        type: "button",
+        class:
+          "hover-glow px-3 py-1.5 rounded-lg border border-border-rest text-[12px] text-text-secondary " +
+          "disabled:opacity-40 disabled:cursor-not-allowed",
+      },
+      label
+    );
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  function setPage(next) {
+    const pageCount = Math.max(1, Math.ceil(matchedEntries.length / PAGE_SIZE));
+    page = Math.min(Math.max(0, next), pageCount - 1);
+    const start = page * PAGE_SIZE;
+    const end = start + PAGE_SIZE;
+    matchedEntries.forEach(({ row, detail }, i) => {
+      const onPage = i >= start && i < end;
+      row.classList.toggle("page-hidden", !onPage);
+      if (!onPage) detail.classList.add("hidden");
+      detail.classList.toggle("page-hidden", !onPage);
+    });
+    const shown = Math.min(end, matchedEntries.length);
+    pageLabel.textContent = matchedEntries.length === 0
+      ? "No rows"
+      : `Rows ${(start + 1).toLocaleString()}–${shown.toLocaleString()} of ${matchedEntries.length.toLocaleString()} (page ${page + 1} of ${pageCount})`;
+    prevBtn.disabled = page === 0;
+    nextBtn.disabled = page >= pageCount - 1;
+    pager.classList.toggle("hidden", matchedEntries.length <= PAGE_SIZE);
+  }
+
   function applyFilters() {
     const q = searchInput.value.trim().toLowerCase();
     const dFrom = dateFromInput?.value ? new Date(`${dateFromInput.value}T00:00:00`) : null;
     const dTo = dateToInput?.value ? new Date(`${dateToInput.value}T23:59:59.999`) : null;
-    let visible = 0;
-    for (const { row, detail, fact } of rowEntries) {
+    const showNoise = noiseCheckbox?.checked ?? false;
+    const matched = [];
+    for (const entry of rowEntries) {
+      const { row, detail, fact } = entry;
       let matches = !q || row.dataset.search.includes(q);
+      // Noise is a filter like any other, and it is the FIRST thing search overrides: typing a query
+      // searches everything, so a hidden system-churn row can always still be found by name.
+      if (matches && !showNoise && !q && fact.Fields?.[NOISE_CLASS_FIELD]) matches = false;
       if (matches && primaryControl?.state.value != null) matches = fact.Fields?.[primaryPick.field] === primaryControl.state.value;
       if (matches && secondaryControl?.state.value != null) matches = fact.Fields?.[secondaryPick.field] === secondaryControl.state.value;
       if (matches && timestampField && (dFrom || dTo)) {
@@ -364,11 +450,16 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts 
       }
       row.classList.toggle("hidden", !matches);
       if (!matches) detail.classList.add("hidden");
-      if (matches) visible += 1;
+      if (matches) matched.push(entry);
     }
-    resultSummary.textContent = `Showing ${visible} of ${facts.length} fact(s).`;
+    matchedEntries = matched;
+    const hiddenNoise = noiseCount > 0 && !showNoise ? ` ${noiseCount.toLocaleString()} system-noise fact(s) hidden — tick the box to include them.` : "";
+    resultSummary.textContent = `Showing ${matched.length} of ${facts.length} fact(s).${hiddenNoise}`;
+    setPage(0);
   }
 
+  container.appendChild(pager);
+  noiseCheckbox?.addEventListener("change", applyFilters);
   searchInput.addEventListener("input", applyFilters);
   dateFromInput?.addEventListener("change", applyFilters);
   dateToInput?.addEventListener("change", applyFilters);
@@ -388,8 +479,13 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts 
       if (dateToInput) dateToInput.value = "";
       primaryControl?.reset();
       secondaryControl?.reset();
+      if (noiseCheckbox) noiseCheckbox.checked = false;
       for (const { detail } of rowEntries) detail.classList.add("hidden");
       applyFilters();
     }
   }).observe(container, { attributes: true, attributeFilter: ["aria-hidden"] });
+
+  // Initial pass: applies the default noise filter and shows page 1. Without this the table renders
+  // every row un-paged on first open, which is the exact freeze this change exists to remove.
+  applyFilters();
 }

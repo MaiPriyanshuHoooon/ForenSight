@@ -2,6 +2,16 @@ using System.Text.Json;
 
 namespace ForenSight.Core;
 
+/// <summary>
+/// Gateway #19 noise classification, injected as a delegate. The implementation
+/// (<c>ForenSight.Modules.Analyzers.NoiseClassifier.Classify</c>) loads a rule file and therefore
+/// lives in Modules, which Core must not reference — so the pipeline takes the function instead.
+/// It only ever ADDS <c>noise_class</c>/<c>noise_reason</c> fields; it must never drop a fact.
+/// </summary>
+public delegate IReadOnlyList<Fact> NoiseClassifierDelegate(
+    IReadOnlyList<Fact> facts, HostOs hostOs, DateTimeOffset? staleBefore,
+    string sidecarBaseDirectory, FootprintLog footprint);
+
 /// <summary>Everything a caller (CLI stdout, GUI result-handoff screen) needs after a scan finishes.</summary>
 public sealed record ScanRunResult(
     IReadOnlyList<Fact> Facts,
@@ -52,14 +62,17 @@ public static class ScanRunner
         bool recoverFileVaultSnapshots = false,
         bool carveFreeSpaceOnly = false,
         string? templateId = null,
-        bool externalIp = false)
+        bool externalIp = false,
+        NoiseClassifierDelegate? noiseClassifier = null,
+        DateTimeOffset? staleBefore = null,
+        int reportFactCap = ReportBudget.DefaultPerSubArtifactCap)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
-            externalIp);
+            externalIp, noiseClassifier, staleBefore, reportFactCap);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -86,7 +99,15 @@ public static class ScanRunner
         bool recoverFileVaultSnapshots = false,
         bool carveFreeSpaceOnly = false,
         string? templateId = null,
-        bool externalIp = false)
+        bool externalIp = false,
+        // Gateway #19: the noise classifier lives in Modules (it loads a rule file), and Core must not
+        // depend on Modules — so it is injected as a delegate. Null = classification disabled.
+        NoiseClassifierDelegate? noiseClassifier = null,
+        // Facts older than this are classified 'stale'. Null = the --since recency filter is OFF,
+        // which is the default (Gateway #19 §5 Q3: a default-on age filter would silently change what
+        // every scan reports).
+        DateTimeOffset? staleBefore = null,
+        int reportFactCap = ReportBudget.DefaultPerSubArtifactCap)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -299,16 +320,32 @@ public static class ScanRunner
             // returned unmodified, with no ThumbnailBase64 key at all.
             allFacts = ThumbnailStage.Attach(allFacts, footprint, cancellationToken);
 
+            // Gateway #19 §4 Option C, layer 2 — noise CLASSIFICATION. Deliberately here and not as an
+            // IAnalyzerModule: analyzers emit new facts and never mutate existing ones, and this has to
+            // tag the facts already collected. It only ever ADDS two fields; nothing is dropped, and
+            // facts.json below is still written from this same complete list.
+            allFacts = noiseClassifier is null
+                ? allFacts
+                : noiseClassifier(allFacts, context.HostOs, staleBefore, sidecar, footprint).ToList();
+
             var factsPath = Path.Combine(output, "facts.json");
             var footprintPath = Path.Combine(output, "footprint.json");
 
+            // facts.json is THE RECORD and is always complete — written before the report budget is
+            // applied, so nothing the exhibit trims can ever be missing from disk.
             await File.WriteAllTextAsync(
                 factsPath,
                 JsonSerializer.Serialize(allFacts, ForenSightJsonContext.Default.ListFact),
                 cancellationToken);
+
+            // Gateway #19 layer 3 — the exhibit's volume budget. Applied AFTER facts.json is on disk.
+            var (reportFacts, truncations) = ReportBudget.Apply(allFacts, reportFactCap);
+            footprint.Record(FootprintKind.Other, "report",
+                ReportBudget.DescribeForFootprint(truncations, reportFactCap, allFacts.Count));
+
             await WriteFootprintAsync(output, footprint, cancellationToken);
 
-            var payload = new ReportPayload(metadata, allFacts, footprint.Snapshot().ToList());
+            var payload = new ReportPayload(metadata, reportFacts, footprint.Snapshot().ToList(), truncations);
             var reportPath = Path.Combine(output, "report.html");
             await ReportGenerator.WriteAsync(output, payload, cancellationToken);
 

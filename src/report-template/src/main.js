@@ -62,7 +62,7 @@ function renderTemplatePreviewState(root) {
  * builds a view's content the first time it's actually navigated to (see initRouter below) and
  * fills the rest in during idle time, with `beforeprint` as the escape hatch that guarantees
  * every view is complete for a printed exhibit even if the operator never opened it on screen. */
-function buildViews(contentPane, lazyViews, { modules, factsByModule, facts, footprintEntries, scanMetadata, totalFacts, subArtifactCount, footprintCount, elevationCount }) {
+function buildViews(contentPane, lazyViews, { modules, factsByModule, facts, footprintEntries, scanMetadata, truncations, totalFacts, subArtifactCount, footprintCount, elevationCount }) {
   const viewIds = new Set(["dashboard", "modules-overview", "critical-hits", "filter-search", "scan-integrity"]);
 
   const dashboardView = el("section", { id: "view-dashboard", class: "view" });
@@ -99,7 +99,13 @@ function buildViews(contentPane, lazyViews, { modules, factsByModule, facts, foo
       lazyViews.register(viewId, () =>
         isRamManifestSubArtifact(mod.Id, sub)
           ? renderRamManifestView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list })
-          : renderSubModuleView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list })
+          : renderSubModuleView(section, {
+              moduleName: mod.DisplayName,
+              subArtifact: sub,
+              facts: list,
+              // Gateway #19: present only when the report's volume budget trimmed THIS table.
+              truncation: truncations.find((t) => t.ModuleId === mod.Id && t.SubArtifact === sub) ?? null,
+            })
       );
     }
   });
@@ -137,6 +143,9 @@ function renderReport(root, payload) {
   const facts = Array.isArray(payload.Facts) ? payload.Facts : [];
   const footprintEntries = Array.isArray(payload.FootprintEntries) ? payload.FootprintEntries : [];
   const scanMetadata = payload.ScanMetadata ?? {};
+  // Gateway #19: one entry per sub-artifact the report's volume budget trimmed. Absent on any scan
+  // small enough not to hit the cap, which is the common case.
+  const truncations = Array.isArray(payload.Truncations) ? payload.Truncations : [];
 
   const factsByModule = groupFacts(facts);
   const modules = resolveModules(scanMetadata, factsByModule);
@@ -166,6 +175,7 @@ function renderReport(root, payload) {
   const viewIds = buildViews(contentPane, lazyViews, {
     modules,
     factsByModule,
+    truncations,
     facts,
     footprintEntries,
     scanMetadata,

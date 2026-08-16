@@ -1,0 +1,90 @@
+{
+  "_comment": "Gateway #19 §5 Q2. High-churn OS directories where the operating system itself creates and deletes files constantly, so their presence in a triage exhibit is volume without signal. These rules CLASSIFY ONLY: a matched fact is still collected, still written to facts.json in full, and still shown in the report behind a one-click toggle. Nothing here excludes anything from collection. Every rule carries a 'reason' that is printed next to the fact — never a bare boolean. Override this file by placing your own 'noise-rules.json' in the tool's sidecar directory; the sidecar copy REPLACES this one wholesale and its use is disclosed in the footprint log.",
+  "version": 1,
+  "rules": [
+    {
+      "id": "win-winsxs",
+      "os": "Windows",
+      "glob": "**/Windows/WinSxS/**",
+      "reason": "Windows component store (WinSxS). Every servicing operation writes and prunes thousands of files here; the same directory produced 54,457 false PII phone matches on this project's own test host, from component build numbers that look like dotted phone numbers."
+    },
+    {
+      "id": "win-temp",
+      "os": "Windows",
+      "glob": "**/Windows/Temp/**",
+      "reason": "System temp directory. High churn from OS and installer activity. NOTE: this is also a common place to hide a file deliberately, which is why it is classified rather than excluded — the facts are all still here."
+    },
+    {
+      "id": "win-softwaredistribution",
+      "os": "Windows",
+      "glob": "**/Windows/SoftwareDistribution/**",
+      "reason": "Windows Update download and staging area, rewritten on every update cycle."
+    },
+    {
+      "id": "win-installer",
+      "os": "Windows",
+      "glob": "**/Windows/Installer/**",
+      "reason": "MSI installer cache, written by every install/repair/uninstall."
+    },
+    {
+      "id": "win-servicing",
+      "os": "Windows",
+      "glob": "**/Windows/servicing/**",
+      "reason": "Windows servicing stack working area."
+    },
+    {
+      "id": "win-package-cache",
+      "os": "Windows",
+      "glob": "**/ProgramData/Package Cache/**",
+      "reason": "Installer package cache for redistributables."
+    },
+    {
+      "id": "win-user-temp",
+      "os": "Windows",
+      "glob": "**/AppData/Local/Temp/**",
+      "reason": "Per-user temp directory. High churn — and, like the system temp directory, a common hiding place, so classified rather than excluded."
+    },
+    {
+      "id": "win-inetcache",
+      "os": "Windows",
+      "glob": "**/AppData/Local/Microsoft/Windows/INetCache/**",
+      "reason": "WinINet content cache, rewritten continuously by any process that fetches over HTTP."
+    },
+    {
+      "id": "win-explorer-thumbs",
+      "os": "Windows",
+      "glob": "**/AppData/Local/Microsoft/Windows/Explorer/**",
+      "reason": "Explorer thumbnail and icon caches, rebuilt automatically. NOTE: thumbcache files can themselves be evidence of a deleted picture — this rule hides the churn from the exhibit, it does not stop the deleted-file modules from reporting a thumbnail hit."
+    },
+    {
+      "id": "mac-caches",
+      "os": "MacOS",
+      "glob": "**/Library/Caches/**",
+      "reason": "macOS per-user and system cache trees, rewritten constantly by the OS and by every app."
+    },
+    {
+      "id": "mac-private-var-folders",
+      "os": "MacOS",
+      "glob": "**/private/var/folders/**",
+      "reason": "Per-user darwin temp/cache containers, high churn and machine-generated names."
+    },
+    {
+      "id": "linux-var-cache",
+      "os": "Linux",
+      "glob": "**/var/cache/**",
+      "reason": "Package-manager and application cache tree."
+    },
+    {
+      "id": "linux-var-tmp",
+      "os": "Linux",
+      "glob": "**/var/tmp/**",
+      "reason": "System temp directory. High churn — classified rather than excluded, for the same hiding-place reason as the Windows temp rules."
+    },
+    {
+      "id": "linux-proc-sys",
+      "os": "Linux",
+      "glob": "**/proc/**",
+      "reason": "Kernel pseudo-filesystem — synthetic entries, not files on the evidence medium."
+    }
+  ]
+}
