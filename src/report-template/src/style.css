@@ -304,25 +304,44 @@ dialog.lightbox::backdrop {
    transform. Hover never overrides the active row's cyan, which is why each selector excludes the
    active classes rather than relying on source order. */
 .nav-flat-link,
-.nav-row-link,
 .nav-child-link,
 .nav-parent-btn {
   border-left: 2px solid transparent;
   transition: background-color 0.18s ease, border-left-color 0.18s ease, color 0.18s ease;
 }
+/* A parent module row is ONE bar containing the chevron button and the label link. Exactly one of
+   them may paint the hover: both are translucent, so letting each paint its own meant the label
+   half sat under two stacked washes and read a visibly darker shade than the chevron half of the
+   same bar. The wrapping row owns it — hovering either child still triggers :hover on the row, so
+   the whole bar lights uniformly. `.nav-row-link` therefore gets no hover background and no
+   left border of its own (an active parent marks the ROW, never the link — see sidebar.js's
+   setActiveView, which is why no active-state exclusion is needed on it either). */
+.nav-row-link {
+  transition: color 0.18s ease;
+}
 .nav-flat-link:hover:not(.nav-integrity-active):not(.nav-child-active),
 .nav-child-link:hover:not(.nav-child-active),
-.nav-parent-btn:hover:not(.nav-parent-active),
-.nav-row-link:hover:not(.nav-child-active):not(.nav-integrity-active) {
+.nav-parent-btn:hover:not(.nav-parent-active) {
   background: rgba(59, 130, 246, 0.14);
   border-left-color: var(--color-border-hover-glow);
+  color: var(--color-text-primary);
+}
+/* The label inside a hovered parent row brightens with the bar, but paints no background of its
+   own — the row underneath is already supplying it. */
+.nav-parent-btn:hover:not(.nav-parent-active) .nav-row-link {
   color: var(--color-text-primary);
 }
 /* Keyboard parity: the same affordance on focus, so tabbing through the nav is as legible as
    pointing at it. */
 .nav-flat-link:focus-visible,
-.nav-row-link:focus-visible,
 .nav-child-link:focus-visible {
+  background: rgba(59, 130, 246, 0.14);
+  border-left-color: var(--color-border-hover-glow);
+  outline: none;
+}
+/* Keyboard-focusing a parent module's label lights the whole bar, for the same one-wash reason as
+   hover — the wash goes on the row, not on the focused link itself. */
+.nav-parent-btn:has(.nav-row-link:focus-visible):not(.nav-parent-active) {
   background: rgba(59, 130, 246, 0.14);
   border-left-color: var(--color-border-hover-glow);
   outline: none;
