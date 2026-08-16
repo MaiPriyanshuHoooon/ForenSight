@@ -201,7 +201,21 @@ internal static class LinuxLiveIocCollector
 
             foreach (var line in content.Split('\n'))
             {
-                var row = LinuxLiveIocParsers.ParseProcNetLine(line, hasState);
+                ProcNetRow? row;
+                try
+                {
+                    row = LinuxLiveIocParsers.ParseProcNetLine(line, hasState);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // §4.3 isolation: one unparseable row must not discard every other socket. An
+                    // IPv6 indexing bug here previously threw past this loop and zeroed the whole
+                    // sub-artifact, so the rows that HAD parsed were lost along with the bad one.
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"Network Connections: one row of '{file}' failed to parse ({ex.GetType().Name}) — " +
+                        "isolated and skipped; every other socket on this host is unaffected.");
+                    continue;
+                }
                 if (row is not { } r)
                     continue;
 

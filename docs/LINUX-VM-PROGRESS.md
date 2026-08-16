@@ -208,12 +208,39 @@ flake.
 - [ ] `linux.artifacts` — recent/mount vs `/etc/fstab`, `findmnt`
 - [ ] **`linux.osmetrics`** — ⚠️ `LinuxOsMetricsCollector` has **never executed anywhere**. Its path
       tripwire test skips off-Linux, so today it proves nothing. Treat as unverified, not working.
-- [ ] `linux.artifacts.lab` — **journald**. ⚠️ `JournaldParser` decodes UNCOMPRESSED objects only and
-      skips LZ4/ZSTD/XZ ones (no offline codec in .NET). journald compresses above a size threshold,
-      so a large shortfall here is expected — the test is whether it is disclosed with counts.
+- [x] `linux.artifacts.lab` — **journald: 9,605 facts, and the predicted "large shortfall" did NOT
+      materialise.** Only **31** DATA objects were LZ4/ZSTD/XZ-compressed and skipped, disclosed with
+      an exact count. **Reconciled: `journalctl -o export | grep -c '^__CURSOR='` = 9,635 vs 9,605
+      collected — a 30-entry gap that the disclosed 31 skipped objects accounts for essentially
+      one-for-one.** 35 MB across 5 journal files. Two further disclosures fired honestly: one file
+      uses systemd's newer **compact** layout (detected and parsed as such, not misread), and one
+      object walk stopped early on an untrustworthy declared size with earlier entries kept.
+      The shortfall worry was right to have and wrong in magnitude — short syslog-style messages fall
+      below journald's compression threshold, which is the common case.
+- [x] `linux.artifacts.lab` — syslog/messages: **7,328 facts vs `wc -l /var/log/syslog` = 7,333**.
+      The 5-line gap is the live file growing between the scan and the count (this session's own
+      commands log to it). `audit.log` legitimately absent — auditd is not installed.
 - [ ] `linux.artifacts.lab` — syslog/messages + audit.log
 - [ ] `crossplatform.deletedfiles` — Linux half
-- [ ] `crossplatform.liveioc` — vs `ss -tunap`, `ps aux`
+- [x] `crossplatform.liveioc` — **Network Connections 0 → 23 facts. Another real bug, and the same
+      invisible class.** `LinuxLiveIocParsers.ParseHexAddressPort` wrote
+      `addrBytes[group + (3 - i)]`, but `group` steps in **hex characters** (0, 8, 16, 24) while
+      `addrBytes` is indexed in **bytes**. IPv4 has a single group at 0, so it was always correct
+      there and the bug never showed; IPv6's third group reaches index **19 of a 16-byte array** and
+      throws `IndexOutOfRangeException`. That exception matched **no catch filter** in
+      `CollectNetworkConnections`, so it escaped the row loop and zeroed the ENTIRE sub-artifact —
+      including the IPv4 rows that had already parsed fine. Every modern Linux host has an IPv6
+      socket, so **Network Connections had never once worked on Linux**; the only trace was a single
+      footprint line reading `Network Connections: skipped — IndexOutOfRangeException`.
+      Fixed the index (`group / 2 + (3 - i)`), added §4.3 per-row isolation so one bad row can never
+      again discard the rest, and bracketed IPv6 as `[::1]:631` — `LiveIocAnalyzer.ParseEndpoint`
+      already prefers the bracketed form, and bare `::1:631` cannot be split unambiguously.
+      **There were NO tests for `LinuxLiveIocParsers` at all**, which is why it survived; added five,
+      built from verbatim `/proc/net/tcp` and `/proc/net/tcp6` lines off the real host.
+      **Reconciled exactly:** 23 facts = `/proc/net` data rows 6+4+8+5; TCP 10 = tcp 6 + tcp6 4;
+      UDP 13 = udp 8 + udp6 5; **7 TCP listeners matching `ss -tln` address-for-address**, including
+      the seeded `0.0.0.0:48080` with its PID resolved. Process Snapshot 297 vs `ps -e` 301 — drift
+      from the scan and the count being separate moments on a live system.
 - [x] `crossplatform.browser` — **0 → 54 facts, reconciled EXACTLY.** Two bugs stacked here: the
       `/root` home-scoping fix above, and a second real gap — **the Linux browser roots only knew the
       classic `~/.config/<browser>` and `~/.mozilla/firefox` paths.** Ubuntu ships Chromium and

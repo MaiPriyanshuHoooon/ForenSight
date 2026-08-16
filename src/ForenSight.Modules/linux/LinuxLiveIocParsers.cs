@@ -81,14 +81,20 @@ internal static class LinuxLiveIocParsers
             {
                 if (!byte.TryParse(addrHex.AsSpan(group + i * 2, 2), System.Globalization.NumberStyles.HexNumber, null, out var b))
                     return null;
-                addrBytes[group + (3 - i)] = b;
+                // group counts HEX CHARS (0,8,16,24); addrBytes is indexed in BYTES, so halve it.
+                // Without /2 an IPv6 address reaches index 19 of a 16-byte array and throws, which
+                // took the whole Network Connections sub-artifact down with it on every Linux host
+                // that has an IPv6 socket. IPv4 has a single group at 0, so it never showed there.
+                addrBytes[group / 2 + (3 - i)] = b;
             }
         }
         if (!ushort.TryParse(portHex, System.Globalization.NumberStyles.HexNumber, null, out var port))
             return null;
 
         var ip = new IPAddress(addrBytes).ToString();
-        return $"{ip}:{port}";
+        // Bracket IPv6 so "host:port" stays unambiguous — bare "::1:631" cannot be split reliably,
+        // and LiveIocAnalyzer.ParseEndpoint already prefers the bracketed form.
+        return addrBytes.Length == 16 ? $"[{ip}]:{port}" : $"{ip}:{port}";
     }
 
     /// <summary>"IP address HW type Flags HW address Mask Device" header, then rows. Flags 0x0
