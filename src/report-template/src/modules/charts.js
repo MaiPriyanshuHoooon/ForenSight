@@ -39,6 +39,20 @@ Chart.register(
   TreemapElement
 );
 
+// Chart.js v4 animates every chart in over ~1s by default, and a view's charts are created the
+// first time that view is built — so clicking a module showed its panel, then left the charts
+// visibly growing in afterwards, which reads as "still loading" rather than as motion. An evidence
+// report is a document to be read, not a dashboard to be watched: the numbers should be on screen
+// the instant the view is. It also cuts the work a view switch costs, since an animating chart
+// re-renders every frame for the whole duration instead of drawing once.
+// Interactivity is untouched — this disables transitions, not tooltips/hover/legend toggling.
+Chart.defaults.animation = false;
+Chart.defaults.animations.colors = false;
+Chart.defaults.animations.x = false;
+Chart.defaults.animations.y = false;
+Chart.defaults.transitions.active.animation.duration = 0;
+Chart.defaults.transitions.resize.animation.duration = 0;
+
 const FONT = "IBM Plex Sans";
 
 // dataviz skill, marks-and-anatomy.md: "Bars → value at the tip." A tiny
