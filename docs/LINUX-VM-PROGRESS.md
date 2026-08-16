@@ -37,6 +37,16 @@ native tool.** Empty-with-no-explanation is `[!]`, not `[x]`.
   thing to test is whether it **discloses** which sources were absent rather than silently returning
   a thin set. This is the exact broken-vs-legitimately-empty trap.
 - `auditd` is not installed, so `LinuxAuditCollector` has nothing to read until it is.
+- ⚠️ **The systemd-era successors to utmp are NOT on this host either — measured, not assumed.**
+  `wtmpdb` (`/var/lib/wtmpdb/wtmp.db`) and `lastlog2` (`/var/lib/lastlog/lastlog2.db`,
+  `/var/lib/lastlog2/lastlog2.db`) are all **MISSING**, and neither package is installed
+  (`dpkg -l | grep -Ei 'wtmpdb|lastlog2'` → empty; `wtmpdb`/`lastlog2`/`last`/`lastb` all absent from
+  PATH). So on Ubuntu 26.04 the only surviving login-record sources are **journald** (`loginctl`,
+  `systemd-logind` session events — 106 in 30 days) and **`/var/log/auth.log`** (47 sshd `Accepted`,
+  matching `journalctl` exactly), plus the now-correctly-parsed but sparse `/var/log/wtmp`.
+  Adding wtmpdb/lastlog2 paths is cheap and correct for the distros that DO ship them (openSUSE,
+  Fedora 41+, Debian trixie with the package), but it **cannot be verified on this host** and would
+  not recover the ~60 missing sessions here — only journald has those.
 
 ## Setup
 
@@ -79,7 +89,26 @@ defect or a test-side Linux assumption. None diagnosed yet.
 
 ## Collectors — each needs real facts reconciled against a native tool
 
-- [ ] `linux.artifacts` — auth/logons vs `journalctl _COMM=sshd` (⚠️ `last` is gone, see above)
+- [x] `linux.artifacts` — **auth/logons (wtmp) — FIXED and reconciled.** The "1 fact, `timestamp_utc:
+      None`, malformed `remote_ip: 0:0:9ecb:800::`" lead was a **real parser bug, not a thin result**:
+      `LinuxAuthCollector` hardcoded `RecordSize = 384`, but glibc's `struct utmp` is **400 bytes on
+      aarch64**. Where glibc defines `__WORDSIZE_TIME64_COMPAT32 == 1` (x86-64, ppc64, s390x)
+      `ut_session`/`ut_tv` stay 32-bit → 384; where it is 0 (aarch64, riscv64, loongarch64) they widen
+      to 64-bit → 400, moving `ut_tv` (340→344) and `ut_addr_v6` (348→360). The class doc had asserted
+      the opposite ("fixed on 64-bit Linux… the FILE FORMAT never changes across architectures").
+      Proof: this host's `/var/log/wtmp` is **1,200 bytes = 3 × 400** (1200 % 384 = 48, so it never
+      divided), and the bogus IPv6 `0:0:9ecb:800::` is literally `ut_tv.tv_usec` (`9e cb 08 00`) read
+      at the wrong offset. Record size is now **detected from the data**, not the host arch — a Lab
+      Mode wtmp may come from a different machine — by scoring each candidate on `ut_type` validity +
+      timestamp plausibility, and the chosen layout is disclosed in `footprint.json`.
+      **Reconciled vs journald `systemd-logind`:** 3 facts, all matching within 2 s —
+      `USER_PROCESS tty2 2026-08-13T21:31:21Z` ↔ `New session '2' … 03:01:19+05:30`;
+      `DEAD_PROCESS 2026-08-16T16:32:55Z`; `USER_PROCESS tty2 2026-08-16T16:34:22Z` ↔
+      `New session '2' … 22:04:21+05:30`.
+      ⚠️ **Coverage gap this exposed, separate from the bug:** wtmp holds ONLY the 2 graphical
+      (tty2/wayland) logins. The ~60 SSH/tty sessions on this host from 14–17 Aug appear **only in
+      journald** — Ubuntu 26.04's utmp deprecation means sshd no longer writes them. wtmp is now
+      parsed correctly but is structurally incomplete on this distro; see the open question below.
 - [ ] `linux.artifacts` — shell history
 - [ ] `linux.artifacts` — persistence (systemd/cron/rc.local/autostart) vs `systemctl list-unit-files`
 - [ ] `linux.artifacts` — SSH keys/config

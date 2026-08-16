@@ -17,7 +17,7 @@ namespace ForenSight.Tests.Functional;
 /// </summary>
 public sealed class LinuxArtifactsTests
 {
-    // ---- LinuxAuthCollector.ParseUtmpRecords (wtmp/btmp/utmp, fixed 384-byte glibc struct utmp) ----
+    // ---- LinuxAuthCollector.ParseUtmpRecords (wtmp/btmp/utmp, 384- or 400-byte glibc struct utmp) ----
 
     [Fact]
     public void ParseUtmpRecords_decodes_a_valid_USER_PROCESS_record()
@@ -72,6 +72,54 @@ public sealed class LinuxArtifactsTests
         Assert.Equal(2, records.Count);
         Assert.Equal(1_600_000_000, records[0].TvSec);
         Assert.Equal(1_600_000_100, records[1].TvSec);
+    }
+
+    [Fact]
+    public void ParseUtmpRecords_decodes_the_400_byte_aarch64_layout_without_being_told_the_arch()
+    {
+        // Regression: hardcoded 384 misaligned every record on the real Ubuntu 26.04 ARM64 host, whose 1,200-byte wtmp is 3x400.
+        var buf = BuildUtmpRecord64(type: 7, pid: 2912, line: "tty2", user: "priyanshu", host: "local",
+            session: 42, tvSec: 1_786_074_537, addr: new byte[] { 10, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+
+        Assert.Equal(400, LinuxAuthCollector.DetectRecordSize(buf));
+        var r = Assert.Single(LinuxAuthCollector.ParseUtmpRecords(buf));
+        Assert.Equal(7, r.Type);
+        Assert.Equal(2912, r.Pid);
+        Assert.Equal("tty2", r.Line);
+        Assert.Equal("priyanshu", r.User);
+        Assert.Equal("local", r.Host);
+        Assert.Equal(42, r.Session);
+        Assert.Equal(1_786_074_537, r.TvSec);
+        Assert.Equal("10.0.0.5", r.Address);
+    }
+
+    [Fact]
+    public void DetectRecordSize_still_picks_384_for_an_x86_64_written_buffer()
+    {
+        // 9,600 = 25x384 = 24x400, so divisibility cannot disambiguate and the timestamp check has to carry it.
+        var buf = Enumerable.Range(0, 25)
+            .SelectMany(i => BuildUtmpRecord(7, 1000 + i, "pts/0", "alice", "10.0.0.5", i, 1_700_000_000 + i))
+            .ToArray();
+
+        Assert.Equal(9600, buf.Length);
+        Assert.Equal(0, buf.Length % 400); // divides evenly both ways
+        Assert.Equal(384, LinuxAuthCollector.DetectRecordSize(buf));
+        Assert.Equal(25, LinuxAuthCollector.ParseUtmpRecords(buf).Count);
+    }
+
+    private static byte[] BuildUtmpRecord64(short type, int pid, string line, string user, string host, long session, long tvSec, byte[]? addr = null)
+    {
+        var buf = new byte[400];
+        BinaryPrimitives.WriteInt16LittleEndian(buf, type);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(4), pid);
+        WriteCString(buf.AsSpan(8, 32), line);
+        WriteCString(buf.AsSpan(44, 32), user);
+        WriteCString(buf.AsSpan(76, 256), host);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(336), session);
+        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(344), tvSec);
+        if (addr is not null)
+            addr.CopyTo(buf.AsSpan(360, 16));
+        return buf;
     }
 
     private static byte[] BuildUtmpRecord(short type, int pid, string line, string user, string host, int session, long tvSec, byte[]? addr = null)

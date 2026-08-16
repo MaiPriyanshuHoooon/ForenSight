@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using ForenSight.Core;
@@ -14,10 +15,13 @@ namespace ForenSight.Modules.Linux;
 /// <c>lastlog</c> (fixed-size binary-per-UID record), and <c>auth.log</c>/<c>secure</c>
 /// (Debian-family vs. RHEL-family plain-text login+sudo logs — both checked, distro varies).
 ///
-/// glibc's <c>struct utmp</c> on 64-bit Linux is a stable, well-documented 384-byte fixed layout
-/// (deliberately kept 32-bit-compatible even on 64-bit builds so the wtmp FILE FORMAT never changes
-/// across architectures — see glibc's <c>bits/utmp.h</c>): a bounded, hand-rollable format in the
-/// same spirit as <c>UsnJrnl</c>/<c>ShimcacheParser</c> (fixed-size binary struct, no vetted-library
+/// glibc's <c>struct utmp</c> is a fixed layout whose SIZE varies by architecture: 384 bytes where
+/// <c>__WORDSIZE_TIME64_COMPAT32 == 1</c> (x86-64, ppc64, s390x) and 400 where it is 0 (aarch64,
+/// riscv64, loongarch64), which widens <c>ut_session</c>/<c>ut_tv</c> to 64-bit and moves
+/// <c>ut_tv</c>/<c>ut_addr_v6</c> — see glibc's <c>bits/utmp.h</c>. Both are handled, detected from
+/// the data (<see cref="DetectRecordSize"/>) not from the host arch, since a Lab Mode wtmp may have
+/// been written on a different machine than the one parsing it. Still a bounded, hand-rollable
+/// format in the spirit of <c>UsnJrnl</c>/<c>ShimcacheParser</c> (fixed-size binary struct, no vetted-library
 /// gap to fill). Every parser here is bounds-checked and isolates one corrupt/truncated record
 /// without discarding records already parsed (§4.3 — this is attacker-controlled seized-device data).
 /// wtmp and btmp share the identical on-disk record layout (btmp records failed logins with the same
@@ -28,7 +32,8 @@ internal static class LinuxAuthCollector
     private const string SubUtmp = "Auth / Logons (wtmp/btmp/utmp)";
     private const string SubLastlog = "Last Login (lastlog)";
     private const string SubAuthLog = "Auth/Sudo Log";
-    private const int RecordSize = 384; // glibc struct utmp, fixed on 64-bit Linux (see class doc)
+    private const int RecordSize32 = 384; // glibc struct utmp where __WORDSIZE_TIME64_COMPAT32 == 1 (x86-64)
+    private const int RecordSize64 = 400; // ... == 0 (aarch64/riscv64): 64-bit ut_session + ut_tv
     private const int LastlogRecordSize = 292; // int32 ll_time + char[32] ll_line + char[256] ll_host
     private const int MaxRecords = 200_000; // defensive cap; a real wtmp/btmp runs to low thousands
     private const int MaxLogLines = 20_000;
@@ -67,10 +72,15 @@ internal static class LinuxAuthCollector
         if (bytes is null)
             return Array.Empty<Fact>();
 
+        var recordSize = DetectRecordSize(bytes);
         var records = ParseUtmpRecords(bytes);
-        if (bytes.Length % RecordSize != 0)
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{SubUtmp}: '{path}' parsed as the {recordSize}-byte glibc struct utmp layout " +
+            $"({(recordSize == RecordSize64 ? "64-bit ut_session/ut_tv — aarch64/riscv64-class writer" : "32-bit ut_session/ut_tv — x86-64-class writer")}), " +
+            $"detected from the record contents, not from this host's architecture.");
+        if (bytes.Length % recordSize != 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubUtmp}: '{path}' length ({bytes.Length:N0} bytes) is not a multiple of the {RecordSize}-byte " +
+                $"{SubUtmp}: '{path}' length ({bytes.Length:N0} bytes) is not a multiple of the {recordSize}-byte " +
                 "record size — trailing partial record, if any, was discarded rather than guessed at.");
 
         return records.Take(MaxRecords).Select(r => ToFact(moduleId, sourceKind, path, r)).ToList();
@@ -80,18 +90,62 @@ internal static class LinuxAuthCollector
         short Type, int Pid, string Line, string Id, string User, string Host,
         int Session, long TvSec, string? Address);
 
+    /// <summary>Picks the <c>struct utmp</c> layout a buffer was actually written with. Both sizes
+    /// share an identical 0..332 prefix, so the discriminator is <c>ut_tv.tv_sec</c> — read at the
+    /// wrong offset it lands in <c>ut_host</c> padding or <c>ut_addr_v6</c> and yields an absurd
+    /// epoch. Scores each candidate on records having a valid <c>ut_type</c> AND a sane timestamp.</summary>
+    internal static int DetectRecordSize(ReadOnlySpan<byte> buf)
+    {
+        var native = NativeRecordSize();
+        // Native first so it wins ties, e.g. an all-zero or single-record buffer.
+        Span<int> candidates = stackalloc int[2] { native, native == RecordSize32 ? RecordSize64 : RecordSize32 };
+        long floor = new DateTimeOffset(1990, 1, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        long ceiling = DateTimeOffset.UtcNow.AddYears(1).ToUnixTimeSeconds();
+
+        int best = native, bestScore = -1;
+        foreach (var size in candidates)
+        {
+            if (buf.Length < size)
+                continue;
+            int score = 0;
+            for (int i = 0; i < buf.Length / size; i++)
+            {
+                var rec = buf.Slice(i * size, size);
+                short type = BinaryPrimitives.ReadInt16LittleEndian(rec);
+                long tvSec = ReadTvSec(rec, size);
+                if (type >= 0 && type <= 9 && tvSec >= floor && tvSec <= ceiling)
+                    score++;
+            }
+            // An exact fit corroborates, but counts for less than a single plausible timestamp.
+            if (buf.Length % size == 0)
+                score++;
+            if (score > bestScore)
+                (best, bestScore) = (size, score);
+        }
+        return best;
+    }
+
+    // .NET 8's Architecture enum has no RiscV64 member, so Arm64 is the only 400-byte case it names.
+    private static int NativeRecordSize() =>
+        RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? RecordSize64 : RecordSize32;
+
+    // ut_tv.tv_sec: int32 at 340 in the 384-byte layout, int64 at 344 in the 400-byte one.
+    private static long ReadTvSec(ReadOnlySpan<byte> rec, int recordSize) => recordSize == RecordSize64
+        ? BinaryPrimitives.ReadInt64LittleEndian(rec[344..])
+        : BinaryPrimitives.ReadInt32LittleEndian(rec[340..]);
+
     /// <summary>Pure, no-I/O parser over a raw wtmp/btmp/utmp byte buffer — unit-testable against
-    /// synthetic 384-byte records (valid, truncated-tail, and a corrupt record isolated between two
-    /// valid ones). Never throws: an individual record slot that can't be decoded is skipped, the
-    /// walk continues at the next fixed-size boundary (fixed-size records mean "corruption" can only
-    /// mean bad field content, not a shifted stream — still isolated defensively per §4.3).</summary>
+    /// synthetic records in either layout (valid, truncated-tail, and a corrupt record isolated
+    /// between two valid ones). Never throws: a slot that can't be decoded is skipped and the walk
+    /// continues at the next fixed-size boundary, isolated defensively per §4.3.</summary>
     internal static List<UtmpRecord> ParseUtmpRecords(ReadOnlySpan<byte> buf)
     {
         var result = new List<UtmpRecord>();
-        int count = buf.Length / RecordSize;
+        int recordSize = DetectRecordSize(buf);
+        int count = buf.Length / recordSize;
         for (int i = 0; i < count && result.Count < MaxRecords; i++)
         {
-            var rec = buf.Slice(i * RecordSize, RecordSize);
+            var rec = buf.Slice(i * recordSize, recordSize);
             try
             {
                 short type = BinaryPrimitives.ReadInt16LittleEndian(rec);
@@ -100,9 +154,10 @@ internal static class LinuxAuthCollector
                 string id = ReadCString(rec.Slice(40, 4));
                 string user = ReadCString(rec.Slice(44, 32));
                 string host = ReadCString(rec.Slice(76, 256));
+                // ut_session is int64@336 in the 400-byte layout, but little-endian makes its low half read identically.
                 int session = BinaryPrimitives.ReadInt32LittleEndian(rec[336..]);
-                long tvSec = BinaryPrimitives.ReadInt32LittleEndian(rec[340..]);
-                var addrBytes = rec.Slice(348, 16);
+                long tvSec = ReadTvSec(rec, recordSize);
+                var addrBytes = rec.Slice(recordSize == RecordSize64 ? 360 : 348, 16);
                 string? address = FormatAddress(addrBytes);
 
                 // A fully-zero slot (EMPTY type, no user/line/pid) is a never-used or wiped entry —
