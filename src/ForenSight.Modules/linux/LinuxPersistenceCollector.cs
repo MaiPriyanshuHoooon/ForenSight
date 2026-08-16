@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Linux;
 
@@ -31,32 +32,43 @@ internal static class LinuxPersistenceCollector
             return Array.Empty<Fact>();
 
         var facts = new List<Fact>();
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-        facts.AddRange(ScanSystemdDir(moduleId, context, "system", "/etc/systemd/system"));
-        if (!string.IsNullOrEmpty(home))
-            facts.AddRange(ScanSystemdDir(moduleId, context, "user", Path.Combine(home, ".config", "systemd", "user")));
-        facts.AddRange(ScanSystemdDir(moduleId, context, "vendor", "/lib/systemd/system"));
-        facts.AddRange(ScanSystemdDir(moduleId, context, "vendor", "/usr/lib/systemd/system"));
+        // /lib is a symlink to usr/lib on every usr-merged distro, so these last two are the SAME
+        // directory — deduped by canonical path (see LinuxPaths), exactly as the cron scan already did.
+        var seenUnitDirs = new HashSet<string>(StringComparer.Ordinal);
+        facts.AddRange(ScanSystemdDir(moduleId, context, "system", "/etc/systemd/system", seenUnitDirs));
+        facts.AddRange(ScanSystemdDir(moduleId, context, "vendor", "/lib/systemd/system", seenUnitDirs));
+        facts.AddRange(ScanSystemdDir(moduleId, context, "vendor", "/usr/lib/systemd/system", seenUnitDirs));
 
         facts.AddRange(ScanCron(moduleId, context));
         facts.AddRange(ScanRcLocal(moduleId, context));
 
-        if (!string.IsNullOrEmpty(home))
+        // Per-user systemd units and XDG autostart entries are the two persistence mechanisms a
+        // NON-root attacker can plant, so scanning only the current home is exactly backwards: under
+        // sudo (this tool's only supported mode) that home is /root, which owns neither. Measured on
+        // the real Ubuntu 26.04 host — two identical seeded autostart backdoors, one per user home,
+        // and only whichever home HOME happened to point at was ever reported.
+        foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
+        {
+            facts.AddRange(ScanSystemdDir(moduleId, context, "user", Path.Combine(home, ".config", "systemd", "user"), seenUnitDirs));
             facts.AddRange(ScanAutostart(moduleId, context, Path.Combine(home, ".config", "autostart")));
+        }
 
         return facts;
     }
 
     // ---- systemd unit files (INI) ---------------------------------------------------------------
 
-    private static IReadOnlyList<Fact> ScanSystemdDir(string moduleId, CollectionContext context, string scope, string dir)
+    private static IReadOnlyList<Fact> ScanSystemdDir(
+        string moduleId, CollectionContext context, string scope, string dir, HashSet<string> seenDirs)
     {
         IReadOnlyList<string> files;
         try
         {
             if (!Directory.Exists(dir))
                 return Array.Empty<Fact>();
+            if (!seenDirs.Add(LinuxPaths.Canonicalize(dir)))
+                return Array.Empty<Fact>(); // already scanned via another candidate path to the same real directory
             // Targeted enumeration of ONE known artifact directory (top-level only — systemd nests
             // .wants/ symlink subdirectories that are runtime-enablement state, not on-disk unit
             // definitions, so out of scope here), not a sequential full-disk crawl.
@@ -128,8 +140,7 @@ internal static class LinuxPersistenceCollector
         {
             if (!Directory.Exists(dir))
                 return Array.Empty<Fact>();
-            var real = new DirectoryInfo(dir).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? Path.GetFullPath(dir);
-            if (!seenDirs.Add(real))
+            if (!seenDirs.Add(LinuxPaths.Canonicalize(dir)))
                 return Array.Empty<Fact>(); // already scanned via another candidate path to the same real directory
             files = Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly).Take(MaxFilesPerDir).ToList();
         }

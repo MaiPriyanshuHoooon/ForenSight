@@ -221,6 +221,16 @@ internal static class LinuxOsMetricsCollector
         if (vendor is null && uuid is null && cpu is null)
             return Array.Empty<Fact>();
 
+        if (cpu is not null && cpu.GetValueOrDefault("model name") is null)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Hardware Footprint: /proc/cpuinfo on this host exposes NO 'model name' field — that field is " +
+                "x86-specific, and aarch64/arm, ppc64 and riscv each name the CPU differently (or, on ARM64, not " +
+                "at all: only numeric 'CPU implementer'/'CPU part' IDs). 'cpu_type' was resolved from this host's " +
+                "own architecture-appropriate fields instead. On ARM64 the reported value decodes the implementer " +
+                "vendor and quotes the raw part ID verbatim — this build carries no per-vendor part-number table, " +
+                "so the specific core name (e.g. 'Cortex-A72') is NOT resolved and the hex part ID must be looked " +
+                "up externally.");
+
         return new List<Fact>
         {
             new(moduleId, "Hardware Footprint", FactClassification.SystemContextMetric,
@@ -235,7 +245,7 @@ internal static class LinuxOsMetricsCollector
                     ["bios_vendor"] = Clean(ReadFirstLine($"{dmi}/bios_vendor")),
                     ["bios_version"] = Clean(ReadFirstLine($"{dmi}/bios_version")),
                     ["bios_release_date"] = Clean(ReadFirstLine($"{dmi}/bios_date")),
-                    ["cpu_type"] = Clean(cpu?.GetValueOrDefault("model name")),
+                    ["cpu_type"] = Clean(DescribeCpu(cpu)),
                     ["physical_memory"] = Clean(mem?.GetValueOrDefault("MemTotal")),
                     ["ceiling"] = "DMI values are what the FIRMWARE reports — a virtual machine reports its " +
                                   "hypervisor's synthetic values here, not physical hardware.",
@@ -493,6 +503,49 @@ internal static class LinuxOsMetricsCollector
         return sb.ToString();
 
         static bool IsOctal(char c) => c is >= '0' and <= '7';
+    }
+
+    /// <summary>ARM64 <c>CPU implementer</c> codes, from the kernel's own list
+    /// (arch/arm64/kernel/cpuinfo.c). Implementer alone is short, stable and universal; the per-vendor
+    /// <c>CPU part</c> tables are large, vendor-specific and constantly growing, so the part ID is
+    /// reported raw instead (ponytail: add a part table if a case ever turns on the exact core name).</summary>
+    private static readonly Dictionary<string, string> ArmImplementers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["0x41"] = "ARM Ltd.", ["0x42"] = "Broadcom", ["0x43"] = "Cavium/Marvell", ["0x44"] = "DEC",
+        ["0x46"] = "Fujitsu", ["0x48"] = "HiSilicon", ["0x49"] = "Infineon", ["0x4d"] = "Motorola/Freescale",
+        ["0x4e"] = "NVIDIA", ["0x50"] = "Applied Micro/Ampere", ["0x51"] = "Qualcomm", ["0x53"] = "Samsung",
+        ["0x56"] = "Marvell", ["0x61"] = "Apple", ["0x66"] = "Faraday", ["0x69"] = "Intel",
+        ["0x6d"] = "Microsoft", ["0x70"] = "Phytium", ["0xc0"] = "Ampere",
+    };
+
+    /// <summary>
+    /// Resolves the CPU name from /proc/cpuinfo across architectures. <c>model name</c> is an
+    /// <b>x86-only</b> field: aarch64 emits no CPU-name field whatsoever (only numeric
+    /// <c>CPU implementer</c>/<c>CPU part</c>), ppc64 uses <c>cpu</c>, riscv uses <c>uarch</c>. Reading
+    /// <c>model name</c> alone therefore left <c>cpu_type</c> blank on every ARM64 host — Raspberry Pi,
+    /// AWS Graviton, Ampere, Apple-Silicon VMs — and a blank field in an evidence report is
+    /// indistinguishable from an unreadable /proc/cpuinfo. Verified on a real aarch64 Ubuntu 26.04 host
+    /// whose cpuinfo carries implementer 0x61 and no name field at all.
+    /// </summary>
+    internal static string? DescribeCpu(Dictionary<string, string>? cpu)
+    {
+        if (cpu is null)
+            return null;
+
+        // Architecture-specific CPU-NAME fields, most-specific first. Deliberately excludes ARM's
+        // "Model"/"Hardware" — those name the BOARD/SoC, not the CPU, and belong in model_name.
+        foreach (var key in new[] { "model name", "cpu model", "cpu", "uarch" })
+            if (cpu.GetValueOrDefault(key) is { Length: > 0 } named)
+                return named;
+
+        var implementer = cpu.GetValueOrDefault("CPU implementer");
+        if (implementer is null)
+            return null;
+
+        var part = cpu.GetValueOrDefault("CPU part");
+        var vendor = ArmImplementers.GetValueOrDefault(implementer);
+        return $"{vendor ?? "unknown vendor"} (ARM implementer {implementer}" +
+               (part is null ? ")" : $", part {part})");
     }
 
     private static string? UnixSecondsToUtc(string? value) =>

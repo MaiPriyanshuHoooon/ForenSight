@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Linux;
 
@@ -32,14 +33,19 @@ internal static class LinuxRecentMountCollector
             return Array.Empty<Fact>();
 
         var facts = new List<Fact>();
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (!string.IsNullOrEmpty(home))
+
+        // recently-used.xbel is PER-USER: under sudo the current home is /root, which has no desktop
+        // session and therefore no recent-files list at all, so every real user's opened-document
+        // history was being missed. Same shared home enumerator every other home-rooted collector uses.
+        var homes = BrowserHomes.ResolveHomeDirectories(moduleId, context);
+        foreach (var home in homes)
+        {
             facts.AddRange(CollectRecentlyUsed(moduleId, context, Path.Combine(home, ".local", "share", "recently-used.xbel")));
+            NoteGvfsDeferred(moduleId, context, home);
+        }
 
         facts.AddRange(CollectFstab(moduleId, context));
         facts.AddRange(CollectPasswdAndGroup(moduleId, context));
-
-        NoteGvfsDeferred(moduleId, context, home);
         return facts;
     }
 

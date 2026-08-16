@@ -224,6 +224,71 @@ public sealed class OsMetricsCollectorTests
         Assert.Equal("install ok installed", facts[0].Fields["status"]);
     }
 
+    [Fact]
+    public void Cpu_name_resolves_on_arm_ppc_and_riscv_cpuinfo_layouts_not_just_x86()
+    {
+        // Verbatim field sets off real hosts: "model name" exists ONLY on x86, so the ARM64 case is
+        // the one that silently produced a blank cpu_type before.
+        var x86 = Cpuinfo(("model name", "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz"), ("vendor_id", "GenuineIntel"));
+        var arm = Cpuinfo(("BogoMIPS", "48.00"), ("CPU implementer", "0x61"), ("CPU part", "0x000"));
+        var armUnknownVendor = Cpuinfo(("CPU implementer", "0xff"));
+        var ppc = Cpuinfo(("cpu", "POWER9, altivec supported"));
+        var riscv = Cpuinfo(("uarch", "sifive,u74-mc"));
+
+        Assert.Equal("Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz", LinuxOsMetricsCollector.DescribeCpu(x86));
+        Assert.Equal("Apple (ARM implementer 0x61, part 0x000)", LinuxOsMetricsCollector.DescribeCpu(arm));
+        Assert.Equal("unknown vendor (ARM implementer 0xff)", LinuxOsMetricsCollector.DescribeCpu(armUnknownVendor));
+        Assert.Equal("POWER9, altivec supported", LinuxOsMetricsCollector.DescribeCpu(ppc));
+        Assert.Equal("sifive,u74-mc", LinuxOsMetricsCollector.DescribeCpu(riscv));
+
+        // No recognisable field at all stays null — honestly unknown, not a fabricated value.
+        Assert.Null(LinuxOsMetricsCollector.DescribeCpu(Cpuinfo(("processor", "0"))));
+        Assert.Null(LinuxOsMetricsCollector.DescribeCpu(null));
+    }
+
+    /// <summary>Tripwire: on a real Linux host /proc/cpuinfo must actually yield a CPU name. Blank here
+    /// is the broken-vs-legitimately-empty trap — a real CPU always has an identity.</summary>
+    [Fact]
+    public void Real_linux_host_cpuinfo_actually_yields_a_cpu_name()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        var cpu = File.ReadLines("/proc/cpuinfo")
+            .Select(l => l.Split(':', 2))
+            .Where(p => p.Length == 2 && p[0].Trim().Length > 0)
+            .GroupBy(p => p[0].Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First()[1].Trim(), StringComparer.OrdinalIgnoreCase);
+
+        Assert.False(string.IsNullOrWhiteSpace(LinuxOsMetricsCollector.DescribeCpu(cpu)),
+            "cpu_type resolved to blank against this host's real /proc/cpuinfo — the collector is not " +
+            "reading a field this architecture actually emits.");
+    }
+
+    /// <summary>Tripwire for the usr-merge double-count: /lib and /usr/lib are the SAME directory on
+    /// every mainstream distro, and resolving only the final path component does not reveal it — which
+    /// is how 620 systemd-unit facts were reported where 319 units exist.</summary>
+    [Fact]
+    public void Usr_merged_lib_paths_canonicalize_to_one_directory()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        if (new DirectoryInfo("/lib").ResolveLinkTarget(returnFinalTarget: true) is null)
+            return; // a genuinely non-usr-merged host: nothing to dedupe
+
+        Assert.Equal(LinuxPaths.Canonicalize("/usr/lib/systemd/system"),
+                     LinuxPaths.Canonicalize("/lib/systemd/system"));
+
+        // Distinct directories must still compare distinct — a canonicalizer that collapses
+        // everything would silently drop real artifacts.
+        Assert.NotEqual(LinuxPaths.Canonicalize("/etc/systemd/system"),
+                        LinuxPaths.Canonicalize("/usr/lib/systemd/system"));
+
+        // A path that does not exist must not throw and must round-trip unchanged.
+        Assert.Equal("/no/such/dir/here", LinuxPaths.Canonicalize("/no/such/dir/here"));
+    }
+
+    private static Dictionary<string, string> Cpuinfo(params (string Key, string Value)[] fields) =>
+        fields.ToDictionary(f => f.Key, f => f.Value, StringComparer.OrdinalIgnoreCase);
+
     [Theory]
     [InlineData(@"/mnt/share", "/mnt/share")]
     [InlineData(@"/mnt/my\040share", "/mnt/my share")]

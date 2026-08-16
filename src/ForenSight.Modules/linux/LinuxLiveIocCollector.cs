@@ -314,19 +314,13 @@ internal static class LinuxLiveIocCollector
     private static IReadOnlyList<Fact> CollectPersistence(string moduleId, CollectionContext context)
     {
         var facts = new List<Fact>();
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var seenDirs = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var dir in new[] { "/etc/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system" })
-            facts.AddRange(ScanUnitLikeFiles(moduleId, context, dir, "*.service", "Systemd Unit", "ExecStart="));
-        if (!string.IsNullOrEmpty(home))
-            facts.AddRange(ScanUnitLikeFiles(moduleId, context,
-                System.IO.Path.Combine(home, ".config", "systemd", "user"), "*.service", "Systemd Unit (user)", "ExecStart="));
+            facts.AddRange(ScanUnitLikeFiles(moduleId, context, dir, "*.service", "Systemd Unit", "ExecStart=", seenDirs));
 
         foreach (var dir in new[] { "/etc/xdg/autostart" })
-            facts.AddRange(ScanUnitLikeFiles(moduleId, context, dir, "*.desktop", "Autostart .desktop", "Exec="));
-        if (!string.IsNullOrEmpty(home))
-            facts.AddRange(ScanUnitLikeFiles(moduleId, context,
-                System.IO.Path.Combine(home, ".config", "autostart"), "*.desktop", "Autostart .desktop", "Exec="));
+            facts.AddRange(ScanUnitLikeFiles(moduleId, context, dir, "*.desktop", "Autostart .desktop", "Exec=", seenDirs));
 
         facts.AddRange(ScanCronFile(moduleId, context, "/etc/crontab"));
         facts.AddRange(ScanCronDir(moduleId, context, "/etc/cron.d"));
@@ -334,19 +328,33 @@ internal static class LinuxLiveIocCollector
             facts.AddRange(ScanCronDir(moduleId, context, dir));
         facts.AddRange(ScanCronFile(moduleId, context, "/etc/rc.local"));
 
-        if (!string.IsNullOrEmpty(home))
+        // Every per-user persistence root, for EVERY user — under sudo the current home is /root,
+        // which holds none of a suspect's user-level units, autostart entries or shell profiles.
+        foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
+        {
+            facts.AddRange(ScanUnitLikeFiles(moduleId, context,
+                System.IO.Path.Combine(home, ".config", "systemd", "user"), "*.service", "Systemd Unit (user)", "ExecStart=", seenDirs));
+            facts.AddRange(ScanUnitLikeFiles(moduleId, context,
+                System.IO.Path.Combine(home, ".config", "autostart"), "*.desktop", "Autostart .desktop", "Exec=", seenDirs));
             foreach (var name in new[] { ".bashrc", ".bash_profile", ".profile", ".zshrc" })
                 facts.AddRange(ScanShellProfile(moduleId, context, System.IO.Path.Combine(home, name), home));
+        }
 
         return facts;
     }
 
-    private static IEnumerable<Fact> ScanUnitLikeFiles(string moduleId, CollectionContext context, string dir, string pattern, string type, string execPrefix)
+    private static IEnumerable<Fact> ScanUnitLikeFiles(
+        string moduleId, CollectionContext context, string dir, string pattern, string type, string execPrefix,
+        HashSet<string> seenDirs)
     {
         IReadOnlyList<string> files;
         try
         {
             if (!Directory.Exists(dir))
+                yield break;
+            // /lib and /usr/lib are the same directory on every usr-merged distro — without this the
+            // same vendor units are reported twice (see LinuxPaths).
+            if (!seenDirs.Add($"{pattern}\0{LinuxPaths.Canonicalize(dir)}"))
                 yield break;
             files = Directory.GetFiles(dir, pattern);
         }

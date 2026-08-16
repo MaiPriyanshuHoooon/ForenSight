@@ -57,20 +57,16 @@ public sealed class LinuxArtifactsModule : ICollectorModule
             "rpmdb.sqlite database). Not hidden; this is the expected, disclosed fallback per " +
             "'s honest-footprint-disclosure rule.");
 
-        // M5: Shell History/SSH/Persistence's per-user roots (systemd user units, XDG autostart)/
-        // Recent-Mount's recently-used.xbel all resolve SpecialFolder.UserProfile — the CURRENT
-        // user's home only. Other local accounts' home directories on this host are NOT enumerated
-        // this round. Disclosed rather than silently implying full-host coverage.
-        // ponytail: the "right" fix is lifting RunKeysCollector's multi-profile Users-root-walk
-        // pattern into a shared home-directory enumerator and looping every sub-collector over it —
-        // deliberately scoped down to a disclosure this round given the number of higher-severity
-        // findings in the same review pass; upgrade if multi-user coverage becomes evidentially
-        // load-bearing on a real multi-account target.
+        // The ponytail marker that used to sit here predicted this exact ceiling and it was reached:
+        // every per-user root now loops the shared BrowserHomes enumerator instead of the current
+        // user's home. Measured on the real host — two seeded XDG-autostart backdoors, one per user
+        // home, of which the old single-home scope reported only one.
         context.Footprint.Record(FootprintKind.Other, Id,
-            "Linux Live Artifacts: Shell-History/SSH/Persistence's per-user paths/Recent-Mount's " +
-            "recently-used.xbel are scoped to the CURRENT user's home directory only — other local " +
-            "accounts on this host are NOT enumerated this round. Do not read this module's output " +
-            "as full-host coverage.");
+            "Linux Live Artifacts: Shell-History, SSH, Persistence's per-user roots (systemd user " +
+            "units, XDG autostart, shell profiles) and Recent-Mount's recently-used.xbel are scoped " +
+            "to EVERY user home resolved from the OS user list, not just the running user's — see " +
+            "the 'Home directory discovery' entries above for the homes actually enumerated. An " +
+            "account whose home directory has been deleted leaves no per-user artifacts to read.");
 
         var facts = new List<Fact>();
 
