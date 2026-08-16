@@ -296,6 +296,38 @@ dialog.lightbox::backdrop {
   color: var(--color-text-primary);
 }
 
+/* §5 hover feedback for sidebar rows. Deliberately NOT the shared `.hover-glow`: that one lifts
+   its element 2px and paints a 32px/56px bloom, which is right for a detached card but makes a
+   dense list of nav rows jump and smear into its neighbours. This is the same identity — blue
+   hover, cyan reserved for active (§4) — at nav scale: a wash, a blue left rule that occupies the
+   SAME 2px the active cyan rule uses so nothing shifts when a row becomes active, and no
+   transform. Hover never overrides the active row's cyan, which is why each selector excludes the
+   active classes rather than relying on source order. */
+.nav-flat-link,
+.nav-row-link,
+.nav-child-link,
+.nav-parent-btn {
+  border-left: 2px solid transparent;
+  transition: background-color 0.18s ease, border-left-color 0.18s ease, color 0.18s ease;
+}
+.nav-flat-link:hover:not(.nav-integrity-active):not(.nav-child-active),
+.nav-child-link:hover:not(.nav-child-active),
+.nav-parent-btn:hover:not(.nav-parent-active),
+.nav-row-link:hover:not(.nav-child-active):not(.nav-integrity-active) {
+  background: rgba(59, 130, 246, 0.14);
+  border-left-color: var(--color-border-hover-glow);
+  color: var(--color-text-primary);
+}
+/* Keyboard parity: the same affordance on focus, so tabbing through the nav is as legible as
+   pointing at it. */
+.nav-flat-link:focus-visible,
+.nav-row-link:focus-visible,
+.nav-child-link:focus-visible {
+  background: rgba(59, 130, 246, 0.14);
+  border-left-color: var(--color-border-hover-glow);
+  outline: none;
+}
+
 /* View-switching content pane (§4): exactly one view renders on screen at a
    time. Print overrides this — see @media print below. A plain class, not
    `[hidden]`: Tailwind Preflight's `[hidden]{display:none!important}` (in

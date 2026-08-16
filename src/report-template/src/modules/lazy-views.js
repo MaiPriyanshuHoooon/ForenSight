@@ -12,9 +12,15 @@
 // anything still unbuilt synchronously — so the structural completeness invariant never breaks,
 // it just stops being paid for up front on the 99% of views nobody opens in a given sitting.
 
-/** Builds up to a few views per idle slot rather than one huge batch, so a long idle callback
- * doesn't itself become a jank spike on a slower machine. */
-const BUILDS_PER_IDLE_SLOT = 3;
+/** ONE view per idle slot. This was 3, which made the background fill itself the thing that
+ * blocked clicks: a slot could spend a few hundred ms building three views back to back, and a
+ * sidebar click landing mid-batch could not be handled until the whole batch finished — the user
+ * saw a dead sidebar while the page was, from its own point of view, idle. The `didTimeout ||`
+ * guard below compounded it, because the non-requestIdleCallback fallback path always reports
+ * `didTimeout: true` and so ignored the remaining-time budget entirely. Filling one view per slot
+ * takes longer to warm the whole report but never holds the main thread long enough to be felt,
+ * and on-demand builds (router.js) already cover whatever the user reaches first. */
+const BUILDS_PER_IDLE_SLOT = 1;
 
 export function createLazyViewBuilder() {
   const pending = new Map();

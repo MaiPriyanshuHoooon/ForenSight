@@ -31,7 +31,14 @@ export function initRouter({ viewIds, defaultViewId, onChange, ensureBuilt }) {
 
   function apply() {
     const activeId = resolveId();
-    ensureBuilt?.(activeId);
+
+    // Selection feedback is painted BEFORE the view is built, never after. `ensureBuilt` is a
+    // synchronous DOM build, and the browser cannot paint anything until the whole event handler
+    // returns — so building first meant a sidebar click sat with no visible response at all for
+    // the duration of the build, then the highlight and the content appeared together. The nav
+    // highlight itself is trivial (a few class toggles); it was only ever late because it queued
+    // behind the build. Moving it first costs nothing and makes the click feel instant.
+    onChange(activeId);
     for (const id of viewIds) {
       const section = document.getElementById(`view-${id}`);
       if (!section) continue;
@@ -56,7 +63,13 @@ export function initRouter({ viewIds, defaultViewId, onChange, ensureBuilt }) {
     // background above the new view's heading, sometimes pushing the
     // heading below the fold entirely. Every view swap resets to the top.
     document.getElementById("content-pane")?.scrollTo(0, 0);
-    onChange(activeId);
+
+    // Build the view's content only AFTER the browser has painted the new selection. A rAF
+    // callback still runs before that frame's paint, so the build is handed to a macrotask from
+    // inside it — that lands after the paint, which is the whole point. An unbuilt view is briefly
+    // empty (one frame plus its build), which is far better than the click appearing to do nothing.
+    // `ensureBuilt` is idempotent, so an already-built view just no-ops here.
+    if (ensureBuilt) requestAnimationFrame(() => setTimeout(() => ensureBuilt(activeId), 0));
   }
 
   window.addEventListener("hashchange", apply);
