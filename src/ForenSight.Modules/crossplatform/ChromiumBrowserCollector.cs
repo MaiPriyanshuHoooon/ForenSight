@@ -126,6 +126,23 @@ internal static class ChromiumBrowserCollector
                 yield return new ChromiumRoot("Brave", System.IO.Path.Combine(config, "BraveSoftware", "Brave-Browser"), true, System.IO.Path.Combine(linuxCache, "BraveSoftware", "Brave-Browser"));
                 yield return new ChromiumRoot("Vivaldi", System.IO.Path.Combine(config, "vivaldi"), true, System.IO.Path.Combine(linuxCache, "vivaldi"));
                 yield return new ChromiumRoot("Opera", System.IO.Path.Combine(config, "opera"), false);
+                yield return new ChromiumRoot("Chromium", System.IO.Path.Combine(config, "chromium"), true, System.IO.Path.Combine(linuxCache, "chromium"));
+
+                // Ubuntu ships Chromium ONLY as a snap and Flatpak is the other mainstream desktop
+                // format, so on the most common Linux desktops nothing lives under ~/.config at all.
+                // Verified on the real host: the seeded profile was at
+                // ~/snap/chromium/common/chromium/Default/History and the ~/.config roots above found
+                // nothing, which looked exactly like "this user never browsed".
+                var snap = System.IO.Path.Combine(home, "snap");
+                yield return new ChromiumRoot("Chromium (snap)", System.IO.Path.Combine(snap, "chromium", "common", "chromium"), true);
+                yield return new ChromiumRoot("Chrome (snap)", System.IO.Path.Combine(snap, "chromium", "current", ".config", "chromium"), true);
+                yield return new ChromiumRoot("Brave (snap)", System.IO.Path.Combine(snap, "brave", "current", ".config", "BraveSoftware", "Brave-Browser"), true);
+
+                var flatpak = System.IO.Path.Combine(home, ".var", "app");
+                yield return new ChromiumRoot("Chromium (flatpak)", System.IO.Path.Combine(flatpak, "org.chromium.Chromium", "config", "chromium"), true);
+                yield return new ChromiumRoot("Chrome (flatpak)", System.IO.Path.Combine(flatpak, "com.google.Chrome", "config", "google-chrome"), true);
+                yield return new ChromiumRoot("Brave (flatpak)", System.IO.Path.Combine(flatpak, "com.brave.Browser", "config", "BraveSoftware", "Brave-Browser"), true);
+                yield return new ChromiumRoot("Edge (flatpak)", System.IO.Path.Combine(flatpak, "com.microsoft.Edge", "config", "microsoft-edge"), true);
                 break;
         }
     }

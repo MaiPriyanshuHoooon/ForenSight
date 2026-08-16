@@ -242,15 +242,18 @@ public sealed class BrowserProfileDiscoveryTests
     private static (List<string> Discovered, FootprintLog Footprint) DiscoverFirefoxProfiles(HostOs os, string home)
     {
         var type = typeof(FirefoxBrowserCollector);
-        var rootMethod = type.GetMethod("FirefoxRoot", BindingFlags.NonPublic | BindingFlags.Static)
-            ?? throw new MissingMethodException(type.FullName, "FirefoxRoot");
-        var root = (string?)rootMethod.Invoke(null, new object?[] { os, home });
-        Assert.NotNull(root);
+        // FirefoxRoots (plural) since Linux needs the snap and Flatpak roots alongside ~/.mozilla.
+        var rootMethod = type.GetMethod("FirefoxRoots", BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new MissingMethodException(type.FullName, "FirefoxRoots");
+        var roots = ((IEnumerable<string>)rootMethod.Invoke(null, new object?[] { os, home })!).ToList();
+        Assert.NotEmpty(roots);
 
         var discoverMethod = type.GetMethod("DiscoverProfileDirs", BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new MissingMethodException(type.FullName, "DiscoverProfileDirs");
         var footprint = new FootprintLog();
-        var discovered = ((IEnumerable<string>)discoverMethod.Invoke(null, new object?[] { root, "test.crossplatform.browser", footprint })!).ToList();
+        var discovered = roots
+            .SelectMany(r => (IEnumerable<string>)discoverMethod.Invoke(null, new object?[] { r, "test.crossplatform.browser", footprint })!)
+            .ToList();
         return (discovered, footprint);
     }
 }

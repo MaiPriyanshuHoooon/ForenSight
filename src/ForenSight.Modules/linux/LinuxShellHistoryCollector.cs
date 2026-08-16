@@ -27,11 +27,11 @@ internal static class LinuxShellHistoryCollector
         if (context.HostOs != HostOs.Linux)
             return Array.Empty<Fact>();
 
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (string.IsNullOrEmpty(home))
-            return Array.Empty<Fact>();
-
         var facts = new List<Fact>();
+        // Every user home, not just the invoking one: ForenSight is elevated-only, so the current
+        // home is /root under sudo and the real users' histories would never be read.
+        foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
+        {
         var zshLines = TryReadLines(moduleId, context, Path.Combine(home, ".zsh_history"));
         if (zshLines is not null)
             facts.AddRange(MacOS.MacShellHistoryCollector.ParseZshHistoryLines(moduleId, zshLines, Path.Combine(home, ".zsh_history")));
@@ -43,6 +43,7 @@ internal static class LinuxShellHistoryCollector
         var pyLines = TryReadLines(moduleId, context, Path.Combine(home, ".python_history"));
         if (pyLines is not null)
             facts.AddRange(MacOS.MacShellHistoryCollector.ParseGenericHistoryLines(moduleId, pyLines, Path.Combine(home, ".python_history"), "python"));
+        }
 
         return facts;
     }

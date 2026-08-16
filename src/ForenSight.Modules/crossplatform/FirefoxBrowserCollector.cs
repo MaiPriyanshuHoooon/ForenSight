@@ -36,10 +36,7 @@ internal static class FirefoxBrowserCollector
 
         foreach (var home in homes)
         {
-            var root = FirefoxRoot(context.HostOs, home);
-            if (root is null)
-                continue;
-
+            foreach (var root in FirefoxRoots(context.HostOs, home))
             foreach (var profileDir in DiscoverProfileDirs(root, moduleId, context.Footprint))
             {
                 anyProfile = true;
@@ -54,13 +51,27 @@ internal static class FirefoxBrowserCollector
     }
 
     // ---- Profile discovery (gateway §4 — profiles.ini) --------------------------------------
-    private static string? FirefoxRoot(HostOs os, string home) => os switch
+    /// <summary>All Firefox profile roots for one home. Linux needs more than the classic
+    /// ~/.mozilla: Ubuntu ships Firefox as a SNAP and Flatpak is the other mainstream desktop
+    /// format, and neither writes to ~/.mozilla at all — on those hosts the classic path alone
+    /// returns nothing, which is indistinguishable from "this user never browsed".</summary>
+    private static IEnumerable<string> FirefoxRoots(HostOs os, string home)
     {
-        HostOs.Windows => Path.Combine(home, "AppData", "Roaming", "Mozilla", "Firefox"),
-        HostOs.MacOS => Path.Combine(home, "Library", "Application Support", "Firefox"),
-        HostOs.Linux => Path.Combine(home, ".mozilla", "firefox"),
-        _ => null,
-    };
+        switch (os)
+        {
+            case HostOs.Windows:
+                yield return Path.Combine(home, "AppData", "Roaming", "Mozilla", "Firefox");
+                break;
+            case HostOs.MacOS:
+                yield return Path.Combine(home, "Library", "Application Support", "Firefox");
+                break;
+            case HostOs.Linux:
+                yield return Path.Combine(home, ".mozilla", "firefox");
+                yield return Path.Combine(home, "snap", "firefox", "common", ".mozilla", "firefox");
+                yield return Path.Combine(home, ".var", "app", "org.mozilla.firefox", ".mozilla", "firefox");
+                break;
+        }
+    }
 
     private static IEnumerable<string> DiscoverProfileDirs(string firefoxRoot, string moduleId, FootprintLog footprint)
     {

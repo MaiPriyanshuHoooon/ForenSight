@@ -180,7 +180,28 @@ flake.
       SSH source IPs now resolve correctly (`172.16.247.1:65418` — the Mac).
       A **logon-source coverage** line in `footprint.json` lists every probed path as PRESENT/ABSENT
       and states that an absent source is a missing recording mechanism, not an absence of logons.
-- [ ] `linux.artifacts` — shell history
+- [x] **CRITICAL FIX — elevated home discovery scanned the wrong directories entirely.**
+      `BrowserHomes.ResolveHomeDirectories` derived "all user homes" by enumerating **siblings of the
+      current user's home**. That holds only while the current home sits beside the others — and
+      ForenSight is **elevated-only**, so in its ONLY supported mode `sudo` makes the current home
+      `/root`, whose siblings are `/bin`, `/etc`, `/usr`, `/proc`, `/sys`. Measured on the real host:
+      the resolved list contained every top-level filesystem directory and **never**
+      `/home/priyanshu` or `/home/evidence2`, while the footprint still announced
+      *"scope = all resolved user homes"*. Empty results plus a disclosure asserting full coverage is
+      the worst form of the broken-vs-legitimately-empty trap — **worse than a silent empty, because
+      it actively tells the investigator the ground was covered.**
+      Affected every home-rooted caller: browser, File Category home rules, Trash/Recycle, wallet
+      browser-extension scan. Unix now resolves homes from `/etc/passwd` (read directly — Gateway #15
+      bars child processes, so no `getent`) plus a sweep of `/home` and `/Users` so a **deleted
+      account's leftover home** is still found; the sibling walk is Windows-only, where the elevated
+      admin profile genuinely does sit under `C:\Users` beside the rest. The footprint now names the
+      homes it actually resolved. **Verified: `resolved 3 home(s) — /root, /home/priyanshu,
+      /home/evidence2`.** The class doc had carried a `ponytail:` marker naming this exact upgrade
+      path; the ceiling it predicted was reached.
+- [x] `linux.artifacts` — **shell history — 0 → 22 facts**, reconciled across **both** user homes
+      (`/home/priyanshu` 17, `/home/evidence2` 15 across shell+SSH). Was returning nothing purely
+      because of the `/root` scoping bug above; `LinuxShellHistoryCollector` and `LinuxSshCollector`
+      also each read only `SpecialFolder.UserProfile` and now iterate every resolved home.
 - [ ] `linux.artifacts` — persistence (systemd/cron/rc.local/autostart) vs `systemctl list-unit-files`
 - [ ] `linux.artifacts` — SSH keys/config
 - [ ] `linux.artifacts` — package history vs `dpkg -l | wc -l`
@@ -193,7 +214,21 @@ flake.
 - [ ] `linux.artifacts.lab` — syslog/messages + audit.log
 - [ ] `crossplatform.deletedfiles` — Linux half
 - [ ] `crossplatform.liveioc` — vs `ss -tunap`, `ps aux`
-- [ ] `crossplatform.browser` — vs the seeded Firefox/Chromium profiles
+- [x] `crossplatform.browser` — **0 → 54 facts, reconciled EXACTLY.** Two bugs stacked here: the
+      `/root` home-scoping fix above, and a second real gap — **the Linux browser roots only knew the
+      classic `~/.config/<browser>` and `~/.mozilla/firefox` paths.** Ubuntu ships Chromium and
+      Firefox **only as snaps**, and Flatpak is the other mainstream desktop format; neither writes
+      to those locations at all. On the single most common Linux desktop the collector therefore
+      found nothing, indistinguishable from "this user never browsed". Verified: the real profiles
+      were at `~/snap/chromium/common/chromium/Default` and
+      `~/snap/firefox/common/.mozilla/firefox/sjdnjghb.default`. Added snap **and** Flatpak
+      (`~/.var/app/<app-id>/...`) roots for Chromium/Chrome/Brave/Edge and Firefox, plus the plain
+      `~/.config/chromium` root that was also missing.
+      **Reconciled against the real databases:** Chromium history **1** ↔ 1 `urls` row; Firefox
+      history **2** ↔ 2 `moz_places` with `visit_count>0`; Firefox bookmarks **4** ↔ 4 `moz_bookmarks`
+      `type=1`. Chromium reported 0 bookmarks/extensions, correct — it has no `Bookmarks` file and an
+      empty `Extensions` dir. Also recovered 12 extensions, 6 open tabs/sessions, cookie + cache
+      metadata, and 24 PII hits.
 - [ ] `crossplatform.encryption` / `filecategory` / EXIF / ZIP — Linux halves
 - [ ] Wi-Fi + firewall — Linux halves (`nmcli dev wifi list`, `ufw status`)
 

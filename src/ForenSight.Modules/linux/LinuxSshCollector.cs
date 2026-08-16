@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using ForenSight.Modules.Common;
 using ForenSight.Core;
 
 namespace ForenSight.Modules.Linux;
@@ -39,18 +40,18 @@ internal static class LinuxSshCollector
         if (context.HostOs != HostOs.Linux)
             return Array.Empty<Fact>();
 
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (string.IsNullOrEmpty(home))
-            return Array.Empty<Fact>();
-
-        var sshDir = Path.Combine(home, ".ssh");
-        if (!Directory.Exists(sshDir))
-            return Array.Empty<Fact>();
-
         var facts = new List<Fact>();
-        facts.AddRange(ScanAuthorizedKeys(moduleId, context, Path.Combine(sshDir, "authorized_keys")));
-        facts.AddRange(ScanKnownHosts(moduleId, context, Path.Combine(sshDir, "known_hosts")));
-        facts.AddRange(ScanIdentityFiles(moduleId, context, sshDir));
+        // Every user home, not just the invoking one — see LinuxShellHistoryCollector for why.
+        foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
+        {
+            var sshDir = Path.Combine(home, ".ssh");
+            if (!Directory.Exists(sshDir))
+                continue;
+
+            facts.AddRange(ScanAuthorizedKeys(moduleId, context, Path.Combine(sshDir, "authorized_keys")));
+            facts.AddRange(ScanKnownHosts(moduleId, context, Path.Combine(sshDir, "known_hosts")));
+            facts.AddRange(ScanIdentityFiles(moduleId, context, sshDir));
+        }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{Sub}: sshd session events (Accepted/Failed/session opened-closed) are captured under " +
