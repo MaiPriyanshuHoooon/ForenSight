@@ -15,6 +15,7 @@ native tool.** Empty-with-no-explanation is `[!]`, not `[x]`.
 | OS | **Ubuntu 26.04 LTS** |
 | Arch | **aarch64 (ARM64)** — VMware Fusion on Apple Silicon |
 | .NET | 8.0.424 SDK, installed to `/usr/local/dotnet`, symlinked to `/usr/local/bin/dotnet` |
+| .NET under `sudo` | ⚠️ needs **`/etc/dotnet/install_location_arm64`** (the ARCH-SUFFIXED file) containing `/usr/local/dotnet`. The unsuffixed `install_location` is ignored on arm64, and without it every elevated run dies with "You must install .NET to run this application" — which looks like a broken build, not a missing env file. |
 | sudo | **`sudo-rs` 0.2.13** — Ubuntu's Rust rewrite, not classic sudo |
 | Access | `priyanshu@172.16.247.129`, key-based SSH, passwordless sudo via `/etc/sudoers.d/forensight-vm` |
 | Push | `tools/vm-seed/push-to-linux-vm.sh` (rsync `--delete`; Linux has rsync, so none of the Windows tar-over-ssh workaround is needed) |
@@ -22,9 +23,13 @@ native tool.** Empty-with-no-explanation is `[!]`, not `[x]`.
 
 ### Environment facts that will shape the results — checked before running anything
 
-- ⚠️ **AVML is x86-64; this host is ARM64.** `file src/ForenSight.Modules/Resources/avml` → `ELF 64-bit
-  … x86-64`. RAM acquisition **cannot** work on this VM. That is the already-logged `#7-6` gap, not a
-  new bug — but it means P3 is untestable here and needs an x64 Linux VM.
+- ✅ **RESOLVED — the scanner is multi-architecture now.** AVML v0.20.0 upstream publishes both builds,
+  so `avml-aarch64` (sha256 `d3fa9285…`) is vendored alongside the x86-64 `avml` and `LinuxSpec()`
+  picks by `RuntimeInformation.ProcessArchitecture`. The vendored x86-64 copy was also verified
+  byte-identical to upstream v0.20.0 (`a67010b0…`) while doing it. Both are pinned in the Ed25519
+  **signed acquirer manifest**, re-signed with the EXISTING dev key via the new
+  `triage license resign-acquirers` command — `keygen-dev` could not be used, it mints a new keypair
+  and would invalidate every issued licence.
 - ⚠️ **Ubuntu 26.04 dropped `utmp` and the `last` command.** Measured on this host: `/run/utmp`
   **MISSING**, `/var/log/lastlog` **0 bytes**, `last` and `auditctl` **not installed**;
   `/var/log/wtmp` (1200 bytes) and `/var/log/auth.log` (19,727 bytes) DO exist and are populated.
@@ -57,10 +62,13 @@ defect or a test-side Linux assumption. None diagnosed yet.
 
 ## Licensing on real Linux hardware
 
-- [ ] `SerialReaderLinux` returns a real serial from `/sys` — **this closes `lic-2`'s open half.** The
-      sysfs ancestor walk to a USB device's own `serial` was written 16 Aug and has never run against
-      a real `/sys`; only the pure path logic is fixture-tested.
-- [ ] Mint a VM-bound dev licence and confirm a scan runs with it
+- [x] `SerialReaderLinux` returns a real serial from `/sys` — **`lic-2`'s Linux half is closed for the
+      internal-disk case.** Resolved the tool path → `nvme0n1` → `/sys/block/nvme0n1/device/serial`
+      = `VMware NVME_0000`, fingerprint `79d3dd04…`, **reconciled byte-for-byte** by recomputing
+      `SHA-256(serial ‖ salt)` independently. The USB-bridge ancestor-walk branch still needs a real
+      stick — this host's tool volume is the internal NVMe, so that path was not exercised.
+- [x] Mint a VM-bound dev licence and confirm a scan runs with it — FULL tier, `linux-vm`, bound to
+      `79d3dd04…`, and it ran the RAM capture below.
 - [ ] Negative paths: no licence, tampered payload, expired
 
 ## Seeding
@@ -95,4 +103,18 @@ defect or a test-side Linux assumption. None diagnosed yet.
 - [ ] No timestamp mutation — atime/mtime/ctime sampled before and after
 - [ ] Real Ctrl-C mid-scan still writes `footprint.json` with the cancellation marker
 - [ ] Report opens in a browser, print stylesheet clean
-- [ ] **P3 RAM acquisition — BLOCKED on this VM** (AVML is x86-64, host is ARM64). Needs an x64 Linux VM.
+- [x] **P3 RAM acquisition — SUCCEEDED, the first time anywhere in this project** (`#7-3`–`#7-7` recorded
+      "no successful real capture yet"). `crossplatform.ramacquisition --lab --capture-ram` on the ARM64
+      VM produced **`memory-…​.lime`, 4,237,025,304 bytes**, with MD5 + SHA-256 sidecars. Verified as a
+      real image, not just a file of the right size: header magic **`EMiL`** (LiME v1) and a first
+      physical range at `0x80000000`. `/proc/meminfo` MemTotal is 3.30 GiB and the image is 3.95 GiB —
+      expected, LiME captures physical address ranges including reserved regions MemTotal excludes.
+      **Two bugs had to be fixed to get here:** the arch selection above, and the acquirer ARGS —
+      `BuildArgs` passed `[--compress] <dest>` with no subcommand, which AVML v0.20.0 rejects
+      (`unrecognized subcommand`, exit 2). **That second bug applied to x86-64 identically**, so Linux
+      RAM capture could not have worked on either architecture; the arch work exposed it rather than
+      causing it. Same class as the WinPmem args bug fixed 15 Aug — a vendored third-party CLI is a
+      contract no test in this repo can police.
+- [ ] Driver load/unload disclosure — N/A on Linux (AVML is userspace, loads no kernel code)
+- [ ] `physical_ram_bytes` vs `/proc/meminfo` — probe reported RAM≈3.30 GiB matching MemTotal, but the
+      full manifest-fact reconciliation is not done

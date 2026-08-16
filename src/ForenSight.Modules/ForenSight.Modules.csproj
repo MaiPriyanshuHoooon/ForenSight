@@ -57,6 +57,11 @@
        (this dev host) — extract-run there degrades honestly (wrong arch, exec fails cleanly). -->
   <ItemGroup>
     <EmbeddedResource Include="Resources\avml" />
+    <!-- AVML v0.20.0 aarch64 build. Linux ships on both architectures now: the acquirer is chosen at
+         RUNTIME from the process architecture, because a single "linux" acquirer silently fails on
+         ARM (the x86-64 ELF simply will not exec). Both are verified against the SIGNED acquirer
+         manifest by their own file name, so both must be listed there. -->
+    <EmbeddedResource Include="Resources\avml-aarch64" />
     <EmbeddedResource Include="Resources\winpmem.exe" />
   </ItemGroup>
 

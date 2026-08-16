@@ -51,13 +51,45 @@ public static class LicenseService
     public static void KeygenDev(string outDir, string acquirersDir)
     {
         var acquirers = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        foreach (var name in new[] { "avml", "winpmem.exe" })
+        // Every vendored acquirer, per architecture. A name missing here is not a soft failure: the
+        // manifest pins by FILE NAME, so an unlisted binary is refused at exec time (fail-closed).
+        foreach (var name in new[] { "avml", "avml-aarch64", "winpmem.exe" })
         {
             var path = Path.Combine(acquirersDir, name);
             if (File.Exists(path))
                 acquirers[name] = File.ReadAllBytes(path);
         }
         DevProvisioning.GenerateToDirectory(outDir, acquirers);
+    }
+
+    /// <summary>
+    /// DEV/LAB: re-sign ONLY the acquirer manifest, reusing the existing provisioning bundle's key.
+    ///
+    /// <see cref="KeygenDev"/> cannot do this job: it mints a NEW Ed25519 keypair, which would
+    /// invalidate every licence ever issued under the old one. Adding or updating a vendored acquirer
+    /// (a second architecture, a replacement for a blocklisted driver) changes only which digests are
+    /// pinned, so only the manifest needs to change. Without this path the choice was "invalidate the
+    /// field's licences" or "ship an acquirer the manifest refuses to exec".
+    ///
+    /// Writes <c>forensight-acquirers.manifest</c> and <c>.sig</c> into <paramref name="outDir"/>.
+    /// Returns the acquirer names that were pinned, for the operator to eyeball.
+    /// </summary>
+    public static IReadOnlyList<string> ResignAcquirerManifest(string bundlePath, string acquirersDir, string outDir)
+    {
+        var acquirers = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var name in new[] { "avml", "avml-aarch64", "winpmem.exe" })
+        {
+            var path = Path.Combine(acquirersDir, name);
+            if (File.Exists(path))
+                acquirers[name] = File.ReadAllBytes(path);
+        }
+
+        var bundle = DevProvisioning.LoadBundle(bundlePath);
+        var (json, sig) = AcquirerManifest.Build(acquirers, Convert.FromBase64String(bundle.SeedB64));
+        Directory.CreateDirectory(outDir);
+        File.WriteAllText(Path.Combine(outDir, AcquirerManifest.ManifestResourceName_Bare), json);
+        File.WriteAllBytes(Path.Combine(outDir, AcquirerManifest.SignatureResourceName_Bare), sig);
+        return acquirers.Keys.ToList();
     }
 
     /// <summary>DEV/LAB provisioning: mint a signed licence bound to THIS host's live tool-media

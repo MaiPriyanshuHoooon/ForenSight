@@ -533,6 +533,26 @@ keygenCommand.SetAction(parseResult =>
 });
 licenseCommand.Subcommands.Add(keygenCommand);
 
+// triage license resign-acquirers --provisioning <bundle> --acquirers-dir <dir> --out-dir <dir>  (DEV/LAB)
+// Needed whenever a vendored acquirer is added or replaced (a second architecture, a non-blocklisted
+// driver). keygen-dev would mint a NEW keypair and invalidate every issued licence; this reuses the
+// existing one and rewrites only the manifest + signature.
+var resignBundleOption = new Option<string>("--provisioning") { Description = "The dev-provisioning.json bundle whose key the manifest is signed with.", Required = true };
+var resignAcquirersOption = new Option<string>("--acquirers-dir") { Description = "Directory holding the acquirer binaries to pin.", Required = true };
+var resignOutOption = new Option<string>("--out-dir") { Description = "Directory to write forensight-acquirers.manifest(.sig) into.", Required = true };
+var resignCommand = new Command("resign-acquirers", "DEV/LAB: re-sign the acquirer manifest with the EXISTING key (does not touch licences).");
+foreach (var o in new Option[] { resignBundleOption, resignAcquirersOption, resignOutOption })
+    resignCommand.Options.Add(o);
+resignCommand.SetAction(parseResult =>
+{
+    var pinned = ForenSight.Modules.Licensing.LicenseService.ResignAcquirerManifest(
+        parseResult.GetValue(resignBundleOption)!, parseResult.GetValue(resignAcquirersOption)!, parseResult.GetValue(resignOutOption)!);
+    Console.WriteLine($"Acquirer manifest re-signed with the existing key. Pinned: {string.Join(", ", pinned)}");
+    Console.WriteLine("Existing licences remain valid — only the manifest and its signature changed.");
+    return 0;
+});
+licenseCommand.Subcommands.Add(resignCommand);
+
 // triage license issue-dev --provisioning <bundle> --output <lic> [--tier FULL --le-verified --licensee X --days N]  (DEV/LAB)
 var issueBundleOption = new Option<string>("--provisioning") { Description = "The dev-provisioning.json bundle from keygen-dev.", Required = true };
 var issueOutputOption = new Option<string>("--output") { Description = "Path to write the signed licence file.", Required = true };

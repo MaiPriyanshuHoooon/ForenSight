@@ -121,18 +121,51 @@ public sealed class RamAcquisitionModule : ICollectorModule
         return await MemoryAcquirerRunner.AcquireAsync(Id, LinuxSpec(), context, ct);
     }
 
-    internal static AcquirerSpec LinuxSpec() =>
-        new(
+    /// <summary>
+    /// The Linux acquirer, chosen from the RUNNING process architecture rather than assumed.
+    ///
+    /// Linux targets are not all x86-64: ARM64 servers, Apple-Silicon VMs and SBCs are ordinary
+    /// evidence now. Shipping only the x86-64 AVML meant RAM acquisition could never work on any of
+    /// them — the ELF simply will not exec — and the failure surfaced as a generic spawn error rather
+    /// than "wrong architecture", which is the least useful thing it could say. Upstream AVML v0.20.0
+    /// publishes both builds, so both are vendored and the right one is picked here.
+    ///
+    /// An architecture with no vendored build returns a spec naming a resource that does not exist;
+    /// the runner already treats an unprovisioned acquirer as a disclosed skip, so an armv6/riscv host
+    /// degrades honestly instead of throwing.
+    /// </summary>
+    internal static AcquirerSpec LinuxSpec()
+    {
+        // The acquirer must match the ARCHITECTURE OF THE MACHINE BEING IMAGED, which is the machine
+        // this process runs on — so ProcessArchitecture, not OSArchitecture: a 32-bit process on a
+        // 64-bit kernel must still get a binary it can actually exec.
+        var arm = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+            is System.Runtime.InteropServices.Architecture.Arm64;
+        var binaryName = arm ? "avml-aarch64" : "avml";
+
+        return new(
             HostOs.Linux,
-            Mechanism: "AVML (MIT) — userspace /proc/kcore→/dev/crash→/dev/mem, no kernel module",
+            Mechanism: $"AVML (MIT) — userspace /proc/kcore→/dev/crash→/dev/mem, no kernel module; " +
+                       $"{(arm ? "aarch64" : "x86-64")} build selected for this host",
             Format: "LiME",
-            EmbeddedResourceName: "ForenSight.Modules.Resources.avml",
-            SidecarRelativePath: Path.Combine("acquirers", "avml"),
+            EmbeddedResourceName: $"ForenSight.Modules.Resources.{binaryName}",
+            SidecarRelativePath: Path.Combine("acquirers", binaryName),
             ImageFileName: $"memory-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}.lime",
             LoadsKernelCode: false,
-            SupportsCompression: true, // AVML --compress writes compressed LiME
-            // `avml [--compress] <dest>` — AVML writes the LiME image to the positional dest path itself.
-            BuildArgs: (dest, compress) => compress ? new[] { "--compress", dest } : new[] { dest });
+            SupportsCompression: true, // AVML --compress writes compressed LiME (snappy)
+            // `avml acquire [--compress] <dest>` — verified against the vendored v0.20.0 binary's own
+            // `acquire --help` on a real ARM64 Linux host, 2026-08-16.
+            //
+            // This was `[--compress] <dest>` with no subcommand, which AVML v0.20.0 rejects outright:
+            // `error: unrecognized subcommand '<dest>'`, exit 2. So Linux RAM capture could not have
+            // worked on EITHER architecture — the arch fix exposed it, it is not caused by it. Exactly
+            // the WinPmem args bug again (`--format raw -o` → `acquire <dest>`, fixed 15 Aug): a
+            // vendored acquirer's CLI is a contract with a THIRD-PARTY binary, and nothing in this
+            // repo's tests can catch it drifting. Only running the real binary can.
+            BuildArgs: (dest, compress) => compress
+                ? new[] { "acquire", "--compress", dest }
+                : new[] { "acquire", dest });
+    }
 
     // ---- Windows: vendored WinPmem (own signed .sys driver) → raw; absent-skip -----------------
 

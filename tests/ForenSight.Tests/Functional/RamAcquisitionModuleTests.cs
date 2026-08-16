@@ -16,6 +16,33 @@ namespace ForenSight.Tests.Functional;
 /// </summary>
 public sealed class RamAcquisitionModuleTests
 {
+    /// <summary>
+    /// #7-6 — Linux ships on two architectures now. The x86-64 AVML simply will not exec on ARM64, so
+    /// picking the acquirer by architecture is what makes RAM acquisition possible there at all. Both
+    /// builds must also be pinned in the SIGNED acquirer manifest: it verifies by FILE NAME, so an
+    /// unlisted binary is refused at exec time (fail-closed) and the feature would look broken.
+    /// </summary>
+    [Fact]
+    public void Linux_acquirer_matches_the_running_architecture_and_is_pinned_in_the_signed_manifest()
+    {
+        var spec = RamAcquisitionModule.LinuxSpec();
+        var expected = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+            is System.Runtime.InteropServices.Architecture.Arm64 ? "avml-aarch64" : "avml";
+
+        Assert.Equal($"ForenSight.Modules.Resources.{expected}", spec.EmbeddedResourceName);
+        Assert.EndsWith(expected, spec.SidecarRelativePath);
+
+        // The manifest is an embedded resource; read it directly rather than through the internal
+        // verifier so this test states plainly WHICH names are pinned.
+        using var stream = typeof(RamAcquisitionModule).Assembly
+            .GetManifestResourceStream("ForenSight.Modules.Resources.forensight-acquirers.manifest");
+        Assert.NotNull(stream);
+        var manifest = new StreamReader(stream!).ReadToEnd();
+        Assert.Contains("\"avml\"", manifest);
+        Assert.Contains("\"avml-aarch64\"", manifest);
+        Assert.Contains("\"winpmem.exe\"", manifest);
+    }
+
     [Fact]
     public async Task OptIn_off_returns_zero_facts_and_discloses_the_skip()
     {
