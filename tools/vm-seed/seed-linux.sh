@@ -129,7 +129,14 @@ ZH
 
   if have ssh-keygen; then
     ssh-keygen -q -t ed25519 -N '' -C "$u@seed" -f "$h/.ssh/id_ed25519" <<<y >/dev/null 2>&1
-    cp "$h/.ssh/id_ed25519.pub" "$h/.ssh/authorized_keys"
+    # APPEND, never overwrite: `cp` here locked the operator out of the VM by clobbering the real
+    # authorized_keys, and an unreachable VM cannot be scanned. Backed up before touching, and
+    # de-duplicated so repeat runs do not pile up identical seed keys.
+    [[ -f "$h/.ssh/authorized_keys" && ! -f "$h/.ssh/authorized_keys.preseed" ]] \
+      && cp "$h/.ssh/authorized_keys" "$h/.ssh/authorized_keys.preseed"
+    if ! grep -qxFf "$h/.ssh/id_ed25519.pub" "$h/.ssh/authorized_keys" 2>/dev/null; then
+      cat "$h/.ssh/id_ed25519.pub" >> "$h/.ssh/authorized_keys"
+    fi
   fi
   cat > "$h/.ssh/known_hosts" <<'KH'
 203.0.113.44 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ2xVQhBM9K7oGGKUqZ0hxHnyeaEXaMkgGT7MFsvKQ6h
