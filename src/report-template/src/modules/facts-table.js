@@ -9,6 +9,20 @@ import { makeColumnsResizable, estimateColumnWidth } from "./resizable-table.js"
 // Gateway #19 — the field NoiseClassifier stamps on a fact it classed as OS churn or stale.
 const NOISE_CLASS_FIELD = "noise_class";
 
+/** Every built facts table registers {expand, restore} here so printing can momentarily render all
+ * matched rows (UI.md §7 print completeness) and then drop back to the on-screen page. */
+const printFlushers = new Set();
+
+/** Renders every matched row in every table — call from a `beforeprint` handler. */
+export function expandTablesForPrint() {
+  for (const f of printFlushers) f.expand();
+}
+
+/** Returns every table to its current page — call from `afterprint`. */
+export function restoreTablesAfterPrint() {
+  for (const f of printFlushers) f.restore();
+}
+
 /** One truncated table cell (UI.md §4 v2.4 items 8-9): a data value renders
  * as ONE line, ellipsis-truncated — `truncate` (Tailwind's nowrap + hidden
  * overflow + ellipsis) never breaks mid-word, and relies on the table's
@@ -341,8 +355,20 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
   );
   const thead = el("thead", {}, [theadRow]);
 
-  const rowEntries = facts.map((fact) => {
-    const searchText = [subArtifact, ...columns.map((c) => fact.Fields?.[c] ?? "")].join(" ").toLowerCase();
+  // Row entries are lightweight DESCRIPTORS (fact + precomputed search text) — no DOM, no
+  // listeners. The DOM for a row is built only when that row is actually on the visible page.
+  //
+  // This used to build every row up front and hide the off-page ones with `.page-hidden`. On a
+  // sub-artifact carrying 10,000 facts that meant ~20,000 <tr> (row + detail row), tens of
+  // thousands of <td>, and one click listener PER FACT, all constructed synchronously the first
+  // time the view was opened — so clicking a big module in the sidebar stalled before it painted.
+  // Paging was only ever a visibility pass, so it capped what you could SEE, never what was built.
+  const rowEntries = facts.map((fact) => ({
+    fact,
+    searchText: [subArtifact, ...columns.map((c) => fact.Fields?.[c] ?? "")].join(" ").toLowerCase(),
+  }));
+
+  function buildRowNodes({ fact, searchText }) {
     const row = el("tr", { class: "border-b border-border-rest/60 hover:bg-bg-tertiary/30 fact-row", dataset: { search: searchText } }, columns.map((c) => fieldCell(c, fact.Fields?.[c])));
     const detail = detailRow(fact, columns);
     // UI.md §4 v2.4 item 8 — click anywhere on the row to see every field
@@ -353,9 +379,18 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
       if (window.getSelection().toString()) return;
       detail.classList.toggle("hidden");
     });
-    return { row, detail, fact };
-  });
-  const tbody = el("tbody", {}, rowEntries.flatMap(({ row, detail }) => [row, detail]));
+    return [row, detail];
+  }
+
+  const tbody = el("tbody", {}, []);
+
+  /** Replaces the tbody with freshly-built DOM for exactly these entries, in one fragment so the
+   * table reflows once rather than per row. */
+  function renderRows(entries) {
+    const frag = document.createDocumentFragment();
+    for (const entry of entries) for (const node of buildRowNodes(entry)) frag.appendChild(node);
+    tbody.replaceChildren(frag);
+  }
 
   // `table-layout: fixed` only actually governs column sizing in Chromium
   // when the <table> itself has an explicit width — an "auto"-width fixed
@@ -379,9 +414,9 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
   makeColumnsResizable(table, theadRow, [...colgroup.children]);
 
   // v2.6 pagination. Even inside the report's volume budget a sub-artifact can carry thousands of
-  // rows, and 5,000 <tr> in one scroll is both unusable and slow. Rows are already all in the DOM
-  // (print completeness needs them there), so paging is a visibility pass over the SAME rows —
-  // no rebuild, and @media print un-hides every page so the exhibit is never partial on paper.
+  // rows, and 5,000 <tr> in one scroll is both unusable and slow. Only the current page's rows are
+  // built (see renderRows); print completeness is kept by rebuilding EVERY matched row on
+  // `beforeprint` instead of by leaving them all in the DOM permanently.
   const PAGE_SIZE = 250;
   let page = 0;
   let matchedEntries = rowEntries;
@@ -411,12 +446,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
     page = Math.min(Math.max(0, next), pageCount - 1);
     const start = page * PAGE_SIZE;
     const end = start + PAGE_SIZE;
-    matchedEntries.forEach(({ row, detail }, i) => {
-      const onPage = i >= start && i < end;
-      row.classList.toggle("page-hidden", !onPage);
-      if (!onPage) detail.classList.add("hidden");
-      detail.classList.toggle("page-hidden", !onPage);
-    });
+    renderRows(matchedEntries.slice(start, end));
     const shown = Math.min(end, matchedEntries.length);
     pageLabel.textContent = matchedEntries.length === 0
       ? "No rows"
@@ -433,8 +463,8 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
     const showNoise = noiseCheckbox?.checked ?? false;
     const matched = [];
     for (const entry of rowEntries) {
-      const { row, detail, fact } = entry;
-      let matches = !q || row.dataset.search.includes(q);
+      const { fact, searchText } = entry;
+      let matches = !q || searchText.includes(q);
       // Noise is a filter like any other, and it is the FIRST thing search overrides: typing a query
       // searches everything, so a hidden system-churn row can always still be found by name.
       if (matches && !showNoise && !q && fact.Fields?.[NOISE_CLASS_FIELD]) matches = false;
@@ -448,8 +478,6 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
           if (dTo && t > dTo) matches = false;
         }
       }
-      row.classList.toggle("hidden", !matches);
-      if (!matches) detail.classList.add("hidden");
       if (matches) matched.push(entry);
     }
     matchedEntries = matched;
@@ -480,12 +508,23 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
       primaryControl?.reset();
       secondaryControl?.reset();
       if (noiseCheckbox) noiseCheckbox.checked = false;
-      for (const { detail } of rowEntries) detail.classList.add("hidden");
+      // Expanded detail rows need no explicit reset any more — applyFilters re-renders page 1
+      // from scratch and a freshly-built detail row starts hidden.
       applyFilters();
     }
   }).observe(container, { attributes: true, attributeFilter: ["aria-hidden"] });
 
-  // Initial pass: applies the default noise filter and shows page 1. Without this the table renders
-  // every row un-paged on first open, which is the exact freeze this change exists to remove.
+  // Print completeness (UI.md §7): the printed exhibit must carry every row, not just the page on
+  // screen. Rows are no longer all resident in the DOM for `@media print` to un-hide, so this
+  // rebuilds the full matched set on `beforeprint` and returns to the current page afterwards.
+  // Registered centrally rather than as a per-table `beforeprint` listener because main.js builds
+  // any still-unbuilt views inside ITS beforeprint handler — listeners added during an event's own
+  // dispatch never fire for that dispatch, so a table born there would silently print one page.
+  printFlushers.add({
+    expand: () => renderRows(matchedEntries),
+    restore: () => setPage(page),
+  });
+
+  // Initial pass: applies the default noise filter and renders page 1.
   applyFilters();
 }

@@ -41,7 +41,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
     // this lets a test exercise every HostOs branch without needing multiple physical/CI hosts.
     public string DisplayName => ResolveDisplayName(HostOsDetector.Current);
 
-    internal static string ResolveDisplayName(HostOs os) => os == HostOs.MacOS ? "Live Memory" : "Memory Image";
+    internal static string ResolveDisplayName(HostOs os) => os == HostOs.MacOS ? "Live Memory" : "RAM Capture";
 
     public IReadOnlySet<HostOs> SupportedOs { get; } =
         new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };

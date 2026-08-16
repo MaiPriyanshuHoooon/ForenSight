@@ -5,7 +5,7 @@ import { renderTopbar } from "./modules/topbar.js";
 import { renderSidebar } from "./modules/sidebar.js";
 import { renderDashboard, renderModuleDashboard } from "./modules/dashboard.js";
 import { renderModulesOverview } from "./modules/modules-overview.js";
-import { renderSubModuleView } from "./modules/facts-table.js";
+import { renderSubModuleView, expandTablesForPrint, restoreTablesAfterPrint } from "./modules/facts-table.js";
 import { renderScanIntegrity } from "./modules/scan-integrity.js";
 import { renderFilterSearch } from "./modules/filter-search.js";
 import { renderCriticalHits } from "./modules/critical-hits.js";
@@ -205,7 +205,16 @@ function renderReport(root, payload) {
   // free: `beforeprint` fires for BOTH the report's own Export → PDF button
   // (which calls window.print() in export.js) and a native Ctrl+P, so this
   // covers every path to print, not just the one button.
-  window.addEventListener("beforeprint", () => lazyViews.flushAll());
+  // Order matters: flushAll() BUILDS any view not yet constructed, and only once a view exists do
+  // its tables register their print flushers — so expanding the tables must come second, in the
+  // same handler. (A per-table `beforeprint` listener could not work: listeners added while the
+  // event is already dispatching do not fire for that dispatch, so a view built here would print
+  // only its first page.)
+  window.addEventListener("beforeprint", () => {
+    lazyViews.flushAll();
+    expandTablesForPrint();
+  });
+  window.addEventListener("afterprint", () => restoreTablesAfterPrint());
 }
 
 function boot() {
