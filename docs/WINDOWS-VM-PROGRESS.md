@@ -34,7 +34,18 @@ Updated 2026-08-16.
 - [x] LNK — `target_status` never blank. Seeded three shortcuts under `Recent\`; live target → `exists`, target deleted after the shortcut was made → `missing`. **Bug found and fixed:** 4 of the 6 real LNKs on this host carry no LinkInfo at all (Windows stores an unresolvable/UNC target in an ExtraData `EnvironmentVariableDataBlock`, and shell-namespace links like `ms-settings` carry only an ID list) — those emitted `target_status: null` with a `null` note, a blank cell indistinguishable from a broken collector. Now `undeterminable` + a note naming the parser-scope limit. Final counts on C:: **exists 9 / missing 1 / undeterminable 4, zero blanks.**
 - [x] LNK — on a mounted evidence volume every status is `undeterminable`, never `missing`. Created a real 256 MB NTFS VHDX, mounted as `E:`, scanned `-t E:` — **all 14 LNK/JumpList facts `undeterminable`**, including the two whose targets provably exist on C:. Gate 2's anti-fabrication fix confirmed on a real host for the first time.
 - [x] LNK — dead UNC target, no hang. A shortcut made against a live `\\WINDOWS_VM\p04share` (then the share was removed) parses to `network_share=\\WINDOWS_VM\P04SHARE`, `target_path=\\WINDOWS_VM\P04SHARE\unc-target.txt`, `undeterminable`, with the "no packet was emitted" note — the UNC branch is never probed at all, so there is no 3s wait to observe. Whole `windows.artifacts` run: 98s (vs 88s without the dead-UNC LNK).
-- [!] LNK — the **aggregate** probe budget (2000 probes / 2 min) is still unexercised: every dead local target on this host answers instantly, and the only slow shape is a mapped network drive that black-holes. Needs a host with one.
+- [x] LNK — the **aggregate** probe budget fires exactly at the cap, and never fabricates a deletion.
+  Seeded **2100** shortcuts under `Recent\` pointing at local `C:\lnkprobe\*.txt` targets that were then
+  deleted, and ran `windows.artifacts`: **4045 facts**, of which the LNK/JumpList set splits
+  `exists 4 + missing 1996 = 2000` probed — **exactly `MaxTargetProbes`** — plus **127** reporting
+  `undeterminable` with the budget-exhausted reason, 6 network/UNC and 7 with no recoverable target.
+  2000 + 127 + 6 + 7 = **2140 = 2100 seeded + 40 pre-existing**, reconciled exactly. The property that
+  matters held: **not one of the 127 unprobed shortcuts was reported as `missing`** — under budget
+  exhaustion the collector degrades to `undeterminable` rather than asserting a deletion it never
+  checked. ⚠️ A mapped network drive does **not** exercise this budget — `IsProbeableLocalPath` rejects
+  `DriveType.Network` before the budget is consulted, so those LNKs take the network branch instead.
+  Only probeable local drive-letter paths spend the cap. The 2-minute half of the budget is still
+  unexercised (2000 local probes complete in seconds); it needs genuinely slow probes.
 - [x] EXIF — real camera photo yields `ExifMake: NIKON CORPORATION` / `ExifModel: NIKON D7500`, plus a 4088-char base64 thumbnail, on the `Hash Match` fact (Severity High). **Bug found and fixed first:** the camera JPEG embedded in *both* seed scripts was 4605 base64 chars — one past a multiple of 4 — so `FromBase64String` / `base64 -d` threw and the photo had **never** been written on any VM. Both scripts repaired; a tripwire test now decodes the blob and asserts the EXIF strings survive.
 - [x] ZIP — `Archive Contents` reports `declared_entry_count` 3 / `listed_entry_count` 3 with `docs\statement.txt`, `ledger.csv`, `readme.txt`, matching what `[IO.Compression.ZipFile]::OpenRead` reports for the same archive. The zip took **no** full-content hash read (footprint shows only the JPEG promoted, via the size prefilter) — Gate 2's B5 fix holds, and structurally cannot be violated: only files inside a catalog rule's own directory are ever walked.
 
@@ -235,7 +246,26 @@ on the VM is correct behaviour, not a bug.
   no Windows SDK and no cached `runtime.win-x64.microsoft.dotnet.ilcompiler` — all required for an AOT
   win-x64 publish. Installing VS Build Tools + the Windows SDK on the VM is a prerequisite before this row
   can even be attempted, and it cannot be worked around by cross-publishing from the Mac.
-- [ ] Report opens in a browser with no errors, print stylesheet clean
+- [x] Report opens in a browser with no errors, print stylesheet clean — **verified on the VM in Edge
+  (`msedge --headless=new`), on the heaviest report produced so far (4045 facts).** Rendered DOM
+  **4,972,741 bytes** with real content: 6 `<canvas>` chart elements, 8 `scan-integrity` hits, the case
+  number, and all 127 budget disclosures. **Zero page errors** — the only `CONSOLE` line in 285 stderr
+  lines comes from a bundled Edge *extension* (`chrome-extension://ndcpki…/background.rollup.js`), not
+  from the report. **Zero external references**: `src="http`, `href="http`, `url(http` and `fetch("http`
+  all count **0** in `report.html`, so the offline-first pillar holds statically. Print path:
+  `--print-to-pdf` produced a **1,324-page, 5,049,322-byte** PDF; page 1 was rendered to PNG and
+  inspected — headings, stat tiles and both bar charts are legible, cards are flat-filled with thin
+  borders and no glow. The printed DOM carries every section (Dashboard, Prefetch 509, Amcache 569,
+  Shimcache 571, Run Keys, Scheduled Tasks 253, LNK 2387, Mounted Devices, Scan Integrity, Footprint),
+  so UI.md §7 v2.1's print-completeness rule holds. Note the printed page stays on the **dark** base —
+  that is UI.md §7 as written (`@media print` sets `body{background:var(--color-bg-base)}` and only
+  strips `backdrop-filter`, `box-shadow` and the glow/transform classes), not a defect. ⚠️ 1,324 pages
+  for one report is a lot of toner; whether an evidence exhibit wants a light print theme is a design
+  question for UI.md, not a bug against it.
+  ⚠️ **Harness note:** headless Edge launched with the `&` call operator returns before it writes the
+  PDF and leaves an empty file with no stderr — it looks exactly like a failure. Use
+  `Start-Process -Wait`. `--host-resolver-rules="MAP * ~NOTFOUND"` also makes it exit silently with a
+  0-byte dump; the static reference count above is the offline check that actually works.
 
 ## What is currently on the VM (so a re-run reproduces)
 
