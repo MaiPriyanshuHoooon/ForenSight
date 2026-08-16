@@ -326,6 +326,8 @@ public sealed class ContentExtractionHardeningTests
     {
         if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux())
             return; // Unix-permission-bit trick below; skip cleanly on Windows rather than fail
+        if (TestElevation.IsRoot)
+            return; // root's CAP_DAC_OVERRIDE deletes regardless of the stripped bits — premise gone.
 
         using var parent = new TempDirectory();
         var scratchDir = Path.Combine(parent.Path, "scratch");

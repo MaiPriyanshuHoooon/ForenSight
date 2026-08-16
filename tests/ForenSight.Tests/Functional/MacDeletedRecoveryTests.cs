@@ -478,6 +478,8 @@ public sealed class MacDeletedRecoveryTests
     {
         if (OperatingSystem.IsWindows())
             return; // Windows ACLs don't reproduce this POSIX permission asymmetry — nothing to assert there.
+        if (TestElevation.IsRoot)
+            return; // root's CAP_DAC_READ_SEARCH lists the execute-only dir anyway — premise gone, not a failure.
 
         var root = Path.Combine(Path.GetTempPath(), "forensight-stilllive-" + Guid.NewGuid().ToString("N"));
         var blocked = Path.Combine(root, "blocked");

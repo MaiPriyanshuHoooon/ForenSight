@@ -59,16 +59,49 @@ native tool.** Empty-with-no-explanation is `[!]`, not `[x]`.
 - [x] **First build on ARM64 Linux: clean, 0 errors, 1m 12s.** No arch-specific compile problems.
 - [x] Baseline test run captured — **1159 passed / 4 failed** (Windows' first run was 1084/16)
 
-## Test suite repair (4 failures)
+## Test suite repair — **DONE: 1172 passed / 0 failed** (was 1159/4, plus a 5th found on the way)
 
-All four are CLI-integrity tests — they spawn the real binary — so each is either a genuine Linux
-defect or a test-side Linux assumption. None diagnosed yet.
+Every one turned out to be a **test-side** defect; no module bug among them. Diagnosed by running the
+real binary on the host and comparing against native ground truth, not by reading the assertions.
 
-- [ ] `EncryptionCliIntegrityTests.The_fde_prescan_actually_ran_and_produced_real_facts`
-- [ ] `FileCategoryCliIntegrityTests.Genuine_signature_confirms_true_and_renamed_decoy_is_rejected`
-- [ ] `FileCategoryCliIntegrityTests.Match_cap_stops_one_group_at_2000_and_footprint_notes_it_without_dropping_other_groups`
-- [ ] `WalletDeepParseCliIntegrityTests.Lab_mode_emits_Wallet_Contents_facts_for_both_Bitcoin_Core_and_Electrum`
-      — collection held only the **Electrum** wallet fact; the **Bitcoin Core** one is absent.
+- [x] `ReleaseAnchorGuardPinTests.Every_dev_anchor_pin_…` — **not in the original 4; surfaced once the
+      suite was run in full.** `c1632db`'s `resign-acquirers` regenerated
+      `forensight-acquirers.manifest` **and** its `.sig` without updating either `DevSha256` in
+      `Directory.Build.targets`. Confirmed the old pin `8704aaeb…` was correct at `b2ec4bb` and stale
+      after. Both pins updated. **The guard did exactly its job** — this is the failure mode it exists
+      to catch.
+- [x] `FileCategoryCliIntegrityTests.Genuine_signature_confirms_true_and_renamed_decoy_is_rejected`
+- [x] `FileCategoryCliIntegrityTests.Match_cap_stops_one_group_at_2000_…`
+- [x] `WalletDeepParseCliIntegrityTests.Lab_mode_emits_Wallet_Contents_…`
+      — **one root cause behind all three.** The fixtures hardcoded **macOS** wallet paths
+      (`~/Library/Application Support/Bitcoin`, `…/Exodus`, `~/Library/Ethereum/keystore`). The
+      catalog in `file-categories.json` is correct and per-OS — Linux uses `~/.bitcoin`,
+      `~/.config/Exodus`, `~/.ethereum/keystore` — so **the module was right and the fixtures were
+      wrong**. Now resolved at runtime via the new `WalletFixturePaths` helper, which must stay in
+      lockstep with the catalog. Electrum needed no change (`.electrum/wallets` on both macOS and
+      Linux), which is exactly why it was the only wallet that matched and made the failure look like
+      a Bitcoin-Core-specific parser bug.
+- [x] `EncryptionCliIntegrityTests.The_fde_prescan_actually_ran_and_produced_real_facts`
+      — asserted an `FDE Volume State` fact with `os_provider` containing `FileVault` on any
+      non-Windows host. Linux differs **in kind**: `fdesetup`/`manage-bde` always report a volume
+      state even when FDE is off, but `lsblk` only ever LISTS LUKS containers, and this host has none
+      (`lsblk -rno NAME,FSTYPE` shows no `crypto_LUKS`, no `/etc/crypttab`). Unelevated it also emits
+      no `Volume Header Signature` fact, since the raw first-sector tier needs root for `/dev/*`.
+      **Verified both ways on the real host: the same scan yields 0 encryption facts unelevated and
+      18 `Volume Header Signature` facts under sudo.** The test now proves the pre-scan ran from the
+      footprint (the `lsblk` spawn + the per-volume raw-read disclosures) and additionally demands the
+      real signature facts when running as root.
+
+### Running the suite ELEVATED
+
+ForenSight ships elevated-only, so the supported configuration is `sudo dotnet test`. Build as the
+normal user first, then `sudo -E env "PATH=$PATH" "HOME=/home/priyanshu" dotnet test … --no-build`,
+or root ends up owning `obj/`/`bin/` and the next rsync push breaks.
+
+Two tests fail as root for a legitimate reason: they construct a **denied permission** (an
+execute-without-read subtree; a scratch dir stripped of write+execute) and root's
+`CAP_DAC_OVERRIDE`/`CAP_DAC_READ_SEARCH` walks straight through it, so their premise is false rather
+than violated. Both now skip via `TestElevation.IsRoot`, the same way they already skip on Windows.
 
 ## Licensing on real Linux hardware
 

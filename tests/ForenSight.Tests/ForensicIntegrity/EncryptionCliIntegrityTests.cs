@@ -78,7 +78,7 @@ public sealed class EncryptionCliIntegrityTests : IClassFixture<EncryptionCliInt
             // configuration) demand the stronger proof: the raw tier must actually reach the block
             // devices and emit real signature facts. Measured on the real host — the identical scan
             // yields 0 such facts unelevated and 18 under sudo.
-            if (Environment.GetEnvironmentVariable("USER") == "root" || Environment.GetEnvironmentVariable("SUDO_USER") is not null)
+            if (TestElevation.IsRoot)
                 Assert.Contains(facts.RootElement.EnumerateArray(),
                     f => f.GetProperty("SubArtifact").GetString() == "Volume Header Signature");
             return;
