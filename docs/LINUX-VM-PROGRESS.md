@@ -103,6 +103,22 @@ execute-without-read subtree; a scratch dir stripped of write+execute) and root'
 `CAP_DAC_OVERRIDE`/`CAP_DAC_READ_SEARCH` walks straight through it, so their premise is false rather
 than violated. Both now skip via `TestElevation.IsRoot`, the same way they already skip on Windows.
 
+**Elevated result: 1171 passed / 1 failed — but a DIFFERENT test each run, and both pass in
+isolation.** Run A failed `SqliteDeletedRecordsIntegrityTests.Full_lab_mode_collector_run_leaves_the
+_fixture_profile_untouched`; run B failed `ThumbnailStageTests.MultiFrameGif_OnlyDecodesTheFirstFrame
+_NotEveryDeclaredFrame`. The GIF one passed 3/3 in isolation under sudo, and it asserts a wall-clock
+`< 3s` bound. The elevated full run takes 57 s vs 48 s unelevated, so this is **parallel contention
+on a 2-core ARM VM, not a Linux or elevation defect** — no unelevated run has ever failed either.
+
+⚠️ **Deliberately NOT "fixed" by loosening the bound.** That assertion is a perf-regression tripwire
+separating first-frame-only decoding (near-instant) from all-40-frames (the auditor's case took
+12.5 s); widening it to suit an under-resourced test VM is how a genuine regression later slips
+through. The VM is a sample, not the spec. Options if it keeps costing time: give the timing
+tripwires their own non-parallel xUnit collection, or give the VM more vCPUs.
+The SQLite one has **no diagnosis yet** — it asserts byte-for-byte and mtime equality, which is not
+obviously timing-dependent, so it stays an open question rather than being written off as the same
+flake.
+
 ## Licensing on real Linux hardware
 
 - [x] `SerialReaderLinux` returns a real serial from `/sys` — **`lic-2`'s Linux half is closed for the
