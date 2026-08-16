@@ -14,14 +14,14 @@ a real machine of that OS — see the rule at the bottom of this file.
 | Gateways designed + built | **17 of 18** — only "Encrypted-Content Sweep" is still waiting on your approval |
 | Features **finished** | **32** |
 | Features **deliberately skipped** | **1** |
-| Features **still to build** | **99** |  <!-- net-1/core-5/test-2 closed; pkg-4/lic-1 opened -->
+| Features **still to build** | **100** |  <!-- net-1/core-5/test-2 closed; pkg-4/lic-1/lic-2 opened -->
 | Things we will **never** build | **5** |
 
-Of the 99 left:
+Of the 100 left:
 
 | | How many | What it means |
 |---|---|---|
-| 🔥 Must fix | **7** | Either broken today, or blocking something we claim the tool does |
+| 🔥 Must fix | **8** | Either broken today, or blocking something we claim the tool does |
 | 🟠 Important | **16** | A real thing a top-tier tool does and we don't |
 | 🟡 Nice to have | **48** | Makes existing features deeper or tougher |
 | 🔵 Polish | **30** | Small, cosmetic, or defensive-only |
@@ -41,13 +41,14 @@ outside this repo.
 
 ---
 
-## 🔥 Must fix (7)
+## 🔥 Must fix (8)
 
 - [ ] **#15-1** ⛔ The Mac file-activity log (FSEvents) reads 174 files and finds **nothing**. The format changed and our reader doesn't know the new one. *Paused.*
 - [ ] **#15-2** ⛔-adjacent Other Mac folders may have the same "we're looking in the wrong place" bug. Two are already confirmed wrong. Nobody has checked the rest.
 - [ ] **#11-1** ⛔ On a truncated or damaged disk image, deleted-file recovery can report a file as deleted **when it wasn't**. *Paused.*
 - [ ] **#11-2** ⛔ If someone points `--output` at a shortcut, the tool can write onto the seized disk. *Paused.*
 - [ ] **#11-3** Mac thumbnail cache — shows you a **picture** of a deleted file even when the file is gone forever. Best deleted-file evidence on a Mac. Not built.
+- [ ] **lic-2** ⛔ **The licence is bound to the machine, not to the USB stick — the opposite of the design, both ways round.** `SerialReaderWindows` is handed the tool's own directory and ignores it, returning the **first** `Win32_DiskDrive` serial instead. Proved on the VM, 16 Aug: ran the binary from a genuinely different physical disk (`E:`, an attached VHDX = `PHYSICALDRIVE1`) and got the **identical** fingerprint, licence still Valid. So: a licence copied to a **second stick on the same machine runs fine** (the anti-copy promise fails), and an investigator's **licensed stick is refused on every machine except the one it was issued on** (the field deployment shape fails). Worse, WMI does **not** enumerate in disk-index order — with two disks attached it returned `PHYSICALDRIVE1` first — so on a host where the second disk reports a real serial, *what is plugged in* decides the fingerprint. This VM only escaped because virtual disks report an empty serial and the parser skips empties. Fixing it means resolving tool volume → physical disk (`GetVolumePathNameW` → `IOCTL_STORAGE_GET_DEVICE_NUMBER`, then that disk's serial). Licensing is Gateway #15 — **needs your approval before any code.** *Disclosed today, but the note reads as a precision caveat, not "this is host-bound".*
 - [ ] **#8-1** The real signing keys still need making on an offline machine. *Not coding — the build already refuses to ship without them.*
 - [ ] **pkg-1** Half the offline databases aren't bundled yet. *Not coding — downloading, licence-checking and packaging.*
 

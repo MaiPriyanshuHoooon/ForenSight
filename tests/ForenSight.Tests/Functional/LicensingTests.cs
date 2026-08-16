@@ -114,6 +114,10 @@ public sealed class LicensingTests
         // The device now reads a DIFFERENT serial → live fingerprint differs from the bound one.
         var d = await Evaluate(json, anchor, Reads("A-DIFFERENT-STICK-SERIAL"));
         Assert.Equal(LicenseStatus.SerialMismatch, d.Status);
+        // The bound fingerprint must be reported, not blanked — it is the one field that tells the
+        // operator "wrong stick" apart from "corrupt licence" (a real diagnosis dead-end on the VM).
+        Assert.Equal(Fingerprint, d.BoundFingerprint);
+        Assert.Empty(d.AllowedModuleIds);
     }
 
     [Fact]

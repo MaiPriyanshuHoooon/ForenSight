@@ -103,11 +103,64 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
 - [ ] HVCI/VBS refusal degrades honestly, never a fake image
 - [ ] Minidump fallback writes only to `--output` on external media
 
-## P4 — licensing on real hardware
+## P4 — licensing on real hardware (run 16 Aug)
 
-- [ ] `SerialReaderWindows` returns a real disk serial via WMI
-- [ ] Issue a VM-bound dev licence, confirm a scan runs with it
-- [ ] Licence bound to one USB stick is refused on another
+- [x] `SerialReaderWindows` returns a real disk serial via WMI — and the fingerprint was reconciled
+  **byte for byte**. `Get-CimInstance Win32_DiskDrive` gives `0092_BBCB_0963_2417_000C_2961_BB8B_C4D0.`;
+  `SHA-256(serial ‖ DevSalt)` computed independently in Python = `72d60d08e8596994a038c445d2f57b4d6cf4
+  ca74571b4717855727f589b0f239`, exactly what `triage license status` prints. So the fingerprint
+  provably derives from real hardware, not from a fallback. First hardware verification of this reader.
+- [x] Issue a VM-bound dev licence, confirm a scan runs with it — `license issue-dev` minted a STANDARD
+  licence against the live fingerprint; `scan -m crossplatform.liveioc -t C:` ran to completion
+  (1342 facts). Tier gate correct: the STANDARD entitlement set excludes `ramacquisition`, `carving`,
+  `contentextraction`, `csam` and all three `*.lab` modules.
+- [x] Negative paths, all three exercised on the real host: **no `--license`** → `LICENCE REFUSED
+  [Missing]`, nothing runs; **one flipped base64 char in `payload_b64`** → `InvalidSignature`;
+  **`--days -1`** → `Expired` with both timestamps printed. Q7 strict rejection confirmed.
+- [x] Unentitled module is disclosed, not silently empty — `windows.artifacts.lab` on a STANDARD licence
+  produced 0 facts, and both `footprint.json` and `report.html` carry *"Licence gate: module
+  'windows.artifacts.lab' is not entitled by the current licence … Its facts are absent from this
+  report."* ⚠️ The **console** says nothing: an operator watching the terminal sees only `Done: 0
+  fact(s)`. Disclosed in the artifact, invisible at the prompt.
+- [x] Clock-rollback detection works on real hardware — licence placed on `E:` (off-target), scan wrote
+  `E:\tool\.forensight-hwm` = `2026-08-16 08:36:17Z`; system clock then set back 2 days with `Set-Date`
+  and `license status` returned `clock rollback : SUSPECTED` with the full detect-not-prevent
+  disclosure. Clock restored + `w32tm /resync` in the same `finally`. Also confirmed the A1 guard: with
+  the licence on `C:` and `-t C:` the HWM write is **skipped and disclosed** rather than landing on the
+  target.
+- [!] **Licence bound to one USB stick is refused on another — CANNOT PASS AS DESIGNED. The binding is
+  to the HOST's first physical disk, not to the tool media.** Proved directly: attached the 256 MB
+  evidence VHDX so the VM had two physical disks, copied `triage.exe` + the licence onto `E:` (a
+  genuinely different `\\.\PHYSICALDRIVE1`), ran `E:\tool\triage.exe license status` — **identical
+  fingerprint `72d60d08…`, licence Valid**. The tool's own volume is never consulted; `DeviceFingerprint`
+  documents "the volume the tool binary runs from" and the gateway's Q8 promises "cloned licence on a
+  different stick ⇒ different serial ⇒ hard fail", but `SerialReaderWindows` takes `toolDir` and ignores
+  it, returning the first `Win32_DiskDrive` serial. Both directions of the design intent invert:
+  a licence copied to a **second stick on the same machine still runs**, and the investigator's own
+  licensed stick is **refused on every machine except the one it was issued on** — which is the field
+  deployment shape the whole scheme exists to serve. It is disclosed, but the note ("exact
+  tool-volume→disk binding is not yet resolved") reads as a precision caveat rather than "this is
+  host-bound, not media-bound".
+- [!] **`Win32_DiskDrive` enumeration is not disk-index ordered** — with the VHDX attached, WMI returned
+  `PHYSICALDRIVE1` **before** `PHYSICALDRIVE0`. `ParseFirstSerial` takes the first *non-empty* serial, and
+  virtual disks report an empty one, so this VM survived by luck. On a host where a second disk (a real
+  USB stick) does report a serial, the fingerprint depends on WMI enumeration order — i.e. what is
+  plugged in can silently change it and break a valid licence.
+- [x] **CLI display fix (made this session):** on `SerialMismatch` the gate discarded the payload, so
+  `bound fingerprint` printed `—`. That is the one field that separates "wrong stick" from "corrupt
+  licence", and its absence is why the committed `dev-license\license.forensight` was re-minted rather
+  than diagnosed last session. The signature is already verified at that point, so the payload is
+  authentic and is now carried into the failure. Pinned in `Wrong_stick_serial_mismatch_hard_fails`;
+  18/18 licensing tests green on the Mac. **Not re-run on the VM binary** — it is a display path over
+  unit-tested decision data, and rebuilding `triage.exe` there means the publish/clean dance below.
+- [ ] `SerialReaderLinux` on real hardware — blocked, no Linux VM.
+- [ ] A **real** USB stick (with a readable controller serial) has still never been used. The VHDX proxy
+  proves the tool-media path is ignored; it cannot exercise the stick-serial read itself.
+
+**VM left as found:** `C:\p4out`, `E:\tool`, `p4-expired.lic` and `p4-tampered.lic` removed; the VHDX is
+detached again. `C:\Users\Priyanshu\p4-standard.lic` (STANDARD, `p4-test`) kept alongside `vm.lic`.
+The committed `dev-license\license.forensight` is bound to the **Mac's** fingerprint — `SerialMismatch`
+on the VM is correct behaviour, not a bug.
 
 ## P5 — cross-cutting
 

@@ -134,11 +134,13 @@ internal sealed class LicenseGate : ILicenseGate
         var fingerprint = DeviceFingerprint.Compute(serial.Serial!);
         var fingerprintBytes = DeviceFingerprint.ComputeBytes(serial.Serial!);
 
-        // (3) Bound-fingerprint check (Q5): a cloned licence on a different stick fails here.
+        // (3) Bound-fingerprint check (Q5): a cloned licence on a different stick fails here. The payload
+        // is carried into the failure so the operator can SEE which fingerprint it was bound to — the
+        // signature verified above, so it is authentic; a blank row here reads as a corrupt licence.
         if (!string.Equals(fingerprint, payload.BoundFingerprint, StringComparison.OrdinalIgnoreCase))
             return Fatal(LicenseStatus.SerialMismatch,
                 "This licence is bound to a different device fingerprint than the tool media it is running from " +
-                "(a copied stick, or the wrong USB). A hard, disclosed failure.", disclosures);
+                "(a copied stick, or the wrong USB). A hard, disclosed failure.", disclosures, payload, fingerprintBytes);
 
         // (4) Clock-rollback detection (Q4, detect-not-prevent). High-water-mark rides the USB, off-target.
         var rollback = CheckAndAdvanceHighWaterMark(licensePath, footprint, disclosures, scanTargetPath);
