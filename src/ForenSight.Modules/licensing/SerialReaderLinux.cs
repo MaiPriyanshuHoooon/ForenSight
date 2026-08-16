@@ -43,23 +43,27 @@ internal static class SerialReaderLinux
             return SerialReadResult.Unreadable("linux block device",
                 $"could not reduce '{device}' to a whole disk — hard fail.");
 
-        var serialPath = $"/sys/block/{disk}/device/serial";
-        try
+        foreach (var candidate in SerialPathCandidates(disk))
         {
-            if (File.Exists(serialPath))
+            try
             {
-                var serial = File.ReadAllText(serialPath).Trim();
+                if (!File.Exists(candidate))
+                    continue;
+                var serial = File.ReadAllText(candidate).Trim();
                 if (!string.IsNullOrWhiteSpace(serial))
-                    return new SerialReadResult(serial, $"linux {serialPath}");
+                    return new SerialReadResult(serial, $"linux {candidate}",
+                        $"bound to the physical medium holding the tool binary ('{toolDir}' → {disk}), never to " +
+                        "another disk. One licence = one medium: a USB stick, an external SSD or an internal disk " +
+                        "all bind the same way.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // try the next candidate; an unreadable node is not an answer about another disk
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // fall through to the unreadable disclosure
-        }
         return SerialReadResult.Unreadable("linux sysfs",
-            $"no serial at /sys/block/{disk}/device/serial (controller may expose it only via ID_SERIAL_SHORT/" +
-            "udevadm) — hard fail.");
+            $"'{disk}' holds the tool binary but publishes no serial under /sys (controller may expose it only via " +
+            "ID_SERIAL_SHORT/udevadm) — hard fail. No other disk's serial is substituted.");
     }
 
     /// <summary>Longest-prefix mount match over /proc/mounts → the device backing <paramref name="path"/>.
@@ -85,6 +89,44 @@ internal static class SerialReaderLinux
             }
         }
         return bestDevice;
+    }
+
+    /// <summary>
+    /// Sysfs paths that may carry the disk's hardware serial, most specific first. The device node
+    /// itself covers NVMe and SCSI; a USB stick or an external SSD behind a USB bridge does NOT publish
+    /// <c>serial</c> at the SCSI layer — it lives on the usb_device several levels up
+    /// (<c>/sys/devices/…/usb1/1-1/serial</c>), so the real path of <c>/sys/block/&lt;disk&gt;</c> is
+    /// walked upwards for the first ancestor that has one. Same rule as the macOS ioreg walk: the
+    /// medium the tool ships on, whatever its bus.
+    ///
+    /// UNVERIFIED [CLAUDE.md real-host gate]: there is no Linux VM in this project yet, so this
+    /// candidate list has NEVER run against a real /sys. Only the pure path logic is fixture-tested.
+    /// Treat Linux binding as unproven until it is run on real hardware with a real stick.
+    /// </summary>
+    internal static IEnumerable<string> SerialPathCandidates(string disk)
+    {
+        yield return $"/sys/block/{disk}/device/serial";
+
+        string? dir;
+        try
+        {
+            var blockPath = $"/sys/block/{disk}";
+            // /sys/block/<disk> is a symlink into /sys/devices/...; the ancestor chain only exists there.
+            dir = new DirectoryInfo(blockPath).ResolveLinkTarget(returnFinalTarget: true)?.FullName
+                  ?? (Directory.Exists(blockPath) ? blockPath : null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            dir = null;
+        }
+
+        // Bounded walk: /sys/devices/... is at most a couple of dozen levels, and stopping at /sys keeps
+        // this inside sysfs rather than wandering the filesystem.
+        for (var i = 0; i < 24 && dir is not null && dir.StartsWith("/sys/", StringComparison.Ordinal); i++)
+        {
+            yield return Path.Combine(dir, "serial");
+            dir = Path.GetDirectoryName(dir);
+        }
     }
 
     /// <summary>Reduce a partition device node to its whole-disk sysfs name:

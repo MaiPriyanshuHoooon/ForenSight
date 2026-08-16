@@ -128,8 +128,18 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
   disclosure. Clock restored + `w32tm /resync` in the same `finally`. Also confirmed the A1 guard: with
   the licence on `C:` and `-t C:` the HWM write is **skipped and disclosed** rather than landing on the
   target.
-- [!] **Licence bound to one USB stick is refused on another — CANNOT PASS AS DESIGNED. The binding is
-  to the HOST's first physical disk, not to the tool media.** Proved directly: attached the 256 MB
+- [x] **Licence bound to one medium is refused on another — FIXED and re-proven the same day.** After the
+  fix, from `C:` the reader resolves the tool's volume GUID → `PHYSICALDRIVE0` and the fingerprint is
+  **unchanged** (`72d60d08…`, so `vm.lic` and every issued licence keep working), and from `E:` — the
+  attached VHDX, a genuinely different physical disk — it now identifies `PHYSICALDRIVE1` as the tool's
+  disk, finds it publishes no controller serial, and returns `SerialUnreadable` → `LICENCE REFUSED`.
+  An hour earlier the same command silently borrowed `C:`'s serial and reported the licence Valid.
+  The full field story was proven on the Mac against a real external USB SSD — see `lic-2` in
+  `WHATS-LEFT.md`. Windows still has no real USB stick test; the VHDX proves the *selection*, not the
+  stick-serial read.
+- [!] ~~**Licence bound to one USB stick is refused on another — CANNOT PASS AS DESIGNED. The binding is
+  to the HOST's first physical disk, not to the tool media.**~~ *(The original finding, kept for the
+  method.)* Proved directly: attached the 256 MB
   evidence VHDX so the VM had two physical disks, copied `triage.exe` + the licence onto `E:` (a
   genuinely different `\\.\PHYSICALDRIVE1`), ran `E:\tool\triage.exe license status` — **identical
   fingerprint `72d60d08…`, licence Valid**. The tool's own volume is never consulted; `DeviceFingerprint`

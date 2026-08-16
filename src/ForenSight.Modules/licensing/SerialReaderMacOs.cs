@@ -1,26 +1,40 @@
-using System.Text.Json;
+using System.Text;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Licensing;
 
 /// <summary>
-/// macOS controller-serial reader (docs/gateways/licensing.md §7 Q1) — the ONLY runtime-verifiable
-/// serial path on this dev host. Resolves the whole disk backing the tool binary's volume (via
-/// <c>df</c>), then reads that device's hardware serial from <c>system_profiler</c> storage data
-/// (NVMe/SATA/USB), matched by BSD name. All spawns are absolute-path arg-arrays (§0.2), read-only.
+/// macOS controller-serial reader (docs/gateways/licensing.md §7 Q1). Resolves the whole disk backing
+/// the tool binary's volume (via <c>df</c>), then reads THAT disk's hardware serial out of the IO
+/// Registry. All spawns are absolute-path arg-arrays (§0.2), read-only.
 ///
-/// CEILING [TK, disclosed]: mapping a mount → physical controller serial is exact for a USB whole
-/// disk (the field BYOD case — the tool USB's SPUSBDataType entry carries its own bsd_name + serial).
-/// On an internal APFS volume the mount resolves to a SYNTHESISED container disk that does not match a
-/// physical bsd_name, so we fall back to the sole physical storage serial (disclosed in the note).
-/// Precise cross-bus (USB-SATA/NVMe bridge) mapping is §17-hardware work.
+/// It used to read <c>system_profiler SPNVMeDataType SPSerialATADataType SPUSBDataType</c> and, when
+/// the tool's disk did not appear there, fall back to "the host's sole storage serial". Both halves
+/// were wrong, and together they reproduced the Windows lic-2 bug on macOS. Proved on real hardware
+/// 2026-08-16: with the tool running from an external Samsung PSSD T7 (USB, <c>/dev/disk5</c>), the
+/// reader resolved <c>disk5</c> correctly, found no serial for it — <c>SPUSBDataType</c> returns an
+/// EMPTY array on this macOS, so no USB storage is discoverable there at all — and then silently
+/// returned the INTERNAL APPLE SSD's serial. Identical fingerprint from the external SSD as from the
+/// boot disk, so a licence "bound to the stick" was really bound to the Mac.
+///
+/// <c>ioreg</c> fixes both: rooting at <c>IOBlockStorageDevice</c> and at <c>IOUSBHostDevice</c> yields
+/// each physical device's serial together with EVERY BSD name beneath it — which includes the APFS
+/// synthesised container (<c>disk3</c> on the internal, <c>disk6</c> on the external), the case that
+/// made the old bsd_name match miss in the first place. There is no fallback to another disk: Q5 says
+/// an unreadable serial is a hard, disclosed failure, and substituting a different medium's serial is
+/// exactly the defect above. One licence = one medium — USB stick, external SSD or internal disk.
 /// </summary>
 internal static class SerialReaderMacOs
 {
     private const string DfPath = "/bin/df";
-    private const string SystemProfilerPath = "/usr/sbin/system_profiler";
+    private const string IoregPath = "/usr/sbin/ioreg";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
+
+    // Rooting at the storage device first (the more specific layer, and where internal NVMe/SATA
+    // publish their serial), then at the USB host device (where USB-attached media publish theirs —
+    // the mass-storage layer below leaves 'Serial Number' null on every stick tested).
+    private static readonly string[] IoregClasses = { "IOBlockStorageDevice", "IOUSBHostDevice" };
 
     public static async Task<SerialReadResult> ReadAsync(string toolDir, FootprintLog footprint, CancellationToken ct)
     {
@@ -34,46 +48,43 @@ internal static class SerialReaderMacOs
         }
         catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            // df failed — we can still fall back to a sole-serial scan below.
+            // df failed — there is nothing to bind to without it; the hard fail below says so.
         }
 
-        string spOut;
-        try
+        if (wholeDisk is null)
+            return SerialReadResult.Unreadable("macOS df",
+                $"the device node backing the tool binary ('{toolDir}') could not be resolved, so the medium the " +
+                "licence binds to is unknown (hard fail).");
+
+        foreach (var ioClass in IoregClasses)
         {
-            var (spExit, o, _) = await ProcessRunner.RunAsync(
-                SystemProfilerPath, new[] { "-json", "SPNVMeDataType", "SPSerialATADataType", "SPUSBDataType" },
-                "licensing", "Device Serial", footprint, ct, Timeout);
-            if (spExit != 0 || string.IsNullOrWhiteSpace(o))
-                return SerialReadResult.Unreadable("macOS system_profiler",
-                    "system_profiler storage query returned no data — controller serial unreadable (hard fail).");
-            spOut = o;
+            string ioregOut;
+            try
+            {
+                var (exit, o, _) = await ProcessRunner.RunAsync(
+                    IoregPath, new[] { "-a", "-l", "-r", "-c", ioClass },
+                    "licensing", "Device Serial", footprint, ct, Timeout);
+                if (exit != 0 || string.IsNullOrWhiteSpace(o))
+                    continue;
+                ioregOut = o;
+            }
+            catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                continue;
+            }
+
+            var serials = ParseSerialsByBsdName(ioregOut);
+            if (serials.TryGetValue(wholeDisk, out var serial) && !string.IsNullOrWhiteSpace(serial))
+                return new SerialReadResult(serial, $"macOS ioreg {ioClass}, bsd_name {wholeDisk}",
+                    $"bound to the physical medium holding the tool binary ('{toolDir}' → {wholeDisk}), never to " +
+                    "another disk. One licence = one medium: a USB stick, an external SSD or an internal disk all " +
+                    "bind the same way.");
         }
-        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            return SerialReadResult.Unreadable("macOS system_profiler",
-                $"system_profiler could not run ({ex.GetType().Name}) — controller serial unreadable (hard fail).");
-        }
 
-        var serials = ParseSerialsByBsdName(spOut);
-        if (serials.Count == 0)
-            return SerialReadResult.Unreadable("macOS system_profiler",
-                "no storage-device serial present in system_profiler output (VM / cheap flash / bridge) — hard fail.");
-
-        if (wholeDisk is not null && serials.TryGetValue(wholeDisk, out var matched) && !string.IsNullOrWhiteSpace(matched))
-            return new SerialReadResult(matched, $"macOS system_profiler, bsd_name {wholeDisk}");
-
-        // No exact bsd_name match (internal APFS synthesised container, or df failed). Fall back to the
-        // sole physical serial if there is exactly one — disclosed, not silent.
-        var distinct = serials.Values.Where(v => !string.IsNullOrWhiteSpace(v)).Distinct().ToList();
-        if (distinct.Count == 1)
-            return new SerialReadResult(distinct[0], "macOS system_profiler (sole physical device)",
-                $"tool volume's whole disk ('{wholeDisk ?? "unresolved"}') did not match a physical BSD name " +
-                "(internal APFS synthesised container is the common cause); fell back to the host's sole storage " +
-                "serial. Exact mount→controller mapping across a USB bridge is not yet resolved.");
-
-        return SerialReadResult.Unreadable("macOS system_profiler",
-            $"tool volume ('{wholeDisk ?? "unresolved"}') matched no serial and {distinct.Count} distinct serials " +
-            "exist — cannot unambiguously bind (hard fail).");
+        return SerialReadResult.Unreadable("macOS ioreg",
+            $"'{wholeDisk}' holds the tool binary but publishes no hardware serial in the IO Registry (a cheap " +
+            "flash controller or a USB bridge that hides it). No other disk's serial is substituted — that silent " +
+            "degrade to a weaker anchor is the defect this reader was rewritten to remove (hard fail).");
     }
 
     /// <summary>Parse the device node ("/dev/disk3s5") from df's data row and reduce it to the whole disk
@@ -95,47 +106,67 @@ internal static class SerialReaderMacOs
         return null;
     }
 
-    /// <summary>Recursively walk system_profiler JSON and build bsd_name → serial for every object that
-    /// carries both. Public for fixture tests (no macOS host needed to exercise the parse).</summary>
-    internal static Dictionary<string, string> ParseSerialsByBsdName(string json)
+    /// <summary>
+    /// Walk an <c>ioreg -a -l -r -c &lt;class&gt;</c> XML plist and map every BSD name to the serial of
+    /// the device node it hangs beneath. A node's serial applies to its whole subtree, and a deeper node
+    /// overrides a shallower one so the most specific device wins over a hub or a controller. Public for
+    /// fixture tests (no macOS host needed to exercise the parse).
+    /// </summary>
+    internal static Dictionary<string, string> ParseSerialsByBsdName(string ioregXml)
     {
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {
-            using var doc = JsonDocument.Parse(json);
-            Walk(doc.RootElement, map);
+            var root = PlistReader.ParseAny(Encoding.UTF8.GetBytes(ioregXml));
+            foreach (var node in AsNodes(root))
+                Walk(node, inheritedSerial: null, map);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is InvalidDataException or System.Xml.XmlException or FormatException)
         {
             // Unparseable output degrades to "no serials" → Q5 hard fail upstream, never a throw.
         }
         return map;
     }
 
-    private static void Walk(JsonElement el, Dictionary<string, string> map)
+    private static void Walk(Dictionary<string, object?> node, string? inheritedSerial, Dictionary<string, string> map)
     {
-        switch (el.ValueKind)
-        {
-            case JsonValueKind.Object:
-                string? bsd = null, serial = null;
-                foreach (var prop in el.EnumerateObject())
-                {
-                    if (prop.Value.ValueKind == JsonValueKind.String)
-                    {
-                        if (prop.NameEquals("bsd_name"))
-                            bsd = prop.Value.GetString();
-                        else if (prop.Name.Contains("serial", StringComparison.OrdinalIgnoreCase))
-                            serial ??= prop.Value.GetString();
-                    }
-                    Walk(prop.Value, map);
-                }
-                if (!string.IsNullOrWhiteSpace(bsd) && !string.IsNullOrWhiteSpace(serial))
-                    map[bsd!] = serial!.Trim();
-                break;
-            case JsonValueKind.Array:
-                foreach (var item in el.EnumerateArray())
-                    Walk(item, map);
-                break;
-        }
+        var serial = FindOwnSerial(node) ?? inheritedSerial;
+        if (serial is not null && node.TryGetValue("BSD Name", out var bsd) && bsd is string name && name.Length > 0)
+            map[name] = serial; // deeper wins: pre-order descent overwrites the ancestor's answer
+        if (node.TryGetValue("IORegistryEntryChildren", out var kids))
+            foreach (var child in AsNodes(kids))
+                Walk(child, serial, map);
     }
+
+    /// <summary>The serial published by this node itself — either a top-level property or one inside a
+    /// characteristics dict (<c>Device Characteristics</c> on storage devices). Children are never
+    /// searched here; <see cref="Walk"/> owns the descent.</summary>
+    private static string? FindOwnSerial(Dictionary<string, object?> node)
+    {
+        foreach (var (key, value) in node)
+        {
+            if (key == "IORegistryEntryChildren")
+                continue;
+            if (IsSerialKey(key) && value is string s && !string.IsNullOrWhiteSpace(s))
+                return s.Trim();
+            if (value is Dictionary<string, object?> nested)
+                foreach (var (nk, nv) in nested)
+                    if (IsSerialKey(nk) && nv is string ns && !string.IsNullOrWhiteSpace(ns))
+                        return ns.Trim();
+        }
+        return null;
+    }
+
+    // "Serial Number" (IOBlockStorageDevice / Device Characteristics) and "USB Serial Number"
+    // (IOUSBHostDevice). Deliberately NOT a loose Contains("serial"): 'sessionID'-style neighbours and
+    // vendor debug keys would poison the anchor, and the fingerprint must be stable across runs.
+    private static bool IsSerialKey(string key) =>
+        key is "Serial Number" or "USB Serial Number";
+
+    private static IEnumerable<Dictionary<string, object?>> AsNodes(object? o) => o switch
+    {
+        Dictionary<string, object?> d => new[] { d },
+        List<object?> l => l.OfType<Dictionary<string, object?>>(),
+        _ => Array.Empty<Dictionary<string, object?>>(),
+    };
 }
