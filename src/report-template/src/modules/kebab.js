@@ -1,5 +1,6 @@
 import { el } from "./dom.js";
 import { toggleMenu, closeMenu } from "./menu.js";
+import { withPrintPalette } from "./theme.js";
 
 /**
  * A glass chart card with a ⋮ (kebab) structure-switcher menu (UI.md §8
@@ -117,7 +118,10 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
      * with whichever is active (initially also the default). Call once the
      * card is attached to the DOM (canvas needs real layout size). */
     mount() {
-      render(defaultId, printCanvas);
+      // v2.5: the print canvas is the one that ends up on paper, so it is drawn
+      // with the print palette. A canvas keeps whatever colors it was painted
+      // with, so the @media print token remap cannot reach it.
+      withPrintPalette(() => render(defaultId, printCanvas));
       draw(defaultId);
     },
   };

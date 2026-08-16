@@ -42,6 +42,46 @@
   --color-text-muted: #64748b;
 }
 
+/* ---------------------------------------------------------------------------
+ * UI.md §7 v2.5 — the PRINT palette. A printed exhibit goes in a case file and
+ * gets photocopied: 1,324 dark pages (measured on a real 4,045-fact report) is
+ * unreadable on paper and empties a toner cartridge. Print therefore inverts to
+ * light, while the on-screen theme stays exactly as locked.
+ *
+ * These live on plain `:root`, NOT inside `@media print`, on purpose: Chart.js
+ * draws to a <canvas> with real color strings resolved by getComputedStyle, and
+ * a value that only exists inside a print media query is invisible to JS while
+ * the screen media query is the active one. theme.js reads these by name for
+ * the print canvas; the `@media print` block below re-points the on-screen token
+ * names at them so every CSS surface flips from the same source.
+ *
+ * The four severity hues are NOT redefined — UI.md §1 fixes them and they are
+ * the one thing that must read identically everywhere. Only their badge FILLS
+ * are re-tinted for white paper, further down.
+ * ------------------------------------------------------------------------ */
+:root {
+  --print-color-bg-base: #ffffff;
+  --print-color-bg-surface: #ffffff;
+  --print-color-bg-tertiary: #f1f5f9;
+  --print-color-glass-bg: #ffffff;
+  --print-color-glass-border: #cbd5e1;
+  --print-color-border-rest: #cbd5e1;
+  /* cyan-700, not the #06b6d4 screen accent: the screen value is ~2.3:1 on
+     white, below any readable threshold for text or a thin axis line. Same
+     hue, darkened for paper — not a new brand color. */
+  --print-color-accent-cyan: #0e7490;
+  --print-color-glow-blue: #1d4ed8;
+  --print-color-secondary-violet: #6d28d9;
+  --print-color-success-emerald: #047857;
+  --print-color-warning-amber: #b45309;
+  --print-color-high-rose: #be123c;
+  --print-color-critical-red: #b91c1c;
+  --print-color-low-slate: #475569;
+  --print-color-text-primary: #0f172a;
+  --print-color-text-secondary: #334155;
+  --print-color-text-muted: #475569;
+}
+
 /* §3 page chrome — gradient + faint dotted grid overlay */
 body {
   background-color: var(--color-bg-base);
@@ -425,9 +465,39 @@ dialog.lightbox::backdrop {
  * sidebar order, regardless of which view was on screen.
  * ------------------------------------------------------------------------ */
 @media print {
+  /* v2.5: re-point every token at its print counterpart, so the whole
+     document flips light in one place instead of per-rule. Everything below
+     (and every Tailwind `text-text-muted` / `bg-bg-surface` utility) reads
+     through these, so no other rule needs to know print exists. */
+  :root {
+    --color-bg-base: var(--print-color-bg-base);
+    --color-bg-surface: var(--print-color-bg-surface);
+    --color-bg-tertiary: var(--print-color-bg-tertiary);
+    --color-glass-bg: var(--print-color-glass-bg);
+    --color-glass-border: var(--print-color-glass-border);
+    --color-border-rest: var(--print-color-border-rest);
+    --color-accent-cyan: var(--print-color-accent-cyan);
+    --color-glow-blue: var(--print-color-glow-blue);
+    --color-secondary-violet: var(--print-color-secondary-violet);
+    --color-success-emerald: var(--print-color-success-emerald);
+    --color-warning-amber: var(--print-color-warning-amber);
+    --color-high-rose: var(--print-color-high-rose);
+    --color-critical-red: var(--print-color-critical-red);
+    --color-low-slate: var(--print-color-low-slate);
+    --color-text-primary: var(--print-color-text-primary);
+    --color-text-secondary: var(--print-color-text-secondary);
+    --color-text-muted: var(--print-color-text-muted);
+  }
+
+  /* Ask the print engine to actually paint our fills rather than dropping
+     backgrounds, which browsers do by default when printing. Without this the
+     severity badge tints and table header bands vanish. */
+  * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+
   body {
     background: var(--color-bg-base) !important;
     background-image: none !important;
+    color: var(--color-text-primary) !important;
   }
   .glass-card {
     background: var(--color-bg-surface) !important;
@@ -442,6 +512,14 @@ dialog.lightbox::backdrop {
     transform: none !important;
   }
   * { box-shadow: none !important; }
+
+  /* Severity keeps its four fixed hues (UI.md §1) but needs a paper-weight
+     fill: the screen tints are alpha-over-dark and read as muddy grey once
+     the page behind them is white. */
+  .severity-low { background: rgba(71, 85, 105, 0.12) !important; }
+  .severity-medium { background: rgba(180, 83, 9, 0.12) !important; }
+  .severity-high { background: rgba(190, 18, 60, 0.12) !important; }
+  .severity-critical { background: rgba(185, 28, 28, 0.14) !important; }
 
   .no-print { display: none !important; }
   #sidebar { display: none !important; }

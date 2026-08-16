@@ -24,17 +24,38 @@ const TOKENS = [
   "text-muted",
 ];
 
-let cached = null;
+const cached = { screen: null, print: null };
+let mode = "screen";
+
+/** UI.md §7 v2.5 — run `fn` with the PRINT palette active, so anything drawn
+ * to a <canvas> inside it is painted for white paper. CSS flips itself via the
+ * `@media print` token remap, but a canvas is pixels: whatever colors it was
+ * drawn with are baked in, and the dark theme's light-grey tick labels are
+ * invisible on a white page. kebab.js's dual-canvas strategy already renders a
+ * separate print canvas once at load, so this wraps exactly that call — no
+ * beforeprint hook, no re-render, and the screen canvas is untouched. */
+export function withPrintPalette(fn) {
+  const previous = mode;
+  mode = "print";
+  try {
+    return fn();
+  } finally {
+    mode = previous;
+  }
+}
 
 export function readThemeColors() {
-  if (cached) return cached;
+  if (cached[mode]) return cached[mode];
   const style = getComputedStyle(document.documentElement);
   const out = {};
   for (const token of TOKENS) {
     const camel = token.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-    out[camel] = style.getPropertyValue(`--color-${token}`).trim() || "#64748b";
+    // The print tokens live on plain :root (see style.css) precisely so they
+    // are readable while the screen media query is the active one.
+    const value = mode === "print" ? style.getPropertyValue(`--print-color-${token}`).trim() : "";
+    out[camel] = value || style.getPropertyValue(`--color-${token}`).trim() || "#64748b";
   }
-  cached = out;
+  cached[mode] = out;
   return out;
 }
 
@@ -105,10 +126,15 @@ export function categoricalColorMap(labelsInCanonicalOrder) {
   const map = new Map();
   labelsInCanonicalOrder.forEach((label) => {
     if (!globalColorAssignments.has(label)) {
-      globalColorAssignments.set(label, categoricalColorFor(nextGlobalColorIndex));
+      globalColorAssignments.set(label, nextGlobalColorIndex);
       nextGlobalColorIndex += 1;
     }
-    map.set(label, globalColorAssignments.get(label));
+    // The registry stores the label's INDEX, not its resolved color: the index
+    // is what must stay stable across call sites, while the color must follow
+    // the active palette. Storing the color made whichever palette rendered
+    // first own that label forever — and kebab.js draws the PRINT canvas first,
+    // so the screen chart would have inherited print colors.
+    map.set(label, categoricalColorFor(globalColorAssignments.get(label)));
   });
   return map;
 }
