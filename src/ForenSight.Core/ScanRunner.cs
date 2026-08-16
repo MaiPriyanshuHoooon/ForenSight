@@ -389,8 +389,29 @@ public static class ScanRunner
               "machine is the evidence — a live on-scene triage — they are on the evidence, and this " +
               "paragraph is the disclosure of that fact. When the target is an attached/mounted volume, " +
               "they are on the examiner's own workstation instead."
+            : HostOsDetector.Current == HostOs.Linux
+            ? "ForenSight's own execution leaves traces on the machine it executes on. These are caused by " +
+              "the OS recording that a program ran with elevated privilege, NOT by anything this tool writes, " +
+              "and they cannot be suppressed without modifying the target — which this tool never does. " +
+              "Verified on Ubuntu 26.04 (aarch64, sudo-rs) by a whole-rootfs modification census across a " +
+              "full elevated scan (2026-08-17): the ONLY files modified anywhere outside the report output " +
+              "folder were the host's own logs recording this session — 'sudo' writes the complete command " +
+              "line (COMMAND=/path/to/triage scan …) plus a 'pam_unix(sudo:session): session opened for user " +
+              "root' pair into '/var/log/auth.log' AND journald, and systemd records a 'session-N.scope' " +
+              "start/stop with consumed CPU and peak memory into '/var/log/syslog' and journald. The census " +
+              "found NO write outside the report output folder attributable to any collector. The licence " +
+              "anti-rollback high-water mark ('.forensight-hwm') is written beside the LICENCE FILE on the " +
+              "tool media, never onto the target — confirmed in the same census. Note the launch method " +
+              "determines these entries: invoking from an already-root shell, or via 'systemd-run'/'pkexec', " +
+              "produces different records than 'sudo' does. On a relatime-mounted filesystem (the default on " +
+              "every mainstream distribution) reading an artifact generally does NOT advance its atime; on a " +
+              "strictatime mount it does, and every collector that reads by file API discloses that above. " +
+              "IMPORTANT: these traces land on the machine this process RUNS on. When that machine is the " +
+              "evidence — a live on-scene triage — they are on the evidence, and this paragraph is the " +
+              "disclosure of that fact. When the target is an attached/mounted volume, they are on the " +
+              "examiner's own workstation instead."
             : $"ForenSight's own execution leaves traces on the machine it executes on. The specific " +
-              $"artifacts have been enumerated by change-journal census on Windows only; no equivalent " +
+              $"artifacts have been enumerated by census on Windows and Linux only; no equivalent " +
               $"census has been run on {HostOsDetector.Current}, so this entry lists none for this host. " +
               "The ABSENCE of a list here is a gap in our verification, NOT a claim that running the tool " +
               "on this OS leaves no trace — it must never be read as one.";

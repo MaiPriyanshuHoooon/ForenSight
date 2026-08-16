@@ -51,6 +51,18 @@ public sealed class SelfExecutionFootprintTests
             Assert.Contains("Amcache", self.Detail, StringComparison.Ordinal);
             Assert.Contains("Shimcache", self.Detail, StringComparison.Ordinal);
         }
+        else if (OperatingSystem.IsLinux())
+        {
+            // A whole-rootfs modification census HAS been run on Linux (Ubuntu 26.04 aarch64,
+            // 2026-08-17), so this branch owes the same named-artifact record Windows does — the
+            // host's own logging of an elevated launch is what marks the machine.
+            Assert.Contains("auth.log", self.Detail, StringComparison.Ordinal);
+            Assert.Contains("journald", self.Detail, StringComparison.Ordinal);
+            Assert.Contains("sudo", self.Detail, StringComparison.Ordinal);
+            // The licence high-water mark goes on the tool media, never the target — the census
+            // confirmed it, and saying so here stops a future reader mistaking it for a target write.
+            Assert.Contains(".forensight-hwm", self.Detail, StringComparison.Ordinal);
+        }
         else
         {
             // The dangerous failure here is an empty list READING as "nothing happens on this OS".

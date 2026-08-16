@@ -202,12 +202,56 @@ flake.
       (`/home/priyanshu` 17, `/home/evidence2` 15 across shell+SSH). Was returning nothing purely
       because of the `/root` scoping bug above; `LinuxShellHistoryCollector` and `LinuxSshCollector`
       also each read only `SpecialFolder.UserProfile` and now iterate every resolved home.
-- [ ] `linux.artifacts` — persistence (systemd/cron/rc.local/autostart) vs `systemctl list-unit-files`
-- [ ] `linux.artifacts` — SSH keys/config
-- [ ] `linux.artifacts` — package history vs `dpkg -l | wc -l`
-- [ ] `linux.artifacts` — recent/mount vs `/etc/fstab`, `findmnt`
-- [ ] **`linux.osmetrics`** — ⚠️ `LinuxOsMetricsCollector` has **never executed anywhere**. Its path
-      tripwire test skips off-Linux, so today it proves nothing. Treat as unverified, not working.
+- [x] `linux.artifacts` — **persistence — reconciled EXACTLY, and it took two real fixes to get there.**
+      **(1) Multi-user scope.** `LinuxPersistenceCollector` still resolved `SpecialFolder.UserProfile`
+      for its two per-user roots (`~/.config/systemd/user`, `~/.config/autostart`) — the SAME `/root`
+      bug `d9fea3b` fixed elsewhere, which built the shared `BrowserHomes` enumerator but only wired
+      Shell-History and SSH to it. Per-user systemd units and XDG autostart entries are precisely the
+      persistence a **non-root** attacker can plant, so scoping them to the elevated run's `/root` is
+      exactly backwards. **Measured: two identical seeded `updater.desktop` backdoors (both
+      → `/tmp/.systemd-helper`), one in each user home, and only ONE was ever reported** — whichever
+      home `HOME` happened to point at. Under plain `sudo` (HOME=`/root`, the real-world invocation)
+      it found **zero**. `LinuxRecentMountCollector` and `LinuxLiveIocCollector`'s persistence scan had
+      the same defect. All three now loop the shared enumerator; the module-level footprint line that
+      claimed single-home scope would now be FALSE and was rewritten.
+      Result under plain `sudo`: XDG autostart **1 → 2**, Recent Files (XBEL) **2 → 4**.
+      **(2) usr-merge double-count.** 620 systemd-unit facts where only **319** units exist. `/lib` is a
+      symlink to `usr/lib` on every usr-merged distro (all mainstream ones since ~2019), and
+      `ResolveLinkTarget` resolves only the **final** path component — so `/lib/systemd/system` is an
+      ordinary directory, compares unequal to `/usr/lib/systemd/system`, and **both were scanned**.
+      Every vendor unit appeared twice: a doubled headline count in an evidence report. The cron scan
+      already had a `seenDirs` dedupe; the systemd scan had none, and the cron idiom would not have
+      caught this case anyway. New `LinuxPaths.Canonicalize` resolves **intermediate** symlinked
+      components; both scans now route through it.
+      **Reconciled: systemd 319 = /etc 18 + /usr/lib 301** (`find -maxdepth 1 -name '*.service'`), 319
+      unique `source_file` values; **cron 12 = /etc/crontab 5 + cron.d (anacron 2 + e2scrub_all 2 +
+      forensight-seed 2) + evidence2's user crontab 1**. `rc.local` absent on this host → 0, legitimate.
+- [x] `linux.artifacts` — SSH keys/config — 10 facts across both user homes (recovered by the same
+      multi-home fix; was reading only the current user's `~/.ssh`).
+- [x] `linux.artifacts` — **package history — 13,780 reconciled EXACTLY, no bug.** `= dpkg.log 13,699
+      (zero blank lines) + apt/history.log 81 non-blank` (the collector skips empty lines; the file has
+      99 lines, 18 of them blank block separators). The earlier "13,780 vs 13,699" was simply
+      apt/history.log being forgotten in the comparison. ⚠️ Rotated `.1`/`.gz` siblings are NOT walked —
+      already disclosed in the footprint, and inert on this host (dpkg.log has not yet rotated).
+- [x] `linux.artifacts` — recent/mount — fstab 4 facts; `recently-used.xbel` now read per-user (2 → 4).
+- [x] **`crossplatform.osmetrics`** (the id is `crossplatform.osmetrics`, not `linux.osmetrics`) —
+      **RUN FOR THE FIRST TIME ANYWHERE, and it works.** 3,041 facts. Reconciled sub-artifact by
+      sub-artifact: **Installed Applications 1,515 = `dpkg-query ii` 1,515 EXACTLY** (+3 non-installed
+      records correctly excluded and disclosed, = 1,518 total dpkg records); **USB Device History 8 =
+      `lsusb` 8, device-for-device** (2× `1d6b:0002` root hubs, `1d6b:0003`, VMware video/mouse/keyboard
+      and 2 hubs); OS Install Info + Hardware Footprint 1 each, DMI UUID/serial read under root and
+      byte-matched against `/sys/class/dmi/id/*`. Mapped Network Drives 0 (no network mounts in
+      `/proc/mounts`) and Saved Wi-Fi 0 (`/etc/NetworkManager/system-connections` exists and is empty)
+      — both legitimately empty, both disclosed.
+      ⚠️ **One real defect found: `cpu_type` was blank.** `model name` is an **x86-only**
+      `/proc/cpuinfo` field — aarch64 emits no CPU-name field at all (only numeric `CPU implementer` /
+      `CPU part`), and ppc64 (`cpu`) / riscv (`uarch`) differ again. So `cpu_type` was null on **every
+      ARM64 host in existence** — Raspberry Pi, AWS Graviton, Ampere, Apple-Silicon VMs — and a blank
+      field in an evidence report is indistinguishable from an unreadable `/proc/cpuinfo`. Now resolves
+      per-architecture and decodes the ARM implementer vendor, quoting the part ID raw (no per-vendor
+      part table carried — disclosed as such). **Verified on the host: `Apple (ARM implementer 0x61,
+      part 0x000)`.** Backed by a synthetic-layout test plus a tripwire that fails if a real Linux
+      host's cpuinfo yields a blank name.
 - [x] `linux.artifacts.lab` — **journald: 9,605 facts, and the predicted "large shortfall" did NOT
       materialise.** Only **31** DATA objects were LZ4/ZSTD/XZ-compressed and skipped, disclosed with
       an exact count. **Reconciled: `journalctl -o export | grep -c '^__CURSOR='` = 9,635 vs 9,605
@@ -261,10 +305,52 @@ flake.
 
 ## Cross-cutting
 
-- [ ] Zero-footprint — nothing written outside `--output`
-- [ ] No timestamp mutation — atime/mtime/ctime sampled before and after
-- [ ] Real Ctrl-C mid-scan still writes `footprint.json` with the cancellation marker
-- [ ] Report opens in a browser, print stylesheet clean
+- [x] **Zero-footprint — CLEAN, by whole-rootfs census.** Marker file + `sudo find / -xdev -newer`
+      across a full elevated scan of the **published self-contained binary** run from off-target media
+      (`/tmp/toolmedia`, a tmpfs — a USB-stick analogue). **The only files modified anywhere outside
+      `--output` were the host's own session logs**: `/var/log/auth.log`, `/var/log/syslog` and the two
+      journald files. Attributed line-by-line and confirmed to be the OS recording *my* SSH+sudo
+      session — the mtime landed exactly on a `systemd-logind: Removed session 199` entry, which
+      ForenSight cannot produce. **No write attributable to any collector.**
+      Two things this census corrected:
+      • `/home/priyanshu/.forensight-hwm` appeared at first and looked like a target write — it is the
+        licensing anti-clock-rollback high-water mark, written **beside the licence file** by design
+        (there is already a test asserting it never lands on the target). It only appeared in a home
+        directory because the test harness had put the licence there. With the licence on tool media it
+        correctly wrote to `/tmp/toolmedia/.forensight-hwm` and nothing entered any home.
+      • `/root/.dotnet/TelemetryStorageService/*.trn` appeared under `dotnet run` — that is the **.NET
+        SDK's** telemetry, an artifact of the dev harness, **absent from the published binary**. A
+        reminder that verification must use the shipped binary, per the Real-Host Verification Gate.
+- [x] **No timestamp mutation.** atime/mtime/ctime sampled before and after across 14 read artifacts
+      (dpkg.log, wtmp, auth.log, crontab, passwd/group, fstab, dpkg status, both users' autostart
+      files, bash_history, user crontab): **only `/var/log/auth.log` moved, and its mtime AND ctime
+      moved — i.e. it was appended to**, by the host's own session logging, not read-touched. Rootfs is
+      mounted `relatime` (the mainstream default), under which reads generally do not advance atime at
+      all. The `strictatime` caveat is disclosed per-collector already.
+- [x] **Real Ctrl-C mid-scan — VERIFIED, with the correct marker.** ⚠️ Needed a genuine PTY: four
+      attempts via backgrounded SSH + `kill -INT` all showed the scan completing normally, which looked
+      like cancellation being ignored. It was not — a `linux.artifacts` scan finishes in **~10 s** and
+      the full `-m all --lab` sweep in ~40 s, so every signal simply arrived after completion. (One
+      carve run also self-terminated at its own disclosed 5 GiB/50,000-object cap, which I first
+      misread as my signal truncating it — the footprint's `RUN STOPPED AT A CAP` entry corrected me.)
+      Driving a real `\x03` down a `ssh -tt` PTY into a RAM capture gave the true result:
+      `^Cscan cancelled before completion — no report was generated for this run.`, **exit code 1**,
+      `footprint.json` written (11 entries) whose FINAL entry reads *"SCAN CANCELLED BEFORE COMPLETION
+      — the operator interrupted this run during phase 'RAM Acquisition' at …"* and states
+      `facts.json NOT written, report.html NOT written`. Confirmed on disk: the output folder holds
+      **only** `footprint.json` — no report, and the partial `.lime` was cleaned up rather than left as
+      a half image. **Lesson for future runs: a backgrounded process with no controlling terminal is
+      not a Ctrl-C test.**
+- [x] **Report renders offline, print stylesheet present.** Checked the 22 MB full-sweep report
+      (36,803 facts inlined): **zero external references** (no `http(s)://` src/href, no `@import url()`,
+      no Google Fonts/CDN host) — the offline-first pillar holds; **1 `@media print` block**; **6
+      self-hosted `woff2` fonts as `data:` URIs**; injected JSON blob parses cleanly
+      (`ScanMetadata`/`Facts`/`FootprintEntries`/`Truncations`). Note `<canvas>`/`<table>` counts are 0
+      in the raw HTML **by design** — the report builds its charts and tables client-side from the data
+      blob, so a static grep is not a rendering check. Reports kept in `vm-results/linux/`.
+      The RAM manifest renders its own card with filename/size/SHA-256/MD5 and a `⬇ Download memory
+      image` link resolved **relative to the report's own folder** — it 404s if the report and the
+      `.lime` are separated, which the card itself warns about in situ.
 - [x] **P3 RAM acquisition — SUCCEEDED, the first time anywhere in this project** (`#7-3`–`#7-7` recorded
       "no successful real capture yet"). `crossplatform.ramacquisition --lab --capture-ram` on the ARM64
       VM produced **`memory-…​.lime`, 4,237,025,304 bytes**, with MD5 + SHA-256 sidecars. Verified as a
