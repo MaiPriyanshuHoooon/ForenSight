@@ -126,7 +126,7 @@ public sealed class WalletDeepParseCliIntegrityFixture : IAsyncLifetime
             return; // unreachable — InitializeAsync already gates this before calling in
 
         // ---- Bitcoin Core wallet.dat: real SQLite header + schema, "mkey" VALUE is a marker. ----
-        var bitcoinDir = Path.Combine(HomeDir, "Library", "Application Support", "Bitcoin");
+        var bitcoinDir = Path.Combine(HomeDir, WalletFixturePaths.BitcoinCoreRelativePath());
         Directory.CreateDirectory(bitcoinDir);
         BitcoinWalletFile = Path.Combine(bitcoinDir, "wallet.dat");
         BuildBitcoinCoreSqliteWallet(BitcoinWalletFile);

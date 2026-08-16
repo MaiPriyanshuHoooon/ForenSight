@@ -89,7 +89,7 @@ public sealed class LinuxArtifactsModule : ICollectorModule
         // identical scratch-dir block.
         await ArtifactTierRunner.RunWithScratchDirAsync(context, Id, "forensight-linuxartifacts-scratch", async scratchDir =>
         {
-            await RunTier("Auth/Logons", () => Task.FromResult(LinuxAuthCollector.Collect(Id, context)));
+            await RunTier("Auth/Logons", () => LinuxAuthCollector.CollectAsync(Id, scratchDir, context, cancellationToken));
             await RunTier("Shell History", () => Task.FromResult(LinuxShellHistoryCollector.Collect(Id, context)));
             await RunTier("Persistence", () => Task.FromResult(LinuxPersistenceCollector.Collect(Id, context)));
             await RunTier("SSH", () => Task.FromResult(LinuxSshCollector.Collect(Id, context)));

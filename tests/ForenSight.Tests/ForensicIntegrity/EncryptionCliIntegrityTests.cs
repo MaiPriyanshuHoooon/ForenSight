@@ -49,9 +49,42 @@ public sealed class EncryptionCliIntegrityTests : IClassFixture<EncryptionCliInt
     [Fact]
     public void The_fde_prescan_actually_ran_and_produced_real_facts()
     {
-        // Sanity gate: the platform's FDE binaries are real on this host, so the §9.1 pre-scan must have produced at least one "FDE Volume State" fact — proving the assertions above aren't vacuously true because nothing ran at all.
-        var expectedProvider = OperatingSystem.IsWindows() ? "BitLocker" : "FileVault";
+        // Sanity gate: prove the assertions above aren't vacuously true because nothing ran at all.
         using var facts = JsonDocument.Parse(_f.FactsJson1);
+
+        if (OperatingSystem.IsLinux())
+        {
+            // Linux differs in KIND, not just in provider name, and an unencrypted Linux host running
+            // this suite UNELEVATED legitimately produces zero encryption facts:
+            //   - `fdesetup`/`manage-bde` always report a volume state even when FDE is off, so
+            //     macOS/Windows always yield an "FDE Volume State" fact. `lsblk` only ever LISTS LUKS
+            //     containers, so a host with no LUKS correctly yields none.
+            //   - the raw first-sector signature tier needs root to open /dev/*, so unelevated it
+            //     emits no "Volume Header Signature" fact either.
+            // Both were verified against the real Ubuntu 26.04 host: `lsblk -rno NAME,FSTYPE` shows no
+            // crypto_LUKS row and there is no /etc/crypttab, and the same scan run under sudo DOES
+            // produce 18 Volume Header Signature facts. So the empty fact set here is legitimate.
+            // Asserting on facts would therefore assert the test machine is encrypted AND elevated;
+            // the footprint is where the proof that the pre-scan really ran actually lives.
+            using var footprint = JsonDocument.Parse(_f.FootprintJson1);
+            var details = footprint.RootElement.EnumerateArray()
+                .Select(e => e.GetProperty("Detail").GetString() ?? "").ToList();
+
+            Assert.Contains(details, d => d.Contains("lsblk"));
+            Assert.Contains(details, d => d.Contains("first-sector signature read skipped")
+                                       || d.Contains("raw first-sector read of"));
+
+            // ForenSight ships elevated-only, so when the suite IS run as root (the supported
+            // configuration) demand the stronger proof: the raw tier must actually reach the block
+            // devices and emit real signature facts. Measured on the real host — the identical scan
+            // yields 0 such facts unelevated and 18 under sudo.
+            if (Environment.GetEnvironmentVariable("USER") == "root" || Environment.GetEnvironmentVariable("SUDO_USER") is not null)
+                Assert.Contains(facts.RootElement.EnumerateArray(),
+                    f => f.GetProperty("SubArtifact").GetString() == "Volume Header Signature");
+            return;
+        }
+
+        var expectedProvider = OperatingSystem.IsWindows() ? "BitLocker" : "FileVault";
         Assert.Contains(facts.RootElement.EnumerateArray(),
             f => f.GetProperty("SubArtifact").GetString() == "FDE Volume State"
                  && f.GetProperty("Fields").GetProperty("os_provider").GetString()!.Contains(expectedProvider));

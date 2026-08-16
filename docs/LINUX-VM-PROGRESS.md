@@ -106,9 +106,31 @@ defect or a test-side Linux assumption. None diagnosed yet.
       `DEAD_PROCESS 2026-08-16T16:32:55Z`; `USER_PROCESS tty2 2026-08-16T16:34:22Z` ↔
       `New session '2' … 22:04:21+05:30`.
       ⚠️ **Coverage gap this exposed, separate from the bug:** wtmp holds ONLY the 2 graphical
-      (tty2/wayland) logins. The ~60 SSH/tty sessions on this host from 14–17 Aug appear **only in
-      journald** — Ubuntu 26.04's utmp deprecation means sshd no longer writes them. wtmp is now
-      parsed correctly but is structurally incomplete on this distro; see the open question below.
+      (tty2/wayland) logins. Every SSH/tty session appears **only in journald** — Ubuntu 26.04's utmp
+      deprecation means sshd no longer writes them. **Closed below.**
+- [x] `linux.artifacts` — **auth/logons via journald + wtmpdb/lastlog2 — ADDED and reconciled.**
+      `LinuxAuthCollector` now reads three more sources so coverage does not depend on one distro's
+      choices (see the standing rule: the VM is a sample, not the spec):
+      **(1) journald**, reusing `JournaldCollector.ReadEntries` (extracted for this — one journald I/O
+      path, not two) and filtering on `_COMM`/`SYSLOG_IDENTIFIER`/`_SYSTEMD_UNIT` for
+      sshd/sshd-session/sudo/su/login/systemd-logind/gdm/polkitd. Runs in the **DEFAULT** module, not
+      Lab — on systemd 258+ hosts leaving it to Lab would mean a live triage reports almost no logons.
+      **(2) `wtmpdb`** (`/var/lib/wtmpdb/wtmp.db`) and **(3) `lastlog2`**
+      (`/var/lib/lastlog/lastlog2.db`, `/var/lib/lastlog2/lastlog2.db`) — the systemd-era SQLite
+      successors shipped by openSUSE, Fedora 41+ and Debian trixie. ⚠️ **Both are ABSENT on this VM,
+      so those two readers are proven only against synthetic in-memory fixtures carrying the upstream
+      schemas and remain UNVERIFIED on a real wtmpdb/lastlog2 host.** Watch the units: wtmpdb stores
+      **microseconds**, lastlog2 stores **seconds**.
+      One shared `ClassifyAuthMessage` now serves both the auth.log and journald readers so the two
+      cannot drift, extended with the logind `New session`/`Removed session` patterns.
+      **Result on the real host: 3 wtmp facts → 780 journald logon facts.** Reconciled against
+      `journalctl`: `login_success` 65 vs 67 grepped after the scan, `session_opened` 218 =
+      sudo 80 + logind 73 + sshd-session 65 against 75 `New session`, `session_closed` 211 =
+      sudo 79 + logind 68 + sshd 64 against 69 `Removed session` — every delta is the 2 extra SSH
+      sessions the verification commands themselves created between the scan and the count.
+      SSH source IPs now resolve correctly (`172.16.247.1:65418` — the Mac).
+      A **logon-source coverage** line in `footprint.json` lists every probed path as PRESENT/ABSENT
+      and states that an absent source is a missing recording mechanism, not an absence of logons.
 - [ ] `linux.artifacts` — shell history
 - [ ] `linux.artifacts` — persistence (systemd/cron/rc.local/autostart) vs `systemctl list-unit-files`
 - [ ] `linux.artifacts` — SSH keys/config

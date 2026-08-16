@@ -462,6 +462,95 @@ public sealed class LinuxArtifactsTests
         Assert.Equal("3.0", f.Fields["version"]);
     }
 
+    // ---- wtmpdb / lastlog2, the systemd-era SQLite successors to wtmp/lastlog ----------------------
+
+    [Fact]
+    public async Task ReadWtmpdbRowsAsync_decodes_the_upstream_wtmpdb_schema()
+    {
+        // Absent from the Ubuntu 26.04 test VM but shipped by openSUSE, Fedora 41+ and Debian trixie.
+        await using var conn = new SqliteConnection("Data Source=:memory:");
+        await conn.OpenAsync();
+        await using (var create = conn.CreateCommand())
+        {
+            create.CommandText = "CREATE TABLE wtmp (ID INTEGER PRIMARY KEY, Type INTEGER, User TEXT NOT NULL, " +
+                                 "Login INTEGER, Logout INTEGER, TTY TEXT, RemoteHost TEXT, Service TEXT);";
+            await create.ExecuteNonQueryAsync();
+        }
+        await using (var insert = conn.CreateCommand())
+        {
+            // wtmpdb stores MICROseconds; 1_700_000_000s here, plus a boot row with a null logout.
+            insert.CommandText = "INSERT INTO wtmp (Type, User, Login, Logout, TTY, RemoteHost, Service) VALUES " +
+                                 "(2, 'alice', 1700000000000000, 1700000600000000, 'pts/0', '10.0.0.5', 'sshd'), " +
+                                 "(1, 'reboot', 1699999000000000, NULL, NULL, NULL, NULL);";
+            await insert.ExecuteNonQueryAsync();
+        }
+
+        var facts = await LinuxAuthCollector.ReadWtmpdbRowsAsync(conn, "linux.artifacts", "/var/lib/wtmpdb/wtmp.db", CancellationToken.None);
+
+        Assert.Equal(2, facts.Count);
+        Assert.Equal("USER_PROCESS", facts[0].Fields["type"]);
+        Assert.Equal("alice", facts[0].Fields["user"]);
+        Assert.Equal("pts/0", facts[0].Fields["tty_line"]);
+        Assert.Equal("10.0.0.5", facts[0].Fields["remote_host_or_addr"]);
+        Assert.Equal("sshd", facts[0].Fields["service"]);
+        Assert.StartsWith("2023-11-14T22:13:20", facts[0].Fields["login_utc"]);
+        Assert.StartsWith("2023-11-14T22:23:20", facts[0].Fields["logout_utc"]);
+        Assert.Equal("BOOT_TIME", facts[1].Fields["type"]);
+        Assert.Null(facts[1].Fields["logout_utc"]);
+    }
+
+    [Fact]
+    public async Task ReadLastlog2RowsAsync_decodes_the_upstream_lastlog2_schema()
+    {
+        await using var conn = new SqliteConnection("Data Source=:memory:");
+        await conn.OpenAsync();
+        await using (var create = conn.CreateCommand())
+        {
+            create.CommandText = "CREATE TABLE Lastlog2 (Name TEXT PRIMARY KEY, Time INTEGER, TTY TEXT, RemoteHost TEXT);";
+            await create.ExecuteNonQueryAsync();
+        }
+        await using (var insert = conn.CreateCommand())
+        {
+            // lastlog2 stores SECONDS, unlike wtmpdb's microseconds — the mix-up this asserts against.
+            insert.CommandText = "INSERT INTO Lastlog2 (Name, Time, TTY, RemoteHost) VALUES ('bob', 1700000000, 'tty1', '');";
+            await insert.ExecuteNonQueryAsync();
+        }
+
+        var f = Assert.Single(await LinuxAuthCollector.ReadLastlog2RowsAsync(conn, "linux.artifacts", "/var/lib/lastlog/lastlog2.db", CancellationToken.None));
+
+        Assert.Equal("lastlog2", f.Fields["source"]);
+        Assert.Equal("bob", f.Fields["user"]);
+        Assert.Equal("tty1", f.Fields["tty_line"]);
+        Assert.StartsWith("2023-11-14T22:13:20", f.Fields["last_login_utc"]);
+    }
+
+    [Theory]
+    [InlineData("New session '5' of user 'priyanshu' with class 'user' and type 'tty'.", "session_opened", "priyanshu")]
+    [InlineData("New session c1 of user gdm-greeter with class greeter and type wayland.", "session_opened", "gdm-greeter")]
+    [InlineData("Removed session 3.", "session_closed", null)]
+    public void ClassifyAuthMessage_recognizes_systemd_logind_session_events(string message, string expectedEvent, string? expectedUser)
+    {
+        // On systemd 258+ these logind lines are the ONLY record of most logons, so they must classify
+        // into the same event vocabulary as the sshd/PAM lines rather than land as unmatched raw text.
+        var (eventType, user, _, detail) = LinuxAuthCollector.ClassifyAuthMessage(message);
+
+        Assert.Equal(expectedEvent, eventType);
+        Assert.Equal(expectedUser, user);
+        Assert.Contains("logind session", detail);
+    }
+
+    [Fact]
+    public void ClassifyAuthMessage_still_classifies_sshd_lines_identically_for_both_readers()
+    {
+        // The journald reader feeds bare MESSAGE text through the same classifier as auth.log lines.
+        var (eventType, user, remote, _) = LinuxAuthCollector.ClassifyAuthMessage(
+            "Accepted publickey for alice from 10.0.0.5 port 22222 ssh2");
+
+        Assert.Equal("login_success", eventType);
+        Assert.Equal("alice", user);
+        Assert.Equal("10.0.0.5:22222", remote);
+    }
+
     // ---- Runtime OS gate (needs no real Linux host) -------------------------------------------------
 
     [Fact]

@@ -35,11 +35,29 @@ internal static class JournaldCollector
         if (context.HostOs != HostOs.Linux)
             return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
 
-        var facts = new List<Fact>();
+        var facts = ReadEntries(moduleId, context, Sub)
+            .Select(e => ToFact(moduleId, e.SourceFile, e.Entry))
+            .ToList();
+
+        context.Progress.ReportItems(facts.Count);
+        return Task.FromResult<IReadOnlyList<Fact>>(facts);
+    }
+
+    internal readonly record struct SourcedEntry(string SourceFile, JournaldParser.JournalEntry Entry);
+
+    /// <summary>The shared I/O + enumeration + disclosure layer over <see cref="JournaldParser"/>,
+    /// returning raw entries so a second caller can select a subset without re-implementing any of
+    /// it. <see cref="LinuxAuthCollector"/> uses this to pull logon events out of the journal in the
+    /// DEFAULT (non-Lab) module, because on utmp-deprecated distros the journal is the only place
+    /// most logons are recorded at all. <paramref name="sub"/> labels the caller in footprint
+    /// entries so the two readers stay distinguishable in the log.</summary>
+    internal static List<SourcedEntry> ReadEntries(string moduleId, CollectionContext context, string sub)
+    {
+        var entries = new List<SourcedEntry>();
         int totalCompressedSkipped = 0, totalCorruptSkipped = 0;
         bool anyCompact = false, anyTruncatedFile = false, capHit = false;
 
-        foreach (var dir in CandidateDirectories(moduleId, context))
+        foreach (var dir in CandidateDirectories(moduleId, context, sub))
         {
             if (capHit)
                 break;
@@ -58,14 +76,14 @@ internal static class JournaldCollector
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: listing '{dir}' failed ({ex.GetType().Name}) — journald logs are typically " +
+                    $"{sub}: listing '{dir}' failed ({ex.GetType().Name}) — journald logs are typically " +
                     "restricted to the adm/systemd-journal groups; likely a permission gap. Skipped.");
                 continue;
             }
 
             foreach (var file in files)
             {
-                if (facts.Count >= JournaldParser.MaxEntries)
+                if (entries.Count >= JournaldParser.MaxEntries)
                 {
                     capHit = true;
                     break;
@@ -76,7 +94,7 @@ internal static class JournaldCollector
                 {
                     using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{Sub}: read '{file}' via the standard file API — no Linux raw-volume-bypass route " +
+                        $"{sub}: read '{file}' via the standard file API — no Linux raw-volume-bypass route " +
                         "exists in this codebase yet (disclosed fallback; may touch this file's atime on a " +
                         "strictatime mount).");
                     bytes = BoundedFileReader.ReadAllBytesCapped(stream, MaxBytesPerFile);
@@ -84,7 +102,7 @@ internal static class JournaldCollector
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{Sub}: '{file}' unreadable or exceeded the {MaxBytesPerFile / (1024 * 1024):N0}MB cap " +
+                        $"{sub}: '{file}' unreadable or exceeded the {MaxBytesPerFile / (1024 * 1024):N0}MB cap " +
                         $"({ex.GetType().Name}) — skipped, other files unaffected.");
                     continue;
                 }
@@ -103,7 +121,7 @@ internal static class JournaldCollector
                     // journal file's already-parsed facts too — the same per-file isolation this
                     // method already applies around the FileStream read a few lines up.
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{Sub}: '{file}' failed to parse due to an unexpected parser exception " +
+                        $"{sub}: '{file}' failed to parse due to an unexpected parser exception " +
                         $"({ex.GetType().Name}) — isolated, other journal files unaffected.");
                     continue;
                 }
@@ -111,7 +129,7 @@ internal static class JournaldCollector
                 if (result is null)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
-                        $"{Sub}: '{file}' does not start with the expected journal header magic, or its " +
+                        $"{sub}: '{file}' does not start with the expected journal header magic, or its " +
                         "declared header_size is impossible — not a parseable journal file, skipped.");
                     continue;
                 }
@@ -124,8 +142,8 @@ internal static class JournaldCollector
 
                 foreach (var e in result.Entries)
                 {
-                    facts.Add(ToFact(moduleId, file, e));
-                    if (facts.Count >= JournaldParser.MaxEntries)
+                    entries.Add(new SourcedEntry(file, e));
+                    if (entries.Count >= JournaldParser.MaxEntries)
                     {
                         capHit = true;
                         break;
@@ -136,7 +154,7 @@ internal static class JournaldCollector
 
         if (totalCompressedSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {totalCompressedSkipped:N0} DATA object(s) across all journal files were " +
+                $"{sub}: {totalCompressedSkipped:N0} DATA object(s) across all journal files were " +
                 "XZ/LZ4/ZSTD-compressed and could NOT be decoded — no offline XZ/LZ4/ZSTD codec is available " +
                 "in this build (System.IO.Compression covers GZip/Deflate/Brotli/ZLib only). Those fields are " +
                 "DISCLOSED as skipped, never guessed at. Short human-readable fields (the common case for " +
@@ -144,27 +162,26 @@ internal static class JournaldCollector
                 "unaffected — this is a genuine partial parse, not a silent gap.");
         if (totalCorruptSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {totalCorruptSkipped:N0} corrupt/undersized object(s) were isolated and skipped across " +
+                $"{sub}: {totalCorruptSkipped:N0} corrupt/undersized object(s) were isolated and skipped across " +
                 "all files — every object successfully parsed before and after each one is kept.");
         if (anyTruncatedFile)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: at least one journal file's object walk stopped early on an object whose declared size " +
+                $"{sub}: at least one journal file's object walk stopped early on an object whose declared size " +
                 "could not be trusted (past the buffer) — entries parsed before that point in that file are kept.");
         if (anyCompact)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: at least one journal file uses systemd's newer 'compact' on-disk layout (32-bit object " +
+                $"{sub}: at least one journal file uses systemd's newer 'compact' on-disk layout (32-bit object " +
                 "offsets) — detected and parsed with the compact object layout, not misread as the regular one.");
         if (capHit)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: hit the {JournaldParser.MaxEntries:N0}-entry cap for this run — the timeline is TRUNCATED.");
+                $"{sub}: hit the {JournaldParser.MaxEntries:N0}-entry cap for this run — the timeline is TRUNCATED.");
 
-        context.Progress.ReportItems(facts.Count);
-        return Task.FromResult<IReadOnlyList<Fact>>(facts);
+        return entries;
     }
 
     /// <summary>One level of machine-id subdirectories under each known journal root — never a
     /// recursive/full-disk crawl.</summary>
-    private static IEnumerable<string> CandidateDirectories(string moduleId, CollectionContext context)
+    private static IEnumerable<string> CandidateDirectories(string moduleId, CollectionContext context, string sub)
     {
         foreach (var root in new[] { "/var/log/journal", "/run/log/journal" })
         {
@@ -178,7 +195,7 @@ internal static class JournaldCollector
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: listing '{root}' failed ({ex.GetType().Name}) — likely permission-restricted. Skipped.");
+                    $"{sub}: listing '{root}' failed ({ex.GetType().Name}) — likely permission-restricted. Skipped.");
                 continue;
             }
 

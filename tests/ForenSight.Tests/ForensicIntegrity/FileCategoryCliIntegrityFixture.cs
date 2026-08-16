@@ -144,7 +144,7 @@ public sealed class FileCategoryCliIntegrityFixture : IAsyncLifetime
 
         // ---- T1: Stage-1-only directory-presence match (Exodus wallet dir, no fileMask,
         // no signature — matched purely via a DirectoryInfo stat, never enumerated/opened). ----
-        ExodusWalletDir = Path.Combine(HomeDir, "Library", "Application Support", "Exodus", "exodus.wallet");
+        ExodusWalletDir = Path.Combine(HomeDir, WalletFixturePaths.ExodusRelativePath());
         Directory.CreateDirectory(ExodusWalletDir);
 
         // ---- T2: Stage-1-only filename-glob file match (Electrum, fileMask "*", no signature). ----
@@ -154,7 +154,7 @@ public sealed class FileCategoryCliIntegrityFixture : IAsyncLifetime
         File.WriteAllText(ElectrumWalletFile, "synthetic electrum wallet fixture, not real key material\n");
 
         // ---- T3: Stage-2 signature-CONFIRMED genuine match (Bitcoin Core wallet.dat). ----
-        var bitcoinDir = Path.Combine(HomeDir, "Library", "Application Support", "Bitcoin");
+        var bitcoinDir = Path.Combine(HomeDir, WalletFixturePaths.BitcoinCoreRelativePath());
         Directory.CreateDirectory(bitcoinDir);
         BitcoinWalletFile = Path.Combine(bitcoinDir, "wallet.dat");
         File.WriteAllBytes(BitcoinWalletFile, "SQLite format 3\0"u8.ToArray().Concat(new byte[16]).ToArray());
@@ -200,7 +200,7 @@ public sealed class FileCategoryCliIntegrityFixture : IAsyncLifetime
         // ---- Match-cap trigger: Ethereum Keystore (fileMask "UTC--*", no signature) — 2,005
         // zero-byte files, one more than MaxMatchesPerWalkTarget (2000), isolated in its own
         // directory so the cap only ever affects THIS group's fact count. --------------------
-        KeystoreDir = Path.Combine(HomeDir, "Library", "Ethereum", "keystore");
+        KeystoreDir = Path.Combine(HomeDir, WalletFixturePaths.EthereumKeystoreRelativePath());
         Directory.CreateDirectory(KeystoreDir);
         for (var i = 0; i < 2005; i++)
             File.Create(Path.Combine(KeystoreDir, $"UTC--fixture-{i:D4}")).Dispose();

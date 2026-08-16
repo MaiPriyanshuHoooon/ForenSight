@@ -31,6 +31,8 @@ internal static class LinuxAuthCollector
 {
     private const string SubUtmp = "Auth / Logons (wtmp/btmp/utmp)";
     private const string SubLastlog = "Last Login (lastlog)";
+    private const string SubJournald = "Auth / Logons (journald)";
+    private const string SubSqliteLogons = "Auth / Logons (wtmpdb/lastlog2)";
     private const string SubAuthLog = "Auth/Sudo Log";
     private const int RecordSize32 = 384; // glibc struct utmp where __WORDSIZE_TIME64_COMPAT32 == 1 (x86-64)
     private const int RecordSize64 = 400; // ... == 0 (aarch64/riscv64): 64-bit ut_session + ut_tv
@@ -45,7 +47,8 @@ internal static class LinuxAuthCollector
         [5] = "INIT_PROCESS", [6] = "LOGIN_PROCESS", [7] = "USER_PROCESS", [8] = "DEAD_PROCESS", [9] = "ACCOUNTING",
     };
 
-    public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context)
+    public static async Task<IReadOnlyList<Fact>> CollectAsync(
+        string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
     {
         if (context.HostOs != HostOs.Linux)
             return Array.Empty<Fact>();
@@ -61,7 +64,46 @@ internal static class LinuxAuthCollector
         facts.AddRange(CollectLastlog(moduleId, context));
         facts.AddRange(CollectAuthLog(moduleId, context, "/var/log/auth.log", "debian"));
         facts.AddRange(CollectAuthLog(moduleId, context, "/var/log/secure", "rhel"));
+
+        foreach (var (path, kind) in WtmpdbPaths.Select(p => (p, "wtmpdb")).Concat(Lastlog2Paths.Select(p => (p, "lastlog2"))))
+            facts.AddRange(await CollectSqliteLogonsAsync(moduleId, scratchDir, context, path, kind, ct));
+
+        facts.AddRange(CollectJournaldLogons(moduleId, context));
+        DiscloseCoverage(moduleId, context, facts);
         return facts;
+    }
+
+    /// <summary>systemd-era replacements for utmp/lastlog, shipped by openSUSE, Fedora 41+ and Debian
+    /// trixie: SQLite databases rather than fixed-size binary records. Both legacy and successor are
+    /// read on every host — a machine mid-migration can carry both, with different events in each.
+    /// NOTE: absent from the Ubuntu 26.04 test VM, so these two readers are covered by synthetic
+    /// fixtures only and remain UNVERIFIED against a real wtmpdb/lastlog2 host.</summary>
+    private static readonly string[] WtmpdbPaths = { "/var/lib/wtmpdb/wtmp.db", "/var/lib/wtmpdb/wtmpdb.db" };
+    private static readonly string[] Lastlog2Paths = { "/var/lib/lastlog/lastlog2.db", "/var/lib/lastlog2/lastlog2.db" };
+
+    /// <summary>Records WHICH logon sources existed on this host and which did not. On a distro that
+    /// has dropped utmp this is the difference between "no logons occurred" and "logons occurred but
+    /// this source no longer records them" — the two look identical in the fact list otherwise.</summary>
+    private static void DiscloseCoverage(string moduleId, CollectionContext context, List<Fact> facts)
+    {
+        var probed = new[]
+        {
+            "/var/log/wtmp", "/var/log/btmp", "/run/utmp", "/var/run/utmp", "/var/log/lastlog",
+            "/var/log/auth.log", "/var/log/secure",
+        }.Concat(WtmpdbPaths).Concat(Lastlog2Paths);
+
+        var present = probed.Where(File.Exists).ToList();
+        var absent = probed.Except(present).ToList();
+        int journald = facts.Count(f => f.SubArtifact == SubJournald);
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{SubUtmp}: logon-source coverage — PRESENT: {(present.Count == 0 ? "none" : string.Join(", ", present))}. " +
+            $"ABSENT: {(absent.Count == 0 ? "none" : string.Join(", ", absent))}. " +
+            $"journald contributed {journald:N0} logon event(s). " +
+            "systemd 258+ (Ubuntu 26.04+) drops utmp entirely and most distros no longer install the " +
+            "'last'/'lastb' tools, so on such hosts wtmp/btmp are sparse or stale and journald plus " +
+            "wtmpdb/lastlog2 carry the real record. An ABSENT source is a missing RECORDING mechanism, " +
+            "NOT evidence that no logons happened.");
     }
 
     // ---- wtmp / btmp / utmp --------------------------------------------------------------------
@@ -217,6 +259,149 @@ internal static class LinuxAuthCollector
             ["source_file"] = path,
         });
 
+    // ---- journald logons (the only surviving source on utmp-deprecated distros) -----------------
+
+    /// <summary>Selects logon-relevant entries out of the journal. Runs in the DEFAULT module, not
+    /// Lab, because on systemd 258+ hosts sshd/logind write logons ONLY here — leaving this to Lab
+    /// Mode would mean a live triage silently reports almost no logons at all. Reuses
+    /// <see cref="JournaldCollector.ReadEntries"/> so there is one journald I/O path, not two.</summary>
+    private static IReadOnlyList<Fact> CollectJournaldLogons(string moduleId, CollectionContext context)
+    {
+        var facts = new List<Fact>();
+        foreach (var (file, e) in JournaldCollector.ReadEntries(moduleId, context, SubJournald))
+        {
+            e.Fields.TryGetValue("_COMM", out var comm);
+            e.Fields.TryGetValue("SYSLOG_IDENTIFIER", out var ident);
+            e.Fields.TryGetValue("_SYSTEMD_UNIT", out var unit);
+            if (!AuthIdentifiers.Contains(comm ?? "") && !AuthIdentifiers.Contains(ident ?? "") && unit != "systemd-logind.service")
+                continue;
+
+            e.Fields.TryGetValue("MESSAGE", out var message);
+            var line = EncryptionScan.Sanitize(message ?? "");
+            var (eventType, user, remote, detail) = ClassifyAuthMessage(line);
+
+            // Unmatched messages from these units are still kept: an sshd line this classifier does
+            // not recognise is exactly the kind of thing an investigator needs to read for themselves.
+            e.Fields.TryGetValue("_PID", out var pid);
+            e.Fields.TryGetValue("_UID", out var uid);
+            e.Fields.TryGetValue("_HOSTNAME", out var hostname);
+            facts.Add(new Fact(moduleId, SubJournald, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["event_type"] = eventType,
+                    ["user"] = user,
+                    ["remote"] = remote,
+                    ["detail"] = detail,
+                    ["process"] = EncryptionScan.Sanitize(comm ?? ident),
+                    ["systemd_unit"] = EncryptionScan.Sanitize(unit),
+                    ["pid"] = pid,
+                    ["uid"] = uid,
+                    ["hostname"] = EncryptionScan.Sanitize(hostname),
+                    ["timestamp_utc"] = JournaldCollector.RealtimeUsecToIso(e.RealtimeUsec),
+                    ["raw_line"] = line,
+                    ["source_file"] = file,
+                }));
+        }
+        return facts;
+    }
+
+    private static readonly HashSet<string> AuthIdentifiers = new(StringComparer.Ordinal)
+    {
+        "sshd", "sudo", "su", "login", "systemd-logind", "gdm-password", "gdm-session-worker", "polkitd", "sshd-session",
+    };
+
+    // ---- wtmpdb / lastlog2 (SQLite successors to wtmp/lastlog) ---------------------------------
+
+    /// <summary>Reads a wtmpdb or lastlog2 database. Both are small, fixed-schema SQLite files, so
+    /// one reader covers them via the schema-appropriate query. Opened through the same read-only
+    /// snapshot path the browser/TCC collectors use — never opened in place on the target.</summary>
+    private static async Task<IReadOnlyList<Fact>> CollectSqliteLogonsAsync(
+        string moduleId, string scratchDir, CollectionContext context, string path, string kind, CancellationToken ct)
+    {
+        if (!File.Exists(path))
+            return Array.Empty<Fact>();
+
+        using var conn = await BrowserSqliteAcquisition.OpenAsync(path, scratchDir, moduleId, SubSqliteLogons, context.Footprint, ct);
+        if (conn is null)
+            return Array.Empty<Fact>();
+
+        try
+        {
+            return kind == "wtmpdb"
+                ? await ReadWtmpdbRowsAsync(conn, moduleId, path, ct)
+                : await ReadLastlog2RowsAsync(conn, moduleId, path, ct);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{SubSqliteLogons}: '{path}' query failed ({ex.GetType().Name}: {ex.Message}) — skipped. " +
+                "Schema drift is possible; this reader targets the upstream wtmpdb/lastlog2 schemas.");
+            return Array.Empty<Fact>();
+        }
+    }
+
+    /// <summary>Pure query+mapping against an open connection — unit-testable against a synthetic
+    /// in-memory DB carrying the real upstream <c>wtmp</c> schema.</summary>
+    internal static async Task<IReadOnlyList<Fact>> ReadWtmpdbRowsAsync(
+        Microsoft.Data.Sqlite.SqliteConnection conn, string moduleId, string path, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT Type, User, Login, Logout, TTY, RemoteHost, Service FROM wtmp LIMIT " + MaxRecords;
+        using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            facts.Add(new Fact(moduleId, SubSqliteLogons, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["source"] = "wtmpdb",
+                    // wtmpdb Type: 1 = BOOT, 2 = USER (upstream lib/logger.h).
+                    ["type"] = r.IsDBNull(0) ? null : r.GetInt64(0) switch { 1 => "BOOT_TIME", 2 => "USER_PROCESS", var v => $"UNKNOWN({v})" },
+                    ["user"] = r.IsDBNull(1) ? null : EncryptionScan.Sanitize(r.GetString(1)),
+                    ["login_utc"] = UsecToIso(r, 2),
+                    ["logout_utc"] = UsecToIso(r, 3),
+                    ["tty_line"] = r.IsDBNull(4) ? null : EncryptionScan.Sanitize(r.GetString(4)),
+                    ["remote_host_or_addr"] = r.IsDBNull(5) ? null : EncryptionScan.Sanitize(r.GetString(5)),
+                    ["service"] = r.IsDBNull(6) ? null : EncryptionScan.Sanitize(r.GetString(6)),
+                    ["source_file"] = path,
+                }));
+        }
+        return facts;
+    }
+
+    /// <summary>Pure query+mapping against an open connection — unit-testable against a synthetic
+    /// in-memory DB carrying the real upstream <c>Lastlog2</c> schema.</summary>
+    internal static async Task<IReadOnlyList<Fact>> ReadLastlog2RowsAsync(
+        Microsoft.Data.Sqlite.SqliteConnection conn, string moduleId, string path, CancellationToken ct)
+    {
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT Name, Time, TTY, RemoteHost FROM Lastlog2 LIMIT " + MaxRecords;
+        using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            facts.Add(new Fact(moduleId, SubSqliteLogons, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["source"] = "lastlog2",
+                    ["user"] = r.IsDBNull(0) ? null : EncryptionScan.Sanitize(r.GetString(0)),
+                    // lastlog2 stores seconds, unlike wtmpdb's microseconds.
+                    ["last_login_utc"] = r.IsDBNull(1) ? null : SecondsToIso(r.GetInt64(1)),
+                    ["tty_line"] = r.IsDBNull(2) ? null : EncryptionScan.Sanitize(r.GetString(2)),
+                    ["remote_host_or_addr"] = r.IsDBNull(3) ? null : EncryptionScan.Sanitize(r.GetString(3)),
+                    ["source_file"] = path,
+                }));
+        }
+        return facts;
+    }
+
+    // Bound before converting: these are values off a suspect-controlled DB, not trusted input.
+    private static string? UsecToIso(Microsoft.Data.Sqlite.SqliteDataReader r, int ordinal) =>
+        r.IsDBNull(ordinal) ? null : SecondsToIso(r.GetInt64(ordinal) / 1_000_000);
+
+    private static string? SecondsToIso(long seconds) =>
+        seconds is <= 0 or > 253_402_300_799 ? null : DateTimeOffset.FromUnixTimeSeconds(seconds).ToString("O");
+
     // ---- lastlog (per-UID indexed, sparse file) ------------------------------------------------
 
     private static IReadOnlyList<Fact> CollectLastlog(string moduleId, CollectionContext context)
@@ -286,6 +471,8 @@ internal static class LinuxAuthCollector
     private static readonly Regex SessionOpenRe = new(@"session opened for user (\S+?)(\(uid=\d+\))?\s*(by\s*\S+)?$", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
     private static readonly Regex SessionCloseRe = new(@"session closed for user (\S+)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
     private static readonly Regex SudoRe = new(@"sudo:\s*(\S+)\s*:.*?COMMAND=(.*)$", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    private static readonly Regex LogindNewSessionRe = new(@"New session '?([\w-]+)'? of user '?([\w.$-]+)'? with class '?([\w-]+)'?(?: and type '?([\w-]+)'?)?", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    private static readonly Regex LogindRemovedSessionRe = new(@"Removed session '?([\w-]+)'?", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     private static IReadOnlyList<Fact> CollectAuthLog(string moduleId, CollectionContext context, string path, string distroFamily)
     {
@@ -307,24 +494,7 @@ internal static class LinuxAuthCollector
             if (raw.Length == 0) continue;
             var line = EncryptionScan.Sanitize(raw);
 
-            string? eventType = null, user = null, remote = null, extra = null;
-            try
-            {
-                Match m;
-                if ((m = AcceptedRe.Match(line)).Success) { eventType = "login_success"; user = m.Groups[2].Value; remote = $"{m.Groups[3].Value}:{m.Groups[4].Value}"; extra = m.Groups[1].Value; }
-                else if ((m = FailedRe.Match(line)).Success) { eventType = "login_failure"; user = m.Groups[2].Value; remote = $"{m.Groups[3].Value}:{m.Groups[4].Value}"; extra = m.Groups[1].Success ? "invalid_user" : null; }
-                else if ((m = SessionOpenRe.Match(line)).Success) { eventType = "session_opened"; user = m.Groups[1].Value; }
-                else if ((m = SessionCloseRe.Match(line)).Success) { eventType = "session_closed"; user = m.Groups[1].Value; }
-                else if ((m = SudoRe.Match(line)).Success) { eventType = "sudo"; user = m.Groups[1].Value; extra = m.Groups[2].Value.Trim(); }
-            }
-            catch (RegexMatchTimeoutException)
-            {
-                // S5 backstop: matchTimeout is defense-in-depth behind LinuxTextLogReader's per-line
-                // length cap — if a pathological line still defeats it, degrade to an unmatched line
-                // (raw_line preserved) rather than let one hostile line throw and discard every OTHER
-                // already-parsed line in this file.
-                eventType = user = remote = extra = null;
-            }
+            var (eventType, user, remote, extra) = ClassifyAuthMessage(line);
 
             facts.Add(new Fact(moduleId, SubAuthLog, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
@@ -339,6 +509,29 @@ internal static class LinuxAuthCollector
                 }));
         }
         return facts;
+    }
+
+    /// <summary>The one sshd/PAM/sudo message classifier, shared by the auth.log text reader and the
+    /// journald reader — the two carry the SAME sshd message text, so they must not drift apart.</summary>
+    internal static (string? EventType, string? User, string? Remote, string? Detail) ClassifyAuthMessage(string line)
+    {
+        try
+        {
+            Match m;
+            if ((m = AcceptedRe.Match(line)).Success) return ("login_success", m.Groups[2].Value, $"{m.Groups[3].Value}:{m.Groups[4].Value}", m.Groups[1].Value);
+            if ((m = FailedRe.Match(line)).Success) return ("login_failure", m.Groups[2].Value, $"{m.Groups[3].Value}:{m.Groups[4].Value}", m.Groups[1].Success ? "invalid_user" : null);
+            if ((m = SessionOpenRe.Match(line)).Success) return ("session_opened", m.Groups[1].Value, null, null);
+            if ((m = SessionCloseRe.Match(line)).Success) return ("session_closed", m.Groups[1].Value, null, null);
+            if ((m = SudoRe.Match(line)).Success) return ("sudo", m.Groups[1].Value, null, m.Groups[2].Value.Trim());
+            if ((m = LogindNewSessionRe.Match(line)).Success) return ("session_opened", m.Groups[2].Value, null, $"logind session {m.Groups[1].Value}, class={m.Groups[3].Value}, type={m.Groups[4].Value}");
+            if ((m = LogindRemovedSessionRe.Match(line)).Success) return ("session_closed", null, null, $"logind session {m.Groups[1].Value}");
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // S5 backstop behind the per-line length cap: degrade to an unmatched line (raw_line is
+            // still preserved by every caller) rather than discard every other already-parsed line.
+        }
+        return (null, null, null, null);
     }
 
     private static byte[]? TryReadBytes(string moduleId, CollectionContext context, string path, string sub)
