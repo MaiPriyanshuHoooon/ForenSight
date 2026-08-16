@@ -1,0 +1,75 @@
+# Priority build list — what a tier-one triage tool must have and we don't
+
+Created 2026-08-16. Scope: **only** the features that are table stakes for an OUTRIDER/KAPE/
+Velociraptor-class tool. Depth, polish and nice-to-haves stay in `WHATS-LEFT.md`; this file is the
+short list we work through first.
+
+Each row says whether it needs a **Gateway Review** before code (Planning.md §0.1). "Amend #15" means
+the gateway is already approved and this artifact is a new sub-collector inside its remit; "NEW
+gateway" means it needs its own review and stop-phrase.
+
+---
+
+## Cross-cutting — blocks all three OSes
+
+| # | What | Why it is table stakes | Gate |
+|---|---|---|---|
+| X1 | **NSRL known-good at scale** (`#4-1`, CAPABILITY-GAPS P1) | Known-good suppression is *how* triage gets fast — it turns 500 GB into a reviewable set on-scene. RDS Modern Minimal is **72.8M SHA-256**; `HashsetLoader` caps at 5M / 256 MB in memory, **14× over**. FTK KFF, X-Ways, Autopsy and EnCase all consume NSRL and none load it into RAM. Also blocks §17 "ship the databases" from ever completing. | none (mmap store + RDSv3 extractor) |
+| X2 | **`--target` still reports the examiner's machine** (`core-1`, `#7-2`) | Point at seized media and Live/IoC still lists **your** processes and network, and Lab Mode prints **your** RAM size. That is wrong evidence in a report that names a case number. | none |
+
+---
+
+## Windows — the field OS, and the weakest surface
+
+| # | What | Why it is table stakes | Gate |
+|---|---|---|---|
+| W1 | **EVTX — Windows Event Logs** (`#15-4`) | **Zero coverage today** — the single largest missing evidence source in the product. Logons and failed logons (4624/4625), service installs (7045), RDP sessions, USB insertions, PowerShell script blocks (4104), account creation (4720). Every tier-1 tool reads these; we cannot see them at all. Deferred originally because no offline-mirrorable parser was found and hand-rolling binary XML was judged too risky to do implicitly — that judgement still stands. | **NEW gateway** |
+| W2 | **`$UsnJrnl` that actually works** (`usn-1`) | Ships today and returns **zero records on every real NTFS volume** — `$Extend\$UsnJrnl` uses an `$ATTRIBUTE_LIST` the raw reader refuses, and Windows denies the `:$J` stream to the file API. `fsutil usn queryjournal C:` confirms the journal is enabled and 32 MB populated, so the empty result is entirely ours. It is the file-system change log: deletions and renames **with filenames**, the natural complement to the `$MFT` timeline we already parse. | amend #15 |
+| W3 | **ShellBags + UserAssist + BAM/DAM** | `grep` finds **none of the three** in source. ShellBags = every folder the user opened, including on USB devices that are no longer attached — often the only proof a removed device was browsed. UserAssist = GUI program execution counts and last-run times. BAM/DAM = last-run per user SID. All three are registry reads through the raw hive access that already works, so this is the cheapest high-value trio on Windows. | amend #15 |
+| W4 | **SRUM (`SRUDB.dat`)** | Per-application **bytes sent/received** and per-user application runtime, retained 30–60 days. It is how you answer "did data leave this machine, and through which app" without a network capture. KAPE and OUTRIDER both collect it. Not referenced anywhere in source. | amend #15 |
+| W5 | **A RAM acquirer that can actually load** (`#7-15`) | Not a testing gap — **Windows full RAM capture is impossible as shipped**. WinPmem's driver is on Microsoft's vulnerable-driver blocklist, on by default in Win11: `could not start service: This driver has been blocked from loading`. Not HVCI; VBS is off on the test VM. Needs a non-blocklisted acquirer selected. Related: `#7-1`, the driver service is never removed after a failed capture, so `winpmem` stays registered on the seized machine. | **NEW gateway** (§8 is high-risk) |
+| W6 | **Volume Shadow Copies** | No references in source. VSS is how you reach *prior versions* of the hives, `$MFT` and user files — often the only place a deleted artifact still exists. KAPE treats `--vss` as standard. | amend #15 |
+| W7 | **Process command line + owning user** (`#6-1`) | `cmdline` and `user` are **null on every process** today (a disclosed v1 ceiling). A process list without the command line barely narrows anything — it is the difference between "powershell.exe is running" and seeing what it was told to do. | none |
+
+---
+
+## macOS — good coverage with two holes and one live correctness bug
+
+Already built and real-host verified: `knowledgeC.db` app usage, `QuarantineEventsV2` download
+provenance, TCC, persistence, shell history, install log, Safari, recent items.
+
+| # | What | Why it is table stakes | Gate |
+|---|---|---|---|
+| M1 | **FSEvents parser — actively broken** (`#15-1`, CAPABILITY-GAPS P0.1) | **174 log files read → 0 facts** on a real host. `FsEventsParser` accepts only the `1SLD`/`2SLD` page magics and every real file on a modern Mac uses something else. FSEvents is macOS's own log of deletions **with paths, needing no snapshot** — on a Mac with no local snapshots (the common case) it is the best answer to "what did the suspect delete". Currently marked *paused*. Identify the real page format first; do not guess it. | already #15 |
+| M2 | **Unified Logs (`.tracev3`)** | The macOS equivalent of EVTX and the largest missing macOS source. Deliberately deferred: chunked, LZ4-compressed and requiring the `uuidtext`/`dsc` catalogue to resolve format strings. Real work, but a tier-1 tool sees system events on macOS. | **NEW gateway** |
+| M3 | **Spotlight store (`.Spotlight-V100/store.db`)** | File metadata for the whole volume including `kMDItemWhereFroms` (where a file was downloaded from) and records of files **no longer present**. Deliberately deferred alongside M2 for the same format-risk reason. | **NEW gateway** |
+| M4 | **QuickLook thumbnail cache** (`#11-3`, already 🔥) | Shows an actual **picture** of a deleted file after the file is gone for good. The best deleted-file evidence on a Mac and not built. | already #11 |
+| M5 | **FileVault RAW-tier fabrication + symlinked `--output`** (`#11-1`, `#11-2`, CAPABILITY-GAPS P0.2) | Correctness, not capability: on a truncated image the RAW tier can report a file as **deleted when it wasn't** (a claim about a suspect that is simply false), and a symlinked `--output` can write **onto the seized disk**. Both currently *paused*. Approved fix shape is prove-completeness-or-refuse. | already #11 |
+
+---
+
+## Linux — written, almost none of it ever executed
+
+⚠️ Every Linux row below is unverified on real hardware. The build gaps are real regardless, but the
+first honest step is running what exists on a real Linux host — see `WINDOWS-VM-PROGRESS.md`.
+
+| # | What | Why it is table stakes | Gate |
+|---|---|---|---|
+| L1 | **journald compressed objects** | `JournaldParser` decodes **uncompressed objects only** and skips XZ/LZ4/ZSTD ones, because .NET ships no offline codec for them. journald compresses above a size threshold, so on a real systemd host the substantial messages are exactly the ones being dropped. Honestly disclosed, but it means the Linux log collector likely returns a fraction of the journal — the same silent-shortfall class as W2. | amend #15 |
+| L2 | **`LinuxOsMetricsCollector` has never executed** | Written (dpkg status, os-release, machine-id, DMI/sysfs, `/proc/mounts`, `/sys/bus/usb`, NetworkManager) and its tripwire test skips off-Linux, so today it proves nothing. Treat as unverified, not as working. | none |
+| L3 | **ext4/xfs/btrfs deleted-file recovery depth** | `LinuxDeletedCollector` exists but the tier-1 depth on ext4 is the **jbd2 journal**, which retains recently-freed inode data. Without it Linux deleted recovery is much shallower than the macOS and NTFS paths. | amend #11 |
+| L4 | **Container artifacts (Docker/podman)** | Overlay2 layer contents, container configs and logs. Increasingly where the evidence actually lives on a Linux host, and not touched. | **NEW gateway** |
+| L5 | **Licence binding on real Linux hardware** (`lic-2` tail) | The sysfs ancestor walk to the usb_device's own `serial` was written 16 Aug and has **never run against a real `/sys`**. Only the pure path logic is fixture-tested. | none |
+
+---
+
+## Suggested order
+
+1. **W1 (EVTX)** — biggest single hole in the product, and it is on the OS the tool is actually for.
+2. **W3 (ShellBags/UserAssist/BAM)** — cheapest high value on Windows; reuses hive access that works.
+3. **M1 (FSEvents)** — shipped code returning zero on every real Mac.
+4. **W2 (`$UsnJrnl`)** — same "ships and returns zero" class, on Windows.
+5. **X1 (NSRL)** — unblocks the whole "make triage fast" claim and the database shipment.
+6. **W5 (RAM acquirer)** — Windows memory capture is impossible until this is answered.
+
+W1, W5, M2, M3 and L4 each need a Gateway Review before any code.
