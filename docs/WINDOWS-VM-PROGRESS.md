@@ -115,6 +115,16 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
 - [ ] HVCI/VBS refusal degrades honestly, never a fake image
 - [ ] Minidump fallback writes only to `--output` on external media
 
+## Report usability — Gateway #19 (16 Aug)
+
+- [x] Full-system report opens in a browser — **177 MB → 7.58 MB** on the same `-m all -t C:` scan
+  (203k facts, 3m 22s). Volume budget of 5,000 facts per sub-artifact with an absolute severity floor,
+  noise classification, and 250-rows-per-page pagination. `facts.json` stays complete at 160 MB.
+- [x] Light print theme — **confirmed by the user in the real browser**, not headlessly: Ctrl+P on the
+  regenerated report renders the white/dark-text print stylesheet while the screen stays Dark Glass.
+  ⚠️ Headless `--print-to-pdf` of a report this size exhausts THIS VM's memory (`8007 05af`); that is a
+  VM-capacity limit, not a code one.
+
 ## P4 — licensing on real hardware (run 16 Aug)
 
 - [x] `SerialReaderWindows` returns a real disk serial via WMI — and the fingerprint was reconciled
