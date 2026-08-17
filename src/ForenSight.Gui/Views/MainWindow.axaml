@@ -6,6 +6,7 @@
         x:Class="ForenSight.Gui.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="ForenSight"
+        Icon="/Assets/Brand/logo-512.png"
         Width="1180" Height="760" MinWidth="960" MinHeight="640"
         Background="{StaticResource PageGradientBrush}">
 
@@ -41,6 +42,10 @@
         <Border Classes="topBar" Background="Transparent" Padding="24,0">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+              <!-- Full-bleed square mark, corner-clipped to match the glass cards' radius. -->
+              <Border Width="34" Height="34" CornerRadius="8" ClipToBounds="True" VerticalAlignment="Center">
+                <Image Source="/Assets/Brand/logo-512.png" Stretch="UniformToFill" />
+              </Border>
               <TextBlock Text="ForenSight" Classes="pageTitle" VerticalAlignment="Center" />
               <TextBlock Text="Digital evidence triage" Classes="caption" VerticalAlignment="Center" Margin="0,3,0,0" />
             </StackPanel>

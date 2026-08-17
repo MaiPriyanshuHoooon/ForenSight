@@ -1,4 +1,9 @@
 import { el, fmtDateTimeUtc } from "./dom.js";
+// Inlined as a base64 data: URI by the singlefile build — the report must open from a USB stick
+// with no network and no sibling files, so an <img src="logo.png"> would be a broken image on the
+// evidence copy. main.js imports the SAME module specifier for the browser-tab icon, so the bundle
+// carries exactly one copy of it.
+import logoUrl from "../assets/forensight-mark.png";
 import { toggleMenu, closeMenu } from "./menu.js";
 import { exportCsv, exportJson } from "./export.js";
 import { print, estimateCompletePageCount } from "./print-modes.js";
@@ -76,9 +81,19 @@ export function renderTopbar(container, { scanMetadata, payload, facts, flushAll
   // proportion of the brand. The bar itself still has no fixed height
   // (#topbar in style.css uses min-height) so it grows to fit.
   const bar = el("header", { id: "topbar", class: "glass-card flex items-center justify-between gap-4 px-4 lg:px-6 py-3" }, [
-    el("div", { class: "flex flex-col justify-center gap-1 min-w-0" }, [
-      el("span", { class: "text-[42px] font-semibold text-accent-cyan tracking-tight leading-none" }, "ForenSight"),
-      el("span", { class: "text-[15px] text-text-secondary truncate leading-none" }, "Digital evidence triage"),
+    el("div", { class: "flex items-center gap-4 min-w-0" }, [
+      // Full-bleed square mark, corner-clipped to the same radius the glass cards use. Kept out of
+      // `no-print`: a printed exhibit should carry the tool's mark on its first page.
+      el("img", {
+        src: logoUrl,
+        alt: "",
+        "aria-hidden": "true",
+        class: "w-[52px] h-[52px] rounded-xl shrink-0 object-cover",
+      }),
+      el("div", { class: "flex flex-col justify-center gap-1 min-w-0" }, [
+        el("span", { class: "text-[42px] font-semibold text-accent-cyan tracking-tight leading-none" }, "ForenSight"),
+        el("span", { class: "text-[15px] text-text-secondary truncate leading-none" }, "Digital evidence triage"),
+      ]),
     ]),
     el("div", { id: "topbar-actions", class: "flex items-center gap-4 shrink-0" }, [
       el("div", { class: "hidden md:flex items-center gap-5 text-[12px]" }, [

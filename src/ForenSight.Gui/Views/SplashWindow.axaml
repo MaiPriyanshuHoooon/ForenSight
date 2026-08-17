@@ -1,0 +1,52 @@
+<!-- Launch splash (UI.md §3/§5 tokens only — no new colors, blur values or timings).
+     Shown while App.axaml.cs builds the module registry and runs the licence gate, which is the
+     genuinely slow part of startup: the gate reads the storage-media controller serial, and on
+     Windows that is a PowerShell child process. It is NOT a timed screen — it closes the instant
+     the real window is ready, so it never adds a delay of its own (UI.md's "no artificial delays"
+     rule applies here as much as to the scan progress bar).
+
+     Chrome, not a live surface, so backdrop blur is allowed per UI.md §3.
+
+     Sized to the SAME 1180x760 as MainWindow and centred the same way, so the real window takes
+     over the splash's exact footprint instead of the app appearing to jump size mid-launch. Keep
+     the two in sync if MainWindow's dimensions ever change. -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ForenSight.Gui.Views.SplashWindow"
+        Title="ForenSight"
+        Icon="/Assets/Brand/logo-512.png"
+        Width="1180" Height="760"
+        CanResize="False"
+        ShowInTaskbar="False"
+        SystemDecorations="None"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource PageGradientBrush}">
+
+  <Panel>
+    <Border Background="{StaticResource GridOverlayBrush}" IsHitTestVisible="False" />
+    <Border Classes="glassCard" CornerRadius="0" BorderThickness="1" />
+
+    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="24" Margin="40,28">
+      <!-- The logo is the splash. It is drawn as large as the window allows rather than framed as
+           a small badge — the artwork carries its own dark-navy field, which sits flush against
+           the page gradient, so only a soft corner radius is needed to seat it. -->
+      <Border Width="420" Height="420" CornerRadius="64" ClipToBounds="True" HorizontalAlignment="Center">
+        <Image Source="/Assets/Brand/logo-512.png" Stretch="UniformToFill" />
+      </Border>
+
+      <!-- Same lockup the HTML report's top bar uses: the name large in accent-cyan, the tagline
+           directly under it in small secondary text. -->
+      <StackPanel Spacing="6" HorizontalAlignment="Center">
+        <TextBlock Text="ForenSight" Classes="pageTitle" FontSize="64"
+                   Foreground="{StaticResource AccentCyanBrush}" HorizontalAlignment="Center" />
+        <TextBlock Text="Digital forensics on-site triage tool" Classes="caption" FontSize="17"
+                   HorizontalAlignment="Center" />
+      </StackPanel>
+
+      <!-- Native indeterminate ProgressBar: it already picks up the accent-cyan token from the
+           FluentTheme palette set in App.axaml, and it is genuinely indeterminate — startup has no
+           knowable item count, so nothing here may imply a percentage. -->
+      <ProgressBar IsIndeterminate="True" Width="420" Height="5" HorizontalAlignment="Center" />
+    </StackPanel>
+  </Panel>
+</Window>

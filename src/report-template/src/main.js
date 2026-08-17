@@ -12,6 +12,8 @@ import { renderCriticalHits } from "./modules/critical-hits.js";
 import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
 import { initRouter } from "./modules/router.js";
 import { createLazyViewBuilder } from "./modules/lazy-views.js";
+// Same asset topbar.js renders, so the bundle inlines one copy for both uses.
+import logoUrl from "./assets/forensight-mark.png";
 
 function renderTemplatePreviewState(root) {
   clear(root);
@@ -226,7 +228,21 @@ function renderReport(root, payload) {
   window.addEventListener("afterprint", () => restoreTablesAfterPrint());
 }
 
+/** Browser-tab icon. Set from JS rather than declared in index.html because the singlefile build
+ * only guarantees inlining for assets reached through the JS/CSS graph — a `<link rel="icon">`
+ * pointing at an emitted file would ship the report with an external reference it can never
+ * resolve on an air-gapped machine, which is exactly what UI.md §0/§10 forbid. Runs for the
+ * template-preview state too, so an un-injected build still looks like ForenSight. */
+function setFavicon() {
+  const link = document.createElement("link");
+  link.rel = "icon";
+  link.type = "image/png";
+  link.href = logoUrl;
+  document.head.appendChild(link);
+}
+
 function boot() {
+  setFavicon();
   const root = document.getElementById("app");
   const payload = readInjectedData();
   if (!payload) {

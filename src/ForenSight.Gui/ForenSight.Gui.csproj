@@ -8,6 +8,11 @@
     <!-- No framework logging/telemetry in release builds (Planning.md §3-4) -->
     <InvariantGlobalization>true</InvariantGlobalization>
     <AssemblyName>ForenSight.Gui</AssemblyName>
+    <!-- Win32 icon resource compiled into the PE, which is what Explorer, the taskbar and the
+         Alt-Tab list read. Avalonia's Window.Icon (MainWindow.axaml) only covers the in-window
+         title bar, so both are needed. Regenerated from the one source logo by
+         tools/brand/generate-icons.py — never hand-edit the .ico. -->
+    <ApplicationIcon>$(MSBuildThisFileDirectory)../../assets/brand/forensight.ico</ApplicationIcon>
   </PropertyGroup>
 
   <!-- .NET on Unix takes an advisory flock per FileStream to emulate Windows FileShare semantics.
@@ -33,6 +38,10 @@
        and stays fully offline. Loaded via the avares:// asset protocol in App.axaml. -->
   <ItemGroup>
     <AvaloniaResource Include="Assets\Fonts\*.ttf" />
+    <!-- The finalised logo, embedded as an avares:// asset — the window icon and the splash
+         screen both load it from here, so the shipped binary carries its own brand and nothing
+         is read off disk at launch. -->
+    <AvaloniaResource Include="Assets\Brand\*.png" />
   </ItemGroup>
 
   <ItemGroup>
