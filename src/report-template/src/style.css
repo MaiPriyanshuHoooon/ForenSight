@@ -225,6 +225,14 @@ dialog.lightbox::backdrop {
   border-left: none;
   border-right: none;
   border-top: none;
+  /* The Export dropdown hangs BELOW the bar, over the content pane, and was rendering behind the
+     dashboard's first card. `.kebab-panel`'s own `z-index: 30` could not help: `#topbar` is a
+     `.glass-card`, and `backdrop-filter` creates a stacking context — so that z-index only ordered
+     the panel WITHIN the topbar, and the whole topbar (no z-index of its own) lost to the content
+     cards that come later in DOM order. Raising the bar itself is the fix; it changes no layout,
+     since the bar is a non-overlapping `flex: 0 0 auto` row. */
+  position: relative;
+  z-index: 40;
 }
 
 #shell {

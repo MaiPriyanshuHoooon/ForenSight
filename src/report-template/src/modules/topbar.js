@@ -67,7 +67,7 @@ function exportDropdown({ payload, facts, scanMetadata, flushAllViews }) {
  * scan metadata summary + the Export dropdown. Static chrome — glass/blur
  * allowed per §3, but no hover-glow lift on the bar itself (that's reserved
  * for cards/widgets per §5, not chrome). */
-export function renderTopbar(container, { scanMetadata, payload, facts }) {
+export function renderTopbar(container, { scanMetadata, payload, facts, flushAllViews }) {
   const meta = scanMetadata ?? {};
 
   // v2.5.1: brand dialed back from v2.5's 48px to 42px, and the tagline no
@@ -86,7 +86,7 @@ export function renderTopbar(container, { scanMetadata, payload, facts }) {
         el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Host"), el("span", { class: "mono text-text-primary" }, meta.HostOs ?? "—")]),
         el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Scan"), el("span", { class: "mono text-text-primary" }, fmtDateTimeUtc(meta.ScanStartUtc))]),
       ]),
-      exportDropdown({ payload, facts, scanMetadata: meta }),
+      exportDropdown({ payload, facts, scanMetadata: meta, flushAllViews }),
     ]),
   ]);
 

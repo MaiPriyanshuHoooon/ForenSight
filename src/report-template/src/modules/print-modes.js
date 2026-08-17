@@ -78,11 +78,12 @@ function completenessStamp(scanMetadata, mode) {
 }
 
 /** Stamps the currently-applied filter onto a printed 'current view' exhibit, so a subset is never
- * mistaken for the whole. Reads the live summary text the table already maintains. */
+ * mistaken for the whole. Reads the live summary text the table already maintains. Returns null for
+ * a view that has no fact table at all (Dashboard, Scan Integrity, a module overview) — claiming
+ * "no filter applied" on a page that never had one to apply is noise dressed up as provenance. */
 function filterStamp(activeSection) {
-  const summary = activeSection?.querySelector("[data-role='result-summary']");
-  const text = summary?.textContent?.trim();
-  return el("div", { class: "print-only print-filter-stamp" }, text ? `Filter in force — ${text}` : "No filter applied; all rows for this artifact are reproduced.");
+  const text = activeSection?.querySelector("[data-role='result-summary']")?.textContent?.trim();
+  return text ? el("div", { class: "print-only print-filter-stamp" }, `Filter in force — ${text}`) : null;
 }
 
 function activeSection() {
@@ -102,14 +103,29 @@ export function print(mode, { flushAllViews, scanMetadata }) {
 
   // 'current' prints only what is on screen, so it must NOT build the other views — that is the
   // whole point of it being the fast, everyday path.
-  if (mode !== "current") flushAllViews();
+  if (mode !== "current") {
+    // Defensive, and deliberately loud. This dependency reaches print-modes through two layers
+    // (main.js → renderTopbar → exportDropdown), and when one layer was missed the button did
+    // nothing at all: no print, no error the operator could see. For a print action on an evidence
+    // report, silently doing nothing is the worst available outcome — and silently printing an
+    // exhibit missing every view nobody happened to open is worse still.
+    if (typeof flushAllViews !== "function") {
+      window.alert(
+        "Print unavailable: this report could not prepare every view for the exhibit, so it will not " +
+        "print a partial one. Use 'This view only' to print what is on screen, or read facts.json for " +
+        "the complete record."
+      );
+      return;
+    }
+    flushAllViews();
+  }
 
   if (mode === "complete") {
     expandTablesForPrint();
-  } else if (mode === "current") {
-    if (section) {
-      expandTableInContainer(section);
-      const filter = filterStamp(section);
+  } else if (mode === "current" && section) {
+    expandTableInContainer(section);
+    const filter = filterStamp(section);
+    if (filter) {
       section.prepend(filter);
       stamps.push(filter);
     }
