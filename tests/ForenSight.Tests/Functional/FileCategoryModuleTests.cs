@@ -260,6 +260,23 @@ public sealed class FileCategoryModuleTests
         Assert.Contains(context.Footprint.Snapshot(), e => e.Detail.Contains("Stage-1 name/path matching"));
     }
 
+    /// <summary>The walk is catalog-driven and never crawls --target. Measured on the Linux VM
+    /// 2026-08-17: pointing --target at a directory full of planted files returned zero facts with
+    /// nothing in the footprint saying the target had not been searched — an operator reads that as
+    /// "nothing there". The scope line must name the roots AND state the --target exclusion.</summary>
+    [Fact]
+    public async Task CollectAsync_discloses_its_scope_and_that_target_is_not_walked()
+    {
+        var context = NewContext(HostOs.Linux);
+
+        await new FileCategoryModule().CollectAsync(context, CancellationToken.None);
+
+        var scope = Assert.Single(context.Footprint.Snapshot(), e => e.Detail.StartsWith("File Categories scope:", StringComparison.Ordinal));
+        Assert.Contains("root(s) resolved from the catalog", scope.Detail);
+        Assert.Contains("is NOT itself walked by this", scope.Detail);
+        Assert.Contains(context.TargetPath, scope.Detail);
+    }
+
     [Fact]
     public async Task CollectAsync_facts_are_all_System_Context_Metric_never_pre_scored()
     {

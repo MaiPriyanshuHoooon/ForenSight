@@ -156,8 +156,12 @@ internal static class VolumeSignatureReader
             }
 
             var sig = Detect(sector);
+            // The first 16 bytes as read. 'none' is the honest answer for an unencrypted volume AND
+            // the answer a read that silently returned zeros would give, so the sector's own opening
+            // bytes ship with the fact: all-zero here means the read did not reach the device.
+            var opening = Convert.ToHexString(sector.AsSpan(0, Math.Min(16, sector.Length)));
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Encryption/FDE: raw read device='{EncryptionScan.Sanitize(device)}' offset=0 bytes=512 (read-only) → signature '{sig.Name}'.");
+                $"Encryption/FDE: raw read device='{EncryptionScan.Sanitize(device)}' offset=0 bytes=512 (read-only) → signature '{sig.Name}' (first 16 bytes {opening}).");
 
             facts.Add(new Fact(moduleId, "Volume Header Signature", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
@@ -166,6 +170,7 @@ internal static class VolumeSignatureReader
                     ["device"] = device,
                     ["signature"] = sig.Name,
                     ["fde_signature"] = sig.IsFde ? "true" : "false",
+                    ["first_bytes_hex"] = opening,
                 }));
         }
         return facts;

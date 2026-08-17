@@ -129,6 +129,26 @@ internal static class FileCategoryEngine
             }
         }
 
+        // Scope disclosure. The walk is catalog-driven (user homes + OS locations + mounted removable
+        // volumes) and deliberately does NOT crawl --target — targeted enumeration is what makes it
+        // fast. Without this line an operator who points --target at a directory the catalog does not
+        // cover gets zero facts and no statement of what was actually searched, which reads as
+        // "nothing here" rather than "this was never looked at".
+        var scopedRoots = targets.Select(t => t.Directory)
+            .Concat(presenceChecks.Select(p => p.Directory))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var presentRoots = scopedRoots.Where(Directory.Exists).OrderBy(d => d, StringComparer.Ordinal).ToList();
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"File Categories scope: {scopedRoots.Count} root(s) resolved from the catalog for this host, " +
+            $"{presentRoots.Count} of which exist and were searched" +
+            (presentRoots.Count == 0 ? "" : " — " + string.Join(", ", presentRoots.Select(EncryptionScan.Sanitize))) +
+            $". Removable/external intake contributed {removableRoots.Count} mounted volume(s). " +
+            $"The --target path ('{EncryptionScan.Sanitize(context.TargetPath)}') is NOT itself walked by this " +
+            "module: scope comes from the catalog's OS/home locations plus mounted removable volumes, so a " +
+            "file outside those roots is NOT searched and its absence from this report is NOT evidence it " +
+            "does not exist.");
+
         var facts = new ConcurrentBag<Fact>();
         var zipBudget = new ZipScanBudget(ZipEntryScanner.MaxArchivesPerScan);
 
