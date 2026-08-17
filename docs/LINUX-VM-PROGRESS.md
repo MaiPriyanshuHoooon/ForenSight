@@ -363,6 +363,45 @@ flake.
       RAM capture could not have worked on either architecture; the arch work exposed it rather than
       causing it. Same class as the WinPmem args bug fixed 15 Aug — a vendored third-party CLI is a
       contract no test in this repo can police.
+## Report frontend — done 2026-08-17, driven by real use of a 57,989-fact report
+
+All verified by driving a real report in headless chromium on the VM (DOM counts and click paths),
+not by reading the code. The earlier "verified" claim for print was **wrong** and is called out below.
+
+- [x] **Table rows build PER PAGE, not per fact.** Pagination had only ever been a visibility pass:
+      every row was constructed and the off-page ones hidden with `.page-hidden`. Measured on the
+      heaviest view (PII Hit, 10,312 facts): **20,625 `<tr>` / 82,496 `<td>` → 501 / 2,000**, and the
+      rendered document 59.0 MB → 24.5 MB.
+- [x] **Chart.js animation disabled centrally** (`Chart.defaults`). v4 animates ~1s by default and
+      nothing overrode it, so every first visit to a view left its charts visibly growing in.
+- [x] **Sidebar selection paints BEFORE the view builds.** `router.js` called `ensureBuilt` first and
+      `onChange` (the nav highlight) last, all in one handler — the browser cannot paint until the
+      handler returns, so a click sat dead for the whole build. Build is now deferred to a macrotask
+      scheduled from inside rAF. Also `BUILDS_PER_IDLE_SLOT` 3 → 1: a background batch could block a
+      click for a few hundred ms, and the `didTimeout ||` guard made the non-rIC fallback ignore the
+      time budget entirely.
+- [x] Sidebar hover affordance added (nav-scale, not the card `.hover-glow`, which lifts 2px and
+      would make a dense list jump); one wash per parent bar — chevron and label were each painting
+      their own translucent background, so the label half read visibly darker.
+- [x] **Three print modes** (`print-modes.js`) — summary / this view only / complete record — with
+      `ScanMetadata.FactsFileSha256` + `FactsFileFactCount` as the completeness anchor, hashed from
+      the bytes actually persisted. Reconciled on the host: 57,989 facts, independent SHA-256 matched.
+      Summary **65 pages**, this-view **3 pages**.
+- [x] Export dropdown rendered BEHIND the dashboard cards. `#topbar` is a `.glass-card` and
+      `backdrop-filter` **creates a stacking context**, so the panel's own `z-index: 30` only ordered
+      it within the topbar; the topbar had no z-index and lost to later-in-DOM content cards.
+- [x] Two print items did nothing at all — `flushAllViews` was threaded `main.js → renderTopbar →
+      exportDropdown` and `renderTopbar` never forwarded it (`TypeError` swallowed inside the click
+      handler). ⚠️ **Lesson: the first "verified" claim tested the print CSS via `--print-to-pdf`
+      with the mode pre-set in the HTML, which bypasses the click path entirely. Exercise the real
+      control, not the state it is supposed to produce.**
+- [ ] ⚠️ **`Complete record` print has NEVER produced a PDF.** Chromium was killed after 25 min on a
+      ~1,159-page exhibit (VM: 3.3 GB RAM, 2 cores; no OOM line in `dmesg`, so time vs memory is
+      undetermined). Verified only as far as reaching `window.print()`. May well complete on a real
+      workstation — untested. Consider a warning above a page threshold.
+- Decided (2026-08-17): **no "RAM Capture — not run" card.** Scan Integrity already states it; a card
+  for something that did not happen is clutter.
+
 - [ ] Driver load/unload disclosure — N/A on Linux (AVML is userspace, loads no kernel code)
 - [ ] `physical_ram_bytes` vs `/proc/meminfo` — probe reported RAM≈3.30 GiB matching MemTotal, but the
       full manifest-fact reconciliation is not done
