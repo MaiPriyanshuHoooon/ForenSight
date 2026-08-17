@@ -358,6 +358,15 @@ internal static class LinuxOsMetricsCollector
             return Array.Empty<Fact>();
         }
 
+        // Listed fine and held nothing. Distinct from "unreadable" and from "no NetworkManager", both
+        // disclosed above — without this line an empty directory is indistinguishable from a surface
+        // that was never reached.
+        if (files.Count == 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Saved Wi-Fi Networks: '{nmDir}' was listed successfully and contains 0 connection " +
+                "profile(s) — a real 'no NetworkManager-saved networks' result on this host, not a " +
+                "permission or missing-path outcome.");
+
         var facts = new List<Fact>();
         foreach (var file in files)
         {

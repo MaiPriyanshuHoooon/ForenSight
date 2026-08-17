@@ -514,6 +514,16 @@ internal static class LinuxLiveIocCollector
                             ["source"] = "nmcli cached scan list (no rescan requested)",
                         }));
                 }
+
+                // nmcli exits 0 with no rows on a host that has no wireless interface at all — which
+                // is a hardware fact, not an observation about networks. Say which one this is.
+                if (facts.Count == 0)
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        "Live/IoC: 'nmcli dev wifi list --rescan no' succeeded and returned 0 network(s). " +
+                        "nmcli exits 0 with an empty list BOTH when the host has no wireless interface at " +
+                        "all and when it has one whose cached scan list is empty, so this is not by itself " +
+                        "evidence that no networks were in range. Cross-check the interface inventory in " +
+                        "the OS Artifacts module before drawing either conclusion.");
                 return facts;
             }
 
@@ -597,6 +607,16 @@ internal static class LinuxLiveIocCollector
                         ["backend"] = "ufw",
                         ["state"] = EncryptionScan.Sanitize(status),
                     }));
+
+                // ufw is a front-end. 'inactive' means ufw is not managing netfilter — it does NOT
+                // mean the host is unfiltered, and this branch returns without reading netfilter.
+                if (status.Contains("inactive", StringComparison.OrdinalIgnoreCase))
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        "Live/IoC: ufw reports 'inactive', so the netfilter backend was NOT enumerated on " +
+                        "this run. ufw is only a front-end: rules installed directly with nftables/iptables, " +
+                        "by firewalld, or by a container runtime are still in force and are NOT covered by " +
+                        "this fact. 'inactive' is a statement about ufw, not about whether the host filters " +
+                        "traffic.");
                 return facts;
             }
 

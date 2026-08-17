@@ -149,9 +149,16 @@ public sealed class FileCategoryCliIntegrityTests : IClassFixture<FileCategoryCl
         if (_fixture.Skipped) return;
 
         using var facts = ParseFacts();
+        // Scoped to the FIXTURE's own home. Since the elevated multi-home fix the walk resolves every
+        // real home on the box too, so on a seeded host a real ~/.ethereum/keystore legitimately adds
+        // its own hits and an unscoped count reads 2002 rather than 2000 — the module being right, not
+        // the cap leaking. The cap is per WalkTarget, so it is the fixture home's group that must stop
+        // at 2000. (Found on the Linux VM, 2026-08-17.)
         var keystoreHits = facts.RootElement.EnumerateArray()
             .Where(f => f.GetProperty("Fields").TryGetProperty("app", out var app) &&
                         app.GetString() == "Ethereum Keystore")
+            .Where(f => f.GetProperty("Fields").TryGetProperty("path", out var p) &&
+                        (p.GetString() ?? string.Empty).StartsWith(_fixture.HomeDir, StringComparison.Ordinal))
             .ToList();
 
         // Exactly the cap, not 2005 — the cap stopped the walk of THIS group partway through.
