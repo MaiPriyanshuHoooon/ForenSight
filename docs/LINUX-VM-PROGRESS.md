@@ -103,8 +103,17 @@ execute-without-read subtree; a scratch dir stripped of write+execute) and root'
 `CAP_DAC_OVERRIDE`/`CAP_DAC_READ_SEARCH` walks straight through it, so their premise is false rather
 than violated. Both now skip via `TestElevation.IsRoot`, the same way they already skip on Windows.
 
-**Elevated result: 1171 passed / 1 failed — but a DIFFERENT test each run, and both pass in
-isolation.** Run A failed `SqliteDeletedRecordsIntegrityTests.Full_lab_mode_collector_run_leaves_the
+**2026-08-17 — elevated result is now 1200 passed / 0 failed** (a clean full run, after the fixes
+below). Two failures surfaced on the way and both were resolved:
+• `FileCategoryCliIntegrityTests.Match_cap_stops_one_group_at_2000_…` failed 2002 vs 2000 — **stale
+  test, correct module.** Since the elevated multi-home fix the walk resolves every real home on the
+  box, so this seeded VM's own `~/.ethereum/keystore` files legitimately add to an unscoped count.
+  The cap is per WalkTarget, so the assertion is now scoped to the fixture's own home.
+• `ThumbnailStageTests.MultiFrameGif_…` failed with `No space left on device` — the 1.7 GB `/tmp`
+  tmpfs, filled by leftover scan output from the day's manual runs. Environmental; cleared and passed.
+
+Historical note from the first elevated runs: **1171 passed / 1 failed — but a DIFFERENT test each
+run, and both passed in isolation.** Run A failed `SqliteDeletedRecordsIntegrityTests.Full_lab_mode_collector_run_leaves_the
 _fixture_profile_untouched`; run B failed `ThumbnailStageTests.MultiFrameGif_OnlyDecodesTheFirstFrame
 _NotEveryDeclaredFrame`. The GIF one passed 3/3 in isolation under sudo, and it asserts a wall-clock
 `< 3s` bound. The elevated full run takes 57 s vs 48 s unelevated, so this is **parallel contention
@@ -128,13 +137,38 @@ flake.
       stick — this host's tool volume is the internal NVMe, so that path was not exercised.
 - [x] Mint a VM-bound dev licence and confirm a scan runs with it — FULL tier, `linux-vm`, bound to
       `79d3dd04…`, and it ran the RAM capture below.
-- [ ] Negative paths: no licence, tampered payload, expired
+- [x] **Negative paths — all five REFUSE, exit code 2, and NO output directory is created at all**
+      (no `facts.json`, no `footprint.json`, no `report.html` — the strict no-degraded-tier posture
+      holds on Linux). Verified 2026-08-17 with surgically tampered licences, not corrupted files:
+      the payload is base64 JSON, so each tamper re-encoded a *valid* licence file and the refusal
+      therefore comes from the signature check, not a parse failure.
+      • **no `--license`** → `Missing` · • **licensee rewritten inside the signed payload**
+      (`linux-vm` → `ATTACKER`) → `InvalidSignature` · • **expiry back-dated inside the signed
+      payload** → `InvalidSignature` (signature is checked BEFORE expiry — the right order) ·
+      • **one bit flipped in the signature, payload untouched** → `InvalidSignature` ·
+      • **genuinely signed but expired** (minted with `issue-dev --days -1`) → `Expired`, naming the
+      exact expiry and current time. `triage license status` reports the same verdict for each.
+      ⚠️ NOT tested: clock-rollback against the `.forensight-hwm` high-water mark (needs moving the
+      host clock backwards on an NTP-synced VM), and a licence bound to a DIFFERENT device's
+      fingerprint (`issue-dev` can only bind to the host it runs on).
 
 ## Seeding
 
-- [ ] `sudo tools/vm-seed/seed-linux.sh --yes` (10 artifact groups: accounts, user content, removable
-      media, persistence, auth events, package history, mounts, live IoC, auditd, browser history)
-- [ ] Snapshot taken first — the script deliberately weakens the machine
+- [x] `sudo tools/vm-seed/seed-linux.sh --yes` (10 artifact groups: accounts, user content, removable
+      media, persistence, auth events, package history, mounts, live IoC, auditd, browser history) —
+      ran 2026-08-17 00:37; confirmed on the host by `/etc/cron.d/forensight-seed`, the `evidence2`
+      account (uid 1001), the two XDG-trash items, the seeded `0.0.0.0:48080` listener and the
+      `updater.desktop` autostart backdoor in both homes. Every collector result below rests on it.
+- [ ] Snapshot taken first — the script deliberately weakens the machine. **NOT taken. The VM has been
+      running seeded and weakened since 00:37 with no rollback point**; treat it as a scratch host, not
+      something to restore.
+
+### Fixtures created during testing — clean these before treating the host as pristine
+
+- `/mnt/usbfix` (tmpfs, removable-volume fixture for the file-triage/ZIP run) — **unmounted + rmdir'd.**
+- `/home/priyanshu/.electrum/wallets/photo-gps.jpg` (EXIF fixture) — **removed.**
+- `/home/priyanshu/ram-out/memory-*.lime` (3.7 GB image) — **removed**; the manifest/report remain.
+- Tampered + expired licences under `/tmp`, and all `/tmp/out-*` scan outputs — **removed.**
 
 ## Collectors — each needs real facts reconciled against a native tool
 
@@ -264,8 +298,28 @@ flake.
 - [x] `linux.artifacts.lab` — syslog/messages: **7,328 facts vs `wc -l /var/log/syslog` = 7,333**.
       The 5-line gap is the live file growing between the scan and the count (this session's own
       commands log to it). `audit.log` legitimately absent — auditd is not installed.
-- [ ] `linux.artifacts.lab` — syslog/messages + audit.log
-- [ ] `crossplatform.deletedfiles` — Linux half
+- [x] **`crossplatform.deletedfiles` — Linux half. Two real bugs, one of them fabricating evidence.**
+      **(1) Trash tier reconciled exactly:** 2 facts ↔ the 2 files in
+      `/home/priyanshu/.local/share/Trash/files`, original paths (`~/Desktop`, `~/Documents`) matching
+      the `.trashinfo` sidecars. But `deletion_time_utc` carried the raw `DeletionDate` string, and the
+      freedesktop Trash spec records that in the deleting machine's **LOCAL** time with no zone — so on
+      this Asia/Kolkata host every deletion was mis-stated by **5h30m**, with the sign flipping per host
+      zone, and it feeds the `--since` staleness filter. Now converted (`00:37:05` IST →
+      `2026-08-16T19:07:05Z`), with the untouched on-disk string kept beside it as
+      `deletion_time_recorded` and the conversion assumption disclosed.
+      **(2) ext4 jbd2 tier — 2,414 of 3,820 reported "deleted files" never existed.** `IsDeleted` was
+      `Dtime != 0 && (Mode & 0xF000) != 0`, and an erased or 0xFF-filled journaled inode-table block
+      satisfies both: **S_IFMT 0xF000 is not a POSIX file type**. The tell was in the report the whole
+      time — `mode_octal 7777`, `links_count 65535`, **negative** `size_bytes`, `deleted_time_utc` in
+      **2106** (dtime 0xFFFFFFFF). Now requires a legal file type, `links_count 0` (ext4 zeroes it on
+      unlink), a non-negative size, and a dtime that is neither 0 nor 0xFFFFFFFF; the reject count is
+      disclosed. Re-run: **1,527 recovered / 8,160 rejected / 0 structurally invalid survivors**, and
+      the survivors are obviously real (Chromium profile churn — `Account Web Data`, `Top Sites-journal`,
+      `snapshot.baf`, 470 with recovered names). `mode_octal` now carries the file-type bits it masked off.
+      ⚠️ **0 of 1,527 are content-recoverable** (no extents): ext4 zeroes the extent tree on unlink and
+      the journal copy is the post-delete state. That is the known extundelete-on-ext4 ceiling, not a
+      bug — but it means this tier recovers **metadata only** on ext4, and the report should not be read
+      as "these files can be carved back".
 - [x] `crossplatform.liveioc` — **Network Connections 0 → 23 facts. Another real bug, and the same
       invisible class.** `LinuxLiveIocParsers.ParseHexAddressPort` wrote
       `addrBytes[group + (3 - i)]`, but `group` steps in **hex characters** (0, 8, 16, 24) while
@@ -300,8 +354,51 @@ flake.
       `type=1`. Chromium reported 0 bookmarks/extensions, correct — it has no `Bookmarks` file and an
       empty `Extensions` dir. Also recovered 12 extensions, 6 open tabs/sessions, cookie + cache
       metadata, and 24 PII hits.
-- [ ] `crossplatform.encryption` / `filecategory` / EXIF / ZIP — Linux halves
-- [ ] Wi-Fi + firewall — Linux halves (`nmcli dev wifi list`, `ufw status`)
+- [x] **`crossplatform.encryption` — Linux half, reconciled against `/proc/mounts` AND against `dd`.**
+      **19 `Volume Header Signature` facts = 20 block-backed mounts − `/`**, which is correctly excluded
+      as the tool's own volume and disclosed as such. Every pseudo-filesystem (`/proc`, `/sys`, `/run`,
+      `/tmp`, …) is individually disclosed as device-unresolvable. No FDE on this host at all
+      (`lsblk` shows no `crypto_LUKS`, no `/etc/crypttab`, `dmsetup ls` empty), so all 19 read
+      `signature: none`.
+      ⚠️ **`none` is also exactly what a raw read returning zeros would report** — the invisible class
+      again. Closed by shipping the sector's opening 16 bytes as `first_bytes_hex`, then **comparing all
+      19 against `dd if=<dev> bs=512 count=1`: byte-identical, 19/19** (`hsqs` squashfs magic on every
+      loop device, `EB58906D6B66732E666174` = `mkfs.fat` on the ESP). The read reaches real data; the
+      empty verdict is legitimate. The LUKS/BitLocker branch of `Detect()` stays covered by unit tests
+      only — no LUKS volume exists here and `cryptsetup` is not installed (only `systemd-cryptsetup`).
+- [x] **`crossplatform.filecategory` + EXIF + ZIP — Linux halves, reconciled against a purpose-built
+      fixture with negative controls.** Fixture mounted as a removable volume at `/mnt/usbfix`:
+      **positives** — `zip -P` encrypted archive → `Archive Encryption` (`encrypted=true`, analyzer
+      **High**); 8 MiB `/dev/urandom` → `Potential Encrypted Container` (entropy **7.9498** > 7.70,
+      analyzer **Medium**, honesty label intact). **All four negative controls stayed silent** — 8 MiB
+      of zeros (low entropy), a gzip of random data (known magic disqualifies the heuristic), a
+      5 MiB+1 file (`size%512` gate), and an unencrypted zip (GP bit 0 clear, listed but not flagged).
+      **ZIP**: `declared_entry_count` 1 = `listed_entry_count` 1 on both archives, names correct.
+      Read discipline held: exactly the six ≥5 MiB files were sampled once each at 4096 bytes, and the
+      953-byte JPEG was never sampled.
+      **EXIF end-to-end on Linux**: a seeded known-bad SHA-256 promoted a catalog-matched JPEG to a
+      **High `Hash Match`**, which carried `ExifMake=Canon`, `ExifModel=EOS-FAKE` and a rendered
+      thumbnail — matching the fixture's ground truth exactly. (A9's documented scope is
+      Make/Model/OwnerName/SerialNumber only; **GPS tags are NOT extracted** even when present, which
+      the fixture confirmed.)
+      ⚠️ **Real defect found and fixed: the walk never says what it searched.** Pointing `--target` at a
+      directory full of planted files returned **zero facts with nothing in the footprint saying the
+      target had not been searched** — the walk is catalog-driven (homes + OS locations + mounted
+      removable volumes) and deliberately never crawls `--target`, but an operator reads that silence as
+      "nothing there". Same misleading-empty class as the `/root` home-scoping bug. A scope line now
+      names every root actually searched (**30 of 80 resolved on this host**), the removable volumes
+      intake contributed, and states plainly that `--target` is not walked.
+- [x] **Wi-Fi + firewall — Linux halves. All three surfaces were CORRECT and none of them said so.**
+      **Firewall**: `{backend: ufw, state: inactive}` ↔ `sudo ufw status` → `Status: inactive`, exact.
+      **Visible Wi-Fi 0** ↔ this host has no wireless interface at all (`nmcli -t -f DEVICE,TYPE dev`
+      → `enp2s0:ethernet`, `lo:loopback`). **Saved Wi-Fi 0** ↔ `/etc/NetworkManager/system-connections`
+      exists, is readable under root, and is empty.
+      Three disclosure gaps closed: (1) `nmcli` exits 0 with an empty list BOTH when there is no
+      wireless interface and when the cache is empty — now stated rather than left as a bare empty
+      surface; (2) the saved-Wi-Fi collector disclosed "does not exist" and "listing failed" but had no
+      line for "listed fine, held nothing", the one case that was actually true; (3) `ufw inactive`
+      returns before netfilter is read, so nftables/iptables/firewalld rules are out of scope — now
+      said plainly, because "inactive" is a statement about ufw, not about whether the host filters.
 
 ## Cross-cutting
 
@@ -402,6 +499,18 @@ not by reading the code. The earlier "verified" claim for print was **wrong** an
 - Decided (2026-08-17): **no "RAM Capture — not run" card.** Scan Integrity already states it; a card
   for something that did not happen is clutter.
 
-- [ ] Driver load/unload disclosure — N/A on Linux (AVML is userspace, loads no kernel code)
-- [ ] `physical_ram_bytes` vs `/proc/meminfo` — probe reported RAM≈3.30 GiB matching MemTotal, but the
-      full manifest-fact reconciliation is not done
+- [x] Driver load/unload disclosure — N/A on Linux, and the manifest asserts it:
+      `driver_or_module_loaded: false`, with the footprint stating that the LiME `.ko` module-load path
+      is a disclosed opt-in fallback that is never silently attempted and is not built in this round.
+- [x] **`physical_ram_bytes` vs `/proc/meminfo` — RECONCILED EXACTLY, and the whole manifest with it.**
+      `physical_ram_bytes` **3,542,523,904 = MemTotal 3,459,496 kB × 1024**, zero difference,
+      `physical_ram_source: /proc/meminfo MemTotal`. Full capture re-run to a destination with room:
+      `byte_count` **3,700,153,369** = `stat` on disk; **SHA-256 and MD5 both independently recomputed
+      on the host and byte-identical** to the manifest fields *and* to the `.sha256`/`.md5` sidecars;
+      LiME header magic `EMiL`, version 1, first physical range `0x80000000`–`0x80FFFFFF`. Image
+      (3.45 GiB) exceeds MemTotal (3.30 GiB) as expected — LiME captures physical ranges including
+      reserved regions. `degraded: false`, `driver_or_module_loaded: false`.
+      **The pre-flight capacity check also proved itself**: the first attempt targeted the 1.7 GB `/tmp`
+      tmpfs and **hard-refused before writing anything** — "need ≈3.37 GiB raw / ≈1.68 GiB compressed,
+      have 1.58 GiB … never start-and-fail. No kernel code was loaded" — emitting a `degraded: true`
+      manifest with a reason rather than a truncated image.
