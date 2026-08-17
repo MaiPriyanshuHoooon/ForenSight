@@ -91,6 +91,81 @@ public sealed class LinuxDeletedRecoveryTests
         Assert.False(inode!.IsDeleted);
     }
 
+    /// <summary>Measured on the real Ubuntu 26.04 host 2026-08-17: an all-0xFF journaled inode-table
+    /// block passed the old "dtime != 0 &amp;&amp; (mode &amp; 0xF000) != 0" test and produced 2,414 of
+    /// 3,820 reported deleted files that never existed — S_IFMT 0xF000 is NOT a POSIX file type.</summary>
+    [Fact]
+    public void All_ones_fill_block_is_not_a_deleted_inode()
+    {
+        var b = new byte[256];
+        Array.Fill(b, (byte)0xFF);
+        var inode = LinuxDeletedCollector.ParseInode(b);
+        Assert.NotNull(inode);
+        Assert.False(inode!.IsDeleted);
+    }
+
+    [Theory]
+    // (S_IFMT, links_count, i_size_high, should be accepted) — one structural field wrong is enough.
+    [InlineData(0x8000, 0, 0u, true)]           // regular file, unlinked — the real thing
+    [InlineData(0x4000, 0, 0u, true)]           // directory
+    [InlineData(0xA000, 0, 0u, true)]           // symlink
+    [InlineData(0xF000, 0, 0u, false)]          // not a file type — fill
+    [InlineData(0x0000, 0, 0u, false)]          // never-used slot
+    [InlineData(0x3000, 0, 0u, false)]          // no such POSIX type
+    [InlineData(0x8000, 7, 0u, false)]          // still linked → not deleted
+    [InlineData(0x8000, 0, 0x80000000u, false)] // i_size_high top bit → negative size, impossible
+    public void Only_structurally_legal_slots_count_as_deleted(int mode, int links, uint sizeHigh, bool deleted)
+    {
+        var b = new byte[256];
+        BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(0x00), (ushort)(mode | 0x1A4));
+        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(0x04), 1000);            // size lo
+        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(0x14), 1_700_000_000);   // dtime
+        BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(0x1A), (ushort)links);
+        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(0x6C), sizeHigh);
+
+        Assert.Equal(deleted, LinuxDeletedCollector.ParseInode(b)!.IsDeleted);
+    }
+
+    [Fact]
+    public void Dtime_of_all_ones_is_rejected_even_with_a_legal_mode()
+    {
+        var b = new byte[256];
+        BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(0x00), 0x81A4);          // regular file, 0644
+        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(0x14), uint.MaxValue);   // dtime = 0xFFFFFFFF
+        Assert.False(LinuxDeletedCollector.ParseInode(b)!.IsDeleted);
+    }
+
+    /// <summary>The freedesktop Trash spec records DeletionDate in the deleting machine's LOCAL time
+    /// with no zone. It was being copied verbatim into a field named deletion_time_utc — on the
+    /// Asia/Kolkata test host that mis-stated every deletion by 5h30m (00:37:05 IST reported as
+    /// 00:37:05Z instead of 2026-08-16T19:07:05Z), and the error's sign flips with the host's zone.</summary>
+    [Fact]
+    public void Trashinfo_deletion_date_is_local_time_and_is_converted_to_utc()
+    {
+        var utc = RecycleTrashCollector.TrashInfoUtc("2026-08-17T00:37:05");
+        var expected = DateTime.SpecifyKind(new DateTime(2026, 8, 17, 0, 37, 5), DateTimeKind.Local)
+            .ToUniversalTime();
+
+        Assert.Equal(expected, DateTime.Parse(utc!, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind));
+        // Guards the regression directly: on any host that is not UTC the two must differ.
+        if (TimeZoneInfo.Local.GetUtcOffset(expected) != TimeSpan.Zero)
+            Assert.NotEqual("2026-08-17T00:37:05", utc![..19]);
+    }
+
+    [Theory]
+    [InlineData("2026-08-17T00:37:05Z", "2026-08-17T00:37:05")]      // explicit Z → already absolute
+    [InlineData("2026-08-17T06:07:05+05:30", "2026-08-17T00:37:05")] // explicit offset → honoured
+    public void Trashinfo_deletion_date_with_an_explicit_zone_is_not_shifted_again(string recorded, string expectedUtc)
+        => Assert.Equal(expectedUtc, RecycleTrashCollector.TrashInfoUtc(recorded)![..19]);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not-a-date")]
+    public void Trashinfo_unparseable_deletion_date_yields_null_rather_than_a_guess(string? recorded)
+        => Assert.Null(RecycleTrashCollector.TrashInfoUtc(recorded));
+
     [Fact]
     public void Parses_directory_block_names()
     {

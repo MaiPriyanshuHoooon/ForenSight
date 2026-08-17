@@ -131,6 +131,7 @@ internal static class LinuxDeletedCollector
 
         var names = new Dictionary<long, string>();       // inode → recovered filename (best-effort)
         var deleted = new Dictionary<long, Ext4Inode>();  // inode → recovered deleted inode
+        long rejectedSlots = 0;                           // dtime set, but structurally not an inode
 
         // Walk the journal. A descriptor block's tags each map to the NEXT journal data blocks in order.
         for (int j = 1; j < journalBlocks.Count && facts.Count < FactCap; j++)
@@ -159,8 +160,17 @@ internal static class LinuxDeletedCollector
                     for (int k = 0; k < inodesPerBlock; k++)
                     {
                         var inode = ParseInode(data.AsSpan(k * g.InodeSize, g.InodeSize));
-                        if (inode is { IsDeleted: true } && !deleted.ContainsKey(baseIno + k))
-                            deleted[baseIno + k] = inode;
+                        if (inode is null)
+                            continue;
+                        if (inode.IsDeleted)
+                        {
+                            if (!deleted.ContainsKey(baseIno + k))
+                                deleted[baseIno + k] = inode;
+                        }
+                        else if (inode.Dtime != 0)
+                        {
+                            rejectedSlots++; // dtime set but the slot is fill/garbage, not an inode
+                        }
                     }
                 }
                 else
@@ -173,6 +183,16 @@ internal static class LinuxDeletedCollector
                 j = dataIdx; // consumed through this data block
             }
         }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"ext4 recovery: {deleted.Count} deleted inode(s) recovered from the jbd2 journal; " +
+            $"{rejectedSlots} journaled inode slot(s) carried a non-zero i_dtime but were REJECTED as " +
+            "erased/fill rather than reported — an all-ones or partially-overwritten inode-table block " +
+            "yields S_IFMT 0xF000 (not a POSIX file type), links_count 65535 and a negative i_size, and " +
+            "reporting those would fabricate deleted files that never existed. Accepted only slots with " +
+            "a legal file type, links_count 0, a non-negative size and a dtime that is neither 0 nor " +
+            "0xFFFFFFFF. Filenames are re-linked by inode number from journaled directory blocks and are " +
+            "best-effort: ext4 reuses inode numbers, so a name may belong to an earlier tenant of the slot.");
 
         foreach (var (ino, inode) in deleted)
         {
@@ -189,7 +209,9 @@ internal static class LinuxDeletedCollector
                 ["inode"] = ino.ToString(),
                 ["file_name"] = name,
                 ["is_directory"] = inode.IsDirectory ? "true" : "false",
-                ["mode_octal"] = Convert.ToString(inode.Mode & 0xFFF, 8),
+                // Full i_mode, file-type bits included — masking to 0xFFF hid whether the slot was a
+                // real file/dir at all, which is the difference between evidence and journal fill.
+                ["mode_octal"] = Convert.ToString(inode.Mode, 8),
                 ["size_bytes"] = inode.Size.ToString(),
                 ["links_count"] = inode.LinksCount.ToString(),
                 ["deleted_time_utc"] = UnixIso(inode.Dtime),
@@ -253,9 +275,25 @@ internal static class LinuxDeletedCollector
         public IReadOnlyList<(uint Logical, long Physical, int Len)> Extents { get; init; } =
             Array.Empty<(uint, long, int)>();
         public bool IsDirectory => (Mode & 0xF000) == 0x4000;
-        // A recoverable deleted file: deletion time set, and it was a real file/dir (not a never-used slot).
-        public bool IsDeleted => Dtime != 0 && (Mode & 0xF000) != 0;
+
+        /// <summary>A genuinely deleted inode: ext4 sets i_dtime and zeroes i_links_count on unlink.
+        /// The structural fields must ALSO be legal, because a journal block that is erased or 0xFF
+        /// fill satisfies "dtime != 0" too — it yields S_IFMT 0xF000 (not a file type), links_count
+        /// 65535 and a negative i_size, and reporting those as deleted files fabricates evidence.</summary>
+        public bool IsDeleted =>
+            Dtime != 0 && Dtime != uint.MaxValue
+            && LinksCount == 0
+            && Size >= 0
+            && IsValidFileType(Mode);
     }
+
+    /// <summary>S_IFMT must be one of the seven POSIX file types. 0xF000 (all-ones fill) and 0x0000
+    /// (never-used slot) are not among them, which is exactly what separates an inode from fill.</summary>
+    private static bool IsValidFileType(ushort mode) => (mode & 0xF000) switch
+    {
+        0x1000 or 0x2000 or 0x4000 or 0x6000 or 0x8000 or 0xA000 or 0xC000 => true,
+        _ => false,
+    };
 
     /// <summary>Parse one ext4 inode (<c>inodeSize</c> bytes). Extracts mode/size/MACB/links and the
     /// depth-0 inline extents. Never throws on a short/garbage slot — returns a record whose IsDeleted

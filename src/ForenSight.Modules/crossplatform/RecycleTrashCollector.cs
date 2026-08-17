@@ -135,6 +135,7 @@ internal static class RecycleTrashCollector
 
     private static void CollectLinuxTrash(string moduleId, CollectionContext context, List<Fact> facts, CancellationToken ct)
     {
+        bool disclosed = false;
         foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
         {
             var trashRoot = Path.Combine(home, ".local", "share", "Trash");
@@ -142,6 +143,19 @@ internal static class RecycleTrashCollector
             var infoDir = Path.Combine(trashRoot, "info");
             if (!SafeDirExists(filesDir))
                 continue;
+
+            if (!disclosed)
+            {
+                disclosed = true;
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    "Trash tier (Linux): the freedesktop .trashinfo 'DeletionDate' is recorded in the " +
+                    "deleting machine's LOCAL time with no zone. deletion_time_utc is therefore a " +
+                    $"CONVERSION using this host's offset ({TimeZoneInfo.Local.BaseUtcOffset:hh\\:mm} " +
+                    $"{TimeZoneInfo.Local.Id}); the untouched on-disk string is carried beside it as " +
+                    "deletion_time_recorded. On a Lab-Mode image taken from a machine in another zone " +
+                    "(or one whose zone changed since the deletion) the converted value will be wrong by " +
+                    "that difference — reconcile against deletion_time_recorded.");
+            }
 
             foreach (var content in SafeEnumerateEntries(filesDir))
             {
@@ -158,7 +172,8 @@ internal static class RecycleTrashCollector
                         ["original_path"] = origPath ?? name,
                         ["deleted_name"] = name,
                         ["size_bytes"] = SafeSize(content),
-                        ["deletion_time_utc"] = deletion,
+                        ["deletion_time_utc"] = TrashInfoUtc(deletion),
+                        ["deletion_time_recorded"] = deletion,
                         ["recoverable"] = "true",
                         ["content_pointer"] = content,
                     }));
@@ -182,6 +197,26 @@ internal static class RecycleTrashCollector
                 deletion = line[13..];
         }
         return (path, deletion);
+    }
+
+    /// <summary>The freedesktop Trash spec writes <c>DeletionDate</c> in the deleting machine's LOCAL
+    /// time with no offset, so emitting it verbatim into a *_utc field mis-states every deletion by the
+    /// host's UTC offset (+05:30 → 5.5 h of timeline error, and the sign flips per host). Convert with
+    /// the local offset; honour an explicit offset/Z when an implementation wrote one. The raw on-disk
+    /// string is kept alongside in deletion_time_recorded — never discard the recorded value.</summary>
+    internal static string? TrashInfoUtc(string? recorded)
+    {
+        if (string.IsNullOrWhiteSpace(recorded))
+            return null;
+        // Round-trip/offset forms carry their own zone → absolute already.
+        if (DateTimeOffset.TryParse(recorded, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var dto)
+            && (recorded.EndsWith('Z') || recorded.Contains('+') || recorded.LastIndexOf('-') > 7))
+            return dto.UtcDateTime.ToString("O");
+        if (DateTime.TryParse(recorded, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var local))
+            return DateTime.SpecifyKind(local, DateTimeKind.Local).ToUniversalTime().ToString("O");
+        return null; // unparseable — the raw string still ships in deletion_time_recorded
     }
 
     // ---- macOS ~/.Trash (no original-path metadata kept by the OS) ------------------------------
