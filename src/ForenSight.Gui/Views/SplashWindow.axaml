@@ -1,52 +1,51 @@
-<!-- Launch splash (UI.md §3/§5 tokens only — no new colors, blur values or timings).
-     Shown while App.axaml.cs builds the module registry and runs the licence gate, which is the
-     genuinely slow part of startup: the gate reads the storage-media controller serial, and on
-     Windows that is a PowerShell child process. It is NOT a timed screen — it closes the instant
-     the real window is ready, so it never adds a delay of its own (UI.md's "no artificial delays"
-     rule applies here as much as to the scan progress bar).
+<!-- Launch splash. Shown while App.axaml.cs builds the module registry and runs the licence gate,
+     which is the genuinely slow part of startup: the gate reads the storage-media controller
+     serial, and on Windows that is a PowerShell child process.
 
-     Chrome, not a live surface, so backdrop blur is allowed per UI.md §3.
+     The splash IS the artwork — `splash.png` carries the wordmark and the tagline drawn into it,
+     so there is no XAML text here at all.
 
-     Sized to the SAME 1180x760 as MainWindow and centred the same way, so the real window takes
-     over the splash's exact footprint instead of the app appearing to jump size mid-launch. Keep
-     the two in sync if MainWindow's dimensions ever change. -->
+     LAYOUT. The artwork gets its own row at its exact aspect and the loading bar gets its own band
+     underneath; the bar is NOT floated over the image. That matters because the artwork's tagline
+     runs close to its bottom edge, so anything overlaid there lands on top of it. The window's
+     height is therefore art height + band height, and the art height is not free to pick: the
+     source is square and tools/brand/generate-icons.py trims only the empty navy bands (rows
+     outside y=308..1308 hold no content), which fixes the aspect. Forcing a shorter image row
+     would crop into the eye. Re-run the generator and use the width/height it PRINTS.
+
+     Width is MainWindow's 1180 less 25% — full-bleed artwork at the app's own width read as larger
+     than the app it precedes. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="ForenSight.Gui.Views.SplashWindow"
         Title="ForenSight"
         Icon="/Assets/Brand/logo-512.png"
-        Width="1180" Height="760"
+        Width="885" Height="682"
         CanResize="False"
         ShowInTaskbar="False"
         SystemDecorations="None"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource PageGradientBrush}">
+        TransparencyLevelHint="Transparent"
+        Background="Transparent">
 
-  <Panel>
-    <Border Background="{StaticResource GridOverlayBrush}" IsHitTestVisible="False" />
-    <Border Classes="glassCard" CornerRadius="0" BorderThickness="1" />
+  <!-- Rounded corners on a borderless window: the window itself must be transparent and the
+       content clipped to the radius. ClipToBounds on a Border with CornerRadius is what actually
+       cuts the image's own square corners off. -->
+  <Border CornerRadius="18" ClipToBounds="True" Background="{StaticResource BgBaseBrush}">
+    <Grid RowDefinitions="*,Auto">
+      <!-- The asset is pre-cropped to this row's aspect, so UniformToFill is an exact fit and crops
+           nothing; it stays correct if either side is ever nudged off it. -->
+      <Image Grid.Row="0" Source="/Assets/Brand/splash.png" Stretch="UniformToFill" />
 
-    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="24" Margin="40,28">
-      <!-- The logo is the splash. It is drawn as large as the window allows rather than framed as
-           a small badge — the artwork carries its own dark-navy field, which sits flush against
-           the page gradient, so only a soft corner radius is needed to seat it. -->
-      <Border Width="420" Height="420" CornerRadius="64" ClipToBounds="True" HorizontalAlignment="Center">
-        <Image Source="/Assets/Brand/logo-512.png" Stretch="UniformToFill" />
+      <!-- The bar's own band. Its fill is sampled from the artwork's bottom edge (measured
+           (6,10,37)) so the band reads as a continuation of the image rather than a strip bolted
+           under it — it is matching the supplied artwork, not introducing a new UI token. -->
+      <Border Grid.Row="1" Background="#060A25" Padding="0,17">
+        <!-- Native indeterminate ProgressBar: it picks up the accent-cyan token from the
+             FluentTheme palette set in App.axaml, and it is genuinely indeterminate — startup has
+             no knowable item count, so nothing here may imply a percentage. -->
+        <ProgressBar IsIndeterminate="True" Width="420" Height="5" HorizontalAlignment="Center" />
       </Border>
-
-      <!-- Same lockup the HTML report's top bar uses: the name large in accent-cyan, the tagline
-           directly under it in small secondary text. -->
-      <StackPanel Spacing="6" HorizontalAlignment="Center">
-        <TextBlock Text="ForenSight" Classes="pageTitle" FontSize="64"
-                   Foreground="{StaticResource AccentCyanBrush}" HorizontalAlignment="Center" />
-        <TextBlock Text="Digital forensics on-site triage tool" Classes="caption" FontSize="17"
-                   HorizontalAlignment="Center" />
-      </StackPanel>
-
-      <!-- Native indeterminate ProgressBar: it already picks up the accent-cyan token from the
-           FluentTheme palette set in App.axaml, and it is genuinely indeterminate — startup has no
-           knowable item count, so nothing here may imply a percentage. -->
-      <ProgressBar IsIndeterminate="True" Width="420" Height="5" HorizontalAlignment="Center" />
-    </StackPanel>
-  </Panel>
+    </Grid>
+  </Border>
 </Window>

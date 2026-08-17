@@ -20,12 +20,25 @@ import tempfile
 from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+# The plain mark — no lettering — used anywhere the logo appears at icon size beside its own
+# wordmark. Baked-in text would be illegible at 16px and would read twice beside a "ForenSight"
+# label.
 SOURCE = ROOT / "Finalised ForenSight logo and icon.jpg"
+# The splash variant, which has "FORENSIGHT" and the tagline drawn INTO the artwork. Splash only:
+# it is shown full-bleed at ~1000px, where the lettering is the point.
+SPLASH_SOURCE = ROOT / "assets/brand/forensight-splash-source.jpg"
 
 # Windows ICO: every size the shell actually asks for. 256 is the Vista+ PNG-compressed entry.
 ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
 # macOS .iconset requires these exact filenames; iconutil rejects anything else.
 ICNS_SIZES = [16, 32, 64, 128, 256, 512, 1024]
+# The band of the square splash source that actually holds artwork. Measured, not guessed: rows
+# outside 308..1308 are flat navy with no content, so trimming them is free. Everything inside is
+# the eye or the wordmark, and cropping into it visibly decapitates the eye.
+SPLASH_CONTENT_TOP, SPLASH_CONTENT_BOTTOM = 290, 1320
+# Splash window WIDTH. Its height is derived from the crop above, not chosen — see main(). 885 is
+# MainWindow's 1180 less 25%: full-bleed artwork at the app's own width read as larger than the app.
+SPLASH_WIDTH = 885
 
 
 def write(img: Image.Image, path: pathlib.Path, size: int) -> None:
@@ -50,6 +63,25 @@ def main() -> int:
     # The report inlines this as a base64 data: URI, so every byte lands in every generated
     # report.html — 128px is the smallest that still looks sharp on a 2x display at 48px.
     write(master, ROOT / "src/report-template/src/assets/forensight-mark.png", 128)
+
+    # The splash source is square but the splash WINDOW is landscape, so the empty navy bands above
+    # and below the artwork are trimmed here rather than at render time — a landscape asset in a
+    # landscape window is an exact UniformToFill fit, with no letterbox bands and no distortion.
+    # The window's height then follows from the trimmed aspect; it is not free to pick, because
+    # forcing a shorter one would crop into the eye.
+    splash = Image.open(SPLASH_SOURCE).convert("RGB")
+    if splash.width != splash.height:
+        print(f"splash source is not square ({splash.size}); the crop below assumes 1:1", file=sys.stderr)
+        return 1
+    box = (0, SPLASH_CONTENT_TOP, splash.width, SPLASH_CONTENT_BOTTOM)
+    width = SPLASH_WIDTH
+    height = round(width * (SPLASH_CONTENT_BOTTOM - SPLASH_CONTENT_TOP) / splash.width)
+    out = ROOT / "src/ForenSight.Gui/Assets/Brand/splash.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # 2x so it stays sharp on a HiDPI display.
+    splash.crop(box).resize((width * 2, height * 2), Image.LANCZOS).save(out, optimize=True)
+    print(f"splash:\n  {out.relative_to(ROOT)}  crop={box}")
+    print(f"  -> SplashWindow.axaml must be Width=\"{width}\" Height=\"{height}\"  ({out.stat().st_size:,} bytes)")
 
     ico = ROOT / "assets/brand/forensight.ico"
     master.resize((256, 256), Image.LANCZOS).save(ico, sizes=[(s, s) for s in ICO_SIZES])

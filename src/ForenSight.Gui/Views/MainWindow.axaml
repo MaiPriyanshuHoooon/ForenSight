@@ -42,8 +42,10 @@
         <Border Classes="topBar" Background="Transparent" Padding="24,0">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
-              <!-- Full-bleed square mark, corner-clipped to match the glass cards' radius. -->
-              <Border Width="34" Height="34" CornerRadius="8" ClipToBounds="True" VerticalAlignment="Center">
+              <!-- Full-bleed square mark, corner-clipped to match the glass cards' radius. Sized to
+                   very nearly fill the 60px top bar (Theme.axaml's Border.topBar) — the artwork is a
+                   detailed scene, so it needs the height to stay legible. -->
+              <Border Width="48" Height="48" CornerRadius="11" ClipToBounds="True" VerticalAlignment="Center">
                 <Image Source="/Assets/Brand/logo-512.png" Stretch="UniformToFill" />
               </Border>
               <TextBlock Text="ForenSight" Classes="pageTitle" VerticalAlignment="Center" />

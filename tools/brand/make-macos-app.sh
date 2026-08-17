@@ -1,0 +1,52 @@
+#!/bin/sh
+# Wraps a built/published GUI output directory into a macOS .app bundle.
+#
+# WHY THIS EXISTS: <ApplicationIcon> in the csproj writes a Win32 icon resource into the PE, so on
+# Windows the exe carries its own icon and Explorer/the taskbar pick it up with nothing else needed.
+# macOS does not read icons out of an executable at all — the Dock, Finder and the ⌘-Tab switcher
+# take them from the bundle's Info.plist + Resources/*.icns. So a bare `ForenSight.Gui` binary shows
+# the generic placeholder icon no matter what the build embeds; only a bundle fixes it. Avalonia's
+# Window.Icon is a different thing again: it covers the in-window title bar, not the Dock.
+#
+#   ./tools/brand/make-macos-app.sh [source-dir] [dest.app]
+#
+# Defaults to the Debug build output and ./artifacts/macos/ForenSight.app.
+set -eu
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+SRC=${1:-"$ROOT/src/ForenSight.Gui/bin/Debug/net8.0"}
+APP=${2:-"$ROOT/artifacts/macos/ForenSight.app"}
+ICNS="$ROOT/assets/brand/forensight.icns"
+
+[ -x "$SRC/ForenSight.Gui" ] || { echo "no ForenSight.Gui executable in $SRC — build first" >&2; exit 1; }
+[ -f "$ICNS" ] || { echo "missing $ICNS — run tools/brand/generate-icons.py" >&2; exit 1; }
+
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp -R "$SRC/" "$APP/Contents/MacOS/"
+cp "$ICNS" "$APP/Contents/Resources/forensight.icns"
+
+# CFBundleExecutable must be the REAL binary, not a shell wrapper: macOS attributes the Dock tile to
+# the process it launched, so a wrapper that exec's a child would leave the child showing the
+# generic icon in its own tile.
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>ForenSight</string>
+  <key>CFBundleDisplayName</key><string>ForenSight</string>
+  <key>CFBundleExecutable</key><string>ForenSight.Gui</string>
+  <key>CFBundleIdentifier</key><string>dev.forensight.gui</string>
+  <key>CFBundleIconFile</key><string>forensight</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>0.1.0</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+
+# Bump the bundle's mtime so LaunchServices re-reads the icon instead of serving a cached one.
+touch "$APP"
+echo "built $APP"

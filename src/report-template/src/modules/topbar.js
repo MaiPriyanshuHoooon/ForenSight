@@ -88,7 +88,7 @@ export function renderTopbar(container, { scanMetadata, payload, facts, flushAll
         src: logoUrl,
         alt: "",
         "aria-hidden": "true",
-        class: "w-[52px] h-[52px] rounded-xl shrink-0 object-cover",
+        class: "w-[76px] h-[76px] rounded-2xl shrink-0 object-cover",
       }),
       el("div", { class: "flex flex-col justify-center gap-1 min-w-0" }, [
         el("span", { class: "text-[42px] font-semibold text-accent-cyan tracking-tight leading-none" }, "ForenSight"),
