@@ -4,10 +4,14 @@
 Dev-machine tool only — Pillow is NOT a runtime dependency and nothing here runs at scan time.
 Run from the repo root:  python3 tools/brand/generate-icons.py
 
+Every output below is derived from the ONE finalised logo, at every size, with no simplified
+small-size variant — a deliberate decision: the mark stays identical on all three platforms.
+
 Outputs (all committed, because the build and the report embed them):
-  assets/brand/forensight-1024.png   master raster, and the Linux desktop icon
+  assets/brand/forensight-1024.png   master raster
   assets/brand/forensight.ico        Windows <ApplicationIcon> / taskbar
   assets/brand/forensight.icns       macOS .app bundle
+  assets/brand/linux/<n>x<n>/apps/forensight.png   freedesktop hicolor set for Linux packaging
   src/ForenSight.Gui/Assets/Brand/logo-512.png    Avalonia window icon + splash screen
   src/report-template/src/assets/forensight-mark.png   inlined into the HTML report
 """
@@ -32,6 +36,10 @@ SPLASH_SOURCE = ROOT / "assets/brand/forensight-splash-source.jpg"
 ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
 # macOS .iconset requires these exact filenames; iconutil rejects anything else.
 ICNS_SIZES = [16, 32, 64, 128, 256, 512, 1024]
+# freedesktop hicolor theme sizes. A .desktop file's Icon= is resolved by looking for
+# <size>x<size>/apps/forensight.png under the theme, so shipping the whole ladder is what makes the
+# icon appear in GNOME/KDE menus, docks and Alt-Tab at whatever size each asks for.
+LINUX_SIZES = [16, 24, 32, 48, 64, 128, 256, 512]
 # The band of the square splash source that actually holds artwork. Measured, not guessed: rows
 # outside 308..1308 are flat navy with no content, so trimming them is free. Everything inside is
 # the eye or the wordmark, and cropping into it visibly decapitates the eye.
@@ -39,6 +47,9 @@ SPLASH_CONTENT_TOP, SPLASH_CONTENT_BOTTOM = 290, 1320
 # Splash window WIDTH. Its height is derived from the crop above, not chosen — see main(). 885 is
 # MainWindow's 1180 less 25%: full-bleed artwork at the app's own width read as larger than the app.
 SPLASH_WIDTH = 885
+# Height of the band holding the loading bar, under the image. Must match SplashWindow.axaml's
+# bar Border: Padding="0,17" top and bottom plus a 5px ProgressBar.
+SPLASH_BAR_BAND = 46
 
 
 def write(img: Image.Image, path: pathlib.Path, size: int) -> None:
@@ -80,8 +91,16 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     # 2x so it stays sharp on a HiDPI display.
     splash.crop(box).resize((width * 2, height * 2), Image.LANCZOS).save(out, optimize=True)
-    print(f"splash:\n  {out.relative_to(ROOT)}  crop={box}")
-    print(f"  -> SplashWindow.axaml must be Width=\"{width}\" Height=\"{height}\"  ({out.stat().st_size:,} bytes)")
+    print(f"splash:\n  {out.relative_to(ROOT)}  crop={box}  ({out.stat().st_size:,} bytes)")
+    # The window is TALLER than the image: the loading bar sits in its own band underneath, so the
+    # window height is the image row plus that band (Border Padding="0,17" + a 5px bar = 39, plus
+    # rounding slack). Quote both numbers so neither gets mistaken for the other.
+    print(f"  -> SplashWindow.axaml: Width=\"{width}\", image row is {height}px tall,")
+    print(f"     so Height=\"{height + SPLASH_BAR_BAND}\" with the bar band beneath it.")
+
+    print("linux hicolor set:")
+    for size in LINUX_SIZES:
+        write(master, ROOT / f"assets/brand/linux/{size}x{size}/apps/forensight.png", size)
 
     ico = ROOT / "assets/brand/forensight.ico"
     master.resize((256, 256), Image.LANCZOS).save(ico, sizes=[(s, s) for s in ICO_SIZES])

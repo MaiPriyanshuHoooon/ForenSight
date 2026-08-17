@@ -12,7 +12,13 @@ internal static class Program
 
     public static AppBuilder BuildAvaloniaApp()
     {
-        var builder = AppBuilder.Configure<App>().UsePlatformDetect();
+        var builder = AppBuilder.Configure<App>()
+            .UsePlatformDetect()
+            // Linux shells (GNOME/KDE) match a running window to its desktop entry by WM_CLASS. Left
+            // at the default it is the assembly name, which matches no .desktop file, so the window
+            // shows a generic tile in the dock/Alt-Tab even with the hicolor icons installed. This
+            // must stay equal to the basename of assets/brand/linux/forensight.desktop.
+            .With(new X11PlatformOptions { WmClass = "forensight" });
 #if DEBUG
         // Trace logging only in Debug builds — release builds emit nothing (Planning.md §3-4
         // "no app logs/crash dumps/telemetry in release builds").
