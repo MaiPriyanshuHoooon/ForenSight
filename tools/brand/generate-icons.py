@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tempfile
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # The plain mark — no lettering — used anywhere the logo appears at icon size beside its own
@@ -40,6 +40,9 @@ ICNS_SIZES = [16, 32, 64, 128, 256, 512, 1024]
 # <size>x<size>/apps/forensight.png under the theme, so shipping the whole ladder is what makes the
 # icon appear in GNOME/KDE menus, docks and Alt-Tab at whatever size each asks for.
 LINUX_SIZES = [16, 24, 32, 48, 64, 128, 256, 512]
+# Apple's Big Sur icon corner radius as a fraction of the tile. Used for every OS, not just
+# macOS: one radius keeps the mark identical across Windows, macOS and Linux tiles.
+RADIUS_RATIO = 0.2237
 # The band of the square splash source that actually holds artwork. Measured, not guessed: rows
 # outside 308..1308 are flat navy with no content, so trimming them is free. Everything inside is
 # the eye or the wordmark, and cropping into it visibly decapitates the eye.
@@ -52,9 +55,30 @@ SPLASH_WIDTH = 885
 SPLASH_BAR_BAND = 46
 
 
+def scaled(img: Image.Image, size: int) -> Image.Image:
+    """Square icon at `size`, with the corners rounded off into transparency.
+
+    The source artwork is a hard-edged square. Every desktop shell draws app tiles as rounded
+    squares, so an unrounded one reads as a foreign object next to real apps — and unlike the
+    in-app marks, an OS tile has no CSS/XAML clip available to round it at display time, so the
+    radius has to be baked into the pixels.
+
+    The mask is built at 4x and downscaled, because a rounded rectangle drawn directly at 16px is
+    aliased into a visible staircase. RADIUS_RATIO is Apple's Big Sur corner ratio; a plain rounded
+    rect at that radius is not a true squircle superellipse, but at icon sizes the difference is
+    not visible and it needs no curve maths.
+    """
+    ss = size * 4
+    big = img.resize((ss, ss), Image.LANCZOS).convert("RGBA")
+    mask = Image.new("L", (ss, ss), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, ss - 1, ss - 1], radius=round(ss * RADIUS_RATIO), fill=255)
+    big.putalpha(mask)
+    return big.resize((size, size), Image.LANCZOS)
+
+
 def write(img: Image.Image, path: pathlib.Path, size: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    img.resize((size, size), Image.LANCZOS).save(path, optimize=True)
+    scaled(img, size).save(path, optimize=True)
     print(f"  {path.relative_to(ROOT)}  {size}px  {path.stat().st_size:,} bytes")
 
 
@@ -103,7 +127,7 @@ def main() -> int:
         write(master, ROOT / f"assets/brand/linux/{size}x{size}/apps/forensight.png", size)
 
     ico = ROOT / "assets/brand/forensight.ico"
-    master.resize((256, 256), Image.LANCZOS).save(ico, sizes=[(s, s) for s in ICO_SIZES])
+    scaled(master, 256).save(ico, sizes=[(s, s) for s in ICO_SIZES])
     print(f"ico:\n  {ico.relative_to(ROOT)}  {ICO_SIZES}  {ico.stat().st_size:,} bytes")
 
     # iconutil is the only supported way to produce a .icns; it ships with macOS.
@@ -115,10 +139,10 @@ def main() -> int:
         iconset = pathlib.Path(tmp) / "forensight.iconset"
         iconset.mkdir()
         for size in ICNS_SIZES:
-            scaled = master.resize((size, size), Image.LANCZOS)
-            scaled.save(iconset / f"icon_{size}x{size}.png")
+            frame = scaled(master, size)
+            frame.save(iconset / f"icon_{size}x{size}.png")
             if size > 16:
-                scaled.save(iconset / f"icon_{size // 2}x{size // 2}@2x.png")
+                frame.save(iconset / f"icon_{size // 2}x{size // 2}@2x.png")
         subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(icns)], check=True)
     print(f"icns:\n  {icns.relative_to(ROOT)}  {icns.stat().st_size:,} bytes")
     return 0

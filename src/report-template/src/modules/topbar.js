@@ -92,7 +92,7 @@ export function renderTopbar(container, { scanMetadata, payload, facts, flushAll
       }),
       el("div", { class: "flex flex-col justify-center gap-1 min-w-0" }, [
         el("span", { class: "text-[42px] font-semibold text-accent-cyan tracking-tight leading-none" }, "ForenSight"),
-        el("span", { class: "text-[15px] text-text-secondary truncate leading-none" }, "Digital forensics on site triage tool"),
+        el("span", { class: "text-[15px] text-text-secondary truncate leading-none" }, "Digital Forensics on site triage tool"),
       ]),
     ]),
     el("div", { id: "topbar-actions", class: "flex items-center gap-4 shrink-0" }, [

@@ -19,7 +19,7 @@
 ---
 
 ## 0. App Identity
-- **Name:** ForenSight — Digital forensics on site triage tool
+- **Name:** ForenSight — Digital Forensics on site triage tool
 - **Overall tone:** serious, data-dense, professional. The glass/glow is polish on a no-nonsense tool, not a consumer aesthetic.
 - **Air-gapped constraint (applies to every rule below):** no CDN links, no Google Fonts `<link>`, no external script/font/icon requests of any kind, anywhere, in the shipped product. Everything — fonts, charting library, icons — is bundled/vendored locally. This is non-negotiable given the tool runs on a USB with no internet on-scene.
 
@@ -109,7 +109,7 @@ border-radius: 0.75rem; /* 12px */
 ## 4. App Shell & Navigation (v2.1 — top bar + view-switching master-detail)
 
 **Shell layout (both surfaces):**
-- A **top app bar** spans the full width, **full-bleed with square corners** — no border-radius, no gap between the bar and the viewport edges (v2.3). Left = **stacked brand**: "ForenSight" at **42px/600** (v2.5.1 — dialed back from v2.5's 48px; still an exception to the §2 24px page-title scale, reserved for the topbar brand only) with "Digital forensics on site triage tool" directly **under** it at **15px** (v2.5.1 — matches the sidebar's top-level entry size, §4 sidebar, rather than scaling proportionally with the brand as v2.5 had it). Right = scan metadata summary (host, scan time) and page-level actions. Glass treatment per §3 (static chrome — blur allowed). `min-height: ~96px` (v2.5 — grows to fit the brand rather than a fixed height).
+- A **top app bar** spans the full width, **full-bleed with square corners** — no border-radius, no gap between the bar and the viewport edges (v2.3). Left = **stacked brand**: "ForenSight" at **42px/600** (v2.5.1 — dialed back from v2.5's 48px; still an exception to the §2 24px page-title scale, reserved for the topbar brand only) with "Digital Forensics on site triage tool" directly **under** it at **15px** (v2.5.1 — matches the sidebar's top-level entry size, §4 sidebar, rather than scaling proportionally with the brand as v2.5 had it). Right = scan metadata summary (host, scan time) and page-level actions. Glass treatment per §3 (static chrome — blur allowed). `min-height: ~96px` (v2.5 — grows to fit the brand rather than a fixed height).
 - **Report page action (v2.3): an "Export" dropdown button** (replaces "Print/Export"): **PDF** (invokes the §7 print pipeline), **CSV** (facts tables), **JSON** (the raw scan payload). All generated client-side (Blob + download link) — zero network, and sensitive-masked values export masked in CSV (the JSON payload is the verbatim evidence record and stays verbatim).
 - **Below the top bar**, the page partitions into **left sidebar (nav) + right content pane**. The sidebar never carries the brand and never spans past the top bar — it starts under it.
 

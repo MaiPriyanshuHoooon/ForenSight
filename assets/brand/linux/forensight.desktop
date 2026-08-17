@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=ForenSight
-GenericName=Digital forensics on site triage tool
+GenericName=Digital Forensics on site triage tool
 Comment=Read-only on-scene digital evidence triage
 # Resolved against the hicolor theme — the <n>x<n>/apps/forensight.png set beside this file.
 Icon=forensight
