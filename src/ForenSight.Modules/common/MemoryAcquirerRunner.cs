@@ -366,11 +366,14 @@ internal static class MemoryAcquirerRunner
     // ---- Finding #7-1: the acquirer's driver service must not outlive the run --------------------
     //
     // WinPmem left a phantom `winpmem` SCM service pointing at an already-deleted .sys after every
-    // failed capture — a permanent, undisclosed modification to a seized machine. Magnet DumpIt's
-    // service name and its cleanup behaviour are BOTH UNKNOWN (amendment 3 §5), so it is assumed to
-    // have the same defect until a real Windows host proves otherwise. The service name is therefore
-    // DISCOVERED (a before/after census of registered driver services), never guessed from a
-    // hardcoded string that would silently match nothing if DumpIt names its service anything else.
+    // failed capture — a permanent, undisclosed modification to a seized machine. DumpIt 3.6.20230117
+    // does NOT: MEASURED on a real host (Windows 11 ARM64 build 10.0.26200, 2026-08-18) at 312 driver
+    // services before the capture and 312 after, with nothing left in %TEMP%, beside the exe, or in
+    // System32\drivers — so this cleanup correctly takes its "nothing appeared" branch. It stays as
+    // the safety net for the other DumpIt builds/versions, which remain unmeasured. The service name
+    // is still DISCOVERED (a before/after census), never guessed from a hardcoded string; DumpIt's
+    // /D (DRIVERNAME) could name it deterministically and is the upgrade path if a future build ever
+    // does leave one behind.
 
     /// <summary>Runtime-gated (never build-time): a clean no-op off Windows and for any acquirer that
     /// loads no kernel code.</summary>

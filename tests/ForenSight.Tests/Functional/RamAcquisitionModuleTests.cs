@@ -78,8 +78,10 @@ public sealed class RamAcquisitionModuleTests
         // The KAPE-cross-referenced contract, pending real-host confirmation. Pinned here because
         // this module has already shipped two arg arrays that made capture impossible while every
         // test stayed green — a wrong constant is the one failure mode tests CAN catch.
-        Assert.Equal(new[] { "/O", "/tmp/x.dmp", "/Q" }, spec.BuildArgs("/tmp/x.dmp", false));
-        Assert.Equal(new[] { "/O", "/tmp/x.dmp", "/Q" }, spec.BuildArgs("/tmp/x.dmp", true));
+        // /N suppresses DumpIt's default telemetry to Comae; /J its metadata json; /U pins the format
+        // against DumpIt's automatic >32 GB compression. Verified on Windows 11 ARM64, 2026-08-18.
+        Assert.Equal(new[] { "/O", "/tmp/x.dmp", "/Q", "/N", "/J", "/U" }, spec.BuildArgs("/tmp/x.dmp", false));
+        Assert.Equal(new[] { "/O", "/tmp/x.dmp", "/Q", "/N", "/J", "/R" }, spec.BuildArgs("/tmp/x.dmp", true));
     }
 
     [Fact]

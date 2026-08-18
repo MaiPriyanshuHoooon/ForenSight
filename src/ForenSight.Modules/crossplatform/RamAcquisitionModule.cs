@@ -170,8 +170,24 @@ public sealed class RamAcquisitionModule : ICollectorModule
 
     // ---- Windows: OPERATOR-PROVISIONED Magnet DumpIt (sidecar only, never embedded); absent-skip ----
 
-    private async Task<AcquireOutcome> AcquireWindowsAsync(CollectionContext context, CancellationToken ct) =>
-        await MemoryAcquirerRunner.AcquireAsync(Id, WindowsSpec(), context, ct);
+    private async Task<AcquireOutcome> AcquireWindowsAsync(CollectionContext context, CancellationToken ct)
+    {
+        // Disclosed on EVERY Windows run, not once per build — the operator supplies their own DumpIt.
+        context.Footprint.Record(FootprintKind.Other, Id,
+            "RAM: Windows uses Magnet DumpIt, which BY DEFAULT SENDS USAGE ANALYTICS to Comae Technologies over " +
+            "the network. ForenSight passes /N (NOLYTICS) on every single run to suppress that egress: network " +
+            "traffic originating from a seized evidence machine is a hard violation of the offline-first and " +
+            "zero-footprint pillars (§3-4), and it is not ours to emit on the operator's behalf. Verified on a " +
+            "real host (DumpIt 3.6.20230117, Windows 11 ARM64 build 10.0.26200, 2026-08-18). ForenSight ALSO " +
+            "passes /J (NOJSON) to suppress the vendor's sidecar metadata .json file, so no unexpected second " +
+            "file appears next to the image: ForenSight computes and records its own SHA-256/MD5 over the " +
+            "persisted image itself (§6 Q4, LOCKED) and does not depend on the vendor's metadata. Compression is " +
+            "made EXPLICIT in both directions (/R to compress, /U to not) rather than left to DumpIt's default, " +
+            "which auto-compresses above 32 GB of RAM — an implicit switch would make the on-disk format depend " +
+            "on the target's RAM size and silently break the pre-flight capacity arithmetic.");
+
+        return await MemoryAcquirerRunner.AcquireAsync(Id, WindowsSpec(), context, ct);
+    }
 
     /// <summary>
     /// The Windows acquirer, per Gateway #7 amendment 3 (docs/gateways/ram-acquisition-dumpit-amendment.md
@@ -207,6 +223,8 @@ public sealed class RamAcquisitionModule : ICollectorModule
                        "memory; signer, certificate validity and licence terms of the operator's copy are NOT " +
                        "verified by ForenSight. OPERATOR-PROVISIONED on the USB sidecar only — never embedded, " +
                        "never redistributed by ForenSight",
+            // Microsoft crash dump is DumpIt's own default and directly Volatility/WinDbg-consumable;
+            // `/T RAW` exists and works if the base gateway's Q2 raw lock is ever re-asserted.
             Format: "Microsoft crash dump (.dmp)",
             // A never-resolving sentinel, on purpose: ResolveAcquirer looks the embedded resource up
             // first and falls through to the sidecar when it misses, so this needs no runner change.
@@ -214,17 +232,18 @@ public sealed class RamAcquisitionModule : ICollectorModule
             SidecarRelativePath: Path.Combine("acquirers", binaryName),
             ImageFileName: $"memory-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}.dmp",
             LoadsKernelCode: true,
-            // No compression capability is confirmed for DumpIt's crash-dump output, so the capacity
-            // check hard-refuses rather than promising a compression path that may not exist.
-            SupportsCompression: false,
-            // `DumpIt.exe /O <dest> /Q` — cross-referenced against the two actively-maintained KAPE
-            // modules (DumpIt_Memory.mkape / DumpIt_Memory_ARM.mkape, both v1.2), which independently
-            // agree on this exact contract. PENDING REAL-HOST CONFIRMATION against the binary's own
-            // `/?` output: nothing of DumpIt is embedded, so there is no binary here to interrogate at
-            // build time, and this module has already shipped two wrong arg arrays (WinPmem
-            // `--format raw -o`, AVML with no `acquire` subcommand) that made capture impossible while
-            // every test stayed green. Treat as unverified until the Windows VM run says otherwise.
-            BuildArgs: (dest, _) => new[] { "/O", dest, "/Q" });
+            // /R (COMPRESS) is real, and DumpIt AUTO-compresses above 32 GB unless told otherwise —
+            // so compression is available to the capacity check, and never left implicit.
+            SupportsCompression: true,
+            // `DumpIt.exe /O <dest> /Q /N /J {/R|/U}` — CONFIRMED ON A REAL HOST against the binary's
+            // own `/?` output and a successful exit-0 capture: DumpIt 3.6.20230117, Windows 11 ARM64
+            // build 10.0.26200, 2026-08-18. /N is MANDATORY (default behaviour sends usage analytics
+            // to Comae over the network); /J suppresses the vendor metadata .json since we hash the
+            // image ourselves; /R vs /U is passed EXPLICITLY so the output format never depends on the
+            // target's RAM size. Pinned here because this module has shipped two wrong arg arrays
+            // (WinPmem `--format raw -o`, AVML with no `acquire` subcommand) that made capture
+            // impossible while every test stayed green.
+            BuildArgs: (dest, compress) => new[] { "/O", dest, "/Q", "/N", "/J", compress ? "/R" : "/U" });
     }
 
     // ---- neutral manifest fact (the §0.2/§4 fact shape; carries every field the report-frontend
