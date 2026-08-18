@@ -40,13 +40,16 @@ internal sealed record AcquireOutcome(
     IReadOnlyList<string>? PartialDumps = null);
 
 /// <summary>
-/// Embed-extract-run-purge orchestration for a vendored physical-memory acquirer
+/// Embed-extract-run-purge orchestration for a physical-memory acquirer
 /// (docs/gateways/ram-acquisition.md §4 Option C + §6.1, LOCKED). Resolves the acquirer from EITHER
-/// an embedded resource (AVML/WinPmem are now embedded, see the .csproj) OR the USB sidecar dir; if
-/// BOTH are somehow absent this SKIPS WITH FULL DISCLOSURE — an honest "acquirer not provisioned"
-/// degraded outcome, never a throw, never a faked image (the Gateway #4 YARA-CLI absent posture,
-/// kept for the missing-resource case). The embedded binaries are Linux x86-64 (avml) / Windows
-/// x86-64 (winpmem.exe): on a macOS arm64 host they extract but cannot exec, degrading honestly.
+/// an embedded resource OR the USB sidecar dir; if BOTH are absent this SKIPS WITH FULL DISCLOSURE —
+/// an honest "acquirer not provisioned" degraded outcome, never a throw, never a faked image (the
+/// Gateway #4 YARA-CLI absent posture).
+///
+/// Only LINUX AVML is embedded (x86-64 + aarch64, see the .csproj); on a macOS arm64 host it extracts
+/// but cannot exec, degrading honestly. The WINDOWS acquirer (Magnet DumpIt, amendment 3) is NEVER
+/// embedded — it reaches the sidecar only when the operator provisions it themselves, so the absent
+/// path above is the NORMAL expected state on Windows rather than an edge case.
 ///
 /// The image is written ONLY to the operator's <c>--output</c>/external destination (LOCKED, §4),
 /// never the target disk. The EXTRACTED ACQUIRER lands off-target too — the output working dir by
@@ -62,7 +65,7 @@ internal static class MemoryAcquirerRunner
 
     // The default acquirer self-integrity check: the Ed25519-signed manifest (docs/gateways/licensing.md
     // §7 Q8). Injectable so tests can exercise the run/hash/purge path with a synthetic acquirer that
-    // ISN'T in the shipped manifest; production always uses this default (real avml/winpmem pins).
+    // ISN'T in the shipped manifest; production always uses this default (the real avml pins).
     private static readonly Func<string, string, (bool Allowed, string Detail)> DefaultIntegrityVerifier =
         (name, sha256) => Licensing.AcquirerManifest.VerifyDigest(name, sha256);
 
@@ -88,9 +91,18 @@ internal static class MemoryAcquirerRunner
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"RAM: {spec.Os} physical capture SKIPPED — the vendored acquirer for '{spec.Mechanism}' is not " +
                 $"provisioned (neither embedded resource '{spec.EmbeddedResourceName}' nor USB sidecar " +
-                $"'{spec.SidecarRelativePath}' is present). AVML/WinPmem are redistributable but lab-side USB " +
-                "provisioning, out of this build's scope — an absent acquirer is a normal shape, not a " +
-                "failure. No image was produced; no kernel code was loaded.");
+                $"'{spec.SidecarRelativePath}' is present). An absent acquirer is a normal shape, not a " +
+                "failure. On WINDOWS it is the normal EXPECTED state: ForenSight embeds and redistributes no " +
+                "Windows memory acquirer and no third-party kernel driver at all — Magnet DumpIt for Windows is " +
+                "downloaded by the operator directly from Magnet under their own acceptance of Magnet's EULA and " +
+                "placed on the USB sidecar under 'acquirers/'. Because ForenSight embeds no copy, it CANNOT pin " +
+                "DumpIt's SHA-256 at build time: a SEPARATE PROVISIONING STEP IS STILL REQUIRED — whoever prepares " +
+                "the sidecar must hash the exact file they downloaded and record that digest into the signed " +
+                "acquirer manifest (Licensing.AcquirerManifest) before the sidecar ships. No build of ForenSight " +
+                "currently pins any DumpIt digest, so a DumpIt placed on the sidecar without that provisioning step " +
+                "is REFUSED at the self-integrity check and never executed (fail-closed by design, not a defect). " +
+                "Linux AVML (MIT) is embedded and pinned at build time, so it needs no provisioning. No image was " +
+                "produced; no kernel code was loaded.");
             return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, DriverOrModuleLoaded: false,
                 Degraded: true, DegradedReason: "acquirer not provisioned (embedded resource + USB sidecar both absent)");
         }
@@ -166,6 +178,11 @@ internal static class MemoryAcquirerRunner
         // the exit code, so bytes land before a non-zero exit throws.
         var imagePath = Path.Combine(context.OutputDirectory, spec.ImageFileName);
         var captureSucceeded = false;
+        // Finding #7-1 state: the registered-driver census taken just before the acquirer ran, so the
+        // finally can tell what the acquirer LEFT BEHIND from what was already there.
+        IReadOnlySet<string>? driverServicesBefore = null;
+        // Records that the acquirer PROCESS ACTUALLY STARTED — not merely that we tried (B5).
+        var acquirerProcessStarted = false;
 
         try
         {
@@ -209,12 +226,28 @@ internal static class MemoryAcquirerRunner
                     "change on the target (service/module registration + load/unload). Disclosed openly — this is " +
                     "the ONE module that cannot be zero-footprint on the target.");
 
-            // The acquirer WRITES THE IMAGE FILE ITSELF to the off-target destination (AVML/WinPmem
+            // The acquirer WRITES THE IMAGE FILE ITSELF to the off-target destination (AVML/DumpIt
             // are file-output tools, not stdout streamers) — we then hash the persisted file (§6 Q4,
             // resolves deferral-D). CWD is pinned to workDir so any relative-path write also stays
             // off-target.
             var compress = capacity.Verdict == CapacityVerdict.OkCompressed;
-            var (exit, stderr) = await RunAcquirerAsync(moduleId, spec, extractedBinary, workDir, imagePath, compress, context, ct);
+            // Census FIRST so the finally can attribute any newly-registered driver service (#7-1).
+            if (NeedsDriverServiceCleanup(spec))
+                driverServicesBefore = await DriverServiceNamesAsync(moduleId, context, ct);
+            acquirerProcessStarted = true;
+            int exit;
+            string stderr;
+            try
+            {
+                (exit, stderr) = await RunAcquirerAsync(moduleId, spec, extractedBinary, workDir, imagePath, compress, context, ct);
+            }
+            // CreateProcess itself refused (WDAC/AppLocker block, ERROR_ELEVATION_REQUIRED, non-PE or
+            // wrong-arch sidecar): no process ever existed, so there is nothing for cleanup to attribute.
+            catch (System.ComponentModel.Win32Exception)
+            {
+                acquirerProcessStarted = false;
+                throw;
+            }
 
             string? failure =
                 exit != 0 ? $"acquirer exited {exit}{StderrSnippet(stderr)}"
@@ -254,10 +287,55 @@ internal static class MemoryAcquirerRunner
         }
         finally
         {
+            // Finding #7-1: a driver service the acquirer registered must never outlive the run. The
+            // whole cleanup is caught (B1) — it runs inside the finally, so ANY throw escaping it would
+            // abandon the purge below, strand a partial multi-GB image on the evidence media that the
+            // footprint promises was purged, drop the RAM manifest fact from the report, and mask an
+            // in-flight cancellation as a crash. A cleanup failure is DISCLOSED, never thrown.
+            var driverServiceMayRemain = false;
+            if (NeedsDriverServiceCleanup(spec) && acquirerProcessStarted)
+            {
+                try
+                {
+                    driverServiceMayRemain = await CleanUpDriverServiceAsync(moduleId, context, driverServicesBefore, workDir);
+                }
+                catch (Exception ex)
+                {
+                    driverServiceMayRemain = true;
+                    context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                        $"RAM: Windows driver-service cleanup ITSELF FAILED ({ex.GetType().Name}: {ex.Message}) — the " +
+                        "stop/delete pass did not complete. IF THE ACQUIRER REGISTERED A KERNEL-DRIVER SERVICE, IT " +
+                        "MAY STILL BE REGISTERED on this machine. Verify manually with `sc query type= driver " +
+                        "state= all` and remove any acquirer service with `sc stop <name>` + `sc delete <name>`. " +
+                        "Disclosed rather than swallowed; the rest of the purge continued.");
+                }
+            }
             embedded?.Dispose(); // dispose the embedded-resource stream even if an early copy threw
-            // Purge the extracted binary regardless of outcome (§6.1 try/finally).
-            TryDelete(extractedBinary);
-            TryDeleteDir(workDir);
+            // H3: purging the work dir out from under a service that is STILL REGISTERED against an
+            // image inside it would MANUFACTURE the exact phantom-service defect #7-1 exists to
+            // prevent. So when removal could not be confirmed, the extracted binary + work dir are
+            // deliberately RETAINED and that retention is disclosed — never a silent claim of purge.
+            if (driverServiceMayRemain)
+            {
+                context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                    $"RAM: the extracted acquirer '{extractedBinary}' and its work dir '{workDir}' were RETAINED ON " +
+                    "PURPOSE, NOT purged: a kernel-driver service attributed to that directory could not be " +
+                    "confirmed removed, and deleting the directory would leave a phantom service pointing at a " +
+                    "missing image — the very defect this cleanup exists to prevent. Remove the service first " +
+                    "(`sc delete <name>`), then delete this directory manually. Both paths are off-target (the " +
+                    "operator's --output media), never the target's persistent disk.");
+            }
+            else
+            {
+                // Purge the extracted binary regardless of outcome (§6.1 try/finally).
+                TryDelete(extractedBinary);
+                if (!TryDeleteDir(workDir))
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"RAM: the acquirer work dir '{workDir}' could NOT be deleted (it is still in use, or " +
+                        "permissions denied it). It is off-target (under the operator's --output media, never the " +
+                        "target's persistent disk) but it DID survive the run — disclosed here rather than " +
+                        "reported as purged. Delete it manually.");
+            }
             // On any failure/degradation, purge the PARTIAL image + its (possibly orphaned) .sha256
             // sidecar so a failed capture leaves NOTHING under --output (§4/§6). A successful capture
             // keeps both.
@@ -271,7 +349,7 @@ internal static class MemoryAcquirerRunner
     }
 
     /// <summary>Runs the acquirer arg-array (§0.2) with the off-target image path as its OUTPUT arg —
-    /// AVML/WinPmem write the file THEMSELVES (they are file-output tools, not stdout streamers, so
+    /// AVML/DumpIt write the file THEMSELVES (they are file-output tools, not stdout streamers, so
     /// deferral-D's stdout ambiguity is gone). Via <see cref="ProcessRunner"/> for its arg-array +
     /// footprint + kill hardening, with CWD pinned to the off-target work dir; no timeout (a real
     /// multi-GB capture legitimately takes minutes). Returns exit code + stderr; the caller hashes the
@@ -283,6 +361,299 @@ internal static class MemoryAcquirerRunner
         var (exit, _, stderr) = await ProcessRunner.RunAsync(
             binaryPath, args, moduleId, "RAM Acquire", context.Footprint, ct, timeout: null, workingDirectory: workDir);
         return (exit, stderr);
+    }
+
+    // ---- Finding #7-1: the acquirer's driver service must not outlive the run --------------------
+    //
+    // WinPmem left a phantom `winpmem` SCM service pointing at an already-deleted .sys after every
+    // failed capture — a permanent, undisclosed modification to a seized machine. Magnet DumpIt's
+    // service name and its cleanup behaviour are BOTH UNKNOWN (amendment 3 §5), so it is assumed to
+    // have the same defect until a real Windows host proves otherwise. The service name is therefore
+    // DISCOVERED (a before/after census of registered driver services), never guessed from a
+    // hardcoded string that would silently match nothing if DumpIt names its service anything else.
+
+    /// <summary>Runtime-gated (never build-time): a clean no-op off Windows and for any acquirer that
+    /// loads no kernel code.</summary>
+    private static bool NeedsDriverServiceCleanup(AcquirerSpec spec) =>
+        spec.Os == HostOs.Windows && spec.LoadsKernelCode && OperatingSystem.IsWindows();
+
+    // Absolute path, resolved not hardcoded (no "C:\Windows\..."), so no PATH lookup can be hijacked.
+    private static string ScExePath() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "sc.exe");
+
+    /// <summary>Names of every registered kernel-driver service, or null if the census could not be
+    /// taken (commonly: not elevated). Null is propagated so the footprint says "cannot confirm"
+    /// rather than asserting a clean unload it never verified.</summary>
+    private static async Task<IReadOnlySet<string>?> DriverServiceNamesAsync(
+        string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        try
+        {
+            // bufsize= raises sc.exe's enumeration buffer well past the default, which otherwise
+            // TRUNCATES a full driver list — a truncated census is a wrong census (B4).
+            var (exit, stdout, _) = await ProcessRunner.RunAsync(
+                ScExePath(), new[] { "query", "type=", "driver", "state=", "all", "bufsize=", "262144" },
+                moduleId, "RAM driver-service census", context.Footprint, ct, TimeSpan.FromSeconds(60));
+            if (exit != 0)
+                return null;
+            return ParseDriverServiceNames(stdout);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    // No Windows install has anything like this few registered driver services (a bare Server Core
+    // install has well over a hundred). A parse that yields fewer therefore did not read the census —
+    // locale/format drift in the SERVICE_NAME: label, or a truncated buffer — and must degrade to
+    // "could not confirm", never to the reassuring "nothing was left behind" branch (B4: the
+    // CLAUDE.md broken-vs-legitimately-empty trap, where both look identical).
+    private const int MinPlausibleDriverServiceCount = 10;
+
+    /// <summary>Pure `sc query type= driver` parser. Returns null — could-not-confirm — for output
+    /// that parses to an IMPLAUSIBLY small set, so a broken parse fails to the honest branch.</summary>
+    internal static IReadOnlySet<string>? ParseDriverServiceNames(string stdout)
+    {
+        var names = stdout.Split('\n')
+            .Select(l => l.Trim())
+            .Where(l => l.StartsWith("SERVICE_NAME:", StringComparison.OrdinalIgnoreCase))
+            .Select(l => l["SERVICE_NAME:".Length..].Trim())
+            .Where(n => n.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return names.Count < MinPlausibleDriverServiceCount ? null : names;
+    }
+
+    // Overall budget for the whole cleanup pass. Cleanup must NOT observe the scan's cancellation
+    // token (it has to run after a cancelled capture), but uncancellable must not mean unbounded —
+    // sc stop on a driver with outstanding IRPs can hang per service (H2).
+    private static readonly TimeSpan CleanupBudget = TimeSpan.FromMinutes(3);
+
+    /// <summary>Re-census after the run, then stop + delete any driver service that appeared during it
+    /// AND is attributable to the acquirer. Discloses load, unload and removal — or, when it cannot
+    /// confirm, says exactly that instead of claiming a clean machine. Returns true when a service
+    /// attributed to our work dir MAY STILL BE REGISTERED, so the caller must not delete that
+    /// directory out from under it.</summary>
+    private static async Task<bool> CleanUpDriverServiceAsync(
+        string moduleId, CollectionContext context, IReadOnlySet<string>? before, string workDir)
+    {
+        // Own token, never the scan's: cleanup must still run after a cancelled/failed capture, but
+        // under its own hard time budget rather than unbounded (H2).
+        using var budget = new CancellationTokenSource(CleanupBudget);
+        var ct = budget.Token;
+        var after = before is null ? null : await DriverServiceNamesAsync(moduleId, context, ct);
+        if (before is null || after is null)
+        {
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                "RAM: Windows driver-service cleanup COULD NOT BE CONFIRMED — the registered-driver census " +
+                "(sc.exe query type= driver state= all) did not complete, commonly because this process is not " +
+                "elevated. If the acquirer registered a kernel-driver service, IT MAY STILL BE REGISTERED on " +
+                "this machine. Verify manually with `sc query type= driver state= all` and remove any acquirer " +
+                "service with `sc stop <name>` + `sc delete <name>`. Disclosed rather than asserted clean.");
+            return false;
+        }
+
+        var appeared = after.Except(before, StringComparer.OrdinalIgnoreCase).ToList();
+        if (appeared.Count == 0)
+        {
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                "RAM: Windows driver-service cleanup — no kernel-driver service that was absent before the run " +
+                "is registered after it, so the acquirer left no SCM service behind and nothing needed removing. " +
+                "This does NOT prove no kernel driver was loaded during the run (the acquirer may load and " +
+                "unload cleanly); it proves only that none remained registered afterwards.");
+            return false;
+        }
+
+        var mayRemain = false;
+        foreach (var name in appeared)
+        {
+            var image = await ServiceImagePathAsync(moduleId, name, context, ct);
+            // THE ONLY PROVABLE ATTRIBUTION: the service's ImagePath resolves inside OUR OWN extraction
+            // work dir. There is deliberately no second arm here. A "the image file no longer exists"
+            // arm was removed as a forensic catastrophe: File.Exists is false for ACL-denied paths,
+            // images on locked/disconnected volumes, every un-normalised ImagePath form, and truncated
+            // sc output — and it is ADVERSARIALLY REACHABLE, since malware on the live target can
+            // register a driver service with a nonexistent image path during the acquisition window and
+            // have ForenSight delete it, turning an evidence tool into a remotely-triggerable
+            // anti-forensic weapon running on the examiner's credentials. Normalisation that fails now
+            // fails CLOSED (unattributable → left alone), never open.
+            var attributable = IsAcquirerWorkDirImage(image, workDir);
+            if (!attributable)
+            {
+                context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                    $"RAM: kernel-driver service '{name}' (ImagePath as reported by sc: {image ?? "unreadable"}) " +
+                    "became registered during the acquisition window but is NOT attributable to the acquirer — its " +
+                    "image does not resolve inside ForenSight's own extraction work dir, which is the only " +
+                    "attribution that can be PROVEN. It was left UNTOUCHED: deleting a driver service off a seized " +
+                    "machine on anything weaker than proof would be a far worse forensic outcome than leaving one " +
+                    "behind with a footprint entry naming it. Recorded here so the examiner can account for it. " +
+                    "Note that ForenSight's extraction work dir IS purged after this, so if this service should " +
+                    "later prove to be the acquirer's after all, its ImagePath as quoted above is the record of " +
+                    "where its image stood.");
+                continue;
+            }
+
+            // H2: the disclosure is written BEFORE the modification, so a hard kill mid-pass can never
+            // leave the target changed with no footprint entry describing the change.
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                $"RAM: the acquirer registered kernel-driver service '{name}' (image: {image}) on this target — an " +
+                "affirmative kernel-state change, attributed to ForenSight because its image lies inside " +
+                $"ForenSight's own extraction work dir '{workDir}'. ForenSight is NOW about to unload it " +
+                "(`sc stop`) and deregister it (`sc delete`). The outcome of both is recorded in the entry that " +
+                "follows this one; if no such entry exists, cleanup was interrupted after this point and the " +
+                "service state on this machine is UNKNOWN — verify with `sc query " + name + "`.");
+
+            try
+            {
+                var (stopExit, _, stopErr) = await ProcessRunner.RunAsync(
+                    ScExePath(), new[] { "stop", name }, moduleId, "RAM driver-service unload", context.Footprint, ct, TimeSpan.FromSeconds(60));
+                var (delExit, _, delErr) = await ProcessRunner.RunAsync(
+                    ScExePath(), new[] { "delete", name }, moduleId, "RAM driver-service removal", context.Footprint, ct, TimeSpan.FromSeconds(60));
+                // `sc delete` exit 0 only MARKS the service for deletion — the registry key survives
+                // until the last handle closes and the driver unloads, so a failed stop can leave it
+                // registered despite a zero exit. Removal is therefore VERIFIED, never asserted (B3).
+                var (queryExit, _, _) = await ProcessRunner.RunAsync(
+                    ScExePath(), new[] { "query", name }, moduleId, "RAM driver-service removal check", context.Footprint, ct, TimeSpan.FromSeconds(30));
+                var confirmedGone = queryExit == ErrorServiceDoesNotExist;
+                mayRemain |= !confirmedGone;
+                context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                    $"RAM: driver-service removal outcome for '{name}' — `sc stop` exit {stopExit}" +
+                    (stopExit == 0 ? "" : $" (NON-ZERO{StderrSnippet(stopErr)}: this may mean already stopped, but it " +
+                                          "equally covers access denied and a driver that refused to unload — ForenSight does not " +
+                                          "claim to know which)") +
+                    $"; `sc delete` exit {delExit}{(delExit == 0 ? "" : StderrSnippet(delErr))}; post-delete " +
+                    $"`sc query {name}` exit {queryExit}. " +
+                    (confirmedGone
+                        ? $"VERIFIED REMOVED — `sc query {name}` reports the service does not exist ({ErrorServiceDoesNotExist} " +
+                          "ERROR_SERVICE_DOES_NOT_EXIST), so no phantom service is left behind."
+                        : $"REMOVAL NOT CONFIRMED — `sc query {name}` did not report ERROR_SERVICE_DOES_NOT_EXIST, so THE " +
+                          "SERVICE MAY STILL BE REGISTERED on this machine (`sc delete` only marks a service for deletion; " +
+                          "the key survives until the last handle closes and the driver unloads). Verify and remove manually " +
+                          $"with `sc query {name}` / `sc delete {name}`."));
+            }
+            catch (Exception ex)
+            {
+                // One service's failure must not skip the others, and must not escape into the finally.
+                mayRemain = true;
+                context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                    $"RAM: driver-service removal for '{name}' did NOT complete ({ex.GetType().Name}: {ex.Message}) — " +
+                    "the stop/delete/verify sequence was interrupted (commonly the cleanup time budget, or a driver " +
+                    "with outstanding IRPs refusing to unload). THE SERVICE MAY STILL BE REGISTERED; verify with " +
+                    $"`sc query {name}` and remove manually with `sc delete {name}`.");
+            }
+        }
+
+        return mayRemain;
+    }
+
+    // ERROR_SERVICE_DOES_NOT_EXIST — sc.exe's exit code when the named service is genuinely gone. Any
+    // other exit (0 = still there, 5 = access denied, …) is NOT proof of removal.
+    private const int ErrorServiceDoesNotExist = 1060;
+
+    /// <summary>The raw BINARY_PATH_NAME value `sc qc` reports for one service, verbatim and
+    /// un-normalised (so the footprint can quote exactly what SCM said), or null if unreadable.</summary>
+    private static async Task<string?> ServiceImagePathAsync(
+        string moduleId, string serviceName, CollectionContext context, CancellationToken ct)
+    {
+        try
+        {
+            // sc qc takes its buffer size POSITIONALLY (unlike sc query's `bufsize=`); without it the
+            // reported ImagePath can be TRUNCATED, and a truncated path must never drive attribution.
+            var (exit, stdout, _) = await ProcessRunner.RunAsync(
+                ScExePath(), new[] { "qc", serviceName, "8192" }, moduleId, "RAM driver-service query", context.Footprint, ct, TimeSpan.FromSeconds(30));
+            if (exit != 0)
+                return null;
+            var line = stdout.Split('\n').FirstOrDefault(l => l.TrimStart().StartsWith("BINARY_PATH_NAME", StringComparison.OrdinalIgnoreCase));
+            var raw = line?[(line.IndexOf(':') + 1)..].Trim();
+            return string.IsNullOrEmpty(raw) ? null : raw;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The one attribution predicate (B2): does this service's ImagePath resolve to a file inside
+    /// ForenSight's own extraction work dir? Pure and OS-independent so it is testable off Windows.
+    /// Every un-resolvable form answers FALSE — unattributable, disclosed, left untouched.
+    /// </summary>
+    internal static bool IsAcquirerWorkDirImage(string? binaryPathName, string workDir)
+    {
+        var image = NormalizeServiceImagePath(binaryPathName);
+        if (image is null || string.IsNullOrWhiteSpace(workDir))
+            return false;
+        var root = FullPathOrNull(workDir);
+        if (root is null)
+            return false;
+        // Path PREFIX, never a raw substring: "…/case1x" must not match work dir "…/case1".
+        return image.Equals(root, StringComparison.OrdinalIgnoreCase)
+            || image.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// `sc qc` BINARY_PATH_NAME → one plain rooted filesystem path, or null when the form cannot be
+    /// resolved to one PROVABLY. Handles the quoted-path-with-arguments form (`"C:\x.sys" -k svc`),
+    /// %SystemRoot%-style environment forms, the `\??\` and `\SystemRoot\` NT-namespace prefixes, and
+    /// the Windows-dir-relative bare form. Returns null — never a guess — for `\Device\HarddiskVolumeN\`,
+    /// `\??\UNC\` and plain UNC paths, which name no DOS path this process can resolve. Failing to
+    /// normalise must fail CLOSED, because null now means "left untouched" rather than "delete it".
+    /// </summary>
+    internal static string? NormalizeServiceImagePath(string? binaryPathName)
+    {
+        var raw = binaryPathName?.Trim();
+        if (string.IsNullOrEmpty(raw))
+            return null;
+
+        // `"C:\path with spaces\x.sys" -k args` — the image is what sits inside the first quote pair.
+        if (raw[0] == '"')
+        {
+            var close = raw.IndexOf('"', 1);
+            if (close < 0)
+                return null;
+            raw = raw[1..close].Trim();
+            if (raw.Length == 0)
+                return null;
+        }
+
+        // %SystemRoot%\… — expand; a variable that does not resolve leaves the path unprovable.
+        if (raw.Contains('%'))
+        {
+            raw = Environment.ExpandEnvironmentVariables(raw);
+            if (raw.Contains('%'))
+                return null;
+        }
+
+        // NT-namespace + network forms that name no resolvable DOS path.
+        if (raw.StartsWith(@"\??\UNC\", StringComparison.OrdinalIgnoreCase)
+            || raw.StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase)
+            || raw.StartsWith(@"\\", StringComparison.Ordinal))
+            return null;
+
+        if (raw.StartsWith(@"\??\", StringComparison.Ordinal))
+            raw = raw[4..];
+        else if (raw.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase))
+            raw = Path.Combine(WindowsDirectory(), raw[@"\SystemRoot\".Length..]);
+
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        // A bare relative ImagePath is Windows-directory-relative, per SCM semantics.
+        if (!Path.IsPathRooted(raw))
+            raw = Path.Combine(WindowsDirectory(), raw);
+
+        return FullPathOrNull(raw);
+    }
+
+    private static string WindowsDirectory() => Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+
+    // Path.GetFullPath collapses ./.. and unifies separators; a path it rejects is unprovable, not ours.
+    private static string? FullPathOrNull(string path)
+    {
+        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException or System.Security.SecurityException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Degrade path for a failed full physical capture. On Windows (runtime-gated) it tries
@@ -376,8 +747,11 @@ internal static class MemoryAcquirerRunner
         try { if (File.Exists(path)) File.Delete(path); } catch { /* best-effort purge */ }
     }
 
-    private static void TryDeleteDir(string path)
+    // Returns whether the dir is actually gone — a silently-swallowed failure would let the report
+    // claim a purge that did not happen (H3).
+    private static bool TryDeleteDir(string path)
     {
-        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); } catch { /* best-effort purge */ }
+        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); } catch { /* disclosed by the caller */ }
+        return !Directory.Exists(path);
     }
 }

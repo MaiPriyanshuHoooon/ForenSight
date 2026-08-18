@@ -20,9 +20,9 @@
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/entitlements.bin"
                            DevSha256="6c2607e512cd5255ee16a8bb54193d6e7160d361683b68603d518d63a98a8d5f" />
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/forensight-acquirers.manifest"
-                           DevSha256="c80e1df9616ebaf5177917d627f5ab4cb7162b6516fc3334049103c2450ad070" />
+                           DevSha256="4f612d35a0e40e0449a18055932fcb92e0d5c2c23e0e2df8faffbe1c58c3398d" />
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/forensight-acquirers.manifest.sig"
-                           DevSha256="d55c19c5ba8fad4b18ec69122d1ab5e9db1a11c7b77871434910357d1d6c00d6" />
+                           DevSha256="a3970f8d6533ee8080b489b0c10c2714910ab282d7735200af739479aa80140e" />
   </ItemGroup>
 
   <!-- PrepareForPublish, not Publish: BeforeTargets="Publish" fires AFTER CopyFilesToPublishDirectory,

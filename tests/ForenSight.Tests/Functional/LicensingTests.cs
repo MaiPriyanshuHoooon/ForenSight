@@ -379,7 +379,9 @@ public sealed class LicensingTests
     public void Embedded_anchor_and_signed_acquirer_manifest_are_present_and_consistent()
     {
         // The committed DEV embedded artifacts must load, and the signed acquirer manifest must verify
-        // the REAL embedded avml/winpmem digests (proving the whole chain is internally consistent).
+        // the REAL embedded avml digests (proving the whole chain is internally consistent). The Windows
+        // acquirer is operator-provisioned (Gateway #7 amendment 3) and so is deliberately not embedded
+        // and not pinned here — its digest can only be pinned at provisioning time.
         var anchor = LicenseAnchor.Embedded();
         Assert.NotNull(anchor);
 
@@ -387,7 +389,7 @@ public sealed class LicensingTests
         foreach (var (res, name) in new[]
                  {
                      ("ForenSight.Modules.Resources.avml", "avml"),
-                     ("ForenSight.Modules.Resources.winpmem.exe", "winpmem.exe"),
+                     ("ForenSight.Modules.Resources.avml-aarch64", "avml-aarch64"),
                  })
         {
             using var s = asm.GetManifestResourceStream(res)!;

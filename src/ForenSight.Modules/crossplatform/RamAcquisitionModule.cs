@@ -17,14 +17,15 @@ namespace ForenSight.Modules.Crossplatform;
 ///
 /// Opt-in ONLY (Q6): runs solely when <see cref="CollectionContext.CaptureRamOptIn"/> is set
 /// (CLI --capture-ram / GUI scan-config checkbox) — NEVER in the default fast pass. Per-OS (Option C):
-/// Linux = vendored AVML (userspace, no module) → LiME; Windows = vendored WinPmem (its own signed
-/// .sys driver) → raw; macOS = NO physical image (Apple Silicon ceiling) — the deliverable is the
-/// §8.2 logical volatile-state collector, with an honest "physical unsupported" fact. AVML/WinPmem
-/// are embedded (see the .csproj); the acquirer writes its image file directly to the off-target
-/// destination and we hash the persisted file (§6 Q4). Their binaries are Linux/Windows x86-64, so
-/// on this macOS arm64 dev host the physical paths extract-then-fail-to-exec and degrade honestly;
-/// the macOS logical path is fully real here. On Windows a blocked full capture falls back to a
-/// clearly-labeled PARTIAL §8.3 process minidump.
+/// Linux = vendored AVML (userspace, no module) → LiME; Windows = OPERATOR-PROVISIONED Magnet DumpIt
+/// on the USB sidecar (its own kernel-mode driver) → Microsoft crash dump, never embedded (amendment 3);
+/// macOS = NO physical image (Apple Silicon ceiling) — the deliverable is the §8.2 logical
+/// volatile-state collector, with an honest "physical unsupported" fact. Only AVML is embedded (see
+/// the .csproj); the acquirer writes its image file directly to the off-target destination and we hash
+/// the persisted file (§6 Q4). AVML's builds are Linux x86-64/aarch64, so on this macOS arm64 dev host
+/// the Linux path extracts-then-fails-to-exec and degrades honestly, and Windows degrades as an honest
+/// "acquirer not provisioned" until the operator supplies DumpIt; the macOS logical path is fully real
+/// here. On Windows a blocked full capture falls back to a clearly-labeled PARTIAL §8.3 process minidump.
 /// </summary>
 public sealed class RamAcquisitionModule : ICollectorModule
 {
@@ -167,27 +168,64 @@ public sealed class RamAcquisitionModule : ICollectorModule
                 : new[] { "acquire", dest });
     }
 
-    // ---- Windows: vendored WinPmem (own signed .sys driver) → raw; absent-skip -----------------
+    // ---- Windows: OPERATOR-PROVISIONED Magnet DumpIt (sidecar only, never embedded); absent-skip ----
 
     private async Task<AcquireOutcome> AcquireWindowsAsync(CollectionContext context, CancellationToken ct) =>
         await MemoryAcquirerRunner.AcquireAsync(Id, WindowsSpec(), context, ct);
 
-    internal static AcquirerSpec WindowsSpec() =>
-        new(
+    /// <summary>
+    /// The Windows acquirer, per Gateway #7 amendment 3 (docs/gateways/ram-acquisition-dumpit-amendment.md
+    /// §9): Magnet DumpIt for Windows, resolved ONLY from the USB sidecar's <c>acquirers/</c> directory.
+    ///
+    /// Nothing of Magnet's is embedded or redistributed — amendment 1 found the previously-embedded
+    /// "WinPmem (Apache-2.0)" was in fact a Binalyze-signed, cert-expired kernel driver shipped under a
+    /// licence claim we could not substantiate. The operator downloads DumpIt themselves under their own
+    /// acceptance of Magnet's EULA and drops it on the sidecar; we hash-pin and subprocess-invoke it.
+    /// An absent Windows acquirer is therefore the NORMAL state, and the runner already treats it as a
+    /// disclosed skip.
+    ///
+    /// The binary is arch-selected the same way <see cref="LinuxSpec"/> does it, from the RUNNING
+    /// process architecture: Windows ARM64 (Surface Pro X-class) is ordinary evidence now, and DumpIt
+    /// ships a separate ARM64 build (KAPE carries a whole second module for it).
+    /// </summary>
+    internal static AcquirerSpec WindowsSpec()
+    {
+        // ProcessArchitecture, not OSArchitecture — a 32-bit process on a 64-bit kernel still needs a PE it can exec.
+        var binaryName = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
+        {
+            System.Runtime.InteropServices.Architecture.Arm64 => "DumpIt_arm64.exe",
+            System.Runtime.InteropServices.Architecture.X86 => "DumpIt_x86.exe",
+            _ => "DumpIt_x64.exe",
+        };
+
+        return new(
             HostOs.Windows,
-            Mechanism: "WinPmem (Apache-2.0) — own signed .sys driver, SCM-loaded (kernel-mode physical read)",
-            Format: "raw",
-            EmbeddedResourceName: "ForenSight.Modules.Resources.winpmem.exe",
-            SidecarRelativePath: Path.Combine("acquirers", "winpmem.exe"),
-            ImageFileName: $"memory-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}.raw",
+            // Deliberately claims NO licence, signer or provenance: amendment 1's finding was that the
+            // old "WinPmem (Apache-2.0) — own signed .sys driver" string asserted all three about a
+            // binary none of them were true of. What IS verified: DumpIt loads a kernel-mode driver.
+            Mechanism: $"Magnet DumpIt for Windows ({binaryName}) — kernel-mode driver load to read physical " +
+                       "memory; signer, certificate validity and licence terms of the operator's copy are NOT " +
+                       "verified by ForenSight. OPERATOR-PROVISIONED on the USB sidecar only — never embedded, " +
+                       "never redistributed by ForenSight",
+            Format: "Microsoft crash dump (.dmp)",
+            // A never-resolving sentinel, on purpose: ResolveAcquirer looks the embedded resource up
+            // first and falls through to the sidecar when it misses, so this needs no runner change.
+            EmbeddedResourceName: "ForenSight.Modules.Resources.__no_embedded_windows_acquirer__",
+            SidecarRelativePath: Path.Combine("acquirers", binaryName),
+            ImageFileName: $"memory-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}.dmp",
             LoadsKernelCode: true,
-            // WinPmem raw output is uncompressed — so the capacity check will hard-refuse (never
-            // start-and-fail) if a raw image won't fit, rather than promising a compression WinPmem
-            // raw can't do (AFF4 compresses, but Q2 LOCKED Windows=raw). ponytail: wire AFF4+compress
-            // if on-scene space pressure demands it — §17 provisioning round.
+            // No compression capability is confirmed for DumpIt's crash-dump output, so the capacity
+            // check hard-refuses rather than promising a compression path that may not exist.
             SupportsCompression: false,
-            // `winpmem.exe acquire <dest>` — verified against the embedded binary's own `help acquire` on a real Windows host 2026-08-15; it is subcommand-based and has NO --format or top-level -o flag, so the previous args made every Windows capture fail with "unknown long flag '--format'".
-            BuildArgs: (dest, _) => new[] { "acquire", dest });
+            // `DumpIt.exe /O <dest> /Q` — cross-referenced against the two actively-maintained KAPE
+            // modules (DumpIt_Memory.mkape / DumpIt_Memory_ARM.mkape, both v1.2), which independently
+            // agree on this exact contract. PENDING REAL-HOST CONFIRMATION against the binary's own
+            // `/?` output: nothing of DumpIt is embedded, so there is no binary here to interrogate at
+            // build time, and this module has already shipped two wrong arg arrays (WinPmem
+            // `--format raw -o`, AVML with no `acquire` subcommand) that made capture impossible while
+            // every test stayed green. Treat as unverified until the Windows VM run says otherwise.
+            BuildArgs: (dest, _) => new[] { "/O", dest, "/Q" });
+    }
 
     // ---- neutral manifest fact (the §0.2/§4 fact shape; carries every field the report-frontend
     // round needs — filename + output-relative path for a <a download> link, format, byte count,

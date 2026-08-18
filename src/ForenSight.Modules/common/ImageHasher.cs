@@ -7,7 +7,7 @@ internal readonly record struct ImageHashResult(long ByteCount, string Sha256Hex
 
 /// <summary>
 /// Single-pass SHA-256 + MD5 over the PERSISTED memory image file (docs/gateways/ram-acquisition.md
-/// §6 Q4, LOCKED — resolves review deferral-D). The vendored acquirer (AVML / WinPmem) writes the
+/// §6 Q4, LOCKED — resolves review deferral-D). The vendored acquirer (AVML / operator-provisioned DumpIt) writes the
 /// image file itself to the off-target destination, so we hash the exact bytes that landed on the
 /// evidence drive: one sequential read, two live <see cref="IncrementalHash"/> digests, no re-read of
 /// the file after (a single pass is not a "second read" — it is the ONLY read). This is more

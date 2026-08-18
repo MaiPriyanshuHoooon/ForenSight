@@ -10,6 +10,15 @@ namespace ForenSight.Modules.Licensing;
 /// </summary>
 public static class LicenseService
 {
+    // Every acquirer file name the signed manifest can pin. The DumpIt entries are the OPERATOR-
+    // PROVISIONED Windows acquirer (Gateway #7 amendment 3): nothing of Magnet's is embedded or
+    // redistributed, so its SHA-256 can only be pinned at PROVISIONING time — the person setting up
+    // the sidecar runs `triage license keygen-dev/resign-acquirers --acquirers-dir <dir>` with their
+    // own downloaded copy in place, and only the names actually present on disk get pinned. No pin
+    // is fabricated: an unpinned acquirer is refused at exec time (fail-closed), never trusted.
+    private static readonly string[] AcquirerBinaryNames =
+        { "avml", "avml-aarch64", "DumpIt_x64.exe", "DumpIt_x86.exe", "DumpIt_arm64.exe" };
+
     /// <summary>Build the launch-time gate for a licence file (or its absence). The returned
     /// <see cref="ILicenseGate.Decision"/> is Q7-authoritative: if it is not valid, the caller must
     /// refuse to run any module. Pass <paramref name="scanTargetPath"/> when a scan is about to run so
@@ -45,7 +54,7 @@ public static class LicenseService
 
     /// <summary>DEV/LAB provisioning: generate a dev keypair + sealed entitlement blob + signed acquirer
     /// manifest into <paramref name="outDir"/>, reading the acquirer binaries from
-    /// <paramref name="acquirersDir"/> (the files named "avml" and "winpmem.exe"). The private bundle is
+    /// <paramref name="acquirersDir"/> (whichever of <see cref="AcquirerBinaryNames"/> are present). The private bundle is
     /// written to <paramref name="outDir"/> and MUST be kept off-repo; the public artifacts are the ones
     /// embedded in the binary at §17.</summary>
     public static void KeygenDev(string outDir, string acquirersDir)
@@ -53,7 +62,7 @@ public static class LicenseService
         var acquirers = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         // Every vendored acquirer, per architecture. A name missing here is not a soft failure: the
         // manifest pins by FILE NAME, so an unlisted binary is refused at exec time (fail-closed).
-        foreach (var name in new[] { "avml", "avml-aarch64", "winpmem.exe" })
+        foreach (var name in AcquirerBinaryNames)
         {
             var path = Path.Combine(acquirersDir, name);
             if (File.Exists(path))
@@ -77,7 +86,7 @@ public static class LicenseService
     public static IReadOnlyList<string> ResignAcquirerManifest(string bundlePath, string acquirersDir, string outDir)
     {
         var acquirers = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        foreach (var name in new[] { "avml", "avml-aarch64", "winpmem.exe" })
+        foreach (var name in AcquirerBinaryNames)
         {
             var path = Path.Combine(acquirersDir, name);
             if (File.Exists(path))

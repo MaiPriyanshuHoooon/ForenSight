@@ -40,7 +40,46 @@ public sealed class RamAcquisitionModuleTests
         var manifest = new StreamReader(stream!).ReadToEnd();
         Assert.Contains("\"avml\"", manifest);
         Assert.Contains("\"avml-aarch64\"", manifest);
-        Assert.Contains("\"winpmem.exe\"", manifest);
+    }
+
+    /// <summary>
+    /// Gateway #7 amendment 3: the Windows acquirer is Magnet DumpIt, resolved ONLY from the USB
+    /// sidecar. Nothing of Magnet's is embedded, so the spec must name a resource that can never
+    /// resolve — that sentinel is what makes ResolveAcquirer fall through to the sidecar. If someone
+    /// ever points EmbeddedResourceName at a real resource again, this fails and the "we redistribute
+    /// no third-party kernel driver" claim in the footprint stops being true.
+    /// </summary>
+    [Fact]
+    public void Windows_acquirer_is_sidecar_only_arch_selected_and_claims_no_unverified_provenance()
+    {
+        var spec = RamAcquisitionModule.WindowsSpec();
+        var expected = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
+        {
+            System.Runtime.InteropServices.Architecture.Arm64 => "DumpIt_arm64.exe",
+            System.Runtime.InteropServices.Architecture.X86 => "DumpIt_x86.exe",
+            _ => "DumpIt_x64.exe",
+        };
+
+        Assert.EndsWith(expected, spec.SidecarRelativePath);
+        Assert.StartsWith("acquirers", spec.SidecarRelativePath);
+        Assert.Null(typeof(RamAcquisitionModule).Assembly.GetManifestResourceStream(spec.EmbeddedResourceName));
+
+        // Amendment 1's mislabel: the old string asserted a licence AND a signer AND signed-driver
+        // provenance for a binary none of them were verified for. None of that may come back.
+        Assert.DoesNotContain("Apache", spec.Mechanism);
+        Assert.DoesNotContain("WinPmem", spec.Mechanism);
+        Assert.Contains("NOT", spec.Mechanism); // "...are NOT verified by ForenSight"
+        Assert.Contains("never embedded", spec.Mechanism);
+
+        // Crash dump, not WinPmem's raw — the file extension and the declared format must agree.
+        Assert.EndsWith(".dmp", spec.ImageFileName);
+        Assert.Contains("crash dump", spec.Format);
+
+        // The KAPE-cross-referenced contract, pending real-host confirmation. Pinned here because
+        // this module has already shipped two arg arrays that made capture impossible while every
+        // test stayed green — a wrong constant is the one failure mode tests CAN catch.
+        Assert.Equal(new[] { "/O", "/tmp/x.dmp", "/Q" }, spec.BuildArgs("/tmp/x.dmp", false));
+        Assert.Equal(new[] { "/O", "/tmp/x.dmp", "/Q" }, spec.BuildArgs("/tmp/x.dmp", true));
     }
 
     [Fact]
@@ -78,16 +117,16 @@ public sealed class RamAcquisitionModuleTests
     }
 
     [Fact]
-    public async Task Windows_forced_extracts_embedded_winpmem_but_cannot_exec_on_this_host_degrades_honestly()
+    public async Task Windows_with_no_operator_provisioned_dumpit_degrades_as_an_honest_disclosed_skip()
     {
         using var target = new TempDirectory();
         using var output = new TempDirectory();
-        using var sidecar = new TempDirectory();
+        using var sidecar = new TempDirectory(); // no acquirers/ — the NORMAL Windows state now
         var footprint = new FootprintLog();
         var module = new RamAcquisitionModule();
 
-        // Off-Windows only: this proves the §8.3 minidump fallback is Windows-runtime-gated and NEVER entered here, so the mechanism stays WinPmem rather than the PARTIAL minidump label.
-        // On a real Windows host the fallback legitimately fires and writes dumps, which is the P3 VM-verification item, not this gating test.
+        // Off-Windows only: this also proves the §8.3 minidump fallback is Windows-runtime-gated. On a
+        // real Windows host the fallback legitimately fires, which is a VM-verification item, not this test.
         if (OperatingSystem.IsWindows())
             return;
 
@@ -96,24 +135,19 @@ public sealed class RamAcquisitionModuleTests
         var manifest = Assert.Single(facts, f => f.SubArtifact == "RAM Capture Manifest");
         Assert.Equal("true", manifest.Fields["degraded"]);
         Assert.Equal("false", manifest.Fields["driver_or_module_loaded"]);
+        Assert.Contains("not provisioned", manifest.Fields["degraded_reason"]);
         Assert.DoesNotContain("PARTIAL", manifest.Fields["mechanism"]!); // minidump path never entered off-Windows
         Assert.Null(manifest.Fields["partial_dumps"]);
         Assert.Null(manifest.Fields["destination_path"]);
         Assert.Null(manifest.Fields["sha256"]);
-        // Never a throw, never a fake image — the extracted binary + any partial image are purged.
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
-        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("not provisioned"));
 
-        if (PredictRealSpec(output.Path, RamAcquisitionModule.WindowsSpec()).Verdict == CapacityVerdict.HardRefuse)
-        {
-            Assert.Contains("insufficient destination free space", manifest.Fields["degraded_reason"]);
-            Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
-        }
-        else
-        {
-            Assert.Contains("run failed", manifest.Fields["degraded_reason"]);
-            Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
-        }
+        // Nothing was extracted, because nothing of Magnet's ships with ForenSight. The disclosure must
+        // say WHY an absent Windows acquirer is expected, not just that one is missing.
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
+        Assert.Contains(footprint.Snapshot(), e =>
+            e.Detail.Contains("not provisioned") && e.Detail.Contains("normal EXPECTED state") &&
+            e.Detail.Contains("Magnet DumpIt") && e.Detail.Contains("EULA"));
     }
 
     [Fact]
@@ -143,17 +177,17 @@ public sealed class RamAcquisitionModuleTests
         }
     }
 
-    [Theory]
-    [InlineData("windows")]
-    [InlineData("linux")]
-    public async Task Real_acquirer_spec_extracts_verifies_and_purges_regardless_of_this_host_free_space(string which)
+    [Fact]
+    public async Task Real_acquirer_spec_extracts_verifies_and_purges_regardless_of_this_host_free_space()
     {
+        // Linux only: the Windows spec has no embedded binary to extract at all now (amendment 3), so
+        // its "absent acquirer" path is covered by the disclosed-skip test above instead.
         using var target = new TempDirectory();
         using var output = new TempDirectory();
         using var sidecar = new TempDirectory();
         var footprint = new FootprintLog();
         var ctx = Context(target, output, sidecar, footprint, HostOs.Linux, captureRam: true);
-        var spec = which == "windows" ? RamAcquisitionModule.WindowsSpec() : RamAcquisitionModule.LinuxSpec();
+        var spec = RamAcquisitionModule.LinuxSpec();
         var roomy = new CapacityDecision(CapacityVerdict.OkUncompressed, 1024, 1L << 40, 512);
 
         var outcome = await MemoryAcquirerRunner.AcquireAsync(
@@ -166,15 +200,6 @@ public sealed class RamAcquisitionModuleTests
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("not provisioned"));
         Assert.DoesNotContain("self-integrity", outcome.DegradedReason ?? "");
 
-        // On a Windows host the windows spec's failed capture hands off to the §8.3 minidump consolation, which rewords the reason and legitimately leaves its labeled PARTIAL dumps under --output.
-        if (OperatingSystem.IsWindows() && which == "windows")
-        {
-            Assert.Contains("full physical RAM capture unavailable", outcome.DegradedReason);
-            Assert.All(Directory.GetFileSystemEntries(output.Path),
-                p => Assert.StartsWith("minidump-", Path.GetFileName(p)));
-            return;
-        }
-
         Assert.Contains("run failed", outcome.DegradedReason);
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
     }
@@ -186,20 +211,24 @@ public sealed class RamAcquisitionModuleTests
             spec.SupportsCompression);
 
     [Fact]
-    public void Embedded_avml_and_winpmem_resources_resolve_and_are_not_empty_placeholders()
+    public void Embedded_avml_resources_resolve_and_no_windows_acquirer_is_embedded_at_all()
     {
-        // Sanity guard for the whole "extraction of a real binary" risk this round covers: if the
-        // embedded resource were ever accidentally swapped for a 0-byte/stub placeholder, every
-        // extract-then-fail test above would still pass for the wrong reason (exec fails either
-        // way). Pinning a realistic minimum size (1 MiB) catches that silently-wrong state.
+        // Sanity guard for the whole "extraction of a real binary" risk: if the embedded resource were
+        // ever accidentally swapped for a 0-byte/stub placeholder, every extract-then-fail test above
+        // would still pass for the wrong reason (exec fails either way). Pinning a realistic minimum
+        // size (1 MiB) catches that silently-wrong state.
         var asm = Assembly.GetAssembly(typeof(RamAcquisitionModule))!;
-        using var avml = asm.GetManifestResourceStream("ForenSight.Modules.Resources.avml");
-        using var winpmem = asm.GetManifestResourceStream("ForenSight.Modules.Resources.winpmem.exe");
+        foreach (var name in new[] { "avml", "avml-aarch64" })
+        {
+            using var s = asm.GetManifestResourceStream($"ForenSight.Modules.Resources.{name}");
+            Assert.NotNull(s);
+            Assert.True(s!.Length > 1024 * 1024, $"embedded {name} is only {s.Length} bytes — looks like a placeholder.");
+        }
 
-        Assert.NotNull(avml);
-        Assert.NotNull(winpmem);
-        Assert.True(avml!.Length > 1024 * 1024, $"embedded avml is only {avml.Length} bytes — looks like a placeholder.");
-        Assert.True(winpmem!.Length > 1024 * 1024, $"embedded winpmem.exe is only {winpmem.Length} bytes — looks like a placeholder.");
+        // Amendment 1/3: ForenSight redistributes NO Windows memory acquirer and no third-party kernel
+        // driver. The winpmem.exe that used to live here was a Binalyze-signed, cert-expired driver
+        // shipped under an unsubstantiated "Apache-2.0" claim. Nothing .exe-shaped may be embedded.
+        Assert.DoesNotContain(asm.GetManifestResourceNames(), n => n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
     }
 
     [Theory]

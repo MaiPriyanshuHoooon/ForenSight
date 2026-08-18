@@ -7,7 +7,8 @@ using System.Text.Json.Serialization;
 namespace ForenSight.Modules.Licensing;
 
 /// <summary>The signed acquirer manifest (docs/gateways/licensing.md §7 Q8 / folded Gateway #7 M1):
-/// pins the SHA-256 of every vendored acquirer binary (AVML, WinPmem). Signed with the SAME Ed25519 key
+/// pins the SHA-256 of every acquirer binary — the embedded AVML builds, plus any operator-provisioned
+/// Windows DumpIt pinned at provisioning time. Signed with the SAME Ed25519 key
 /// as licences.</summary>
 internal sealed record AcquirerManifestModel(
     [property: JsonPropertyName("acquirers")] Dictionary<string, string> Acquirers);
