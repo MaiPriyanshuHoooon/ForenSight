@@ -39,7 +39,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     };
 
     private const long MaxYaraCandidateSizeBytes = 64 * 1024 * 1024;
-    private const int MaxYaraCandidatesPerBatch = 200; // amortize spawn cost without one unbounded invocation
+    private const int YaraBatchSize = 200; // paths per yara invocation — amortizes spawn cost; every batch runs
 
     public async Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {
@@ -51,7 +51,6 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
         var suppressedCount = 0;
         var yaraCandidates = new List<(string Path, string Md5OrSha256, HashAlgoKind Algo)>();
-        var yaraCandidatesDropped = 0;
 
         foreach (var fact in context.Facts)
         {
@@ -110,15 +109,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         || size <= MaxYaraCandidateSizeBytes;
                     if (verdict.Algo is not null && YaraCandidateExtensions.Contains(ext) && withinSizeCap)
                     {
-                        if (yaraCandidates.Count < MaxYaraCandidatesPerBatch)
-                        {
-                            var hashField = verdict.Algo == HashAlgoKind.Sha256 ? fact.Fields["sha256"]! : fact.Fields["md5"]!;
-                            yaraCandidates.Add((path, hashField, verdict.Algo.Value));
-                        }
-                        else
-                        {
-                            yaraCandidatesDropped++; // M2(d) — counted, disclosed below, never silent
-                        }
+                        var hashField = verdict.Algo == HashAlgoKind.Sha256 ? fact.Fields["sha256"]! : fact.Fields["md5"]!;
+                        yaraCandidates.Add((path, hashField, verdict.Algo.Value));
                     }
                 }
             }
@@ -142,14 +134,6 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 $"Keyword/Hash: known-good suppression matched {suppressedCount} fact(s) — no finding emitted for those (Known-Good Suppression: counted, never silently dropped).");
         }
 
-        if (yaraCandidatesDropped > 0)
-        {
-            context.Footprint.Record(FootprintKind.Other, Id,
-                $"Keyword/Hash: {yaraCandidatesDropped} additional YARA candidate(s) exceeded the " +
-                $"{MaxYaraCandidatesPerBatch}-per-run batch cap and were NOT scanned — this is a real coverage " +
-                "gap for this run, not a silent one (honest disclosure).");
-        }
-
         // ---- YARA tier — Lab Mode only, unresolved residue only, sidecar-provisioned only -------
         // Lab gate (2026-08-06): YARA is full-content pattern matching over file BODIES — the
         // "heavy analysis meant to run later at HQ, not on-scene" that CLAUDE.md reserves for Lab
@@ -171,13 +155,18 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             if (yaraBinary is not null && rulesFile is not null)
             {
                 DiscloseYaraSidecar(context, yaraBinary, rulesFile); // M2(c)
-                var hits = await YaraRunner.ScanAsync(
-                    yaraBinary, rulesFile, yaraCandidates.Select(c => c.Path).Distinct().ToList(), Id, context.Footprint, cancellationToken);
-                foreach (var hit in hits)
+                // Every candidate is scanned — batching bounds one invocation's argv, it does not
+                // cap coverage. The old 200-per-run ceiling silently dropped candidate #201+.
+                foreach (var batch in yaraCandidates.Select(c => c.Path).Distinct().Chunk(YaraBatchSize))
                 {
-                    var finding = BuildYaraFinding(hit);
-                    findings.Add(finding);
-                    context.Progress.ReportHits(1);
+                    var hits = await YaraRunner.ScanAsync(
+                        yaraBinary, rulesFile, batch, Id, context.Footprint, cancellationToken);
+                    foreach (var hit in hits)
+                    {
+                        var finding = BuildYaraFinding(hit);
+                        findings.Add(finding);
+                        context.Progress.ReportHits(1);
+                    }
                 }
             }
             else

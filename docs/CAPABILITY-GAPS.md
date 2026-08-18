@@ -26,14 +26,17 @@ two things that are actively wrong come before the things that are merely missin
 
 ## ⛔ PARKED by user directive, 2026-08-07 — do not start without an explicit go-ahead
 
-These three keep their P-numbers and their reasoning below, but they are **out of the build order
+These keep their P-numbers and their reasoning below, but they are **out of the build order
 until the user says otherwise.** Do not pick them up as "next" no matter how high they rank.
 
 | Item | Where |
 |---|---|
 | FSEvents parses 0 records | **P0.1** |
 | FileVault RAW tier fabrication (B1) + symlinked `--output` escape (B2) | **P0.2** |
-| NSRL known-good at scale (the H1 mmap store) | **P1** |
+
+**UNPARKED 2026-08-19 by user directive: P1 — NSRL known-good at scale.** Go-ahead granted; build
+order and phases live in `docs/gateways/nsrl-yara-scale-plan.md`. It is inside approved Gateway #4's
+remit, so it needs no new Gateway Review.
 
 The ordering principle above still holds for everything *not* on this list.
 
@@ -78,7 +81,7 @@ healthy, which is the failure mode CLAUDE.md's Real-Host Verification Gate exist
 
 ---
 
-## P1 — NSRL known-good at scale (the H1 mmap store)
+## P1 — NSRL known-good at scale (the H1 mmap store) — ✅ UNPARKED 2026-08-19, building
 
 - **Gateway:** #4 · **Blocks:** §17 "Ship the databases" from ever completing
 - **The wall, measured:** RDS 2026.06.1 Modern Minimal = **72,877,109 distinct SHA-256**, published
