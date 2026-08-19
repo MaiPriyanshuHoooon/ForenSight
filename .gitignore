@@ -70,3 +70,4 @@ computer.html
 # VM scan outputs pulled back for inspection — evidence artefacts, never committed
 vm-results/
 out/
+__pycache__/
