@@ -32,18 +32,35 @@ internal static class SidecarPaths
     public static string IocFilenamePatternsDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "ioc", "filename-patterns");
 
     /// <summary>Every regular file directly under <paramref name="dir"/>, or empty if the folder
-    /// doesn't exist — never throws (a bare sidecar tree, or none at all, is a normal shape).</summary>
+    /// doesn't exist — never throws (a bare sidecar tree, or none at all, is a normal shape).
+    ///
+    /// Filesystem metadata twins are skipped, not parsed. The sidecar ships on exFAT/FAT USB media,
+    /// where macOS writes an AppleDouble "._&lt;name&gt;" resource fork beside EVERY file it touches —
+    /// so on the tool's own medium each hashset/rule file has a 4 KB twin. Handing those to the
+    /// loaders made a real run log 'known-good index ._nsrl-modern-minimal.hashidx was REJECTED …
+    /// re-run tools/provision-sidecar.py', telling the operator their index was corrupt when it was
+    /// fine. A false alarm about evidence tooling is its own kind of wrong.</summary>
     public static IReadOnlyList<string> ListFiles(string dir)
     {
         try
         {
-            return Directory.Exists(dir) ? Directory.GetFiles(dir).OrderBy(f => f, StringComparer.Ordinal).ToArray() : Array.Empty<string>();
+            return Directory.Exists(dir)
+                ? Directory.GetFiles(dir)
+                    .Where(f => !IsFilesystemMetadata(Path.GetFileName(f)))
+                    .OrderBy(f => f, StringComparer.Ordinal).ToArray()
+                : Array.Empty<string>();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return Array.Empty<string>();
         }
     }
+
+    /// <summary>AppleDouble twins ("._x"), .DS_Store and Spotlight/trash leftovers — filesystem
+    /// bookkeeping that is never sidecar content, on any OS.</summary>
+    private static bool IsFilesystemMetadata(string name) =>
+        name.StartsWith("._", StringComparison.Ordinal) ||
+        name.Equals(".DS_Store", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Records a loaded sidecar file's chain-of-custody disclosure (name + its own SHA-256 +

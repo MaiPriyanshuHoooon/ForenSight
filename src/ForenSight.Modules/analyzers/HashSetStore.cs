@@ -145,26 +145,39 @@ internal sealed class MappedSortedHashSetStore : IHashSetStore
 internal sealed class MappedFileHashSetStore : IHashSetStore
 {
     // "FSHIDX" + format version. ASCII bytes — no endianness. Bump the version on any layout change
-    // so an old index file is refused rather than misread.
-    private static ReadOnlySpan<byte> Magic => "FSHIDX01"u8;
+    // so an old index file is refused rather than misread. v2 adds a first-two-bytes offset table
+    // between the header and the records; v1 files stay readable (they just search the full range).
+    private static ReadOnlySpan<byte> MagicV1 => "FSHIDX01"u8;
+    private static ReadOnlySpan<byte> MagicV2 => "FSHIDX02"u8;
     internal const int HeaderBytes = 32; // keeps the 32-byte SHA-256 records naturally aligned
+
+    // 65,536 slots (one per leading 2 bytes), each a u32 index of the first record with that
+    // prefix-or-higher. 256 KB — small enough to stay resident permanently, which is the point:
+    // it replaces the ~17 widest binary-search probes, the ones that always miss the page cache.
+    internal const int PrefixSlots = 65536;
+    internal const int PrefixTableBytes = PrefixSlots * sizeof(uint);
 
     private readonly MemoryMappedFile _mmf;
     private readonly MemoryMappedViewAccessor _accessor;
     private readonly int _width;
     private readonly long _count;
+    private readonly long _recordsAt;
+    private readonly uint[]? _prefix;   // null for a v1 index — search spans the whole file
     private readonly byte[] _scratch;
 
     public string Name { get; }
     public bool KnownGood { get; }
 
     private MappedFileHashSetStore(MemoryMappedFile mmf, MemoryMappedViewAccessor accessor,
-                                   int width, long count, string name, bool knownGood)
+                                   int width, long count, long recordsAt, uint[]? prefix,
+                                   string name, bool knownGood)
     {
         _mmf = mmf;
         _accessor = accessor;
         _width = width;
         _count = count;
+        _recordsAt = recordsAt;
+        _prefix = prefix;
         _scratch = new byte[width];
         Name = name;
         KnownGood = knownGood;
@@ -188,7 +201,8 @@ internal sealed class MappedFileHashSetStore : IHashSetStore
                     return null;
             }
 
-            if (!header[..8].SequenceEqual(Magic))
+            var isV2 = header[..8].SequenceEqual(MagicV2);
+            if (!isV2 && !header[..8].SequenceEqual(MagicV1))
                 return null;
 
             // Explicit little-endian — never BitConverter (host-endian).
@@ -202,8 +216,14 @@ internal sealed class MappedFileHashSetStore : IHashSetStore
 
             // The file must be exactly the size its own header claims: a truncated index would
             // otherwise binary-search into unmapped space or silently under-report.
-            var expected = HeaderBytes + (long)count * width;
+            var recordsAt = HeaderBytes + (isV2 ? PrefixTableBytes : 0);
+            var expected = recordsAt + (long)count * width;
             if (info.Length != expected)
+                return null;
+
+            // A v2 table indexes records by position, so it cannot describe more than uint.MaxValue
+            // of them. Refuse rather than truncate the slot values into nonsense.
+            if (isV2 && count > uint.MaxValue)
                 return null;
 
             // 64-bit only: a 2.3 GB view cannot be mapped in a 32-bit address space. Every shipped
@@ -214,7 +234,32 @@ internal sealed class MappedFileHashSetStore : IHashSetStore
             var mmf = MemoryMappedFile.CreateFromFile(path, FileMode.Open, mapName: null, 0,
                                                       MemoryMappedFileAccess.Read);
             var accessor = mmf.CreateViewAccessor(0, expected, MemoryMappedFileAccess.Read);
-            return new MappedFileHashSetStore(mmf, accessor, (int)width, (long)count,
+
+            uint[]? prefix = null;
+            if (isV2)
+            {
+                // Read the whole table once, explicitly little-endian (never Read<uint>, which is
+                // host-endian). A slot that points past the record count means a corrupt or
+                // mis-built table — refuse the file rather than search outside it.
+                var raw = new byte[PrefixTableBytes];
+                accessor.ReadArray(HeaderBytes, raw, 0, PrefixTableBytes);
+                prefix = new uint[PrefixSlots];
+                var previous = 0u;
+                for (var i = 0; i < PrefixSlots; i++)
+                {
+                    var slot = BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(i * sizeof(uint), sizeof(uint)));
+                    if (slot > count || slot < previous)
+                    {
+                        accessor.Dispose();
+                        mmf.Dispose();
+                        return null; // non-monotonic or out-of-range: not a table we can trust
+                    }
+                    prefix[i] = slot;
+                    previous = slot;
+                }
+            }
+
+            return new MappedFileHashSetStore(mmf, accessor, (int)width, (long)count, recordsAt, prefix,
                                               Path.GetFileNameWithoutExtension(path), knownGood);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
@@ -232,14 +277,23 @@ internal sealed class MappedFileHashSetStore : IHashSetStore
             return false;
 
         // Ordinal byte comparison over raw hash bytes — architecture-independent by construction.
-        // ponytail: plain binary search, ~27 probes at 72.9M entries. A 64K-slot first-two-bytes
-        // offset table in the header would cut it to ~10; not worth it while the candidate set is
-        // only category-matched files (a few hundred lookups per scan, not millions).
         long lo = 0, hi = _count - 1;
+
+        // v2: the leading two bytes select a ~1,100-record window straight from the resident table,
+        // so the search starts where a plain binary search would only arrive after ~17 probes —
+        // and those are exactly the probes that land on cold, widely-scattered pages. Measured on
+        // the 72.9M-entry index over USB, a full-range search runs ~1,350 lookups/sec.
+        if (_prefix is not null)
+        {
+            var slot = (hash[0] << 8) | hash[1];
+            lo = _prefix[slot];
+            hi = (slot + 1 < PrefixSlots ? _prefix[slot + 1] : _count) - 1;
+        }
+
         while (lo <= hi)
         {
             var mid = lo + (hi - lo) / 2;
-            _accessor.ReadArray(HeaderBytes + mid * _width, _scratch, 0, _width);
+            _accessor.ReadArray(_recordsAt + mid * _width, _scratch, 0, _width);
             var cmp = _scratch.AsSpan().SequenceCompareTo(hash);
             if (cmp == 0)
                 return true;

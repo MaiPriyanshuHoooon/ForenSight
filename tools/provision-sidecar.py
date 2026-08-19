@@ -126,22 +126,32 @@ def provision_yara(out, tag):
                  YARA_FORGE_URL.format(tag=tag))
 
 
-HASHIDX_MAGIC = b"FSHIDX01"
+HASHIDX_MAGIC = b"FSHIDX02"
+HASHIDX_MAGIC_V1 = b"FSHIDX01"
 HASHIDX_HEADER_BYTES = 32
+HASHIDX_PREFIX_SLOTS = 65536              # one per leading two bytes of the hash
+HASHIDX_PREFIX_BYTES = HASHIDX_PREFIX_SLOTS * 4
 
 
 def write_hashidx(out_path, sorted_hashes, width):
     """Stream `sorted_hashes` (an ASCENDING iterable of raw hash bytes) into the .hashidx format
     MappedFileHashSetStore mmaps at scan time. Constant memory — nothing is accumulated.
 
-    Layout — 32-byte header then `count` fixed-width raw hash records, ascending:
+    Layout — 32-byte header, a 256 KB prefix table, then `count` records, ascending:
 
-        0  magic   8B  b"FSHIDX01"   ASCII, no endianness
+        0  magic   8B  b"FSHIDX02"   ASCII, no endianness
         8  width   u32 LITTLE-ENDIAN (16=MD5, 32=SHA-256)
        12  flags   u32 LITTLE-ENDIAN (reserved, 0)
        16  count   u64 LITTLE-ENDIAN
        24  pad     8B  zero
-       32  records count * width raw bytes, sorted ASCENDING BYTEWISE
+       32  prefix  65536 * u32 LITTLE-ENDIAN — slot i is the index of the first record whose
+                   leading two bytes are >= i, so a lookup reads [slot[p], slot[p+1]) and skips
+                   the ~17 widest binary-search probes, the ones that always miss the page cache.
+                   Monotonic non-decreasing; an empty slot equals its successor (empty range).
+   262176  records count * width raw bytes, sorted ASCENDING BYTEWISE
+
+    The table is written last (the record positions are not known until the stream is exhausted)
+    but occupies a fixed span reserved up front, so records never move.
 
     BYTE ORDER: the records carry none — a hash is a byte sequence, not an integer, so writing
     raw bytes and sorting them bytewise is identical on every architecture. The header's integers
@@ -160,12 +170,14 @@ def write_hashidx(out_path, sorted_hashes, width):
     count = 0
     duplicates = 0
     previous = None
+    prefix = [None] * HASHIDX_PREFIX_SLOTS
 
     with open(out_path, "wb") as f:
         f.write(HASHIDX_MAGIC)
         f.write(struct.pack("<II", width, 0))   # '<' = explicit little-endian
         f.write(struct.pack("<Q", 0))           # count patched in below
         f.write(b"\0" * 8)
+        f.write(b"\0" * HASHIDX_PREFIX_BYTES)  # table space reserved, filled after the records
 
         for h in sorted_hashes:
             if len(h) != width:
@@ -177,6 +189,9 @@ def write_hashidx(out_path, sorted_hashes, width):
                 if h < previous:
                     sys.exit(f"  ERROR: input is not ascending ({previous.hex()} then {h.hex()}). "
                              "The index would be silently unsearchable — refusing to write it.")
+            slot = (h[0] << 8) | h[1]
+            if prefix[slot] is None:
+                prefix[slot] = count
             f.write(h)
             previous = h
             count += 1
@@ -185,8 +200,20 @@ def write_hashidx(out_path, sorted_hashes, width):
 
         if count == 0:
             sys.exit("  ERROR: no hashes of the expected width — nothing to index.")
+
+        # Backfill empty slots with their successor's start so every slot is the first record
+        # with that prefix-or-higher, and the table reads monotonically.
+        nxt = count
+        for i in range(HASHIDX_PREFIX_SLOTS - 1, -1, -1):
+            if prefix[i] is None:
+                prefix[i] = nxt
+            else:
+                nxt = prefix[i]
+
         f.seek(16)
         f.write(struct.pack("<Q", count))
+        f.seek(HASHIDX_HEADER_BYTES)
+        f.write(struct.pack(f"<{HASHIDX_PREFIX_SLOTS}I", *prefix))
 
     print(f"    ... {count:,} written")
     if duplicates:
@@ -257,6 +284,46 @@ def provision_nsrl(out, sqlite_paths):
     return write_hashidx(out / "hashsets" / "known-good" / "nsrl-modern-minimal.hashidx", merged, 32)
 
 
+def upgrade_index(path):
+    """Rewrite an existing v1 .hashidx as v2, in place, without touching the source database.
+
+    Re-deriving the index from NSRL's SQLite takes about an hour; the records themselves are
+    already sorted and deduped, so streaming them into the v2 writer is a plain 2.3 GB copy.
+    """
+    path = pathlib.Path(path)
+    raw = path.read_bytes()[:HASHIDX_HEADER_BYTES]
+    magic = raw[:8]
+    if magic == HASHIDX_MAGIC:
+        print(f"  {path.name} is already v2 — nothing to do.")
+        return None
+    if magic != HASHIDX_MAGIC_V1:
+        sys.exit(f"  ERROR: {path} is not a .hashidx this tool wrote (magic {magic!r}).")
+
+    width = struct.unpack_from("<I", raw, 8)[0]
+    count = struct.unpack_from("<Q", raw, 16)[0]
+    expected = HASHIDX_HEADER_BYTES + count * width
+    if path.stat().st_size != expected:
+        sys.exit(f"  ERROR: {path} size {path.stat().st_size} != header's {expected} — refusing.")
+    print(f"  upgrading {path.name}: v1 -> v2 ({count:,} entries, width {width})")
+
+    def records():
+        with open(path, "rb") as f:
+            f.seek(HASHIDX_HEADER_BYTES)
+            while True:
+                chunk = f.read(width * 8192)
+                if not chunk:
+                    return
+                for i in range(0, len(chunk) - width + 1, width):
+                    yield chunk[i:i + width]
+
+    tmp = path.with_suffix(path.suffix + ".v2tmp")
+    result = write_hashidx(tmp, records(), width)
+    tmp.replace(path)
+    result["file"] = str(path)
+    print(f"  replaced {path}")
+    return result
+
+
 def self_test():
     """One runnable check that the writer emits exactly what MappedFileHashSetStore.TryOpen
     parses, and that the sort-order guard actually fires."""
@@ -269,9 +336,19 @@ def self_test():
         assert raw[:8] == HASHIDX_MAGIC, "magic"
         assert struct.unpack_from("<I", raw, 8)[0] == 32, "width"
         assert struct.unpack_from("<Q", raw, 16)[0] == len(hashes), "count excludes the duplicate"
-        assert len(raw) == HASHIDX_HEADER_BYTES + len(hashes) * 32, "size matches the header"
-        assert raw[HASHIDX_HEADER_BYTES:] == b"".join(hashes), "records, ascending"
+        records_at = HASHIDX_HEADER_BYTES + HASHIDX_PREFIX_BYTES
+        assert len(raw) == records_at + len(hashes) * 32, "size matches the header"
+        assert raw[records_at:] == b"".join(hashes), "records, ascending"
         assert result["entries"] == len(hashes)
+
+        # the prefix table must be monotonic, in range, and actually bracket each record
+        table = struct.unpack_from(f"<{HASHIDX_PREFIX_SLOTS}I", raw, HASHIDX_HEADER_BYTES)
+        assert all(a <= b for a, b in zip(table, table[1:])), "table is monotonic"
+        assert max(table) <= len(hashes), "no slot points past the records"
+        for idx, h in enumerate(hashes):
+            slot = (h[0] << 8) | h[1]
+            end = table[slot + 1] if slot + 1 < HASHIDX_PREFIX_SLOTS else len(hashes)
+            assert table[slot] <= idx < end, f"record {idx} outside its own prefix window"
 
         # descending input must be refused, not silently written
         try:
@@ -291,10 +368,16 @@ def main():
     p.add_argument("--nsrl-sqlite", nargs="+", metavar="DB",
                    help="RDSv3 SQLite db(s) -> known-good .hashidx; full base set first, then deltas")
     p.add_argument("--self-test", action="store_true", help="verify the .hashidx writer and exit")
+    p.add_argument("--upgrade-index", metavar="PATH",
+                   help="rewrite an existing v1 .hashidx as v2 (adds the prefix table) and exit")
     args = p.parse_args()
 
     if args.self_test:
         self_test()
+        return
+
+    if args.upgrade_index:
+        upgrade_index(args.upgrade_index)
         return
 
     out = pathlib.Path(args.out).resolve()
