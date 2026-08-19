@@ -17,15 +17,22 @@ Output tree (relative to the binary's directory at scan time — AnalysisContext
 Every written file's SHA-256 is printed — that is the same value the footprint log discloses at
 scan time (SidecarPaths.DisclosureLoad), so record it with the dataset currency stamp.
 
+NSRL known-good is built from SQLite you download yourself (NIST publishes no hash-only feed):
+
+    python3 tools/provision-sidecar.py --skip oui,bazaar,yara \
+        --nsrl-sqlite /path/RDS_2026.03.1_modern_minimal.db /path/RDS_2026.06.1_delta.db
+
+Pass the full base set first, then any quarterly deltas; they are merged, deduped and written as
+one sorted index. The source databases are only ever opened READ-ONLY and are never modified —
+NIST digitally signs them, so they must stay byte-for-byte intact.
+
 NOT handled here, and not handleable by downloading:
-  * NSRL known-good  - 72,877,109 distinct SHA-256 (RDS 2026.06.1), published only as multi-GB
-                       SQLite. HashsetLoader caps at 5,000,000 entries / 256 MB and has no SQLite
-                       reader, so this needs the deferred H1 mmap store first. See --help-nsrl.
-  * per-OS `yara`    - VirusTotal publishes source only, no release binaries. Compile per RID.
+  * per-OS `yara`    - fetch static yara-x builds from github.com/VirusTotal/yara-x/releases
+                       and drop them in yara/ per RID.
   * keyword lists    - case/jurisdiction specific. Author them into keywords/ and keywords-regex/.
 """
 
-import argparse, csv, hashlib, io, pathlib, re, subprocess, sys, zipfile
+import argparse, csv, hashlib, heapq, io, pathlib, re, struct, subprocess, sys, zipfile
 
 OUI_URL = "https://standards-oui.ieee.org/oui/oui.csv"
 BAZAAR_URL = "https://bazaar.abuse.ch/export/csv/full/"
@@ -119,8 +126,13 @@ def provision_yara(out, tag):
                  YARA_FORGE_URL.format(tag=tag))
 
 
-def build_hashidx(out_path, hashes, width):
-    """Write the .hashidx format MappedFileHashSetStore mmaps at scan time.
+HASHIDX_MAGIC = b"FSHIDX01"
+HASHIDX_HEADER_BYTES = 32
+
+
+def write_hashidx(out_path, sorted_hashes, width):
+    """Stream `sorted_hashes` (an ASCENDING iterable of raw hash bytes) into the .hashidx format
+    MappedFileHashSetStore mmaps at scan time. Constant memory — nothing is accumulated.
 
     Layout — 32-byte header then `count` fixed-width raw hash records, ascending:
 
@@ -132,60 +144,143 @@ def build_hashidx(out_path, hashes, width):
        32  records count * width raw bytes, sorted ASCENDING BYTEWISE
 
     BYTE ORDER: the records carry none — a hash is a byte sequence, not an integer, so writing
-    raw bytes and sorting them bytewise is identical on every architecture. Python's `sorted()`
-    over `bytes` is unsigned left-to-right, which is exactly what .NET's
-    ReadOnlySpan<byte>.SequenceCompareTo does, so the offline sort and the online binary search
-    agree by construction. The header's integers ARE endianness-sensitive, so they are pinned
-    little-endian with struct's explicit '<' — never native '=' / '@'.
+    raw bytes and sorting them bytewise is identical on every architecture. The header's integers
+    ARE endianness-sensitive, so they are pinned little-endian with struct's explicit '<'.
+
+    The count is not known until the stream is exhausted, so it is written as 0 and patched in
+    afterwards; the file is never valid-looking-but-wrong in between, because a 0 count is exactly
+    what MappedFileHashSetStore.TryOpen rejects.
+
+    SORT ORDER IS LOAD-BEARING AND UNCHECKABLE AT SCAN TIME: TryOpen validates magic, width, count
+    and file size, but CANNOT detect unsorted records — it would just binary-search them and return
+    confident wrong answers. So every record is verified strictly greater than its predecessor
+    HERE, where a violation can still be a hard failure instead of silent bad evidence.
     """
-    import struct
-    uniq = sorted({h for h in hashes if len(h) == width})
-    if not uniq:
-        sys.exit("  ERROR: no hashes of the expected width — nothing to index.")
-
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    count = 0
+    duplicates = 0
+    previous = None
+
     with open(out_path, "wb") as f:
-        f.write(b"FSHIDX01")
+        f.write(HASHIDX_MAGIC)
         f.write(struct.pack("<II", width, 0))   # '<' = explicit little-endian
-        f.write(struct.pack("<Q", len(uniq)))
+        f.write(struct.pack("<Q", 0))           # count patched in below
         f.write(b"\0" * 8)
-        for h in uniq:
+
+        for h in sorted_hashes:
+            if len(h) != width:
+                continue
+            if previous is not None:
+                if h == previous:
+                    duplicates += 1
+                    continue
+                if h < previous:
+                    sys.exit(f"  ERROR: input is not ascending ({previous.hex()} then {h.hex()}). "
+                             "The index would be silently unsearchable — refusing to write it.")
             f.write(h)
+            previous = h
+            count += 1
+            if count % 1_000_000 == 0:
+                print(f"    ... {count:,} written", end="\r", flush=True)
 
-    digest = hashlib.sha256(out_path.read_bytes()).hexdigest()
-    print(f"  wrote {out_path}  ({len(uniq):,} entries, {out_path.stat().st_size / 1048576:.1f} MB, "
+        if count == 0:
+            sys.exit("  ERROR: no hashes of the expected width — nothing to index.")
+        f.seek(16)
+        f.write(struct.pack("<Q", count))
+
+    print(f"    ... {count:,} written")
+    if duplicates:
+        print(f"  deduped {duplicates:,} repeat hash(es)")
+
+    # Chunked, so hashing a 2.3 GB index costs ~1 MB of RAM rather than 2.3 GB.
+    digest = hashlib.sha256()
+    with open(out_path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    digest = digest.hexdigest()
+
+    print(f"  wrote {out_path}  ({count:,} entries, {out_path.stat().st_size / 1048576:.1f} MB, "
           f"sha256={digest})")
-    return {"file": str(out_path), "sha256": digest, "entries": len(uniq)}
+    return {"file": str(out_path), "sha256": digest, "entries": count}
 
 
-def provision_nsrl(out, sqlite_path):
-    """RDSv3 SQLite -> known-good .hashidx. Streams the FILE table so the 72.9M-row Modern Minimal
-    set never materializes as a Python list of 72.9M objects (that alone is multi-GB).
+def iter_sqlite_sha256(sqlite_path):
+    """Yield every sha256 in one RDSv3 database as raw bytes, ASCENDING, in constant memory.
 
-    NSRL publishes only SQLite now, and only multi-GB. The conversion belongs HERE, at HQ, where
-    being slow is free — never on a live target."""
+    `ORDER BY sha256` is free here rather than a sort: RDSv3's FILE table has a compound primary
+    key led by sha256, so SQLite serves the rows straight off that covering index —
+    `EXPLAIN QUERY PLAN` on a real 2026.03.1 set shows a bare `SCAN FILE USING COVERING INDEX`
+    with no temp b-tree for ORDER BY and none for DISTINCT.
+
+    NSRL stores hashes as UPPERCASE hex, whose ASCII ordering is identical to the raw-byte
+    ordering of the values it encodes, so SQLite's BINARY text collation, the bytes written to
+    the index, and .NET's ReadOnlySpan<byte>.SequenceCompareTo at scan time all agree. Dedup is
+    left to write_hashidx: on a sorted stream it is an adjacent comparison, so DISTINCT is not
+    asked for and cannot tempt SQLite into materializing anything.
+
+    Opened read-only via a URI — NIST digitally signs these databases and they must stay intact.
+    """
     import sqlite3
-    print(f"  reading NSRL RDSv3 SQLite: {sqlite_path}")
     con = sqlite3.connect(f"file:{sqlite_path}?mode=ro", uri=True)
     try:
-        cur = con.execute("SELECT DISTINCT sha256 FROM FILE WHERE sha256 IS NOT NULL")
-        seen = set()
+        cur = con.execute("SELECT sha256 FROM FILE ORDER BY sha256")
         while True:
-            rows = cur.fetchmany(200_000)
+            rows = cur.fetchmany(100_000)
             if not rows:
-                break
+                return
             for (hexh,) in rows:
                 try:
                     b = bytes.fromhex(hexh.strip())
                 except (ValueError, AttributeError):
-                    continue
+                    continue          # a malformed row is skipped, never fatal
                 if len(b) == 32:
-                    seen.add(b)
-            print(f"    … {len(seen):,} distinct so far", end="\r", flush=True)
+                    yield b
     finally:
         con.close()
-    print()
-    return build_hashidx(out / "hashsets" / "known-good" / "nsrl-modern-minimal.hashidx", seen, 32)
+
+
+def provision_nsrl(out, sqlite_paths):
+    """RDSv3 SQLite -> known-good .hashidx, in constant memory.
+
+    Pass the full base set plus any quarterly deltas: each is streamed in sorted order and
+    heapq.merge interleaves them into one ascending stream, so merging costs one buffered row per
+    database rather than one Python object per hash. The earlier implementation accumulated every
+    hash in a set() first, which at NSRL scale is 8-12 GB of RAM and swap-thrashes the machine.
+
+    The deltas are NOT applied into the base database — that would rewrite a 180 GB signed
+    artifact. They are merged at read time and only the derived index is written.
+    """
+    for path in sqlite_paths:
+        print(f"  reading NSRL RDSv3 SQLite (read-only): {path}")
+    streams = [iter_sqlite_sha256(path) for path in sqlite_paths]
+    merged = heapq.merge(*streams) if len(streams) > 1 else streams[0]
+    return write_hashidx(out / "hashsets" / "known-good" / "nsrl-modern-minimal.hashidx", merged, 32)
+
+
+def self_test():
+    """One runnable check that the writer emits exactly what MappedFileHashSetStore.TryOpen
+    parses, and that the sort-order guard actually fires."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        hashes = sorted({bytes([i]) * 32 for i in range(5)})
+        result = write_hashidx(root / "t.hashidx", iter(hashes + [hashes[-1]]), 32)  # trailing dup
+        raw = (root / "t.hashidx").read_bytes()
+        assert raw[:8] == HASHIDX_MAGIC, "magic"
+        assert struct.unpack_from("<I", raw, 8)[0] == 32, "width"
+        assert struct.unpack_from("<Q", raw, 16)[0] == len(hashes), "count excludes the duplicate"
+        assert len(raw) == HASHIDX_HEADER_BYTES + len(hashes) * 32, "size matches the header"
+        assert raw[HASHIDX_HEADER_BYTES:] == b"".join(hashes), "records, ascending"
+        assert result["entries"] == len(hashes)
+
+        # descending input must be refused, not silently written
+        try:
+            write_hashidx(root / "bad.hashidx", iter(list(reversed(hashes))), 32)
+        except SystemExit as ex:
+            assert "not ascending" in str(ex), str(ex)
+        else:
+            raise AssertionError("unsorted input was accepted")
+    print("self-test OK")
 
 
 def main():
@@ -193,8 +288,14 @@ def main():
     p.add_argument("--out", default="./sidecar", help="sidecar root to write (default ./sidecar)")
     p.add_argument("--yara-forge-tag", default="20260802", help="YARA Forge release tag")
     p.add_argument("--skip", default="", help="comma-separated: oui,bazaar,yara")
-    p.add_argument("--nsrl-sqlite", help="path to an already-downloaded RDSv3 SQLite db -> known-good .hashidx")
+    p.add_argument("--nsrl-sqlite", nargs="+", metavar="DB",
+                   help="RDSv3 SQLite db(s) -> known-good .hashidx; full base set first, then deltas")
+    p.add_argument("--self-test", action="store_true", help="verify the .hashidx writer and exit")
     args = p.parse_args()
+
+    if args.self_test:
+        self_test()
+        return
 
     out = pathlib.Path(args.out).resolve()
     skip = {s.strip() for s in args.skip.split(",") if s.strip()}
@@ -211,7 +312,7 @@ def main():
         manifest.append(provision_nsrl(out, args.nsrl_sqlite))
 
     print("\nProvisioned. Copy this tree next to the ForenSight binary on the USB.")
-    print("STILL MISSING (see module docstring): NSRL known-good, per-OS yara binary, keyword lists.")
+    print("STILL MISSING (see module docstring): per-OS yara binary, keyword lists.")
 
 
 if __name__ == "__main__":

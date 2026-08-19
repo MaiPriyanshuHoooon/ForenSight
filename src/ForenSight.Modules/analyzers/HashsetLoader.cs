@@ -41,9 +41,10 @@ internal readonly record struct KnownBadSizeIndexResult(IReadOnlySet<long> Sizes
 /// Every format is bounded by <see cref="MaxHashsetFileBytes"/> (whole file, checked before any
 /// read) and <see cref="MaxHashsetEntries"/> (parsed entry count, checked while reading) — a
 /// hostile or corrupt sidecar file cannot OOM the process. Both caps are a safety backstop for
-/// THIS round's in-memory loader, not a real NSRL-scale (~14 GB / ~879 M hash) capability — the
-/// USB-file-backed memory-mapped store that would actually serve a set that large is deferred
-/// (H1, docs/gateways/keyword-hash.md "deferred/known ceilings"). The CSV/plain-text formats
+/// this in-memory TEXT loader, and they never apply to NSRL-scale sets: those ship as a `.hashidx`
+/// binary index, which this loader skips outright (see the guard in every enumeration below) and
+/// <see cref="MappedFileHashSetStore"/> memory-maps with no entry cap at all — the H1 tier is
+/// built, not deferred. The CSV/plain-text formats
 /// still stream line-by-line (no whole-file buffering of raw TEXT), but every parsed row is kept
 /// as a <see cref="HashsetEntry"/> in the returned list — that list itself IS fully materialized
 /// in memory for every format, JSON included; the caps above are what keeps that bounded.
@@ -129,8 +130,9 @@ internal static class HashsetLoader
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"Keyword/Hash: {(knownGood ? "known-good" : "known-bad")} hashset '{Path.GetFileName(file)}' " +
                     $"exceeded the loader's {MaxHashsetFileBytes / (1024 * 1024)}MB/{MaxHashsetEntries:N0}-entry " +
-                    "safety cap — truncated (some entries not loaded). This is a corrupt/hostile-file backstop, " +
-                    "not real NSRL-scale support — that needs the deferred USB-mmap-backed store.");
+                    "safety cap — truncated (some entries not loaded). This is a corrupt/hostile-file backstop " +
+                    "for TEXT hashsets only; NSRL-scale sets ship as a .hashidx binary index, which this loader " +
+                    "skips entirely and MappedFileHashSetStore mmaps without any entry cap.");
             }
             if (entries.Count == 0)
                 continue;
