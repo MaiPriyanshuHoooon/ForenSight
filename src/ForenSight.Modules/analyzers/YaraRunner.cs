@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+using System.Text.Json;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
 
@@ -8,21 +8,27 @@ namespace ForenSight.Modules.Analyzers;
 internal readonly record struct YaraHit(string RuleName, string FilePath, IReadOnlyDictionary<string, string> Meta);
 
 /// <summary>
-/// YARA content-matching tier (docs/gateways/keyword-hash.md §4A, approval rider #1) — invokes a
-/// bundled per-OS `yara` CLI binary via <see cref="ProcessRunner"/> (argument-array only, never
-/// shell string concatenation, §0.2). Runs ONLY on residue: candidates already filtered by the
-/// caller to those that were neither known-good-suppressed nor known-bad-matched (§4A "hash-first,
+/// YARA content-matching tier (docs/gateways/keyword-hash.md §4A, approval rider #1) — invokes the
+/// bundled per-OS yara-x CLI via <see cref="ProcessRunner"/> (argument-array only, never shell
+/// string concatenation, §0.2). Runs ONLY on residue: candidates already filtered by the caller to
+/// those that were neither known-good-suppressed nor known-bad-matched (§4A "hash-first,
 /// YARA-last, never the bottleneck"). Absent binary/rules is a normal, expected, footprint-logged
 /// skip — never a throw (§4 runtime-shape gating applied to sidecar provisioning).
+///
+/// Output is parsed as NDJSON, not as yara's default text lines, because the text format is
+/// genuinely ambiguous and cannot be parsed correctly at all. Verified against yara-x 1.19.0:
+///
+///     DemoBeta [description="second rule, bracket [and] comma, chars",] sub/two,with[brackets].bin
+///
+/// Rule metadata is echoed raw and unescaped inside the brackets, so a "]" in any meta value ends
+/// the bracket group early and the rest of it is misread as the file path; a "," in a meta value
+/// splits one key into two. Paths may contain both characters, and spaces besides. YARA Forge's
+/// curated rules carry prose descriptions where all of this is routine — so the failure would be
+/// silent misattribution of a hit to the wrong path, in evidence. NDJSON gives one object per
+/// scanned file with the path and meta as structured values, and needs no escaping rules.
 /// </summary>
 internal static class YaraRunner
 {
-    // "RuleName [meta_key=value,...] /path/to/file" — the shape `yara -r -m <rules> <paths...>`
-    // emits per hit; a leading-whitespace line is a matched-string detail line, not a new hit
-    // (filtered by the caller before this ever runs).
-    private static readonly Regex HitLine = new(
-        @"^(?<rule>\S+)(?:\s+\[(?<meta>[^\]]*)\])?\s+(?<path>.+)$",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     public static async Task<IReadOnlyList<YaraHit>> ScanAsync(
         string yaraBinaryPath,
@@ -45,65 +51,139 @@ internal static class YaraRunner
             return Array.Empty<YaraHit>();
         }
 
-        // "-r" recurse (harmless for single files, needed if a candidate is ever a directory),
-        // "-m" print rule metadata inline so family/source ride into the finding.
-        var args = new List<string> { "-r", "-m", rulesPath };
-        args.AddRange(candidatePaths);
+        // ---- one compile, then one invocation PER FILE ------------------------------------
+        // yara-x's CLI is `yr scan <RULES_PATH>... <TARGET_PATH>`: every positional except the
+        // LAST is a rules path. Passing a batch of candidates after the rules file therefore does
+        // not scan them — yara-x tries to PARSE them as YARA source and exits 1 with
+        // "expecting import statement or rule definition". Verified against 1.19.0 on a real host.
+        // So the batch has to be a loop, and the cost that batching existed to amortize has to be
+        // removed a different way: compiling the 7.4 MB curated rule set takes ~2.4s, which per
+        // file would be 6.7 hours over 10,000 candidates. Compiled once up front and reused via
+        // "-C", each file costs ~165ms instead.
+        //
+        // The compiled rules go to the HOST's temp dir, never the target and never --output: it is
+        // scan-scoped scratch, deleted in the finally below (Planning.md §3 ephemeral state).
+        var compiled = Path.Combine(Path.GetTempPath(), $"forensight-yara-{Guid.NewGuid():N}.yarc");
+        var hits = new List<YaraHit>();
 
         try
         {
-            var (_, stdout, _) = await ProcessRunner.RunAsync(
-                yaraBinaryPath, args, moduleId, "YARA", footprint, ct, timeout: TimeSpan.FromSeconds(30));
-            // yara's exit code is not a reliable "found nothing" signal (non-zero also covers
-            // rule-compile warnings on some builds) — parse whatever stdout it produced either
-            // way, same "degrade, never throw" posture as every other CLI shell-out in this codebase.
-            return ParseOutput(stdout);
+            var (compileExit, _, compileErr) = await ProcessRunner.RunAsync(
+                yaraBinaryPath, new List<string> { "compile", "-o", compiled, rulesPath },
+                moduleId, "YARA", footprint, ct, timeout: TimeSpan.FromMinutes(2));
+
+            if (compileExit != 0 || !File.Exists(compiled))
+            {
+                // A rule set that will not compile is an operator/provisioning problem, and the
+                // whole tier is inert for the run — say so with the reason rather than reporting
+                // an empty result that looks like "scanned everything, found nothing".
+                footprint.Record(FootprintKind.Other, moduleId,
+                    $"YARA: tier skipped — '{Path.GetFileName(rulesPath)}' failed to compile (exit {compileExit}). " +
+                    $"No file was scanned by this tier. First error: {FirstLine(compileErr)}");
+                return Array.Empty<YaraHit>();
+            }
+
+            foreach (var candidate in candidatePaths)
+            {
+                ct.ThrowIfCancellationRequested();
+                var (_, stdout, _) = await ProcessRunner.RunAsync(
+                    yaraBinaryPath,
+                    new List<string> { "scan", "-C", "-m", "--output-format=ndjson", compiled, candidate },
+                    moduleId, "YARA", footprint, ct, timeout: TimeSpan.FromSeconds(30));
+                // Exit code is not a reliable "found nothing" signal, so parse whatever stdout
+                // carried either way — same degrade-never-throw posture as the rest of the tier.
+                hits.AddRange(ParseOutput(stdout));
+            }
+
+            return hits;
         }
-        // M3: a bad/quarantined/non-executable sidecar `yara` binary throws
-        // System.ComponentModel.Win32Exception straight out of Process.Start() (e.g. macOS
-        // Gatekeeper quarantine, a missing +x bit, an ENOEXEC-shaped file) — broadened here on
-        // top of the timeout/capture-cap cases so YARA's own failure mode degrades to "zero hits,
-        // footprint-logged" at the source, same as every other absent/broken-sidecar shape this
-        // tier already handles gracefully. ScanRunner's per-analyzer try/catch is the second line
-        // of defense if some other, truly unanticipated exception still gets through.
+        // M3: a bad/quarantined/non-executable sidecar binary throws Win32Exception straight out
+        // of Process.Start() (macOS Gatekeeper quarantine, a missing +x bit, an ENOEXEC-shaped
+        // file) — degraded here to "the hits found so far, footprint-logged", so one bad file
+        // late in a long run does not discard the hits already confirmed before it.
         catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             footprint.Record(FootprintKind.Other, moduleId,
-                $"YARA: invocation failed — {ex.GetType().Name}: {ex.Message}. Treated as zero hits for this batch.");
-            return Array.Empty<YaraHit>();
+                $"YARA: invocation failed after {hits.Count} hit(s) — {ex.GetType().Name}: {ex.Message}. " +
+                "Remaining candidates in this batch were NOT scanned.");
+            return hits;
+        }
+        finally
+        {
+            try { File.Delete(compiled); } catch (IOException) { /* best-effort scratch cleanup */ }
         }
     }
 
+    private static string FirstLine(string text)
+    {
+        var line = text.Split('\n').FirstOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "(no detail)";
+        return line.Length > 200 ? line[..200] : line;
+    }
+
+    /// <summary>Parses yara-x NDJSON: one object per scanned file, `{"path":…,"rules":[…]}`, where
+    /// each rule carries an `identifier` and optional `meta` as [key, value] pairs. Files that
+    /// matched nothing still get a line with an empty `rules` array — those are not hits. A line
+    /// that is not valid JSON (a warning yara-x wrote to stdout, a truncated final line from a
+    /// killed process) is skipped, never thrown on, same degrade-don't-throw posture as the rest
+    /// of this tier.</summary>
     internal static IReadOnlyList<YaraHit> ParseOutput(string stdout)
     {
-        // ScanAsync never passes yara's "-s" (print matching strings) flag, so the child never
-        // emits the indented "0x10:$a: ..." string-match detail lines that flag would add — every
-        // non-blank line is a "RuleName [meta] path" hit or nothing recognizable, and the HitLine
-        // regex itself is the only filter needed. Lines that don't fit the shape (blank output,
-        // a compiler warning yara printed to stdout, etc.) are silently skipped, not thrown on.
         var hits = new List<YaraHit>();
         foreach (var rawLine in stdout.Split('\n'))
         {
-            var line = rawLine.TrimEnd('\r');
+            var line = rawLine.Trim();
             if (line.Length == 0)
                 continue;
 
-            var m = HitLine.Match(line);
-            if (!m.Success)
-                continue;
-
-            var meta = new Dictionary<string, string>();
-            if (m.Groups["meta"].Success)
+            JsonElement root;
+            try
             {
-                foreach (var kv in m.Groups["meta"].Value.Split(',', StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var idx = kv.IndexOf('=');
-                    if (idx > 0)
-                        meta[kv[..idx].Trim()] = kv[(idx + 1)..].Trim().Trim('"');
-                }
+                using var doc = JsonDocument.Parse(line);
+                root = doc.RootElement.Clone();
+            }
+            catch (JsonException)
+            {
+                continue;
             }
 
-            hits.Add(new YaraHit(m.Groups["rule"].Value, m.Groups["path"].Value, meta));
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("path", out var pathEl)
+                || pathEl.ValueKind != JsonValueKind.String
+                || !root.TryGetProperty("rules", out var rulesEl)
+                || rulesEl.ValueKind != JsonValueKind.Array)
+                continue;
+
+            var path = pathEl.GetString()!;
+            foreach (var rule in rulesEl.EnumerateArray())
+            {
+                if (rule.ValueKind != JsonValueKind.Object
+                    || !rule.TryGetProperty("identifier", out var idEl)
+                    || idEl.ValueKind != JsonValueKind.String)
+                    continue;
+
+                var meta = new Dictionary<string, string>();
+                if (rule.TryGetProperty("meta", out var metaEl) && metaEl.ValueKind == JsonValueKind.Array)
+                {
+                    // meta is an array of [key, value] pairs; value may be string, number or bool.
+                    foreach (var pair in metaEl.EnumerateArray())
+                    {
+                        if (pair.ValueKind != JsonValueKind.Array || pair.GetArrayLength() < 2)
+                            continue;
+                        var kv = pair.EnumerateArray().ToArray();
+                        if (kv[0].ValueKind != JsonValueKind.String)
+                            continue;
+                        // GetRawText, not ToString: a bool renders .NET-style as "True" through
+                        // ToString, so a rule's `is_test = true` would reach the report as "True",
+                        // which is not what the rule says. Raw text is the literal the rule author
+                        // wrote.
+                        meta[kv[0].GetString()!] = kv[1].ValueKind == JsonValueKind.String
+                            ? kv[1].GetString()!
+                            : kv[1].GetRawText();
+                    }
+                }
+
+                hits.Add(new YaraHit(idEl.GetString()!, path, meta));
+            }
         }
         return hits;
     }

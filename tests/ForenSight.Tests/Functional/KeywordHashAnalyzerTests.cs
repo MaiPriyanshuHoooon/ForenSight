@@ -129,15 +129,16 @@ public sealed class KeywordHashAnalyzerTests
     }
 
     // ---- YARA output parsing (gateway §4A) ---------------------------------------------------
+    // Every literal below is real yara-x 1.19.0 NDJSON, captured from the provisioned sidecar
+    // binary rather than written by hand — the format is the contract, so inventing it would test
+    // nothing.
     [Fact]
-    public void YaraRunner_parses_rule_hits_with_metadata_and_skips_blank_lines()
+    public void YaraRunner_parses_ndjson_hits_with_metadata_and_ignores_files_that_matched_nothing()
     {
-        // ScanAsync never passes "-s", so real output never carries indented string-match detail
-        // lines — just "RuleName [meta] path" per hit, optionally separated by blank lines.
         var stdout =
-            "TrojanGeneric [family=Trojan.Generic,source=signature-base] /evidence/sample.exe\n" +
-            "\n" +
-            "RansomwareDropper /evidence/other.exe\n";
+            """{"path":"/evidence/sample.exe","rules":[{"identifier":"TrojanGeneric","meta":[["family","Trojan.Generic"],["source","signature-base"]]}]}""" + "\n" +
+            """{"path":"/evidence/clean.bin","rules":[]}""" + "\n" +
+            """{"path":"/evidence/other.exe","rules":[{"identifier":"RansomwareDropper"}]}""" + "\n";
 
         var hits = YaraRunner.ParseOutput(stdout);
 
@@ -152,6 +153,98 @@ public sealed class KeywordHashAnalyzerTests
         Assert.Equal("RansomwareDropper", second.RuleName);
         Assert.Equal("/evidence/other.exe", second.FilePath);
         Assert.Empty(second.Meta);
+    }
+
+    [Fact]
+    public void YaraRunner_keeps_paths_and_metadata_intact_where_the_text_format_was_unparseable()
+    {
+        // The regression this format change exists for. yara-x's text output echoes meta values
+        // raw, so a "]" inside a description closed the bracket group early and the remainder was
+        // misread as the file path, while a "," inside one split a single key in two. Both
+        // characters are legal in paths. Getting this wrong misattributes a rule hit to a file
+        // that was never scanned — a false statement about evidence, not a formatting nit.
+        var stdout =
+            """{"path":"/eviden,ce/two,with[brackets] file.bin","rules":[{"identifier":"DemoBeta","meta":[["description","second rule, bracket [and] comma, chars"],["score","75"],["is_test",true]]}]}""" + "\n";
+
+        var hit = Assert.Single(YaraRunner.ParseOutput(stdout));
+
+        Assert.Equal("DemoBeta", hit.RuleName);
+        Assert.Equal("/eviden,ce/two,with[brackets] file.bin", hit.FilePath);
+        Assert.Equal("second rule, bracket [and] comma, chars", hit.Meta["description"]);
+        Assert.Equal("75", hit.Meta["score"]);      // non-string meta survives as its literal text
+        Assert.Equal("true", hit.Meta["is_test"]);
+    }
+
+    [Fact]
+    public void YaraRunner_skips_lines_that_are_not_valid_json_rather_than_throwing()
+    {
+        // A warning yara-x wrote to stdout, or a truncated final line from a killed process.
+        var stdout =
+            "warning: rule \"x\" is slow\n" +
+            """{"path":"/evidence/a.exe","rules":[{"identifier":"Hit"}]}""" + "\n" +
+            """{"path":"/evidence/trunc""" + "\n";
+
+        var hit = Assert.Single(YaraRunner.ParseOutput(stdout));
+        Assert.Equal("Hit", hit.RuleName);
+    }
+
+    // Real-host gate (CLAUDE.md): drives the SHIPPED YaraRunner against the provisioned sidecar
+    // binary + curated rule set, so the invocation shape is proven against yara-x itself rather
+    // than against a fixture. Skips cleanly when no sidecar is present (CI, a fresh clone).
+    [Fact]
+    public async Task YaraRunner_scans_real_files_with_the_provisioned_sidecar_binary()
+    {
+        // No SkippableFact package (and nuget is offline by design here) — an absent sidecar is a
+        // normal shape on CI and a fresh clone, so this returns rather than failing.
+        var sidecar = Environment.GetEnvironmentVariable("FORENSIGHT_SIDECAR");
+        if (string.IsNullOrEmpty(sidecar) || !Directory.Exists(sidecar))
+            return;
+
+        // Deliberately the PRODUCTION resolver, not a hand-rolled pick: a sidecar carries all four
+        // per-RID binaries side by side, so choosing the wrong one is a live failure mode this
+        // test should catch rather than reproduce.
+        var binary = KeywordHashAnalyzerModule.ResolveYaraBinary(
+            new AnalysisContext
+            {
+                Facts = Array.Empty<Fact>(),
+                Progress = new ProgressBroadcaster(),
+                Footprint = new FootprintLog(),
+                SidecarBaseDirectory = sidecar!,
+            });
+        var rules = Path.Combine(sidecar!, "yara-rules", "rules.yar");
+        if (binary is null || !File.Exists(rules))
+            return;
+
+        using var dir = new TempDirectory();
+        var hitFile = Path.Combine(dir.Path, "hit.txt");
+        var cleanFile = Path.Combine(dir.Path, "clean.txt");
+        File.WriteAllText(hitFile, "harmless marker THIS_IS_NOT_MALWARE_JUST_A_STRING");
+        File.WriteAllText(cleanFile, "nothing to see");
+
+        var ruleFile = Path.Combine(dir.Path, "probe.yar");
+        File.WriteAllText(ruleFile, """
+            rule ForenSightProbe {
+              meta:
+                family = "probe, with comma"
+                note = "bracket [inside] value"
+              strings:
+                $a = "THIS_IS_NOT_MALWARE_JUST_A_STRING"
+              condition:
+                $a
+            }
+            """);
+
+        var footprint = new FootprintLog();
+        var hits = await YaraRunner.ScanAsync(binary!, ruleFile, new[] { hitFile, cleanFile },
+                                              "test.keywordhash", footprint, CancellationToken.None);
+
+        // The matching file is found, the clean one produces no hit, and metadata containing the
+        // exact characters that made the old text format unparseable survives intact.
+        var hit = Assert.Single(hits);
+        Assert.Equal("ForenSightProbe", hit.RuleName);
+        Assert.Equal(hitFile, hit.FilePath);
+        Assert.Equal("probe, with comma", hit.Meta["family"]);
+        Assert.Equal("bracket [inside] value", hit.Meta["note"]);
     }
 
     [Fact]

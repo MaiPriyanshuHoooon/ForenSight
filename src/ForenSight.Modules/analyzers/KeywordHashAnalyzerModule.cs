@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using ForenSight.Core;
 
 namespace ForenSight.Modules.Analyzers;
@@ -39,7 +40,6 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     };
 
     private const long MaxYaraCandidateSizeBytes = 64 * 1024 * 1024;
-    private const int YaraBatchSize = 200; // paths per yara invocation — amortizes spawn cost; every batch runs
 
     public async Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {
@@ -155,18 +155,17 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             if (yaraBinary is not null && rulesFile is not null)
             {
                 DiscloseYaraSidecar(context, yaraBinary, rulesFile); // M2(c)
-                // Every candidate is scanned — batching bounds one invocation's argv, it does not
-                // cap coverage. The old 200-per-run ceiling silently dropped candidate #201+.
-                foreach (var batch in yaraCandidates.Select(c => c.Path).Distinct().Chunk(YaraBatchSize))
+                // Every candidate is scanned — the old 200-per-run cap silently dropped #201+.
+                // ScanAsync compiles once and then invokes yara-x per file, because its CLI takes
+                // exactly one target path, so batching argv here would be wrong (see YaraRunner).
+                var hits = await YaraRunner.ScanAsync(
+                    yaraBinary, rulesFile, yaraCandidates.Select(c => c.Path).Distinct().ToList(),
+                    Id, context.Footprint, cancellationToken);
+                foreach (var hit in hits)
                 {
-                    var hits = await YaraRunner.ScanAsync(
-                        yaraBinary, rulesFile, batch, Id, context.Footprint, cancellationToken);
-                    foreach (var hit in hits)
-                    {
-                        var finding = BuildYaraFinding(hit);
-                        findings.Add(finding);
-                        context.Progress.ReportHits(1);
-                    }
+                    var finding = BuildYaraFinding(hit);
+                    findings.Add(finding);
+                    context.Progress.ReportHits(1);
                 }
             }
             else
@@ -181,12 +180,28 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         return findings;
     }
 
-    private static string? ResolveYaraBinary(AnalysisContext context)
+    /// <summary>Finds the sidecar yara-x CLI. "yr" is what VirusTotal's own release archives
+    /// contain, so it is preferred; "yara" stays accepted for a hand-renamed binary, and the
+    /// per-RID names are accepted too because the release assets are per-platform and an operator
+    /// provisioning all four onto one stick has to keep them apart. Architecture is checked, not
+    /// guessed: the x86_64 macOS build runs on Apple Silicon under Rosetta, so picking it when an
+    /// arm64 build sits beside it would silently take the slow path.</summary>
+    internal static string? ResolveYaraBinary(AnalysisContext context)
     {
         var dir = SidecarPaths.YaraBinaryDir(context);
-        var name = OperatingSystem.IsWindows() ? "yara.exe" : "yara";
-        var path = Path.Combine(dir, name);
-        return File.Exists(path) ? path : null;
+        var arm = RuntimeInformation.ProcessArchitecture is Architecture.Arm64;
+        string[] candidates =
+            OperatingSystem.IsWindows() ? new[] { "yr.exe", "yara.exe" }
+            : OperatingSystem.IsMacOS() ? new[] { "yr", "yara", arm ? "yara-macOS-arm64" : "yara-macOS-x86_64" }
+            : new[] { "yr", "yara", arm ? "yara-linux-aarch64" : "yara-linux-x86_64" };
+
+        foreach (var name in candidates)
+        {
+            var path = Path.Combine(dir, name);
+            if (File.Exists(path))
+                return path;
+        }
+        return null;
     }
 
     private static string? ResolveYaraRules(AnalysisContext context)
