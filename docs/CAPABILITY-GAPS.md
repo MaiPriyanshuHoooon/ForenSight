@@ -608,3 +608,49 @@ binary was provisioned, as required. Nothing outstanding in this section.
 - **CSAM detection** — permanently out of scope (user directive 2026-07-27).
 - **Decryption / passphrase cracking, FVEK carving from RAM, VeraCrypt hidden-volume confirmation,
   live process-memory scanning** — permanent hard boundaries. Do not build.
+
+---
+
+## P1 verification record — NSRL known-good at scale (2026-08-19)
+
+Real-host verified on all three OSes per CLAUDE.md's Real-Host Verification Gate. The gate matters
+here more than usual: a broken index and an index that legitimately matched nothing both produce
+"0 suppressed", so every run below either suppressed a **known** set of files or is explained.
+
+**The index.** RDS 2026.03.1 Modern Minimal (183.8 GB SQLite, NIST README: 432,866,777 files /
+72,015,285 distinct SHA-256) merged with the 2026.06.1 Modern Minimal delta →
+**72,877,109 entries, 2,332,329,664 bytes**, `FSHIDX02`,
+sha256 `7f4f7cc064300963b5d4707d6ea00969a94880718bcbbbbe805850487bf75342`.
+Built in **~66 min at ~66 MB RSS** (was 8-12 GB and swap-thrashing before the streaming rewrite).
+
+**Independent checks on the finished file** (outside the tool, Python over the same mmap):
+0 ordering violations in 200,000 random adjacent pairs; 500/500 sampled NSRL rows found;
+0 false positives on 2,000 random hashes.
+
+| Host | Suppressed | Basis |
+|---|---|---|
+| macOS 26 (arm64) | **3 / 3** | Unseeded. VMware Fusion's shipped `.vmdk` resources — the only NSRL-known files on the host in a walked category. Cross-verified independently. |
+| Windows 11 ARM64 (26200) | **25 / 25** | Seeded: 25 stock Windows wallpapers, each confirmed in the index by independent binary search, staged into `AppData/Roaming/Electrum/wallets`. |
+| Ubuntu 26.04 (aarch64) | **25 / 25** | Seeded: 25 macOS files confirmed NSRL-known, staged into `~/.electrum/wallets`. |
+
+**Why seeding was necessary, and why it is not cheating.** The category catalog has **no media or
+executable category** — its 11 categories are behavioural (crypto wallets, VPN, P2P, Tor, cloud-sync,
+VM disks). Only category-matched files are ever hashed, so on a sterile VM nothing NSRL knows is in
+scope and "0 suppressed" is the *correct* answer. Both seed sets are files whose NSRL membership was
+proven independently first; the seed places them in scope, it does not manufacture a match. The
+`.electrum/wallets` rule (`mask: *`, no signature) is the one root that accepts arbitrary files.
+
+**NSRL coverage measured on a real Windows host** (independent probe, not the tool):
+`C:\Windows\System32` 264/799 (**33.0%**), `Program Files (x86)` 245/800 (30.6%),
+`Program Files` 107/800 (13.4%). Caveat: Windows 11 **ARM64** Insider 26200 — NSRL Modern is
+overwhelmingly x86/x64 and this build postdates the RDS 2026.03 snapshot, so treat 33% as a floor.
+macOS for comparison: `/usr/lib` 61.4%, `/Applications` 48.1%.
+
+**Incidental verification:** L5 (licence binding on real Linux hardware) now confirmed — the sysfs
+ancestor walk resolved a real fingerprint via `/sys/block/nvme0n1/device/serial`, and a minted
+licence validated. Previously fixture-tested only.
+
+**Open, non-blocking:** the provisioner's row accounting overshoots NIST's stated file count by
+exactly the delta's row count (4,929,485). It cannot affect the output — dedup is by value and the
+written set is independently verified sorted, distinct and searchable — but it is unexplained. A
+`SELECT COUNT(*) FROM FILE` on the base set is running to settle it.
