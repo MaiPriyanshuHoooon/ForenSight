@@ -650,7 +650,11 @@ macOS for comparison: `/usr/lib` 61.4%, `/Applications` 48.1%.
 ancestor walk resolved a real fingerprint via `/sys/block/nvme0n1/device/serial`, and a minted
 licence validated. Previously fixture-tested only.
 
-**Open, non-blocking:** the provisioner's row accounting overshoots NIST's stated file count by
-exactly the delta's row count (4,929,485). It cannot affect the output — dedup is by value and the
-written set is independently verified sorted, distinct and searchable — but it is unexplained. A
-`SELECT COUNT(*) FROM FILE` on the base set is running to settle it.
+**Row accounting — RESOLVED 2026-08-19.** The provisioner consumed 442,725,747 rows (72,877,109
+written + 369,848,638 deduped), which overshot NIST's stated 432,866,777 files + the delta's
+4,929,485 rows by exactly the delta's row count — close enough to a double-read to be worth
+settling. `SELECT COUNT(*) FROM FILE` on the base set returns **437,796,262**, exactly the figure
+the arithmetic implies, so the base table really does hold 437,796,262 rows: the FILE primary key
+includes `file_name` and `package_id`, so one file shipped in several packages is several rows,
+and NIST's "files" figure counts something narrower. No double-read; the exact match with the delta
+count was coincidence.

@@ -46,6 +46,66 @@ public sealed class LiveIocModule : ICollectorModule
             "state below is a POINT-IN-TIME read of a running system — it is NOT reproducible by design " +
             "(live-response doctrine), unlike this tool's on-disk artifact reads.");
 
+        // WHOSE running system, though. Live/IoC can only ever read the machine executing this
+        // process; there is no live state on a mounted volume or a disk image. When --target names
+        // media rather than this host, every process, socket, ARP entry and persistence item below
+        // describes the EXAMINER'S WORKSTATION, and a report headed with a case number and that
+        // target path invites exactly the opposite reading. Saying "a running system" is not enough
+        // — it has to say which one (docs/PRIORITY-BUILD.md X2).
+        if (IsTargetSeparateMedia(context.TargetPath))
+        {
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Live/IoC: ⚠ --target ('{context.TargetPath}') is NOT the machine this process is running on. " +
+                "Live state cannot be read from mounted media or an image, so every process, network " +
+                "connection, ARP entry and persistence item in this module describes the EXAMINER'S " +
+                "WORKSTATION, not the target. They are NOT evidence about the target and must not be " +
+                "reported as such. Only this tool's on-disk artifact modules actually read the target.");
+        }
+
+        return await CollectSnapshotAsync(context, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether --target names media other than the running host. Deliberately a conservative path
+    /// test rather than a device-id comparison: <c>DriveInfo.GetDrives()</c> is verified unreliable
+    /// on macOS (CLAUDE.md — it omits /System/Volumes/Data and reports unmounted volumes), and this
+    /// only drives a disclosure, never what gets collected. A false negative just means the reader
+    /// keeps the older, vaguer wording; it never suppresses a fact.
+    /// </summary>
+    internal static bool IsTargetSeparateMedia(string? targetPath)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath))
+            return false;
+
+        string full;
+        try
+        {
+            full = Path.GetFullPath(targetPath);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            // A different drive letter than the one Windows itself is installed on.
+            var targetRoot = Path.GetPathRoot(full);
+            var systemRoot = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.System));
+            return !string.IsNullOrEmpty(targetRoot) && !string.IsNullOrEmpty(systemRoot)
+                   && !string.Equals(targetRoot, systemRoot, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Unix: the conventional mount points for removable/attached media. Everything else is
+        // treated as the live host, so an ordinary "-t /" or "-t /home/x" run reads unchanged.
+        string[] mediaRoots = ["/Volumes/", "/media/", "/mnt/", "/run/media/"];
+        return mediaRoots.Any(r => full.StartsWith(r, StringComparison.Ordinal));
+    }
+
+    private async Task<IReadOnlyList<Fact>> CollectSnapshotAsync(
+        CollectionContext context, CancellationToken cancellationToken)
+    {
+
         // The Windows branch is deliberately NOT part of the switch below: WindowsLiveIocCollector
         // is [SupportedOSPlatform("windows")]-attributed (see its file doc for why), and
         // `OperatingSystem.IsWindows()` combined with the HostOs check IS the platform-compat

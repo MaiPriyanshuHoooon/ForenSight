@@ -41,6 +41,23 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
     private const long MaxYaraCandidateSizeBytes = 64 * 1024 * 1024;
 
+    // Software-provenance fields: the package maintainer / installer publisher / device vendor that
+    // collectors copy verbatim out of dpkg, the Uninstall registry key and USB descriptors. The
+    // BUILT-IN PII engine must not mine these — they name the software's author, never the suspect.
+    // Verified on a real Ubuntu 26.04 host: all 1,515 dpkg packages carry
+    // "ubuntu-devel-discuss@lists.ubuntu.com" as Maintainer, so scanning this field emitted 1,515
+    // Medium-severity "PII Hit" findings — one per installed package, every one the same distro
+    // mailing list. That is noise that buries a genuine hit, the exact harm the gateway's
+    // false-positive discipline (§10.1) exists to prevent.
+    //
+    // Operator-supplied keyword and regex lists still scan these fields: an investigator who
+    // deliberately searches for a vendor or an address must still find it. Only the built-in
+    // "find the suspect's personal data" engine is held back.
+    private static readonly HashSet<string> PiiExemptFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "publisher", "vendor", "maintainer", "signer",
+    };
+
     public async Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {
         var findings = new List<Fact>();
@@ -51,6 +68,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
         var suppressedCount = 0;
         var yaraCandidates = new List<(string Path, string Md5OrSha256, HashAlgoKind Algo)>();
+        var piiExemptFieldsSkipped = 0;
 
         foreach (var fact in context.Facts)
         {
@@ -75,10 +93,17 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                         findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, list.Severity));
                 }
 
-                foreach (var hit in PiiEngine.FindMatches(fieldName, value))
+                if (PiiExemptFields.Contains(fieldName))
                 {
-                    var severity = hit.ChecksumValid ? Severity.High : Severity.Medium;
-                    findings.Add(BuildPiiFinding(fact, fieldName, hit, severity));
+                    piiExemptFieldsSkipped++; // counted and disclosed below, never silent
+                }
+                else
+                {
+                    foreach (var hit in PiiEngine.FindMatches(fieldName, value))
+                    {
+                        var severity = hit.ChecksumValid ? Severity.High : Severity.Medium;
+                        findings.Add(BuildPiiFinding(fact, fieldName, hit, severity));
+                    }
                 }
             }
 
@@ -126,6 +151,15 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var newHits = findings.Count - findingsBefore;
             if (newHits > 0)
                 context.Progress.ReportHits(newHits);
+        }
+
+        if (piiExemptFieldsSkipped > 0)
+        {
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Keyword/Hash: the built-in PII engine skipped {piiExemptFieldsSkipped} software-provenance " +
+                $"field(s) ({string.Join(", ", PiiExemptFields.OrderBy(f => f, StringComparer.Ordinal))}) — these name " +
+                "the software author/vendor, not the suspect, and matching them emits one finding per installed " +
+                "package. Operator-supplied keyword and regex lists still scanned these fields in full.");
         }
 
         if (suppressedCount > 0)

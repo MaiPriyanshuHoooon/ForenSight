@@ -14,8 +14,8 @@ gateway" means it needs its own review and stop-phrase.
 
 | # | What | Why it is table stakes | Gate |
 |---|---|---|---|
-| X1 | **NSRL known-good at scale** (`#4-1`, CAPABILITY-GAPS P1) | Known-good suppression is *how* triage gets fast — it turns 500 GB into a reviewable set on-scene. RDS Modern Minimal is **72.8M SHA-256**; `HashsetLoader` caps at 5M / 256 MB in memory, **14× over**. FTK KFF, X-Ways, Autopsy and EnCase all consume NSRL and none load it into RAM. Also blocks §17 "ship the databases" from ever completing. | none (mmap store + RDSv3 extractor) |
-| X2 | **`--target` still reports the examiner's machine** (`core-1`, `#7-2`) | Point at seized media and Live/IoC still lists **your** processes and network, and Lab Mode prints **your** RAM size. That is wrong evidence in a report that names a case number. | none |
+| ~~X1~~ | ✅ **DONE 2026-08-19 — NSRL known-good at scale** (`#4-1`, CAPABILITY-GAPS P1) | Known-good suppression is *how* triage gets fast — it turns 500 GB into a reviewable set on-scene. RDS Modern Minimal is **72.8M SHA-256**; `HashsetLoader` caps at 5M / 256 MB in memory, **14× over**. FTK KFF, X-Ways, Autopsy and EnCase all consume NSRL and none load it into RAM. Also blocks §17 "ship the databases" from ever completing. | none (mmap store + RDSv3 extractor) |
+| X2 | ⚠️ **DISCLOSED 2026-08-19 (behaviour unchanged) — `--target` still reports the examiner's machine** (`core-1`, `#7-2`) | Point at seized media and Live/IoC still lists **your** processes and network, and Lab Mode prints **your** RAM size. That is wrong evidence in a report that names a case number. | none |
 
 ---
 
@@ -56,20 +56,45 @@ first honest step is running what exists on a real Linux host — see `WINDOWS-V
 | # | What | Why it is table stakes | Gate |
 |---|---|---|---|
 | L1 | **journald compressed objects** | `JournaldParser` decodes **uncompressed objects only** and skips XZ/LZ4/ZSTD ones, because .NET ships no offline codec for them. journald compresses above a size threshold, so on a real systemd host the substantial messages are exactly the ones being dropped. Honestly disclosed, but it means the Linux log collector likely returns a fraction of the journal — the same silent-shortfall class as W2. | amend #15 |
-| L2 | **`LinuxOsMetricsCollector` has never executed** | Written (dpkg status, os-release, machine-id, DMI/sysfs, `/proc/mounts`, `/sys/bus/usb`, NetworkManager) and its tripwire test skips off-Linux, so today it proves nothing. Treat as unverified, not as working. | none |
+| ~~L2~~ | ✅ **DONE 2026-08-19 — `LinuxOsMetricsCollector` has now executed** | Written (dpkg status, os-release, machine-id, DMI/sysfs, `/proc/mounts`, `/sys/bus/usb`, NetworkManager) and its tripwire test skips off-Linux, so today it proves nothing. Treat as unverified, not as working. | none |
 | L3 | **ext4/xfs/btrfs deleted-file recovery depth** | `LinuxDeletedCollector` exists but the tier-1 depth on ext4 is the **jbd2 journal**, which retains recently-freed inode data. Without it Linux deleted recovery is much shallower than the macOS and NTFS paths. | amend #11 |
 | L4 | **Container artifacts (Docker/podman)** | Overlay2 layer contents, container configs and logs. Increasingly where the evidence actually lives on a Linux host, and not touched. | **NEW gateway** |
-| L5 | **Licence binding on real Linux hardware** (`lic-2` tail) | The sysfs ancestor walk to the usb_device's own `serial` was written 16 Aug and has **never run against a real `/sys`**. Only the pure path logic is fixture-tested. | none |
+| ~~L5~~ | ✅ **DONE 2026-08-19 — Licence binding on real Linux hardware** (`lic-2` tail) | The sysfs ancestor walk to the usb_device's own `serial` was written 16 Aug and has **never run against a real `/sys`**. Only the pure path logic is fixture-tested. | none |
 
 ---
 
 ## Suggested order
 
+**Closed 2026-08-19 — see `docs/CAPABILITY-GAPS.md` "P1 verification record" for the evidence:**
+
+- **X1 (NSRL)** — 72,877,109-entry `FSHIDX02` index built in constant memory; suppression proven on
+  macOS (3/3, unseeded), Windows (25/25) and Linux (25/25). NSRL coverage measured at 33.0% of
+  `C:\Windows\System32` and 61.4% of macOS `/usr/lib`.
+- **L2** — ran on real Ubuntu 26.04 aarch64: **3,040 facts** (1,515 dpkg packages, 8 USB devices,
+  OS install info, hardware footprint). It works. Running it also *found* a bug — see below.
+- **L5** — the sysfs walk resolved a real fingerprint via `/sys/block/nvme0n1/device/serial` and a
+  minted licence validated on the host. No longer fixture-only.
+- **X2** — confirmed real and now **disclosed**, not fixed: pointing `--target` at
+  `/Volumes/exFAT` still collects 483 processes / 66 sockets / 41 persistence items **from the
+  examiner's Mac**. The old wording ("a POINT-IN-TIME read of a running system") never said *whose*
+  system, which in a report headed with a case number reads as the target's. Live/IoC now states
+  plainly that those facts describe the examiner's workstation. **Open decision for the user:**
+  whether Live/IoC should instead REFUSE to run when `--target` is not the host. That changes
+  behaviour, so it was not done unilaterally.
+- **PII false-positive storm (new, found by L2)** — the built-in PII engine mined dpkg's
+  `Maintainer` field, emitting **1,515 Medium-severity "PII Hit" findings on one Ubuntu host**, all
+  `ubuntu-devel-discuss@lists.ubuntu.com`. Software-provenance fields (`publisher`, `vendor`,
+  `maintainer`, `signer`) are now exempt from the built-in engine and the skip count is disclosed;
+  operator-supplied keyword/regex lists still scan them in full. Verified: 3,040 facts → 1,525.
+
+---
+
+## Suggested order (remaining)
+
 1. **W1 (EVTX)** — biggest single hole in the product, and it is on the OS the tool is actually for.
 2. **W3 (ShellBags/UserAssist/BAM)** — cheapest high value on Windows; reuses hive access that works.
 3. **M1 (FSEvents)** — shipped code returning zero on every real Mac.
 4. **W2 (`$UsnJrnl`)** — same "ships and returns zero" class, on Windows.
-5. **X1 (NSRL)** — unblocks the whole "make triage fast" claim and the database shipment.
 6. **W5 (RAM acquirer)** — Windows memory capture is impossible until this is answered.
 
 W1, W5, M2, M3 and L4 each need a Gateway Review before any code.
