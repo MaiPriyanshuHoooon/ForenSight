@@ -32,7 +32,7 @@ NOT handled here, and not handleable by downloading:
   * keyword lists    - case/jurisdiction specific. Author them into keywords/ and keywords-regex/.
 """
 
-import argparse, csv, hashlib, heapq, io, pathlib, re, struct, subprocess, sys, zipfile
+import argparse, csv, datetime, hashlib, heapq, io, json, pathlib, re, struct, subprocess, sys, zipfile
 
 OUI_URL = "https://standards-oui.ieee.org/oui/oui.csv"
 BAZAAR_URL = "https://bazaar.abuse.ch/export/csv/full/"
@@ -360,6 +360,36 @@ def self_test():
     print("self-test OK")
 
 
+def write_manifest(out, entries):
+    """Persist what was provisioned, when, and from where — the dataset currency stamp.
+
+    The per-file SHA-256s were only ever printed to a terminal that scrolls away, which makes a
+    match un-reproducible after the fact: a report says a hashset matched, and nothing on the
+    medium records WHICH edition of that hashset it was. The footprint log already discloses each
+    file's hash at scan time, so this is the other half — the provenance side, written next to the
+    data it describes.
+
+    Merged, not overwritten: a run with --skip must not erase the entries it skipped.
+    """
+    path = out / "manifest.json"
+    existing = {}
+    if path.exists():
+        try:
+            for e in json.loads(path.read_text()).get("files", []):
+                existing[e["file"]] = e
+        except (ValueError, KeyError):
+            pass  # unreadable manifest is replaced, never a hard failure
+
+    stamped = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for e in entries:
+        if e:
+            existing[e["file"]] = {**e, "provisioned_utc": stamped}
+
+    payload = {"generated_utc": stamped, "files": sorted(existing.values(), key=lambda e: e["file"])}
+    path.write_text(json.dumps(payload, indent=2) + "\n")
+    print(f"  wrote {path}  ({len(payload['files'])} entries)")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out", default="./sidecar", help="sidecar root to write (default ./sidecar)")
@@ -394,6 +424,7 @@ def main():
     if args.nsrl_sqlite:
         manifest.append(provision_nsrl(out, args.nsrl_sqlite))
 
+    write_manifest(out, manifest)
     print("\nProvisioned. Copy this tree next to the ForenSight binary on the USB.")
     print("STILL MISSING (see module docstring): per-OS yara binary, keyword lists.")
 
