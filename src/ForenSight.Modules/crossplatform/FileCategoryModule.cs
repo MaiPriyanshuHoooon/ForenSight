@@ -69,6 +69,21 @@ public sealed class FileCategoryModule : ICollectorModule
         var knownBad = HashsetLoader.LoadKnownBadSizeIndex(context.SidecarBaseDirectory, Id, context.Footprint);
         var hashFacts = new List<Fact>();
 
+        // Known-good sets deliberately never trigger hashing (gateway §5 #7: they are "a lookup on
+        // already-computed hashes," never a reason to read a new file). The consequence is easy to
+        // miss and impossible to see in a report: with an NSRL index but NO known-bad set, nothing
+        // is hashed, so nothing can be suppressed, and the run looks identical to one where NSRL
+        // simply matched nothing. Say which it was.
+        if (!knownBad.AnySetLoaded && HashsetLoader.AnyKnownGoodSetPresent(context.SidecarBaseDirectory))
+        {
+            context.Footprint.Record(FootprintKind.Other, Id,
+                "File Categories: a known-good hashset is present but NO known-bad set is loaded, so no file " +
+                "was hashed this run — known-good sets never promote a file to a full-content read on their own " +
+                "(they suppress already-computed hashes). Known-good suppression therefore had nothing to act " +
+                "on: this run's zero suppressions mean 'nothing was hashed', NOT 'nothing matched'. Load a " +
+                "known-bad set alongside it to enable collection-time hashing.");
+        }
+
         if (knownBad.AnySetLoaded)
         {
             var candidates = categoryMatches

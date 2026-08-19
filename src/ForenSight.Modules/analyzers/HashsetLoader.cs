@@ -78,6 +78,12 @@ internal static class HashsetLoader
     /// can call it too — see <c>FileHashProvider</c>/<c>FileCategoryModule</c> in
     /// ForenSight.Modules (Common/Crossplatform).
     /// </summary>
+    /// <summary>Whether any known-good set (text or .hashidx) sits on the sidecar. Used only to
+    /// tell "nothing was hashed" apart from "nothing matched" in the footprint — it never changes
+    /// what gets read.</summary>
+    public static bool AnyKnownGoodSetPresent(string sidecarBaseDirectory) =>
+        SidecarPaths.ListFiles(Path.Combine(sidecarBaseDirectory, "hashsets", "known-good")).Count > 0;
+
     public static KnownBadSizeIndexResult LoadKnownBadSizeIndex(string sidecarBaseDirectory, string moduleId, FootprintLog footprint)
     {
         var dir = Path.Combine(sidecarBaseDirectory, "hashsets", "known-bad");
