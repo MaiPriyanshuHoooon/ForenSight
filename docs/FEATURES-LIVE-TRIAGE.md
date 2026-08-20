@@ -1,0 +1,1010 @@
+# ForenSight — Live Triage feature reference
+
+**Live Triage is the default mode.** It is what an investigator runs standing at a seized machine,
+on-scene, with minutes rather than hours. Everything in this document runs without `--lab`.
+
+For the heavy analysis tier, see [FEATURES-LAB-MODE.md](FEATURES-LAB-MODE.md).
+
+---
+
+## Table of contents
+
+- [How to read this document](#how-to-read-this-document)
+- [The shape of a scan](#the-shape-of-a-scan)
+- [What "Live Triage" actually means](#what-live-triage-actually-means)
+- **Collectors**
+  - [1. OS Artifacts — `crossplatform.osmetrics`](#1-os-artifacts--crossplatformosmetrics)
+  - [2. Browser Data — `crossplatform.browser`](#2-browser-data--crossplatformbrowser)
+  - [3. File Types — `crossplatform.filecategory`](#3-file-types--crossplatformfilecategory)
+  - [4. Encryption — `crossplatform.encryption`](#4-encryption--crossplatformencryption)
+  - [5. Live System — `crossplatform.liveioc`](#5-live-system--crossplatformliveioc)
+  - [6. Live Memory — `crossplatform.ramacquisition`](#6-live-memory--crossplatformramacquisition)
+  - [7. Deleted Files — `crossplatform.deletedfiles`](#7-deleted-files--crossplatformdeletedfiles)
+  - [8. Windows Live — `windows.artifacts`](#8-windows-live--windowsartifacts)
+  - [9. macOS Live — `macos.artifacts`](#9-macos-live--macosartifacts)
+  - [10. Linux Live — `linux.artifacts`](#10-linux-live--linuxartifacts)
+- **Analyzers**
+  - [11. Keyword Hits — `analyzers.keywordhash`](#11-keyword-hits--analyzerskeywordhash)
+  - [12. Encryption severity — `analyzers.encryption`](#12-encryption-severity--analyzersencryption)
+  - [13. Live IoC severity — `analyzers.liveioc`](#13-live-ioc-severity--analyzersliveioc)
+- [How modules combine](#how-modules-combine)
+- [What Live Triage deliberately does not do](#what-live-triage-deliberately-does-not-do)
+
+---
+
+## How to read this document
+
+Every module is described in the same six parts:
+
+| Heading | What it answers |
+|---|---|
+| **In plain language** | What this finds, explained to someone who is not an engineer |
+| **Technically** | What it actually reads, in the artefact's own vocabulary |
+| **Logic and algorithm** | The decision procedure — how raw bytes become a fact |
+| **Data flow** | Where the bytes come from and where they go |
+| **Per-OS behaviour** | Cross-platform first, then Windows / macOS / Linux specifics |
+| **Works with** | Which other modules consume or feed this one |
+
+A **module** is one registry entry — one checkbox in the GUI, one `-m` id on the CLI. A
+**sub-module** (called a *sub-artifact* in the code and the report) is one named evidence type
+inside it, e.g. `USB Device History` inside `crossplatform.osmetrics`. The report's navigation is
+built from these names automatically, so what you read here is exactly what you see in the report.
+
+---
+
+## The shape of a scan
+
+```
+   ┌──────────────┐
+   │ TARGET SYSTEM│   read-only, always
+   └──────┬───────┘
+          │  raw bytes, OS APIs, argument-array child processes
+          ▼
+   ┌──────────────┐
+   │  COLLECTORS  │   emit FACTS only — never a severity, never a judgement
+   └──────┬───────┘
+          │  Fact { ModuleId, SubArtifact, Classification, Fields{}, Severity = null }
+          ▼
+   ┌──────────────────────────┐
+   │ EPHEMERAL SQLITE STORE   │   in-memory / temp-scoped, wiped when the process exits
+   └──────┬───────────────────┘
+          │  every fact, every field
+          ▼
+   ┌──────────────┐
+   │  ANALYZERS   │   OS-agnostic; read facts + local sidecar lists; assign SEVERITY
+   └──────┬───────┘
+          │  new Fact rows, this time WITH a Severity
+          ▼
+   ┌──────────────────────────┐
+   │ NOISE CLASSIFIER → BUDGET│   tags stale/noisy rows, caps per-sub-artifact volume
+   └──────┬───────────────────┘
+          ▼
+   ┌──────────────────────────────────────────────┐
+   │ <--output>/<case-number>/                    │
+   │   facts.json      the complete record        │
+   │   footprint.json  every side effect caused   │
+   │   report.html     the self-contained exhibit │
+   └──────────────────────────────────────────────┘
+```
+
+**The one-way rule.** Data moves left to right and never back. A collector cannot ask an analyzer
+anything, and an analyzer cannot touch the target. This is not stylistic — it is what lets the tool
+state, and a court accept, that the scoring logic never influenced what was collected.
+
+**The case folder.** Everything a run writes lands in `<--output>/<case-number>/`. Re-running the
+same case number nests the new run under a `run-<UTC-timestamp>` sub-folder instead of overwriting,
+so a completed exhibit is never destroyed by a repeat scan.
+
+---
+
+## What "Live Triage" actually means
+
+Live Triage is defined by what it **refuses to do**, not by a time limit:
+
+- **No file-body reads outside a bounded sample.** Content extraction, OCR and deep document
+  parsing are Lab-only. Live Triage reads metadata, headers and first blocks.
+- **No deep recovery.** Carving unallocated space, deleted-SQLite-record recovery and full `$MFT`
+  super-timelines are Lab-only.
+- **Row caps on every database query.** A browser history with 400,000 rows returns the cap, not
+  all of it, and the cap is disclosed. Live Triage is a lead-generation pass, not a reconstruction.
+- **Targeted enumeration, never a crawl.** Every collector goes straight to known artefact
+  locations. Nothing walks a whole disk.
+
+The consequence worth understanding: **`--target` is not a folder to scan.** Most Live Triage
+modules ignore it entirely and read fixed OS locations instead, because that is where the evidence
+lives. `--target` identifies the volume/scope; it is not a search root.
+
+---
+
+## 1. OS Artifacts — `crossplatform.osmetrics`
+
+> Gateway Review #1 · `docs/gateways/os-artifacts-metrics.md` · every OS
+
+### Sub-modules
+
+| Sub-artifact | What it establishes |
+|---|---|
+| `OS Install Info` | Which OS, which build, installed when — the baseline every timestamp is judged against |
+| `User Accounts` | Who has an account on this machine |
+| `Recently Logged-On Users` | Who actually used it, and when |
+| `Installed Applications` | What software is present |
+| `Hardware Footprint` | Machine identity — serial, model, UUID |
+| `USB Device History` | Which removable devices were ever attached |
+| `Saved Wi-Fi Networks` | Which networks this machine has joined |
+| `Mapped Network Drives` | Which shares it reaches |
+
+### In plain language
+
+This is the machine's identity card. Before any finding means anything, you need to know whose
+computer this is, who used it, what was installed, and what was plugged into it. A photo on a disk
+is evidence only once you can say which machine it was on and who was logged in.
+
+`USB Device History` is the one investigators reach for most: it survives the device itself being
+gone. A USB stick attached two years ago and never seen again still leaves its serial number here.
+
+### Technically
+
+One registry-visible parent module fanning out to three per-OS sub-collectors. The registry, CLI and
+GUI only ever see the single id `crossplatform.osmetrics`; the OS routing is internal.
+
+### Logic and algorithm
+
+1. Detect host OS at runtime (never at build time).
+2. Dispatch to the matching sub-collector.
+3. Each sub-artifact runs **independently**, wrapped so one failure cannot take down the others.
+4. A failure is recorded as a footprint entry naming the sub-artifact and the reason — never a
+   silent empty result, and never a thrown exception.
+
+That third point is the whole fault model: a Full Disk Access denial on one artefact costs you that
+artefact and nothing else.
+
+### Data flow
+
+```
+runtime OS detect → per-OS sub-collector → OS API / config file / argument-array child process
+                  → parse → Fact(SubArtifact = "USB Device History", Fields{...}) → store
+```
+
+### Per-OS behaviour
+
+**Cross-platform (identical everywhere).** The module id, the sub-artifact names, the fact shape,
+and the fault-isolation model. A report from a Windows scan and a report from a Linux scan have the
+same navigation tree.
+
+**Windows.** Registry-driven. `SYSTEM\ControlSet00x\Enum\USBSTOR` yields USB vendor/product/serial
+with the key's last-write time as an attach-recency proxy; `SYSTEM\MountedDevices` maps devices to
+drive letters; the Uninstall keys yield installed applications.
+
+**macOS.** Argument-array CLI shell-out to `system_profiler`, `scutil`, `dscl`, `networksetup` and
+`security` — each child process recorded in the footprint log. Native IOKit reads are a deferred
+optimisation, not v1 scope. Some artefacts need Full Disk Access; a denial degrades that one
+sub-artifact with the grant-FDA guidance attached.
+
+**Linux.** Direct config and `sysfs` file reads — **no** `dpkg`, `nmcli` or `lsusb` shell-out at
+all. This is deliberately below the footprint budget the open-source baseline (UAC) accepts: no
+child PID, no process-accounting entry, nothing for the target's own audit log to record beyond an
+`open()`. User accounts and logon history are deliberately *not* collected here because
+`linux.artifacts` already reads `passwd`/`group`/`wtmp` — a second copy would double-count.
+
+### Works with
+
+Feeds `analyzers.keywordhash`, which scans every string field. Note the deliberate carve-out: the
+built-in PII engine skips `publisher`, `vendor`, `maintainer` and `signer` fields. On a real Ubuntu
+host all 1,515 dpkg packages carry the same distro mailing-list address, which would otherwise emit
+1,515 identical "PII Hit" findings. Operator-supplied keyword lists still scan those fields.
+
+---
+
+## 2. Browser Data — `crossplatform.browser`
+
+> Gateway Review #2 · `docs/gateways/browser-artifacts.md` · every OS
+
+### Sub-modules
+
+| Sub-artifact | Live Triage | Notes |
+|---|---|---|
+| `Browsing History` | ✅ | URL, title, visit count, last visit |
+| `Downloads` | ✅ | Source URL, target path, bytes received — the provenance chain |
+| `Bookmarks` | ✅ | Deliberate saves, not incidental visits |
+| `Search Terms` | ✅ | What was typed, separate from what was visited |
+| `Cookies (Metadata)` | ✅ | Host, name, expiry — **never values** |
+| `Autofill (Metadata)` | ✅ | Field names — **never values** |
+| `Saved Logins (Metadata)` | ✅ | Origin and username — **never passwords** |
+| `Open Tabs / Sessions` | ✅ | What was on screen at seizure |
+| `Top Sites` | ✅ | The browser's own frequency ranking |
+| `Cache (Metadata)` | ✅ | Entry metadata only |
+| `Extensions` | ✅ | Installed add-ons, including wallet extensions |
+| `Recoverability Disclosure` | ✅ | States what was *not* recoverable and why |
+| `Deleted History (Recovered)` | ❌ Lab only | See the Lab document |
+
+### In plain language
+
+Where the person went, what they searched for, what they downloaded and what was open when the
+machine was seized. In most investigations this is the single richest module.
+
+The metadata-only boundary is deliberate and worth stating to a court: ForenSight records *that* a
+saved login exists for a site and *which username*, never the password. Same for cookies and
+autofill. The existence of the credential is the evidence; the credential itself is not needed and
+carries real risk if extracted.
+
+### Technically
+
+A parent module fanning out to three sub-collectors: the **Chromium family** (Chrome, Edge, Brave,
+Opera, Opera GX, Vivaldi — one on-disk format, six profile roots), **Firefox**, and **Safari**
+(macOS-only, internally OS-gated).
+
+### Logic and algorithm
+
+The hard problem here is not parsing — it is **opening a live database without touching it**.
+
+1. **Profile discovery.** Chromium: enumerate `Local State` and the profile directories under the
+   per-browser root. Firefox: parse `profiles.ini`. Safari: the fixed `~/Library/Safari` location.
+2. **Safe acquisition.** For each SQLite store:
+   - If the database is **closed and checkpointed** → open `immutable=1`, read-only. No write, no
+     lock, no journal.
+   - If the database is **live and in WAL mode** → copy the main file plus its `-wal` and `-shm`
+     siblings into an ephemeral scratch directory and open the copy. **Never** a read-write open of
+     the on-target path, and never a stray `-wal`/`-shm` left behind next to the source.
+3. **Parse.** `Microsoft.Data.Sqlite` + `System.Text.Json` for Chromium; the same for Firefox plus
+   Mozilla LZ4 (`sessionstore.jsonlz4`) decoded in-process. Safari's binary plists and
+   `Cookies.binarycookies` are decoded in-process — no `plutil` shell-out.
+4. **Cap.** Every SQL query carries a row cap, and the cap is disclosed in the footprint.
+5. **Normalise.** Chromium's WebKit epoch, Firefox's microsecond epoch and Safari's Mac-absolute
+   epoch all become one UTC field, so a timeline across three browsers is directly comparable.
+
+### Data flow
+
+```
+profile roots → safe-open (immutable | scratch-copy) → SQL / plist / LZ4 parse
+              → epoch normalisation → Fact(SubArtifact = "Browsing History", ...) → store
+              → analyzers.keywordhash scans url/title/search_term for PII + keywords
+```
+
+### Per-OS behaviour
+
+**Cross-platform.** Acquisition and parsing code is byte-identical on every OS — only profile-root
+resolution differs, which is why this is one file rather than three near-duplicate per-OS stubs.
+
+**Windows.** Profile roots under `%LOCALAPPDATA%` / `%APPDATA%`. Chromium's `Login Data` values are
+DPAPI-encrypted; metadata-only means that never matters.
+
+**macOS.** Roots under `~/Library/Application Support`. **Safari is macOS-only** and needs Full Disk
+Access — a TCC denial surfaces per sub-artifact with grant guidance rather than failing the module.
+*Verified on this host: with FDA granted, Safari contributed 10,063 facts; without it, zero.*
+
+**Linux.** Roots under `~/.config` and `~/.mozilla`. No Safari. Snap and Flatpak installs place
+profiles under `~/snap/...` and `~/.var/app/...`; these are additional candidate roots, not a
+different code path.
+
+### Works with
+
+The largest single feeder into `analyzers.keywordhash` — `url`, `title` and `search_term` are where
+PII and keyword hits mostly come from. **Important interaction:** because browser URLs are dense
+with long digit runs, `url`, `uri`, `origin_url`, `source_url` and any field ending `_url` are on
+the PII engine's phone/card denylist. Without that gate a single history table produces tens of
+thousands of phantom "phone numbers".
+
+---
+
+## 3. File Types — `crossplatform.filecategory`
+
+> Gateway Review #3 · `docs/gateways/file-category.md` · every OS
+
+### Sub-modules
+
+Sub-artifacts are the **catalog categories** themselves, so the report's navigation picks up a new
+category automatically when the catalog gains one:
+
+`Crypto Wallet Files` · `Crypto Wallet Apps` · `Cloud-Sync` · `Dark-Web Apps` · `P2P Apps` ·
+`VPN Apps` · `Messaging Apps` · `Encryption & Anti-Forensics` · `Gaming Apps` ·
+`Virtual Machine Apps` · `Virtual Machine Disk Files` · plus `File Hash` and the encryption
+file-triage sub-artifacts described in §4.
+
+### In plain language
+
+Answers "what kind of machine is this?" in one pass. Tor Browser installed, a VeraCrypt container,
+a Bitcoin wallet, a torrent client, a VPN — each is a fact about how the machine was used, and
+together they characterise it in seconds.
+
+Presence is the evidence. The tool records that Tor Browser exists at a path; it does not open it.
+
+### Technically
+
+A single-pass, targeted, parallel walk driven by an **embedded JSON catalog**. Three rule types:
+
+| Rule type | Matches on | Example |
+|---|---|---|
+| `path` | A directory existing at a location | `/Applications/Tor Browser.app` |
+| `filename` | A file mask inside a location | `wallet.dat`, `UTC--*` |
+| `signature` | Magic bytes, as a **Stage-2 confirm** | Berkeley DB `0x00053162` at offset 12 |
+
+### Logic and algorithm
+
+1. **Resolve roots.** Each rule's `root` is `home`, `system` or `removable`, resolved through
+   `Environment.GetFolderPath(SpecialFolder.*)` — never a hardcoded path.
+2. **Filter by OS.** Rules carry an `os` field; non-matching rules are dropped before the walk.
+3. **Group by walk shape.** Rules sharing a directory, recursion flag and entry kind are merged
+   into one `WalkTarget`, so a directory is enumerated **once** no matter how many rules want it.
+   This is the reason the pass is fast.
+4. **Bounded depth.** Recursion is depth-capped. Nothing crawls a whole disk.
+5. **Stage-2 signature confirm.** A name or path match may be confirmed by reading a small header.
+   Only candidates that already matched by name get a body read — never every file.
+6. **Removable intake.** Mounted removable volumes are walked for `removable`-rooted rules.
+7. **Scope disclosure.** The footprint records how many catalog roots resolved, how many existed
+   and were searched, and — explicitly — that `--target` is **not** walked by this module.
+
+### Data flow
+
+```
+embedded catalog JSON → OS filter → root resolution → grouped bounded walk
+                      → name/path match → optional Stage-2 magic confirm
+                      → Fact(SubArtifact = category) → store
+                      → [known-bad hashset present?] → File Hash promotion → analyzers.keywordhash
+```
+
+### Per-OS behaviour
+
+**Cross-platform.** The walk engine itself is genuinely OS-independent. Only root resolution differs.
+
+**Windows.** `%APPDATA%`/`%LOCALAPPDATA%` app data, `Program Files` installs.
+**macOS.** `/Applications/*.app` bundles, `~/Library/Application Support` containers.
+**Linux.** `~/.config`, `~/.local/share`, `/opt`, and `/usr/share/applications/*.desktop` entries.
+
+### Works with
+
+- **`crossplatform.encryption`** — the §9.2 file-triage stage *rides this walk* rather than doing a
+  second one. See §4.
+- **`analyzers.keywordhash`** — when a known-bad hashset is on the sidecar, category-matched files
+  are promoted to a full-content read for MD5/SHA-256, producing `File Hash` facts which the hash
+  tier then matches. **No hashset on the sidecar means no hashing happens at all** — the promotion
+  is demand-driven, not unconditional.
+
+---
+
+## 4. Encryption — `crossplatform.encryption`
+
+> Gateway Review #5 · `docs/gateways/encryption-fde.md` · **high-risk, individually gated** · every OS
+
+### Sub-modules
+
+| Sub-artifact | Source |
+|---|---|
+| `FDE Volume State` | The OS's own full-disk-encryption status query |
+| `Volume Header Signature` | A raw first-sector read of each volume |
+| `Running Encryptor Process` | The live process table against a signature dictionary |
+| `EFS Encrypted File` | Windows `FileAttributes.Encrypted`, metadata only |
+| `Archive Encryption` | ZIP general-purpose flag bit 0, header bytes only |
+| `Potential Encrypted Container` | Shannon entropy over a first-block sample |
+| `BitLocker Recovery Key` | Opt-in, Windows, elevated — reads a real secret |
+
+### In plain language
+
+Answers the question that decides whether the machine can be seized powered-off: **is this disk
+encrypted, and is it unlocked right now?** A running machine with FileVault or BitLocker active is
+readable while it is on and a brick once it is shut down. That is a decision the investigator must
+make on-scene, in the first minute, which is why this fires *before* deep traversal.
+
+It also flags files that look like encrypted containers — a 6 GB file with no recognisable format
+and near-perfect randomness is a VeraCrypt volume until proven otherwise.
+
+### Logic and algorithm
+
+Three **independent** detection surfaces run at launch, because each one alone has a blind spot:
+
+1. **OS state query** — `manage-bde -status` (Windows), `fdesetup status` + `diskutil apfs list`
+   (macOS), `lsblk -f` + `/etc/crypttab` (Linux). *Catches mounted-and-unlocked FDE, which the
+   on-disk signature misses entirely* — an unlocked volume's sectors look like plain NTFS/APFS.
+2. **Raw first-sector signature read** — LUKS is `"LUKS"` + `0xBA 0xBE` at offset 0; BitLocker's
+   NTFS-shaped boot sector carries OEM-ID `-FVE-FS-` at offset 3 where plain NTFS shows `NTFS␣␣␣␣`.
+   *Catches dismounted on-disk FDE, which the OS query misses.*
+3. **Process enumeration** against an encryptor-signature dictionary (`veracrypt`, `truecrypt`,
+   `cryptsetup`, `bestcrypt`, `cipher`, `gpg-agent`, …).
+
+The **file triage** stage (opt-in, `--encryption-file-triage`) then layers onto the File Category
+walk — it never does its own:
+
+- **EFS bit** — read from directory metadata already in hand. No body read, no `atime` touch, no
+  size gate.
+- **Archive encryption** — ZIP general-purpose flag bit 0 from the local file header. The password
+  is never attempted and the archive is never decrypted.
+- **Entropy heuristic** — for unclassified residue only: `size ≥ 5 MiB` **and** `size % 512 == 0`
+  **and** no recognised container magic **and** Shannon entropy of the first 4 KB `> 7.7`.
+
+That conjunction is the whole precision story. Entropy alone flags every compressed file on the
+disk; the alignment and size gates cut it to things shaped like a volume.
+
+### Data flow
+
+```
+launch → OS state query ─┐
+       → raw sector read ─┼→ neutral Facts → store → analyzers.encryption assigns severity
+       → process table   ─┘
+File Category walk → unclassified residue → 4 KB sample → entropy → Fact
+```
+
+### Per-OS behaviour
+
+**Windows.** BitLocker via `manage-bde`; EFS bit is Windows-only in effect; `--bitlocker-recovery-key`
+reads the protector the OS already holds — opt-in, elevated, and disclosed in both the footprint and
+the report because it extracts a genuine secret.
+**macOS.** FileVault via `fdesetup status` and `diskutil apfs list`.
+**Linux.** LUKS via `lsblk -f` and `/etc/crypttab`.
+
+### Works with
+
+`analyzers.encryption` is the severity half — the collector emits neutral state, the analyzer maps
+it. `Active Full-Disk Encryption` maps to **Critical-FDE**, a distinct finding class on the same
+fourth UI tier as Critical-CSAM, never a fifth tier.
+
+---
+
+## 5. Live System — `crossplatform.liveioc`
+
+> Gateway Review #6 · `docs/gateways/live-ioc.md` · every OS
+
+### Sub-modules
+
+`Process Snapshot` · `Network Connections` · `Persistence` · `Connected Devices (ARP)` ·
+`Firewall` · `Binary Integrity` · `Saved Wi-Fi Networks` · `Saved Wi-Fi Passwords` (opt-in) ·
+`Wi-Fi Networks (Visible)` · `Mapped Network Drives` · `External IP` (opt-in) ·
+`Desktop Screenshot` (opt-in) · `C2 Endpoint Match`
+
+### In plain language
+
+A photograph of the machine as it is running. What is executing, what it is talking to, what starts
+automatically, what else is on the network. All of it disappears the moment the machine is powered
+off, which is why it is captured first.
+
+`Binary Integrity` is the quiet one: it checks whether a running program's file header matches what
+its extension and location claim. A "PDF" executing from a temp directory is not a PDF.
+
+### Logic and algorithm
+
+1. **Process table** — PID, PPID, image path, command line, user, start time.
+2. **Socket table** — local and remote endpoints, state, owning PID.
+3. **Socket→PID join** — the part that makes the data useful. On Linux this is a pure metadata
+   read: `/proc/net/{tcp,tcp6,udp,udp6}`'s inode column matched against every `/proc/<pid>/fd/*`
+   symlink target. No P/Invoke, no shell-out.
+4. **Persistence enumeration** — autostart entries as they exist on disk.
+5. **ARP cache** read passively. With `--active-network-sweep`, one UDP datagram is sent per
+   candidate host on eligible /24-or-narrower interfaces to make the host's own stack ARP-resolve
+   them, then the cache is re-read. **This emits packets other machines can see**, so the subnets
+   and datagram count are disclosed in the footprint. Skipped in Lab Mode.
+6. **Binary header vs. extension** comparison per running image.
+
+### Data flow
+
+```
+/proc | libproc/CLI | Win32 → parse → socket↔PID join → neutral Facts → store
+   → analyzers.liveioc matches image hashes against known-bad + endpoints against the ioc/ sidecar
+```
+
+### Per-OS behaviour
+
+**Cross-platform.** Sub-artifact names and fact shape are identical on all three.
+
+**Windows.** Native API and interop for the process and socket tables.
+**macOS.** *The only hardware-verified path* (the development host). Argument-array `lsof -i -n -P`,
+`netstat -anv`, `ps` and `arp` as the disclosed fallback. `libproc` P/Invoke is deliberately **not**
+shipped in v1: its struct layouts are version-sensitive native memory reads, and a wrong field
+offset on a forensic tool corrupts evidence silently rather than degrading cleanly.
+**Linux.** Pure `/proc` reads for every core surface.
+
+Windows and Linux are fixture-tested real code behind the same runtime OS gate, and are labelled as
+such in their own source files. **This document does not claim a real-hardware run happened on
+Windows or Linux.**
+
+### Works with
+
+`analyzers.liveioc` scores it, reusing the *same* `hashsets/known-bad` and `known-good` sidecar
+folders as the file engine — a malicious hash is a malicious hash whether it is found on disk or as
+a running process image. A known-bad image hash **currently running**, or an **ESTABLISHED** socket
+to a known-bad endpoint, maps to Critical-IoC. A dormant on-disk-only match stays High.
+
+---
+
+## 6. Live Memory — `crossplatform.ramacquisition`
+
+> Gateway Review #7 · `docs/gateways/ram-acquisition.md` · **high-risk, individually gated** · opt-in only
+
+### Sub-modules
+
+`Hardware Memory` · `Memory Statistics` · `Memory Pressure` · `Swap Usage` ·
+`Process Memory Footprint` · `Process Memory Map` · `RAM Capture Manifest`
+
+### In plain language
+
+Captures what is in RAM — encryption keys, decrypted documents, chat windows, anything that exists
+only while the machine is on.
+
+**This is the one module that cannot be zero-footprint.** On Windows and Linux, capturing physical
+memory requires loading a driver or kernel module into the target. ForenSight does not pretend
+otherwise: every step is written into the footprint log, and honest disclosure is this module's
+governing rule rather than an afterthought.
+
+### Logic and algorithm
+
+Capture-only. It emits the image plus **neutral manifest facts** — no verdict, no dump parsing.
+Analysing the image is deliberately out of scope.
+
+| OS | Mechanism | Footprint |
+|---|---|---|
+| **Windows** | Vendored acquirer (DumpIt) | Loads a signed kernel driver — disclosed |
+| **Linux** | Vendored AVML / LiME | Loads a kernel module — disclosed |
+| **macOS** | **Logical volatile state only** | No driver, no module |
+
+The macOS case deserves the detail because it is a genuine ceiling, not a shortcut: **a full
+physical RAM bitstream is not achievable on Apple Silicon** under SIP and Secure Boot. This is an
+industry-wide limit — Volexity Surge and Cellebrite Digital Collector fall back the same way.
+ForenSight collects memory-relevant live state instead (`vm_stat`, `memory_pressure`,
+`sysctl vm.swapusage`, `system_profiler SPHardwareDataType`, a memory-sorted process table) **and
+separately emits an explicit "physical unsupported" fact** so the report never implies an image was
+taken when it was not.
+
+### Data flow
+
+```
+--capture-ram → capacity check → destination check (must be --output / external media)
+   → acquirer spawn (arg array) → image written OFF-target → SHA-256 → manifest Fact
+```
+
+**The image is written only to `--output` or external media, never to the target disk.** This is
+locked, not configurable.
+
+### Works with
+
+Nothing consumes the image in v1. `Process Memory Footprint` facts are ordinary facts and are
+scanned by `analyzers.keywordhash` like any other — which is precisely why fields ending `_bytes`
+are on the PII denylist. Without that rule, `physical_ram_bytes = 8589934592` is reported as a
+telephone number.
+
+---
+
+## 7. Deleted Files — `crossplatform.deletedfiles`
+
+> Gateway Review #11 · `docs/gateways/deleted-file-recovery.md` · every OS
+
+### Sub-modules (Live Triage tier)
+
+| Sub-artifact | Tier |
+|---|---|
+| `Trash` / `Recycle Bin` | Live — pure managed parsing, no elevation |
+| `Recoverability Disclosure` | Live — states what was *not* recoverable and why |
+| `NTFS $MFT (Deleted)` | Elevated raw read |
+| `APFS Snapshot (Deleted)` | Elevated raw read |
+| `ext4 Journal (Deleted)` | Elevated raw read |
+
+### In plain language
+
+What was deleted, when, and from where. Deletion is rarely destruction: the Recycle Bin keeps the
+original path and deletion time, and even after that is emptied the filesystem's own bookkeeping
+remembers the entry for a while.
+
+### Logic and algorithm
+
+**Trash tier** (no elevation, safe on-scene):
+
+- **Windows** — `<vol>\$Recycle.Bin\{SID}\$I*` metadata files paired with their `$R*` content
+  siblings. Yields original path, deletion time, size.
+- **Linux** — XDG `~/.local/share/Trash/{files,info}`, `.trashinfo` metadata.
+- **macOS** — `~/.Trash`, filename/size/mtime only. **macOS keeps no original-path metadata
+  alongside a trashed file.** That limitation is disclosed rather than faked — you get the filename,
+  not where it came from.
+
+**Raw tier** (elevated, per-filesystem):
+
+- **NTFS** — read `\\.\C:`, parse FILE records whose in-use flag is **clear**. Emits filename, MACB
+  times from `$STANDARD_INFORMATION`, size, resident `$DATA` content inline, and the non-resident
+  data-run cluster list. Raw sector reads are *required* here (`$MFT` is OS-locked) and conveniently
+  satisfy the no-`atime` rule.
+- **APFS** — walk container → container-omap → volume superblock → FS-tree, then diff
+  snapshot-vs-live. **On a FileVault volume this reads ciphertext** — disclosed, not faked.
+- **ext4** — ext4 zeroes a deleted inode's extent tree in the *live* inode, so live-inode undelete
+  fails outright. The **jbd2 journal** retains recent copies of the inode-table blocks, so parsing
+  the journal recovers the inode number, size, MACB times including `i_dtime`, and the extent
+  cluster list. Directory blocks captured in the journal are scanned to re-link filenames.
+
+### Data flow
+
+```
+Trash structures ──────────────→ managed parse ─┐
+raw device (elevated) → FS-tree walk ───────────┼→ Facts → store
+                                                └→ Recoverability Disclosure Fact
+```
+
+The **Recoverability Disclosure** sub-artifact exists because "nothing found" and "could not look"
+are different results, and a report that cannot tell them apart is not evidence.
+
+### Works with
+
+`crossplatform.carving` (Lab) is the tier below this one: when metadata is gone entirely, carving
+recovers bodies with no names. Deleted-file recovery produces the cluster list; carving extracts it.
+
+---
+
+## 8. Windows Live — `windows.artifacts`
+
+> Gateway #15 phase-1a/1b · `docs/gateways/filesystem-system-artifacts.md` · **Windows only**
+
+### Sub-modules
+
+| Sub-artifact | Source | Tells you |
+|---|---|---|
+| `Prefetch` | `C:\Windows\Prefetch\*.pf` | What ran, how often, when, and what it loaded |
+| `Amcache` | `Amcache.hve` | Program presence with SHA-1 |
+| `Shimcache` | `SYSTEM` hive `AppCompatCache` blob | Executables the OS saw, even unrun |
+| `Run Keys` | `SOFTWARE` + every `NTUSER.DAT` | Autostart persistence |
+| `USB Device History` | `SYSTEM\...\Enum\USBSTOR` | Attached removable devices |
+| `Mounted Devices` | `SYSTEM\MountedDevices` | Device → drive-letter mapping |
+| `LNK Files` | `%APPDATA%\...\Recent\*.lnk` | Files opened, incl. from removed media |
+| `JumpList (AutomaticDestinations)` | OLE2/CFB containers | Per-application recent files |
+| `JumpList (CustomDestinations)` | Concatenated shell-link records | Application-pinned items |
+
+### In plain language
+
+Windows keeps unusually good records of what was run and what was opened, largely for performance
+reasons. Prefetch exists to make programs start faster; it also happens to be a near-complete
+execution log. LNK files and JumpLists record files opened from a USB stick — **and survive the
+stick being gone**, embedding its volume serial and label.
+
+### Logic and algorithm
+
+- **Reads hive *files*, not the live registry.** `RunKeysCollector` parses `SOFTWARE` and each
+  user's `NTUSER.DAT` directly off disk. This works dead-box, bypasses any lock, and needs no live
+  registry. (The live-registry surface is covered separately, and differently, by
+  `crossplatform.liveioc`.)
+- **Prefetch parsing** is delegated to Eric Zimmerman's `Prefetch` library (MIT) — no hand-rolled
+  `.pf` parser. Directory listing is a single non-recursive enumeration purely to discover
+  filenames; every file's **bytes** then go through the raw-volume-first reader.
+- **Shimcache** is a versioned **binary blob inside a registry value**, not a key tree, and is
+  hand-parsed with fail-closed bounds checking: an unrecognised version is **rejected outright,
+  never guessed at**.
+- **Amcache and Shimcache are separately fault-isolated** despite living in one source file — a
+  corrupt `Amcache.hve` must not take Shimcache down.
+- **Scheduled Tasks** are plain Task Scheduler XML, so `System.Xml.Linq` is the right tool.
+  `ComHandler`/`SendEmail`/`ShowMessage` action types are deliberately not decoded and are disclosed.
+
+**A disclosed deviation from the original brief:** it describes `MountedDevices` as living under
+`SOFTWARE\Microsoft\Windows NT\CurrentVersion\...`. On a real Windows install that key does not
+exist there — `MountedDevices` is a **root-level key of the SYSTEM hive**. The collector reads the
+real location and says so, rather than silently "fixing" the brief.
+
+### Works with
+
+Feeds the analyzers. Pairs with `windows.artifacts.lab` (`$MFT` super-timeline, `$UsnJrnl`) — see
+the Lab document.
+
+---
+
+## 9. macOS Live — `macos.artifacts`
+
+> Gateway #15 phase-2a · **macOS only**
+
+### Sub-modules
+
+| Sub-artifact | Source |
+|---|---|
+| `Persistence` | LaunchAgents/LaunchDaemons (user + global + `/System/Library`), login items, cron, emond |
+| `App Usage / Focus (knowledgeC.db)` | The app-usage and focus event store |
+| `Download Provenance (Quarantine)` | `QuarantineEventsV2` — where a downloaded file came from |
+| `Privacy Grants (TCC)` | Per-user and system `TCC.db` |
+| `Recent / MRU (Shared File List)` | Per-app `*.sfl2` |
+| `Shell Command History` | `.zsh_history`, `.bash_history`, `.python_history` |
+| `OS Install / Package Log` | `/var/log/install.log` |
+| `Gatekeeper Configuration` | `SystemPolicyConfiguration` |
+
+### In plain language
+
+macOS records app usage minute by minute in `knowledgeC.db`, and every downloaded file carries a
+quarantine record naming the URL it came from. Together those two answer "what were they doing, and
+where did this file come from" better than almost anything else on the platform.
+
+`Privacy Grants (TCC)` shows which apps were given camera, microphone or full-disk access — useful
+both as evidence and as a check on what the machine could observe.
+
+### Logic and algorithm
+
+- **SQLite artefacts** (`knowledgeC.db`, `QuarantineEventsV2`, `TCC.db`) use the *same* safe-open
+  idiom as Browser Artifacts: immutable read-only open on a closed DB, scratch-copy-then-open on a
+  live WAL-mode DB, never a read-write open of the on-target path.
+- **Epoch care.** `TCC.db`'s `last_modified` is a plain Unix epoch, **not** the Mac-absolute epoch
+  the other macOS SQLite artefacts use. Getting this wrong shifts timestamps by 31 years.
+- **zsh history** has two on-disk shapes depending on `EXTENDED_HISTORY`
+  (`: <epoch>:<duration>;<command>` vs. plain lines). Both are handled. zsh also "metafies" certain
+  bytes with an XOR quirk, which is real and distinct from `EXTENDED_HISTORY`.
+- **`*.sfl2`** are NSKeyedArchiver-wrapped, bookmark-encoded plists. A full Apple-bookmark decode is
+  out of Live-tier scope; what *is* cheaply and safely recoverable — every plain string object
+  inside the valid bplist container, including paths — is extracted, and the reduced fidelity is
+  **disclosed rather than silently skipped**.
+- **Persistence here is a different artefact class** from the `crossplatform.liveioc` persistence
+  scan. That one skips `/System/Library` as Apple-baseline noise for an on-scene quick look; this
+  one deliberately includes it, because the catalog asks for the full launchd surface.
+
+### The System/Data volume split — the trap on modern macOS
+
+Since Catalina, `/` is a read-only **System** volume and user data lives on a separate **Data**
+volume. Some paths are firmlinked back onto `/` and some are not:
+
+| Path | Reachable at `/` | On the Data volume |
+|---|---|---|
+| `.fseventsd`, `.Spotlight-V100`, `.DocumentRevisions-V100` | ❌ **no** | ✅ yes |
+| `/Users`, `/var/log/install.log`, `/Library/LaunchAgents`, TCC db, cron | ✅ (firmlinked) | ✅ yes |
+
+This is not academic: a collector reading `/.fseventsd` returns zero facts on **every** Catalina-or-
+later Mac while throwing no error and failing no test. `DriveInfo.GetDrives()` is also unreliable
+here — it omits `/System/Volumes/Data` *and* reports an unmounted `/Volumes/Macintosh HD`, matching
+neither the mount table nor reality.
+
+### Works with
+
+`macos.artifacts.lab` adds FSEvents — see the Lab document. Note that **FSEvents needs root, not
+just Full Disk Access**: `/System/Volumes/Data/.fseventsd` is mode `700`, owned by `root:wheel`, and
+FDA grants TCC exemptions rather than overriding POSIX permissions.
+
+---
+
+## 10. Linux Live — `linux.artifacts`
+
+> Gateway #15 phase-3a · **Linux only**
+
+### Sub-modules
+
+| Sub-artifact | Source |
+|---|---|
+| `Auth / Logons (wtmp/btmp/utmp)` | Fixed-layout glibc binary records |
+| `Auth / Logons (wtmpdb/lastlog2)` | The modern SQLite replacements |
+| `Last Login (lastlog)` | Fixed-size binary record per UID |
+| `Auth/Sudo Log` | `auth.log` (Debian) or `secure` (RHEL) |
+| `Shell Command History` | `.bash_history`, `.zsh_history`, `.python_history` |
+| `Persistence (systemd units)` | `/etc/systemd/system`, `~/.config/systemd/user`, `/lib` or `/usr/lib` |
+| `Persistence (cron)` | `/var/spool/cron/**`, `/etc/cron.d/*`, `/etc/crontab` |
+| `Persistence (rc.local)` | The legacy vector |
+| `Persistence (XDG autostart)` | `~/.config/autostart/*.desktop` |
+| `SSH Keys/Trust` | `authorized_keys`, `known_hosts`, `id_*` |
+| `Package History (dpkg/apt)` · `(dnf/yum)` · `(RPM database)` | Text logs + `rpmdb.sqlite` |
+| `Accounts (passwd/group)` · `Mount Config (fstab)` · `Recent Files (XBEL)` | Config files |
+
+### In plain language
+
+Who logged in, from where, what they typed, what starts at boot, and which machines this one trusts
+over SSH. On a server, `authorized_keys` and `known_hosts` are often the most valuable thing present
+— they map the lateral-movement graph.
+
+### Logic and algorithm
+
+- **`struct utmp` is a fixed layout whose *size varies by architecture*** — 384 bytes where
+  `__WORDSIZE_TIME64_COMPAT32 == 1` (x86-64, ppc64, s390x) and **400** where it is 0 (aarch64,
+  riscv64, loongarch64), which widens `ut_session`/`ut_tv` and moves `ut_tv`/`ut_addr_v6`. Both
+  layouts are handled. Assuming one produces plausible-looking garbage on the other, not an error.
+- **`rpmdb.sqlite`'s `Packages` table has exactly two columns** (`hnum`, `blob`). The blob is RPM's
+  own opaque binary header-tag-value record — the *same* format the legacy BerkeleyDB backend
+  stores. SQLite is just a different container for identical bytes, so one header parser serves both.
+- **SSH private keys are noted for presence only.** Files matching `id_*` without a `.pub` sibling
+  are never opened, encrypted or not. The evidentiary value is "a key exists for lateral movement",
+  not the key material, which is genuinely sensitive and out of scope. Key *type* comes from the
+  public sibling.
+- **Distro-family path variance** is handled by trying every candidate, not by detecting the distro.
+  A collector that branches on `/etc/os-release` breaks on a derivative; one that tries all known
+  paths does not.
+- **Only the current log file is read** — rotated `.1`/`.gz` siblings are not walked. Disclosed.
+
+### Works with
+
+`linux.artifacts.lab` adds journald and syslog — see the Lab document. Deliberately does **not**
+collect user accounts or logon history in `crossplatform.osmetrics`, to avoid double-counting.
+
+---
+
+## 11. Keyword Hits — `analyzers.keywordhash`
+
+> Gateway Review #4 · `docs/gateways/keyword-hash.md` · OS-agnostic
+
+### Sub-modules
+
+| Sub-artifact | Severity |
+|---|---|
+| `Keyword Hit` | Medium |
+| `Regex Hit` | Medium |
+| `PII Hit` | Medium, promoted to **High** on Stage-2 checksum success |
+| `Hash Match` | Per-set default (High unless the filename overrides it) |
+| `YARA Hit` | High — **Lab only** |
+
+### In plain language
+
+Everything collected gets read for things that matter: names and terms from the investigator's own
+word lists, personal data like emails and phone numbers, and files whose fingerprint is already
+known to be bad.
+
+### Technically
+
+**Zero target access by construction.** Its only inputs are facts already in the ephemeral store and
+local sidecar files on the tool's own media. It never touches the target and never touches the
+network. This is what lets scoring be re-run and audited without re-touching evidence.
+
+### Logic and algorithm
+
+For every fact, for every non-empty string field:
+
+**1. Keyword lists** — `<sidecar>/keywords/*.txt`, one term per line. `name.substr.txt` loads in
+substring mode; every other `*.txt` is whole-word. Terms compile into **one alternation regex per
+list**, so a 5,000-word list costs one pass, not 5,000.
+
+**2. Regex lists** — `<sidecar>/keywords-regex/*.txt`. Compiled **individually**, because user
+patterns may carry capture groups or backreferences that do not compose safely under alternation.
+Every pattern carries a hard match timeout; a timeout degrades that one pattern to "no match".
+
+> **Provisioning trap, learned the hard way.** Regex lists compile with `RegexOptions.IgnoreCase`
+> **forced**. A pattern like `\b[A-Z]{6}[A-Z0-9]{2}\b`, intended to match a SWIFT/BIC code, therefore
+> matches *every eight-letter word*. On a real scan of this machine that single pattern produced
+> **39,225 findings** — "Messages", "metadata", "Contents". Wrap case-sensitive patterns in
+> `(?-i:…)`. The corrected list produces 56.
+
+**3. Built-in PII engine** — two-step, and the two steps are what make it usable:
+
+| Kind | Stage 1 (shape) | Stage 2 (checksum) |
+|---|---|---|
+| Email | RFC-ish pattern; matches ending in a file extension are dropped | — (stays Medium) |
+| Phone | See below | — (stays Medium) |
+| UPI ID | `handle@psp` where the PSP handle is one NPCI actually assigned | — |
+| Credit card | Shape **plus a real issuer prefix at a length that issuer uses** | **Luhn** → High |
+| Bitcoin | Base58Check `[13]…` or bech32 `bc1…` | **Base58Check / bech32** → High |
+| Ethereum | `0x` + 40 hex | **EIP-55** mixed-case → High |
+
+**The phone rule**, which carries the most false-positive risk of any pattern in the tool:
+
+- Written **internationally** (leading `+`): **8–15 digits**, groups of 2–5. The `+` is the writer
+  declaring E.164 form, which is what safely admits Norway, Denmark, Hong Kong and Iceland — the
+  countries whose national numbers are genuinely shorter than ten digits.
+- Written **bare**: **exactly 10 or 11 digits**. Eleven admits one leading trunk digit (the NANP
+  long-distance `1`, the European trunk `0`).
+- Written **unseparated**: exactly 10 digits **beginning 2–9**. That leading-digit rule is what
+  separates real numbers from Unix epoch-seconds timestamps, which are also 10 digits and **all
+  begin with 1** for every date between 2001 and 2033.
+- Rejected regardless: IPv4-shaped runs, dotted version/build numbers, all-same-digit filler.
+
+**Field gating** is the second, independent layer. Some fields never contain a human-typed phone or
+card, whatever the value looks like: network addresses, URLs, command lines, paths, digests,
+hardware identifiers — and **any field name ending `_bytes`, `_size`, `_count`, `_offset`, `_port`,
+`_ms`, `_url`, `_uri`, `_path`, `_hash` or `_digest`. The suffix rule exists because the exact-name
+list could not keep up: a real scan surfaced five different byte counters, each reporting
+`8589934592` — eight gibibytes — as a telephone number. `_id` is deliberately **excluded**, because
+`caller_id` really is a phone number.
+
+**4. Hash matching** — `<sidecar>/hashsets/known-good/` and `known-bad/`. The folder decides the
+kind; no manifest format to invent. Severity comes from a filename suffix (`name.high.txt`).
+Known-good is checked **before** known-bad, and **both algorithms are evaluated**, so a SHA-256
+known-bad can never silently override an MD5 known-good — a conflict surfaces as a finding.
+
+> **Format trap:** the loader reads one hash per line, optionally `hash,size`. It splits on a comma.
+> A line written `<hash>␣␣<filename>` parses as **nothing** — the whole line fails the hex check and
+> the entry is dropped silently. A hashset that "does not work" is usually this.
+
+**5. YARA** — Lab only; see the Lab document.
+
+### Data flow
+
+```
+ephemeral store (every fact)
+   ├→ keyword lists  ─┐
+   ├→ regex lists    ─┤
+   ├→ PII engine     ─┼→ Finding Facts (with Severity) → back into the store
+   └→ hash matcher   ─┘
+sidecar (tool media, never the target, never the network)
+```
+
+### Works with
+
+**Everything.** It is the one module that reads every other module's output. Its yield is therefore
+a direct function of what was collected: in Live Triage on this machine it produced 78 findings; in
+Lab Mode, where content extraction adds document text, it produced 483 from the same corpus.
+
+---
+
+## 12. Encryption severity — `analyzers.encryption`
+
+A deterministic **state → severity lookup** over the neutral facts `crossplatform.encryption` and
+the File Category file-triage emit. Collectors never score; this maps.
+
+| Neutral fact | Severity |
+|---|---|
+| Active FDE (`fde_active` / `fde_signature`), or a running encryptor process | **Critical-FDE** |
+| EFS-encrypted file, or an archive with the encryption bit set | High |
+| Entropy-heuristic container | Medium, labelled verbatim *"Potential Encrypted Container (heuristic — not confirmable)"* |
+
+That verbatim label is a deliberate honesty constraint. Promoting it to High needs a chi-squared
+discriminator, which is a Lab-mode ceiling not yet implemented — so the label says what the finding
+is worth rather than overstating it.
+
+---
+
+## 13. Live IoC severity — `analyzers.liveioc`
+
+Runs entirely over facts `crossplatform.liveioc` already collected. Reuses the Gateway #4
+hash-matching engine against the **same** `hashsets/` folders as the file engine, plus an `ioc/`
+sidecar for C2 IPs, domains and filename patterns, plus the encryptor-process dictionary.
+
+| Condition | Severity |
+|---|---|
+| Known-bad process image hash **currently running**, or an **ESTABLISHED** socket to a known-bad endpoint | **Critical-IoC** |
+| The same indicator matched dormant / on-disk only | High |
+| `Binary Integrity Heuristic` — header/extension/location mismatch | Medium–High |
+
+The live-vs-dormant distinction is the whole point: a known-bad file sitting on disk is a lead; the
+same file executing with an open connection is an incident.
+
+---
+
+## How modules combine
+
+Findings that require more than one module are where the tool earns its keep.
+
+### Database acquisition + YARA + hashing — the shared file pipeline
+
+```
+crossplatform.filecategory  walks catalog locations, matches a file by name/path
+        │
+        ├─ is a known-bad hashset present on the sidecar?
+        │     no  → no hashing at all (nothing to compare against)
+        │     yes → promote to a full-content read → MD5 + SHA-256 → "File Hash" Fact
+        │
+        ▼
+analyzers.keywordhash
+        ├─ hash ∈ known-good  → SUPPRESS (no finding, counted)
+        ├─ hash ∈ known-bad   → "Hash Match", severity from the set
+        └─ neither → RESIDUE
+                 └─ extension ∈ {exe,dll,ps1,js,doc,pdf,zip,…} and size ≤ 64 MB?
+                        └─ Lab Mode → YARA scan → "YARA Hit" (High)
+```
+
+Three things are worth drawing out:
+
+1. **Hash-first, YARA-last.** YARA runs only on what the hash tiers could not resolve. Hashing is
+   O(1) per file against an index; YARA is a full content scan. Running YARA first would make it the
+   bottleneck on every scan.
+2. **Known-good suppression happens before known-bad.** A file on both lists surfaces as an explicit
+   conflict finding rather than being silently resolved either way.
+3. **The tier switches itself off cleanly.** No YARA binary or rules on the sidecar → the tier logs
+   how many candidates it *would* have scanned and skips. Not an error, not a silent no-op.
+
+*Verified on the sample corpus: 6 of 6 planted hashes matched, and the EICAR test string was caught
+by the real `TRELLIX_ARC_Malw_Eicar` rule from the yara-forge set.*
+
+### File Category + Encryption triage — one walk, two consumers
+
+The encryption file-triage stage does **not** do its own filesystem walk. It receives File
+Category's matched-file list and its unclassified residue list, and samples only what passes the
+size gate. One traversal, two sets of findings, one `atime` posture to disclose.
+
+### Collector → analyzer for every severity
+
+No collector anywhere sets a severity. `crossplatform.encryption` reports *"FileVault is on"*;
+`analyzers.encryption` decides that is Critical. This is what makes the scoring rules auditable as a
+separate artefact from the evidence — you can change the severity map and re-run without re-touching
+the disk.
+
+### Browser + PII — and why the denylist exists
+
+Browser history is the richest PII source and the richest noise source simultaneously. The same URLs
+that carry a real email address also carry video IDs, timestamps and tracking tokens that are
+digit-runs of exactly phone-number length. The field-name gate is what makes this module pair usable
+rather than a source of tens of thousands of phantom findings.
+
+---
+
+## What Live Triage deliberately does not do
+
+| Not done in Live Triage | Where it lives | Why |
+|---|---|---|
+| Read document/image bodies for text | Lab + `--content-extraction` | Minutes-budget; parsing is slow |
+| OCR images and scanned PDFs | Lab + `--content-extraction` | Same |
+| Carve unallocated space | Lab + `--carve-unallocated` | Slow and false-positive-heavy |
+| Recover deleted SQLite records | Lab | Deep-recovery pass over freelists and WAL frames |
+| Full `$MFT` super-timeline | `windows.artifacts.lab` | Millions of records |
+| journald / syslog | `linux.artifacts.lab` | Binary journal decode |
+| FSEvents | `macos.artifacts.lab` | Per-volume gzip log decode |
+| Wallet internals + extension LevelDB | Lab | Full structural parsing |
+| YARA content scanning | Lab | Full content scan per candidate |
+| Persistent full-text search index | Lab + `--export-index` | Writes evidence content at rest |
+
+Every one of these is **disclosed in the footprint log when it is skipped**, naming the flag that
+would enable it. A Live Triage report tells you what it did not look at.

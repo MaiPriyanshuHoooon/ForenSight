@@ -1,0 +1,637 @@
+# ForenSight — Lab Mode feature reference
+
+**Lab Mode is the heavy tier.** It is meant to run later, at headquarters, against an image or a
+seized machine that is no longer on-scene — not standing in a doorway with a warrant.
+
+Enabled with `--lab` / `-l`, or the Lab template in the GUI.
+
+For the on-scene tier, see [FEATURES-LIVE-TRIAGE.md](FEATURES-LIVE-TRIAGE.md). **This document
+covers only what Lab Mode adds.** Every Live Triage module still runs, unchanged, underneath it.
+
+---
+
+## Table of contents
+
+- [The Live/Lab boundary](#the-livelab-boundary)
+- [Double-gating: why `--lab` alone is not enough](#double-gating-why---lab-alone-is-not-enough)
+- **Lab-only modules**
+  - [1. Document Text — `crossplatform.contentextraction`](#1-document-text--crossplatformcontentextraction)
+  - [2. Carved Files — `crossplatform.carving`](#2-carved-files--crossplatformcarving)
+  - [3. Windows Lab — `windows.artifacts.lab`](#3-windows-lab--windowsartifactslab)
+  - [4. macOS Lab — `macos.artifacts.lab`](#4-macos-lab--macosartifactslab)
+  - [5. Linux Lab — `linux.artifacts.lab`](#5-linux-lab--linuxartifactslab)
+- **Lab-gated tiers inside Live modules**
+  - [6. Deleted History (Recovered) — `crossplatform.browser`](#6-deleted-history-recovered--crossplatformbrowser)
+  - [7. Wallet deep parse — `crossplatform.filecategory`](#7-wallet-deep-parse--crossplatformfilecategory)
+  - [8. YARA — `analyzers.keywordhash`](#8-yara--analyzerskeywordhash)
+  - [9. Catalog override — `crossplatform.filecategory`](#9-catalog-override--crossplatformfilecategory)
+- [10. Persistent search index — `--export-index`](#10-persistent-search-index----export-index)
+- [How Lab modules combine](#how-lab-modules-combine)
+- [Measured on the sample corpus](#measured-on-the-sample-corpus)
+
+---
+
+## The Live/Lab boundary
+
+Lab Mode is not "the same scan, slower". It changes what the tool is *willing to touch*.
+
+| | Live Triage | Lab Mode |
+|---|---|---|
+| **Where** | On-scene, machine in front of you | At HQ, image or seized machine |
+| **Budget** | Minutes | Hours |
+| **File bodies** | Metadata, headers, bounded samples | Full parsing, OCR, decompression |
+| **Deleted data** | Surviving metadata (Trash, `$MFT` entries) | Carving raw bytes with no metadata at all |
+| **Databases** | Live records | Freelists, WAL frames, rollback journals |
+| **Persistence** | Report + facts only | Optional encrypted full-text index at rest |
+| **Question** | "What kind of machine is this, and what is happening now?" | "What is actually in it?" |
+
+Two design consequences follow, and both are deliberate:
+
+**Lab Mode still runs everything Live Triage runs.** It is additive. A Lab report is a superset.
+
+**Lab modules are separate registry entries, not Lab-gated tiers bolted onto Live modules** — hence
+`windows.artifacts` *and* `windows.artifacts.lab` as two ids. This keeps the STANDARD-vs-FULL licence
+boundary at the module-id level rather than behind per-fact tier checks scattered through the code.
+
+---
+
+## Double-gating: why `--lab` alone is not enough
+
+The heaviest and most invasive capabilities require **two** switches:
+
+| Capability | Gate 1 | Gate 2 |
+|---|---|---|
+| Document + OCR extraction | `--lab` | `--content-extraction` |
+| Unallocated carving | `--lab` | `--carve-unallocated` |
+| Free-space-only carving | `--carve-unallocated` | `--carve-free-space-only` |
+| Persistent search index | `--lab` | `--export-index` + a key mode |
+| FileVault snapshot mount | — | `--recover-filevault-snapshots` |
+| RAM capture | — | `--capture-ram` |
+| BitLocker recovery key | — | `--bitlocker-recovery-key` |
+
+The reason is that `--lab` is a *mode*, and an operator sets it once for a whole class of work. It
+must not silently imply "and also OCR every image on this disk", "and also write a database of
+evidence content to disk", or "and also mount a snapshot". Each of those is a separate decision with
+separate consequences, so each takes a separate, explicit flag.
+
+---
+
+## 1. Document Text — `crossplatform.contentextraction`
+
+> Gateway Review #9 · `docs/gateways/doc-ocr-content-extraction.md` · **`--lab` + `--content-extraction`** · every OS
+
+**Sub-artifact:** `Document Content`
+
+### In plain language
+
+Reads what documents actually *say*. Live Triage can tell you a file called `ledger.xlsx` exists;
+this reads the numbers in it. It also runs OCR, so a photographed page or a scanned PDF — an image
+with no text layer at all — becomes searchable text.
+
+This is the module that turns "there are 40,000 files" into "three of them mention the account
+number you are looking for".
+
+### Technically
+
+**The one module that genuinely walks `--target`.** File Category never reads `--target` (it walks
+catalog locations), so this module does its own targeted, bounded-depth, extension-filtered walk.
+
+It emits **facts only** — no scoring, no severity. That is what makes it powerful with zero
+analyzer changes: `analyzers.keywordhash` already iterates every string field of every fact, so the
+moment a `text_content` field exists, keyword, regex and PII matching reach document *contents* for
+free.
+
+### Formats
+
+| Family | Extensions |
+|---|---|
+| PDF | `.pdf` |
+| Office Open XML | `.docx .dotx .docm .xlsx .xlsm .xltx .pptx .pptm` |
+| Legacy OLE2/CFB | `.doc .dot .xls .xlt .ppt .pps` |
+| Rich text | `.rtf` |
+| Plain text | `.txt .csv .log .ini .cfg .conf .json .xml .md` |
+| Email | `.eml` (RFC 5322), `.msg` (Outlook CFB) |
+| Images → OCR | `.png .jpg .jpeg .tif .tiff .bmp` |
+
+### Logic and algorithm
+
+1. **Bounded walk** of `--target`, filtered by extension before any file is opened.
+2. **Format dispatch** by extension, then by container validation — a `.doc` that is not a valid
+   OLE2 file is skipped with a footprint entry naming the exception, not a crash. *(Observed on the
+   sample corpus: `eicar-inside-document.doc` is a text file with a `.doc` extension; it was skipped
+   with `CFFileFormatException: Invalid OLE structured storage file` and the run continued.)*
+3. **Tier 1 — managed parsers.** In-process for every text-bearing format. No shell-out.
+4. **Tier 2 — native OCR sidecar.** Images and image-only PDFs go to a vendored `tesseract`/`pdfium`
+   CLI, invoked with an **argument array**, never a shell string. An image-only PDF is rasterised
+   first, then OCR'd.
+5. **Attachments** are extracted to bounded depth — an `.eml` with a PDF attachment yields both.
+6. **Cap and truncate.** Extracted text is capped per file; truncation is recorded.
+7. **Emit** one `Document Content` fact per file with a `text_content` field.
+
+### Data flow
+
+```
+--target → extension-filtered bounded walk
+        → managed parser (Tier 1)  ─┐
+        → OCR sidecar (Tier 2)     ─┼→ text_content → Fact → store
+                                    │
+                                    └→ analyzers.keywordhash scans text_content
+                                       → PII / keyword / regex findings
+                                    └→ ContentIndexExporter (if --export-index)
+```
+
+### Per-OS behaviour
+
+**Cross-platform.** Identical everywhere. Tier-1 parsing is managed code; the walk is
+`Directory.EnumerateFiles`.
+
+**Per-OS difference is the OCR sidecar binary only** — `tesseract`/`pdfium` are vendored per
+platform under the sidecar. If the binary for the running platform is absent, the OCR tier logs a
+skip naming what was not provisioned and Tier-1 parsing continues unaffected. Missing OCR costs you
+image text; it does not cost you the module.
+
+### Works with
+
+- **`analyzers.keywordhash`** — the pairing that matters. Every PII, keyword and regex finding
+  against document *contents* exists because this module ran.
+- **`ContentIndexExporter`** — feeds `--export-index`. Note the ordering constraint: the index is
+  built **before** thumbnails are attached, because the index body-builder indexes every non-empty
+  field value and would otherwise swallow megabytes of base64 image data as "searchable text".
+
+---
+
+## 2. Carved Files — `crossplatform.carving`
+
+> Gateway Review #12 · `docs/gateways/unallocated-carving.md` · **`--lab` + `--carve-unallocated`** · every OS
+
+**Sub-artifact:** `Carved File`
+
+### In plain language
+
+The last resort, and the only tier that works after everything else has been destroyed. When a file
+is deleted and its filesystem record is gone — trash emptied, volume formatted, `$MFT` overwritten —
+the file's **bytes are often still on the disk**, just unreferenced. Carving finds them by
+recognising what file formats look like, with no filesystem involved at all.
+
+The trade is real and worth stating plainly: **you get the content, you do not get the name, the
+path, or any timestamp.** A carved photograph is a photograph with no story attached.
+
+### Technically
+
+FS-agnostic. It reads `--target` as a **raw surface** — a disk image, a block device, or an ordinary
+file — and scans bytes for signatures. Nothing about NTFS, APFS or ext4 is used or needed.
+
+### Signature set
+
+| Format | Header | Footer / length | Validation |
+|---|---|---|---|
+| JPEG | `FF D8 FF` | `FF D9` | Marker-chain walk gives exact length and rejects false SOI |
+| PNG | `89 50 4E 47 0D 0A 1A 0A` | `IEND` + CRC | Chunk-chain walk; **per-chunk CRC-32** |
+| GIF | `GIF87a` / `GIF89a` | `00 3B` | — |
+| BMP | `BM` | `u32` size at offset 2 | Length ≥ 54 |
+| PDF | `%PDF-` | `%%EOF` | Length ≥ 8 |
+| ZIP / OOXML | `PK\x03\x04` | EOCD `PK\x05\x06` | Length ≥ 22 |
+| GZIP | `1F 8B 08` | — (bounded) | — |
+| TIFF | `II*\0` / `MM\0*` | — (bounded) | — |
+| SQLite | `SQLite format 3\0` | — | **Length = page_size × page_count from the header** |
+| WAV | `RIFF`…`WAVE` | — | Length = size + 8 |
+| RAR | `Rar!\x1A\x07` | — (bounded) | — |
+| 7-Zip | `37 7A BC AF 27 1C` | — (bounded) | — |
+
+### Logic and algorithm
+
+1. **Stream** the whole target. No in-memory cap — multi-hundred-GB devices are carved end to end.
+2. **First-byte dispatch table** — a 256-entry array indexed by the first byte, so most positions are
+   rejected with a single comparison rather than tested against every signature.
+3. **Determine length** three ways, in order of reliability: from the header (BMP, SQLite, WAV), by
+   structural walk (JPEG markers, PNG chunks), or by searching for the footer.
+4. **Validate.** A cheap structural check where one is meaningful — this is what separates a real
+   PNG from three bytes that happened to match.
+5. **Reassemble only when it can be *proved*.** Fragments are stitched **only** for formats carrying
+   a checksum strong enough to confirm the result — in practice PNG, via per-chunk CRC-32. **JPEG is
+   never stitched**: a valid marker chain proves the result is well-formed, not that it is the
+   original bytes, and a forensic tool must not present a plausible reconstruction as a recovery.
+6. **Write** each body to `--output/carved/`, hash it (SHA-256 + MD5), emit one neutral fact.
+
+### `--carve-free-space-only`
+
+Restricts carving to the filesystem's **free extents**, guided by the allocation map. Much faster,
+but it scans **less**: file slack, volume slack and partially-overwritten allocated regions are
+skipped. That is why it is not the default.
+
+Recognises FAT16/FAT32/exFAT, bare or MBR-partitioned. **On any volume whose map cannot be read
+(GPT, NTFS, ext4, APFS) the carve falls back to the full surface and says so in the footprint log** —
+it never silently scans a subset while implying it scanned everything.
+
+### Elevation
+
+A **file or image** target needs no elevation. A **raw block device** does.
+
+### Data flow
+
+```
+--target (image | device | file) → streaming signature scan → validate → [confirmable? reassemble]
+   → write body to --output/carved/ → SHA-256 + MD5 → Fact(SubArtifact = "Carved File")
+```
+
+### Works with
+
+Complements `crossplatform.deletedfiles`. That module recovers **metadata** — names, MACB times,
+cluster lists — while metadata survives. This one recovers **bodies** once it does not. On NTFS they
+compose directly: `$MFT` recovery yields the data-run cluster list, carving extracts what those
+clusters still hold.
+
+---
+
+## 3. Windows Lab — `windows.artifacts.lab`
+
+> Gateway #15 phase-1c · **Windows only** · `LabOnly = true`
+
+| Sub-artifact | Source |
+|---|---|
+| `NTFS $MFT (Full Timeline)` | Every allocated FILE record |
+| `NTFS $UsnJrnl` | `$Extend\$UsnJrnl:$J` alternate data stream |
+
+### In plain language
+
+A complete, minute-by-minute timeline of everything that happened to every file on the volume. This
+is what you build when you need to prove *sequence* — that a document was created before an email
+was sent, that a USB stick was attached in the ten minutes a file went missing.
+
+It is Lab-only because a real volume has millions of records.
+
+### `$MFT` super-timeline — and the timestomp signal
+
+Walks **every allocated FILE record**, not just the path-resolvable subset, and emits one fact per
+record carrying **both** timestamp sets side by side:
+
+- `$STANDARD_INFORMATION` MACB times — what Windows shows, and what anti-forensic tools rewrite
+- `$FILE_NAME` MACB times — a second copy, which most timestomping tools do **not** update
+
+**A mismatch between the two is a documented timestomp-detection signal.** Deciding what a mismatch
+*means* is the analyzer layer's job; this collector only emits both sets as neutral facts. That
+separation is the point — the collector never accuses.
+
+### `$UsnJrnl` change journal
+
+Decodes every `USN_RECORD_V2`/`V3` entry: create, delete, rename, close-with-data-change — **including
+for files that no longer exist**. Hand-rolled from Microsoft's own fixed-layout structs (documented
+in `ntifs.h`), with fail-closed bounds checking:
+
+- An unrecognised `MajorVersion` is **rejected outright, never guessed at**
+- A declared `RecordLength` inconsistent with the buffer terminates the parse rather than
+  over-reading
+
+A journal is exactly the kind of artefact an attacker can corrupt deliberately. Guessing at a
+malformed record produces confident, wrong evidence — which is worse than no evidence.
+
+### Requirements
+
+Elevation, for the raw volume read. Raw sector reads are required anyway (`$MFT` is OS-locked) and
+conveniently satisfy the no-`atime`-mutation rule.
+
+### Works with
+
+Reuses the same raw-volume bootstrap as `MftDeletedCollector` rather than re-deriving `$MFT`'s data
+runs. `$MFT` and `$UsnJrnl` are complementary: `$MFT` is the current state of every record,
+`$UsnJrnl` is the log of transitions between states.
+
+---
+
+## 4. macOS Lab — `macos.artifacts.lab`
+
+> Gateway #15 phase-2b · **macOS only** · `LabOnly = true`
+
+**Sub-artifact:** `macOS FSEvents`
+
+### In plain language
+
+macOS keeps a coarse log of filesystem changes per volume, and **it survives the files themselves
+being deleted** — the log says a path was removed, which does not require the path to still exist.
+It is the closest macOS equivalent to the Windows `$UsnJrnl`.
+
+### Technically
+
+Reads every per-volume `/.fseventsd/<hex>` gzip-compressed log file and decodes the DLS1/DLS2 page
+format. Targeted enumeration only: the boot volume's `.fseventsd`, its Data-volume split, and every
+other locally-mounted volume under `/Volumes/<name>`. Never a filesystem walk.
+
+### The path trap this module exists to document
+
+`.fseventsd` **does not exist at `/`** on any Catalina-or-later Mac. It lives on the Data volume and
+is **not** firmlinked back onto `/`:
+
+| Path | At `/` | On the Data volume |
+|---|---|---|
+| `.fseventsd`, `.Spotlight-V100`, `.DocumentRevisions-V100` | ❌ missing | ✅ exists |
+| `/Users`, `/var/log/install.log`, `/Library/LaunchAgents`, TCC db, cron | ✅ firmlinked | ✅ |
+
+A version of this collector that read `/.fseventsd` shipped and returned **zero facts on every
+modern Mac for a week** — silently, with no exception and no failing test, because "empty" is a
+legitimate forensic result. It is the reason this project requires every OS-specific collector to be
+run against the real host before it is called done.
+
+### Access requirements — Full Disk Access is **not** enough
+
+`/System/Volumes/Data/.fseventsd` is mode `700`, owned by `root:wheel`.
+
+**Full Disk Access does not help.** FDA grants TCC exemptions; it does not override POSIX
+permissions. This artefact requires **root**, full stop.
+
+*Verified on this host: with FDA granted, Safari's `History.db`, `TCC.db` and `~/Library/Mail` all
+became readable, and `/System/Volumes/Data/.fseventsd` remained `DENIED`. The sample Lab report in
+this repository therefore contains **no** FSEvents facts, and its footprint log says so explicitly.*
+
+### Works with
+
+`macos.artifacts` (Live) covers persistence, TCC, quarantine and usage. This adds the change
+timeline underneath them.
+
+---
+
+## 5. Linux Lab — `linux.artifacts.lab`
+
+> Gateway #15 phase-3b · **Linux only** · `LabOnly = true`
+
+| Sub-artifact | Source |
+|---|---|
+| `System Journal (journald)` | `/var/log/journal/<machine-id>/*.journal` + `/run/log/journal/...` |
+| `System Log (syslog/messages)` | `/var/log/syslog`, `/var/log/messages` |
+| `Audit Log (auditd)` | `/var/log/audit/audit.log` |
+
+### In plain language
+
+The system's own diary. journald is systemd's binary log — every service start, every login, every
+error. auditd, where enabled, records syscall-level activity: which process opened which file.
+
+### Logic and algorithm
+
+**journald** is a real binary format, decoded in-process. This build decodes the **uncompressed
+object path**; compressed objects are a disclosed partial. Enumeration is targeted: the persistent
+root plus the volatile runtime root (present where persistent logging is disabled), **one level** of
+machine-id subdirectories, never recursive. `*.journal~` — a file journald marks dirty after an
+unclean shutdown — is still the same valid on-disk format and **is** read, because an unclean
+shutdown is exactly when the interesting entries are.
+
+**syslog** is plain text: RFC3164 (classic BSD) and RFC5424 line formats, covering non-systemd
+distros and systemd distros that also forward to a classic daemon.
+
+**auditd** is plain text too — `type=TYPE msg=audit(unixtime.msec:serial): key=val …`. Several lines
+commonly share one `msg=audit(...)` event id (SYSCALL/CWD/PATH/PROCTITLE records for a single
+syscall). This collector emits **one fact per line** with the shared event id preserved as a field.
+Correlating sibling records into one logical event is left to a future analyzer — collectors emit
+facts, they do not correlate.
+
+**Only the current file is read.** Rotated `.1`/`.gz` siblings are not walked, and that is disclosed.
+
+### Works with
+
+`linux.artifacts` (Live) covers logons, persistence, SSH and packages. This adds the system's own
+narrative underneath them.
+
+---
+
+## 6. Deleted History (Recovered) — `crossplatform.browser`
+
+> **Lab-gated tier inside a Live module.** Sub-artifact: `Deleted History (Recovered)`
+
+### In plain language
+
+Clearing browser history deletes the *rows*; SQLite does not immediately erase the *bytes*. Deleted
+records survive in pages the database has marked reusable but not yet reused, and in the
+write-ahead log. This tier reads those.
+
+### Logic and algorithm
+
+Three independent recovery surfaces per database:
+
+1. **Rollback-journal pre-images** — `-journal` files hold the *original* page contents from before
+   a transaction. A deletion's pre-image is the row as it was.
+2. **WAL frame images** — `-wal` files hold page images from committed transactions not yet
+   checkpointed into the main database.
+3. **Main-database scanning** — freelist pages, freeblocks within pages, and unused gaps between the
+   cell-pointer array and the cell content area. Record bodies are parsed directly out of these
+   regions.
+
+Recovered rows are emitted as a **distinct sub-artifact**, never merged into `Browsing History`.
+A recovered record and a live record are different evidentiary claims and must stay separable.
+
+### Why Lab-only
+
+All three surfaces require reading and parsing the full page structure of every database, rather
+than issuing a bounded SQL query. That is a deep-recovery pass, not a Live Triage lookup.
+
+**When Lab Mode is off**, the module records a footprint entry stating that deleted-record recovery
+was skipped for every browser and profile, and why.
+
+---
+
+## 7. Wallet deep parse — `crossplatform.filecategory`
+
+> **Lab-gated tier.** Sub-artifacts: `Wallet Contents`, `Browser Wallet Extensions`
+
+### In plain language
+
+Live Triage records that `wallet.dat` exists. Lab Mode opens it and reads the addresses out.
+
+### Logic and algorithm
+
+- **Wallet file internals** — Bitcoin Core's `wallet.dat` is a Berkeley DB file (magic `0x00053162`
+  at offset 12). Electrum wallets are JSON. Ethereum V3 keystores are JSON named
+  `UTC--<iso8601>--<address>`. Addresses and metadata are extracted; **key material is not the
+  objective**.
+- **Browser-extension wallet storage** — MetaMask and its relatives store state in a **LevelDB**
+  under the Chromium profile's `Local Extension Settings/<extension-id>/`. The extension id is the
+  identifier (MetaMask is `nkbihfbeogaeaoehlefnkodbefgpgknn`). LevelDB is decoded in-process.
+
+Extracted addresses become ordinary fact fields, so `analyzers.keywordhash` picks them up as
+Bitcoin/Ethereum PII hits with full Stage-2 checksum validation — Base58Check, bech32 and EIP-55.
+
+### Why Lab-only
+
+Full structural parsing of a Berkeley DB file and a LevelDB store is beyond Live Triage's on-scene
+budget. When Lab Mode is off the module says exactly that in the footprint, naming `--lab` as the
+flag that would enable it.
+
+---
+
+## 8. YARA — `analyzers.keywordhash`
+
+> **Lab-gated tier.** Sub-artifact: `YARA Hit` · Severity: **High**
+
+### In plain language
+
+Hash matching finds files you have seen before, byte for byte. YARA finds files that *look like*
+something you have seen — a family of malware, a document with a particular structure, a tool with a
+recognisable string. It catches the variant that hashing misses.
+
+### Logic and algorithm
+
+**Runs only on residue** — candidates that were neither known-good-suppressed nor known-bad-matched.
+The gateway's rule is *"hash-first, YARA-last, never the bottleneck"*: hashing is an index lookup,
+YARA is a full content scan, and running YARA first would make it the cost of every scan.
+
+Candidates are further bounded by:
+
+- **Extension** — `.exe .dll .so .dylib .scr .bat .cmd .ps1 .sh .py .js .vbs .jar .zip .7z .rar
+  .doc .docx .xls .xlsx .pdf .rtf`
+- **Size** — ≤ 64 MB
+
+Invocation is the bundled per-OS **yara-x** CLI through an argument array — never a shell string.
+The runner compiles the rules **once** to a `.yarc`, then invokes `yr` per file, because yara-x's
+CLI takes exactly one target path (batching argv would be wrong).
+
+**Output is parsed as NDJSON, not yara's default text lines.** This is not a preference: the text
+format is genuinely ambiguous and cannot be parsed correctly at all. Rule metadata is echoed raw and
+unescaped inside brackets, so a `]` in any metadata value ends the bracket group early and a comma in
+a description splits a field. Verified against yara-x 1.19.0.
+
+### Provisioning — the two things that silently disable this tier
+
+| Requirement | Path | Note |
+|---|---|---|
+| Binary | `<sidecar>/yara/` | `yr`, `yara`, or `yara-macOS-arm64` / `yara-linux-aarch64` / `yr.exe` |
+| Rules | `<sidecar>/yara-rules/rules.yar` | **The filename must be exactly `rules.yar`.** A rules file under any other name is not found. |
+
+Absent binary or rules is a **normal, expected, footprint-logged skip** — the log states how many
+candidates *would* have been scanned. It is never a throw and never a silent no-op.
+
+*Verified on the sample corpus: with yara-x 1.19.0 and the yara-forge core rule set provisioned as
+`rules.yar`, four EICAR test files were flagged by rule `TRELLIX_ARC_Malw_Eicar`. Two more did not
+fire, correctly: a `.txt` is not in the candidate extension set, and the EICAR string inside a
+deflated ZIP is not present in the container's bytes, which is what yara-x scans.*
+
+---
+
+## 9. Catalog override — `crossplatform.filecategory`
+
+> **Lab-only.** Environment variable: `FORENSIGHT_FILECATEGORY_CATALOG_OVERRIDE`
+
+Points at a JSON file in the same schema as the embedded catalog. Its rules are **unioned onto** the
+embedded set — an addition, never a replacement, so the built-in categories always still apply.
+
+- **Lab Mode only.** In Live Triage the variable is ignored entirely.
+- **8 MB cap.** A larger file is refused with a footprint entry rather than read.
+- **Degrades, never fails.** A malformed or unreadable override logs the exception and falls back to
+  the embedded catalog. A bad rules file must not cost you the module.
+
+This is the supported way to point File Category at a location the embedded catalog does not know
+about — a mounted image, a custom application path, or a validation corpus.
+
+---
+
+## 10. Persistent search index — `--export-index`
+
+> **`--lab` + `--export-index` + a key mode.** Output: `content-index.fts.db` beside `report.html`
+
+### In plain language
+
+The report is a snapshot. The index is a **queryable database** of everything the scan extracted,
+which you can re-open weeks later and search without re-touching the evidence.
+
+### Encryption is mandatory — and why
+
+The index holds **extracted evidence content at rest**. That is a conscious, disclosed choice, and it
+is why encryption cannot be turned off. Two mutually exclusive key modes:
+
+| Mode | Flag | Derivation | Trade |
+|---|---|---|---|
+| **Passphrase** | `--index-passphrase <p>` | Argon2id | Portable — any reviewer with the passphrase opens it anywhere |
+| **Licence-bound** | `--index-license-bound` | HKDF over the licence + the tool medium's controller serial | Stricter — unreadable off the creating stick |
+
+### Ordering constraint
+
+The index is exported **before** the thumbnail stage attaches base64 previews to facts. The index
+body-builder indexes every non-empty field value; run in the other order it would swallow megabytes
+of base64 image data as "searchable text", bloating the database and poisoning results.
+
+### Re-opening
+
+```
+triage search --index <path>/content-index.fts.db --query "<terms>"
+```
+
+`--index-soft-cap-mb` (default 1024) sets a soft cap on total indexed text. Exceeding it emits a
+footprint warning; indexing continues. There is no hard cap.
+
+---
+
+## How Lab modules combine
+
+### The chain Lab Mode exists to enable
+
+```
+crossplatform.contentextraction      walks --target, parses/OCRs bodies
+        │                            → Fact { text_content: "…9876543210… hawala …" }
+        ▼
+analyzers.keywordhash                iterates every string field of every fact
+        ├─ PII engine  → "PII Hit"      (phone, email, UPI, card, BTC, ETH)
+        ├─ keyword list→ "Keyword Hit"
+        └─ regex list  → "Regex Hit"
+        │
+        ▼
+ContentIndexExporter                 → encrypted content-index.fts.db
+```
+
+**This is why content extraction has zero analyzer changes.** The analyzer was already iterating
+every string field of every fact. Adding a module that produces a `text_content` field made document
+*contents* searchable without touching a line of analyzer code. That is the payoff of the strict
+collector/analyzer split.
+
+### The full file pipeline in Lab Mode
+
+```
+crossplatform.filecategory ──→ File Hash fact ──→ analyzers.keywordhash
+        │                                              ├─ known-good → SUPPRESS
+        │                                              ├─ known-bad  → "Hash Match"
+        │                                              └─ residue    → YARA → "YARA Hit"
+        ├──→ Lab: wallet deep parse → "Wallet Contents" → PII: BTC/ETH addresses
+        └──→ encryption file triage → "Archive Encryption" / "Potential Encrypted Container"
+                                              └──→ analyzers.encryption → severity
+```
+
+### Deleted-file recovery + carving
+
+```
+crossplatform.deletedfiles   →  $MFT record: name, MACB times, DATA-RUN CLUSTER LIST
+                                      │
+                                      └──→ crossplatform.carving extracts what those clusters hold
+```
+
+Metadata tier and body tier. Either alone is half an answer: recovery gives you a name with no
+content, carving gives you content with no name. Together they give you a file.
+
+---
+
+## Measured on the sample corpus
+
+Both scans ran against `~/Desktop/ForenSight-Test-Corpus` on this macOS host, with Full Disk Access
+granted and **without** root.
+
+| | Live Triage | Lab Mode |
+|---|---|---|
+| Facts | 42,592 | 43,251 |
+| Findings | 78 | **483** |
+| `Document Content` | 0 | 150 |
+| File Category facts | 6 | 138 |
+| `PII Hit` | 64 | **320** |
+| `Keyword Hit` | 0 | 90 |
+| `Regex Hit` | 6 | 56 |
+| `Hash Match` | 0 | 6 |
+| `YARA Hit` | 0 | 4 |
+
+The shape of that difference is the whole argument for Lab Mode: the **fact** count barely moves,
+while the **finding** count goes up 6×. Lab Mode does not find many more artefacts — it reads deeper
+into the ones Live Triage already found.
+
+### What these sample reports do not contain, and why
+
+Stated explicitly rather than left as an inference:
+
+- **No FSEvents.** `/System/Volumes/Data/.fseventsd` is `root:wheel` mode `700`; the scans ran
+  unelevated. `macos.artifacts.lab` returned empty and disclosed the reason per volume.
+- **No carved files.** `--target` was a directory, not a raw surface. Carving requires
+  `--target <image|device|file>`; the corpus ships `unallocated-surface.raw` and a
+  `_GROUND-TRUTH.json` listing every embedded object's offset, length and SHA-256 for that test.
+- **No Windows or Linux artefacts.** The host is macOS. Those modules are runtime-gated and returned
+  empty cleanly, which is the correct behaviour on the wrong platform.
