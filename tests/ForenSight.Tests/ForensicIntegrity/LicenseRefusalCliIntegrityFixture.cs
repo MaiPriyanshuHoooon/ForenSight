@@ -48,7 +48,7 @@ public sealed class LicenseRefusalCliIntegrityFixture : IAsyncLifetime
         WorkingDir = Path.GetDirectoryName(triageDllPath)!;
 
         // ---- Run 1: no --license at all -> LicenseStatus.Missing -----------------------------
-        MissingLicenseOutputDir = Path.Combine(_scratchRoot, "output-missing");
+        MissingLicenseOutputDir = CaseOutput.Folder(_scratchRoot, "output-missing");
         (MissingLicenseExitCode, _, MissingLicenseStdErr) =
             await RunCliAsync(triageDllPath, MissingLicenseOutputDir, licensePath: null);
 
@@ -58,7 +58,7 @@ public sealed class LicenseRefusalCliIntegrityFixture : IAsyncLifetime
         var tamperedLicensePath = Path.Combine(_scratchRoot, "tampered.forensight");
         TamperSignature(validLicensePath, tamperedLicensePath);
 
-        TamperedLicenseOutputDir = Path.Combine(_scratchRoot, "output-tampered");
+        TamperedLicenseOutputDir = CaseOutput.Folder(_scratchRoot, "output-tampered");
         (TamperedLicenseExitCode, _, TamperedLicenseStdErr) =
             await RunCliAsync(triageDllPath, TamperedLicenseOutputDir, tamperedLicensePath);
 
@@ -118,14 +118,14 @@ public sealed class LicenseRefusalCliIntegrityFixture : IAsyncLifetime
         psi.ArgumentList.Add("--target");
         psi.ArgumentList.Add(TargetDir);
         psi.ArgumentList.Add("--output");
-        psi.ArgumentList.Add(outputDir);
+        psi.ArgumentList.Add(CaseOutput.Root(outputDir));
         // --case-number is REQUIRED by the scan command (it matches the GUI: no unattributed
         // report). It MUST be added unconditionally, outside the licence branch below: this fixture
         // deliberately runs the no-licence case, and omitting the case number there would make the
         // CLI fail on argument PARSING before it ever reached the licence gate — turning every
         // licence-refusal assertion into a false pass on the wrong error.
         psi.ArgumentList.Add("--case-number");
-        psi.ArgumentList.Add("TEST-CASE-0001");
+        psi.ArgumentList.Add(CaseOutput.Number);
         if (licensePath is not null)
         {
             psi.ArgumentList.Add("--license");

@@ -75,8 +75,8 @@ public sealed class WalletDeepParseCliIntegrityFixture : IAsyncLifetime
 
         HomeDir = Path.Combine(_scratchRoot, "home");
         TargetDir = Path.Combine(_scratchRoot, "target");
-        OutputDirOff = Path.Combine(_scratchRoot, "output-off");
-        OutputDirOn = Path.Combine(_scratchRoot, "output-on");
+        OutputDirOff = CaseOutput.Folder(_scratchRoot, "output-off");
+        OutputDirOn = CaseOutput.Folder(_scratchRoot, "output-on");
         Directory.CreateDirectory(HomeDir);
         Directory.CreateDirectory(TargetDir);
         Directory.CreateDirectory(OutputDirOff);
@@ -283,9 +283,9 @@ public sealed class WalletDeepParseCliIntegrityFixture : IAsyncLifetime
         psi.ArgumentList.Add("--target");
         psi.ArgumentList.Add(TargetDir);
         psi.ArgumentList.Add("--output");
-        psi.ArgumentList.Add(outputDir);
+        psi.ArgumentList.Add(CaseOutput.Root(outputDir));
         psi.ArgumentList.Add("--case-number");
-        psi.ArgumentList.Add("TEST-CASE-0001");
+        psi.ArgumentList.Add(CaseOutput.Number);
         psi.ArgumentList.Add("--license");
         psi.ArgumentList.Add(_licensePath!);
         if (lab)

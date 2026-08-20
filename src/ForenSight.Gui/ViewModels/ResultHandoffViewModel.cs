@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ForenSight.Gui.Models;
@@ -43,7 +44,10 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
             return;
 
         ReportPath = result.ReportPath;
-        OutputDirectory = _session.OutputDirectory;
+        // Derived from the report the run actually wrote, not from the folder the operator PICKED —
+        // the scan nests its exhibit under a folder named for the case number, so "Open folder"
+        // pointed at the parent would land the investigator one level above their own case.
+        OutputDirectory = Path.GetDirectoryName(result.ReportPath) ?? _session.OutputDirectory;
         FactCount = result.Facts.Count;
         HitCount = _session.FinalHits;
         StatusMessage = null;

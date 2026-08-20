@@ -89,11 +89,11 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
         HomeDir = Path.Combine(_scratchRoot, "home");
         TargetDir = Path.Combine(_scratchRoot, "target");
         SidecarDir = Path.Combine(_scratchRoot, "sidecar"); // exists, nothing provisioned in it
-        OutputDirAll = Path.Combine(_scratchRoot, "output-all");
-        OutputDirUnknownSingle = Path.Combine(_scratchRoot, "output-unknown-single");
-        OutputDirUnknownCommaList = Path.Combine(_scratchRoot, "output-unknown-comma");
-        OutputDirDupFileCategory = Path.Combine(_scratchRoot, "output-dup-filecategory");
-        OutputDirSeparatorOnly = Path.Combine(_scratchRoot, "output-separator-only");
+        OutputDirAll = CaseOutput.Folder(_scratchRoot, "output-all");
+        OutputDirUnknownSingle = CaseOutput.Folder(_scratchRoot, "output-unknown-single");
+        OutputDirUnknownCommaList = CaseOutput.Folder(_scratchRoot, "output-unknown-comma");
+        OutputDirDupFileCategory = CaseOutput.Folder(_scratchRoot, "output-dup-filecategory");
+        OutputDirSeparatorOnly = CaseOutput.Folder(_scratchRoot, "output-separator-only");
         Directory.CreateDirectory(HomeDir);
         Directory.CreateDirectory(TargetDir);
         Directory.CreateDirectory(SidecarDir);
@@ -212,11 +212,11 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
         psi.ArgumentList.Add("--target");
         psi.ArgumentList.Add(TargetDir);
         psi.ArgumentList.Add("--output");
-        psi.ArgumentList.Add(outputDir);
+        psi.ArgumentList.Add(CaseOutput.Root(outputDir));
         // --case-number is REQUIRED by the scan command (it matches the GUI: no unattributed
         // report). Pure metadata — it changes nothing this fixture asserts on.
         psi.ArgumentList.Add("--case-number");
-        psi.ArgumentList.Add("TEST-CASE-0001");
+        psi.ArgumentList.Add(CaseOutput.Number);
         psi.ArgumentList.Add("--license");
         psi.ArgumentList.Add(_licensePath!);
         psi.ArgumentList.Add("--sidecar");

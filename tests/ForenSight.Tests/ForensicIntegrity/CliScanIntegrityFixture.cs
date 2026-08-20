@@ -46,7 +46,7 @@ public sealed class CliScanIntegrityFixture : IAsyncLifetime
     public async Task InitializeAsync()
     {
         TargetDir = Path.Combine(_scratchRoot, "target");
-        OutputDir = Path.Combine(_scratchRoot, "output");
+        OutputDir = CaseOutput.Folder(_scratchRoot, "output");
         Directory.CreateDirectory(TargetDir);
         Directory.CreateDirectory(OutputDir);
 
@@ -148,11 +148,11 @@ public sealed class CliScanIntegrityFixture : IAsyncLifetime
         psi.ArgumentList.Add("--target");
         psi.ArgumentList.Add(TargetDir);
         psi.ArgumentList.Add("--output");
-        psi.ArgumentList.Add(OutputDir);
+        psi.ArgumentList.Add(CaseOutput.Root(OutputDir));
         // --case-number is REQUIRED by the scan command (it matches the GUI: no unattributed
         // report). Pure metadata — it changes nothing this fixture asserts on.
         psi.ArgumentList.Add("--case-number");
-        psi.ArgumentList.Add("TEST-CASE-0001");
+        psi.ArgumentList.Add(CaseOutput.Number);
         psi.ArgumentList.Add("--license");
         psi.ArgumentList.Add(_licensePath);
         // Only the .NET 9 SDK is guaranteed installed on the grading box; the app targets

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace ForenSight.Core;
@@ -128,6 +129,42 @@ public static class ScanRunner
             throw new InvalidOperationException(
                 $"Licence gate rejected the run ({licenseGate.Decision.Status}: {licenseGate.Decision.FailureReason}). " +
                 "No module may execute under an invalid licence (strict).");
+
+        // The case number NAMES THE FOLDER, it is not only a header stamp. Before this, every scan
+        // wrote report.html/facts.json/footprint.json straight into --output under those fixed
+        // names, so an operator running two cases into one --output silently overwrote the first
+        // case's exhibit with the second's, and the only trace of which case a folder held was a
+        // line inside the HTML. Nesting per case makes the case identifiable from the filesystem
+        // alone and keeps two cases from ever colliding.
+        //
+        // Done HERE rather than in the CLI/GUI callers on purpose: `output` is threaded into
+        // CollectionContext.OutputDirectory, facts.json, footprint.json, report.html, carved/,
+        // the RAM image and the content index from this one local, so resolving it once at the
+        // top moves ALL of them together. A caller-side fix would have had to be written twice
+        // and would have missed whichever sites it forgot.
+        if (!string.IsNullOrWhiteSpace(caseNumber))
+        {
+            // Validated on both surfaces before we get here; re-checked because ScanRunner is also
+            // called in-process by tests and must not be talked into a "../" path segment.
+            if (CaseNumber.Validate(caseNumber) is { } caseError)
+                throw new ArgumentException($"--case-number: {caseError}", nameof(caseNumber));
+
+            output = Path.Combine(output, CaseNumber.ToFolderName(caseNumber));
+
+            // A second scan for the SAME case must not destroy the first one's exhibit. Nest that
+            // run under a UTC run-stamp instead of overwriting, and disclose the nesting — losing a
+            // completed scan's report to a re-run is exactly the data loss a case folder exists to
+            // prevent. The common path (a case scanned once) is untouched: no run-stamp folder.
+            if (File.Exists(Path.Combine(output, "report.html")) || File.Exists(Path.Combine(output, "facts.json")))
+            {
+                var runStamp = "run-" + DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss'Z'", CultureInfo.InvariantCulture);
+                output = Path.Combine(output, runStamp);
+                footprint.Record(FootprintKind.Other, "scan",
+                    $"Case folder '{CaseNumber.ToFolderName(caseNumber)}' already contained a completed scan. " +
+                    $"This run was written to the sub-folder '{runStamp}' beneath it rather than overwriting the " +
+                    "earlier report.html/facts.json — no previously exported exhibit was modified or removed.");
+            }
+        }
 
         // Output dir is the ONLY location this may write to (§3).
         Directory.CreateDirectory(output);

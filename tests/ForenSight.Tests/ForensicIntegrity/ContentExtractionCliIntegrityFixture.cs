@@ -82,8 +82,8 @@ public sealed class ContentExtractionCliIntegrityFixture : IAsyncLifetime
     public async Task InitializeAsync()
     {
         CorpusDir = Path.Combine(_scratchRoot, "corpus");
-        OutputDirOff = Path.Combine(_scratchRoot, "output-off");
-        OutputDirOn = Path.Combine(_scratchRoot, "output-on");
+        OutputDirOff = CaseOutput.Folder(_scratchRoot, "output-off");
+        OutputDirOn = CaseOutput.Folder(_scratchRoot, "output-on");
         SidecarDir = Path.Combine(_scratchRoot, "sidecar");
         Directory.CreateDirectory(CorpusDir);
         Directory.CreateDirectory(OutputDirOff);
@@ -191,11 +191,11 @@ public sealed class ContentExtractionCliIntegrityFixture : IAsyncLifetime
         psi.ArgumentList.Add("--target");
         psi.ArgumentList.Add(CorpusDir);
         psi.ArgumentList.Add("--output");
-        psi.ArgumentList.Add(outputDir);
+        psi.ArgumentList.Add(CaseOutput.Root(outputDir));
         // --case-number is REQUIRED by the scan command (it matches the GUI: no unattributed
         // report). Pure metadata — it changes nothing this fixture asserts on.
         psi.ArgumentList.Add("--case-number");
-        psi.ArgumentList.Add("TEST-CASE-0001");
+        psi.ArgumentList.Add(CaseOutput.Number);
         psi.ArgumentList.Add("--license");
         psi.ArgumentList.Add(_licensePath!);
         psi.ArgumentList.Add("--sidecar");

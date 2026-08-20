@@ -90,8 +90,8 @@ public sealed class KeywordHashCliIntegrityFixture : IAsyncLifetime
 
         HomeDir = Path.Combine(_scratchRoot, "home");
         TargetDir = Path.Combine(_scratchRoot, "target"); // required --target arg; this module ignores it
-        OutputDirNoHash = Path.Combine(_scratchRoot, "output-no-hash");
-        OutputDirWithHash = Path.Combine(_scratchRoot, "output-with-hash");
+        OutputDirNoHash = CaseOutput.Folder(_scratchRoot, "output-no-hash");
+        OutputDirWithHash = CaseOutput.Folder(_scratchRoot, "output-with-hash");
         var sidecarEmptyDir = Path.Combine(_scratchRoot, "sidecar-empty");
         var sidecarWithHashDir = Path.Combine(_scratchRoot, "sidecar-with-hash");
         Directory.CreateDirectory(HomeDir);
@@ -213,11 +213,11 @@ public sealed class KeywordHashCliIntegrityFixture : IAsyncLifetime
         psi.ArgumentList.Add("--target");
         psi.ArgumentList.Add(TargetDir);
         psi.ArgumentList.Add("--output");
-        psi.ArgumentList.Add(outputDir);
+        psi.ArgumentList.Add(CaseOutput.Root(outputDir));
         // --case-number is REQUIRED by the scan command (it matches the GUI: no unattributed
         // report). Pure metadata — it changes nothing this fixture asserts on.
         psi.ArgumentList.Add("--case-number");
-        psi.ArgumentList.Add("TEST-CASE-0001");
+        psi.ArgumentList.Add(CaseOutput.Number);
         psi.ArgumentList.Add("--license");
         psi.ArgumentList.Add(_licensePath!);
         psi.ArgumentList.Add("--sidecar");

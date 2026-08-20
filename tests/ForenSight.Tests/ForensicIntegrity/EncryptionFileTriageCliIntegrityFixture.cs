@@ -85,8 +85,8 @@ public sealed class EncryptionFileTriageCliIntegrityFixture : IAsyncLifetime
 
         HomeDir = Path.Combine(_scratchRoot, "home");
         TargetDir = Path.Combine(_scratchRoot, "target"); // required --target arg; this module ignores it
-        OutputDirOff = Path.Combine(_scratchRoot, "output-off");
-        OutputDirOn = Path.Combine(_scratchRoot, "output-on");
+        OutputDirOff = CaseOutput.Folder(_scratchRoot, "output-off");
+        OutputDirOn = CaseOutput.Folder(_scratchRoot, "output-on");
         Directory.CreateDirectory(HomeDir);
         Directory.CreateDirectory(TargetDir);
         Directory.CreateDirectory(OutputDirOff);
@@ -197,11 +197,11 @@ public sealed class EncryptionFileTriageCliIntegrityFixture : IAsyncLifetime
         psi.ArgumentList.Add("--target");
         psi.ArgumentList.Add(TargetDir);
         psi.ArgumentList.Add("--output");
-        psi.ArgumentList.Add(outputDir);
+        psi.ArgumentList.Add(CaseOutput.Root(outputDir));
         // --case-number is REQUIRED by the scan command (it matches the GUI: no unattributed
         // report). Pure metadata — it changes nothing this fixture asserts on.
         psi.ArgumentList.Add("--case-number");
-        psi.ArgumentList.Add("TEST-CASE-0001");
+        psi.ArgumentList.Add(CaseOutput.Number);
         psi.ArgumentList.Add("--license");
         psi.ArgumentList.Add(_licensePath!);
         if (encryptionFileTriage)

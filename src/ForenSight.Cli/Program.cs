@@ -464,8 +464,16 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             ? "scan cancelled before completion — no report was generated for this run."
             : $"scan failed: {ex.GetType().Name}: {ex.Message}");
 
-        var partialFootprint = Path.Combine(parseResult.GetValue(outputOption)!, "footprint.json");
-        if (File.Exists(partialFootprint))
+        // Searched rather than composed: the scan writes into <--output>/<case-number>/ (and, for a
+        // re-run of an already-scanned case, one run-stamp level deeper), so the footprint of the run
+        // that just died is not at a path this catch block can name. Newest wins — that is this run's.
+        var outputRoot = parseResult.GetValue(outputOption)!;
+        var partialFootprint = Directory.Exists(outputRoot)
+            ? Directory.EnumerateFiles(outputRoot, "footprint.json", SearchOption.AllDirectories)
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .FirstOrDefault()
+            : null;
+        if (partialFootprint is not null)
             Console.Error.WriteLine(
                 $"PARTIAL footprint log written to {partialFootprint} — it discloses every side effect " +
                 "(spawned children, elevation, network emissions) ForenSight had caused up to the moment " +
