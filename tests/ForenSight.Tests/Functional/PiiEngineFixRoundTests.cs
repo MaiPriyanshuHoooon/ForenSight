@@ -154,4 +154,144 @@ public sealed class PiiEngineFixRoundTests
 
         Assert.Contains(hits, h => h.Kind == PiiKind.Phone);
     }
+
+    // ================================================================================================
+    // PRECISION ROUND 2 — reported bug: "even 6-7 digits is considered to be a phone number".
+    // The bare-national floor is now ten digits (eleven admitted for a leading trunk/long-distance
+    // digit); short national schemes survive via the international form, which declares itself.
+    // ================================================================================================
+
+    [Theory]
+    [InlineData("ext 555-0173 for support")]              // 7 digits — the reported bug
+    [InlineData("order 12-345-678 shipped")]              // 8 digits
+    [InlineData("ref 123-456-789 attached")]              // 9 digits
+    public void A_bare_digit_run_shorter_than_ten_digits_is_no_longer_a_phone_number(string text)
+    {
+        var hits = PiiEngine.FindMatches("content", text);
+
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.Phone);
+    }
+
+    [Theory]
+    [InlineData("licence 1234-5678-9012 issued")]         // 12 digits, no country code
+    [InlineData("serial 12345-67890-12345 printed")]      // 15 digits, no country code
+    public void A_bare_digit_run_longer_than_eleven_digits_is_no_longer_a_phone_number(string text)
+    {
+        var hits = PiiEngine.FindMatches("content", text);
+
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.Phone);
+    }
+
+    [Theory]
+    [InlineData("call 9876543210 today", "9876543210")]           // 10, bare
+    [InlineData("call 98765 43210 today", "98765 43210")]         // 10, bare, separated
+    [InlineData("dial 1-212-555-0173 now", "212-555-0173")]       // the NANP "1" is a trunk digit, not part of the number
+    [InlineData("ring 020 7946 0958 please", "020 7946 0958")]    // 11, European trunk prefix
+    public void A_ten_or_eleven_digit_national_number_still_fires(string text, string expected)
+    {
+        var hits = PiiEngine.FindMatches("content", text);
+
+        var phone = Assert.Single(hits, h => h.Kind == PiiKind.Phone);
+        Assert.Equal(expected, phone.MatchedValue);
+    }
+
+    /// <summary>The countries that genuinely do not use ten digits are not lost — they are admitted
+    /// through the international form, which is the writer declaring the value is a phone number.</summary>
+    [Theory]
+    [InlineData("+47 22 12 34 56")]     // Norway — 8 national digits
+    [InlineData("+852 2544 1234")]      // Hong Kong — 8 national digits
+    [InlineData("+45 33 12 34 56")]     // Denmark — 8 national digits
+    [InlineData("+354 555 1234")]       // Iceland — 7 national digits
+    public void A_short_national_number_written_internationally_still_fires(string phone)
+    {
+        var hits = PiiEngine.FindMatches("content", $"contact {phone} for details");
+
+        Assert.Contains(hits, h => h.Kind == PiiKind.Phone);
+    }
+
+    [Fact]
+    public void A_plus_prefixed_run_whose_country_code_starts_with_zero_is_not_a_phone_number()
+    {
+        // No ITU country code begins with 0, so this is a signed value, not a dialable number.
+        var hits = PiiEngine.FindMatches("content", "delta +0 555 123 4567 units");
+
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.Phone);
+    }
+
+    [Theory]
+    [InlineData("000-000-0000")]
+    [InlineData("999 999 9999")]
+    [InlineData("5555555555")]
+    public void A_placeholder_digit_run_is_not_reported_as_a_phone_number(string filler)
+    {
+        // Correctly SHAPED and correctly LENGTHED — no length rule can reject these, and every one
+        // of them is a form template or test fixture rather than somebody's contact number.
+        var hits = PiiEngine.FindMatches("content", $"phone: {filler}");
+
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.Phone);
+    }
+
+    [Theory]
+    [InlineData("path", "/Applications/Foo.app/Contents/1234-5678-9012")]
+    [InlineData("sha256", "9876543210 1234567890")]
+    [InlineData("serial_number", "212-555-0173")]
+    [InlineData("port", "9876543210")]
+    public void Machine_generated_identifier_fields_never_yield_a_phone_number(string field, string value)
+    {
+        var hits = PiiEngine.FindMatches(field, value);
+
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.Phone);
+    }
+
+    // ---- UPI: the suffix has to be a handle NPCI actually assigned -------------------------------
+
+    [Theory]
+    [InlineData("root@localhost")]
+    [InlineData("postgres@db")]
+    [InlineData("build@runner")]
+    [InlineData("www-data@nginx")]
+    public void A_bare_user_at_host_string_is_no_longer_reported_as_a_UPI_id(string text)
+    {
+        var hits = PiiEngine.FindMatches("content", $"log line: {text} connected");
+
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.UpiId);
+    }
+
+    [Theory]
+    [InlineData("priyanshu@okhdfcbank")]
+    [InlineData("9876543210@ybl")]
+    [InlineData("suspect.name@paytm")]
+    [InlineData("acct1@oksbi")]
+    public void A_real_UPI_virtual_payment_address_still_fires(string vpa)
+    {
+        var hits = PiiEngine.FindMatches("content", $"paid to {vpa} on Tuesday");
+
+        Assert.Contains(hits, h => h.Kind == PiiKind.UpiId && h.MatchedValue == vpa);
+    }
+
+    // ---- email: a retina asset file name is not an address --------------------------------------
+
+    [Theory]
+    [InlineData("icon@2x.png")]
+    [InlineData("logo@3x.jpg")]
+    [InlineData("sprite@2x.webp")]
+    [InlineData("defaults@version.plist")]
+    public void A_file_name_whose_final_label_is_an_extension_is_not_an_email_address(string fileName)
+    {
+        var hits = PiiEngine.FindMatches("file_name", fileName);
+
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.Email);
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.UpiId);
+    }
+
+    [Theory]
+    [InlineData("suspect@example.com")]
+    [InlineData("first.last@police.gov.uk")]
+    [InlineData("contact@agency.io")]   // .io is a real ccTLD as well as a file extension — kept
+    public void A_real_email_address_still_fires(string address)
+    {
+        var hits = PiiEngine.FindMatches("content", $"write to {address} for the file");
+
+        Assert.Contains(hits, h => h.Kind == PiiKind.Email && h.MatchedValue == address);
+    }
 }
