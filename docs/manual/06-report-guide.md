@@ -1,0 +1,158 @@
+# 6 — Reading the report
+
+`report.html` is a **single self-contained file**. Tailwind CSS is precompiled and inlined, Chart.js
+is vendored and inlined, fonts are embedded. It opens in any browser with **no network connection**,
+which is what makes it viable as an exhibit handed to someone else.
+
+---
+
+## 6.1 Structure
+
+| Section | Contents |
+|---|---|
+| **Top bar** | Case number, host OS, scan start |
+| **Dashboard** | Fact counts, severity distribution, module coverage |
+| **Findings** | Everything scored, severity-ranked |
+| **Artefacts** | Three-level navigation: module → sub-artifact → facts |
+| **Scan metadata** | Tool version, case number, start/end, duration, fact count, `facts.json` SHA-256 |
+| **Footprint log** | Every side effect, and every capability deliberately not used |
+
+The artefact navigation is **generated from the data**. A module that emits a new sub-artifact name
+appears automatically — nothing is hardcoded.
+
+---
+
+## 6.2 Severity
+
+| Tier | Meaning |
+|---|---|
+| Low | Contextual |
+| Medium | Notable — a keyword hit, an unverified PII shape |
+| High | Confirmed — checksum-validated identifier, known-bad hash, YARA hit |
+| Critical | Immediate attention |
+
+Critical carries three separable classes on the same tier: **Critical-CSAM**, **Critical-FDE**,
+**Critical-IoC**. Same colour, distinguishable in the tables and charts.
+
+**Medium versus High is always a checksum, never a heuristic.** A 16-digit run that looks like a card
+is Medium; the same run passing Luhn *and* carrying a real issuer prefix is High. Bitcoin addresses
+are promoted on Base58Check or bech32; Ethereum on EIP-55 mixed-case. An all-lowercase Ethereum
+address carries no checksum information and therefore correctly stays Medium — that is not a
+downgrade, it is an accurate statement of what is known.
+
+---
+
+## 6.3 Read the footprint log
+
+**This is the section that makes the rest of the report defensible, and it is the one most likely to
+be skipped.**
+
+It records:
+
+- Every child process spawned, with its argument array
+- Every elevation used
+- Every network packet emitted, with subnet and count
+- Every read promoted from metadata to full content, with the file and its size
+- Every tier skipped, and **why**
+- Every capability **deliberately not used** — including that the external IP was not sought
+- Unavoidable traces, such as the Windows Prefetch entry created by running the executable
+
+### Why "found nothing" is not a conclusion on its own
+
+The codebase's correctness rule is *degrade to empty and disclose, never throw*. Its consequence:
+**a broken collector and a correct-but-empty collector are indistinguishable in the findings.** No
+exception, no error, just nothing — which is a legitimate forensic result.
+
+The footprint is what separates them:
+
+> `macOS FSEvents: listing '/System/Volumes/Data/.fseventsd' failed (UnauthorizedAccessException) —`
+> `likely needs Full Disk Access (TCC) or elevation. Skipped, other volumes unaffected.`
+
+versus a module that ran and genuinely found nothing. **Before concluding an artefact was absent,
+confirm the footprint says the tool actually looked.**
+
+---
+
+## 6.4 Scan metadata and provenance
+
+`report.html` prints as a **summary** by default. A full-record print of a real scan runs to roughly
+1,700 pages (measured: 57,989 facts on a Linux sweep). Omitting rows from an evidence document is
+only defensible if the omission is **stated and verifiable**, so the summary cites the complete
+record instead of reproducing it:
+
+| Field | Meaning |
+|---|---|
+| `FactsFileFactCount` | Total facts in `facts.json` — the untrimmed count |
+| `FactsFileSha256` | SHA-256 of `facts.json`, hashed **after** the write, from the bytes on disk |
+
+Hashing after the write is deliberate. Hashing the in-memory list instead would attest to something
+that was never on disk. A reviewer can verify independently:
+
+```bash
+shasum -a 256 facts.json          # macOS / Linux
+certutil -hashfile facts.json SHA256   # Windows
+```
+
+If a hash cannot be computed it degrades to null and is disclosed — never a failed scan.
+
+---
+
+## 6.5 Noise, staleness and the report budget
+
+Three layers reduce volume without ever losing data.
+
+**1. Noise classification.** Facts matching known-noise rules are tagged and hidden behind a toggle.
+Nothing is dropped — this only *adds* two fields.
+
+**2. Staleness (`--since <days>`).** Facts older than N days are tagged stale and hidden behind the
+same toggle. **Never dropped** — they stay in the report one click away and in `facts.json` in full.
+Off by default: an age cutoff running on every scan would quietly hide the historic tail that
+possession cases depend on.
+
+**3. Report budget (`--report-fact-cap`, default 5000/sub-artifact).** Caps what is *inlined into the
+HTML*, applied **after** `facts.json` is already on disk. Facts scored Medium or above — and every
+Critical finding — are **exempt and always carried**.
+
+The cap exists because a full-system scan produced a **177 MB report no browser could open**. Every
+truncation is recorded and displayed.
+
+**`facts.json` is never capped, never noise-filtered, never staleness-filtered.** It is written
+before any of these layers apply. It is the record; the report is the exhibit.
+
+---
+
+## 6.6 Printing
+
+A `@media print` stylesheet flattens glassmorphism, blur and glow to a clean document. Wide content —
+tables, diagrams, code blocks — scrolls inside its own container so the page body never scrolls
+horizontally, on screen or on paper.
+
+---
+
+## 6.7 A worked example
+
+From the sample Lab-Mode scan in this repository:
+
+```
+facts        43,251
+findings        483
+   PII Hit      320      ← Medium; High where a checksum validated
+   Keyword Hit   90      ← Medium
+   Regex Hit     56      ← Medium
+   Hash Match     6      ← High (set severity from the .high.txt filename suffix)
+   YARA Hit       4      ← High
+   Binary Integrity Heuristic  5
+   Potential Encrypted Container (heuristic — not confirmable)  1   ← Medium, verbatim label
+   Active Full-Disk Encryption 1   ← Critical-FDE
+```
+
+Two things to read out of that shape:
+
+**483 findings from 43,251 facts is about 1%.** That ratio is the product of the precision work — an
+earlier build of the same scan produced 39,321 findings from one over-broad sidecar regex, and a
+findings list that size is not triage, it is a second haystack.
+
+**The verbatim label** *"Potential Encrypted Container (heuristic — not confirmable)"* is required
+wording, not a description someone chose. It states what the finding is worth. Promoting it to High
+would need a chi-squared discriminator that is not implemented, so the label says so rather than
+implying a confidence the tool does not have.

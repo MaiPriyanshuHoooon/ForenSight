@@ -1,0 +1,159 @@
+# 4 — CLI reference
+
+Every capability is reachable headlessly. The GUI is a thin shell over this same registry — there are
+no divergent code paths.
+
+```
+triage <command> [options]
+```
+
+| Command | Purpose |
+|---|---|
+| [`list-modules`](#41-list-modules) | List modules applicable to this host OS |
+| [`scan`](#42-scan) | Run modules against a target and write a report |
+| [`filter`](#43-filter) | Filter a completed scan's facts — no re-scan |
+| [`search`](#44-search) | Query a persisted content index — no re-scan |
+| [`license status`](#45-license-status) | Inspect licence validity and entitlements |
+| [`license keygen-dev`](#46-license-devlab-commands) | **DEV/LAB** — generate a dev keypair |
+| [`license issue-dev`](#46-license-devlab-commands) | **DEV/LAB** — mint a host-bound licence |
+| [`license resign-acquirers`](#46-license-devlab-commands) | **DEV/LAB** — re-sign the acquirer manifest |
+
+---
+
+## 4.1 `list-modules`
+
+```bash
+triage list-modules
+```
+
+Prints the detected host OS and every module the registry exposes for it, with each module's
+supported-OS set. Modules for other platforms are filtered out — the registry does the OS gating so
+no caller has to.
+
+---
+
+## 4.2 `scan`
+
+### Required
+
+| Option | Description |
+|---|---|
+| `-m, --module <id>` | Module id, a comma-separated list, or `all`. `all` is standalone — it cannot be combined with explicit ids. Mutually exclusive with `--template` |
+| `--template <id>` | A named template, or a path to a single-template JSON file. Mutually exclusive with `-m` |
+| `-t, --target <path>` | Target path or volume, read-only |
+| `-o, --output <dir>` | Report output directory — **the only path written to** |
+| `--case-number <id>` | Chain-of-custody identifier. Names the folder the report lands in. Cannot contain characters illegal in a file name |
+| `--license <path>` | The signed licence. **Required** — any failure refuses the scan entirely |
+
+Supply exactly one of `-m` or `--template`.
+
+### Mode
+
+| Option | Description |
+|---|---|
+| `-l, --lab` | Lab Mode — unlock heavy analysis. Default is fast Live Triage |
+| `--sidecar <dir>` | Base directory holding `keywords/`, `keywords-regex/`, `hashsets/`, `yara/`, `yara-rules/`, `encryption/`. Always local tool media — never the target, never the network. Default: the binary's own directory |
+
+### Opt-in capabilities
+
+Each is **off by default**. Each is disclosed in the footprint whether used or not.
+
+| Option | Effect | Cost you are accepting |
+|---|---|---|
+| `--encryption-file-triage` | EFS bit + archive-encryption bit + Shannon entropy on the File Category walk | Bounded 4 KB first-block reads |
+| `--bitlocker-recovery-key` | Read the BitLocker recovery key/protectors the OS holds | **Reads a real secret.** Windows, elevated, disclosed in report + footprint |
+| `--active-network-sweep` | Active subnet discovery — one UDP datagram per candidate host on eligible /24-or-narrower interfaces, then re-read the ARP cache | **Emits packets other machines on the segment can see.** Skipped in Lab Mode |
+| `--external-ip` | One HTTPS GET to `api.ipify.org` for the target's public IP | **The only outbound request the tool ever makes.** On a seized machine this is egress you cannot recall, visible in the suspect's own network logs |
+| `--screenshot` | Capture the desktop, written to `--output` | macOS-implemented in v1; Windows/Linux accept the flag and disclose it as inert |
+| `--capture-ram` | Capture physical memory | **Loads a kernel driver (Windows) or module (Linux)** — fully disclosed. Slow, multi-GB. Image written **only** to `--output`/external media. macOS: logical volatile state only — Apple Silicon has no physical image |
+| `--content-extraction` | Parse document/image bodies + OCR | **Requires `--lab`.** Lab Mode alone does not enable it |
+| `--carve-unallocated` | Signature-carve `--target` into `--output/carved/`, each body hashed | **Requires `--lab`.** Slow and false-positive-heavy |
+| `--carve-free-space-only` | Restrict carving to free extents via the allocation map | **Requires `--carve-unallocated`.** Scans *less* — file slack, volume slack and partially-overwritten allocated regions are skipped. Falls back to the full surface (and says so) on GPT/NTFS/ext4/APFS |
+| `--recover-filevault-snapshots` | Mount a local Time Machine snapshot **read-only** and diff it | macOS. Runs **only** when the zero-footprint raw tier — which always runs first — recovered nothing. A reversible, non-disk-persistent mount-table mutation, fully disclosed. **Not** implied by `--lab` |
+
+### Report volume
+
+| Option | Description |
+|---|---|
+| `--since <days>` | Classify facts older than N days as *stale* so the report hides them behind the noise toggle. **Never drops anything** — stale facts stay in the report one click away, and in `facts.json` in full. Off by default: an age cutoff running on every scan would quietly hide the historic tail possession cases rely on |
+| `--report-fact-cap <n>` | Facts per sub-artifact inlined into `report.html`. Default 5000; `0` = unlimited. The cap exists because a full-system scan produced a **177 MB report no browser could open**. Facts scored Medium or above — and every Critical finding — are **exempt and always carried**. `facts.json` is never capped |
+
+### Content index
+
+| Option | Description |
+|---|---|
+| `--export-index` | Export `content-index.fts.db` beside `report.html`. **Requires `--lab`.** Encryption is always on — supply one of the two below |
+| `--index-passphrase <p>` | Argon2id. Portable: any reviewer with the passphrase opens it anywhere. Mutually exclusive with `--index-license-bound` |
+| `--index-license-bound` | HKDF over the licence + this medium's controller serial. Stricter: unreadable off the creating stick |
+| `--index-soft-cap-mb <n>` | Soft cap on total indexed text before a footprint warning. Default 1024. No hard cap; indexing continues past it |
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Completed; report written |
+| `1` | Failed or cancelled. Everything goes to stderr — **nothing else is written**, because an unhandled exception would let the OS crash reporter write a file onto the target |
+
+On failure, a **partial `footprint.json`** may still exist. It discloses every side effect caused up
+to the moment the run stopped, and its final entry marks the run incomplete. **Retain it with the
+case** — an interrupted scan still owes a disclosure record.
+
+---
+
+## 4.3 `filter`
+
+```bash
+triage filter --facts <path>/facts.json --term "hawala"
+triage filter --facts <path>/facts.json --smart "<rule>"
+```
+
+Re-opens a completed scan's facts and filters by term. Post-scan metadata filtering, no re-scan, no
+target access.
+
+---
+
+## 4.4 `search`
+
+```bash
+triage search --index <path>/content-index.fts.db --query "ledger"
+```
+
+Re-opens a persisted content index. Requires the same key material used at export — either the
+passphrase or the licence + originating medium.
+
+---
+
+## 4.5 `license status`
+
+```bash
+triage license status --license ./license.forensight
+```
+
+Prints the host device fingerprint and how it was derived, licence validity, licensee, feature tier,
+LE-verified flag, issue/expiry dates, bound fingerprint, clock-rollback detection, entitled module
+list, and the scheme's own honest limitations.
+
+---
+
+## 4.6 `license` DEV/LAB commands
+
+**Not for production.** These generate development keys, not lab keys.
+
+| Command | Purpose |
+|---|---|
+| `keygen-dev --output <dir>` | Generate a dev Ed25519 keypair, sealed entitlement blob and signed acquirer manifest |
+| `issue-dev --provisioning <bundle> --output <lic> [--tier FULL] [--le-verified] [--licensee <n>] [--days <n>]` | Mint a licence bound to **this host's** live fingerprint |
+| `resign-acquirers --provisioning <bundle>` | Re-sign the acquirer manifest with the existing key. Does not touch licences |
+
+`dev-provisioning.json` holds private key material. **Keep it off-repo.**
+
+---
+
+## 4.7 Argument safety
+
+**No process is ever spawned with a concatenated shell string.** Every child process — `manage-bde`,
+`system_profiler`, `lsof`, `yr`, a RAM acquirer — is invoked with an **argument array**. There is no
+shell in the path, so there is no shell-injection vector from a filename or a path on the target.
+
+Gateway #15 modules go further and are barred from spawning a child process at all, enforced by the
+test `OsArtifactsCliIntegrityTests.No_gateway15_module_spawns_a_child_process`.
