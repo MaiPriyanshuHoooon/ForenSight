@@ -58,6 +58,34 @@ internal static class PiiEngine
         "offset", "build", "os_build", "kernel", "revision",
     };
 
+    // PRECISION ROUND 2, verification pass against a real Lab-Mode sweep of this Mac. The exact-name
+    // list above cannot keep up: the flood came from "received_bytes", "total_bytes",
+    // "physical_ram_bytes", "pages_occupied_by_compressor_bytes" and "file-backed_pages_bytes" — five
+    // different byte counters, none of them on the list, and 8589934592 (8 GiB) reported as a
+    // telephone number in every one. Enumerating each new counter as it is discovered loses that race
+    // by construction; the SUFFIX is what actually carries the meaning. A field whose name ends in
+    // "_bytes" is a byte count wherever it appears, and the same is true of the rest of these.
+    //
+    // "_id" is deliberately NOT here: "caller_id" and "contact_id" are fields a phone number really
+    // does live in, and the suffix alone cannot tell those from a machine identifier.
+    private static readonly string[] NonPhoneCardFieldSuffixes =
+    [
+        "_bytes", "_size", "_count", "_offset", "_port", "_ms",
+        "_url", "_uri", "_path", "_hash", "_digest",
+    ];
+
+    private static bool IsPhoneCardEligibleField(string fieldName)
+    {
+        if (NonPhoneCardFieldNames.Contains(fieldName))
+            return false;
+        foreach (var suffix in NonPhoneCardFieldSuffixes)
+        {
+            if (fieldName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return true;
+    }
+
     // ---- PRECISION ROUND 2: phone length rules -------------------------------------------------
     // ITU-T E.164 caps an international number at 15 digits including the country code. Nothing
     // longer is a telephone number anywhere on earth.
@@ -195,6 +223,13 @@ internal static class PiiEngine
         @"\b\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{1,7}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
 
+    // American Express is written 4-6-5, not 4-4-4-n, so the pattern above cannot match a grouped
+    // Amex number at all — "3782 822463 10005" was silently invisible. Its own IIN (34/37) and exact
+    // 15-digit length are baked into the pattern, so it is specific on its own.
+    private static readonly Regex AmexCardPattern = new(
+        @"\b3[47]\d{2}[ -]?\d{6}[ -]?\d{5}\b",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
+
     private static readonly Regex BtcLegacyPattern = new(
         @"\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
@@ -213,7 +248,7 @@ internal static class PiiEngine
             return Array.Empty<PiiHit>();
 
         var hits = new List<PiiHit>();
-        var phoneCardEligible = !NonPhoneCardFieldNames.Contains(fieldName);
+        var phoneCardEligible = IsPhoneCardEligibleField(fieldName);
 
         // Filtered, not raw: a match whose final label is a file extension ("icon@2x.png") is a
         // file name, not an address. Filtered BEFORE the UPI pass below so those same file names
@@ -255,8 +290,11 @@ internal static class PiiEngine
                 }
             }
 
-            foreach (var m in SafeMatches(CardPattern, text))
+            var cardClaimed = new List<(int Start, int End)>();
+            foreach (var m in SafeMatches(AmexCardPattern, text).Concat(SafeMatches(CardPattern, text)))
             {
+                if (cardClaimed.Any(c => m.Index < c.End && m.Index + m.Length > c.Start))
+                    continue;
                 // Stage-1 shape (13-19 digits across up to 4 grouped runs) plus Luhn alone let a
                 // random Luhn-passing digit run from a URL/token become a "card" ~10% of the time
                 // (fix-round evidence: ~895 such hits). Require the value to either be
@@ -264,6 +302,14 @@ internal static class PiiEngine
                 // convention) or match a real network's IIN prefix + exact length.
                 if (!IsPlausibleCard(m.Value))
                     continue;
+                // Same reasoning as the phone pass, and found the same way: a real Lab sweep
+                // reported "0000 0000 0000 0000" through "0005 0005 0005 0005" as 300 separate card
+                // findings. They are correctly shaped AND human-grouped, so IsPlausibleCard accepts
+                // them — but a run of one repeated digit is filler in a form template or a test
+                // fixture, never an issued account number.
+                if (IsPlaceholderDigitRun(m.Value))
+                    continue;
+                cardClaimed.Add((m.Index, m.Index + m.Length));
                 hits.Add(new PiiHit(PiiKind.CreditCard, m.Value, m.Index, Checksums.Luhn(m.Value)));
             }
         }
@@ -325,9 +371,10 @@ internal static class PiiEngine
     }
 
     /// <summary>
-    /// A digit run that is all one digit — "0000000000", "9999999999". These fill form templates,
-    /// sample invoices and test fixtures; they are correctly SHAPED and correctly LENGTHED, so no
-    /// length or separator rule can reject them, and none of them is anybody's contact number.
+    /// A digit run that is all one digit — "0000000000", "9999999999", "0000 0000 0000 0000". These
+    /// fill form templates, sample invoices and test fixtures; they are correctly SHAPED and
+    /// correctly LENGTHED, so no length, grouping or separator rule can reject them, and none of them
+    /// is anybody's contact number or account number. Applied to both the phone and the card pass.
     ///
     /// Straight ascending/descending sequences are deliberately NOT rejected alongside them. The
     /// obvious candidate, "9876543210", is a strict descending run — and it is also the canonical
@@ -336,7 +383,7 @@ internal static class PiiEngine
     /// </summary>
     private static bool IsPlaceholderDigitRun(string value)
     {
-        Span<char> digits = stackalloc char[MaxPhoneDigits];
+        Span<char> digits = stackalloc char[19]; // the longer of the phone (15) and card (19) bounds
         var n = 0;
         foreach (var c in value)
         {
@@ -418,13 +465,18 @@ internal static class PiiEngine
         return !(everyGroupPhoneSized && digits is >= 10 and <= 11);
     }
 
-    private static readonly char[] CardSeparatorChars = { ' ', '-' };
-
+    /// <summary>
+    /// A card candidate must carry a real issuer prefix at a length that issuer actually uses.
+    ///
+    /// This used to short-circuit to true the moment the value contained a space or a dash, on the
+    /// reasoning that human grouping is how anyone writes a card number. A real Lab sweep showed what
+    /// that costs: "0000 0000 0000 0000" through "0005 0005 0005 0005" are human-grouped 16-digit
+    /// runs, so all 300 of them were reported as payment cards. Grouping says the writer separated
+    /// some digits; it says nothing about whether a bank ever issued them. The issuer prefix does,
+    /// and every card in circulation has one.
+    /// </summary>
     private static bool IsPlausibleCard(string value)
     {
-        if (value.IndexOfAny(CardSeparatorChars) >= 0)
-            return true; // human-grouped — the standard way anyone actually writes a card number
-
         Span<char> digits = stackalloc char[19]; // CardPattern's own upper bound
         var n = 0;
         foreach (var c in value)
@@ -438,10 +490,11 @@ internal static class PiiEngine
         return HasKnownCardIinPrefix(digits[..n]);
     }
 
-    // A bounded, non-exhaustive IIN (Issuer Identification Number) prefix + exact-length check
-    // for the networks a two-step PII engine is realistically asked to catch. Not a full ISO/IEC
-    // 7812 table — Diners Club/JCB/etc. are out of scope for this fix round (YAGNI); add ranges
-    // here if a future real-scan run shows a genuine miss.
+    // A bounded IIN (Issuer Identification Number) prefix + length check. Not a full ISO/IEC 7812
+    // table, but wide enough that requiring a prefix — see IsPlausibleCard — costs no real network:
+    // the major schemes plus the two an India-facing deployment actually meets, RuPay and UnionPay.
+    // Add a range here if a real scan ever shows a genuine miss; that is cheaper and far more precise
+    // than going back to accepting anything a human happened to put spaces in.
     private static bool HasKnownCardIinPrefix(ReadOnlySpan<char> digits)
     {
         var n = digits.Length;
@@ -452,11 +505,21 @@ internal static class PiiEngine
         if (n == 15 && (digits.StartsWith("34") || digits.StartsWith("37")))
             return true; // American Express
         if (n == 16 && (digits.StartsWith("6011") || digits.StartsWith("65")))
-            return true; // Discover
+            return true; // Discover / RuPay
         if (n == 16 && int.TryParse(digits[..2], out var p2) && p2 is >= 51 and <= 55)
             return true; // Mastercard (legacy 51-55 range)
         if (n == 16 && int.TryParse(digits[..4], out var p4) && p4 is >= 2221 and <= 2720)
             return true; // Mastercard (2017+ 2221-2720 range)
+        if (n == 16 && int.TryParse(digits[..4], out var jcb) && jcb is >= 3528 and <= 3589)
+            return true; // JCB
+        if (n == 14 && (digits.StartsWith("36") || digits.StartsWith("38") || digits.StartsWith("39")))
+            return true; // Diners Club
+        if (n == 14 && int.TryParse(digits[..3], out var dc) && dc is >= 300 and <= 305)
+            return true; // Diners Club (carte blanche range)
+        if (n is >= 16 and <= 19 && digits.StartsWith("62"))
+            return true; // UnionPay
+        if (n == 16 && (digits.StartsWith("60") || digits.StartsWith("81") || digits.StartsWith("82")))
+            return true; // RuPay
         return false;
     }
 

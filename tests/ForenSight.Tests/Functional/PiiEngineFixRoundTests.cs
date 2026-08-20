@@ -294,4 +294,76 @@ public sealed class PiiEngineFixRoundTests
 
         Assert.Contains(hits, h => h.Kind == PiiKind.Email && h.MatchedValue == address);
     }
+
+    // ================================================================================================
+    // VERIFICATION PASS — found by running a real Lab-Mode sweep of this machine, not by unit test.
+    // Both classes below were reported as findings by a build whose whole test suite was green.
+    // ================================================================================================
+
+    /// <summary>A byte counter is not a phone number, whatever the counter happens to be called.
+    /// A real sweep produced five distinct *_bytes fields and reported 8589934592 — eight gibibytes —
+    /// as a telephone number in each. The suffix is what carries the meaning; enumerating each new
+    /// counter name as it appears loses that race by construction.</summary>
+    [Theory]
+    [InlineData("received_bytes")]
+    [InlineData("total_bytes")]
+    [InlineData("physical_ram_bytes")]
+    [InlineData("pages_occupied_by_compressor_bytes")]
+    [InlineData("file-backed_pages_bytes")]
+    public void A_field_whose_name_ends_in_bytes_never_yields_a_phone_number(string fieldName)
+    {
+        var hits = PiiEngine.FindMatches(fieldName, "8589934592");
+
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.Phone);
+    }
+
+    [Theory]
+    [InlineData("downloaded_from_url")]
+    [InlineData("referrer_url")]
+    [InlineData("tab_url")]
+    [InlineData("payload_size")]
+    [InlineData("record_count")]
+    [InlineData("listen_port")]
+    [InlineData("file_hash")]
+    public void A_machine_generated_field_suffix_never_yields_a_phone_number(string fieldName)
+    {
+        var hits = PiiEngine.FindMatches(fieldName, "https://example.com/v/2312701674 and 4161089536");
+
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.Phone);
+    }
+
+    /// <summary>"caller_id" is deliberately still eligible — the suffix rule must not reach a field a
+    /// phone number genuinely lives in.</summary>
+    [Fact]
+    public void An_id_suffix_stays_eligible_because_a_caller_id_really_is_a_phone_number()
+    {
+        var hits = PiiEngine.FindMatches("caller_id", "(212) 555-0173");
+
+        Assert.Contains(hits, h => h.Kind == PiiKind.Phone);
+    }
+
+    /// <summary>A real sweep reported "0000 0000 0000 0000" through "0005 0005 0005 0005" as 300
+    /// separate card findings: correctly shaped, correctly grouped, and filler in every case.</summary>
+    [Theory]
+    [InlineData("0000 0000 0000 0000")]
+    [InlineData("0003 0003 0003 0003")]
+    [InlineData("1111 1111 1111 1111")]
+    [InlineData("9999-9999-9999-9999")]
+    public void A_repeated_digit_run_is_not_reported_as_a_payment_card(string filler)
+    {
+        var hits = PiiEngine.FindMatches("text_content", $"reference block {filler} follows");
+
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.CreditCard);
+    }
+
+    [Fact]
+    public void The_published_test_card_numbers_all_still_fire()
+    {
+        foreach (var pan in new[] { "4242 4242 4242 4242", "4000 0566 5566 5556", "5555 5555 5555 4444",
+                                    "2223 0031 2200 3222", "3782 822463 10005", "6011 1111 1111 1117" })
+        {
+            var hits = PiiEngine.FindMatches("text_content", $"card {pan} on file");
+            Assert.Contains(hits, h => h.Kind == PiiKind.CreditCard);
+        }
+    }
 }
