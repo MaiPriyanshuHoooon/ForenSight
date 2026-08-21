@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Text;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
 using ForenSight.Modules.Crossplatform;
@@ -66,6 +68,11 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     // _indexAttempted == true means the parse was tried and failed — do not retry it per lookup.
     private Dictionary<string, FileRecord>? _pathIndex;
     private bool _indexAttempted;
+
+    // Entry-number -> FILE record, built alongside _pathIndex. OpenNamedStream needs this to resolve
+    // $ATTRIBUTE_LIST extension records by MFT entry number (they carry no reconstructable path of
+    // their own — only the base record does).
+    private Dictionary<uint, FileRecord>? _entryIndex;
 
     private WindowsRawVolumeReader(FileStream volume, NtfsBootSector geometry, string volumePath)
     {
@@ -280,18 +287,10 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             return null;
         }
 
-        // EZ exposes ClusterOffset as the RAW SIGNED DELTA from the previous run's LCN (verified:
-        // a second run encoded as -0x100 comes back as -256, not as an absolute cluster). Accumulate
-        // to absolute LCNs before handing them to the run stream.
-        var runs = new List<(long LengthClusters, long StartLcn)>(nonResident.DataRuns.Count);
-        long lcn = 0;
-        foreach (var run in nonResident.DataRuns)
-        {
-            lcn += run.ClusterOffset;
-            if (lcn < 0)
-                break; // corrupt run list — stop rather than seek to a negative volume offset
-            runs.Add(((long)run.ClustersInRun, lcn));
-        }
+        // Accumulate to absolute LCNs before handing them to the run stream (see AccumulateRuns).
+        // Inert here: the AttributeDataFlag check above already refused Sparse, so a zero-delta run
+        // — AccumulateRuns' sparse signal — cannot legitimately occur in this non-sparse attribute.
+        var runs = AccumulateRuns(nonResident.DataRuns);
         if (runs.Count == 0)
         {
             RecordFallback(moduleId, context, windowsAbsolutePath, "its $DATA cluster-run list is empty or corrupt");
@@ -335,6 +334,12 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         }
     }
 
+    /// <summary>A resolved named-stream read: the stream itself plus the byte offset (in the stream's
+    /// own logical coordinates) where the first non-sparse data begins. A caller bounding its own read
+    /// (e.g. <c>UsnJrnlCollector.ReadCapped</c>) uses the offset to skip straight past a leading sparse
+    /// hole instead of allocating a buffer for bytes it already knows are zero.</summary>
+    public readonly record struct NamedStreamHandle(Stream Stream, long FirstNonSparseOffset);
+
     /// <summary>
     /// Open a NAMED alternate data stream of an absolute Windows path (e.g. Gateway #15 phase-1c's
     /// <c>$Extend\$UsnJrnl</c> file's own <c>:$J</c> stream) as a seekable read-only stream over its
@@ -344,15 +349,15 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// multiple GB and must not be materialized whole here — the caller bounds its own read.
     /// </summary>
     /// <remarks>
-    /// Applies the identical refuse-rather-than-guess checks as <see cref="TryReadFile"/>
-    /// ($ATTRIBUTE_LIST / Sparse-Compressed-Encrypted / non-zero starting-VCN / short run coverage).
-    /// This matters especially here: Windows commonly marks <c>$UsnJrnl:$J</c> SPARSE as the journal
-    /// wraps, and this method refuses that rather than reassemble clusters that may include holes the
-    /// EZ <c>DataRun</c> type cannot reliably distinguish from a real zero-delta run (§6.2 caller
-    /// contract). The caller then takes its OWN disclosed standard-file-API fallback, which correctly
-    /// reads sparse data because the OS — not raw cluster math — resolves the holes.
+    /// <c>$Extend\$UsnJrnl</c> ALWAYS carries an $ATTRIBUTE_LIST (its <c>:$J</c> data lives in
+    /// extension FILE records, not the base record), so this follows the list rather than refusing on
+    /// it — see <see cref="ResolveStreamFragments"/>. Sparse is now ALLOWED (RunStream zero-fills it);
+    /// Compressed/Encrypted are still refused, since raw cluster math cannot undo either. The other
+    /// refuse-rather-than-guess checks from <see cref="TryReadFile"/> still apply, adapted to a
+    /// multi-fragment stream: VCN contiguity across fragments in place of a single non-zero-start
+    /// check, and coverage checked against the MERGED run list.
     /// </remarks>
-    public Stream? OpenNamedStream(string moduleId, CollectionContext context, string windowsAbsolutePath, string streamName)
+    public NamedStreamHandle? OpenNamedStream(string moduleId, CollectionContext context, string windowsAbsolutePath, string streamName)
     {
         var index = PathIndex(moduleId, context);
         if (index is null)
@@ -366,76 +371,71 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             return null;
         }
 
-        // Same $ATTRIBUTE_LIST refusal as TryReadFile: an extension-record-spanning file's named
-        // streams may live in a record this parser never sees.
-        if (record.Attributes.Any(a => a.AttributeType == AttributeType.AttributeList))
+        var fragments = ResolveStreamFragments(moduleId, context, windowsAbsolutePath, streamName, record);
+        if (fragments is null)
+            return null; // already disclosed by ResolveStreamFragments
+
+        // A single resident fragment (the only shape possible with no $ATTRIBUTE_LIST, and the common
+        // case for a small named stream) — hand back its bytes directly, no run reassembly needed.
+        if (fragments.Count == 1 && fragments[0].ResidentData is { Data: { } resident })
+            return new NamedStreamHandle(new MemoryStream(resident, writable: false), FirstNonSparseOffset: 0);
+
+        const AttributeDataFlag Disallowed = AttributeDataFlag.Compressed | AttributeDataFlag.Encrypted;
+        var tuples = new List<(ulong StartVcn, ulong EndVcn, IReadOnlyList<DataRun> DataRuns)>(fragments.Count);
+        long actualSize = 0;
+        foreach (var frag in fragments.OrderBy(f => f.NonResidentData?.StartingVirtualClusterNumber ?? 0))
         {
+            // Compressed/Encrypted still refused outright — raw cluster math cannot undo either.
+            // Sparse is now allowed: AccumulateRuns marks it and RunStream zero-fills it below.
+            if ((frag.AttributeDataFlag & Disallowed) != 0)
+            {
+                RecordFallback(moduleId, context, windowsAbsolutePath,
+                    $"its '{streamName}' stream is {frag.AttributeDataFlag} — raw cluster reassembly does " +
+                    "not decompress or decrypt, and returning the raw clusters would be silently wrong");
+                return null;
+            }
+
+            var nonResident = frag.NonResidentData;
+            if (nonResident is null)
+            {
+                RecordFallback(moduleId, context, windowsAbsolutePath,
+                    $"its '{streamName}' stream mixes a resident fragment with non-resident ones — raw " +
+                    "reassembly across extension records does not handle that");
+                return null;
+            }
+
+            tuples.Add((nonResident.StartingVirtualClusterNumber, nonResident.EndingVirtualClusterNumber, nonResident.DataRuns));
+            actualSize = (long)nonResident.ActualSize;
+        }
+
+        var merged = MergeOrderedFragments(tuples, out var gapAtExpectedVcn);
+        if (merged is null)
+        {
+            // VCN-contiguity is the multi-fragment analog of TryReadFile's "starts at VCN 0" check: a
+            // gap here means a fragment is MISSING (a record this parser could not resolve, or one
+            // $ATTRIBUTE_LIST simply doesn't list), and splicing across it would fabricate a spliced-
+            // together stream that never existed on disk. Refuse rather than guess.
             RecordFallback(moduleId, context, windowsAbsolutePath,
-                "its $MFT record uses an $ATTRIBUTE_LIST (its attributes span multiple FILE records) — a " +
-                "named stream in an extension record would be missed by this parser");
+                $"its '{streamName}' stream's fragments are not contiguous in VCN space (expected the " +
+                $"next fragment to start at VCN {gapAtExpectedVcn}) — refusing rather than splice a gap");
             return null;
         }
 
-        var data = record.Attributes.OfType<Data>().FirstOrDefault(a => string.Equals(a.Name, streamName, StringComparison.Ordinal));
-        if (data is null)
-        {
-            RecordFallback(moduleId, context, windowsAbsolutePath, $"its $MFT record carries no named '{streamName}' data stream");
-            return null;
-        }
-
-        if (data.ResidentData is { Data: { } resident })
-            return new MemoryStream(resident, writable: false);
-
-        var nonResident = data.NonResidentData;
-        if (nonResident is null)
-        {
-            RecordFallback(moduleId, context, windowsAbsolutePath, $"its '{streamName}' stream is neither resident nor non-resident");
-            return null;
-        }
-
-        // Refuse Sparse/Compressed/Encrypted OUTRIGHT — see the remarks above. Checked BEFORE run
-        // accumulation, same order TryReadFile uses for the identical reason.
-        if (data.AttributeDataFlag != 0)
-        {
-            RecordFallback(moduleId, context, windowsAbsolutePath,
-                $"its '{streamName}' stream is {data.AttributeDataFlag} — raw cluster reassembly does not " +
-                "decompress, de-sparse, or decrypt, and returning the raw clusters would be silently wrong");
-            return null;
-        }
-
-        if (nonResident.StartingVirtualClusterNumber != 0)
-        {
-            RecordFallback(moduleId, context, windowsAbsolutePath,
-                $"its '{streamName}' stream's first fragment starts at VCN {nonResident.StartingVirtualClusterNumber}, not 0 — " +
-                "this is a continuation fragment, so the bytes before it are in another FILE record");
-            return null;
-        }
-
-        var actualSize = (long)nonResident.ActualSize;
         if (actualSize < 0)
         {
             RecordFallback(moduleId, context, windowsAbsolutePath, $"its '{streamName}' stream declares a negative size");
             return null;
         }
-
-        var runs = new List<(long LengthClusters, long StartLcn)>(nonResident.DataRuns.Count);
-        long lcn = 0;
-        foreach (var run in nonResident.DataRuns)
-        {
-            lcn += run.ClusterOffset;
-            if (lcn < 0)
-                break; // corrupt run list — stop rather than seek to a negative volume offset
-            runs.Add(((long)run.ClustersInRun, lcn));
-        }
-        if (runs.Count == 0)
+        if (merged.Count == 0)
         {
             RecordFallback(moduleId, context, windowsAbsolutePath, $"its '{streamName}' stream's cluster-run list is empty or corrupt");
             return null;
         }
 
-        var stream = OpenRunStream(runs, actualSize);
-        // Same coverage-check contract as TryReadFile: the runs must cover the WHOLE declared size,
-        // or this would silently hand back a truncated stream indistinguishable from a complete one.
+        var stream = OpenRunStream(merged, actualSize);
+        // Same coverage-check contract as TryReadFile, adapted to the MERGED list: the runs must cover
+        // the WHOLE declared size across every fragment, or this would silently hand back a truncated
+        // stream indistinguishable from a complete one.
         if (stream.Length < actualSize)
         {
             stream.Dispose();
@@ -444,7 +444,328 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 "declared bytes — the raw route can only produce a TRUNCATED body");
             return null;
         }
-        return stream;
+        return new NamedStreamHandle(stream, stream.FirstNonSparseOffset);
+    }
+
+    /// <summary>Resolve every fragment of a NAMED stream attribute: the base record's own matching
+    /// <c>Data</c> attribute when there is no $ATTRIBUTE_LIST, or every extension-record <c>Data</c>
+    /// attribute the list references when there is. Returns null (already disclosed) if a referenced
+    /// extension record cannot be resolved.</summary>
+    /// <remarks>
+    /// Real-host verification (2026-08-21) found EZ's own decode of an $ATTRIBUTE_LIST's content —
+    /// <c>AttributeList.AttributeInformations</c> — EMPTY against a genuine 136-byte RESIDENT list
+    /// with real '$J' entries. <c>AttributeList</c> exposes <c>ContentOffset</c>/
+    /// <c>AttributeContentLength</c> (confirmed correct — they diagnosed exactly this) but never the
+    /// underlying content bytes (its one constructor takes <c>rawBytes</c> and does not retain them),
+    /// so this hand-parses the list's raw content off a FRESH read of the base record
+    /// (<see cref="TryResolveViaHandParsedAttributeList"/>) rather than trust
+    /// <c>AttributeInformations</c>. The EZ walk is kept as a fallback only for the one shape not
+    /// hand-decoded — a NON-resident list (see <see cref="FindAttributeListContent"/>) — so a future
+    /// EZ fix or an untested shape still degrades to something rather than nothing.
+    /// </remarks>
+    private List<Data>? ResolveStreamFragments(string moduleId, CollectionContext context,
+        string windowsAbsolutePath, string streamName, FileRecord record)
+    {
+        var attributeList = record.Attributes.OfType<AttributeList>().FirstOrDefault();
+        if (attributeList is null)
+        {
+            var data = record.Attributes.OfType<Data>().FirstOrDefault(a => string.Equals(a.Name, streamName, StringComparison.Ordinal));
+            if (data is null)
+            {
+                RecordFallback(moduleId, context, windowsAbsolutePath, $"its $MFT record carries no named '{streamName}' data stream");
+                return null;
+            }
+            return new List<Data> { data };
+        }
+
+        var handParsed = TryResolveViaHandParsedAttributeList(moduleId, context, windowsAbsolutePath, streamName, record, out bool attempted);
+        // attempted == true means the hand-parse got real content and made a FINAL call (success or a
+        // disclosed refusal) — do NOT also try EZ's AttributeInformations, which is confirmed broken
+        // for exactly this shape and would just re-fail with a less informative message.
+        if (attempted)
+            return handParsed;
+
+        return ResolveViaEzAttributeInformations(moduleId, context, windowsAbsolutePath, streamName, attributeList);
+    }
+
+    /// <summary>Hand-parse the base record's OWN $ATTRIBUTE_LIST content (re-read fresh off the raw
+    /// volume — see the class remarks on <see cref="ResolveStreamFragments"/> for why EZ's decode
+    /// can't be trusted here) into (type, name, MFT entry) entries, then resolve every entry naming
+    /// <paramref name="streamName"/> through <see cref="ResolveFragmentsFromEntries"/> — the SAME
+    /// per-entry resolution the EZ-sourced path uses, since extension records themselves parse fine
+    /// through EZ (the bug is isolated to <c>AttributeList</c>'s own content decode, not general
+    /// attribute parsing). <paramref name="attempted"/> is false only when the hand-parse could not
+    /// even get content (e.g. a non-resident list, not decoded here) — the caller then tries the EZ
+    /// path instead of treating that as a final answer.</summary>
+    private List<Data>? TryResolveViaHandParsedAttributeList(string moduleId, CollectionContext context,
+        string windowsAbsolutePath, string streamName, FileRecord record, out bool attempted)
+    {
+        attempted = false;
+        var raw = ReadRawFileRecord(record.EntryNumber);
+        if (raw is null || MftDeletedCollector.ParseRecord(raw, record.EntryNumber) is null)
+            return null; // couldn't even re-read/fix up the base record — let the EZ path have a try
+
+        var content = FindAttributeListContent(raw, out bool resident, out int declaredContentLength);
+        if (content is null)
+            return null; // non-resident list (not hand-decoded) or malformed bounds — let the EZ path have a try
+
+        attempted = true;
+        var entries = ParseAttributeListEntries(content);
+        var matches = entries.Where(e => e.AttributeType == 0x80 && string.Equals(e.Name, streamName, StringComparison.Ordinal))
+            .Select(e => e.MftEntryNumber).ToList();
+        if (matches.Count == 0)
+        {
+            var namesSeen = entries.Select(e => string.IsNullOrEmpty(e.Name) ? "(unnamed)" : e.Name).Distinct().ToList();
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                $"its $ATTRIBUTE_LIST carries no '{streamName}' stream entries — the HAND-PARSED list " +
+                $"parsed to {entries.Count} entr{(entries.Count == 1 ? "y" : "ies")} naming " +
+                $"[{string.Join(", ", namesSeen)}], and the list attribute itself is " +
+                $"{(resident ? "RESIDENT" : "NON-RESIDENT")} (declared content length {declaredContentLength:N0} bytes)");
+            return null;
+        }
+        return ResolveFragmentsFromEntries(moduleId, context, windowsAbsolutePath, streamName, matches);
+    }
+
+    /// <summary>Fallback: EZ's own <c>AttributeList.AttributeInformations</c> decode, kept only for the
+    /// one shape the hand-parse doesn't attempt (a non-resident list). Confirmed unreliable for a
+    /// resident one (real-host, see <see cref="ResolveStreamFragments"/>'s remarks) — do not expect
+    /// this to succeed where the hand-parse already gave up.</summary>
+    private List<Data>? ResolveViaEzAttributeInformations(string moduleId, CollectionContext context,
+        string windowsAbsolutePath, string streamName, AttributeList attributeList)
+    {
+        var entryNumbers = new List<uint>();
+        foreach (var info in attributeList.AttributeInformations)
+        {
+            if (!string.Equals(info.Name, streamName, StringComparison.Ordinal))
+                continue;
+            if (info.EntryInfo is not { } entryInfo)
+            {
+                RecordFallback(moduleId, context, windowsAbsolutePath,
+                    $"its $ATTRIBUTE_LIST names a '{streamName}' entry with no entry-info to resolve it by");
+                return null;
+            }
+            entryNumbers.Add(entryInfo.MftEntryNumber);
+        }
+        if (entryNumbers.Count == 0)
+        {
+            // Name what the list actually held: "no $J entries" is indistinguishable between a volume
+            // that genuinely has none and a parser that read the list wrong (exactly what happened
+            // here — see ResolveStreamFragments's remarks).
+            var seen = attributeList.AttributeInformations
+                .Select(i => string.IsNullOrEmpty(i.Name) ? "(unnamed)" : i.Name).Distinct().ToList();
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                $"its $ATTRIBUTE_LIST carries no '{streamName}' stream entries — the EZ-decoded list " +
+                $"parsed to {attributeList.AttributeInformations.Count} entr(ies) naming [{string.Join(", ", seen)}], " +
+                $"and the list attribute itself is {(attributeList.IsResident ? "RESIDENT" : "NON-RESIDENT")} " +
+                $"(declared content length {attributeList.AttributeContentLength:N0} bytes). A hand-parse of the " +
+                "same list was already tried first and could not get usable content either (this reader's " +
+                "own non-resident-attribute-list gap, not a property of the volume)");
+            return null;
+        }
+        return ResolveFragmentsFromEntries(moduleId, context, windowsAbsolutePath, streamName, entryNumbers);
+    }
+
+    /// <summary>Resolve a list of MFT entry numbers (already filtered to <paramref name="streamName"/>,
+    /// from either the hand-parsed or EZ-decoded $ATTRIBUTE_LIST) to their extension records' matching
+    /// <c>Data</c> attribute via <see cref="_entryIndex"/>. Shared by both sources: an extension
+    /// record's own attributes parse fine through EZ regardless of which route found its entry number
+    /// — the confirmed EZ bug is isolated to decoding the LIST's content, not to general attribute
+    /// parsing. Dedupes entry numbers (one may legitimately point back at the base record itself).
+    /// Returns null (disclosed) if any referenced record or its data attribute cannot be found.</summary>
+    private List<Data>? ResolveFragmentsFromEntries(string moduleId, CollectionContext context,
+        string windowsAbsolutePath, string streamName, IEnumerable<uint> entryNumbers)
+    {
+        if (_entryIndex is null)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                "its $ATTRIBUTE_LIST names extension records but this volume's FILE-record index is unavailable");
+            return null;
+        }
+        var fragments = new List<Data>();
+        var seen = new HashSet<uint>();
+        foreach (var entryNumber in entryNumbers)
+        {
+            if (!seen.Add(entryNumber))
+                continue; // one entry may legitimately point back at the base record itself
+            if (!_entryIndex.TryGetValue(entryNumber, out var extRecord))
+            {
+                RecordFallback(moduleId, context, windowsAbsolutePath,
+                    $"its $ATTRIBUTE_LIST references FILE record {entryNumber} for the '{streamName}' " +
+                    "stream, which was not found in this volume's $MFT");
+                return null;
+            }
+            var extData = extRecord.Attributes.OfType<Data>().FirstOrDefault(a => string.Equals(a.Name, streamName, StringComparison.Ordinal));
+            if (extData is null)
+            {
+                RecordFallback(moduleId, context, windowsAbsolutePath,
+                    $"its $ATTRIBUTE_LIST references FILE record {entryNumber} for the '{streamName}' " +
+                    "stream, but that record carries no such data attribute");
+                return null;
+            }
+            fragments.Add(extData);
+        }
+        return fragments;
+    }
+
+    /// <summary>Read raw FILE record <paramref name="entryNumber"/> off the reassembled $MFT stream —
+    /// record N lives at byte offset <c>N * RecordSize</c>. Returns null (never throws) on any bounds
+    /// or short-read failure. Callers still need <see cref="MftDeletedCollector.ParseRecord"/> to
+    /// validate the "FILE" magic and apply the update-sequence fixup before trusting the bytes.</summary>
+    private byte[]? ReadRawFileRecord(uint entryNumber)
+    {
+        using var mftStream = OpenMftStream();
+        if (mftStream is null)
+            return null;
+        long offset = (long)entryNumber * _geometry.RecordSize;
+        if (offset < 0 || offset + _geometry.RecordSize > mftStream.Length)
+            return null;
+        mftStream.Seek(offset, SeekOrigin.Begin);
+        var buf = new byte[_geometry.RecordSize];
+        int read = 0;
+        while (read < buf.Length)
+        {
+            int n = mftStream.Read(buf, read, buf.Length - read);
+            if (n <= 0)
+                break;
+            read += n;
+        }
+        return read == buf.Length ? buf : null;
+    }
+
+    /// <summary>Locate the (at most one) $ATTRIBUTE_LIST (type <c>0x20</c>) attribute on a fixup-
+    /// corrected FILE record and return its CONTENT bytes. Only the RESIDENT case is hand-decoded —
+    /// the real-host case that motivated this (see <see cref="ResolveStreamFragments"/>'s remarks) was
+    /// a 136-byte resident list, and NTFS keeps small lists resident. A non-resident list falls through
+    /// to null so the caller can try the EZ-based path instead of guessing at undecoded run data.</summary>
+    private static byte[]? FindAttributeListContent(byte[] fixedUpRecord, out bool resident, out int declaredContentLength)
+    {
+        resident = false;
+        declaredContentLength = 0;
+        if (fixedUpRecord.Length < 0x16)
+            return null;
+        int pos = BinaryPrimitives.ReadUInt16LittleEndian(fixedUpRecord.AsSpan(0x14, 2));
+        while (pos + 8 <= fixedUpRecord.Length)
+        {
+            uint type = BinaryPrimitives.ReadUInt32LittleEndian(fixedUpRecord.AsSpan(pos, 4));
+            if (type == 0xFFFFFFFF)
+                break;
+            int attrLen = (int)BinaryPrimitives.ReadUInt32LittleEndian(fixedUpRecord.AsSpan(pos + 4, 4));
+            if (attrLen <= 0 || pos + attrLen > fixedUpRecord.Length)
+                break; // corrupt declared length — refuse rather than loop past the record
+
+            if (type == 0x20) // $ATTRIBUTE_LIST
+            {
+                bool nonResident = fixedUpRecord[pos + 8] != 0;
+                resident = !nonResident;
+                var attr = fixedUpRecord.AsSpan(pos, attrLen);
+                if (!nonResident)
+                {
+                    if (attr.Length < 0x18)
+                        return null;
+                    int contentLen = (int)BinaryPrimitives.ReadUInt32LittleEndian(attr.Slice(0x10, 4));
+                    int contentOffset = BinaryPrimitives.ReadUInt16LittleEndian(attr.Slice(0x14, 2));
+                    declaredContentLength = contentLen;
+                    if (contentLen < 0 || contentOffset < 0 || contentOffset + contentLen > attr.Length)
+                        return null;
+                    return attr.Slice(contentOffset, contentLen).ToArray();
+                }
+                // ponytail: non-resident $ATTRIBUTE_LIST content isn't hand-decoded — not observed on a
+                // real host (the one seen was 136B resident). Add a DecodeDataRuns + cluster read here
+                // (mirroring FindNamedNonResidentData-style logic) if a real volume ever shows one.
+                if (attr.Length >= 0x38)
+                    declaredContentLength = (int)Math.Clamp(BinaryPrimitives.ReadInt64LittleEndian(attr.Slice(0x30, 8)), 0, int.MaxValue);
+                return null;
+            }
+            pos += attrLen;
+        }
+        return null;
+    }
+
+    /// <summary>One decoded $ATTRIBUTE_LIST entry: which attribute type, its name (empty for unnamed
+    /// attributes like $STANDARD_INFORMATION), and the low-48-bit MFT entry number of the FILE record
+    /// actually holding that attribute instance.</summary>
+    internal readonly record struct AttributeListEntry(uint AttributeType, string Name, uint MftEntryNumber);
+
+    /// <summary>Hand-parse a $ATTRIBUTE_LIST attribute's CONTENT bytes into its entries, per the
+    /// documented ATTRIBUTE_LIST_ENTRY layout: type(4) @0x00, entry length(2) @0x04, name length in
+    /// chars(1) @0x06, name offset(1) @0x07, starting VCN(8) @0x08, base file reference(8, low 48 bits
+    /// = MFT entry)(8) @0x10, attribute id(2) @0x18, name (UTF-16) @0x1A if present. Walks by each
+    /// entry's own declared length, bounds-checked; a zero/absurd length refuses (stops) rather than
+    /// loops — this is the EZ <c>AttributeList.AttributeInformations</c> replacement, see
+    /// <see cref="ResolveStreamFragments"/>'s remarks for why EZ's own decode can't be trusted.</summary>
+    internal static List<AttributeListEntry> ParseAttributeListEntries(ReadOnlySpan<byte> content)
+    {
+        var entries = new List<AttributeListEntry>();
+        int pos = 0;
+        while (pos + 8 <= content.Length)
+        {
+            uint attrType = BinaryPrimitives.ReadUInt32LittleEndian(content.Slice(pos, 4));
+            ushort entryLength = BinaryPrimitives.ReadUInt16LittleEndian(content.Slice(pos + 4, 2));
+            if (entryLength < 0x1A || pos + entryLength > content.Length)
+                break; // zero/absurd/out-of-bounds entry length — refuse rather than loop
+            byte nameLenChars = content[pos + 6];
+            byte nameOffset = content[pos + 7];
+            ulong baseRef = BinaryPrimitives.ReadUInt64LittleEndian(content.Slice(pos + 0x10, 8));
+            uint mftEntryNumber = (uint)(baseRef & 0x0000_FFFF_FFFF_FFFF); // low 48 bits, same convention used throughout this suite
+            string name = string.Empty;
+            if (nameLenChars > 0 && pos + nameOffset + nameLenChars * 2 <= pos + entryLength)
+                name = Encoding.Unicode.GetString(content.Slice(pos + nameOffset, nameLenChars * 2));
+            entries.Add(new AttributeListEntry(attrType, name, mftEntryNumber));
+            pos += entryLength;
+        }
+        return entries;
+    }
+
+    /// <summary>Accumulate one attribute's EZ <c>DataRun</c> list into absolute (length, LCN) pairs.
+    /// EZ exposes <c>ClusterOffset</c> as the raw signed delta from the previous run's LCN — but it
+    /// DROPS the sparse marker, so an NTFS sparse run (encoded with a zero-size offset field) arrives
+    /// indistinguishable from "delta 0" unless caught here. NTFS never encodes a real run at a zero
+    /// delta (two runs at the same LCN is physically meaningless, and a first run at LCN 0 would be
+    /// the boot sector), so <c>ClusterOffset == 0</c> is treated as sparse and given RunStream's
+    /// negative-LCN zero-fill sentinel rather than accumulated as a real cluster.</summary>
+    internal static List<(long LengthClusters, long StartLcn)> AccumulateRuns(IReadOnlyList<DataRun> dataRuns)
+    {
+        var runs = new List<(long LengthClusters, long StartLcn)>(dataRuns.Count);
+        long lcn = 0;
+        foreach (var run in dataRuns)
+        {
+            if (run.ClusterOffset == 0)
+            {
+                runs.Add(((long)run.ClustersInRun, -1)); // sparse — RunStream zero-fills a negative StartLcn
+                continue;
+            }
+            lcn += run.ClusterOffset;
+            if (lcn < 0)
+                break; // corrupt run list — stop rather than seek to a negative volume offset
+            runs.Add(((long)run.ClustersInRun, lcn));
+        }
+        return runs;
+    }
+
+    /// <summary>Concatenate ALREADY-ORDERED (by StartVcn) $ATTRIBUTE_LIST fragments' accumulated LCN
+    /// runs into one list, refusing (returns null) on any VCN gap between fragments — each fragment's
+    /// own DataRuns reset their LCN delta from 0 (a separate NTFS attribute instance), unlike the
+    /// VCN space they jointly cover, which must be contiguous or a fragment is silently missing. Pure
+    /// function over plain tuples (no EZ FileRecord/AttributeList needed) so this merge/contiguity
+    /// math is unit-testable without a real $MFT.</summary>
+    internal static List<(long LengthClusters, long StartLcn)>? MergeOrderedFragments(
+        IReadOnlyList<(ulong StartVcn, ulong EndVcn, IReadOnlyList<DataRun> DataRuns)> orderedFragments,
+        out ulong? gapAtExpectedVcn)
+    {
+        gapAtExpectedVcn = null;
+        var merged = new List<(long LengthClusters, long StartLcn)>();
+        ulong expectedVcn = 0;
+        foreach (var frag in orderedFragments)
+        {
+            if (frag.StartVcn != expectedVcn)
+            {
+                gapAtExpectedVcn = expectedVcn;
+                return null;
+            }
+            merged.AddRange(AccumulateRuns(frag.DataRuns));
+            expectedVcn = frag.EndVcn + 1;
+        }
+        return merged;
     }
 
     /// <summary>The absolute-path → FILE-record index, built once per instance from a single $MFT
@@ -485,7 +806,11 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             // This loop is INSIDE the catch below on purpose: every call in it reads attacker-
             // controlled data, and the parent walk is the classic hostile-$MFT input — a crafted
             // CYCLIC parent chain, which BuildPathIndex bounds with a visited set and a depth cap.
-            index = BuildPathIndex(mft, recordCount);
+            var byEntry = new Dictionary<uint, FileRecord>(recordCount);
+            foreach (var record in mft.FileRecords.Values)
+                byEntry[record.EntryNumber] = record;
+            _entryIndex = byEntry; // OpenNamedStream's $ATTRIBUTE_LIST extension-record lookup
+            index = BuildPathIndex(byEntry, recordCount);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -544,16 +869,12 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// <see cref="MaxParentDepth"/>, hits a missing/non-directory parent, or dies on a nameless
     /// record yields NO entry for that file — refuse rather than key a record under a half-built path
     /// that would attribute one file's bytes to another's name.</summary>
-    internal static Dictionary<string, FileRecord> BuildPathIndex(Mft mft, int recordCount)
+    internal static Dictionary<string, FileRecord> BuildPathIndex(Dictionary<uint, FileRecord> byEntry, int recordCount)
     {
-        var byEntry = new Dictionary<uint, FileRecord>(recordCount);
-        foreach (var record in mft.FileRecords.Values)
-            byEntry[record.EntryNumber] = record;
-
         var directoryPaths = new Dictionary<uint, string?> { [RootDirectoryEntry] = string.Empty };
         var index = new Dictionary<string, FileRecord>(recordCount, StringComparer.Ordinal);
 
-        foreach (var record in mft.FileRecords.Values)
+        foreach (var record in byEntry.Values)
         {
             if (record.IsDirectory())
                 continue;
@@ -677,7 +998,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// <summary>A read-only seekable stream over a $DATA cluster-run list. Sparse runs read as zeros.
     /// Shares this reader's volume handle, so it is single-threaded and only valid until
     /// <see cref="Dispose"/>.</summary>
-    private Stream OpenRunStream(IReadOnlyList<(long LengthClusters, long StartLcn)> runs, long length) =>
+    private RunStream OpenRunStream(IReadOnlyList<(long LengthClusters, long StartLcn)> runs, long length) =>
         new RunStream(_volume, runs, _geometry.BytesPerCluster, _geometry.BytesPerSector, length);
 
     private sealed class RunStream : Stream
@@ -743,7 +1064,22 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             // The runs are the physical truth, so they cap Length — and callers MUST compare Length
             // against the declared size to detect that case rather than accept a short body.
             _length = Math.Min(length, total);
+
+            // Where real (non-sparse) data starts, in this stream's own logical byte coordinates — a
+            // sparse-tolerant sibling of the len==0 case: a caller bounding its own tail read (e.g.
+            // $UsnJrnl:$J, which is commonly a multi-GB file with a multi-GB leading sparse hole) uses
+            // this to skip straight past the hole instead of allocating a buffer for known zeros.
+            // Falls back to _length (no real data found) if every run turned out to be sparse.
+            long cursor = 0;
+            FirstNonSparseOffset = _length;
+            for (int i = 0; i < _runSparse.Length; i++)
+            {
+                if (!_runSparse[i]) { FirstNonSparseOffset = Math.Min(cursor, _length); break; }
+                cursor += _runByteLength[i];
+            }
         }
+
+        public long FirstNonSparseOffset { get; }
 
         public override bool CanRead => true;
         public override bool CanSeek => true;

@@ -675,13 +675,12 @@ UNNAMED `$DATA` attribute (confirmed by reading its code, per the task's instruc
 — extended it with a new sibling, `OpenNamedStream`, applying the IDENTICAL refuse-rather-than-guess
 checks ($ATTRIBUTE_LIST / Sparse-Compressed-Encrypted / non-zero starting VCN / short run coverage),
 returning a `Stream` rather than a bounded `byte[]` since a named stream this large must not be
-materialized whole. `$UsnJrnl:$J` is commonly SPARSE, which the raw route deliberately REFUSES
-(same "AttributeDataFlag is the only reliable signal, checked before run accumulation" posture
-`TryReadFile` already established) — `UsnJrnlCollector` then takes a genuine disclosed standard-API
-fallback (`FileStream` on the literal `path:$J` syntax), which is not "less correct" here: the OS
-itself resolves sparse holes correctly, where raw cluster math cannot safely guess. Bounded to a 1GB
-read cap / 1,000,000 records (truncation disclosed, not thrown — a partial-but-honest journal beats
-an all-or-nothing refusal, mirroring `CarvingModule.ReadTarget`'s same tradeoff).
+materialized whole. **Amended 2026-08-21 (W2, see below)** — `OpenNamedStream` now follows
+$ATTRIBUTE_LIST and allows Sparse (zero-filled by `RunStream`), so the raw route is the normal path
+for this artifact and the standard-API fallback is a genuine disclosed downgrade like every other
+artifact's, not a preferred route. Bounded to a 1GB read cap / 1,000,000 records, read from the TAIL
+of the stream (truncation disclosed, not thrown — a partial-but-honest journal beats an all-or-nothing
+refusal, mirroring `CarvingModule.ReadTarget`'s same tradeoff).
 
 14 new synthetic-data tests (`WindowsArtifactsPhase1cTests.cs`): USN V2/V3 valid-record parsing,
 fail-closed unrecognized-MajorVersion, fail-closed over-length `RecordLength`, zero-length
@@ -708,6 +707,114 @@ path is a shared-parse accessor if profiling ever shows this mattering. Licence 
 regenerated — `windows.artifacts.lab` is FULL in source but the sealed `entitlements.bin`/
 `dev-provisioning.json` predate it, same batching-until-after-all-three-OS-tiers posture already
 established in phase-1a/1b.
+
+### Amend — W2 fix (2026-08-21): `$UsnJrnl` returned zero records on every real volume
+
+Real-host verification (`fsutil usn queryjournal C:` — journal enabled, ~32MB populated) found the
+shipped phase-1c collector returned **0 records on every live Windows host**. Three independent
+defects, all required for a single record to come out:
+
+1. **`OpenNamedStream` refused any record carrying an `$ATTRIBUTE_LIST`.** `$Extend\$UsnJrnl` ALWAYS
+   uses one — its `:$J` data runs live in extension FILE records, not the base record — so the raw
+   route refused 100% of the time, and the file API denies `C:\$Extend\$UsnJrnl:$J` outright while the
+   volume is mounted, so there was no fallback either. Fixed by following the list:
+   `WindowsRawVolumeReader` now keeps its `$MFT` entry-number → `FileRecord` map as an instance field
+   (`_entryIndex`, promoted out of `BuildPathIndex`'s local `byEntry`) and a new
+   `ResolveStreamFragments` walks `AttributeList.AttributeInformations`, resolves each referenced
+   extension record by MFT entry number, and collects every `Data` attribute whose `Name == streamName`
+   (`AttributeInfo` exposes no attribute-type code, so name is the only unambiguous filter — safe here
+   since `$UsnJrnl`'s only named attributes are `$Max` and `$J`). Fragments are ordered by
+   `NonResidentData.StartingVirtualClusterNumber` and their run lists concatenated; a gap in VCN
+   coverage (a fragment that doesn't start exactly where the previous one ended) REFUSES rather than
+   splices, since a mis-ordered journal would be fabricated evidence.
+2. **Sparse runs were misread as real clusters.** `$UsnJrnl:$J` is always SPARSE (Windows deallocates
+   the journal's front as it wraps). Two sub-bugs: (a) `OpenNamedStream` refused any non-zero
+   `AttributeDataFlag`, which includes Sparse — now Sparse is allowed while Compressed/Encrypted are
+   still refused (raw cluster math can't undo either). (b) EZ's `DataRun.ClusterOffset` DROPS the
+   sparse marker — a sparse run arrives as `ClusterOffset == 0`, which the old accumulation loop added
+   as a same-LCN (or LCN-0, the boot sector) real run. New shared helper `AccumulateRuns` treats
+   `ClusterOffset == 0` as sparse (NTFS never encodes a real run at a zero delta) and hands `RunStream`
+   its existing negative-LCN zero-fill sentinel. `TryReadFile` now calls the same helper but is
+   unaffected in practice — its own `AttributeDataFlag != 0` refusal still runs first, so a sparse run
+   never reaches accumulation there.
+3. **`UsnJrnlCollector.ReadCapped` read the HEAD of the journal — exactly the sparse hole.** A USN
+   record's byte offset in the stream IS its usn, so the file grows at the end and the deallocated
+   front is the hole; the live records are in the last ~32MB. Reading from offset 0 read a
+   capacity's worth of zeros regardless of defects 1–2. Fixed: `ReadCapped` now seeks to
+   `max(firstDataOffset, Length - capBytes)` — `firstDataOffset` comes from `RunStream`'s new
+   `FirstNonSparseOffset` (computed once from the merged run list, so the raw route skips the hole
+   exactly rather than guessing) and is `-1`/unused for the standard-API fallback, which has no
+   run-list visibility and falls back to a plain tail read. The footprint disclosure was rewritten to
+   say the timeline is truncated at its **start** (oldest entries), not its end.
+
+Also added: separate disclosure for well-formed-but-undecoded `MajorVersion` 1/4 records (write-range
+tracking / paper-only) vs genuine corruption — previously both silently fell into the same "skipped"
+bucket — and a min/max observed USN line in the footprint for reconciling against `fsutil usn
+queryjournal`'s First Usn/Next Usn on the live host.
+
+**Not verifiable from this machine** (macOS, no real NTFS volume): whether extension-record
+`NonResidentData.DataRuns` deltas truly reset to a fresh LCN-0 baseline per attribute instance (assumed
+here, consistent with how a single-record non-resident attribute has always been accumulated in this
+codebase) rather than continuing the previous fragment's running LCN; the real magnitude of the
+leading sparse hole and whether `FirstNonSparseOffset` lands inside the live record region on an actual
+32MB-configured journal; and whether any real volume's `$UsnJrnl:$J` extension records are NOT
+perfectly VCN-contiguous (which would make every one of them refuse-and-fall-back rather than read).
+Real-host verification against the Windows VM is required before this is called done.
+
+#### Amend round 2 (2026-08-21): defect 1's fix still returned zero — `AttributeInformations` is empty
+
+Real-host verification of the round-1 fix above got further but still yielded **0 records**. The
+enriched footprint disclosure (added to `ResolveStreamFragments` specifically to make this diagnosable
+rather than another invisible-empty result) named the cause exactly: `$Extend\$UsnJrnl`'s
+$ATTRIBUTE_LIST is **RESIDENT, 136 declared content bytes** — genuinely small, genuinely holding real
+entries — and EZ `MFT` 2026.5.1's own `AttributeList.AttributeInformations` decode of that content
+parsed to **zero entries**. Confirmed by reflection: `AttributeList`'s only constructor takes
+`rawBytes` and does not retain them, and it exposes `ContentOffset`/`AttributeContentLength` (correct —
+that's how the diagnostic could quote "136 bytes" at all) but never the underlying content bytes
+themselves, so there was never a way to independently verify or recover from its `AttributeInformations`
+decode being wrong. No amount of filtering by `info.Name` could fix this: there were no entries to
+filter, on a real file that unquestionably has them.
+
+**Fix:** stop trusting `AttributeList.AttributeInformations` and hand-parse the list's content instead,
+off a FRESH raw read of the base record (`WindowsRawVolumeReader.ReadRawFileRecord` — record N lives at
+byte offset `N * RecordSize` in the reassembled `$MFT` stream) validated and fixup-corrected via the
+already-shipped `MftDeletedCollector.ParseRecord` (reused, not reimplemented — it applies the
+update-sequence fixup **in place** and returns null on a torn record). `FindAttributeListContent` then
+re-locates the record's own $ATTRIBUTE_LIST (type `0x20`) attribute by walking attribute headers
+directly and slices its resident content; `ParseAttributeListEntries` decodes that content into
+`AttributeListEntry` records per the documented `ATTRIBUTE_LIST_ENTRY` layout (type @0x00, entry
+length @0x04, name-length-in-chars @0x06, name-offset @0x07, starting VCN @0x08, base file reference
+@0x10 — low 48 bits are the MFT entry number — attribute id @0x18, name @0x1A), bounds-checked and
+fail-closed on a zero/absurd entry length exactly like every other hand-rolled parser in this suite.
+
+The key simplification: **only the list's own content decode needed hand-parsing.** Resolving each
+referenced extension record's actual `$J` `Data` attribute does NOT — EZ parses an extension record's
+own attributes (including a named non-resident `$DATA`) through the same general-purpose code path
+proven correct everywhere else in this suite (that's exactly how the "no $ATTRIBUTE_LIST" single-record
+branch has always worked, and how `_entryIndex`'s hundreds of thousands of entries get built in the
+first place) — the confirmed bug is isolated to interpreting one specific attribute's byte content, not
+attribute parsing in general. So `ResolveFragmentsFromEntries` (new, shared) still resolves each entry
+number through `_entryIndex` and reads `extRecord.Attributes.OfType<Data>()` exactly as before — this
+one function is now called from BOTH the hand-parsed entry list and, as a fallback, from the old
+`AttributeInformations`-based walk (kept only for the one shape not hand-decoded — a NON-resident
+$ATTRIBUTE_LIST, not observed on the real host and out of scope this round since NTFS keeps small lists
+resident). `ResolveStreamFragments` tries the hand-parse first and only falls through to the EZ walk if
+the hand-parse could not even get content (an `out bool attempted` flag distinguishes "couldn't
+attempt" from "attempted and definitively refused," so a real hand-parsed refusal — e.g. zero matching
+entries, with the SAME enriched entry-count/names-seen/resident-status disclosure — is never silently
+retried through a path already confirmed broken).
+
+4 new synthetic tests (`WindowsArtifactsPhase1cTests.cs`): a realistically-shaped list ($SI/$FN/`$Max`/
+`$J` entries, verifying the low-48-bit MFT-entry extraction discards the sequence-number bits), a
+zero-length entry (stops rather than loops forever, keeps entries parsed before it), an entry declaring
+a length past the buffer (refused, not read out-of-bounds), and an empty buffer (returns empty, not
+null). Build 0 errors, full suite 1334/1334 (was 1330 before this round; 4 new tests, no new failures).
+
+**Still not verifiable from this machine:** whether the hand-parsed entries actually resolve to
+extension records whose `Data.NonResidentData` reads correctly through the existing (already-verified
+architecture from round 1) merge/contiguity/sparse/tail-read pipeline on the real 1.94GB journal with
+its 1.927GB leading sparse hole. Real-host verification against the Windows VM required before this is
+called done.
 
 ### Phase-1b notes (2026-07-30)
 

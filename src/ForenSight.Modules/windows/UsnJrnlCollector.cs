@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Linq;
 using System.Text;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
@@ -20,11 +21,10 @@ namespace ForenSight.Modules.Windows;
 ///
 /// Access pattern mirrors every other artifact in this suite: raw route first
 /// (<see cref="WindowsRawVolumeReader.OpenNamedStream"/>), disclosed standard-file-API fallback
-/// second. Unlike the unnamed-$DATA artifacts phase-1a/1b read, <c>$UsnJrnl:$J</c> is commonly
-/// SPARSE (Windows manages it as a sparse file as the journal wraps) — the raw route refuses sparse
-/// data outright (see <see cref="WindowsRawVolumeReader.OpenNamedStream"/>'s remarks) rather than
-/// risk misreading it, so the standard-API fallback here is not a downgrade: the OS itself resolves
-/// sparse holes correctly through the ordinary file API, where raw cluster math cannot.
+/// second. <c>$UsnJrnl:$J</c> is ALWAYS split across $ATTRIBUTE_LIST extension records and commonly
+/// SPARSE as the journal wraps — the raw route now follows the list and zero-fills sparse holes
+/// (see <see cref="WindowsRawVolumeReader.OpenNamedStream"/>), so the fallback here is a genuine
+/// downgrade like every other artifact's: it may touch the file's atime and cannot bypass a lock.
 /// </summary>
 internal static class UsnJrnlCollector
 {
@@ -102,13 +102,19 @@ internal static class UsnJrnlCollector
         }
         var usnJrnlPath = $@"{drive}:\$Extend\$UsnJrnl";
 
-        var stream = raw.OpenNamedStream(moduleId, context, usnJrnlPath, "$J");
-        var viaRaw = stream is not null;
-        if (stream is null)
+        var handle = raw.OpenNamedStream(moduleId, context, usnJrnlPath, "$J");
+        var viaRaw = handle is not null;
+        Stream stream;
+        long firstNonSparseOffset = -1; // unknown: only the raw route has run-list visibility
+        if (handle is { } h)
         {
-            // Disclosed standard-API fallback (§6.2). See the class doc: this is not "less correct"
-            // than the raw route for THIS artifact — $UsnJrnl:$J is commonly sparse, and the OS
-            // resolves that correctly through the ordinary file API, where raw cluster math cannot.
+            stream = h.Stream;
+            firstNonSparseOffset = h.FirstNonSparseOffset;
+        }
+        else
+        {
+            // Disclosed standard-API fallback (§6.2) — a genuine downgrade for this artifact (see the
+            // class doc): it may touch this file's atime and cannot bypass an OS lock.
             try
             {
                 stream = new FileStream(usnJrnlPath + ":$J", FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
@@ -132,19 +138,45 @@ internal static class UsnJrnlCollector
                     ? "RAW volume route (no atime touch, bypasses the OS file lock)"
                     : "standard file API (disclosed fallback — may touch this file's atime unless " +
                       "NtfsDisableLastAccessUpdate is set)") +
-                $". Bounded to the first {MaxJournalBytes / (1024 * 1024):N0}MB of journal data / " +
+                $". Bounded to the LAST {MaxJournalBytes / (1024 * 1024):N0}MB of journal data / " +
                 $"{MaxRecords:N0} records (whichever is hit first) — a Lab-tier full-parse cap, not a " +
-                "triage-scope one.");
+                "triage-scope one. A USN record's byte offset in the stream IS its USN, so the journal " +
+                "grows at the end and the deallocated front (as it wraps) is the oldest data; the tail " +
+                "is read, not the head.");
 
-            var (buffer, truncated) = ReadCapped(stream, MaxJournalBytes, ct);
-            if (truncated)
+            var (buffer, startOffset, totalLength) = ReadCapped(stream, MaxJournalBytes, firstNonSparseOffset, ct);
+            if (startOffset > 0)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: '{usnJrnlPath}:$J' exceeds the {MaxJournalBytes / (1024 * 1024):N0}MB read cap — " +
-                    "only the FIRST bytes up to the cap were scanned; the journal timeline is TRUNCATED.");
+                    $"{Sub}: '{usnJrnlPath}:$J' is {totalLength:N0} bytes; read the last {buffer.Length:N0} " +
+                    $"bytes starting at offset {startOffset:N0}. Everything BEFORE that offset — the " +
+                    "journal's OLDEST entries — was not read, so the timeline is truncated at its START, " +
+                    "not its end." +
+                    (viaRaw && firstNonSparseOffset > 0 && startOffset <= firstNonSparseOffset
+                        ? $" The raw route located the journal's leading sparse hole and skipped straight " +
+                          $"past it at byte {firstNonSparseOffset:N0} (known zeros, no record data lost by " +
+                          "skipping them) rather than allocate a buffer for it."
+                        : string.Empty));
 
-            var entries = WalkBuffer(buffer, MaxRecords, out var skipped);
+            var entries = WalkBuffer(buffer, MaxRecords, out var skipped, out var unsupportedVersion);
             foreach (var e in entries)
                 facts.Add(ToFact(moduleId, e));
+
+            if (entries.Count > 0)
+            {
+                var minUsn = entries.Min(e => e.Usn);
+                var maxUsn = entries.Max(e => e.Usn);
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{Sub}: parsed {entries.Count:N0} records spanning USN {minUsn:N0} (0x{minUsn:x}) to " +
+                    $"{maxUsn:N0} (0x{maxUsn:x}). Reconcile against 'fsutil usn queryjournal' First " +
+                    "Usn/Next Usn on the live host to confirm the tail was read in full.");
+            }
+
+            if (unsupportedVersion > 0)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{Sub}: {unsupportedVersion:N0} record(s) declared MajorVersion 1 or 4 and were not " +
+                    "decoded — this parser reads V2/V3 only, by design (fail-closed rather than guess an " +
+                    "unrecognized layout). This is NOT corruption: V4 means write-range tracking is " +
+                    "enabled on this volume (its extra fields are simply not read); V1 is paper-only.");
 
             if (skipped > 0)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -160,18 +192,30 @@ internal static class UsnJrnlCollector
         return facts;
     }
 
-    /// <summary>Read up to <paramref name="capBytes"/> of <paramref name="stream"/>, TRUNCATING
-    /// (not throwing) if it is larger — a partial-but-disclosed journal timeline is more forensically
-    /// useful than an all-or-nothing refusal (mirrors <c>CarvingModule.ReadTarget</c>'s same
-    /// truncate-and-disclose tradeoff for a Lab-tier full-surface read).</summary>
-    private static (byte[] Buffer, bool Truncated) ReadCapped(Stream stream, long capBytes, CancellationToken ct)
+    /// <summary>Read up to <paramref name="capBytes"/> from the TAIL of <paramref name="stream"/> —
+    /// in a USN journal a record's byte offset IS its USN, so the journal grows at the end and the
+    /// deallocated front (as it wraps) holds the oldest, not the newest, data. Reads starting at
+    /// <c>max(firstDataOffset, Length - capBytes)</c>: when the raw route knows exactly where the
+    /// leading sparse hole ends (<paramref name="firstDataOffset"/> &gt;= 0, from its merged run
+    /// list), that skips a multi-GB allocation for known zeros; the standard-API fallback has no
+    /// run-list visibility (<paramref name="firstDataOffset"/> &lt; 0) and falls back to the plain
+    /// cap-sized tail. TRUNCATES (not throws) if the readable span is larger than the cap — a
+    /// partial-but-disclosed journal timeline is more forensically useful than an all-or-nothing
+    /// refusal (mirrors <c>CarvingModule.ReadTarget</c>'s same truncate-and-disclose tradeoff).</summary>
+    internal static (byte[] Buffer, long StartOffset, long TotalLength) ReadCapped(
+        Stream stream, long capBytes, long firstDataOffset, CancellationToken ct)
     {
         long total;
         try { total = stream.Length; }
         catch (Exception ex) when (ex is IOException or NotSupportedException) { total = capBytes; }
 
-        bool truncated = total > capBytes;
-        int toRead = (int)Math.Min(total > 0 ? total : capBytes, capBytes);
+        long tailStart = Math.Max(0, total - capBytes);
+        long start = firstDataOffset >= 0 ? Math.Max(firstDataOffset, tailStart) : tailStart;
+        start = Math.Min(start, total); // a hole that covers the whole (empty) stream still seeks in-bounds
+
+        long toReadLong = total > 0 ? total - start : capBytes;
+        int toRead = (int)Math.Clamp(toReadLong, 0, capBytes);
+        stream.Seek(start, SeekOrigin.Begin);
         var buffer = new byte[toRead];
         int read = 0;
         while (read < toRead)
@@ -184,7 +228,7 @@ internal static class UsnJrnlCollector
         }
         if (read < toRead)
             Array.Resize(ref buffer, read);
-        return (buffer, truncated);
+        return (buffer, start, total);
     }
 
     // ---- pure parsing engine (no I/O — the tested core) -------------------------------------------
@@ -193,10 +237,17 @@ internal static class UsnJrnlCollector
     /// Fail-closed per-record: an unrecognized MajorVersion or a RecordLength that would read past
     /// the buffer is skipped, not thrown, so one corrupt/hostile record can never discard records
     /// already parsed before it. Always terminates — every branch strictly advances the cursor.</summary>
-    internal static IReadOnlyList<UsnEntry> WalkBuffer(byte[] buffer, int maxRecords, out int skipped)
+    internal static IReadOnlyList<UsnEntry> WalkBuffer(byte[] buffer, int maxRecords, out int skipped) =>
+        WalkBuffer(buffer, maxRecords, out skipped, out _);
+
+    /// <summary>Same walk, additionally reporting V1/V4 records separately from genuine corruption —
+    /// a V4 record is a well-formed header this parser deliberately does not decode (see ParseRecord),
+    /// not a damaged one, and the two deserve different footprint wording.</summary>
+    internal static IReadOnlyList<UsnEntry> WalkBuffer(byte[] buffer, int maxRecords, out int skipped, out int unsupportedVersion)
     {
         var results = new List<UsnEntry>();
         skipped = 0;
+        unsupportedVersion = 0;
         int pos = 0;
         var span = buffer.AsSpan();
 
@@ -217,10 +268,17 @@ internal static class UsnJrnlCollector
                 continue;
             }
 
-            var entry = ParseRecord(span, pos, out int recordLength);
+            var entry = ParseRecord(span, pos, out int recordLength, out bool isUnsupportedVersion);
             if (entry is not null)
             {
                 results.Add(entry);
+                pos += recordLength;
+            }
+            else if (isUnsupportedVersion)
+            {
+                // Well-formed header, deliberately-unhandled version — skip cleanly by its own
+                // declared length instead of the 8-byte corrupt-data step below.
+                unsupportedVersion++;
                 pos += recordLength;
             }
             else
@@ -240,9 +298,16 @@ internal static class UsnJrnlCollector
     /// <paramref name="buffer"/>[<paramref name="offset"/>]. Returns null (fail closed) if the
     /// record is not recognized or its declared bounds would read past the buffer — never throws.
     /// </summary>
-    internal static UsnEntry? ParseRecord(ReadOnlySpan<byte> buffer, int offset, out int recordLength)
+    internal static UsnEntry? ParseRecord(ReadOnlySpan<byte> buffer, int offset, out int recordLength) =>
+        ParseRecord(buffer, offset, out recordLength, out _);
+
+    /// <summary>Same parse, additionally flagging a well-formed-but-undecoded V1/V4 header via
+    /// <paramref name="unsupportedVersion"/> so the caller can skip it by its own declared length
+    /// instead of treating it as corrupt data.</summary>
+    internal static UsnEntry? ParseRecord(ReadOnlySpan<byte> buffer, int offset, out int recordLength, out bool unsupportedVersion)
     {
         recordLength = 0;
+        unsupportedVersion = false;
         if (offset < 0 || offset + 4 > buffer.Length)
             return null;
 
@@ -264,12 +329,21 @@ internal static class UsnJrnlCollector
         {
             2 => V2HeaderSize,
             3 => V3HeaderSize,
-            // FAIL CLOSED — V1/V4 are paper-only; no shipping NTFS/ReFS driver emits them, and
-            // guessing a layout for an unrecognized version is exactly the mistake ShimcacheParser
-            // already refuses to make for an unrecognized signature elsewhere in this suite.
             _ => -1,
         };
-        if (headerSize < 0 || declaredLength < headerSize)
+        if (headerSize < 0)
+        {
+            // FAIL CLOSED — V4 needs write-range tracking fields this parser doesn't decode; V1 is
+            // paper-only (no shipping driver emits it). Distinct from actual corruption: the length
+            // prefix already passed the buffer-bounds check above, so it's safe to skip by.
+            if (majorVersion is 1 or 4)
+            {
+                unsupportedVersion = true;
+                recordLength = (int)declaredLength;
+            }
+            return null;
+        }
+        if (declaredLength < headerSize)
             return null;
 
         int refSize = majorVersion == 2 ? 8 : 16; // V2: DWORDLONG; V3: FILE_ID_128

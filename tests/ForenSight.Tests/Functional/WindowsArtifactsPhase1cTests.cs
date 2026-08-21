@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using ForenSight.Modules.Windows;
 using MFT;
+using MFT.Other;
 using Xunit;
 
 namespace ForenSight.Tests.Functional;
@@ -379,4 +380,264 @@ public sealed class WindowsArtifactsPhase1cTests
         BinaryPrimitives.WriteUInt32LittleEndian(rec.AsSpan(0x18), (uint)(p + 4)); // used size
         return rec;
     }
+
+    // ================================================================================================
+    // W2 fix (2026-08-21): $UsnJrnl regression tests — Defects 1-3, pure functions, synthetic data only
+    // ================================================================================================
+
+    // ---- Defect 2: AccumulateRuns must mark a zero ClusterOffset as SPARSE, not "same LCN as before" ----
+
+    [Fact]
+    public void AccumulateRuns_ZeroClusterOffset_IsMarkedSparseNotLcnZero()
+    {
+        // A leading sparse run: EZ's DataRun drops the sparse marker, so ClusterOffset arrives as 0 —
+        // the old (buggy) accumulation loop read this as "LCN 0" (the boot sector) and would have
+        // served boot-sector bytes as journal content.
+        var runs = WindowsRawVolumeReader.AccumulateRuns(new[] { new DataRun(clustersInRun: 10, clusterOffset: 0) });
+
+        Assert.Single(runs);
+        Assert.Equal(10, runs[0].LengthClusters);
+        Assert.NotEqual(0, runs[0].StartLcn); // must NOT be read as LCN 0
+        Assert.True(runs[0].StartLcn < 0);    // RunStream's zero-fill sentinel
+    }
+
+    [Fact]
+    public void AccumulateRuns_SparseRunBetweenRealOnes_DoesNotDisturbTheRealLcnChain()
+    {
+        // real run at LCN 100, then a sparse hole, then a real run whose delta (+50) is relative to
+        // the LAST REAL lcn (100) — the sparse run contributes no delta baseline change.
+        var runs = WindowsRawVolumeReader.AccumulateRuns(new[]
+        {
+            new DataRun(clustersInRun: 5, clusterOffset: 100),
+            new DataRun(clustersInRun: 3, clusterOffset: 0),   // sparse
+            new DataRun(clustersInRun: 2, clusterOffset: 50),
+        });
+
+        Assert.Equal(3, runs.Count);
+        Assert.Equal((5, 100L), runs[0]);
+        Assert.True(runs[1].StartLcn < 0); // sparse
+        Assert.Equal(3, runs[1].LengthClusters);
+        Assert.Equal((2, 150L), runs[2]); // 100 + 50, unaffected by the sparse run in between
+    }
+
+    // ---- Defect 1: fragment ordering/VCN-contiguity across $ATTRIBUTE_LIST extension records ----
+
+    [Fact]
+    public void MergeOrderedFragments_ContiguousFragments_ConcatenatesTheirRuns()
+    {
+        var fragments = new (ulong StartVcn, ulong EndVcn, IReadOnlyList<DataRun> DataRuns)[]
+        {
+            (0, 1, new[] { new DataRun(clustersInRun: 2, clusterOffset: 500) }),   // VCN 0-1
+            (2, 4, new[] { new DataRun(clustersInRun: 3, clusterOffset: 900) }),   // VCN 2-4, contiguous
+        };
+
+        var merged = WindowsRawVolumeReader.MergeOrderedFragments(fragments, out var gap);
+
+        Assert.NotNull(merged);
+        Assert.Null(gap);
+        Assert.Equal(2, merged!.Count);
+        Assert.Equal((2, 500L), merged[0]);
+        Assert.Equal((3, 900L), merged[1]);
+    }
+
+    [Fact]
+    public void MergeOrderedFragments_GapBetweenFragments_RefusesRatherThanSplice()
+    {
+        // A fragment covering VCN 5-6 is MISSING between these two — a real gap, not contiguous.
+        var fragments = new (ulong StartVcn, ulong EndVcn, IReadOnlyList<DataRun> DataRuns)[]
+        {
+            (0, 1, new[] { new DataRun(clustersInRun: 2, clusterOffset: 500) }),
+            (5, 6, new[] { new DataRun(clustersInRun: 2, clusterOffset: 900) }),
+        };
+
+        var merged = WindowsRawVolumeReader.MergeOrderedFragments(fragments, out var gap);
+
+        Assert.Null(merged); // refused, not spliced
+        Assert.Equal(2UL, gap); // expected the next fragment to pick up at VCN 2
+    }
+
+    [Fact]
+    public void MergeOrderedFragments_FirstFragmentNotAtVcnZero_RefusesRatherThanSplice()
+    {
+        var fragments = new (ulong StartVcn, ulong EndVcn, IReadOnlyList<DataRun> DataRuns)[]
+        {
+            (3, 4, new[] { new DataRun(clustersInRun: 2, clusterOffset: 500) }),
+        };
+
+        var merged = WindowsRawVolumeReader.MergeOrderedFragments(fragments, out var gap);
+
+        Assert.Null(merged);
+        Assert.Equal(0UL, gap);
+    }
+
+    // ---- Defect 3: ReadCapped must read the TAIL of the journal, not the head ----
+
+    [Fact]
+    public void ReadCapped_StreamLargerThanCap_ReadsFromTheTailNotTheHead()
+    {
+        var content = new byte[100];
+        for (int i = 0; i < content.Length; i++) content[i] = (byte)i;
+        using var stream = new MemoryStream(content);
+
+        var (buffer, startOffset, totalLength) = UsnJrnlCollector.ReadCapped(
+            stream, capBytes: 30, firstDataOffset: -1, CancellationToken.None);
+
+        Assert.Equal(100, totalLength);
+        Assert.Equal(70, startOffset); // Length(100) - cap(30)
+        Assert.Equal(30, buffer.Length);
+        Assert.Equal(content[70..100], buffer); // the LAST 30 bytes, not the first 30
+    }
+
+    [Fact]
+    public void ReadCapped_KnownFirstDataOffsetPastTailStart_SkipsTheSparseHoleEntirely()
+    {
+        // The raw route knows exactly where the leading sparse hole ends (firstDataOffset). When that
+        // is FURTHER into the file than a plain tail-of-cap read would reach, start there instead —
+        // reading anything before it would only be known zeros.
+        var content = new byte[100];
+        for (int i = 0; i < content.Length; i++) content[i] = (byte)i;
+        using var stream = new MemoryStream(content);
+
+        var (buffer, startOffset, totalLength) = UsnJrnlCollector.ReadCapped(
+            stream, capBytes: 30, firstDataOffset: 80, CancellationToken.None);
+
+        Assert.Equal(100, totalLength);
+        Assert.Equal(80, startOffset); // firstDataOffset(80) > tailStart(70), so it wins
+        Assert.Equal(20, buffer.Length); // only 20 bytes remain after offset 80
+        Assert.Equal(content[80..100], buffer);
+    }
+
+    [Fact]
+    public void ReadCapped_StreamSmallerThanCap_ReadsTheWholeStreamFromTheStart()
+    {
+        var content = new byte[] { 1, 2, 3, 4, 5 };
+        using var stream = new MemoryStream(content);
+
+        var (buffer, startOffset, totalLength) = UsnJrnlCollector.ReadCapped(
+            stream, capBytes: 1024, firstDataOffset: -1, CancellationToken.None);
+
+        Assert.Equal(5, totalLength);
+        Assert.Equal(0, startOffset); // no truncation — the whole (small) file fits under the cap
+        Assert.Equal(content, buffer);
+    }
+
+    // ---- V4/V1 records are a deliberately-undecoded FORMAT, not corruption ----
+
+    [Fact]
+    public void ParseRecord_MajorVersion4_IsFlaggedUnsupportedNotCorrupt()
+    {
+        var buf = BuildUsnRecordV2(1, 1, 1, 1, 0, 0, 0, "x");
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(4), 4); // well-formed header, V4 (write-range tracking)
+
+        var entry = UsnJrnlCollector.ParseRecord(buf, 0, out int recordLength, out bool unsupportedVersion);
+
+        Assert.Null(entry);
+        Assert.True(unsupportedVersion);
+        Assert.Equal(buf.Length, recordLength); // skips cleanly by its own declared length, not 8 bytes
+    }
+
+    [Fact]
+    public void WalkBuffer_MajorVersion4Record_CountsSeparatelyFromCorruptSkips()
+    {
+        var v2 = BuildUsnRecordV2(1, 0, 1, 1, (uint)UsnJrnlCollector.UsnReason.FileCreate, 0, 0, "kept.txt");
+        var v4 = BuildUsnRecordV2(2, 0, 2, 1, 0, 0, 0, "v4.txt");
+        BinaryPrimitives.WriteUInt16LittleEndian(v4.AsSpan(4), 4);
+        var buf = Concat(v2, v4);
+
+        var entries = UsnJrnlCollector.WalkBuffer(buf, 1_000, out int skipped, out int unsupportedVersion);
+
+        Assert.Equal(0, skipped); // NOT counted as corrupt
+        Assert.Equal(1, unsupportedVersion);
+        Assert.Single(entries);
+        Assert.Equal("kept.txt", entries[0].FileName);
+    }
+
+    // ================================================================================================
+    // W2 fix, round 2 (2026-08-21): $ATTRIBUTE_LIST entry hand-parser (EZ's own AttributeInformations
+    // decode confirmed EMPTY on a real host against a genuine 136-byte resident list with real '$J'
+    // entries — see docs/gateways/filesystem-system-artifacts.md). Synthetic content buffers only.
+    // ================================================================================================
+
+    /// <summary>Build one ATTRIBUTE_LIST_ENTRY: type(4)@0, entry length(2)@4, name len chars(1)@6,
+    /// name offset(1)@7 (fixed at 0x1A here), starting VCN(8)@8, base file ref(8, low 48 = MFT entry,
+    /// high 16 = sequence)@0x10, attribute id(2)@0x18, name (UTF-16)@0x1A. 8-byte aligned, matching
+    /// real NTFS entries.</summary>
+    private static byte[] BuildAttributeListEntry(uint attrType, string name, uint mftEntryNumber, ushort mftSequence = 1)
+    {
+        var nameBytes = Encoding.Unicode.GetBytes(name);
+        int unpadded = 0x1A + nameBytes.Length;
+        int length = (unpadded + 7) & ~7;
+        var buf = new byte[length];
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0), attrType);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(4), (ushort)length);
+        buf[6] = (byte)name.Length;
+        buf[7] = 0x1A;
+        BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(8), 0); // starting VCN
+        ulong baseRef = mftEntryNumber | ((ulong)mftSequence << 48);
+        BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(0x10), baseRef);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(0x18), 0); // attribute id
+        nameBytes.CopyTo(buf.AsSpan(0x1A));
+        return buf;
+    }
+
+    [Fact]
+    public void ParseAttributeListEntries_RealShapedList_ParsesTypeNameAndEntryNumber()
+    {
+        // Mirrors the real host's $Extend\$UsnJrnl list: $STANDARD_INFORMATION (unnamed, base record),
+        // $FILE_NAME (unnamed, base record), $Max and $J (both named, extension records).
+        var si = BuildAttributeListEntry(0x10, string.Empty, mftEntryNumber: 40, mftSequence: 3);
+        var fn = BuildAttributeListEntry(0x30, string.Empty, mftEntryNumber: 40, mftSequence: 3);
+        var max = BuildAttributeListEntry(0x80, "$Max", mftEntryNumber: 40, mftSequence: 3);
+        var j = BuildAttributeListEntry(0x80, "$J", mftEntryNumber: 41, mftSequence: 7);
+        var content = Concat(si, fn, max, j);
+
+        var entries = ParseEntries(content);
+
+        Assert.Equal(4, entries.Count);
+        var jEntry = Assert.Single(entries, e => e.Name == "$J");
+        Assert.Equal(0x80u, jEntry.AttributeType);
+        Assert.Equal(41u, jEntry.MftEntryNumber); // low 48 bits only — the 7 sequence-number bits are dropped
+        var maxEntry = Assert.Single(entries, e => e.Name == "$Max");
+        Assert.Equal(40u, maxEntry.MftEntryNumber);
+    }
+
+    [Fact]
+    public void ParseAttributeListEntries_ZeroLengthEntry_StopsRatherThanLoopsForever()
+    {
+        var good = BuildAttributeListEntry(0x80, "$J", mftEntryNumber: 41);
+        var zero = new byte[16]; // entryLength field (bytes 4-5) is 0
+        var content = Concat(good, zero);
+
+        var entries = ParseEntries(content);
+
+        Assert.Single(entries); // the one good entry BEFORE the zero-length one is kept
+        Assert.Equal("$J", entries[0].Name);
+    }
+
+    [Fact]
+    public void ParseAttributeListEntries_EntryLengthPastBuffer_RefusesRatherThanReadOOB()
+    {
+        var good = BuildAttributeListEntry(0x80, "$J", mftEntryNumber: 41);
+        var truncated = BuildAttributeListEntry(0x80, "$Max", mftEntryNumber: 40);
+        BinaryPrimitives.WriteUInt16LittleEndian(truncated.AsSpan(4), 60000); // declares far more than exists
+        var content = Concat(good, truncated);
+
+        var entries = ParseEntries(content);
+
+        Assert.Single(entries);
+        Assert.Equal("$J", entries[0].Name);
+    }
+
+    [Fact]
+    public void ParseAttributeListEntries_EmptyContent_ReturnsEmptyNotNull()
+    {
+        var entries = ParseEntries(Array.Empty<byte>());
+
+        Assert.Empty(entries);
+    }
+
+    // ParseAttributeListEntries lives on WindowsRawVolumeReader, not UsnJrnlCollector — thin wrapper
+    // so the test names above stay readable without a fully-qualified call at every site.
+    private static IReadOnlyList<WindowsRawVolumeReader.AttributeListEntry> ParseEntries(byte[] content) =>
+        WindowsRawVolumeReader.ParseAttributeListEntries(content);
 }
