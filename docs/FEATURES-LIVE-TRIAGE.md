@@ -685,12 +685,12 @@ the Lab document.
 | Sub-artifact | Source |
 |---|---|
 | `Persistence` | LaunchAgents/LaunchDaemons (user + global + `/System/Library`), login items, cron, emond |
-| `App Usage / Focus (knowledgeC.db)` | The app-usage and focus event store |
+| `App Usage` | The app-usage and focus event store |
 | `Download Provenance (Quarantine)` | `QuarantineEventsV2` — where a downloaded file came from |
 | `Privacy Grants (TCC)` | Per-user and system `TCC.db` |
-| `Recent / MRU (Shared File List)` | Per-app `*.sfl2` |
+| `Recent Items (MRU)` | Per-app `*.sfl2` |
 | `Shell Command History` | `.zsh_history`, `.bash_history`, `.python_history` |
-| `OS Install / Package Log` | `/var/log/install.log` |
+| `OS Install Log` | `/var/log/install.log` |
 | `Gatekeeper Configuration` | `SystemPolicyConfiguration` |
 
 ### In plain language

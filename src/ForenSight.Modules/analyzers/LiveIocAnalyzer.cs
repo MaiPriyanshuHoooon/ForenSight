@@ -154,7 +154,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                         findings.Add(BuildIndicatorFinding(fact, "C2 Domain Match", fieldName, "c2-domain", list.Name, hit.MatchedValue));
                 foreach (var list in filenamePatterns)
                     foreach (var hit in list.FindMatches(value))
-                        findings.Add(BuildIndicatorFinding(fact, "IoC Filename Pattern Match", fieldName, "filename-pattern", list.Name, hit.MatchedValue));
+                        findings.Add(BuildIndicatorFinding(fact, "IoC Filename Match", fieldName, "filename-pattern", list.Name, hit.MatchedValue));
             }
 
             // NOT context.Progress.ReportItems(1) — same reasoning as KeywordHashAnalyzerModule:
@@ -306,7 +306,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         // IoC's own process enumeration is corroborating context, not itself a confirmed FDE
         // verdict; crossplatform.encryption's EncryptionSeverityAnalyzer owns the CriticalFde
         // "Running Encryptor Process" finding for the SAME dictionary so this never duplicates it.
-        return BuildHeuristicFinding(fact, "Encryptor Process Signature (Live IoC cross-check)", image,
+        return BuildHeuristicFinding(fact, "Encryptor Signature Cross-Check", image,
             new[] { $"process image matches a known encryptor-process signature '{baseName}'" }, Severity.Medium);
     }
 
@@ -500,7 +500,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
             ? RamCue("A known-bad process-image hash is CURRENTLY RUNNING on this system")
             : "A known-bad process-image hash was found (dormant/on-disk-only — not currently running).";
 
-        return new Fact(Id, verdict.Conflict ? "Known-Bad Process Image (Conflict)" : "Known-Bad Process Image",
+        return new Fact(Id, verdict.Conflict ? "Known-Bad Image (Conflict)" : "Known-Bad Process Image",
             FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {

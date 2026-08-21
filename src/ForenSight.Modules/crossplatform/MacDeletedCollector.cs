@@ -17,7 +17,7 @@ namespace ForenSight.Modules.Crossplatform;
 /// </summary>
 internal static class MacDeletedCollector
 {
-    private const string SubVolume = "APFS Volume (Recovery Surface)";
+    private const string SubVolume = "APFS Recovery Volume";
     private const uint NxsbMagic = 0x4253584E; // 'NXSB'
     private const uint ApsbMagic = 0x42535041; // 'APSB'
     private const int BtnodeRoot = 0x1;

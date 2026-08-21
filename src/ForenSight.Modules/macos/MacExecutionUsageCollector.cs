@@ -21,7 +21,7 @@ namespace ForenSight.Modules.MacOS;
 /// </summary>
 internal static class MacExecutionUsageCollector
 {
-    private const string SubUsage = "App Usage / Focus (knowledgeC.db)";
+    private const string SubUsage = "App Usage";
     private const string SubQuarantine = "Download Provenance (Quarantine)";
     private const int RowCap = 10_000;
 

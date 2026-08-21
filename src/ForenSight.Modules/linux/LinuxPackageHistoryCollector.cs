@@ -25,7 +25,7 @@ internal static class LinuxPackageHistoryCollector
 {
     private const string SubDpkg = "Package History (dpkg/apt)";
     private const string SubDnf = "Package History (dnf/yum)";
-    private const string SubRpmDb = "Package History (RPM database)";
+    private const string SubRpmDb = "Package History RPMDB";
     private const int MaxLogLines = 20_000;
     private const int MaxRows = 50_000;
 

@@ -31,7 +31,7 @@ namespace ForenSight.Modules.MacOS;
 /// </summary>
 internal static class MacRecentItemsCollector
 {
-    private const string Sub = "Recent / MRU (Shared File List)";
+    private const string Sub = "Recent Items (MRU)";
     private const int MaxFiles = 2_000; // defensive; a real sharedfilelist tree runs to low hundreds
 
     public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context)

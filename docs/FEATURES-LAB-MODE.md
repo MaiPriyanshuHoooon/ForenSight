@@ -249,7 +249,7 @@ clusters still hold.
 
 | Sub-artifact | Source |
 |---|---|
-| `NTFS $MFT (Full Timeline)` | Every allocated FILE record |
+| `File Activity Timeline` | Every allocated FILE record |
 | `NTFS $UsnJrnl` | `$Extend\$UsnJrnl:$J` alternate data stream |
 
 ### In plain language

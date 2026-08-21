@@ -34,7 +34,7 @@ namespace ForenSight.Modules.Windows;
 /// </summary>
 internal static class MftTimelineCollector
 {
-    private const string Sub = "NTFS $MFT (Full Timeline)";
+    private const string Sub = "File Activity Timeline";
 
     // Bounds report/JSON size on a genuinely full walk. A real volume can carry low millions of
     // FILE records; this is a Lab-tier cap, deliberately higher than phase-1a/1b's bounded Live

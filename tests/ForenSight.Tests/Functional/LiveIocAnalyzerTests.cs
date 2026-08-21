@@ -152,7 +152,7 @@ public sealed class LiveIocAnalyzerTests
 
         var findings = await new LiveIocAnalyzer().AnalyzeAsync(Analysis(new List<Fact> { fact }, sidecar.Path), CancellationToken.None);
 
-        Assert.Contains(findings, f => f.SubArtifact == "IoC Filename Pattern Match" && f.Severity == Severity.High);
+        Assert.Contains(findings, f => f.SubArtifact == "IoC Filename Match" && f.Severity == Severity.High);
     }
 
     [Fact]
@@ -233,7 +233,7 @@ public sealed class LiveIocAnalyzerTests
 
         var finding = Assert.Single(findings);
         Assert.Equal(Severity.Medium, finding.Severity);
-        Assert.Equal("Encryptor Process Signature (Live IoC cross-check)", finding.SubArtifact);
+        Assert.Equal("Encryptor Signature Cross-Check", finding.SubArtifact);
     }
 
     // ---- bounded loaders / hostile indicator lines ignored safely -----------------------------
@@ -327,7 +327,7 @@ public sealed class LiveIocAnalyzerTests
         // didn't just escalate everything.
         Assert.Contains(findings, f => f.SubArtifact == "Persistence Path Evasion" && f.Severity == Severity.High);
         Assert.Contains(findings, f => f.SubArtifact == "Binary Integrity Heuristic" && f.Severity == Severity.Medium);
-        Assert.Contains(findings, f => f.SubArtifact == "Encryptor Process Signature (Live IoC cross-check)" && f.Severity == Severity.Medium);
+        Assert.Contains(findings, f => f.SubArtifact == "Encryptor Signature Cross-Check" && f.Severity == Severity.Medium);
     }
 
     [Fact]

@@ -37,7 +37,7 @@ namespace ForenSight.Modules.MacOS;
 /// </summary>
 internal static class MacInstallLogCollector
 {
-    private const string SubInstallLog = "OS Install / Package Log";
+    private const string SubInstallLog = "OS Install Log";
     private const string SubGatekeeper = "Gatekeeper Configuration";
     private const long InstallLogTailBytes = 5 * 1024 * 1024; // most-recent-5MB — bounded, not a full-file parse
     private const int MaxInstallLogFacts = 5_000;
