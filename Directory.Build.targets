@@ -18,7 +18,7 @@
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/license-pubkey.bin"
                            DevSha256="1fc49b5d3fd70c061f025f72e3d4117d1a9a882bb2b1eb3b2a3343a1f539d6d4" />
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/entitlements.bin"
-                           DevSha256="691b1ece0e75db0f8459eece645149c5996a328e16d2feaa582ca58e397f8e9f" />
+                           DevSha256="ffa52b2bc4c9cef1fb8b388858d5e3eb63876852885cd9e72350d73ba0415419" />
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/forensight-acquirers.manifest"
                            DevSha256="e395880aa5c863842ef3218acb57e1aa8bd7d87f5df56d4cad8f3249195e0582" />
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/forensight-acquirers.manifest.sig"

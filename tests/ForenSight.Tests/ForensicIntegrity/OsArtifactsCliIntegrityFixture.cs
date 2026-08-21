@@ -34,7 +34,8 @@ public sealed class OsArtifactsCliIntegrityFixture : IAsyncLifetime
 {
     private const string ModuleSpec =
         "windows.artifacts,windows.artifacts.lab,windows.eventlogs,windows.eventlogs.lab," +
-        "macos.artifacts,macos.artifacts.lab,linux.artifacts,linux.artifacts.lab";
+        "macos.artifacts,macos.artifacts.lab,linux.artifacts,linux.artifacts.lab," +
+        "linux.containers,linux.containers.lab";
 
     private readonly string _scratchRoot =
         Path.Combine(Path.GetTempPath(), "forensight-osartifacts-integrity-" + Guid.NewGuid().ToString("N"));

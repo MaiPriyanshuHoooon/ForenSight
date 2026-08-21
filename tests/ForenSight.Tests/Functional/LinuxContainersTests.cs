@@ -1,0 +1,348 @@
+using ForenSight.Core;
+using ForenSight.Modules.Linux;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>
+/// Gateway #21 (docs/gateways/linux-container-artifacts.md), Option B. Synthetic on-disk fixtures
+/// only — never real case data, no real container runtime needed.
+/// </summary>
+public sealed class LinuxContainersTests
+{
+    private static CollectionContext Ctx(FootprintLog? footprint = null) => new()
+    {
+        TargetPath = "/tmp",
+        OutputDirectory = Path.GetTempPath(),
+        Progress = new ProgressBroadcaster(),
+        Footprint = footprint ?? new FootprintLog(),
+        HostOs = HostOs.Linux,
+    };
+
+    // ---- containers.json container->layer join (§10.2) ---------------------------------------------
+
+    [Fact]
+    public void ListContainers_joins_id_names_image_and_layer_from_containers_json()
+    {
+        using var dir = new TempDirectory();
+        var containersDir = Path.Combine(dir.Path, "overlay-containers");
+        Directory.CreateDirectory(containersDir);
+        File.WriteAllText(Path.Combine(containersDir, "containers.json"), """
+            [
+              {"id":"abc123","names":["fs-running"],"image":"busybox:latest","layer":"layer-abc","created":"2026-08-22T00:00:00Z","flags":{}},
+              {"id":"def456","names":["fs-stopped"],"image":"busybox:latest","layer":"layer-def","created":"2026-08-22T00:00:01Z"}
+            ]
+            """);
+
+        var records = LinuxPodmanCollector.ListContainers("linux.containers", dir.Path, Ctx());
+
+        Assert.Equal(2, records.Count);
+        Assert.Equal("layer-abc", records[0].Layer);
+        Assert.Equal("fs-running", records[0].Names);
+        Assert.Equal("busybox:latest", records[0].Image);
+        Assert.Equal("def456", records[1].Id);
+    }
+
+    [Fact]
+    public void ListContainers_skips_a_record_missing_id_or_layer_without_throwing()
+    {
+        using var dir = new TempDirectory();
+        var containersDir = Path.Combine(dir.Path, "overlay-containers");
+        Directory.CreateDirectory(containersDir);
+        File.WriteAllText(Path.Combine(containersDir, "containers.json"), """
+            [ {"id":"abc123","names":["x"],"image":"y"} ]
+            """); // no "layer" field
+
+        var records = LinuxPodmanCollector.ListContainers("linux.containers", dir.Path, Ctx());
+
+        Assert.Empty(records);
+    }
+
+    [Fact]
+    public void ListContainers_returns_empty_when_containers_json_is_absent()
+    {
+        using var dir = new TempDirectory();
+
+        var records = LinuxPodmanCollector.ListContainers("linux.containers", dir.Path, Ctx());
+
+        Assert.Empty(records);
+    }
+
+    // ---- log TAIL cap (podman CRI log + docker json-log), not head ---------------------------------
+
+    [Fact]
+    public void ReadCriLog_keeps_the_newest_lines_not_the_oldest()
+    {
+        using var dir = new TempDirectory();
+        var logPath = Path.Combine(dir.Path, "ctr.log");
+        var lines = Enumerable.Range(0, 100).Select(i => $"2026-08-22T00:00:{i:D2}Z stdout F line-{i}")
+            .Append("2026-08-22T00:01:40Z stdout F FORENSIGHT-LOG-TAIL-MARKER");
+        File.WriteAllText(logPath, string.Join('\n', lines)); // no trailing newline — avoids a spurious empty final "line"
+
+        var facts = LinuxPodmanCollector.ReadCriLog("linux.containers", Ctx(), logPath, "c1", maxLines: 5);
+
+        Assert.Equal(5, facts.Count);
+        Assert.Contains(facts, f => f.Fields["log"]!.Contains("FORENSIGHT-LOG-TAIL-MARKER"));
+        Assert.DoesNotContain(facts, f => f.Fields["log"]!.Contains("line-0 "));
+    }
+
+    [Fact]
+    public void ReadCriLog_splits_time_stream_and_message_from_the_CRI_k8s_file_format()
+    {
+        using var dir = new TempDirectory();
+        var logPath = Path.Combine(dir.Path, "ctr.log");
+        File.WriteAllText(logPath, "2026-08-22T00:00:00.000000000Z stdout F hello world\n");
+
+        var facts = LinuxPodmanCollector.ReadCriLog("linux.containers", Ctx(), logPath, "c1", maxLines: 500);
+
+        var f = Assert.Single(facts);
+        Assert.Equal("2026-08-22T00:00:00.000000000Z", f.Fields["time"]);
+        Assert.Equal("stdout", f.Fields["stream"]);
+        Assert.Equal("hello world", f.Fields["log"]);
+    }
+
+    // ---- Q3 whiteout heuristic — the negative space we CAN prove without root/mknod ----------------
+    // Real char-device 0/0 whiteouts are only verifiable on the seeded VM (needs root to mknod);
+    // this proves the heuristic does NOT false-positive on ordinary filesystem entries.
+
+    [Fact]
+    public void LooksLikeWhiteout_is_false_for_an_ordinary_empty_regular_file()
+    {
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "empty.txt");
+        File.WriteAllBytes(path, Array.Empty<byte>());
+
+        Assert.False(LinuxWhiteoutDetector.LooksLikeWhiteout(path));
+    }
+
+    [Fact]
+    public void LooksLikeWhiteout_is_false_for_a_non_empty_file()
+    {
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "data.bin");
+        File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+
+        Assert.False(LinuxWhiteoutDetector.LooksLikeWhiteout(path));
+    }
+
+    [Fact]
+    public void LooksLikeWhiteout_is_false_for_a_directory()
+    {
+        using var dir = new TempDirectory();
+        var sub = Path.Combine(dir.Path, "subdir");
+        Directory.CreateDirectory(sub);
+
+        Assert.False(LinuxWhiteoutDetector.LooksLikeWhiteout(sub));
+    }
+
+    // ---- multi-home rootless podman root resolution (§6.2) ------------------------------------------
+
+    [Fact]
+    public void ResolvePodmanRootlessRoot_defaults_to_dot_local_share_containers_storage_under_the_given_home()
+    {
+        using var home = new TempDirectory();
+
+        var root = LinuxContainerPaths.ResolvePodmanRootlessRoot(home.Path, "linux.containers", Ctx());
+
+        Assert.Equal(Path.Combine(home.Path, ".local", "share", "containers", "storage"), root);
+    }
+
+    [Fact]
+    public void ResolvePodmanRootlessRoot_honors_a_per_user_graphroot_override()
+    {
+        using var home = new TempDirectory();
+        var confDir = Path.Combine(home.Path, ".config", "containers");
+        Directory.CreateDirectory(confDir);
+        var customRoot = Path.Combine(home.Path, "custom-storage");
+        File.WriteAllText(Path.Combine(confDir, "storage.conf"), $"[storage]\ngraphroot = \"{customRoot}\"\n");
+
+        var root = LinuxContainerPaths.ResolvePodmanRootlessRoot(home.Path, "linux.containers", Ctx());
+
+        Assert.Equal(customRoot, root);
+    }
+
+    [Fact]
+    public void Two_different_homes_resolve_to_two_different_rootless_roots()
+    {
+        using var home1 = new TempDirectory();
+        using var home2 = new TempDirectory();
+
+        var root1 = LinuxContainerPaths.ResolvePodmanRootlessRoot(home1.Path, "linux.containers", Ctx());
+        var root2 = LinuxContainerPaths.ResolvePodmanRootlessRoot(home2.Path, "linux.containers", Ctx());
+
+        Assert.NotEqual(root1, root2);
+        Assert.StartsWith(home1.Path, root1);
+        Assert.StartsWith(home2.Path, root2);
+    }
+
+    // ---- Q5 secret redaction: presence + key names only, never values ------------------------------
+
+    [Fact]
+    public void Docker_container_fact_carries_env_key_names_but_never_env_values()
+    {
+        using var dir = new TempDirectory();
+        var containerId = "abc123";
+        var containerDir = Path.Combine(dir.Path, "containers", containerId);
+        Directory.CreateDirectory(containerDir);
+        File.WriteAllText(Path.Combine(containerDir, "config.v2.json"), """
+            {"Name":"/fs-running","Image":"sha256:deadbeef","Created":"2026-08-22T00:00:00Z",
+             "State":{"Running":true,"ExitCode":0},
+             "Config":{"Image":"busybox:latest","Env":["PATH=/usr/bin","API_TOKEN=super-secret-value"]}}
+            """);
+
+        var facts = LinuxDockerCollector.CollectLive("linux.containers", dir.Path, Ctx());
+
+        var container = Assert.Single(facts, f => f.SubArtifact == "Docker Container");
+        Assert.Equal("PATH,API_TOKEN", container.Fields["env_key_names"]);
+        Assert.DoesNotContain(facts, f => f.Fields.Values.Any(v => v is not null && v.Contains("super-secret-value")));
+    }
+
+    [Fact]
+    public void Docker_registry_creds_fact_carries_registry_hostnames_but_never_the_auth_blob()
+    {
+        using var home = new TempDirectory();
+        var dockerDir = Path.Combine(home.Path, ".docker");
+        Directory.CreateDirectory(dockerDir);
+        File.WriteAllText(Path.Combine(dockerDir, "config.json"), """
+            {"auths":{"registry.example.com":{"auth":"dXNlcjpodW5nZS1zZWNyZXQ="}}}
+            """);
+
+        var fact = LinuxDockerCollector.CollectRegistryCreds("linux.containers", home.Path, Ctx());
+
+        Assert.NotNull(fact);
+        Assert.Equal("registry.example.com", fact!.Fields["registries"]);
+        Assert.DoesNotContain(fact.Fields.Values, v => v is not null && v.Contains("dXNlcjpodW5nZS1zZWNyZXQ="));
+    }
+
+    [Fact]
+    public void ListContainers_returns_no_fact_field_leaking_metadata_values_beyond_the_documented_join_fields()
+    {
+        // metadata is a Podman field that can carry arbitrary attacker-supplied labels; this
+        // collector only ever reads id/names/image/layer/created — metadata itself is never echoed.
+        using var dir = new TempDirectory();
+        var containersDir = Path.Combine(dir.Path, "overlay-containers");
+        Directory.CreateDirectory(containersDir);
+        File.WriteAllText(Path.Combine(containersDir, "containers.json"), """
+            [{"id":"abc123","names":["x"],"image":"y","layer":"z","metadata":"{\"secret\":\"leak-me\"}"}]
+            """);
+
+        var records = LinuxPodmanCollector.ListContainers("linux.containers", dir.Path, Ctx());
+
+        var record = Assert.Single(records);
+        Assert.DoesNotContain("leak-me", record.ToString());
+    }
+
+    // ---- ExitCode / running-state facts (real-host verification target b) --------------------------
+
+    [Fact]
+    public void Docker_container_fact_carries_exit_code_and_running_state()
+    {
+        using var dir = new TempDirectory();
+        var containerDir = Path.Combine(dir.Path, "containers", "stopped1");
+        Directory.CreateDirectory(containerDir);
+        File.WriteAllText(Path.Combine(containerDir, "config.v2.json"), """
+            {"Name":"/fs-stopped","Image":"sha256:deadbeef","Created":"2026-08-22T00:00:00Z",
+             "State":{"Running":false,"ExitCode":42,"FinishedAt":"2026-08-22T00:05:00Z"},
+             "Config":{"Image":"busybox:latest"}}
+            """);
+
+        var facts = LinuxDockerCollector.CollectLive("linux.containers", dir.Path, Ctx());
+
+        var container = Assert.Single(facts, f => f.SubArtifact == "Docker Container");
+        Assert.Equal("False", container.Fields["state_running"]);
+        Assert.Equal("42", container.Fields["state_exit_code"]);
+        Assert.Equal("2026-08-22T00:05:00Z", container.Fields["state_finished_at"]);
+    }
+
+    // ---- podman upper-layer inventory finds a dropped payload ---------------------------------------
+
+    [Fact]
+    public void InventoryUpperLayer_finds_a_file_dropped_into_the_diff_directory()
+    {
+        using var dir = new TempDirectory();
+        var diffDir = Path.Combine(dir.Path, "overlay", "layer-abc", "diff", "tmp");
+        Directory.CreateDirectory(diffDir);
+        File.WriteAllText(Path.Combine(diffDir, "evil.sh"), "#!/bin/sh\necho pwned\n");
+
+        var facts = LinuxPodmanCollector.InventoryUpperLayer(
+            "linux.containers", Ctx(), Path.Combine(dir.Path, "overlay", "layer-abc", "diff"), "c1", "layer-abc");
+
+        Assert.Contains(facts, f => f.Fields["path"]!.EndsWith(Path.Combine("tmp", "evil.sh")));
+    }
+
+    // ---- no-runtime-present disclosure ---------------------------------------------------------------
+
+    [Fact]
+    public async Task Module_discloses_no_container_runtime_found_when_no_storage_root_exists()
+    {
+        // On this dev host /var/lib/docker and /var/lib/containers/storage genuinely do not exist,
+        // so the module's own real-path resolution naturally exercises the empty-runtime branch.
+        var footprint = new FootprintLog();
+        var module = new LinuxContainersModule();
+
+        var facts = await module.CollectAsync(Ctx(footprint), CancellationToken.None);
+
+        Assert.Empty(facts);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("no container runtime found"));
+    }
+
+    [Fact]
+    public async Task Module_returns_empty_on_non_linux_host()
+    {
+        var module = new LinuxContainersModule();
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/tmp",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.MacOS,
+        };
+
+        var facts = await module.CollectAsync(ctx, CancellationToken.None);
+
+        Assert.Empty(facts);
+    }
+
+    [Fact]
+    public async Task Lab_module_skips_cleanly_when_lab_mode_is_off()
+    {
+        var footprint = new FootprintLog();
+        var module = new LinuxContainersLabModule();
+
+        var facts = await module.CollectAsync(Ctx(footprint), CancellationToken.None);
+
+        Assert.Empty(facts);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Lab Mode is off"));
+    }
+
+    // ---- podman db.sql ContainerState: the outer State/ExitCode columns lie, only the JSON blob is real ----
+    // Measured on the real VM: a container that exited 42 still shows ExitCode=0 in ContainerState's own
+    // summary columns; only the embedded JSON ("exited":true,"exitCode":42) carries the true value.
+
+    [Fact]
+    public async Task QueryContainerStatesAsync_reads_exit_code_from_the_embedded_JSON_not_the_summary_column()
+    {
+        using var dir = new TempDirectory();
+        await using (var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(dir.Path, "db.sql")}"))
+        {
+            await conn.OpenAsync();
+            await using var create = conn.CreateCommand();
+            create.CommandText = "CREATE TABLE ContainerState(ID TEXT PRIMARY KEY, State INTEGER, ExitCode INTEGER, JSON TEXT);";
+            await create.ExecuteNonQueryAsync();
+            await using var insert = conn.CreateCommand();
+            // Outer ExitCode column deliberately 0 (as measured) while the JSON blob says 42 — the real shape.
+            insert.CommandText = "INSERT INTO ContainerState VALUES ('c-stopped', 1, 0, " +
+                "'{\"exited\":true,\"exitCode\":42,\"startedTime\":\"2026-08-22T00:00:00Z\",\"finishedTime\":\"2026-08-22T00:05:00Z\",\"pid\":1234}');";
+            await insert.ExecuteNonQueryAsync();
+        }
+
+        var states = await LinuxPodmanCollector.QueryContainerStatesAsync("linux.containers", dir.Path, dir.Path, Ctx(), CancellationToken.None);
+
+        var state = Assert.Single(states);
+        Assert.Equal("c-stopped", state.Key);
+        Assert.Equal(42, state.Value.ExitCode);
+        Assert.True(state.Value.Exited);
+        Assert.Equal(1234, state.Value.Pid);
+    }
+}

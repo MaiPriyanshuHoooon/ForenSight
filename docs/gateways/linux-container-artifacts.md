@@ -605,3 +605,54 @@ is "we could not look".
 library exists, so it falls under §6.3's hand-roll carve-out, the same one `JournaldParser` was built
 under — roughly a bounded B+tree page walk), which would close the Docker layer tier *and* unlock
 containerd/Kubernetes hosts generally. Or accept podman-only layer coverage as a disclosed v1 ceiling.
+
+---
+
+## 11. Build record 2026-08-22 — what running it corrected
+
+Both modules are built, registered and real-host verified. Two more §7/§10 assumptions were wrong and
+were only visible because the modules were run on a seeded host, not because a test failed.
+
+### 11.1 Q3's errno was wrong — ENXIO, not ENODEV
+
+§7 Q3 reasoned that an overlayfs whiteout would fail `File.OpenRead` with **ENODEV**, "device major 0
+has no registered driver". Measured against the two known-good seeded whiteouts with an elevated
+probe: `System.IO.IOException`, *"No such device or address"*, **errno ENXIO (6)**. The heuristic
+still worked, because both land in the same `catch (IOException)` — but the *disclosed mechanism*
+would have named the wrong errno in an evidence report until it was measured.
+
+Reviewing the first cut also found the catch was **too broad**: any `IOException` returned `true`, so
+an unrelated I/O failure would have been reported as a **deletion record with a filename attached**.
+That is the same evidence-fabrication class as the ext4 tier's 2,414 phantom deleted files. It now
+matches only the two errnos that actually mean "no such device" (ENXIO 6, ENODEV 19 — .NET puts the
+raw errno in `HResult` on Unix) and returns `false` for anything else. Re-verified after tightening:
+all **6** whiteout facts (`bin/vi` + `var/spool` × 3 podman roots) still detect.
+
+### 11.2 podman's `containers.json` carries no state — and `db.sql`'s summary columns lie
+
+§10.2 measured `containers.json`'s keys and stopped there. It holds **identity only** — no running
+flag, no exit code. State lives in `db.sql`'s `ContainerState` table, where the **`State` and
+`ExitCode` summary columns are stale**: both read 0 for a container that had measurably exited 42.
+Only the embedded `JSON` blob in that row is truthful. The collector parses the blob.
+
+`running` is deliberately left **null** rather than inferred for a live container: the blob omits the
+key instead of setting `exited: false`, and a collector must not turn an absent key into a positive
+claim. `pid`, `started_at` and the `finished_at` sentinel already establish liveness for a reader.
+
+### 11.3 The licence gate returned zero facts, silently
+
+The first VM run produced **0 facts**. Neither new module id was in `DevProvisioning.DefaultTable()`,
+so the licence gate refused both — and a refused module is indistinguishable from a module that found
+nothing. Entitled (`linux.containers` → STANDARD, `linux.containers.lab` → FULL), `entitlements.bin`
+resealed with the existing dev key, and the dev-anchor pin in `Directory.Build.targets` updated to
+match. **Any new module needs this step**, or it ships as a silent no-op.
+
+### 11.4 Verified on the real host
+
+Four storage roots (docker rootful, podman rootful, podman rootless × **both** seeded homes, via
+`BrowserHomes.ResolveHomeDirectories` per §6.2). Reconciled **20 = 20** against `docker ps -a` and
+`podman ps -a` on all four. `fs-stopped` reports **exit 42** on every root; Docker `fs-running` reports
+running. The dropped payload surfaced in the upper-layer inventory of all 3 podman roots. Log facts
+carry `FORENSIGHT-LOG-TAIL-MARKER`, proving **tail**, not head, with the cap disclosed per file.
+`rootfs/overlayfs` appears in **zero** facts — §5.4 proven, not merely claimed. `/var/run/docker.sock`
+presence is recorded by `stat()` only, never opened (§5.3).

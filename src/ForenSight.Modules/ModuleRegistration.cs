@@ -36,6 +36,8 @@ public static class ModuleRegistration
         registry.Register(new MacArtifactsLabModule());
         registry.Register(new LinuxArtifactsModule());
         registry.Register(new LinuxArtifactsLabModule());
+        registry.Register(new LinuxContainersModule());
+        registry.Register(new LinuxContainersLabModule());
         registry.RegisterAnalyzer(new KeywordHashAnalyzerModule());
         registry.RegisterAnalyzer(new EncryptionSeverityAnalyzer());
         registry.RegisterAnalyzer(new LiveIocAnalyzer());

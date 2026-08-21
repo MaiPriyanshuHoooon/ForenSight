@@ -24,6 +24,7 @@ public sealed class OsArtifactsCliIntegrityTests : IClassFixture<OsArtifactsCliI
         "windows.eventlogs", "windows.eventlogs.lab",
         "macos.artifacts", "macos.artifacts.lab",
         "linux.artifacts", "linux.artifacts.lab",
+        "linux.containers", "linux.containers.lab",
     };
 
     // ---- the run itself --------------------------------------------------------------------------

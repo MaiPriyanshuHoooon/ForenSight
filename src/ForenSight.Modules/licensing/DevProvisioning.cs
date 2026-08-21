@@ -59,7 +59,10 @@ internal static class DevProvisioning
               // + shell history + persistence (systemd/cron/rc.local/autostart) + SSH + package
               // history (dpkg/apt/dnf/rpm) + recent/mount (xbel/fstab/passwd) — the Linux Live-tier
               // counterpart to windows.artifacts/macos.artifacts, same STANDARD placement per §6 Q6.
-              "linux.artifacts" };
+              "linux.artifacts",
+              // linux.containers (Gateway #21): container inventory (Docker + podman rootful/
+              // rootless) — same STANDARD Live-tier placement as linux.artifacts.
+              "linux.containers" };
         // crossplatform.contentextraction (Gateway #9): a Lab-Mode-only, explicit-opt-in heavy
         // module (document parsing + OCR) — same FULL-tier-only placement as RAM acquisition.
         // crossplatform.carving (Gateway #12): Lab-Mode-only, explicit-opt-in deep signature carving —
@@ -78,7 +81,10 @@ internal static class DevProvisioning
               // windows.eventlogs.lab (Gateway #20): every channel present, every record — the
               // Lab-tier deep-parse counterpart to windows.eventlogs, same FULL-tier placement as
               // windows.artifacts.lab (its sibling in this module family).
-              "windows.eventlogs.lab" };
+              "windows.eventlogs.lab",
+              // linux.containers.lab (Gateway #21): full podman layer walk + whiteouts + hashing —
+              // same FULL-tier Lab placement as linux.artifacts.lab.
+              "linux.containers.lab" };
         return new EntitlementTable(
             new Dictionary<string, List<string>>
             {
