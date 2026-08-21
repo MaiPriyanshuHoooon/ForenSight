@@ -69,6 +69,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         var suppressedCount = 0;
         var yaraCandidates = new List<(string Path, string Md5OrSha256, HashAlgoKind Algo)>();
         var piiExemptFieldsSkipped = 0;
+        var guidFragmentsSkipped = 0;
 
         foreach (var fact in context.Facts)
         {
@@ -99,7 +100,9 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 }
                 else
                 {
-                    foreach (var hit in PiiEngine.FindMatches(fieldName, value))
+                    var piiHits = PiiEngine.FindMatches(fieldName, value, out var skippedHere);
+                    guidFragmentsSkipped += skippedHere;
+                    foreach (var hit in piiHits)
                     {
                         var severity = hit.ChecksumValid ? Severity.High : Severity.Medium;
                         findings.Add(BuildPiiFinding(fact, fieldName, hit, severity));
@@ -160,6 +163,15 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 $"field(s) ({string.Join(", ", PiiExemptFields.OrderBy(f => f, StringComparer.Ordinal))}) — these name " +
                 "the software author/vendor, not the suspect, and matching them emits one finding per installed " +
                 "package. Operator-supplied keyword and regex lists still scanned these fields in full.");
+        }
+
+        if (guidFragmentsSkipped > 0)
+        {
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Keyword/Hash: the built-in PII engine skipped {guidFragmentsSkipped} phone/card candidate(s) " +
+                "that were substrings of a GUID-shaped value (e.g. an event-log provider ID) — never a real " +
+                "phone number or card, whatever field they were found in. Operator-supplied keyword and regex " +
+                "lists still scanned these values in full.");
         }
 
         if (suppressedCount > 0)

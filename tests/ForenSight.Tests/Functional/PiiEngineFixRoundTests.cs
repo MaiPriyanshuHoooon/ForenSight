@@ -366,4 +366,46 @@ public sealed class PiiEngineFixRoundTests
             Assert.Contains(hits, h => h.Kind == PiiKind.CreditCard);
         }
     }
+
+    // ---- (g) real windows.eventlogs scan evidence: a GUID's digit-only prefix must not be
+    // reported as a card or phone, on ANY field name — this is a value-shape guard, not a
+    // field-name denylist (bug report: 10,533 facts -> 5,001 false "PII Hit" findings, all one
+    // repeated Microsoft-Windows-Security-Auditing provider_guid) ------------------------------
+    [Fact]
+    public void Leading_digits_of_a_GUID_are_not_reported_as_a_credit_card_even_on_an_unlisted_field()
+    {
+        // "provider_guid" is NOT on NonPhoneCardFieldNames — field-name gating alone would miss
+        // this. The value itself is the Microsoft-Windows-Security-Auditing provider GUID.
+        var hits = PiiEngine.FindMatches("provider_guid", "54849625-5478-4994-a5ba-3e3b0328c30d");
+
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.CreditCard);
+    }
+
+    [Fact]
+    public void A_digit_run_inside_a_GUID_is_not_reported_as_a_phone_number()
+    {
+        var hits = PiiEngine.FindMatches("provider_guid", "530fb9b9-c515-4472-9313-fb346f9255e3");
+
+        Assert.DoesNotContain(hits, h => h.Kind == PiiKind.Phone);
+    }
+
+    [Fact]
+    public void GUID_fragment_suppression_is_disclosed_via_the_out_count()
+    {
+        var hits = PiiEngine.FindMatches("provider_guid", "54849625-5478-4994-a5ba-3e3b0328c30d", out var skipped);
+
+        Assert.Empty(hits);
+        Assert.True(skipped > 0);
+    }
+
+    [Fact]
+    public void A_real_card_number_next_to_a_GUID_in_the_same_text_still_fires()
+    {
+        // The guard must reject only the GUID's own substring, not every phone/card candidate in
+        // text that happens to also contain a GUID elsewhere.
+        var hits = PiiEngine.FindMatches(
+            "content", "session 54849625-5478-4994-a5ba-3e3b0328c30d charged card 4242 4242 4242 4242");
+
+        Assert.Contains(hits, h => h.Kind == PiiKind.CreditCard);
+    }
 }

@@ -242,8 +242,25 @@ internal static class PiiEngine
         @"\b0x[a-fA-F0-9]{40}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
 
-    public static IReadOnlyList<PiiHit> FindMatches(string fieldName, string text)
+    // Standard 8-4-4-4-12 hex GUID/UUID shape (RFC 4122 textual form). Root-cause fix for the real
+    // windows.eventlogs scan (10,533 facts -> 5,001 false "PII Hit" findings, all one repeated
+    // provider_guid value): a phone/card regex only proves "digit groups with separators", so the
+    // FIRST 18 characters of "54849625-5478-4994-a5ba-3e3b0328c30d" match the card shape and pass
+    // Luhn on their own — the regex has no way to see the "-a5ba-..." that follows and marks it a
+    // GUID, not a card. This is value-based (not a field-name list) so it protects every field,
+    // present and future, that happens to carry a GUID — provider_guid just made it visible.
+    private static readonly Regex GuidPattern = new(
+        @"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
+
+    /// <summary>2-arg convenience overload for every caller that doesn't need the GUID-fragment
+    /// suppression count disclosed (tests, and any future caller with nowhere to disclose it).</summary>
+    public static IReadOnlyList<PiiHit> FindMatches(string fieldName, string text) =>
+        FindMatches(fieldName, text, out _);
+
+    public static IReadOnlyList<PiiHit> FindMatches(string fieldName, string text, out int guidFragmentsSkipped)
     {
+        guidFragmentsSkipped = 0;
         if (string.IsNullOrEmpty(text))
             return Array.Empty<PiiHit>();
 
@@ -273,6 +290,11 @@ internal static class PiiEngine
 
         if (phoneCardEligible)
         {
+            // Computed once, used by both passes below: every GUID-shaped run in this text, so a
+            // phone/card candidate that is a fragment of one can be rejected regardless of which
+            // pattern found it or whether it happens to also pass length/Luhn/IIN checks.
+            var guids = SafeMatches(GuidPattern, text);
+
             // Three patterns over the same text, most-specific first, each match claiming its own
             // span. Without the claim check "+91 98765 43210" would be reported twice — once whole
             // by the international pattern and once as the national "98765 43210" inside it.
@@ -283,6 +305,11 @@ internal static class PiiEngine
                 {
                     if (claimed.Any(c => m.Index < c.End && m.Index + m.Length > c.Start))
                         continue;
+                    if (IsGuidFragment(m.Index, m.Length, guids))
+                    {
+                        guidFragmentsSkipped++;
+                        continue;
+                    }
                     if (!IsPlausiblePhone(m.Value))
                         continue;
                     claimed.Add((m.Index, m.Index + m.Length));
@@ -295,6 +322,11 @@ internal static class PiiEngine
             {
                 if (cardClaimed.Any(c => m.Index < c.End && m.Index + m.Length > c.Start))
                     continue;
+                if (IsGuidFragment(m.Index, m.Length, guids))
+                {
+                    guidFragmentsSkipped++;
+                    continue;
+                }
                 // Stage-1 shape (13-19 digits across up to 4 grouped runs) plus Luhn alone let a
                 // random Luhn-passing digit run from a URL/token become a "card" ~10% of the time
                 // (fix-round evidence: ~895 such hits). Require the value to either be
@@ -368,6 +400,23 @@ internal static class PiiEngine
             return false;
 
         return true;
+    }
+
+    /// <summary>
+    /// True when [start, start+length) falls entirely inside one of the GUID-shaped spans found
+    /// in the same text — i.e. the candidate is a substring of a longer GUID, not a standalone
+    /// phone/card. A phone/card regex only sees digits, so it can capture the leading numeric
+    /// segments of a GUID ("54849625-5478-4994" out of "...-4994-a5ba-3e3b0328c30d") without ever
+    /// knowing the hex letters that follow made it an identifier, not an account number.
+    /// </summary>
+    private static bool IsGuidFragment(int start, int length, IReadOnlyList<Match> guids)
+    {
+        foreach (var g in guids)
+        {
+            if (start >= g.Index && start + length <= g.Index + g.Length)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
