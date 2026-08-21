@@ -295,6 +295,35 @@ flake.
       object walk stopped early on an untrustworthy declared size with earlier entries kept.
       The shortfall worry was right to have and wrong in magnitude — short syslog-style messages fall
       below journald's compression threshold, which is the common case.
+- [x] **L1 — journald compressed DATA objects now DECODE (2026-08-22).** The parser dropped every
+      compressed DATA object; journald compresses payloads above a size threshold, so the substantial
+      messages were exactly the ones being lost — the field went missing from its ENTRY while the ENTRY
+      itself still became a fact. Decoding is now done with two pure-managed MIT libraries per Gateway #15
+      §6.3 ("reuse vetted code, do not hand-roll a codec"): **ZstdSharp.Port** and
+      **K4os.Compression.LZ4**, both verified `lib/`-only with no `runtimes/` native asset and no
+      transitive dependencies, so the NativeAOT single-file pillar is intact.
+      **A real defect was found by writing this:** the brief (and the file's old comment) assumed the
+      per-object `flags` byte shared the header's `incompatible_flags` bit namespace, i.e. ZSTD = `0x08`.
+      It does not — systemd's `journal-def.h` defines `OBJECT_COMPRESSED_ZSTD = 1<<2` (**`0x04`**) for
+      the per-object byte, while `HEADER_INCOMPATIBLE_COMPRESSED_ZSTD = 1<<3` (`0x08`) is the file-wide
+      flag. Using `0x08` would have classified **every real ZSTD object as unknown-flag-bits** and
+      decoded none of them — a silent zero indistinguishable from "nothing was compressed". A separate
+      `DataObjectFlags` enum now models the object namespace.
+      **Real-host verified on the VM:** `38 ZSTD-compressed DATA object(s) ... successfully decoded`,
+      and none of the xz-unsupported / over-cap / decode-failed / unknown-flag-bits disclosures fired.
+      Independently byte-reconciled: the longest decoded message (**3,803 chars**, far above journald's
+      compression threshold so it can only have come from a decoded object) is an **exact substring** of
+      `journalctl -o cat -u snapd.apparmor.service`.
+      ⚠️ **Correcting the earlier record:** the old 9,605-vs-9,635 gap was NOT caused by compression —
+      a skipped compressed object loses a *field*, never an *entry*. Re-measured: 31,131 collected vs
+      31,165 in `journalctl`, and consecutive `journalctl` counts taken seconds apart read 31,182 then
+      31,185, so the delta is the live journal growing between the scan and the count. Both then and now.
+      ⚠️ **XZ is deliberately not implemented** — journald picks XZ only when systemd was built without
+      both lz4 and zstd (pre-v246, e.g. CentOS 7). It is counted and disclosed **by name**, not lumped.
+      ⚠️ **LZ4 is library-and-fixture-verified only.** This host's `systemd-journald` links `libzstd`
+      alone (no `liblz4`), so no LZ4 object exists here to decode. Not proven against real seized media.
+      Hardening: 16 MiB decompression-bomb cap refused before any allocation, and a codec throw is
+      isolated to its own object so one hostile record cannot zero the file.
 - [x] `linux.artifacts.lab` — syslog/messages: **7,328 facts vs `wc -l /var/log/syslog` = 7,333**.
       The 5-line gap is the live file growing between the scan and the count (this session's own
       commands log to it). `audit.log` legitimately absent — auditd is not installed.

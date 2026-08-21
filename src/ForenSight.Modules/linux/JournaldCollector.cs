@@ -54,7 +54,9 @@ internal static class JournaldCollector
     internal static List<SourcedEntry> ReadEntries(string moduleId, CollectionContext context, string sub)
     {
         var entries = new List<SourcedEntry>();
-        int totalCompressedSkipped = 0, totalCorruptSkipped = 0;
+        int totalCorruptSkipped = 0;
+        int totalLz4Decoded = 0, totalZstdDecoded = 0;
+        int totalXzUnsupported = 0, totalOverCap = 0, totalDecodeFailed = 0, totalUnknownFlagBits = 0;
         bool anyCompact = false, anyTruncatedFile = false, capHit = false;
 
         foreach (var dir in CandidateDirectories(moduleId, context, sub))
@@ -135,7 +137,12 @@ internal static class JournaldCollector
                 }
 
                 anyCompact |= result.CompactMode;
-                totalCompressedSkipped += result.CompressedDataObjectsSkipped;
+                totalLz4Decoded += result.Lz4Decoded;
+                totalZstdDecoded += result.ZstdDecoded;
+                totalXzUnsupported += result.XzUnsupportedSkipped;
+                totalOverCap += result.OverCapSkipped;
+                totalDecodeFailed += result.DecodeFailedSkipped;
+                totalUnknownFlagBits += result.UnknownFlagBitsSkipped;
                 totalCorruptSkipped += result.CorruptObjectsSkipped;
                 if (result.Truncated)
                     anyTruncatedFile = true;
@@ -152,14 +159,33 @@ internal static class JournaldCollector
             }
         }
 
-        if (totalCompressedSkipped > 0)
+        if (totalLz4Decoded > 0 || totalZstdDecoded > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{sub}: {totalCompressedSkipped:N0} DATA object(s) across all journal files were " +
-                "XZ/LZ4/ZSTD-compressed and could NOT be decoded — no offline XZ/LZ4/ZSTD codec is available " +
-                "in this build (System.IO.Compression covers GZip/Deflate/Brotli/ZLib only). Those fields are " +
-                "DISCLOSED as skipped, never guessed at. Short human-readable fields (the common case for " +
-                "syslog-style messages) fall below journald's per-object compression threshold and are " +
-                "unaffected — this is a genuine partial parse, not a silent gap.");
+                $"{sub}: {totalLz4Decoded:N0} LZ4-compressed and {totalZstdDecoded:N0} ZSTD-compressed DATA " +
+                "object(s) across all journal files were successfully decoded (K4os.Compression.LZ4 / " +
+                "ZstdSharp.Port, both pure-managed) — these fields are real decoded evidentiary content, not " +
+                "reconstructed or guessed at.");
+        if (totalXzUnsupported > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{sub}: {totalXzUnsupported:N0} DATA object(s) were XZ-compressed and could NOT be decoded " +
+                "— no offline XZ codec is implemented (journald only picks XZ pre-v246-era, or when systemd " +
+                "was built without both lz4 and zstd). Those fields are DISCLOSED as skipped by name, never " +
+                "guessed at.");
+        if (totalOverCap > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{sub}: {totalOverCap:N0} DATA object(s) declared or would have decoded to a size above the " +
+                $"{JournaldParser.MaxDecompressedSize / (1024 * 1024):N0}MB decompression-bomb cap and were " +
+                "REFUSED before allocating — never decoded, never partially misread.");
+        if (totalDecodeFailed > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{sub}: {totalDecodeFailed:N0} DATA object(s) failed LZ4/ZSTD decoding (codec exception or a " +
+                "size mismatch against the declared/content size, e.g. corrupt or hostile compressed bytes) " +
+                "— isolated to those objects, other objects and files unaffected.");
+        if (totalUnknownFlagBits > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{sub}: {totalUnknownFlagBits:N0} DATA object(s) set compression flag bits outside the known " +
+                "XZ/LZ4/ZSTD set (or more than one simultaneously) — an unrecognized/ambiguous codec, refused " +
+                "rather than guessed at.");
         if (totalCorruptSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{sub}: {totalCorruptSkipped:N0} corrupt/undersized object(s) were isolated and skipped across " +

@@ -2,7 +2,9 @@ using System.Buffers.Binary;
 using System.Text;
 using ForenSight.Core;
 using ForenSight.Modules.Linux;
+using K4os.Compression.LZ4;
 using Xunit;
+using ZstdSharp;
 
 namespace ForenSight.Tests.Functional;
 
@@ -14,8 +16,8 @@ namespace ForenSight.Tests.Functional;
 ///    against synthetic byte streams built directly from the systemd.io JOURNAL_FILE_FORMAT
 ///    struct layout (header + DATA/ENTRY objects) — a valid header+DATA+ENTRY walk, fail-closed on
 ///    bad magic and a hostile header_size, isolation of an object whose declared size runs past the
-///    buffer (the earlier valid entry survives), and a COMPRESSED DATA object cleanly skipped and
-///    disclosed rather than misread as plaintext.
+///    buffer (the earlier valid entry survives), and real LZ4/ZSTD DATA objects
+///    round-tripping into their ENTRY while XZ, over-cap, garbage and unknown flag bits are each refused by name.
 ///  - <see cref="LinuxSyslogCollector.ParseLines"/>: RFC3164 and RFC5424 line recognition, plus an
 ///    unmatched line preserved as a raw_line-only fact.
 ///  - <see cref="LinuxAuditCollector.ParseLines"/>: <c>type=...msg=audit(...):key=val...</c> line
@@ -120,10 +122,13 @@ public sealed class LinuxArtifactsLabTests
             _buf.AddRange(BuildEntryObject(seqnum, realtimeUsec, monotonicUsec, _compact, dataOffsets));
         }
 
-        public void AddRaw(byte[] raw)
+        // Appends a caller-built object at the next aligned offset and returns that offset.
+        public ulong AddRaw(byte[] raw)
         {
             PadTo8();
+            ulong offset = (ulong)_buf.Count;
             _buf.AddRange(raw);
+            return offset;
         }
 
         public byte[] ToArray() => _buf.ToArray();
@@ -146,7 +151,12 @@ public sealed class LinuxArtifactsLabTests
         Assert.NotNull(result);
         Assert.False(result!.Truncated);
         Assert.False(result.CompactMode);
-        Assert.Equal(0, result.CompressedDataObjectsSkipped);
+        Assert.Equal(0, result.Lz4Decoded);
+        Assert.Equal(0, result.ZstdDecoded);
+        Assert.Equal(0, result.XzUnsupportedSkipped);
+        Assert.Equal(0, result.OverCapSkipped);
+        Assert.Equal(0, result.DecodeFailedSkipped);
+        Assert.Equal(0, result.UnknownFlagBitsSkipped);
         Assert.Equal(0, result.CorruptObjectsSkipped);
         var entry = Assert.Single(result.Entries);
         Assert.Equal(7ul, entry.Seqnum);
@@ -267,20 +277,173 @@ public sealed class LinuxArtifactsLabTests
     }
 
     [Fact]
-    public void Parse_compressed_data_object_is_skipped_and_disclosed_not_misread_as_garbage()
+    public void Parse_xz_flagged_data_object_is_counted_as_xz_unsupported_not_misread_as_garbage()
     {
         var b = new JournalFileBuilder();
-        // flags=1 => OBJECT_COMPRESSED_XZ. The "payload" bytes are deliberately NOT valid XZ (this
-        // build has no XZ codec) — the point is the parser must never attempt to interpret them.
+        // flags=1 => OBJECT_COMPRESSED_XZ. Payload is deliberately not valid XZ: the parser must never read it.
         var compressedOffset = b.AddData("MESSAGE=this would be compressed garbage bytes", flags: 1);
         b.AddEntry(seqnum: 1, realtimeUsec: 1, monotonicUsec: 1, compressedOffset);
 
         var result = JournaldParser.Parse(b.ToArray());
 
         Assert.NotNull(result);
-        Assert.Equal(1, result!.CompressedDataObjectsSkipped);
+        Assert.Equal(1, result!.XzUnsupportedSkipped);
+        Assert.Equal(0, result.UnknownFlagBitsSkipped);
         var entry = Assert.Single(result.Entries);
         Assert.False(entry.Fields.ContainsKey("MESSAGE")); // never decoded, never guessed at
+        Assert.Equal(1, entry.UnresolvedFieldsSkipped);
+    }
+
+    // Builds a real ZSTD DATA object the way compress_blob_zstd does: a plain frame, no length prefix.
+    private static byte[] BuildZstdDataObject(string keyEqualsValue, bool compact)
+    {
+        using var compressor = new Compressor(level: 3);
+        byte[] plain = Encoding.UTF8.GetBytes(keyEqualsValue);
+        byte[] compressed = compressor.Wrap(plain).ToArray();
+
+        int payloadOffset = compact ? 72 : 64;
+        int size = payloadOffset + compressed.Length;
+        var buf = new byte[size];
+        BuildObjectHeader(type: 1 /* DATA */, flags: 0x04 /* OBJECT_COMPRESSED_ZSTD */, (ulong)size).CopyTo(buf, 0);
+        compressed.CopyTo(buf, payloadOffset);
+        return buf;
+    }
+
+    // Builds a real LZ4 DATA object the way compress_blob_lz4 does: a le64 size, then a raw LZ4 block.
+    private static byte[] BuildLz4DataObject(string keyEqualsValue, bool compact)
+    {
+        byte[] plain = Encoding.UTF8.GetBytes(keyEqualsValue);
+        var compressedBuf = new byte[LZ4Codec.MaximumOutputSize(plain.Length)];
+        int compressedLen = LZ4Codec.Encode(plain, compressedBuf, LZ4Level.L00_FAST);
+
+        int payloadOffset = compact ? 72 : 64;
+        int size = payloadOffset + 8 + compressedLen;
+        var buf = new byte[size];
+        BuildObjectHeader(type: 1 /* DATA */, flags: 0x02 /* OBJECT_COMPRESSED_LZ4 */, (ulong)size).CopyTo(buf, 0);
+        BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(payloadOffset, 8), (ulong)plain.Length);
+        compressedBuf.AsSpan(0, compressedLen).CopyTo(buf.AsSpan(payloadOffset + 8));
+        return buf;
+    }
+
+    [Fact]
+    public void Parse_zstd_compressed_data_object_round_trips_into_the_entry_field()
+    {
+        const string message = "a genuinely substantial zstd-compressed message body, well above " +
+            "journald's per-object compression size threshold so it was actually compressed";
+        var b = new JournalFileBuilder();
+        var msgOffset = b.AddRaw(BuildZstdDataObject($"MESSAGE={message}", compact: false));
+        b.AddEntry(seqnum: 1, realtimeUsec: 1, monotonicUsec: 1, msgOffset);
+
+        var result = JournaldParser.Parse(b.ToArray());
+
+        Assert.NotNull(result);
+        Assert.Equal(1, result!.ZstdDecoded);
+        Assert.Equal(0, result.DecodeFailedSkipped);
+        Assert.Equal(0, result.OverCapSkipped);
+        var entry = Assert.Single(result.Entries);
+        Assert.Equal(0, entry.UnresolvedFieldsSkipped);
+        Assert.Equal(message, entry.Fields["MESSAGE"]);
+    }
+
+    [Fact]
+    public void Parse_lz4_compressed_data_object_round_trips_into_the_entry_field()
+    {
+        const string message = "a genuinely substantial lz4-compressed message body, well above " +
+            "journald's per-object compression size threshold so it was actually compressed";
+        var b = new JournalFileBuilder();
+        var msgOffset = b.AddRaw(BuildLz4DataObject($"MESSAGE={message}", compact: false));
+        b.AddEntry(seqnum: 1, realtimeUsec: 1, monotonicUsec: 1, msgOffset);
+
+        var result = JournaldParser.Parse(b.ToArray());
+
+        Assert.NotNull(result);
+        Assert.Equal(1, result!.Lz4Decoded);
+        Assert.Equal(0, result.DecodeFailedSkipped);
+        Assert.Equal(0, result.OverCapSkipped);
+        var entry = Assert.Single(result.Entries);
+        Assert.Equal(0, entry.UnresolvedFieldsSkipped);
+        Assert.Equal(message, entry.Fields["MESSAGE"]);
+    }
+
+    [Fact]
+    public void Parse_lz4_declared_size_above_the_decompression_bomb_cap_is_refused_not_decoded()
+    {
+        // A prefix declaring far more than the 16MiB cap must be refused before anything is allocated.
+        var b = new JournalFileBuilder();
+        var buf = new byte[64 + 8 + 4]; // fixed region + le64 prefix + a few garbage "compressed" bytes
+        BuildObjectHeader(type: 1, flags: 0x02, (ulong)buf.Length).CopyTo(buf, 0);
+        BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(64, 8), (ulong)JournaldParser.MaxDecompressedSize + 1);
+        var offset = b.AddRaw(buf);
+        b.AddEntry(seqnum: 1, realtimeUsec: 1, monotonicUsec: 1, offset);
+
+        var result = JournaldParser.Parse(b.ToArray());
+
+        Assert.NotNull(result);
+        Assert.Equal(1, result!.OverCapSkipped);
+        Assert.Equal(0, result.Lz4Decoded);
+        Assert.Equal(0, result.DecodeFailedSkipped);
+        var entry = Assert.Single(result.Entries);
+        Assert.Equal(1, entry.UnresolvedFieldsSkipped);
+    }
+
+    [Fact]
+    public void Parse_lz4_garbage_payload_decode_failure_is_isolated_to_that_object()
+    {
+        // Believable prefix, garbage bytes: the failure must stay isolated to this one object.
+        var b = new JournalFileBuilder();
+        var goodMsgOffset = b.AddData("MESSAGE=kept before the garbage lz4 object");
+        b.AddEntry(1, 100, 1, goodMsgOffset);
+
+        var garbageBuf = new byte[64 + 8 + 16];
+        BuildObjectHeader(type: 1, flags: 0x02, (ulong)garbageBuf.Length).CopyTo(garbageBuf, 0);
+        BinaryPrimitives.WriteUInt64LittleEndian(garbageBuf.AsSpan(64, 8), 4096); // declares 4KB, way more than the garbage bytes could produce
+        new Random(42).NextBytes(garbageBuf.AsSpan(72, 16));
+        var badOffset = b.AddRaw(garbageBuf);
+        b.AddEntry(2, 200, 2, badOffset);
+
+        JournaldParser.ParseResult? result = null;
+        var ex = Record.Exception(() => result = JournaldParser.Parse(b.ToArray()));
+
+        Assert.Null(ex); // a codec throw must never propagate out of Parse
+        Assert.NotNull(result);
+        Assert.Equal(1, result!.DecodeFailedSkipped);
+        Assert.Equal(2, result.Entries.Count);
+        Assert.Equal("kept before the garbage lz4 object", result.Entries[0].Fields["MESSAGE"]);
+        Assert.Equal(1, result.Entries[1].UnresolvedFieldsSkipped);
+    }
+
+    [Fact]
+    public void Parse_unknown_flag_bits_are_refused_not_guessed_at()
+    {
+        // flags=0x10 is no known codec bit — refuse rather than misread it as one.
+        var b = new JournalFileBuilder();
+        var offset = b.AddData("MESSAGE=unrecognized codec bytes", flags: 0x10);
+        b.AddEntry(seqnum: 1, realtimeUsec: 1, monotonicUsec: 1, offset);
+
+        var result = JournaldParser.Parse(b.ToArray());
+
+        Assert.NotNull(result);
+        Assert.Equal(1, result!.UnknownFlagBitsSkipped);
+        Assert.Equal(0, result.XzUnsupportedSkipped);
+        Assert.Equal(0, result.Lz4Decoded);
+        Assert.Equal(0, result.ZstdDecoded);
+        var entry = Assert.Single(result.Entries);
+        Assert.Equal(1, entry.UnresolvedFieldsSkipped);
+    }
+
+    [Fact]
+    public void Parse_multiple_flag_bits_set_simultaneously_is_refused_as_unknown_not_guessed()
+    {
+        // flags=0x03 claims both XZ and LZ4 — ambiguous, so no codec may be silently picked.
+        var b = new JournalFileBuilder();
+        var offset = b.AddData("MESSAGE=ambiguous codec bytes", flags: 0x03);
+        b.AddEntry(seqnum: 1, realtimeUsec: 1, monotonicUsec: 1, offset);
+
+        var result = JournaldParser.Parse(b.ToArray());
+
+        Assert.NotNull(result);
+        Assert.Equal(1, result!.UnknownFlagBitsSkipped);
+        var entry = Assert.Single(result.Entries);
         Assert.Equal(1, entry.UnresolvedFieldsSkipped);
     }
 

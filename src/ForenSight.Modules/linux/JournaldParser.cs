@@ -1,55 +1,13 @@
 using System.Buffers.Binary;
 using System.Text;
+using K4os.Compression.LZ4;
+using ZstdSharp;
 
 namespace ForenSight.Modules.Linux;
 
-/// <summary>
-/// Hand-rolled parser for systemd's binary journal file format
-/// (<c>/var/log/journal/&lt;machine-id&gt;/*.journal</c>) — Gateway #15 phase-3b
-/// (docs/gateways/filesystem-system-artifacts.md §1.3 row "journald / syslog"). Unlike Apple's
-/// Spotlight/Unified-Logs (deferred in phase-2b), this format has a REAL public spec —
-/// https://systemd.io/JOURNAL_FILE_FORMAT/ — verified against directly (not a reverse-engineering
-/// blog). Per §6.3's "hand-roll where the format is bounded/documented and no vetted library
-/// exists" carve-out (no journald-parsing library is in the offline NuGet mirror — the reference
-/// implementations are systemd itself, plaso, and a couple of Python/Rust tools, not a NuGet-shaped
-/// ecosystem gap).
-///
-/// TRIAGE DECISION (this phase): build the UNCOMPRESSED-only path. Per-object compression
-/// (XZ/LZ4/ZSTD, applied by journald ABOVE a size threshold — short human-readable messages are
-/// typically BELOW it and land here uncompressed) cannot be decoded: .NET's <c>System.IO.Compression</c>
-/// covers GZip/Deflate/Brotli/ZLib only, and no XZ/LZ4/ZSTD codec is available offline. A compressed
-/// DATA object's flags byte is checked BEFORE its payload is touched — compressed objects are
-/// counted and disclosed, never guessed at or misread as garbage (the same "refuse rather than
-/// return wrong bytes" discipline as <c>WindowsRawVolumeReader</c>'s compressed-$DATA refusal and
-/// <c>FsEventsParser</c>'s unrecognized-magic fail-close). This gets REAL partial evidentiary value
-/// (every uncompressed field, which in practice is most of MESSAGE/PRIORITY/_PID/_COMM/etc. on a
-/// typical journal) without a blocked dependency.
-///
-/// Structure (per the spec): a fixed header, then a sequence of length-prefixed OBJECTS packed
-/// back-to-back (padded to 8-byte alignment), walked SEQUENTIALLY start-to-end — the data/field
-/// hash tables and entry-array chain exist to make random-access lookups fast, but a bounded
-/// forward-only forensic walk doesn't need them: every DATA object a later ENTRY references is
-/// always written to the file BEFORE that ENTRY (append-only writer), so a simple
-/// offset-&gt;decoded-DATA dictionary built as we walk is sufficient to resolve every ENTRY's fields.
-///
-/// Both the "regular" and newer "compact" (<c>HEADER_INCOMPATIBLE_COMPACT</c>, 32-bit object
-/// offsets) on-disk variants are supported — detected from the header's <c>incompatible_flags</c>
-/// and branched on, rather than silently misreading a compact-mode file as regular (which would
-/// desync every subsequent object boundary).
-///
-/// Parser hardening (§4.3 — this is attacker-controlled seized-device data): every object's
-/// declared <c>size</c> is checked against the remaining buffer BEFORE it is trusted to place the
-/// next object — an object whose size runs past the buffer, or is smaller than its own fixed
-/// header region for its type, is REJECTED without ever reading past its own declared frame (no
-/// reliance on a thrown exception to catch an out-of-bounds read — the bounds check happens first).
-/// A single corrupt/hostile object's CONTENT is isolated (skipped, not decoded) without losing the
-/// walk position for objects that came before it; an object whose declared SIZE cannot be trusted
-/// at all (runs past the buffer) stops the walk (no reliable resync point — same "stop but keep
-/// prior" posture <c>FsEventsParser</c> already established for its page-level failures), never
-/// silently continuing at a fabricated offset.
-///
-/// Pure function, no I/O — unit-testable against synthetic byte arrays (see LinuxArtifactsLabTests).
-/// </summary>
+/// Parser for systemd's binary journal format (https://systemd.io/JOURNAL_FILE_FORMAT/) — walks objects
+/// forward, resolves each ENTRY's fields from earlier DATA objects, and decodes LZ4/ZSTD payloads (XZ is
+/// counted as unsupported). Pure function, no I/O; every declared size is bounds-checked before use.
 internal static class JournaldParser
 {
     private static ReadOnlySpan<byte> Magic => "LPKSHHRH"u8;
@@ -66,15 +24,14 @@ internal static class JournaldParser
     private const int EntryItemSizeRegular = 16; // object_offset(8)+hash(8)
     private const int EntryItemSizeCompact = 4;   // object_offset(4) only
 
-    /// <summary>Bounded regardless of any attacker-controlled length/count field — mirrors
-    /// FsEventsParser.MaxRecords / UsnJrnlCollector.MaxRecords' "cap no matter what the file claims"
-    /// discipline. A real journal file runs to low thousands-to-low-millions of entries.</summary>
+    // Hard cap regardless of what the file claims — a real journal runs to low millions at most.
     internal const int MaxEntries = 500_000;
 
-    // Defensive cap on the number of OBJECTS walked (not just entries) — guards against a hostile
-    // file packing millions of minimum-size (16-byte) objects to burn CPU in a forward scan even
-    // though the entry count itself never grows past MaxEntries.
+    // Caps the object walk too, so a file packed with 16-byte objects cannot burn CPU.
     private const int MaxObjectsWalked = 3_000_000;
+
+    // Decompression-bomb cap: a declared/decoded size above this is refused before allocating.
+    internal const int MaxDecompressedSize = 16 * 1024 * 1024;
 
     [Flags]
     private enum IncompatibleFlags : uint
@@ -84,6 +41,16 @@ internal static class JournaldParser
         KeyedHash = 0x04,
         CompressedZstd = 0x08,
         Compact = 0x10,
+    }
+
+    // Per-object DATA compression flags — a DIFFERENT bit namespace from the header's
+    // IncompatibleFlags above: here ZSTD is 0x04, not 0x08 (systemd journal-def.h).
+    [Flags]
+    private enum DataObjectFlags : byte
+    {
+        Xz = 0x01,
+        Lz4 = 0x02,
+        Zstd = 0x04,
     }
 
     private enum ObjectType : byte
@@ -102,9 +69,12 @@ internal static class JournaldParser
         ulong Seqnum, ulong RealtimeUsec, ulong MonotonicUsec, string BootIdHex,
         IReadOnlyDictionary<string, string> Fields, int UnresolvedFieldsSkipped);
 
+    // Per-reason compression accounting so a report can tell "nothing was compressed" from "could not read it".
     internal sealed record ParseResult(
         IReadOnlyList<JournalEntry> Entries, bool Truncated, bool CompactMode,
-        int CompressedDataObjectsSkipped, int CorruptObjectsSkipped, bool EntryCapHit);
+        int Lz4Decoded, int ZstdDecoded,
+        int XzUnsupportedSkipped, int OverCapSkipped, int DecodeFailedSkipped, int UnknownFlagBitsSkipped,
+        int CorruptObjectsSkipped, bool EntryCapHit);
 
     /// <summary>Parse a whole journal file's bytes. Returns null if the file does not start with the
     /// journal magic or has an internally-impossible <c>header_size</c> — FAIL CLOSED, same posture
@@ -134,8 +104,85 @@ internal static class JournaldParser
         var entries = new List<JournalEntry>();
         bool truncated = false;
         bool entryCapHit = false;
-        int compressedSkipped = 0;
         int corruptSkipped = 0;
+        int lz4Decoded = 0, zstdDecoded = 0;
+        int xzUnsupportedSkipped = 0, overCapSkipped = 0, decodeFailedSkipped = 0, unknownFlagBitsSkipped = 0;
+
+        // One decompressor reused for every ZSTD object in this file.
+        using var zstd = new Decompressor();
+
+        // Local functions keep the DATA case a single dispatch instead of two copies of the decode shape.
+        byte[]? DecodeLz4(ReadOnlySpan<byte> payload)
+        {
+            // systemd's compress_blob_lz4 writes a le64 uncompressed size, then a raw LZ4 block (not a frame).
+            if (payload.Length < 8)
+            {
+                decodeFailedSkipped++;
+                return null;
+            }
+            ulong declared = BinaryPrimitives.ReadUInt64LittleEndian(payload[..8]);
+            if (declared > MaxDecompressedSize)
+            {
+                overCapSkipped++;
+                return null;
+            }
+            var dest = new byte[declared];
+            int written;
+            try
+            {
+                written = LZ4Codec.Decode(payload[8..], dest);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                decodeFailedSkipped++;
+                return null;
+            }
+            if (written != (int)declared)
+            {
+                // Decoded length disagrees with the prefix — never trust a partial result as field text.
+                decodeFailedSkipped++;
+                return null;
+            }
+            return dest;
+        }
+
+        byte[]? DecodeZstd(ReadOnlySpan<byte> payload)
+        {
+            // compress_blob_zstd writes a plain zstd frame; its header carries the content size, and ZSTD's
+            // unknown/error sentinels exceed the cap, so an untrustworthy size is refused like an oversized one.
+            ulong declared;
+            try
+            {
+                declared = Decompressor.GetDecompressedSize(payload);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                decodeFailedSkipped++;
+                return null;
+            }
+            if (declared > MaxDecompressedSize)
+            {
+                overCapSkipped++;
+                return null;
+            }
+            var dest = new byte[declared];
+            int written;
+            try
+            {
+                written = zstd.Unwrap(payload, dest);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                decodeFailedSkipped++;
+                return null;
+            }
+            if (written != (int)declared)
+            {
+                decodeFailedSkipped++;
+                return null;
+            }
+            return dest;
+        }
 
         long pos = (long)headerSize;
         int objectsWalked = 0;
@@ -179,20 +226,48 @@ internal static class JournaldParser
                         corruptSkipped++;
                         break;
                     }
-                    if (flags != 0)
-                    {
-                        // Compressed (XZ=1 / LZ4=2 / ZSTD=4 bit). No offline codec — disclose and
-                        // skip, never guess at the compressed bytes as if they were plain text.
-                        compressedSkipped++;
-                        break;
-                    }
                     int payloadLen = (int)size - payloadOffset;
                     var payload = buf.AsSpan((int)objStart + payloadOffset, payloadLen);
-                    string text = Encoding.UTF8.GetString(payload);
-                    int eq = text.IndexOf('=');
-                    string key = eq >= 0 ? text[..eq] : "_UNSTRUCTURED";
-                    string value = eq >= 0 ? text[(eq + 1)..] : text;
-                    dataObjects[(ulong)objStart] = (key, value);
+
+                    byte[]? decoded;
+                    switch ((DataObjectFlags)flags)
+                    {
+                        case 0:
+                            // Uncompressed — short fields fall below journald's compression threshold.
+                            var (keyPlain, valuePlain) = SplitKeyValue(payload);
+                            dataObjects[(ulong)objStart] = (keyPlain, valuePlain);
+                            break;
+
+                        case DataObjectFlags.Xz:
+                            // No XZ codec: journald picks XZ only when built without lz4 and zstd (pre-v246).
+                            xzUnsupportedSkipped++;
+                            break;
+
+                        case DataObjectFlags.Lz4:
+                            decoded = DecodeLz4(payload);
+                            if (decoded is not null)
+                            {
+                                lz4Decoded++;
+                                var (keyLz4, valueLz4) = SplitKeyValue(decoded);
+                                dataObjects[(ulong)objStart] = (keyLz4, valueLz4);
+                            }
+                            break;
+
+                        case DataObjectFlags.Zstd:
+                            decoded = DecodeZstd(payload);
+                            if (decoded is not null)
+                            {
+                                zstdDecoded++;
+                                var (keyZstd, valueZstd) = SplitKeyValue(decoded);
+                                dataObjects[(ulong)objStart] = (keyZstd, valueZstd);
+                            }
+                            break;
+
+                        default:
+                            // Unknown or multiple codec bits — ambiguous, so refuse rather than guess.
+                            unknownFlagBitsSkipped++;
+                            break;
+                    }
                     break;
                 }
 
@@ -231,11 +306,8 @@ internal static class JournaldParser
                         if (dataObjects.TryGetValue(dataOffset, out var kv))
                             fields[kv.Key] = kv.Value;
                         else
-                            fieldUnresolvedSkipped++; // either a compressed DATA object (never
-                                                       // stored — see the file-level compressedSkipped
-                                                       // counter) or a genuinely unresolved/corrupt
-                                                       // reference — both are the same "field missing"
-                                                       // disclosure to the caller.
+                            // Skipped or corrupt DATA object — same "field missing" disclosure either way.
+                            fieldUnresolvedSkipped++;
                     }
 
                     entries.Add(new JournalEntry(seqnum, realtime, monotonic, bootIdHex, fields,
@@ -256,6 +328,18 @@ internal static class JournaldParser
             pos = next;
         }
 
-        return new ParseResult(entries, truncated, compact, compressedSkipped, corruptSkipped, entryCapHit);
+        return new ParseResult(entries, truncated, compact, lz4Decoded, zstdDecoded,
+            xzUnsupportedSkipped, overCapSkipped, decodeFailedSkipped, unknownFlagBitsSkipped,
+            corruptSkipped, entryCapHit);
+    }
+
+    // Splits a DATA object's KEY=value payload — shared by the plaintext and decoded paths.
+    private static (string Key, string Value) SplitKeyValue(ReadOnlySpan<byte> payload)
+    {
+        string text = Encoding.UTF8.GetString(payload);
+        int eq = text.IndexOf('=');
+        string key = eq >= 0 ? text[..eq] : "_UNSTRUCTURED";
+        string value = eq >= 0 ? text[(eq + 1)..] : text;
+        return (key, value);
     }
 }

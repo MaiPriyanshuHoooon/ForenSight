@@ -55,7 +55,7 @@ first honest step is running what exists on a real Linux host — see `WINDOWS-V
 
 | # | What | Why it is table stakes | Gate |
 |---|---|---|---|
-| L1 | **journald compressed objects** | `JournaldParser` decodes **uncompressed objects only** and skips XZ/LZ4/ZSTD ones, because .NET ships no offline codec for them. journald compresses above a size threshold, so on a real systemd host the substantial messages are exactly the ones being dropped. Honestly disclosed, but it means the Linux log collector likely returns a fraction of the journal — the same silent-shortfall class as W2. | amend #15 |
+| ~~L1~~ | ✅ **DONE 2026-08-22 — journald LZ4/ZSTD objects decode** | Real-host verified: **38 ZSTD DATA objects decoded, 0 skipped for any reason**, and the longest decoded message (3,803 chars — only reachable via a decoded object) is an exact substring of `journalctl`. Decoded with ZstdSharp.Port + K4os.Compression.LZ4 (both MIT, pure-managed, no native asset) per Gateway #15 §6.3, not hand-rolled. Building it found a real defect: the per-object `flags` byte is a **different bit namespace** from the header's — ZSTD is `0x04` there, not `0x08` — and the wrong value would have decoded **nothing** while looking like "nothing was compressed". XZ stays unimplemented (pre-v246 systemd only) but is now counted **by name** rather than lumped; LZ4 is fixture-verified only, since this host's journald links libzstd alone. Also corrected: the old 9,605-vs-9,635 shortfall was never compression — a skipped object loses a field, not an entry; the delta is live journal growth between scan and count. | none — built |
 | ~~L2~~ | ✅ **DONE 2026-08-19 — `LinuxOsMetricsCollector` has now executed** | Written (dpkg status, os-release, machine-id, DMI/sysfs, `/proc/mounts`, `/sys/bus/usb`, NetworkManager) and its tripwire test skips off-Linux, so today it proves nothing. Treat as unverified, not as working. | none |
 | L3 | **ext4/xfs/btrfs deleted-file recovery depth** | `LinuxDeletedCollector` exists but the tier-1 depth on ext4 is the **jbd2 journal**, which retains recently-freed inode data. Without it Linux deleted recovery is much shallower than the macOS and NTFS paths. | amend #11 |
 | L4 | **Container artifacts (Docker/podman)** | Overlay2 layer contents, container configs and logs. Increasingly where the evidence actually lives on a Linux host, and not touched. | **NEW gateway** |
@@ -94,7 +94,8 @@ first honest step is running what exists on a real Linux host — see `WINDOWS-V
 1. ~~**W1 (EVTX)**~~ — done 2026-08-21.
 2. ~~**W3 (ShellBags/UserAssist/BAM)**~~ — done 2026-08-21.
 3. ~~**W2 (`$UsnJrnl`)**~~ — done 2026-08-21.
-4. **M1 (FSEvents)** — shipped code returning zero on every real Mac. Now the only remaining member of the "ships and returns zero" class.
+4. ~~**L1 (journald compression)**~~ — done 2026-08-22.
+5. **M1 (FSEvents)** — shipped code returning zero on every real Mac. Now the only remaining member of the "ships and returns zero" class.
 5. **W4 (SRUM)** / **W6 (Volume Shadow Copies)** — the next untouched Windows artifacts.
 6. **W5 (RAM acquirer)** — Windows memory capture is impossible until this is answered.
 
