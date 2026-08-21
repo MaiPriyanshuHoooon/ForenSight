@@ -1,4 +1,5 @@
 import { el, slug } from "./dom.js";
+import { makeSidebarResizable } from "./sidebar-resize.js";
 
 /** UI.md §4 v2.3 — sidebar below the top app bar, in normal document flow
  * (no more "pinned to bottom" section): Dashboard (first, with the sidebar's
@@ -282,6 +283,7 @@ export function renderSidebar(container, { modules, factsByModule }) {
   nav.appendChild(integrityLink);
 
   container.appendChild(nav);
+  makeSidebarResizable(container); // drag/keyboard resize handle on the sidebar's right edge
 
   /** Called by the router on every view change (main.js) — syncs the
    * active-link/active-parent styling and auto-expands the accordion group
