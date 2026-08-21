@@ -57,7 +57,7 @@ first honest step is running what exists on a real Linux host — see `WINDOWS-V
 |---|---|---|---|
 | ~~L1~~ | ✅ **DONE 2026-08-22 — journald LZ4/ZSTD objects decode** | Real-host verified: **38 ZSTD DATA objects decoded, 0 skipped for any reason**, and the longest decoded message (3,803 chars — only reachable via a decoded object) is an exact substring of `journalctl`. Decoded with ZstdSharp.Port + K4os.Compression.LZ4 (both MIT, pure-managed, no native asset) per Gateway #15 §6.3, not hand-rolled. Building it found a real defect: the per-object `flags` byte is a **different bit namespace** from the header's — ZSTD is `0x04` there, not `0x08` — and the wrong value would have decoded **nothing** while looking like "nothing was compressed". XZ stays unimplemented (pre-v246 systemd only) but is now counted **by name** rather than lumped; LZ4 is fixture-verified only, since this host's journald links libzstd alone. Also corrected: the old 9,605-vs-9,635 shortfall was never compression — a skipped object loses a field, not an entry; the delta is live journal growth between scan and count. | none — built |
 | ~~L2~~ | ✅ **DONE 2026-08-19 — `LinuxOsMetricsCollector` has now executed** | Written (dpkg status, os-release, machine-id, DMI/sysfs, `/proc/mounts`, `/sys/bus/usb`, NetworkManager) and its tripwire test skips off-Linux, so today it proves nothing. Treat as unverified, not as working. | none |
-| L3 | **ext4/xfs/btrfs deleted-file recovery depth** | `LinuxDeletedCollector` exists but the tier-1 depth on ext4 is the **jbd2 journal**, which retains recently-freed inode data. Without it Linux deleted recovery is much shallower than the macOS and NTFS paths. | amend #11 |
+| ~~L3~~ | ✅ **DONE 2026-08-22 — jbd2 built, and a non-ext4 host no longer reads as clean** | The stated gap was jbd2 depth, which was built and reconciled 2026-08-19 (**847 recovered / 6,840 rejected** on re-run 2026-08-22 — jbd2 is a ring buffer and this session's own apt installs rotated older transactions out; the recovery path is untouched). What remained was the disclosure: on XFS or btrfs the whole tier produced nothing behind *"not an ext4 superblock (bad magic)"*, which reads as "no deleted files". The fstype was already being parsed out of `/proc/self/mountinfo` and thrown away; it now names the filesystem and separates *not-ext4* from *ext4-without-extents*. Real-host verified against purpose-built loop-backed **XFS** and **btrfs** volumes on the VM. ⚠️ **XFS/btrfs deleted-file RECOVERY itself is still not built** — see the open decision below. | none — built |
 | L4 | **Container artifacts (Docker/podman)** | Overlay2 layer contents, container configs and logs. Increasingly where the evidence actually lives on a Linux host, and not touched. | **NEW gateway** |
 | ~~L5~~ | ✅ **DONE 2026-08-19 — Licence binding on real Linux hardware** (`lic-2` tail) | The sysfs ancestor walk to the usb_device's own `serial` was written 16 Aug and has **never run against a real `/sys`**. Only the pure path logic is fixture-tested. | none |
 
@@ -95,8 +95,25 @@ first honest step is running what exists on a real Linux host — see `WINDOWS-V
 2. ~~**W3 (ShellBags/UserAssist/BAM)**~~ — done 2026-08-21.
 3. ~~**W2 (`$UsnJrnl`)**~~ — done 2026-08-21.
 4. ~~**L1 (journald compression)**~~ — done 2026-08-22.
-5. **M1 (FSEvents)** — shipped code returning zero on every real Mac. Now the only remaining member of the "ships and returns zero" class.
+5. ~~**L3 (non-ext4 disclosure)**~~ — done 2026-08-22.
+6. **M1 (FSEvents)** — shipped code returning zero on every real Mac. Now the only remaining member of the "ships and returns zero" class.
 5. **W4 (SRUM)** / **W6 (Volume Shadow Copies)** — the next untouched Windows artifacts.
 6. **W5 (RAM acquirer)** — Windows memory capture is impossible until this is answered.
 
 W5, M2, M3 and L4 each need a Gateway Review before any code.
+
+---
+
+## Open decision for the user — XFS / btrfs deleted-file recovery
+
+Linux deleted-file recovery is **ext4-only**. That is now disclosed by name on every other filesystem
+(L3), so nobody reads a silent zero as a clean machine — but the capability gap is real: **XFS** is the
+default on RHEL / CentOS / Rocky / Alma, and **btrfs** is the default on Fedora and openSUSE. On those
+hosts ForenSight recovers no deleted files at all.
+
+Neither is a port of the ext4 work. XFS has no journal of inode-table blocks in the jbd2 sense, and
+btrfs recovery means walking superseded tree roots (`btrfs restore -t`'s technique). Each is its own
+build with its own format risk, which is why it was not started speculatively.
+
+**Decide:** fund XFS and/or btrfs recovery as a gateway amendment, or accept ext4-only as a disclosed
+v1 ceiling.
