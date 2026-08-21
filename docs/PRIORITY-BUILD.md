@@ -58,7 +58,7 @@ first honest step is running what exists on a real Linux host — see `WINDOWS-V
 | ~~L1~~ | ✅ **DONE 2026-08-22 — journald LZ4/ZSTD objects decode** | Real-host verified: **38 ZSTD DATA objects decoded, 0 skipped for any reason**, and the longest decoded message (3,803 chars — only reachable via a decoded object) is an exact substring of `journalctl`. Decoded with ZstdSharp.Port + K4os.Compression.LZ4 (both MIT, pure-managed, no native asset) per Gateway #15 §6.3, not hand-rolled. Building it found a real defect: the per-object `flags` byte is a **different bit namespace** from the header's — ZSTD is `0x04` there, not `0x08` — and the wrong value would have decoded **nothing** while looking like "nothing was compressed". XZ stays unimplemented (pre-v246 systemd only) but is now counted **by name** rather than lumped; LZ4 is fixture-verified only, since this host's journald links libzstd alone. Also corrected: the old 9,605-vs-9,635 shortfall was never compression — a skipped object loses a field, not an entry; the delta is live journal growth between scan and count. | none — built |
 | ~~L2~~ | ✅ **DONE 2026-08-19 — `LinuxOsMetricsCollector` has now executed** | Written (dpkg status, os-release, machine-id, DMI/sysfs, `/proc/mounts`, `/sys/bus/usb`, NetworkManager) and its tripwire test skips off-Linux, so today it proves nothing. Treat as unverified, not as working. | none |
 | ~~L3~~ | ✅ **DONE 2026-08-22 — jbd2 built, and a non-ext4 host no longer reads as clean** | The stated gap was jbd2 depth, which was built and reconciled 2026-08-19 (**847 recovered / 6,840 rejected** on re-run 2026-08-22 — jbd2 is a ring buffer and this session's own apt installs rotated older transactions out; the recovery path is untouched). What remained was the disclosure: on XFS or btrfs the whole tier produced nothing behind *"not an ext4 superblock (bad magic)"*, which reads as "no deleted files". The fstype was already being parsed out of `/proc/self/mountinfo` and thrown away; it now names the filesystem and separates *not-ext4* from *ext4-without-extents*. Real-host verified against purpose-built loop-backed **XFS** and **btrfs** volumes on the VM. ⚠️ **XFS/btrfs deleted-file RECOVERY itself is still not built** — see the open decision below. | none — built |
-| L4 | **Container artifacts (Docker/podman)** | Overlay2 layer contents, container configs and logs. Increasingly where the evidence actually lives on a Linux host, and not touched. | **NEW gateway** |
+| ~~L4~~ | ✅ **DONE 2026-08-22 — `linux.containers` + `linux.containers.lab`** (Gateway #21) | Real-host verified against a seeded VM (Docker 29.1.3 + podman 5.7.0, four storage roots, five containers each): **20 containers reconciled 20 = 20** against `docker ps -a` / `podman ps -a`, exit code 42 recovered on every root, the dropped payload found in all 3 podman upper layers, and **6 whiteout deletion facts** (`bin/vi`, `var/spool`) — container-native deletion records *with the filename attached*. Running it corrected three wrong assumptions a green suite could not see: the whiteout errno is **ENXIO, not ENODEV**; podman's `db.sql` **summary columns are stale** and only the embedded JSON blob is truthful; and the first run returned **0 facts** because the new module ids were not entitled — a refused module looks exactly like an empty one. ⚠️ **Docker layer CONTENTS are a disclosed ceiling** — Docker 29 is containerd-backed, so the join lives in BoltDB (see decision below). | none — built |
 | ~~L5~~ | ✅ **DONE 2026-08-19 — Licence binding on real Linux hardware** (`lic-2` tail) | The sysfs ancestor walk to the usb_device's own `serial` was written 16 Aug and has **never run against a real `/sys`**. Only the pure path logic is fixture-tested. | none |
 
 ---
@@ -96,11 +96,12 @@ first honest step is running what exists on a real Linux host — see `WINDOWS-V
 3. ~~**W2 (`$UsnJrnl`)**~~ — done 2026-08-21.
 4. ~~**L1 (journald compression)**~~ — done 2026-08-22.
 5. ~~**L3 (non-ext4 disclosure)**~~ — done 2026-08-22.
-6. **M1 (FSEvents)** — shipped code returning zero on every real Mac. Now the only remaining member of the "ships and returns zero" class.
+6. ~~**L4 (containers)**~~ — done 2026-08-22.
+7. **M1 (FSEvents)** — shipped code returning zero on every real Mac. Now the only remaining member of the "ships and returns zero" class.
 5. **W4 (SRUM)** / **W6 (Volume Shadow Copies)** — the next untouched Windows artifacts.
 6. **W5 (RAM acquirer)** — Windows memory capture is impossible until this is answered.
 
-W5, M2, M3 and L4 each need a Gateway Review before any code.
+W5, M2 and M3 each need a Gateway Review before any code. (L4's — Gateway #21 — was approved and built 2026-08-22.)
 
 ---
 
@@ -117,3 +118,22 @@ build with its own format risk, which is why it was not started speculatively.
 
 **Decide:** fund XFS and/or btrfs recovery as a gateway amendment, or accept ext4-only as a disclosed
 v1 ceiling.
+
+---
+
+## Open decision for the user — containerd BoltDB (Docker layer contents)
+
+Docker 29 is **containerd-backed**: there is no `image/overlay2/layerdb`, and the container→writable-
+layer join now lives in `/var/lib/containerd/io.containerd.metadata.v1.bolt/meta.db`, a Go BoltDB
+B+tree. So on a Docker host ForenSight collects container identity, state, exit codes, mounts, env key
+names and logs **in full**, but cannot reach the writable layer's dropped files. Podman is unaffected —
+its `containers.json` carries the layer join outright, and layer contents and whiteouts are collected.
+
+The ceiling is disclosed by name, so a Docker host never reads as "no dropped files". But it is a real
+gap, and it is the *same* format that gates containerd and Kubernetes hosts generally.
+
+No vetted managed C# BoltDB reader exists, so this falls under Gateway #15 §6.3's hand-roll carve-out —
+the same one `JournaldParser` was built under — as a bounded, read-only B+tree page walk.
+
+**Decide:** fund a read-only containerd BoltDB reader, or accept podman-only layer coverage as a
+disclosed v1 ceiling.
