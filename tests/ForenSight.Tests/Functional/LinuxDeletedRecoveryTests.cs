@@ -62,6 +62,36 @@ public sealed class LinuxDeletedRecoveryTests
     }
 
     [Fact]
+    public void Superblock_failure_on_a_named_non_ext4_filesystem_discloses_the_fstype_as_a_capability_limit()
+    {
+        var msg = LinuxDeletedCollector.DescribeSuperblockFailure(sb: null, fsType: "xfs");
+        Assert.Contains("'xfs'", msg);
+        Assert.Contains("jbd2 journal recovery tier covers ext4 only", msg);
+        Assert.Contains("not a finding of", msg); // capability limit, not "no deleted files"
+    }
+
+    [Fact]
+    public void Superblock_failure_with_unknown_fstype_says_so_rather_than_asserting_one()
+    {
+        var msg = LinuxDeletedCollector.DescribeSuperblockFailure(sb: null, fsType: null);
+        Assert.Contains("could not be determined", msg);
+        Assert.DoesNotContain("'", msg); // no fabricated fstype name
+    }
+
+    [Fact]
+    public void Superblock_failure_distinguishes_ext4_without_extents_from_not_ext4_at_all()
+    {
+        var ext4NoExtents = new byte[1024];
+        BinaryPrimitives.WriteUInt16LittleEndian(ext4NoExtents.AsSpan(0x38), 0xEF53); // magic present, incompat left 0
+        var msg = LinuxDeletedCollector.DescribeSuperblockFailure(ext4NoExtents, fsType: "ext4");
+        Assert.Contains("extents feature is absent", msg);
+
+        var notExt4 = new byte[1024]; // magic absent entirely
+        var msg2 = LinuxDeletedCollector.DescribeSuperblockFailure(notExt4, fsType: "btrfs");
+        Assert.Contains("no ext4 superblock found", msg2);
+    }
+
+    [Fact]
     public void Parses_deleted_inode_with_inline_extent()
     {
         var deletion = DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeSeconds();

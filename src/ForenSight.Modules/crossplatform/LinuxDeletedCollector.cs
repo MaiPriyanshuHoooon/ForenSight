@@ -60,7 +60,7 @@ internal static class LinuxDeletedCollector
             return Array.Empty<Fact>();
         }
 
-        var device = ResolveBlockDevice(context.TargetPath);
+        var device = ResolveBlockDevice(context.TargetPath, out var fsType);
         if (device is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -77,7 +77,7 @@ internal static class LinuxDeletedCollector
         try
         {
             using var dev = new FileStream(device, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            RecoverFromJournal(moduleId, dev, context, facts, ct);
+            RecoverFromJournal(moduleId, dev, context, facts, fsType, ct);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -92,14 +92,13 @@ internal static class LinuxDeletedCollector
 
     // ---- orchestration: superblock → journal inode → walk transactions → recover deleted inodes -----
 
-    private static void RecoverFromJournal(string moduleId, Stream dev, CollectionContext context, List<Fact> facts, CancellationToken ct)
+    private static void RecoverFromJournal(string moduleId, Stream dev, CollectionContext context, List<Fact> facts, string? fsType, CancellationToken ct)
     {
         var sbBytes = ReadAt(dev, 1024, 1024);
         var geo = sbBytes is null ? null : ParseSuperblock(sbBytes);
         if (geo is null)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                "ext4 recovery: not an ext4 superblock (bad magic) or extents feature absent — skipped.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, DescribeSuperblockFailure(sbBytes, fsType));
             return;
         }
         var g = geo.Value;
@@ -236,7 +235,7 @@ internal static class LinuxDeletedCollector
     /// magic is wrong or the extents feature is absent (we only support extent-mapped inodes in v1).</summary>
     internal static Ext4Geometry? ParseSuperblock(ReadOnlySpan<byte> sb)
     {
-        if (sb.Length < 0x100 || BinaryPrimitives.ReadUInt16LittleEndian(sb[0x38..]) != Ext4Magic)
+        if (!HasExt4Magic(sb))
             return null;
         uint incompat = BinaryPrimitives.ReadUInt32LittleEndian(sb[0x60..]);
         if ((incompat & IncompatExtents) == 0)
@@ -260,6 +259,23 @@ internal static class LinuxDeletedCollector
             DescSize: descSize,
             InodesCount: BinaryPrimitives.ReadUInt32LittleEndian(sb),
             FirstDataBlock: BinaryPrimitives.ReadUInt32LittleEndian(sb[0x14..]));
+    }
+
+    private static bool HasExt4Magic(ReadOnlySpan<byte> sb) =>
+        sb.Length >= 0x100 && BinaryPrimitives.ReadUInt16LittleEndian(sb[0x38..]) == Ext4Magic;
+
+    /// <summary>Distinguishes "not ext4 at all" from "ext4 but no extents feature" and names the
+    /// fstype from mountinfo when known, so a non-ext4 volume reads as a capability limit, not "no deleted files".</summary>
+    internal static string DescribeSuperblockFailure(byte[]? sb, string? fsType)
+    {
+        var fsNote = fsType is null
+            ? "filesystem type could not be determined (raw device target, or no matching /proc/self/mountinfo entry)"
+            : $"detected filesystem type is '{fsType}'";
+        var reason = sb is not null && HasExt4Magic(sb)
+            ? "an ext4 superblock is present, but the extents feature is absent (legacy block-map ext2/ext3 volume, unsupported in this build)"
+            : "no ext4 superblock found (bad magic)";
+        return $"ext4 recovery: {reason} — {fsNote}. The jbd2 journal recovery tier covers ext4 only; this is a " +
+            "capability limit of this build, not a finding of \"no deleted files\" on this volume. Skipped.";
     }
 
     internal sealed class Ext4Inode
@@ -529,9 +545,11 @@ internal static class LinuxDeletedCollector
     }
 
     /// <summary>Resolve a --target (a block device, or a path on a mounted ext4 volume) to the block
-    /// device node by longest-mountpoint match in /proc/self/mountinfo. Returns null if unresolvable.</summary>
-    private static string? ResolveBlockDevice(string target)
+    /// device node by longest-mountpoint match in /proc/self/mountinfo. Returns null if unresolvable.
+    /// Also reports the mounted fstype (null for a raw /dev/... target with no mountinfo row).</summary>
+    private static string? ResolveBlockDevice(string target, out string? fsType)
     {
+        fsType = null;
         if (target.StartsWith("/dev/", StringComparison.Ordinal))
             return target;
         string real;
@@ -542,7 +560,7 @@ internal static class LinuxDeletedCollector
         try { lines = File.ReadAllLines("/proc/self/mountinfo"); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
 
-        string? best = null; int bestLen = -1;
+        string? best = null; int bestLen = -1; string? bestFsType = null;
         foreach (var line in lines)
         {
             // mountinfo: "... <mountpoint> ... - <fstype> <device> ..."; split on the " - " separator.
@@ -556,9 +574,10 @@ internal static class LinuxDeletedCollector
             if ((real == mountPoint || real.StartsWith(mountPoint.TrimEnd('/') + "/", StringComparison.Ordinal))
                 && mountPoint.Length > bestLen && dev.StartsWith("/dev/", StringComparison.Ordinal))
             {
-                best = dev; bestLen = mountPoint.Length;
+                best = dev; bestLen = mountPoint.Length; bestFsType = post[0];
             }
         }
+        fsType = bestFsType;
         return best;
     }
 

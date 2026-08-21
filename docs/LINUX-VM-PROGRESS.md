@@ -349,6 +349,31 @@ flake.
       the journal copy is the post-delete state. That is the known extundelete-on-ext4 ceiling, not a
       bug — but it means this tier recovers **metadata only** on ext4, and the report should not be read
       as "these files can be carved back".
+- [x] **L3 — a non-ext4 Linux host no longer reads as a clean one (2026-08-22).** The jbd2 recovery
+      tier itself was already built and reconciled (below); what was missing is what it says on a
+      volume it cannot cover. On XFS (RHEL/Rocky/Alma default) or btrfs (Fedora/openSUSE default) the
+      ENTIRE Linux deleted-file tier produced nothing behind the message *"not an ext4 superblock (bad
+      magic) or extents feature absent"* — which an investigator reads as "no deleted files", not as
+      "recovery was never possible here". `ResolveBlockDevice` was already parsing the **fstype** out
+      of `/proc/self/mountinfo` and discarding it; it is now threaded into the disclosure, which names
+      the filesystem, separates *not-ext4-at-all* from *ext4-without-extents* (legacy ext2/ext3
+      block-map), and states plainly that this is a capability limit of the build. fstype stays
+      optional — a raw `/dev/...` target has no mountinfo row and the message says so rather than
+      asserting a type. Recovery behaviour is byte-identical; only the disclosure changed.
+      **Real-host verified** by building loop-backed volumes on the VM (`xfsprogs` and `btrfs-progs`
+      installed for this — note this nudges the dpkg package count off the 1,515 recorded above):
+      a 400 MB XFS volume on `/dev/loop18` and a 200 MB btrfs volume on `/dev/loop19`, each mounted,
+      written to, deleted from, and scanned. Both produced the correct named disclosure
+      (`detected filesystem type is 'xfs'` / `'btrfs'`) after resolving and reading the volume's real
+      superblock. Both loop volumes and mount points were removed afterwards.
+      ⚠️ **ext4 re-run drifted: 847 recovered / 6,840 rejected**, against the 1,527 / 8,160 recorded
+      2026-08-19. Not a regression — the recovery path is untouched by this change, and jbd2 is a **ring
+      buffer**: the apt installs, dpkg updates and 600 MB of loop images written to the ext4 root during
+      this very session are exactly the write volume that rotates older transactions out. It is worth
+      remembering that this tier's yield is a function of how recently the volume was written to.
+      ⚠️ **XFS and btrfs deleted-file RECOVERY is still not built** — only honestly disclosed. That is
+      a real capability gap on the two most common non-Ubuntu Linux defaults, and it is a user decision,
+      not something to build speculatively.
 - [x] `crossplatform.liveioc` — **Network Connections 0 → 23 facts. Another real bug, and the same
       invisible class.** `LinuxLiveIocParsers.ParseHexAddressPort` wrote
       `addrBytes[group + (3 - i)]`, but `group` steps in **hex characters** (0, 8, 16, 24) while
