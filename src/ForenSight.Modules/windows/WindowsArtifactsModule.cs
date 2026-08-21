@@ -20,7 +20,14 @@ namespace ForenSight.Modules.Windows;
 ///    JumpLists (hand-rolled bounded LNK parser + OpenMcdf for the JumpList CFB container).
 ///  - <see cref="ScheduledTasksCollector"/> — System32/SysWOW64\Tasks XML (stdlib System.Xml).
 ///
-/// All six are bounded, no-full-volume-parse reads (Live tier, not the Lab-tier MFT/UsnJrnl/EVTX
+/// W3 (docs/PRIORITY-BUILD.md, amend Gateway #15) adds three more:
+///
+///  - <see cref="UserAssistCollector"/> — NTUSER.DAT UserAssist GUI-execution counts (ROT13 names).
+///  - <see cref="BamCollector"/> — SYSTEM hive bam/dam per-SID last-execution records.
+///  - <see cref="ShellBagsCollector"/> — NTUSER.DAT/UsrClass.dat BagMRU folder-open history
+///    (<see cref="ShellItemParser"/> decodes the raw ITEMIDLIST shell items).
+///
+/// All nine are bounded, no-full-volume-parse reads (Live tier, not the Lab-tier MFT/UsnJrnl/EVTX
 /// timeline parsers — those are phase-1c). Windows-only; runtime-gated (§4), never throws, returns
 /// empty on any other host.
 ///
@@ -64,6 +71,9 @@ public sealed class WindowsArtifactsModule : ICollectorModule
         RunTier("Run Keys", () => RunKeysCollector.Collect(Id, context, raw, cancellationToken));
         RunTier("LNK/JumpLists", () => LnkJumpListCollector.Collect(Id, context, raw, cancellationToken));
         RunTier("Scheduled Tasks", () => ScheduledTasksCollector.Collect(Id, context, raw, cancellationToken));
+        RunTier("UserAssist", () => UserAssistCollector.Collect(Id, context, raw, cancellationToken));
+        RunTier("BAM/DAM", () => BamCollector.Collect(Id, context, raw, cancellationToken));
+        RunTier("ShellBags", () => ShellBagsCollector.Collect(Id, context, raw, cancellationToken));
 
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
