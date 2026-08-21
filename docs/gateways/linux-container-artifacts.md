@@ -522,3 +522,86 @@ exists, any "it returned empty" result from this module is indistinguishable fro
 ## 9. Gateway Stop
 
 > "Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch."
+
+---
+
+## 10. Measured amendment 2026-08-22 — the real layout on a seeded host, and where §4 was wrong
+
+§4's artifact catalog was written from documentation. The VM was then seeded for real (Docker 29.1.3,
+podman 5.7.0, Ubuntu 26.04 aarch64, four storage roots, five containers each) and measured. **The
+podman half of §4 holds. The Docker half does not.**
+
+### 10.1 Docker 29 is containerd-backed — `image/overlay2/layerdb` does not exist
+
+§4.1 built the whole Docker plan on `image/overlay2/layerdb/mounts/<id>/mount-id`, calling it "the
+non-obvious join without which `overlay2/` is just hashed directories with no owner". Measured:
+
+```
+Storage Driver: overlayfs          <- NOT overlay2
+/var/lib/docker: buildkit containers engine-id network plugins rootfs runtimes swarm tmp volumes
+```
+
+There is **no `image/` directory and no `overlay2/` directory at all.** Docker 29 defaults to the
+containerd-backed image store, so image and layer metadata live in
+`/var/lib/containerd/io.containerd.metadata.v1.bolt` — **BoltDB**, the exact format §6.4 scoped out
+as an optional ceiling. It is not optional any more; on modern Docker it is the *only* route to the
+container→writable-layer join. Layer bytes themselves sit under
+`/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/<n>/{fs,work}`.
+
+`/var/lib/docker/rootfs/overlayfs/<container-id>/` does exist and *is* keyed directly by container
+id — but measuring it shows `bin/ etc/ usr/ lib/` present, i.e. it is the **live merged mount**, not
+an upper layer. §5.4 already forbids walking `merged/` and that prohibition applies here unchanged.
+Only running containers have one; it disappears on stop.
+
+**What Docker still gives up freely, verified in `config.v2.json`:** `Name`, `State.ExitCode` (42 on
+the seeded stopped container), `State.FinishedAt`, `Image` (sha256 digest), `Config.Image`
+(`busybox:latest`), `ImageManifest`, `LogPath`, `MountPoints`, `NetworkSettings`, plus
+`hostconfig.json` and `<id>-json.log` beside it. There is **no** mount-id or layer-id field, so image
+*identity* is free and layer *contents* are not.
+
+### 10.2 Podman is fully reachable from plain JSON — better than §4.2 assumed
+
+`overlay-containers/containers.json` carries the join in the record itself:
+
+```
+keys: ['created', 'flags', 'id', 'image', 'layer', 'metadata', 'names']
+```
+
+That `layer` field is the container→layer join, needing no database at all. `overlay/<layer>/diff/`
+is then the genuine **upper** layer — measured on the running container as exactly
+`etc/ proc/ run/ sys/ tmp/`, not a merged rootfs — and the seeded payload was found at
+`overlay/9404ae27…/diff/tmp/evil.sh`.
+
+**Whiteouts are real and Q3's premise is confirmed.** The seeded `rm -f /bin/vi; rm -rf /var/spool`
+produced, in that container's upper layer:
+
+```
+c--------- 3 root root 0, 0 …/diff/var/spool
+c--------- 3 root root 0, 0 …/diff/bin/vi
+```
+
+Character devices, major/minor **0/0**, carrying the deleted file's own name — a deletion record with
+the filename attached, exactly as §4.4 predicted. Q3's approved BCL-only heuristic can be measured
+against these two known-good entries rather than trusted blind.
+
+podman 5.7.0 also means **SQLite `db.sql`, not BoltDB** (§6.4's podman ≤4 concern does not apply on
+this distro), and rootless storage under both seeded homes confirms §6.2's `BrowserHomes` reuse.
+
+### 10.3 Scope consequence — build now, and what is deliberately deferred
+
+Nothing here invalidates Option B; it moves one tier of it behind a format this build does not read.
+
+| Runtime | Metadata, state, logs, mounts, volumes, image identity | Writable-layer contents + whiteouts |
+|---|---|---|
+| **podman** (rootful + rootless) | ✅ built | ✅ built |
+| **Docker 29** (containerd-backed) | ✅ built | ⚠️ **deferred — needs a containerd BoltDB reader** |
+
+The Docker layer ceiling is **disclosed by name** in the footprint — never a silent empty — stating
+that container metadata was collected in full and that layer contents require a store this build does
+not parse. That is the honest form; a Docker host must not read as "no dropped files" when the truth
+is "we could not look".
+
+**Open decision for the user:** fund a read-only containerd **BoltDB** reader (no vetted managed C#
+library exists, so it falls under §6.3's hand-roll carve-out, the same one `JournaldParser` was built
+under — roughly a bounded B+tree page walk), which would close the Docker layer tier *and* unlock
+containerd/Kubernetes hosts generally. Or accept podman-only layer coverage as a disclosed v1 ceiling.
