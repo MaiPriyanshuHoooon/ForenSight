@@ -89,7 +89,38 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
   `MareBackup` has three `<Exec>` actions and each gets its own fact with its own arguments — correct,
   not a duplicate.
 - [x] $MFT timeline (Lab) — **267,722 records** parsed off a real NTFS $MFT with both SI and FN timestamp sets. Record 0 is `$MFT` itself, 405,798,912 bytes, matching the volume. 381s for the whole Lab run.
-- [!] $UsnJrnl (Lab) — **zero records, and it can never be otherwise as built.** `$Extend\$UsnJrnl`'s record uses an `$ATTRIBUTE_LIST`, which the raw reader refuses (correctly — it would truncate), and the standard API denies `$Extend\$UsnJrnl:$J` outright. Every real NTFS volume looks like this, so the collector cannot run on any live Windows host. Honestly disclosed, but a real capability gap. `fsutil usn queryjournal C:` confirms the journal is enabled and populated (32 MB, active USN range), so the empty result is entirely ours. Fixing it means following `$ATTRIBUTE_LIST` into extension records to reassemble the `:$J` runs.
+- [x] **$UsnJrnl (Lab) — FIXED 2026-08-21. 126,425 records, up from zero.** Reconciles exactly against
+  `fsutil usn queryjournal C:`: our lowest parsed USN is `0x72e90000`, which **IS** the volume's
+  `First Usn`, and our highest tracks `Next Usn` with only the growth that occurred during the scan.
+  Content proven real: **16,996 `FileDelete` records WITH filenames**, 7,174 renames, 59,727 creates.
+  205 corrupt/unrecognized spans skipped out of 126,425 (0.16%), each isolated without discarding
+  neighbours. Three defects, each alone sufficient to guarantee empty — the `$ATTRIBUTE_LIST`
+  refusal, sparse runs read as real LCNs (a leading sparse run would have served **boot-sector bytes
+  as journal content**), and reading the head of a stream whose first 1.927 GB of 1.94 GB is a hole.
+  Following the attribute list was not enough on its own: EZ's `MFT` decodes `AttributeInformations`
+  to an **empty list** even for a genuine 136-byte RESIDENT one, so it is now hand-parsed off the raw
+  FILE record. The enriched refusal disclosure (entry count / names seen / resident-vs-non-resident)
+  is what turned an invisible empty result into a one-run diagnosis — it stays permanently.
+- [x] **ShellBags / UserAssist / BAM-DAM (W3) — NEW 2026-08-21, all three reconciled.** ShellBags
+  **33 = 33** BagMRU entries, and **22 of 22** resolvable MFT references match `fsutil file
+  queryfileid` exactly; the 4 that cannot be cross-checked are folders that no longer exist, which is
+  precisely the artifact's forensic value. BAM/DAM **45 = 45** across 5 SIDs (`dam` and the legacy
+  `bam\UserSettings` are both absent on this host and are disclosed as such, not silently empty);
+  ~29% of real entries are UWP package family names rather than `\Device\...` paths. UserAssist
+  **29 = 29**, ROT13 decoded, 27 with run counts and 2 failing closed on a non-72-byte payload (the
+  real `UEME_CTLSESSION` entry is **1612 bytes**) rather than guessing offsets. Running it found four
+  defects the green test suite could not see: BEEF0004 offsets 12 bytes short (long names lost and
+  **26 facts carrying plausible-but-wrong MFT numbers** — paths read `ADBLOC~1`, not `Ad Blocking`),
+  type `0x74` undecoded (it roots 6 of this host's bags and poisoned every child path under them),
+  the `0x00` users-property-view signature compared in the wrong byte order, and a doubled path
+  separator. A thin known-folder GUID table also left 3 of the 4 real root items as raw GUIDs,
+  making every path beneath them unreadable.
+- [x] **Full VM suite after both: 1326/1326 + 8/8 = 1334/1334**, via the documented two-part split.
+  `LicensePickerAndRefusalTests` remains a **pre-existing** headless-Avalonia flake — the same binary
+  produced 1, then 0, then 5 failures across three consecutive runs, and it passes 8/8 in isolation.
+  `docs/WHATS-LEFT.md` test-2 claims this was fixed on 16 Aug; **it is not fixed**, and a single
+  unfiltered `dotnet test` number still cannot be trusted.
+- [!] ~~$UsnJrnl (Lab) — **zero records, and it can never be otherwise as built.**~~ (superseded above) `$Extend\$UsnJrnl`'s record uses an `$ATTRIBUTE_LIST`, which the raw reader refuses (correctly — it would truncate), and the standard API denies `$Extend\$UsnJrnl:$J` outright. Every real NTFS volume looks like this, so the collector cannot run on any live Windows host. Honestly disclosed, but a real capability gap. `fsutil usn queryjournal C:` confirms the journal is enabled and populated (32 MB, active USN range), so the empty result is entirely ours. Fixing it means following `$ATTRIBUTE_LIST` into extension records to reassemble the `:$J` runs.
 - [x] Raw volume reader — opens `\\.\C:` and now resolves **399,262 paths** from 269,569 FILE records, and every phase-1a/1b artifact reads through it. It had **zero** working reads before today; see the note above.
 - [x] Hive access — target mounted as a directory. **This was the worst bug of the session and it is fixed.** Gate 2's anti-fabrication fix only ever compared DRIVE LETTERS, so a separate NTFS volume mounted as a directory (`mountvol C:\evidence-mnt\ ...` — the normal way to attach seized media without burning a letter) read as "the C: volume". Scanning it: the tool opened a raw handle on `\\.\C:`, **the examiner's own boot disk**, emitted **zero** host-rooted warnings, declared *"the target IS this machine's own boot volume"*, probed LNK targets against the examiner's live filesystem and returned `exists: 15 / missing: 1` — a **fabricated claim that the suspect deleted a file** — across 1,958 facts that all came from C:. Now the OS is asked which volume holds the path (`GetVolumePathNameW` → `GetVolumeNameForVolumeMountPointW`). After, on the same mount: raw handle `\\?\Volume{4d8075b1-…}` (the evidence volume, $MFT at LCN 21754), **5** host-rooted disclosures, **0** boot-volume claims, and all **24** LNK statuses `undeterminable`.
 - [x] OS metrics — **was an unimplemented stub; built 15 Aug and verified, see the osm-1 section below
