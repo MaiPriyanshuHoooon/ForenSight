@@ -361,3 +361,41 @@ These are `crossplatform.*` — a Windows tick only clears half. Not done until 
       machine-id, DMI/sysfs, `/proc/mounts`, `/sys/bus/usb`, NetworkManager `.nmconnection`) but has
       **never executed on a Linux host**. Its path tripwire test exists and skips off-Linux, so today
       it proves nothing. Treat as unverified, not as working.
+
+## gw20-1 — Windows Event Logs (EVTX), Gateway #20, built 21 Aug
+
+- [x] Byte layout verified against real bytes BEFORE the parser was written — file header (4096B,
+      CRC32 over first 120B), chunk header (512B, two CRC32s), record framing (`2A 2A 00 00` +
+      trailing size copy), BinXML fragment/template-instance/element/substitution shapes — all
+      checked with a throwaway Python decoder against `sample.evtx` (a genuinely empty single-chunk
+      channel), `System.evtx`, `Security.evtx` pulled off the VM. Found and corrected one thing that
+      would have been a silent-wrong-bytes bug: every on-disk offset field is **chunk-relative**, not
+      an absolute file offset.
+- [x] `windows.eventlogs` (Live, 8 curated channels): real elevated run, **10,524 facts**
+      (9,523 event-log facts + 5,001 unrelated keyword-analyzer hits) after a real bug was found and
+      fixed (see below). `Logon Events` 4,923, `Process Execution` 471, `Service Installs` 61,
+      `RDP Sessions` 57, `Log Integrity` 7, `Device Events` 4.
+- [x] `windows.eventlogs.lab` (Lab, all 213 `.evtx` files actually present — matches the gateway's
+      §0 measurement exactly): real elevated run, **108,403 facts** (108,190 event records + 213
+      `Log Integrity` facts). **Zero malformed record spans across all 213 real channels.** 50/213
+      channels have unused preallocated chunk slots beyond their declared count (correctly disclosed,
+      not misread as data); zero channels have a bad records-region CRC.
+- [x] Reconciled against `Get-WinEvent` — the mandatory check. Back-to-back (scan then query, seconds
+      apart): `Security` 24,661 vs 24,661 **exact**, `System` 3,087 vs 3,087 **exact**, `Application`
+      1,645 vs 1,647 (−2, explained by 2 more events logging in the gap), PowerShell/Operational 382
+      vs 382 **exact**, Windows PowerShell 9,628 vs 9,628 **exact**, LocalSessionManager 175 vs 175
+      **exact**. 5 of 6 channels reconcile exactly.
+- [!] **Bug found and fixed by the real-host verification pass itself**, the exact class CLAUDE.md's
+      gate exists to catch: the FIRST real run of `windows.eventlogs` produced 0 `Logon Events`
+      despite `Security` (thousands of matching events) being one of the resolved channels — every
+      other sign looked healthy (exit 0, other sub-artifacts populated, no exception). Root cause:
+      `EventLogsCollector.CollectChannel` passed the Live-tier disclosed cap (5,000, meant to apply
+      AFTER curated-ID filtering, newest-first) straight into `EvtxParser.Parse`'s raw-parse cap,
+      which walks chunks OLDEST-first — so only the oldest 5,000 of Security's ~24,600 records were
+      ever read, and none of the curated Logon-Event IDs happened to fall in that oldest slice.
+      Fixed by separating the raw-parse hostile-input backstop (2,000,000, never expected to trip)
+      from the disclosed post-filter cap. Re-verified: `Logon Events` now populates correctly and the
+      disclosed-cap footprint line fires against the FULL curated count (9,884 → capped to 5,000).
+- [x] Windows-only tripwire test run directly ON the VM (not just skip-checked on the dev Mac):
+      `EvtxParserTests.At_least_one_curated_live_channel_path_resolves_on_a_real_windows_host` passes.
+- [x] Full `dotnet test` suite green on the VM both before and after the fix: 1297/1297.

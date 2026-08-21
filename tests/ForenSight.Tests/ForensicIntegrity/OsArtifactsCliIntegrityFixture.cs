@@ -5,11 +5,13 @@ using Xunit;
 namespace ForenSight.Tests.ForensicIntegrity;
 
 /// <summary>
-/// Gateway #15 (OS Filesystem &amp; System-Artifacts Suite) forensic-integrity fixture. Runs the REAL
-/// `triage scan` CLI binary out-of-process, ONE run, `--lab`, naming all six new registry-visible
-/// modules — <c>windows.artifacts</c>, <c>windows.artifacts.lab</c>, <c>macos.artifacts</c>,
-/// <c>macos.artifacts.lab</c>, <c>linux.artifacts</c>, <c>linux.artifacts.lab</c> — against a
-/// SYNTHETIC macOS-shaped home tree. Never real case data.
+/// Gateway #15 (OS Filesystem &amp; System-Artifacts Suite) forensic-integrity fixture, extended
+/// 2026-08-21 to also cover Gateway #20's two Event Log modules. Runs the REAL `triage scan` CLI
+/// binary out-of-process, ONE run, `--lab`, naming all eight registry-visible modules —
+/// <c>windows.artifacts</c>, <c>windows.artifacts.lab</c>, <c>windows.eventlogs</c>,
+/// <c>windows.eventlogs.lab</c>, <c>macos.artifacts</c>, <c>macos.artifacts.lab</c>,
+/// <c>linux.artifacts</c>, <c>linux.artifacts.lab</c> — against a SYNTHETIC macOS-shaped home tree.
+/// Never real case data.
 ///
 /// The seam: every user-rooted collector in this suite resolves its own root via
 /// <c>Environment.GetFolderPath(SpecialFolder.UserProfile)</c>, which on Unix is <c>$HOME</c>. Injecting
@@ -20,16 +22,19 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// <see cref="MultiCollectorCliIntegrityFixture"/> / <see cref="KeywordHashCliIntegrityFixture"/>.
 ///
 /// Coverage limits, stated honestly (see the gateway doc §7 phase-0/1a notes, which already disclose
-/// them): on this macOS dev host the three Windows/Linux modules runtime-gate to empty, so their
-/// integrity contribution here is "a gated module still writes nothing"; their parse paths are covered
-/// by the synthetic-byte-array unit tests in Functional/. FSEvents (<c>macos.artifacts.lab</c>) reads
-/// the hardcoded <c>/.fseventsd</c> + <c>/Volumes/*/.fseventsd</c> — not HOME-redirectable, so it is
-/// exercised only as far as this host's permissions allow (root-owned → skip+disclose).
+/// them): on this macOS dev host the Windows/Linux modules (now including both Event Log modules)
+/// runtime-gate to empty, so their integrity contribution here is "a gated module still writes
+/// nothing"; the EVTX parse path itself is covered by the real-VM-byte-validated synthetic-fixture
+/// unit tests in Functional/EvtxParserTests.cs, not by this fixture. FSEvents
+/// (<c>macos.artifacts.lab</c>) reads the hardcoded <c>/.fseventsd</c> + <c>/Volumes/*/.fseventsd</c>
+/// — not HOME-redirectable, so it is exercised only as far as this host's permissions allow
+/// (root-owned → skip+disclose).
 /// </summary>
 public sealed class OsArtifactsCliIntegrityFixture : IAsyncLifetime
 {
     private const string ModuleSpec =
-        "windows.artifacts,windows.artifacts.lab,macos.artifacts,macos.artifacts.lab,linux.artifacts,linux.artifacts.lab";
+        "windows.artifacts,windows.artifacts.lab,windows.eventlogs,windows.eventlogs.lab," +
+        "macos.artifacts,macos.artifacts.lab,linux.artifacts,linux.artifacts.lab";
 
     private readonly string _scratchRoot =
         Path.Combine(Path.GetTempPath(), "forensight-osartifacts-integrity-" + Guid.NewGuid().ToString("N"));

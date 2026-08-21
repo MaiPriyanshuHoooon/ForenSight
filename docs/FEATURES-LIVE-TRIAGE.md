@@ -21,12 +21,13 @@ For the heavy analysis tier, see [FEATURES-LAB-MODE.md](FEATURES-LAB-MODE.md).
   - [6. Live Memory — `crossplatform.ramacquisition`](#6-live-memory--crossplatformramacquisition)
   - [7. Deleted Files — `crossplatform.deletedfiles`](#7-deleted-files--crossplatformdeletedfiles)
   - [8. Windows Live — `windows.artifacts`](#8-windows-live--windowsartifacts)
-  - [9. macOS Live — `macos.artifacts`](#9-macos-live--macosartifacts)
-  - [10. Linux Live — `linux.artifacts`](#10-linux-live--linuxartifacts)
+  - [9. Event Logs — `windows.eventlogs`](#9-event-logs--windowseventlogs)
+  - [10. macOS Live — `macos.artifacts`](#10-macos-live--macosartifacts)
+  - [11. Linux Live — `linux.artifacts`](#11-linux-live--linuxartifacts)
 - **Analyzers**
-  - [11. Keyword Hits — `analyzers.keywordhash`](#11-keyword-hits--analyzerskeywordhash)
-  - [12. Encryption severity — `analyzers.encryption`](#12-encryption-severity--analyzersencryption)
-  - [13. Live IoC severity — `analyzers.liveioc`](#13-live-ioc-severity--analyzersliveioc)
+  - [12. Keyword Hits — `analyzers.keywordhash`](#12-keyword-hits--analyzerskeywordhash)
+  - [13. Encryption severity — `analyzers.encryption`](#13-encryption-severity--analyzersencryption)
+  - [14. Live IoC severity — `analyzers.liveioc`](#14-live-ioc-severity--analyzersliveioc)
 - [How modules combine](#how-modules-combine)
 - [What Live Triage deliberately does not do](#what-live-triage-deliberately-does-not-do)
 
@@ -676,7 +677,74 @@ the Lab document.
 
 ---
 
-## 9. macOS Live — `macos.artifacts`
+## 9. Event Logs — `windows.eventlogs`
+
+> Gateway #20 · `docs/gateways/windows-event-logs.md` · **Windows only**
+
+### Sub-modules
+
+| Sub-artifact | Content |
+|---|---|
+| `Logon Events` | 4624/4625/4634/4647/4648/4672/4776 — logon type, account, source IP |
+| `Account Changes` | 4720/4722/4726/4728/4732/4756 |
+| `Service Installs` | 7045/7034/7036/4697 |
+| `Process Execution` | 4688 (with command line where audited)/4104/4103 |
+| `RDP Sessions` | 1149 + LocalSessionManager 21–25 |
+| `Device Events` | 20001/2003–2102/Partition 1006 |
+| `Log Tampering` | 1102 + 104 — audit log cleared, emitted as a neutral fact |
+| `Task Events` | TaskScheduler 106/140/141/200/201 |
+| `Log Integrity` | Per-channel: chunk count, CRC pass/fail, dirty/full flags, records parsed vs. malformed |
+
+### In plain language
+
+Who logged in, when, from where; what services and scheduled tasks got installed; whether the audit
+log was cleared to cover tracks. This is the artefact every tier-one triage tool reads and, before
+this module, ForenSight could not see at all — Windows keeps this evidence in a proprietary binary
+format (EVTX) that neither the standard file API (a live `Security.evtx` refuses to open — the Event
+Log service holds it exclusively while Windows is running) nor a light-touch scan can reach without a
+dedicated reader.
+
+8 channels are read, curated to the ~40 event IDs that carry almost all the triage value (Chainsaw
+and Hayabusa's Sigma rule coverage concentrates on the same set) — not all 213 channels a Windows
+install can have. The full-channel, full-record pass lives in Lab Mode (`windows.eventlogs.lab`, see
+the Lab document) for when the case actually needs the complete timeline.
+
+### Logic and algorithm
+
+- **No hand-rolled dependency, no live API call.** Eric Zimmerman's `evtx` package is the obvious
+  first choice but hard-depends on ServiceStack.Text, which declares commercial licence terms —
+  disqualified by §17's bundle-licence audit. `System.Diagnostics.Eventing.Reader`/`wevtapi` was
+  measured refusing to open a live `Security.evtx` at all, and would render event message strings
+  against the EXAMINER's own provider registry rather than the target's. So: a hand-rolled, bounded
+  EVTX/BinXML parser, fed bytes by the same raw-volume reader every other Windows collector uses.
+- **Every channel absent from the target is disclosed as absent, never silently skipped** — a
+  channel that was never enabled/rolled produces a footprint line naming it, not a quiet gap in the
+  report a reader could mistake for "nothing to see".
+- **A disclosed per-channel record cap, applied AFTER curated-ID filtering, newest-first.** The cap
+  bounds the RAW parse only by a generous hostile-input backstop; capping the raw parse itself to the
+  disclosed number would silently keep the OLDEST records on-disk (chunks are walked oldest-first)
+  and could zero out an entire sub-artifact whose matches happen to sit in newer chunks — this exact
+  failure mode was found and fixed during real-host verification (see the gateway doc §7).
+- **`4688` command lines are audit-policy-dependent.** Process-creation command lines only appear if
+  "Include command line in process creation events" was enabled on the target — usually off. When a
+  channel yields 4688s without one, the footprint discloses the audit-policy dependency so a blank
+  column is never misread as "nothing ran".
+- **Dirty/failed-CRC chunks are parsed and disclosed, never refused outright** — refusing would lose
+  evidence from a log that was simply open at acquisition time, the normal case on a live box.
+
+### Requirements
+
+Elevation, for the raw volume read that bypasses the Event Log service's lock.
+
+### Works with
+
+Shares its parser (`EvtxParser.cs`) and channel-reading path (`EventLogsCollector.cs`) with
+`windows.eventlogs.lab` — only the channel list, curated-ID filter, raw-XML inclusion, and record cap
+differ between the two tiers. Feeds the analyzers like every other collector.
+
+---
+
+## 10. macOS Live — `macos.artifacts`
 
 > Gateway #15 phase-2a · **macOS only**
 
@@ -743,7 +811,7 @@ FDA grants TCC exemptions rather than overriding POSIX permissions.
 
 ---
 
-## 10. Linux Live — `linux.artifacts`
+## 11. Linux Live — `linux.artifacts`
 
 > Gateway #15 phase-3a · **Linux only**
 
@@ -795,7 +863,7 @@ collect user accounts or logon history in `crossplatform.osmetrics`, to avoid do
 
 ---
 
-## 11. Keyword Hits — `analyzers.keywordhash`
+## 12. Keyword Hits — `analyzers.keywordhash`
 
 > Gateway Review #4 · `docs/gateways/keyword-hash.md` · OS-agnostic
 
@@ -900,7 +968,7 @@ Lab Mode, where content extraction adds document text, it produced 483 from the 
 
 ---
 
-## 12. Encryption severity — `analyzers.encryption`
+## 13. Encryption severity — `analyzers.encryption`
 
 A deterministic **state → severity lookup** over the neutral facts `crossplatform.encryption` and
 the File Category file-triage emit. Collectors never score; this maps.
@@ -917,7 +985,7 @@ is worth rather than overstating it.
 
 ---
 
-## 13. Live IoC severity — `analyzers.liveioc`
+## 14. Live IoC severity — `analyzers.liveioc`
 
 Runs entirely over facts `crossplatform.liveioc` already collected. Reuses the Gateway #4
 hash-matching engine against the **same** `hashsets/` folders as the file engine, plus an `ioc/`

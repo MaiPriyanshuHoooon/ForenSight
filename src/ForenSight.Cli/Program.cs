@@ -561,6 +561,25 @@ resignCommand.SetAction(parseResult =>
 });
 licenseCommand.Subcommands.Add(resignCommand);
 
+// triage license reseal-entitlements-dev --provisioning <bundle> --out-dir <dir>  (DEV/LAB)
+// Needed whenever a module's tier placement changes (DevProvisioning.DefaultTable edits). keygen-dev
+// would mint a NEW keypair and invalidate every issued licence; this reuses the existing bundle's
+// content key and rewrites only entitlements.bin.
+var resealBundleOption = new Option<string>("--provisioning") { Description = "The dev-provisioning.json bundle whose content key entitlements.bin is sealed with.", Required = true };
+var resealOutOption = new Option<string>("--out-dir") { Description = "Directory to write the re-sealed entitlements.bin into.", Required = true };
+var resealCommand = new Command("reseal-entitlements-dev", "DEV/LAB: re-seal ONLY entitlements.bin from the current DefaultTable, reusing the EXISTING key (does not touch licences).");
+foreach (var o in new Option[] { resealBundleOption, resealOutOption })
+    resealCommand.Options.Add(o);
+resealCommand.SetAction(parseResult =>
+{
+    ForenSight.Modules.Licensing.LicenseService.ResealEntitlementsDev(
+        parseResult.GetValue(resealBundleOption)!, parseResult.GetValue(resealOutOption)!);
+    Console.WriteLine($"entitlements.bin re-sealed with the existing key into {parseResult.GetValue(resealOutOption)}.");
+    Console.WriteLine("Existing licences remain valid — only the entitlement table changed.");
+    return 0;
+});
+licenseCommand.Subcommands.Add(resealCommand);
+
 // triage license issue-dev --provisioning <bundle> --output <lic> [--tier FULL --le-verified --licensee X --days N]  (DEV/LAB)
 var issueBundleOption = new Option<string>("--provisioning") { Description = "The dev-provisioning.json bundle from keygen-dev.", Required = true };
 var issueOutputOption = new Option<string>("--output") { Description = "Path to write the signed licence file.", Required = true };

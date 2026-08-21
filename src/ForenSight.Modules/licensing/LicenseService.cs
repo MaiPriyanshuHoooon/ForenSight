@@ -101,6 +101,16 @@ public static class LicenseService
         return acquirers.Keys.ToList();
     }
 
+    /// <summary>
+    /// DEV/LAB: re-seal ONLY the entitlements table, reusing the existing provisioning bundle's
+    /// content key. Same rationale as <see cref="ResignAcquirerManifest"/>: <see cref="KeygenDev"/>
+    /// mints a NEW Ed25519 keypair and would invalidate every licence ever issued under the old one, so
+    /// a module tier-placement change (editing <see cref="DevProvisioning.DefaultTable"/>) needs its own
+    /// narrower path. Writes <c>entitlements.bin</c> into <paramref name="outDir"/>.
+    /// </summary>
+    public static void ResealEntitlementsDev(string bundlePath, string outDir) =>
+        DevProvisioning.ResealEntitlements(DevProvisioning.LoadBundle(bundlePath), outDir);
+
     /// <summary>DEV/LAB provisioning: mint a signed licence bound to THIS host's live tool-media
     /// fingerprint. Returns the licence JSON, or null if the serial is unreadable (Q5 — cannot bind).</summary>
     public static async Task<string?> IssueDevAsync(

@@ -19,11 +19,15 @@
     ["encryption", "encrypted", "cipher", "veracrypt", "truecrypt", "bitlocker", "filevault", "luks"],
     ["deleted", "trash", "recycle", "recyclebin", "removed", "unallocated", "carved", "recovered"],
     ["torrent", "p2p", "bittorrent", "utorrent", "qbittorrent", "magnet", "seedbox"],
-    ["remote", "rdp", "vnc", "ssh", "teamviewer", "anydesk", "remoteaccess"],
+    ["remote", "rdp", "vnc", "ssh", "teamviewer", "anydesk", "remoteaccess", "rdpsession", "terminalservices"],
     ["database", "db", "sqlite", "sql", "postgres", "mysql", "mongodb"],
     ["location", "gps", "geolocation", "coordinates", "latitude", "longitude", "geotag"],
     ["financial", "bank", "banking", "account", "invoice", "transaction", "payment", "card", "iban", "upi"],
     ["social", "facebook", "instagram", "twitter", "tiktok", "snapchat", "reddit", "linkedin"],
-    ["cloud", "dropbox", "onedrive", "gdrive", "googledrive", "icloud", "box", "mega", "sync"]
+    ["cloud", "dropbox", "onedrive", "gdrive", "googledrive", "icloud", "box", "mega", "sync"],
+    ["logon", "login", "signin", "authentication", "eventlog", "evtx", "securitylog", "auditlog", "winevent"],
+    ["logtampering", "logcleared", "clearlog", "wevtutil", "auditlogcleared"],
+    ["powershell", "pwsh", "scriptblock", "psscript"],
+    ["scheduledtask", "taskscheduler", "crontask"]
   ]
 }

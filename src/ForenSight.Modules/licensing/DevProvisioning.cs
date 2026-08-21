@@ -46,6 +46,11 @@ internal static class DevProvisioning
               // §6 Q6 ("Live-tier artifacts are STANDARD"; the Lab-tier MFT/EVTX timeline parsers
               // will be FULL later, not built yet).
               "windows.artifacts",
+              // windows.eventlogs (Gateway #20, APPROVED 2026-08-21): 8 curated channels + curated
+              // event-ID set — the Live-tier counterpart to windows.artifacts, same STANDARD
+              // placement (Q1: user-approved split, curated Live tier is on-scene-appropriate per the
+              // gateway's own §3 cost measurement).
+              "windows.eventlogs",
               // macos.artifacts (Gateway #15 phase-2a): persistence/execution-usage/TCC/recent-MRU/
               // shell-history/install-Gatekeeper — the macOS Live-tier counterpart to
               // windows.artifacts, same STANDARD placement per §6 Q6.
@@ -69,7 +74,11 @@ internal static class DevProvisioning
         // windows.artifacts.lab/macos.artifacts.lab (this suite's third and final OS Lab tier).
         var full = new List<string>(standard)
             { "crossplatform.ramacquisition", "crossplatform.contentextraction", "crossplatform.carving",
-              "windows.artifacts.lab", "macos.artifacts.lab", "linux.artifacts.lab" };
+              "windows.artifacts.lab", "macos.artifacts.lab", "linux.artifacts.lab",
+              // windows.eventlogs.lab (Gateway #20): every channel present, every record — the
+              // Lab-tier deep-parse counterpart to windows.eventlogs, same FULL-tier placement as
+              // windows.artifacts.lab (its sibling in this module family).
+              "windows.eventlogs.lab" };
         return new EntitlementTable(
             new Dictionary<string, List<string>>
             {
@@ -138,6 +147,25 @@ internal static class DevProvisioning
     public static Bundle LoadBundle(string bundlePath) =>
         JsonSerializer.Deserialize(File.ReadAllText(bundlePath), ProvisioningJsonContext.Default.Bundle)
             ?? throw new JsonException("dev provisioning bundle deserialised to null");
+
+    /// <summary>
+    /// DEV/LAB: re-seal ONLY <see cref="EntitlementsFile"/> from the CURRENT <see cref="DefaultTable"/>,
+    /// reusing the existing bundle's content key — no new Ed25519 keypair, so <see cref="PublicKeyFile"/>
+    /// is untouched and every licence issued under this bundle (already-minted <c>.forensight</c> files
+    /// on any host) stays valid. Mirrors <c>LicenseService.ResignAcquirerManifest</c>'s same rationale
+    /// (<see cref="GenerateToDirectory"/> would mint a fresh keypair and invalidate every issued licence)
+    /// for the entitlements table specifically — needed whenever a module's tier placement changes
+    /// (§15/DefaultTable edits) without a full re-provisioning event.
+    /// </summary>
+    public static void ResealEntitlements(Bundle bundle, string outDir)
+    {
+        Directory.CreateDirectory(outDir);
+        var contentKey = Convert.FromBase64String(bundle.ContentKeyB64);
+        var table = DefaultTable();
+        var tableBytes = JsonSerializer.SerializeToUtf8Bytes(table, LicensingJsonContext.Default.EntitlementTable);
+        var entitlementsBlob = LicenseCrypto.Seal(contentKey, tableBytes);
+        File.WriteAllBytes(Path.Combine(outDir, EntitlementsFile), entitlementsBlob);
+    }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]

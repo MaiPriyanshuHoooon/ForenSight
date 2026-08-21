@@ -2,7 +2,7 @@
 
 > **Type:** Planning.md §0.1 Mandatory Gateway Architectural Gate
 > **Module:** `Event Logs` — `windows.eventlogs` (Windows-only collector)
-> **Status:** ⏳ AWAITING APPROVAL — drafted 2026-08-21
+> **Status:** ✅ BUILT — approved 2026-08-21 (Option C, Live/Lab split per Q1), real-host verified 2026-08-21 (see §7 below)
 > **Priority:** `docs/PRIORITY-BUILD.md` **W1** — "the single largest missing evidence source in the product"
 > **Prior state:** `docs/CAPABILITY-GAPS.md` P2 / B3, and `filesystem-system-artifacts.md` §6.5 phase-1c, where EVTX was explicitly cut with the note: *"no EVTX parser library is mirrored in the offline NuGet cache, and hand-rolling EVTX's binary-XML chunk format from scratch was judged too large/risky."* This review exists to re-test that judgement with evidence.
 
@@ -292,3 +292,218 @@ we have three in-repo precedents for writing. But it is the user's commercial ca
 ---
 
 Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch.
+
+---
+
+## 7. Built — real-host verification (2026-08-21)
+
+**Approved as drafted**, all Q1–Q6 recommendations accepted, Option C. Built as two modules:
+`windows.eventlogs` (`src/ForenSight.Modules/windows/WindowsEventLogsModule.cs`, DisplayName
+"Event Logs") and `windows.eventlogs.lab` (`WindowsEventLogsLabModule.cs`, DisplayName **"Event
+Lab"** — the gateway's proposed "Event Logs Lab" is 3 words and collides with a real, tested
+2-word `DisplayName` invariant across all 16 other registered modules; see the module's own doc
+comment). Parser: `EvtxParser.cs`; collector: `EventLogsCollector.cs`; channel table:
+`EventLogChannels.cs`.
+
+### Byte layout, verified against real bytes before a line of the parser was written
+
+Every offset/field claimed in §2's format table was checked against real `.evtx` bytes pulled off
+the VM (`sample.evtx` — a genuinely empty single-chunk channel, `System.evtx`, `Security.evtx`)
+with a throwaway Python decoder before the C# was written — not assumed from the spec. One real
+finding from that process, since it would have been a silent-wrong-bytes bug if shipped: **every
+on-disk offset field (template-instance offset, element/attribute name offset) is CHUNK-RELATIVE**
+(0-based from the chunk's own start), not an absolute file offset — `EvtxParser` converts
+`chunkBase + rawValue` at every read site. A nested BinXML nested substitution value (an
+`EventData`/`UserData` payload, type `0x21`) was also observed both WITH and WITHOUT its own
+leading fragment-header byte across the two real files sampled — the parser peeks and skips
+conditionally rather than assuming either shape.
+
+### A real bug the Real-Host Verification Gate caught (CLAUDE.md)
+
+The FIRST real-host run of `windows.eventlogs` produced 507 facts with **zero** `Logon Events` —
+despite `Security` (holding thousands of 4624/4625/4634/4647/4648/4672/4776 events) being one of
+the resolved channels. `Log Integrity` for `Security` showed `records_parsed=5000,
+record_cap_hit=true` — the exact shape of "a broken collector and a correct-but-empty collector are
+indistinguishable" the gate exists to catch. Root cause: `EventLogsCollector.CollectChannel` passed
+the Live-tier disclosed cap (5,000, meant to apply AFTER curated-ID filtering, newest-first per §6
+Q4) straight into `EvtxParser.Parse`'s `maxRecordsTotal` — capping the RAW parse itself, which walks
+chunks OLDEST-first (on-disk order). On this VM, Security's oldest 5,000 of ~24,600 records simply
+didn't happen to contain any of the curated Logon-Event IDs in that slice, so curated filtering (run
+on the already-truncated set) found nothing — silently. Fixed by separating the two caps: the raw
+parse now always uses a generous hostile-input backstop (`MaxRawRecordsPerFile`, 2,000,000 — a
+crafted-file defense, never expected to trip on a real channel), and the disclosed newest-N
+selection runs against the FULL parsed set, after curated filtering, exactly as designed. Re-run
+after the fix (below) confirms `Logon Events` populated correctly and the disclosed-cap message
+firing on the FULL curated count, not the truncated one.
+
+### Real-host run — `windows.eventlogs` (Live), post-fix
+
+`triage scan -m windows.eventlogs -t C: --license vm.lic --case-number VM-GW20FIX`, elevated:
+**10,524 facts** (9,523 event-log facts + 5,001 unrelated keyword-analyzer hits from the same run).
+Sub-artifact breakdown: `Logon Events` 4,923, `Process Execution` 471, `Service Installs` 61,
+`RDP Sessions` 57, `Log Integrity` 7, `Device Events` 4. Footprint discloses the cap firing
+correctly against the FULL curated count: *"Security — 9,884 curated-event-ID records found, capped
+to the newest 5,000 for this report."* 7 of the 8 curated channels resolved on this run (one more
+than the earlier run — `RemoteConnectionManager`'s `.evtx` came into existence between runs, a
+live-created channel file, not a bug); `Microsoft-Windows-TaskScheduler/Operational` remains
+genuinely absent (disclosed as absent, not skipped), and `Get-WinEvent` independently confirms it
+empty ("No events were found" — a registered channel, never rolled).
+
+### Real-host run — `windows.eventlogs.lab` (Lab)
+
+`triage scan -m windows.eventlogs.lab -t C: --license vm.lic --case-number VM-GW20LAB --lab`,
+elevated, all 213 `.evtx` files actually present on this VM (matching the §0 measurement exactly):
+**108,403 facts** (108,190 event records + 213 `Log Integrity` facts, one per channel file).
+**Zero malformed record spans across all 213 real channels.** 50 of 213 channels have one or more
+chunks that fail the header CRC — every one of those is an unused/never-written preallocated chunk
+slot beyond the channel's *declared* chunk count (verified on `System.evtx`: declares 28 chunks,
+33 physical chunk slots exist in the file, the extra 5 are all-zero and correctly fail the magic/CRC
+check rather than being misread as data) — zero channels have a bad RECORDS-region CRC, i.e. every
+genuinely-written chunk checksums clean. Sub-artifact breakdown: `Event Record` (Lab's unclassified
+catch-all) 98,030, `Logon Events` 9,446, `Process Execution` 586, `Service Installs` 61,
+`RDP Sessions` 57, `Account Changes` 6, `Device Events` 4 — sums exactly to 108,190.
+
+### Reconciliation against `Get-WinEvent` — the mandatory check
+
+First pass (scan, then `Get-WinEvent` run ~1–2 minutes later — both logs actively growing):
+`Security` 24626 vs 24627 (−1), `System` 3087 vs 3087 (exact), `Application` 1645 vs 1645 (exact),
+`Microsoft-Windows-PowerShell/Operational` 402 vs 408 (−6), `Windows PowerShell` 9596 vs 9612
+(−16), `Microsoft-Windows-TerminalServices-LocalSessionManager/Operational` 175 vs 175 (exact).
+The two larger gaps (PowerShell channels) were investigated rather than waved off: a **second pass**
+ran the scan and `Get-WinEvent` back-to-back in the same script (seconds apart, not minutes) —
+`Security` 24661 vs 24661 (**exact**), `System` 3087 vs 3087 (**exact**), `Application` 1645 vs 1647
+(−2, explained by 2 more Application events logging in the gap between the scan and the query — a
+low-priority channel that logs frequently), `Microsoft-Windows-PowerShell/Operational` 382 vs 382
+(**exact**), `Windows PowerShell` 9628 vs 9628 (**exact**), `LocalSessionManager` 175 vs 175
+(**exact**). 5 of 6 channels reconcile exactly; the 6th is explained by live log growth during the
+scan-then-query gap, not a parser defect — confirming the first pass's larger PowerShell deltas were
+timing skew, not a bug.
+
+### Verified per CLAUDE.md's Real-Host Verification Gate
+
+1. Real CLI binary, elevated, real VM — done (both tiers, both output-and-reasoning shown above).
+2. Reached real data, not a legitimately-empty result masquerading as broken — proven both ways: a
+   channel that IS empty (`RemoteConnectionManager`/`TaskScheduler`) is independently confirmed
+   empty by `Get-WinEvent`, and a channel that HAS data reconciles to the exact record count.
+3. Tripwire test (`EvtxParserTests.At_least_one_curated_live_channel_path_resolves_on_a_real_windows_host`)
+   — run on the VM directly (not just the dev Mac, where it skips cleanly): **passes**, asserting
+   `System32\winevt\Logs` exists and at least one of the 8 curated channel files resolves.
+4. `DriveInfo`-class blind spots don't apply here — the collector never enumerates drives, only a
+   fixed `%WINDIR%`-relative path plus `Directory.EnumerateFiles` (Lab tier only, for `*.evtx`
+   discovery), the same targeted-enumeration pattern every other Gateway #15 collector already uses.
+5. The Live per-channel record cap (§ Q4) IS demonstrated on a real over-cap channel (`Security`,
+   9,884 curated records capped to 5,000, disclosed) — see the bug-and-fix account above; that
+   demonstration is what surfaced and proved the fix. One thing remains genuinely unverified on this
+   VM: the `4688`-without-`CommandLine` audit-policy disclosure (§ Q2) — no 4688s occurred in this
+   VM's current record window at all, so neither branch (with or without `CommandLine`) has been
+   seen on a real host; the code path is exercised only by `EvtxParserTests`. Also noted, out of this
+   gateway's scope: the PII/keyword-hash ANALYZER produces a high false-positive rate against raw
+   EVTX XML/hex content (GUID fragments matching the phone-number regex, e.g. `9545-4921-821`) —
+   this is the analyzer's regex, not this collector.
+
+---
+
+## 8. Code review round (2026-08-21) — two blocking defects, both fixed
+
+The §7 evidence above was written before review. Review found two blocking defects, and **neither was
+visible to that real-host evidence** — one needs a crafted file, the other needs a wrapped log. Both
+are fixed; the numbers in §7 predate the fixes and are superseded by §8.3.
+
+### 8.1 B1 — the recursion cap did not exist on the Lab raw-XML path
+
+`RenderXmlBounded` accepted a `depth` argument, incremented it on both recursive calls, and **never
+compared it to anything**. Both its `ResolvePlaceholder` calls also passed a hardcoded literal `0`,
+which re-armed the depth budget from scratch at every level, so `DecodeFragment`'s
+`depth > MaxNestedBinXmlDepth` guard was permanently evaluating `1 > 8`.
+
+The only surviving bound was `MaxRawXmlChars` (8,000), and a crafted chain of nested type-`0x21`
+substitutions with empty element names costs ~2 characters per level — roughly 4,000 levels of a
+four-frame recursive cycle. That is a `StackOverflowException`, which .NET **cannot catch**: neither
+the per-record handler nor `ScanRunner`'s per-module handler would have isolated it. One hostile
+record on seized media would have killed the entire scan and every other module's facts, on a tool
+whose whole contract is degrade-and-disclose. The class doc claimed this path was depth-capped; it
+was not.
+
+Fixed: the depth check is enforced at function entry, and `depth` is carried into `ResolvePlaceholder`
+at both sites instead of being reset.
+
+### 8.2 B2 — "newest N" assumed physical chunk order was chronological
+
+EVTX's chunk array is a **circular buffer** — which is exactly why the file header carries
+`first_chunk_number` (0x08) and `last_chunk_number` (0x10). `EvtxParser.Parse` read **neither**; it
+walked physical chunks 0..n, and `CollectChannel` then took the tail of that sequence as "the newest
+N". Security/System/Application default to overwrite-oldest-in-place, so once a channel has wrapped,
+physical chunk 0 holds the *newest* records and the tail of parse order is the *oldest*. The report
+would have presented the oldest N records under a footprint line stating "capped to the newest N" — a
+false statement about evidence in a document headed with a case number, which is worse than the
+truncation itself.
+
+**This was not hypothetical on the test machine.** Post-fix, `Log Integrity` reports the wrap state
+per channel, and on this VM:
+
+| Channel | Wrapped | Oldest chunk | Current chunk | Records |
+|---|---|---|---|---|
+| `Security` | **YES** | 3 | 2 | 24,796 |
+| `Microsoft-Windows-PowerShell/Operational` | **YES** | 29 | 28 | 468 |
+| `System` | no | 0 | 27 | 3,121 |
+| `Application` | no | 0 | 37 | 1,657 |
+| `Windows PowerShell` | no | 0 | 239 | 10,010 |
+| `…LocalSessionManager/Operational` | no | 0 | 1 | 175 |
+| `…RemoteConnectionManager/Operational` | no | 0 | 0 | 0 |
+
+`Security` is both **wrapped** and the channel whose curated matches exceed the 5,000 cap — precisely
+the combination that triggers the defect. The §7 run's "capped to the newest 5,000" disclosure was
+therefore already wrong when it was written.
+
+Fixed: selection is by `RecordId`, which is monotonic for the log's lifetime and survives the wrap
+(`EventLogsCollector.SelectNewest`, extracted specifically so the rule is unit-testable against a
+wrapped fixture — a real host will not produce one on demand). `oldest_chunk_number`,
+`current_chunk_number` and `log_has_wrapped` are now disclosed per channel so an analyst can see the
+wrap rather than infer it.
+
+### 8.3 Other fixes in this round
+
+- **False tamper signal (~25% of channels).** `chunks_with_bad_header_crc` counted chunks whose
+  *magic* failed — i.e. never-written, all-zero preallocated slots past the declared chunk count —
+  as CRC failures. The adjacent bad-records-CRC line already guarded with `MagicValid`; this one did
+  not. Unwritten slots are now counted separately as `unwritten_chunk_slots`, absence of data rather
+  than corruption.
+- **`Level`/`Task` fabricated `0` for an absent field**, while `pid`/`tid` on the same constructor
+  correctly mapped `0 → null`. `Level=0` is `LogAlways`, a real value. Now null when absent.
+- **`freeSpaceOffset` clamped fail-OPEN**: an out-of-range declared value was widened to the whole
+  chunk, enlarging both the record walk and the CRC region on untrusted input and then blaming the
+  mismatch on a bad records CRC. Now fails closed.
+- **`attrListSize` negative overflow**: a declared size ≥ `0x80000000` cast negative and slipped past
+  an upper-bound-only check. Now rejected explicitly.
+- **Truncated trailing partial chunk** silently dropped by integer division — on a carved file that
+  is the *newest* chunk. Now disclosed as `trailing_partial_chunk_bytes`.
+- **Progress reported once per tier**, freezing the live view for minutes across 213 Lab channels.
+  Now reported per channel.
+
+### 8.4 Test coverage — the gap that let both defects through
+
+`EvtxBuilder.Wrap` sized a file for N chunks but only ever wrote chunk 0, so there was **no
+multi-chunk fixture at all** and "one bad chunk ≠ zero facts" was asserted nowhere. Nothing exercised
+any of the four hostile-input caps. Added: `BuildChunk`/`WrapChunks`/`RecordsForChunk` multi-chunk
+builders, plus regression tests for the wrapped-log ordering (verified to FAIL against the pre-fix
+selection), per-chunk fault isolation, unwritten-slot handling, and trailing-partial-chunk disclosure.
+
+### 8.5 Post-fix real-host numbers (supersede §7)
+
+`windows.eventlogs` on the VM, elevated: **5,560 facts, 0 analyzer hits** — `Logon Events` 4,923,
+`Process Execution` 508, `Service Installs` 61, `RDP Sessions` 57, `Log Integrity` 7,
+`Device Events` 4. Zero malformed record spans; zero bad-CRC chunks across all seven Live channels.
+
+The earlier run's 5,001 false `PII Hit` findings are gone — every Security record carries the
+provider GUID `54849625-5478-4994-a5ba-3e3b0328c30d`, whose leading 18 characters are 16 digits
+starting with `54` and pass Luhn, so the built-in card matcher claimed them 5,000 times. Fixed
+separately and generically in `PiiEngine` (GUID-shape containment guard, value-based rather than a
+field-name denylist, so it protects every module that emits a GUID). Full suite: **1306/1306**.
+
+### 8.6 Still unverified
+
+- The `4688`-without-`CommandLine` audit-policy disclosure: no 4688 events exist in this VM's current
+  record window, so neither branch has run against real data — synthetic fixtures only.
+- The B1 depth bomb is fixed structurally (the guard is unconditional at function entry) but no
+  crafted nested-substitution fixture was synthesized to drive it; the added depth tests cover element
+  nesting, not the type-`0x21` substitution chain specifically.

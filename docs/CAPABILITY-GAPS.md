@@ -101,16 +101,24 @@ healthy, which is the failure mode CLAUDE.md's Real-Host Verification Gate exist
 
 ---
 
-## P2 — EVTX (Windows event logs)
+## P2 — EVTX (Windows event logs) — ✅ DONE 2026-08-21
 
-- **Gateway:** #15 · **State:** explicitly deferred, never built
-- **Why:** logons, service installs, RDP sessions, USB insertions, PowerShell execution. A core DFIR
-  source that every tier-1 tool reads and ForenSight currently cannot see at all. This is the single
-  largest *missing evidence source*, as opposed to a depth gap.
-- **Why it was deferred:** no offline-mirrorable parser library was found, and hand-rolling binary
-  XML was judged too risky to do implicitly. That judgement still stands — **this likely wants its
-  own Gateway Review** rather than being folded into #15.
-- **Done when:** gateway approved, then a parser that fails closed on malformed chunks.
+- **Gateway:** #20 (`docs/gateways/windows-event-logs.md`), Option C · **State:** built, real-host verified
+- **What:** logons/failed-logons, account changes, service installs, RDP sessions, PowerShell
+  execution, device events, log tampering (1102/104), task events — `windows.eventlogs` (Live, 8
+  curated channels) + `windows.eventlogs.lab` (Lab, all 213 channels present, every record).
+- **Why #15 deferred it, and why that judgement changed:** no offline-mirrorable parser library —
+  still true (Eric Zimmerman's `evtx` hard-depends on ServiceStack.Text's commercial-terms licence,
+  disqualifying). Hand-rolling binary XML was judged "too risky to do implicitly" — re-tested with a
+  dedicated Gateway #20 review (not folded into #15) plus real-byte validation against the VM before
+  any parser code was written, and shipped: 213/213 real channels parsed, 0 malformed record spans,
+  per-channel counts reconcile exactly against `Get-WinEvent` on 5/6 checked channels (the 6th off by
+  2 from live log growth during the scan-then-query gap).
+- **Done when:** gateway approved, then a parser that fails closed on malformed chunks. Both met —
+  see `docs/gateways/windows-event-logs.md` §7 for the fail-closed hardening and the full real-host
+  evidence, including a real bug the verification pass caught and fixed (Live's disclosed record cap
+  was wired into the raw parse instead of the post-filter selection, silently zeroing an entire
+  sub-artifact bucket on one real channel).
 
 ---
 
@@ -509,7 +517,7 @@ filter engine itself is unaffected.
 |---|---|---|---|
 | B1 | **Encrypted-Content Sweep** — review already DRAFTED (`gateways/encrypted-content-sweep.md`), only needs the user's approve/modify | #14 | [ ] awaiting approval |
 | B2 | **macOS keychain secret parse** — new secret-extraction surface (chainbreaker technique: `/var/db/SystemKey` + direct `System.keychain` parse) | #1 | [ ] review not started |
-| B3 | **EVTX (Windows event logs)** — no offline-mirrorable parser found; hand-rolled binary XML judged too risky to fold into #15 implicitly | new | [ ] review not started |
+| ~~B3~~ | ✅ **DONE 2026-08-21 — EVTX (Windows event logs)**, hand-rolled binary XML (Option C), built as its own Gateway #20 rather than folded into #15 | #20 | [x] built, real-host verified |
 | B4 | **Browser password/cookie/autofill decryption** (DPAPI / Keychain / NSS `key4.db`) — same weight class as B2 | #2 | [ ] review not started |
 
 ### Track C — MERGED INTO `WHATS-LEFT.md` (2026-08-12)

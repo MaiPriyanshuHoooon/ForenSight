@@ -18,14 +18,15 @@ covers only what Lab Mode adds.** Every Live Triage module still runs, unchanged
   - [1. Document Text — `crossplatform.contentextraction`](#1-document-text--crossplatformcontentextraction)
   - [2. Carved Files — `crossplatform.carving`](#2-carved-files--crossplatformcarving)
   - [3. Windows Lab — `windows.artifacts.lab`](#3-windows-lab--windowsartifactslab)
-  - [4. macOS Lab — `macos.artifacts.lab`](#4-macos-lab--macosartifactslab)
-  - [5. Linux Lab — `linux.artifacts.lab`](#5-linux-lab--linuxartifactslab)
+  - [4. Event Lab — `windows.eventlogs.lab`](#4-event-lab--windowseventlogslab)
+  - [5. macOS Lab — `macos.artifacts.lab`](#5-macos-lab--macosartifactslab)
+  - [6. Linux Lab — `linux.artifacts.lab`](#6-linux-lab--linuxartifactslab)
 - **Lab-gated tiers inside Live modules**
-  - [6. Deleted History (Recovered) — `crossplatform.browser`](#6-deleted-history-recovered--crossplatformbrowser)
-  - [7. Wallet deep parse — `crossplatform.filecategory`](#7-wallet-deep-parse--crossplatformfilecategory)
-  - [8. YARA — `analyzers.keywordhash`](#8-yara--analyzerskeywordhash)
-  - [9. Catalog override — `crossplatform.filecategory`](#9-catalog-override--crossplatformfilecategory)
-- [10. Persistent search index — `--export-index`](#10-persistent-search-index----export-index)
+  - [7. Deleted History (Recovered) — `crossplatform.browser`](#7-deleted-history-recovered--crossplatformbrowser)
+  - [8. Wallet deep parse — `crossplatform.filecategory`](#8-wallet-deep-parse--crossplatformfilecategory)
+  - [9. YARA — `analyzers.keywordhash`](#9-yara--analyzerskeywordhash)
+  - [10. Catalog override — `crossplatform.filecategory`](#10-catalog-override--crossplatformfilecategory)
+- [11. Persistent search index — `--export-index`](#11-persistent-search-index----export-index)
 - [How Lab modules combine](#how-lab-modules-combine)
 - [Measured on the sample corpus](#measured-on-the-sample-corpus)
 
@@ -298,7 +299,68 @@ runs. `$MFT` and `$UsnJrnl` are complementary: `$MFT` is the current state of ev
 
 ---
 
-## 4. macOS Lab — `macos.artifacts.lab`
+## 4. Event Lab — `windows.eventlogs.lab`
+
+> Gateway #20 · `docs/gateways/windows-event-logs.md` · **Windows only** · `LabOnly = true`
+
+| Sub-artifact | Content |
+|---|---|
+| `Logon Events` | 4624/4625/4634/4647/4648/4672/4776 with logon type, account, source IP |
+| `Account Changes` | 4720/4722/4726/4728/4732/4756 |
+| `Service Installs` | 7045/7034/7036/4697 |
+| `Process Execution` | 4688 (with command line where audited)/4104/4103 |
+| `RDP Sessions` | 1149 + LocalSessionManager 21–25 |
+| `Device Events` | 20001/2003–2102/Partition 1006 |
+| `Log Tampering` | 1102 + 104 — audit log cleared, emitted as a neutral fact |
+| `Task Events` | TaskScheduler 106/140/141/200/201 |
+| `Event Record` | Every OTHER record, unclassified — the "everything else" catch-all Live never sees |
+| `Log Integrity` | Per-channel: chunk count, CRC pass/fail (naming affected chunks), dirty/full flags, records parsed vs. malformed |
+
+### In plain language
+
+The Live sibling (`windows.eventlogs`, see the Live Triage document) reads 8 curated channels for a
+curated set of event IDs. This reads **every `.evtx` file actually present** on the machine — not a
+hardcoded 213-channel list (the exact channel set differs by Windows build/role, so "every file
+under `winevt\Logs`" is what "all channels" actually means on a given host) — and **every record in
+each one**, with no event-ID filter and no per-channel cap. Each record also carries a bounded raw-
+XML field, so an analyst can eyeball the exact structure Windows wrote rather than trust only the
+curated field extraction.
+
+### Logic and algorithm
+
+- **No hand-rolled EVTX library dependency.** Eric Zimmerman's `evtx` (the obvious first choice, MIT
+  wrapper) hard-depends on ServiceStack.Text, which declares commercial licence terms — disqualified
+  by §17's bundle-licence audit. The parser (`EvtxParser.cs`) is hand-rolled instead: file header +
+  chunk header + BinXML fragment/template-instance/element/substitution decode, bounds-checked
+  against the chunk's own 64KB window at every read (never the whole file array — an unchecked read
+  past a chunk boundary would silently return the NEXT chunk's unrelated bytes).
+- **Fail-closed on hostile input, isolated per record.** A record's magic/declared-size/trailing-
+  size-copy framing is validated independently of its BinXML content, so the chunk walk always
+  advances correctly regardless of whether the BinXML decode inside one record succeeds — one
+  malformed record never stalls the walk or discards records already parsed.
+- **Dirty/failed-CRC chunks are parsed and disclosed, never refused outright** — refusing would lose
+  evidence from a log that was simply open at acquisition time (the normal case on a live box). Every
+  affected chunk is named in the `Log Integrity` fact.
+- **`Event Record` is the unclassified catch-all** — any record whose (channel, event ID) is not in
+  the curated bucket table still gets a fact, just not a named sub-artifact bucket. Nothing is
+  silently dropped for being uninteresting; only Live filters by curated ID, Lab never does.
+
+### Requirements
+
+Elevation, for the raw volume read — measured on the VM, a live `Security.evtx` refuses `[IO.File]
+::Open` ("used by another process") while the Event Log service holds it open, so the raw route
+(same `WindowsRawVolumeReader` every other Windows Live/Lab collector uses) is the only reliable path
+in. Falls back to the disclosed standard-file-API route where the raw route is unavailable.
+
+### Works with
+
+Same channel-reading path as `windows.eventlogs` (Live) — `EventLogsCollector.cs` and
+`EvtxParser.cs` are shared between both tiers; only the channel list, curated-ID filter, raw-XML
+inclusion, and record cap differ. Feeds the analyzers like every other collector.
+
+---
+
+## 5. macOS Lab — `macos.artifacts.lab`
 
 > Gateway #15 phase-2b · **macOS only** · `LabOnly = true`
 
@@ -349,7 +411,7 @@ timeline underneath them.
 
 ---
 
-## 5. Linux Lab — `linux.artifacts.lab`
+## 6. Linux Lab — `linux.artifacts.lab`
 
 > Gateway #15 phase-3b · **Linux only** · `LabOnly = true`
 
@@ -391,7 +453,7 @@ narrative underneath them.
 
 ---
 
-## 6. Deleted History (Recovered) — `crossplatform.browser`
+## 7. Deleted History (Recovered) — `crossplatform.browser`
 
 > **Lab-gated tier inside a Live module.** Sub-artifact: `Deleted History (Recovered)`
 
@@ -426,7 +488,7 @@ was skipped for every browser and profile, and why.
 
 ---
 
-## 7. Wallet deep parse — `crossplatform.filecategory`
+## 8. Wallet deep parse — `crossplatform.filecategory`
 
 > **Lab-gated tier.** Sub-artifacts: `Wallet Contents`, `Browser Wallet Extensions`
 
@@ -455,7 +517,7 @@ flag that would enable it.
 
 ---
 
-## 8. YARA — `analyzers.keywordhash`
+## 9. YARA — `analyzers.keywordhash`
 
 > **Lab-gated tier.** Sub-artifact: `YARA Hit` · Severity: **High**
 
@@ -503,7 +565,7 @@ deflated ZIP is not present in the container's bytes, which is what yara-x scans
 
 ---
 
-## 9. Catalog override — `crossplatform.filecategory`
+## 10. Catalog override — `crossplatform.filecategory`
 
 > **Lab-only.** Environment variable: `FORENSIGHT_FILECATEGORY_CATALOG_OVERRIDE`
 
@@ -520,7 +582,7 @@ about — a mounted image, a custom application path, or a validation corpus.
 
 ---
 
-## 10. Persistent search index — `--export-index`
+## 11. Persistent search index — `--export-index`
 
 > **`--lab` + `--export-index` + a key mode.** Output: `content-index.fts.db` beside `report.html`
 

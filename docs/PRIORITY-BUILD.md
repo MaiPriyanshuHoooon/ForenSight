@@ -23,7 +23,7 @@ gateway" means it needs its own review and stop-phrase.
 
 | # | What | Why it is table stakes | Gate |
 |---|---|---|---|
-| W1 | **EVTX — Windows Event Logs** (`#15-4`) | **Zero coverage today** — the single largest missing evidence source in the product. Logons and failed logons (4624/4625), service installs (7045), RDP sessions, USB insertions, PowerShell script blocks (4104), account creation (4720). Every tier-1 tool reads these; we cannot see them at all. Deferred originally because no offline-mirrorable parser was found and hand-rolling binary XML was judged too risky to do implicitly — that judgement still stands. | **NEW gateway** |
+| ~~W1~~ | ✅ **DONE 2026-08-21 — EVTX, Gateway #20, Option C (hand-rolled parser)** (`#15-4`) | Logons/failed-logons (4624/4625/4634/4647/4648/4672/4776), account changes, service installs (7045/7034/7036/4697), RDP sessions, PowerShell execution (4103/4104), device events, log tampering (1102/104), task events — Live tier (8 curated channels) + Lab tier (all 213 channels present, every record). No ServiceStack-encumbered EvtxECmd, no child process, no live `wevtapi` call — a hand-rolled bounded EVTX/BinXML parser fed by the existing raw-volume reader (Security.evtx is refused by the standard file API while the Event Log service holds it open — measured on the VM). Real-host verified: 213/213 channels parsed with 0 malformed record spans; per-channel counts reconcile EXACTLY against `Get-WinEvent` on 5 of 6 checked channels, the 6th off by 2 from live log growth during the scan-then-query gap. A real bug was found and fixed by this verification (Live's disclosed cap was wired into the RAW parse instead of the post-filter selection, silently zeroing `Logon Events` on a channel dominated by non-curated noise in its oldest chunks) — see `docs/gateways/windows-event-logs.md` §7. | none — built |
 | W2 | **`$UsnJrnl` that actually works** (`usn-1`) | Ships today and returns **zero records on every real NTFS volume** — `$Extend\$UsnJrnl` uses an `$ATTRIBUTE_LIST` the raw reader refuses, and Windows denies the `:$J` stream to the file API. `fsutil usn queryjournal C:` confirms the journal is enabled and 32 MB populated, so the empty result is entirely ours. It is the file-system change log: deletions and renames **with filenames**, the natural complement to the `$MFT` timeline we already parse. | amend #15 |
 | W3 | **ShellBags + UserAssist + BAM/DAM** | `grep` finds **none of the three** in source. ShellBags = every folder the user opened, including on USB devices that are no longer attached — often the only proof a removed device was browsed. UserAssist = GUI program execution counts and last-run times. BAM/DAM = last-run per user SID. All three are registry reads through the raw hive access that already works, so this is the cheapest high-value trio on Windows. | amend #15 |
 | W4 | **SRUM (`SRUDB.dat`)** | Per-application **bytes sent/received** and per-user application runtime, retained 30–60 days. It is how you answer "did data leave this machine, and through which app" without a network capture. KAPE and OUTRIDER both collect it. Not referenced anywhere in source. | amend #15 |
@@ -91,10 +91,10 @@ first honest step is running what exists on a real Linux host — see `WINDOWS-V
 
 ## Suggested order (remaining)
 
-1. **W1 (EVTX)** — biggest single hole in the product, and it is on the OS the tool is actually for.
+1. ~~**W1 (EVTX)**~~ — done 2026-08-21, see the row above.
 2. **W3 (ShellBags/UserAssist/BAM)** — cheapest high value on Windows; reuses hive access that works.
 3. **M1 (FSEvents)** — shipped code returning zero on every real Mac.
 4. **W2 (`$UsnJrnl`)** — same "ships and returns zero" class, on Windows.
 6. **W5 (RAM acquirer)** — Windows memory capture is impossible until this is answered.
 
-W1, W5, M2, M3 and L4 each need a Gateway Review before any code.
+W5, M2, M3 and L4 each need a Gateway Review before any code.

@@ -17,12 +17,12 @@ namespace ForenSight.Modules.Windows;
 ///  - <see cref="UsnJrnlCollector"/> — $Extend\$UsnJrnl:$J change-journal entries (create/delete/
 ///    rename/close-with-data-change), including for files that no longer exist.
 ///
-/// ponytail: EVTX is deliberately NOT included this round (explicit user decision, docs/gateways/
-/// filesystem-system-artifacts.md §7 table row "1c") — no EVTX parser library is available in the
-/// offline NuGet mirror, and hand-rolling EVTX's binary-XML chunk format from scratch was judged
-/// too large/risky to do alongside $MFT/$UsnJrnl this round. Upgrade path: a future, SEPARATELY
-/// gated Gateway review once either an offline-mirrorable EVTX library is found or a hand-rolled
-/// binary-XML chunk parser is scoped on its own.
+/// EVTX was deliberately NOT included in phase-1c (explicit user decision, docs/gateways/
+/// filesystem-system-artifacts.md §7 table row "1c") — RESOLVED 2026-08-21 by Gateway #20
+/// (docs/gateways/windows-event-logs.md), which scoped and built a hand-rolled bounded EVTX/BinXML
+/// parser as its own separately-gated module pair: <see cref="WindowsEventLogsModule"/> (Live, 8
+/// curated channels) and <see cref="WindowsEventLogsLabModule"/> (Lab, every channel/every record) —
+/// not folded into this class.
 ///
 /// Both sub-artifacts are genuinely FULL-tier (heavy/whole-artifact parses, not the bounded Live
 /// subset — §6.6): Lab-Mode-gated the same way <c>CarvingModule</c> is (never runs on a default

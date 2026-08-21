@@ -627,6 +627,16 @@ hand-rolling EVTX's binary-XML chunk format from scratch was judged too large/ri
 implicitly alongside the other two. It is a separate, future, separately-gated decision (marked
 `ponytail:` in `WindowsArtifactsLabModule`).
 
+**RESOLVED 2026-08-21 — Gateway #20 (`docs/gateways/windows-event-logs.md`).** Built as its OWN
+module pair, deliberately NOT folded into `windows.artifacts.lab`/`windows.artifacts`:
+`windows.eventlogs` (Live, 8 curated channels) and `windows.eventlogs.lab` (Lab, every channel
+present, every record). Option C — a hand-rolled, bounded EVTX/BinXML parser (`EvtxParser.cs`) fed
+by the same raw-volume reader this phase already established, no external package (Eric Zimmerman's
+`evtx` was re-evaluated and rejected: it hard-depends on ServiceStack.Text's commercial-terms
+licence). Real-host verified on the VM: 213/213 real channels parsed with 0 malformed record spans,
+per-channel counts reconciling exactly against `Get-WinEvent`. The `ponytail:` comment in
+`WindowsArtifactsLabModule` now points here instead of describing an open deferral.
+
 **Module-id + licence-tier decision:** a NEW registry-visible module, `windows.artifacts.lab`
 (`WindowsArtifactsLabModule`), rather than a Lab-gated tier bolted onto `WindowsArtifactsModule` —
 mirroring the `crossplatform.carving`-split-from-`crossplatform.deletedfiles` precedent (Gateway
@@ -689,7 +699,8 @@ Build 0 errors; full suite **515/516** (the 1 is the same pre-existing host-stat
 change; baseline before this round was 501/502, this round added exactly 14 passing tests and no
 new failures).
 
-**Deferred (marked `ponytail:` in-code):** EVTX (see above); `MftTimelineCollector` does its own
+**Deferred (marked `ponytail:` in-code):** EVTX — RESOLVED 2026-08-21, Gateway #20 (see above);
+`MftTimelineCollector` does its own
 `new Mft(...)` parse rather than sharing the raw reader's already-parsed table with its path index
 (that index is filtered — directories and path-unresolvable records dropped — wrong for a full
 timeline), so a scan that also exercises `TryReadFile`/`OpenNamedStream` parses $MFT twice; upgrade

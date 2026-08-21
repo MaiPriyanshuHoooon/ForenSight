@@ -30,6 +30,8 @@ public static class ModuleRegistration
         registry.Register(new CarvingModule());
         registry.Register(new WindowsArtifactsModule());
         registry.Register(new WindowsArtifactsLabModule());
+        registry.Register(new WindowsEventLogsModule());
+        registry.Register(new WindowsEventLogsLabModule());
         registry.Register(new MacArtifactsModule());
         registry.Register(new MacArtifactsLabModule());
         registry.Register(new LinuxArtifactsModule());

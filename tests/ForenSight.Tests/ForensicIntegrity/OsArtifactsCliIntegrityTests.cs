@@ -4,10 +4,11 @@ using Xunit;
 namespace ForenSight.Tests.ForensicIntegrity;
 
 /// <summary>
-/// Planning.md §19 / gateway §4.1–§4.4 forensic-integrity assertions for the six Gateway #15 modules,
-/// run out-of-process through the real CLI against a synthetic macOS-shaped home tree
-/// (<see cref="OsArtifactsCliIntegrityFixture"/>) — never real case data. Skips cleanly on Windows,
-/// where the HOME-injection seam does not apply.
+/// Planning.md §19 / gateway §4.1–§4.4 forensic-integrity assertions for the six Gateway #15 OS-
+/// Artifacts modules PLUS the two Gateway #20 Event Log modules (added 2026-08-21 — same read-only/
+/// no-child-process contract, same synthetic-fixture harness), run out-of-process through the real CLI
+/// against a synthetic macOS-shaped home tree (<see cref="OsArtifactsCliIntegrityFixture"/>) — never
+/// real case data. Skips cleanly on Windows, where the HOME-injection seam does not apply.
 /// </summary>
 [Collection("CliIntegrity")]
 public sealed class OsArtifactsCliIntegrityTests : IClassFixture<OsArtifactsCliIntegrityFixture>
@@ -16,9 +17,11 @@ public sealed class OsArtifactsCliIntegrityTests : IClassFixture<OsArtifactsCliI
 
     public OsArtifactsCliIntegrityTests(OsArtifactsCliIntegrityFixture fixture) => _f = fixture;
 
-    private static readonly string[] AllSixModuleIds =
+    // Renamed from "AllSixModuleIds" (Gateway #20 added windows.eventlogs/.lab, eight now).
+    private static readonly string[] AllModuleIds =
     {
         "windows.artifacts", "windows.artifacts.lab",
+        "windows.eventlogs", "windows.eventlogs.lab",
         "macos.artifacts", "macos.artifacts.lab",
         "linux.artifacts", "linux.artifacts.lab",
     };
@@ -183,7 +186,7 @@ public sealed class OsArtifactsCliIntegrityTests : IClassFixture<OsArtifactsCliI
                           : OperatingSystem.IsLinux() ? new[] { "windows.", "macos." }
                           : new[] { "macos.", "linux." };
 
-        foreach (var id in AllSixModuleIds.Where(i => foreignPrefix.Any(p => i.StartsWith(p, StringComparison.Ordinal))))
+        foreach (var id in AllModuleIds.Where(i => foreignPrefix.Any(p => i.StartsWith(p, StringComparison.Ordinal))))
             Assert.True(!byModule.ContainsKey(id),
                 $"{id} emitted {byModule.GetValueOrDefault(id)} fact(s) on a host it does not support — runtime OS gating failed.");
 
@@ -207,7 +210,7 @@ public sealed class OsArtifactsCliIntegrityTests : IClassFixture<OsArtifactsCliI
         using var doc = JsonDocument.Parse(_f.FootprintJson);
         var spawns = doc.RootElement.EnumerateArray()
             .Where(e => e.GetProperty("Kind").GetString() == "CliChild")
-            .Where(e => AllSixModuleIds.Contains(e.GetProperty("ModuleId").GetString(), StringComparer.Ordinal))
+            .Where(e => AllModuleIds.Contains(e.GetProperty("ModuleId").GetString(), StringComparer.Ordinal))
             .Select(e => e.GetProperty("Detail").GetString())
             .ToList();
 
