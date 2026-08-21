@@ -454,6 +454,21 @@ flake.
       returns before netfilter is read, so nftables/iptables/firewalld rules are out of scope — now
       said plainly, because "inactive" is a statement about ufw, not about whether the host filters.
 
+## Container runtimes — the VM is no longer a container-free host (2026-08-22)
+
+`tools/vm-seed/seed-linux-containers.sh` installed **Docker 29.1.3** and **podman 5.7.0** and seeded
+four storage roots (docker rootful, podman rootful, podman rootless for `priyanshu` **and** for
+`evidence2`), five containers each. **This permanently changes the VM's baseline** — package count,
+process list, mount table and `/var/lib` contents all differ from the figures recorded earlier in this
+file (e.g. the 1,515 dpkg packages, the 297-process snapshot). Re-measure rather than comparing against
+those numbers. `xfsprogs` and `btrfs-progs` were also installed during the L3 work.
+
+- [x] `linux.containers` / `linux.containers.lab` — **20 containers reconciled 20 = 20** against
+      `docker ps -a` / `podman ps -a` across all four roots; exit code 42 recovered everywhere;
+      dropped payload found in all 3 podman upper layers; **6 whiteout deletion facts**; log facts
+      carry the tail marker, proving tail-not-head. Full record in
+      `docs/gateways/linux-container-artifacts.md` §11.
+
 ## Cross-cutting
 
 - [x] **Zero-footprint — CLEAN, by whole-rootfs census.** Marker file + `sudo find / -xdev -newer`
