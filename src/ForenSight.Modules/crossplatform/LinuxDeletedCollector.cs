@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using ForenSight.Core;
 
 namespace ForenSight.Modules.Crossplatform;
@@ -42,6 +43,11 @@ internal static class LinuxDeletedCollector
     private const uint Jbd2FlagLastTag = 0x8;
     private const uint Jbd2Csum64Bit = 0x2;     // s_feature_incompat
     private const uint Jbd2CsumV3 = 0x10;
+
+    // Path reconstruction (amend #11): chain walk to ext4 root inode 2, bounded against cycles/corruption.
+    private const long RootExt4Inode = 2;
+    private const int ChainDepthCap = 64;
+    private const int LiveDirVisitCap = 200_000;
 
     public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context, CancellationToken ct)
     {
@@ -128,7 +134,9 @@ internal static class LinuxDeletedCollector
             csumV3 = (feat & Jbd2CsumV3) != 0;
         }
 
-        var names = new Dictionary<long, string>();       // inode → recovered filename (best-effort)
+        // child inode -> (name, parent dir inode); parent is null when the owning dir block's "." wasn't seen.
+        var childLinks = new Dictionary<long, (string Name, long? Parent)>();
+        var dirParent = new Dictionary<long, long>();     // dir inode -> parent dir inode, from "." / ".." self-reference
         var deleted = new Dictionary<long, Ext4Inode>();  // inode → recovered deleted inode
         long rejectedSlots = 0;                           // dtime set, but structurally not an inode
 
@@ -174,10 +182,17 @@ internal static class LinuxDeletedCollector
                 }
                 else
                 {
-                    // Not an inode table → maybe a directory block; harvest inode→name links best-effort.
-                    foreach (var (ino, name, _) in ParseDirBlock(data, g.BlockSize))
-                        if (ino > 0 && !names.ContainsKey(ino))
-                            names[ino] = name;
+                    // Not an inode table → maybe a directory block; harvest child links + the "." / ".." self-reference.
+                    var entries = ParseDirBlock(data, g.BlockSize);
+                    long? selfIno = null;
+                    foreach (var (ino, name, _) in entries)
+                        if (name == ".") { selfIno = ino; break; }
+                    if (selfIno is long self && !dirParent.ContainsKey(self))
+                        foreach (var (ino, name, _) in entries)
+                            if (name == "..") { dirParent[self] = ino; break; }
+                    foreach (var (ino, name, _) in entries)
+                        if (ino > 0 && name is not ("." or "..") && !childLinks.ContainsKey(ino))
+                            childLinks[ino] = (name, selfIno);
                 }
                 j = dataIdx; // consumed through this data block
             }
@@ -190,23 +205,265 @@ internal static class LinuxDeletedCollector
             "yields S_IFMT 0xF000 (not a POSIX file type), links_count 65535 and a negative i_size, and " +
             "reporting those would fabricate deleted files that never existed. Accepted only slots with " +
             "a legal file type, links_count 0, a non-negative size and a dtime that is neither 0 nor " +
-            "0xFFFFFFFF. Filenames are re-linked by inode number from journaled directory blocks and are " +
-            "best-effort: ext4 reuses inode numbers, so a name may belong to an earlier tenant of the slot.");
+            "0xFFFFFFFF. Filenames AND full paths are re-linked by inode number from journaled directory " +
+            "blocks and are best-effort: ext4 reuses inode numbers, so any component (name or directory) " +
+            "may belong to an earlier tenant of that inode/slot — this risk compounds across a path's " +
+            "components, so treat path_confidence as the reliability signal, not the path string alone.");
 
+        // Chain-walk each deleted inode's parent links (journal-only) to ext4 root, capped against cycles/corruption.
+        var chains = new Dictionary<long, ChainResult>();
+        foreach (var ino in deleted.Keys)
+            if (childLinks.TryGetValue(ino, out var link) && link.Parent is long p)
+                chains[ino] = WalkJournalChain(p, link.Name, dirParent, childLinks);
+
+        // Directories where the journal chain ran dry — resolve these against the live mounted tree, if any.
+        var wanted = new HashSet<long>(chains.Values.Where(c => !c.Complete && c.StuckAt.HasValue).Select(c => c.StuckAt!.Value));
+        bool liveTreeAttempted = wanted.Count > 0;
+        var liveMatches = liveTreeAttempted
+            ? ResolveDirectoriesAgainstLiveTree(context, moduleId, wanted)
+            : new Dictionary<long, List<string>>();
+
+        int nJournal = 0, nLiveMatched = 0, nLiveExistsNow = 0, nPartial = 0, nNameOnly = 0, nNone = 0, nRejected = 0;
         foreach (var (ino, inode) in deleted)
         {
             if (facts.Count >= FactCap) break;
-            names.TryGetValue(ino, out var name);
-            facts.Add(ToFact(moduleId, ino, name, inode));
+            childLinks.TryGetValue(ino, out var link);
+            var (fullPath, confidence, note, existsNow) = ComputePath(ino, childLinks, chains, liveMatches, liveTreeAttempted);
+            switch (confidence)
+            {
+                case "complete_journal": nJournal++; break;
+                case "complete_live_matched": nLiveMatched++; if (existsNow == "true") nLiveExistsNow++; break;
+                case "partial": nPartial++; break;
+                case "name_only": nNameOnly++; break;
+                case "rejected_impossible": nRejected++; break;
+                default: nNone++; break;
+            }
+            facts.Add(ToFact(moduleId, ino, link.Name, inode, fullPath, confidence, note, existsNow));
         }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"ext4 path recovery: of {deleted.Count} recovered inode(s) — {nJournal} reached ext4 root from " +
+            $"journal evidence alone (path_confidence=complete_journal); {nLiveMatched} were completed by " +
+            $"matching a directory INODE NUMBER against the live filesystem (path_confidence=complete_live_matched) " +
+            $"— of those, {nLiveExistsNow} full paths currently exist on disk right now, which this build CANNOT " +
+            "distinguish from a coincidental inode-reuse mismatch (ext4 reuses inode numbers; a live-tree match " +
+            "proves only 'this is who holds that inode NOW', not who held it at deletion time) — treat every " +
+            $"complete_live_matched path as a lead to verify, not a proven location. {nPartial} partial (chain " +
+            $"broke, unknown component marked '?'); {nNameOnly} name only (no parent); {nNone} inode only (no " +
+            $"name); {nRejected} REJECTED as structurally impossible (an assembled path had a live filesystem " +
+            "entry that is not a directory sitting where a directory was required — never reported as a path). " +
+            $"Chain walk to ext4 root inode {RootExt4Inode} capped at {ChainDepthCap} directory levels and " +
+            "guarded against cycles in a corrupt '..' chain.");
     }
 
-    private static Fact ToFact(string moduleId, long ino, string? name, Ext4Inode inode) =>
+    internal readonly record struct ChainResult(List<string> Parts, bool Complete, string? Reason, long? StuckAt);
+
+    /// <summary>Walk journal-derived parent links from a file's parent dir to ext4 root, assembling path
+    /// components. Stops on a cycle/unknown link/depth cap, marking the unresolved prefix "?", never fabricating.</summary>
+    internal static ChainResult WalkJournalChain(long startParent, string leafName,
+        Dictionary<long, long> dirParent, Dictionary<long, (string Name, long? Parent)> childLinks)
+    {
+        var parts = new List<string> { leafName };
+        var visited = new HashSet<long>();
+        long cur = startParent;
+        for (int i = 0; i < ChainDepthCap; i++)
+        {
+            if (cur == RootExt4Inode)
+                return new ChainResult(parts, true, null, null);
+            if (!visited.Add(cur))
+            {
+                parts.Insert(0, "?");
+                return new ChainResult(parts, false, "cycle detected in the '..' parent chain", null);
+            }
+            if (!childLinks.TryGetValue(cur, out var link))
+            {
+                parts.Insert(0, "?");
+                return new ChainResult(parts, false, "directory name not found in the journal", cur);
+            }
+            parts.Insert(0, link.Name);
+            long? parent = dirParent.TryGetValue(cur, out var dp) ? dp : link.Parent;
+            if (parent is null)
+            {
+                parts.Insert(0, "?");
+                return new ChainResult(parts, false, "parent directory not found in the journal", cur);
+            }
+            cur = parent.Value;
+        }
+        parts.Insert(0, "?");
+        return new ChainResult(parts, false, "depth cap reached before ext4 root", cur);
+    }
+
+    /// <summary>Assemble one deleted inode's path from its journal chain, completing against the live
+    /// tree when the chain ran dry. A live-tree match is by inode NUMBER only — it names whoever holds
+    /// that inode NOW, which ext4's inode reuse means may not be who held it at deletion time, so that
+    /// tier is never called "complete" outright and always carries the caveat + path_exists_now.</summary>
+    private static (string? FullPath, string Confidence, string? Note, string? ExistsNow) ComputePath(
+        long ino, Dictionary<long, (string Name, long? Parent)> childLinks,
+        Dictionary<long, ChainResult> chains, Dictionary<long, List<string>> liveMatches, bool liveTreeAttempted)
+    {
+        if (!childLinks.TryGetValue(ino, out var link))
+            return (null, "none", null, null);
+        if (link.Parent is null || !chains.TryGetValue(ino, out var chain))
+            return (null, "name_only", null, null);
+
+        if (chain.Complete)
+        {
+            if (HasImpossibleIntermediate("", chain.Parts))
+                return (null, "rejected_impossible",
+                    "journal-only chain assembled a path where a live filesystem entry sits where a directory " +
+                    "was required and is NOT a directory — the chain mixes mismatched links (likely inode reuse) " +
+                    "and is structurally impossible; not reported as a path", null);
+            var path = "/" + string.Join('/', chain.Parts);
+            return (path, "complete_journal", "source: ext4 jbd2 journal chain to root", ExistsFlag(path));
+        }
+
+        if (chain.StuckAt is long stuck && liveMatches.TryGetValue(stuck, out var candidates))
+        {
+            var distinct = candidates.Distinct().ToList();
+            if (distinct.Count == 1)
+            {
+                var suffix = chain.Parts.Skip(1).ToList(); // drop the "?" placeholder now that it's resolved
+                if (HasImpossibleIntermediate(distinct[0], suffix))
+                    return (null, "rejected_impossible",
+                        $"live-tree match at directory inode {stuck} -> '{distinct[0]}' produced a path where a " +
+                        "live filesystem entry sits where a directory was required and is NOT a directory — " +
+                        "structurally impossible; not reported as a path", null);
+                var path = distinct[0].TrimEnd('/') + "/" + string.Join('/', suffix);
+                var existsNow = ExistsFlag(path);
+                var note = $"source: journal chain + live-filesystem cross-reference (directory inode {stuck} -> " +
+                    $"'{distinct[0]}') — MATCHED BY CURRENT INODE OCCUPANT, not independently verified: ext4 " +
+                    "reuses inode numbers, so this directory link is either the genuine former parent or a " +
+                    "coincidental reuse, and this build cannot tell which. " + (existsNow == "true"
+                        ? "The full path currently exists on disk: EITHER the deleted file was replaced by a " +
+                          "newer file at the same path (common for rewrite-in-place state files), OR the inode " +
+                          "was reused and this name/path pairing is simply wrong — do not assume the file at " +
+                          "this path today is the one that was deleted."
+                        : "The full path does not currently exist, which is consistent with (but not proof of) " +
+                          "a genuine deletion at this location.");
+                return (path, "complete_live_matched", note, existsNow);
+            }
+            return ("/" + string.Join('/', chain.Parts), "partial",
+                $"{chain.Reason}; directory inode {stuck} is AMBIGUOUS on the live filesystem " +
+                $"({distinct.Count} matching paths: {string.Join(", ", distinct)}) — not resolved, to avoid guessing",
+                null);
+        }
+
+        var note2 = liveTreeAttempted
+            ? $"{chain.Reason}; not found on the live filesystem either (may itself be deleted, or outside the scan bound/cap)"
+            : $"{chain.Reason}; live-filesystem completion unavailable for this run (see tier disclosure)";
+        return ("/" + string.Join('/', chain.Parts), "partial", note2, null);
+    }
+
+    /// <summary>True if any component before the leaf, walked from knownGoodPrefix (empty = root), is a
+    /// live filesystem entry that exists and is NOT a directory — mechanically proves the chain is wrong.</summary>
+    internal static bool HasImpossibleIntermediate(string knownGoodPrefix, IReadOnlyList<string> parts)
+    {
+        var cur = knownGoodPrefix.TrimEnd('/');
+        for (int i = 0; i < parts.Count - 1; i++)
+        {
+            if (parts[i] == "?") return false; // unknown component — can't prove impossibility either way
+            cur += "/" + parts[i];
+            if (File.Exists(cur)) return true; // occupied by a non-directory — cannot also be a path segment
+        }
+        return false;
+    }
+
+    private static string ExistsFlag(string path) => (File.Exists(path) || Directory.Exists(path)) ? "true" : "false";
+
+    /// <summary>Resolve directory inodes the journal chain couldn't name against the mounted live tree.
+    /// Bounded/read-only, skips pseudo-fs and other mounts; unavailable (disclosed) for a raw-device target.</summary>
+    private static Dictionary<long, List<string>> ResolveDirectoriesAgainstLiveTree(
+        CollectionContext context, string moduleId, HashSet<long> wanted)
+    {
+        var matches = new Dictionary<long, List<string>>();
+        if (context.TargetPath.StartsWith("/dev/", StringComparison.Ordinal))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "ext4 path recovery: --target is a raw device with nothing mounted — live-filesystem path " +
+                "completion is unavailable for this run; partial journal chains could not be completed.");
+            return matches;
+        }
+        string root;
+        try { root = Path.GetFullPath(context.TargetPath); }
+        catch (Exception ex) when (ex is ArgumentException or PathTooLongException) { return matches; }
+        if (!Directory.Exists(root))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"ext4 path recovery: target '{context.TargetPath}' is not a mounted directory — " +
+                "live-filesystem path completion skipped.");
+            return matches;
+        }
+
+        var otherMounts = new HashSet<string>(ParseMountinfo().Select(r => r.MountPoint), StringComparer.Ordinal);
+        otherMounts.Remove(root);
+        var pseudo = new[] { "/proc", "/sys", "/dev", "/run" };
+        var opts = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+
+        var stack = new Stack<string>();
+        stack.Push(root);
+        int visited = 0;
+        bool capped = false;
+        while (stack.Count > 0)
+        {
+            if (visited >= LiveDirVisitCap) { capped = true; break; }
+            var dir = stack.Pop();
+            visited++;
+            if (TryGetDirInode(dir, out var ino) && wanted.Contains(ino))
+            {
+                if (!matches.TryGetValue(ino, out var list)) matches[ino] = list = new List<string>();
+                list.Add(dir);
+            }
+            IEnumerable<string> children;
+            try { children = Directory.EnumerateDirectories(dir, "*", opts).ToList(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            foreach (var child in children)
+            {
+                if (Array.IndexOf(pseudo, child) >= 0 || otherMounts.Contains(child)) continue;
+                stack.Push(child);
+            }
+        }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"ext4 path recovery: live-filesystem cross-reference visited {visited} director" +
+            (visited == 1 ? "y" : "ies") + $" under '{root}' (cap {LiveDirVisitCap})" +
+            (capped ? " — CAP REACHED, some directories were not visited and some partial paths may not have completed" : "") + ".");
+        return matches;
+    }
+
+    private const int AtFdCwd = -100;
+    private const int AtSymlinkNoFollow = 0x100;
+    private const uint StatxMaskIno = 0x100;
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int statx(int dirfd, string pathname, int flags, uint mask, byte[] buf);
+
+    /// <summary>Read a directory's real inode number via the statx(2) syscall (no managed API exposes
+    /// this). Never throws — an unsupported libc/missing symbol just means no live-tree match for that dir.</summary>
+    private static bool TryGetDirInode(string path, out long ino)
+    {
+        ino = 0;
+        var buf = new byte[256];
+        try
+        {
+            if (statx(AtFdCwd, path, AtSymlinkNoFollow, StatxMaskIno, buf) != 0)
+                return false;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return false; }
+        ino = (long)BitConverter.ToUInt64(buf, 0x20); // stx_ino offset in struct statx (frozen kernel uapi)
+        return true;
+    }
+
+    private static Fact ToFact(string moduleId, long ino, string? name, Ext4Inode inode, string? fullPath, string pathConfidence, string? pathNote, string? pathExistsNow) =>
         new(moduleId, Sub, FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
                 ["inode"] = ino.ToString(),
                 ["file_name"] = name,
+                ["full_path"] = fullPath,
+                ["path_confidence"] = pathConfidence,
+                ["path_note"] = pathNote,
+                // Only meaningful for complete_journal/complete_live_matched — null when full_path is null.
+                ["path_exists_now"] = pathExistsNow,
                 ["is_directory"] = inode.IsDirectory ? "true" : "false",
                 // Full i_mode, file-type bits included — masking to 0xFFF hid whether the slot was a
                 // real file/dir at all, which is the difference between evidence and journal fill.
@@ -304,8 +561,9 @@ internal static class LinuxDeletedCollector
     }
 
     /// <summary>S_IFMT must be one of the seven POSIX file types. 0xF000 (all-ones fill) and 0x0000
-    /// (never-used slot) are not among them, which is exactly what separates an inode from fill.</summary>
-    private static bool IsValidFileType(ushort mode) => (mode & 0xF000) switch
+    /// (never-used slot) are not among them, which is exactly what separates an inode from fill.
+    /// Internal: shared with <see cref="XfsDeletedCollector"/> — same POSIX mode bits, one check.</summary>
+    internal static bool IsValidFileType(ushort mode) => (mode & 0xF000) switch
     {
         0x1000 or 0x2000 or 0x4000 or 0x6000 or 0x8000 or 0xA000 or 0xC000 => true,
         _ => false,
@@ -382,7 +640,7 @@ internal static class LinuxDeletedCollector
             if (inode != 0 && nameLen > 0 && pos + 8 + nameLen <= limit)
             {
                 var name = System.Text.Encoding.UTF8.GetString(block.Slice(pos + 8, nameLen));
-                if (IsPlausibleName(name))
+                if (name is "." or ".." || IsPlausibleName(name)) // "."/".." carry parent-chain evidence, not just filenames
                     result.Add((inode, name, fileType));
             }
             pos += recLen;
@@ -526,7 +784,8 @@ internal static class LinuxDeletedCollector
     private static byte[]? ReadBlock(Stream dev, Ext4Geometry g, long blockNo) =>
         blockNo <= 0 ? null : ReadAt(dev, blockNo * g.BlockSize, g.BlockSize);
 
-    private static byte[]? ReadAt(Stream s, long offset, int count)
+    /// <summary>Bounded, exception-safe raw read. Internal: shared with <see cref="XfsDeletedCollector"/>.</summary>
+    internal static byte[]? ReadAt(Stream s, long offset, int count)
     {
         try
         {
@@ -544,10 +803,11 @@ internal static class LinuxDeletedCollector
         catch (Exception ex) when (ex is IOException or ArgumentException) { return null; }
     }
 
-    /// <summary>Resolve a --target (a block device, or a path on a mounted ext4 volume) to the block
+    /// <summary>Resolve a --target (a block device, or a path on a mounted volume) to the block
     /// device node by longest-mountpoint match in /proc/self/mountinfo. Returns null if unresolvable.
-    /// Also reports the mounted fstype (null for a raw /dev/... target with no mountinfo row).</summary>
-    private static string? ResolveBlockDevice(string target, out string? fsType)
+    /// Also reports the mounted fstype (null for a raw /dev/... target with no mountinfo row).
+    /// Internal: shared with <see cref="XfsDeletedCollector"/> — do not duplicate.</summary>
+    internal static string? ResolveBlockDevice(string target, out string? fsType)
     {
         fsType = null;
         if (target.StartsWith("/dev/", StringComparison.Ordinal))
@@ -556,11 +816,28 @@ internal static class LinuxDeletedCollector
         try { real = Path.GetFullPath(target); }
         catch { return null; }
 
+        string? best = null; int bestLen = -1; string? bestFsType = null;
+        foreach (var (mountPoint, fst, dev) in ParseMountinfo())
+        {
+            if ((real == mountPoint || real.StartsWith(mountPoint.TrimEnd('/') + "/", StringComparison.Ordinal))
+                && mountPoint.Length > bestLen && dev.StartsWith("/dev/", StringComparison.Ordinal))
+            {
+                best = dev; bestLen = mountPoint.Length; bestFsType = fst;
+            }
+        }
+        fsType = bestFsType;
+        return best;
+    }
+
+    /// <summary>Parse /proc/self/mountinfo rows as (mountpoint, fstype, device). Shared by
+    /// <see cref="ResolveBlockDevice"/> and the live-tree path-completion mount-boundary check.</summary>
+    private static List<(string MountPoint, string FsType, string Device)> ParseMountinfo()
+    {
         string[] lines;
         try { lines = File.ReadAllLines("/proc/self/mountinfo"); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(); }
 
-        string? best = null; int bestLen = -1; string? bestFsType = null;
+        var rows = new List<(string, string, string)>();
         foreach (var line in lines)
         {
             // mountinfo: "... <mountpoint> ... - <fstype> <device> ..."; split on the " - " separator.
@@ -569,19 +846,13 @@ internal static class LinuxDeletedCollector
             var pre = line[..sep].Split(' ');
             var post = line[(sep + 3)..].Split(' ');
             if (pre.Length < 5 || post.Length < 2) continue;
-            var mountPoint = pre[4];
-            var dev = post[1];
-            if ((real == mountPoint || real.StartsWith(mountPoint.TrimEnd('/') + "/", StringComparison.Ordinal))
-                && mountPoint.Length > bestLen && dev.StartsWith("/dev/", StringComparison.Ordinal))
-            {
-                best = dev; bestLen = mountPoint.Length; bestFsType = post[0];
-            }
+            rows.Add((pre[4], post[0], post[1]));
         }
-        fsType = bestFsType;
-        return best;
+        return rows;
     }
 
-    private static bool IsPlausibleName(string name)
+    /// <summary>Internal: shared with <see cref="XfsDeletedCollector"/>'s XDB3/XDD3 name recovery.</summary>
+    internal static bool IsPlausibleName(string name)
     {
         if (name.Length == 0 || name is "." or "..") return false;
         foreach (var c in name)
@@ -589,6 +860,6 @@ internal static class LinuxDeletedCollector
         return true;
     }
 
-    private static string? UnixIso(uint seconds) =>
+    internal static string? UnixIso(uint seconds) =>
         seconds == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime.ToString("O");
 }

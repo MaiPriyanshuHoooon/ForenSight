@@ -15,7 +15,8 @@ namespace ForenSight.Modules.Crossplatform;
 ///
 /// COLLECTOR-type: emits FACTS only (no scoring/severity — the analyzer layer owns that, §6). Both
 /// sub-collectors are internally OS-gated and called unconditionally here, same as OsMetricsModule's
-/// per-OS routing.
+/// per-OS routing. Linux also gets <see cref="XfsDeletedCollector"/> (XFS log + AGI unlinked list,
+/// amends §6 alongside the ext4 jbd2 tier — docs/gateways/deleted-file-recovery-xfs-btrfs-amendment.md).
 /// </summary>
 public sealed class DeletedFileRecoveryModule : ICollectorModule
 {
@@ -59,6 +60,7 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         RunTier("Trash/Recycle Bin", () => RecycleTrashCollector.Collect(Id, context, cancellationToken)); // all OS
         RunTier("NTFS $MFT", () => MftDeletedCollector.Collect(Id, context, cancellationToken));            // Windows
         RunTier("ext4 journal", () => LinuxDeletedCollector.Collect(Id, context, cancellationToken));       // Linux
+        RunTier("XFS log", () => XfsDeletedCollector.Collect(Id, context, cancellationToken));               // Linux
 
         // APFS tier is genuinely async (diskutil folder-resolve + opt-in mount-and-diff) — same
         // per-tier isolation as RunTier, just with an async try/catch since it truly awaits.

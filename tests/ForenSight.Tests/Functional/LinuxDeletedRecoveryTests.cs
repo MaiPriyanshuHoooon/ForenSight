@@ -210,6 +210,110 @@ public sealed class LinuxDeletedRecoveryTests
     }
 
     [Fact]
+    public void Parses_directory_block_dot_and_dotdot_for_parent_chain_evidence()
+    {
+        var block = new byte[64];
+        WriteDirEntry(block.AsSpan(0), inode: 50, recLen: 12, fileType: 2, name: ".");
+        WriteDirEntry(block.AsSpan(12), inode: 2, recLen: 12, fileType: 2, name: "..");
+        WriteDirEntry(block.AsSpan(24), inode: 60, recLen: 16, fileType: 1, name: "leaf.txt");
+
+        var entries = LinuxDeletedCollector.ParseDirBlock(block, 64);
+        Assert.Contains((50L, ".", (byte)2), entries);
+        Assert.Contains((2L, "..", (byte)2), entries);
+        Assert.Contains((60L, "leaf.txt", (byte)1), entries);
+    }
+
+    [Fact]
+    public void Chain_walk_assembles_a_multi_level_path_to_root()
+    {
+        // dir 4 ("home") -> dir 3 ("priyanshu") -> dir 2 (root, ext4 inode 2)
+        var childLinks = new Dictionary<long, (string Name, long? Parent)>
+        {
+            [4] = ("home", 2),
+            [3] = ("priyanshu", 4),
+        };
+        var dirParent = new Dictionary<long, long>();
+
+        var result = LinuxDeletedCollector.WalkJournalChain(3, "note.txt", dirParent, childLinks);
+        Assert.True(result.Complete);
+        Assert.Equal(new[] { "home", "priyanshu", "note.txt" }, result.Parts);
+    }
+
+    [Fact]
+    public void Chain_walk_terminates_on_a_cycle_in_the_dotdot_chain()
+    {
+        // dir 10's parent is dir 11, and dir 11's parent loops back to dir 10 — hostile/corrupt.
+        var childLinks = new Dictionary<long, (string Name, long? Parent)>
+        {
+            [10] = ("a", 11),
+            [11] = ("b", 10),
+        };
+        var dirParent = new Dictionary<long, long>();
+
+        var result = LinuxDeletedCollector.WalkJournalChain(10, "leaf.txt", dirParent, childLinks);
+        Assert.False(result.Complete);
+        Assert.Contains("cycle", result.Reason);
+        Assert.Equal("?", result.Parts[0]); // unresolved prefix marked, never fabricated
+    }
+
+    [Fact]
+    public void Chain_walk_is_partial_not_complete_when_the_chain_breaks()
+    {
+        // dir 7's parent (dir 8) is referenced but never itself journaled — no entry for 8 anywhere.
+        var childLinks = new Dictionary<long, (string Name, long? Parent)>
+        {
+            [7] = ("Downloads", 8),
+        };
+        var dirParent = new Dictionary<long, long>();
+
+        var result = LinuxDeletedCollector.WalkJournalChain(7, "file.txt", dirParent, childLinks);
+        Assert.False(result.Complete);
+        Assert.Equal(8, result.StuckAt);
+        Assert.Equal(new[] { "?", "Downloads", "file.txt" }, result.Parts);
+    }
+
+    [Fact]
+    public void Chain_walk_respects_the_depth_cap_and_never_infinite_loops()
+    {
+        // A long but non-cyclic chain of 100 distinct directories, each pointing further up — deeper
+        // than the depth cap, so the walk must stop and disclose rather than exhaust the journal.
+        var childLinks = new Dictionary<long, (string Name, long? Parent)>();
+        for (long i = 100; i < 200; i++)
+            childLinks[i] = ($"d{i}", i + 1); // never reaches root inode 2
+        var dirParent = new Dictionary<long, long>();
+
+        var result = LinuxDeletedCollector.WalkJournalChain(100, "leaf.txt", dirParent, childLinks);
+        Assert.False(result.Complete);
+        Assert.Contains("depth cap", result.Reason);
+        Assert.Equal("?", result.Parts[0]);
+    }
+
+    [Fact]
+    public void Impossible_intermediate_component_is_detected_when_a_live_file_occupies_a_directory_slot()
+    {
+        // Real-host bug: a live-tree match by inode number can splice in a suffix where one "directory"
+        // component is actually a live FILE — that chain is structurally impossible, never "complete".
+        var tmp = Path.GetTempPath();
+        var fileName = "forensight-impossible-test-" + Guid.NewGuid().ToString("N");
+        var filePath = Path.Combine(tmp, fileName);
+        File.WriteAllText(filePath, "not a directory");
+        try
+        {
+            Assert.True(LinuxDeletedCollector.HasImpossibleIntermediate(tmp, new[] { fileName, "leaf.txt" }));
+        }
+        finally { File.Delete(filePath); }
+    }
+
+    [Fact]
+    public void Possible_chain_with_only_nonexistent_or_unknown_components_is_not_flagged_impossible()
+    {
+        var tmp = Path.GetTempPath();
+        // "does-not-exist-..." is absent (not provably wrong); "?" is an unresolved marker (unprovable either way).
+        Assert.False(LinuxDeletedCollector.HasImpossibleIntermediate(tmp, new[] { "does-not-exist-" + Guid.NewGuid().ToString("N"), "leaf.txt" }));
+        Assert.False(LinuxDeletedCollector.HasImpossibleIntermediate("", new[] { "?", "somedir", "leaf.txt" }));
+    }
+
+    [Fact]
     public void Parses_jbd2_descriptor_tags_big_endian()
     {
         var block = new byte[4096];
