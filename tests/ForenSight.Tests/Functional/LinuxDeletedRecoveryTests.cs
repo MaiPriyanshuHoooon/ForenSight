@@ -234,7 +234,7 @@ public sealed class LinuxDeletedRecoveryTests
         };
         var dirParent = new Dictionary<long, long>();
 
-        var result = LinuxDeletedCollector.WalkJournalChain(3, "note.txt", dirParent, childLinks);
+        var result = LinuxDeletedCollector.WalkJournalChain(2, 3, "note.txt", dirParent, childLinks);
         Assert.True(result.Complete);
         Assert.Equal(new[] { "home", "priyanshu", "note.txt" }, result.Parts);
     }
@@ -250,7 +250,7 @@ public sealed class LinuxDeletedRecoveryTests
         };
         var dirParent = new Dictionary<long, long>();
 
-        var result = LinuxDeletedCollector.WalkJournalChain(10, "leaf.txt", dirParent, childLinks);
+        var result = LinuxDeletedCollector.WalkJournalChain(2, 10, "leaf.txt", dirParent, childLinks);
         Assert.False(result.Complete);
         Assert.Contains("cycle", result.Reason);
         Assert.Equal("?", result.Parts[0]); // unresolved prefix marked, never fabricated
@@ -266,7 +266,7 @@ public sealed class LinuxDeletedRecoveryTests
         };
         var dirParent = new Dictionary<long, long>();
 
-        var result = LinuxDeletedCollector.WalkJournalChain(7, "file.txt", dirParent, childLinks);
+        var result = LinuxDeletedCollector.WalkJournalChain(2, 7, "file.txt", dirParent, childLinks);
         Assert.False(result.Complete);
         Assert.Equal(8, result.StuckAt);
         Assert.Equal(new[] { "?", "Downloads", "file.txt" }, result.Parts);
@@ -282,7 +282,7 @@ public sealed class LinuxDeletedRecoveryTests
             childLinks[i] = ($"d{i}", i + 1); // never reaches root inode 2
         var dirParent = new Dictionary<long, long>();
 
-        var result = LinuxDeletedCollector.WalkJournalChain(100, "leaf.txt", dirParent, childLinks);
+        var result = LinuxDeletedCollector.WalkJournalChain(2, 100, "leaf.txt", dirParent, childLinks);
         Assert.False(result.Complete);
         Assert.Contains("depth cap", result.Reason);
         Assert.Equal("?", result.Parts[0]);

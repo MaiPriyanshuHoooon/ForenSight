@@ -46,6 +46,7 @@ internal static class XfsDeletedCollector
     private const int MaxAgWalked = 100_000;                     // bound a hostile/corrupt sb_agcount
     private const int MaxUnlinkedChain = 64;                     // bound a corrupt/cyclic unlinked-bucket chain
     private const int MaxInlineExtents = 32;                     // bound a hostile/corrupt di_nextents
+    private const int MaxLiteralAreaBytes = 2048 - InodeCoreV3Size; // ceiling: the largest legal inode size this tier allows
 
     public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context, CancellationToken ct)
     {
@@ -108,9 +109,12 @@ internal static class XfsDeletedCollector
 
         var deleted = new Dictionary<ulong, XfsInodeCore>();   // ino → recovered core (log tier)
         var unlinkedDeleted = new Dictionary<ulong, XfsInodeCore>(); // ino → recovered core (AGI tier)
-        var names = new Dictionary<ulong, string>();            // ino → recovered filename (best-effort)
+        var names = new Dictionary<ulong, string>();            // ino → recovered filename (shortform + XDB3/XDD3)
+        var childLinks = new Dictionary<long, (string Name, long? Parent)>(); // shortform-sourced only: ino → (name, owning-dir ino)
+        var dirParent = new Dictionary<long, long>();           // shortform-sourced only: dir ino → its parent ino
         long liveInodesSeen = 0;       // magic+version+legal-type, but nlink != 0 — a normal journaled write, not a deletion
         long structurallyInvalid = 0;  // magic/version matched but everything else says "not a real inode" — coincidental/corrupt
+        long namesFromShortform = 0, shortformRejected = 0, namesFromBlockDir = 0;
 
         if (g.LogStartBlock == 0)
         {
@@ -121,10 +125,48 @@ internal static class XfsDeletedCollector
         }
         else
         {
-            WalkLog(dev, g, facts, names, deleted, ref liveInodesSeen, ref structurallyInvalid, ct);
+            WalkLog(dev, g, facts, names, deleted, childLinks, dirParent, ref liveInodesSeen, ref structurallyInvalid,
+                ref namesFromShortform, ref shortformRejected, ref namesFromBlockDir, ct);
         }
 
         WalkAgiUnlinkedLists(dev, g, unlinkedDeleted, ref structurallyInvalid, ct);
+
+        // Path reconstruction (shortform-sourced names only — XDB3/XDD3 carries no owning-directory
+        // reference, so those names can never gain a parent chain in this build).
+        var paths = new Dictionary<ulong, (string? Path, string Confidence, string? Note)>();
+        int pathComplete = 0, pathPartial = 0, pathRejected = 0, nameOnlyNoParent = 0;
+        foreach (var ino in deleted.Keys)
+        {
+            if (!names.TryGetValue(ino, out var name)) continue; // no name at all → "none", the default below
+            if (!childLinks.TryGetValue((long)ino, out var link) || link.Parent is not long parentIno)
+            {
+                nameOnlyNoParent++;
+                paths[ino] = (null, "name_only",
+                    "name came from XDB3/XDD3 block-form directory data, which carries no owning-directory " +
+                    "reference in this build, so no parent chain is available");
+                continue;
+            }
+            var chain = LinuxDeletedCollector.WalkJournalChain((long)g.RootIno, parentIno, name, dirParent, childLinks);
+            if (chain.Complete && LinuxDeletedCollector.HasImpossibleIntermediate("", chain.Parts))
+            {
+                pathRejected++;
+                paths[ino] = (null, "rejected_impossible",
+                    "assembled path collides with a live filesystem entry that is not a directory where one was " +
+                    "required — structurally impossible (likely inode reuse); not reported as a path");
+            }
+            else if (chain.Complete)
+            {
+                pathComplete++;
+                paths[ino] = ("/" + string.Join('/', chain.Parts), "complete_journal",
+                    "source: XFS shortform parent chain to the superblock root inode");
+            }
+            else
+            {
+                pathPartial++;
+                paths[ino] = ("/" + string.Join('/', chain.Parts), "partial",
+                    chain.Reason + " — live-filesystem cross-reference is not implemented for XFS in this build");
+            }
+        }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"XFS recovery: {deleted.Count} deleted inode(s) recovered from the internal log; " +
@@ -134,9 +176,26 @@ internal static class XfsDeletedCollector
             "failed mode/format/size/timestamp validation and were REJECTED as coincidental or corrupt bytes, " +
             "not reported — the same fabricated-evidence risk the ext4 tier's 0xFF-fill bug taught us to guard " +
             "against. Accepted only slots with a legal POSIX file type, links_count 0, a legal di_format, a " +
-            "non-negative plausible size, and plausible MACB timestamps. Filenames are re-linked best-effort " +
-            "from journaled XDB3/XDD3 directory blocks and may belong to an earlier tenant of a reused inode " +
-            "number. CONTENT: format-2 (extents) files are metadata-only — XFS frees extents on unlink, same " +
+            "non-negative plausible size, and plausible MACB timestamps. " +
+            $"NAME RECOVERY parses TWO directory layouts: shortform (xfs_dir2_sf — entries inline in a live " +
+            $"or deleted directory's own inode; {namesFromShortform} name(s) recovered this way, " +
+            $"{shortformRejected} candidate entries REJECTED for a truncated/implausible namelen, an embedded " +
+            "NUL/'/', or a zero inode number) and block-form (XDB3/XDD3-tagged directory data blocks in the " +
+            $"log; {namesFromBlockDir} name(s) recovered this way — these carry NO owning-directory reference, " +
+            "so they get path_confidence=name_only, never a reconstructed path). NOT parsed: leaf-form/node-" +
+            "form (B+tree-indexed) directories — a real directory that outgrew shortform falls back to those " +
+            $"and is invisible to this build. {deleted.Count - names.Keys.Count(k => deleted.ContainsKey(k))} " +
+            "of the log-tier deleted inode(s) above have NO recovered name — this means 'not reachable by " +
+            "this build' (the retained log window never carried that directory's entry, or it lived in an " +
+            "unparsed leaf/node-form directory), NEVER 'the file had no name'. Any recovered name may still " +
+            "belong to an earlier tenant of a reused inode number, same caveat as the ext4 tier. " +
+            $"PATH RECONSTRUCTION (shortform-sourced names only): {pathComplete} reached the superblock root " +
+            $"inode {g.RootIno} from journal evidence alone (path_confidence=complete_journal); {pathPartial} " +
+            $"partial (chain broke — depth cap, cycle, or an ancestor directory's shortform entry was never " +
+            $"journaled); {pathRejected} REJECTED as structurally impossible; {nameOnlyNoParent} name-only (no " +
+            "parent context available). Unlike the ext4 tier, XFS partial chains are NOT cross-referenced " +
+            "against the live filesystem in this build — a deferred, disclosed ceiling, not a silent gap. " +
+            "CONTENT: format-2 (extents) files are metadata-only — XFS frees extents on unlink, same " +
             "ceiling as the ext4 tier; this report must not be read as \"these files can be carved back\". " +
             "Format-1 (local/inline) small files may still carry content bytes in the captured inode blob — " +
             "presence is disclosed as a fact, not extracted. NOTE (verified on a real host): a normally-" +
@@ -150,19 +209,23 @@ internal static class XfsDeletedCollector
         {
             if (facts.Count >= FactCap) break;
             names.TryGetValue(ino, out var name);
-            facts.Add(ToFact(moduleId, ino, name, core, g, "XFS internal log (pre-unlink inode-core image)"));
+            var (path, confidence, note) = paths.TryGetValue(ino, out var p) ? p : (null, "none", null);
+            facts.Add(ToFact(moduleId, ino, name, core, g, "XFS internal log (pre-unlink inode-core image)", path, confidence, note));
         }
         foreach (var (ino, core) in unlinkedDeleted)
         {
             if (facts.Count >= FactCap) break;
             if (deleted.ContainsKey(ino)) continue; // already reported from the log tier
             names.TryGetValue(ino, out var name);
-            facts.Add(ToFact(moduleId, ino, name, core, g, "XFS AGI unlinked list (unlinked while still open)"));
+            facts.Add(ToFact(moduleId, ino, name, core, g, "XFS AGI unlinked list (unlinked while still open)",
+                null, "not_attempted", "path reconstruction is only attempted for the internal-log tier in this build"));
         }
     }
 
     private static void WalkLog(Stream dev, XfsGeometry g, List<Fact> facts, Dictionary<ulong, string> names,
-        Dictionary<ulong, XfsInodeCore> deleted, ref long liveInodesSeen, ref long structurallyInvalid, CancellationToken ct)
+        Dictionary<ulong, XfsInodeCore> deleted, Dictionary<long, (string Name, long? Parent)> childLinks,
+        Dictionary<long, long> dirParent, ref long liveInodesSeen, ref long structurallyInvalid,
+        ref long namesFromShortform, ref long shortformRejected, ref long namesFromBlockDir, CancellationToken ct)
     {
         long logStartByte = (long)g.LogStartBlock * g.BlockSize;
         long logRegionLen = Math.Min(g.LogBlocks * (long)g.BlockSize, MaxLogRegionBytes);
@@ -198,8 +261,9 @@ internal static class XfsDeletedCollector
                 // bytes, which is why ScanForDirBlocks stays big-endian.
                 bool le = hdr.Length >= 304 && BinaryPrimitives.ReadUInt32BigEndian(hdr.AsSpan(300)) == XlogFmtLinuxLe;
                 if (le)
-                    ScanForInodeCores(data, g, names, deleted, ref liveInodesSeen, ref structurallyInvalid);
-                ScanForDirBlocks(data, names);
+                    ScanForInodeCores(data, g, names, deleted, childLinks, dirParent, ref liveInodesSeen,
+                        ref structurallyInvalid, ref namesFromShortform, ref shortformRejected);
+                ScanForDirBlocks(data, names, ref namesFromBlockDir);
             }
             pos += (long)Bb + (long)dataBbs * Bb;
         }
@@ -223,7 +287,9 @@ internal static class XfsDeletedCollector
     }
 
     private static void ScanForInodeCores(byte[] data, XfsGeometry g, Dictionary<ulong, string> names,
-        Dictionary<ulong, XfsInodeCore> deleted, ref long liveInodesSeen, ref long structurallyInvalid)
+        Dictionary<ulong, XfsInodeCore> deleted, Dictionary<long, (string Name, long? Parent)> childLinks,
+        Dictionary<long, long> dirParent, ref long liveInodesSeen, ref long structurallyInvalid,
+        ref long namesFromShortform, ref long shortformRejected)
     {
         for (int i = 0; i + InodeCoreV3Size <= data.Length; i++)
         {
@@ -237,6 +303,11 @@ internal static class XfsDeletedCollector
                 structurallyInvalid++;
                 continue;
             }
+            // Shortform directory entries live in the OWNING directory's own inode — harvest regardless of
+            // whether that directory itself is live or deleted, since it's names of its (possibly deleted)
+            // children we're after, not the directory's own status.
+            if (core.IsDirectory && core.Format == 1)
+                HarvestShortformDirNames(data, i, core, names, childLinks, dirParent, ref namesFromShortform, ref shortformRejected);
             if (core.Nlink != 0)
             {
                 liveInodesSeen++;
@@ -248,32 +319,78 @@ internal static class XfsDeletedCollector
         }
     }
 
-    private static void ScanForDirBlocks(byte[] data, Dictionary<ulong, string> names)
+    // di_forkoff (byte 82 of the core) caps the data fork's literal area at forkoff*8 bytes when an
+    // attribute fork follows; 0 means the data fork owns the whole remaining literal area. The inode
+    // core and its data-fork literal area are logged as SEPARATE xlog iovec regions, each wrapped in its
+    // own 12-byte xlog_op_header — verified on the real host (the 12 bytes right after the core decode
+    // as a plausible op_header: oh_len there equalled di_size rounded up to 4 bytes, every time).
+    private const int InodeDataForkOpHeaderGap = 12;
+
+    private static void HarvestShortformDirNames(byte[] data, int i, XfsInodeCore core, Dictionary<ulong, string> names,
+        Dictionary<long, (string Name, long? Parent)> childLinks, Dictionary<long, long> dirParent,
+        ref long namesFromShortform, ref long shortformRejected)
+    {
+        int forkOff = data[i + 82];
+        int litStart = i + InodeCoreV3Size + InodeDataForkOpHeaderGap;
+        int litLen = Math.Min(data.Length - litStart, forkOff != 0 ? forkOff * 8 : MaxLiteralAreaBytes);
+        if (litLen <= 0) return;
+        var sf = ParseShortformDir(data.AsSpan(litStart, litLen));
+        if (sf is null) return;
+        shortformRejected += sf.Value.Rejected;
+        foreach (var entry in sf.Value.Entries)
+        {
+            if (!names.ContainsKey(entry.Ino)) { names[entry.Ino] = entry.Name; namesFromShortform++; }
+            if (!childLinks.ContainsKey((long)entry.Ino))
+                childLinks[(long)entry.Ino] = (entry.Name, (long)core.Ino);
+        }
+        if (sf.Value.Parent != 0 && !dirParent.ContainsKey((long)core.Ino))
+            dirParent[(long)core.Ino] = (long)sf.Value.Parent;
+    }
+
+    private static void ScanForDirBlocks(byte[] data, Dictionary<ulong, string> names, ref long namesFromBlockDir)
     {
         // XDB3 (single-block dir) / XDD3 (multi-block dir data block) — best-effort name re-linking,
-        // same posture as the ext4 tier's journaled-directory-block harvest.
+        // same posture as the ext4 tier's journaled-directory-block harvest. No owning-directory
+        // reference is available here (unlike shortform), so these names get no parent chain.
         for (int i = 0; i + 4 <= data.Length; i++)
         {
             uint magic = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(i));
             if (magic != 0x58444233 && magic != 0x58444433) // "XDB3", "XDD3"
                 continue;
-            const int HdrSize = 48; // xfs_dir3_blk_hdr: magic+crc+blkno+lsn+uuid+owner
-            int pos = i + HdrSize;
             int limit = Math.Min(data.Length, i + 4096); // one dir block's worth, bounded
-            while (pos + 11 <= limit)
+            foreach (var (ino, name) in ParseDataBlockEntries(data.AsSpan(i, limit - i)))
             {
-                ulong ino = BinaryPrimitives.ReadUInt64BigEndian(data.AsSpan(pos));
-                int nameLen = data[pos + 8];
-                if (nameLen == 0 || nameLen > 255 || pos + 9 + nameLen + 1 > limit)
-                    break; // unallocated-entry marker or out of room — stop, don't misread padding as an entry
-                var name = System.Text.Encoding.UTF8.GetString(data, pos + 9, nameLen);
-                if (ino > 0 && LinuxDeletedCollector.IsPlausibleName(name) && !names.ContainsKey(ino))
-                    names[ino] = name;
-                int entSize = ((8 + 1 + nameLen + 1 + 2) + 7) & ~7; // ino+namelen+name+ftype+tag, 8-byte rounded
-                if (entSize <= 0) break;
-                pos += entSize;
+                if (!names.ContainsKey(ino)) { names[ino] = name; namesFromBlockDir++; }
             }
         }
+    }
+
+    internal readonly record struct DataBlockEntry(ulong Ino, string Name);
+
+    // xfs_dir3_data_hdr = xfs_dir3_blk_hdr(48: magic+crc+blkno+lsn+uuid+owner) + bestfree[3](12) = 60,
+    // verified on a real host (owner field decoded the real owning directory's inode; a coincidental
+    // earlier assumption of 48 silently misaligned every entry). Entries: inumber(8 BE) + namelen(u8) +
+    // name + ftype(1, v5) + tag(2). A REAL, on-disk data block packs entries back-to-back right after the
+    // header — BUT a buffer-type log item only captures the transaction's DIRTY sub-regions (same finding
+    // as the AGI tier's docstring), so a journal-captured block can have unrelated/stale bytes sitting
+    // between the header and the first entry that actually changed. So this scans byte-by-byte for
+    // anywhere a structurally plausible entry starts, rather than trusting a fixed stride from offset 60 —
+    // verified on a real host (found a real 'beta'/'BIG-DELETED.bin' pair starting 36 bytes past offset 60).
+    internal static IReadOnlyList<DataBlockEntry> ParseDataBlockEntries(ReadOnlySpan<byte> block)
+    {
+        const int HdrSize = 60;
+        var result = new List<DataBlockEntry>();
+        for (int pos = HdrSize; pos + 9 <= block.Length; pos++)
+        {
+            ulong ino = BinaryPrimitives.ReadUInt64BigEndian(block[pos..]);
+            if (ino == 0) continue;
+            int nameLen = block[pos + 8];
+            if (nameLen == 0 || nameLen > 255 || pos + 9 + nameLen > block.Length) continue;
+            var name = System.Text.Encoding.UTF8.GetString(block.Slice(pos + 9, nameLen));
+            if (LinuxDeletedCollector.IsPlausibleName(name))
+                result.Add(new DataBlockEntry(ino, name));
+        }
+        return result;
     }
 
     /// <summary>Walk every AG's on-disk AGI unlinked buckets. Reads the FINAL, fully-written-back block
@@ -338,7 +455,8 @@ internal static class XfsDeletedCollector
         }
     }
 
-    private static Fact ToFact(string moduleId, ulong ino, string? name, XfsInodeCore core, XfsGeometry g, string source)
+    private static Fact ToFact(string moduleId, ulong ino, string? name, XfsInodeCore core, XfsGeometry g, string source,
+        string? path, string pathConfidence, string? pathNote)
     {
         var extents = core.Format == 2 && core.Extents.Count > 0
             ? string.Join("; ", core.Extents.Select(e => $"blk {e.StartBlock} x{e.BlockCount}"))
@@ -348,6 +466,9 @@ internal static class XfsDeletedCollector
             {
                 ["inode"] = ino.ToString(),
                 ["file_name"] = name,
+                ["full_path"] = path,
+                ["path_confidence"] = pathConfidence,
+                ["path_note"] = pathNote,
                 // mode==0 means the free transaction already wiped the type bits — report unknown, not a fabricated "false".
                 ["is_directory"] = core.Mode == 0 ? null : (core.IsDirectory ? "true" : "false"),
                 ["mode_octal"] = Convert.ToString(core.Mode, 8),
@@ -507,6 +628,49 @@ internal static class XfsDeletedCollector
         }
         return result;
     }
+
+    internal readonly record struct SfDirEntry(ulong Ino, string Name);
+    internal readonly record struct SfDirResult(ulong Parent, IReadOnlyList<SfDirEntry> Entries, int Rejected);
+
+    // xfs_dir2_sf_hdr: count(u8) + i8count(u8) + parent inode (4B if i8count==0 else 8B), then `count`
+    // entries of namelen(u8) + offset(2B, unused here) + name + ftype(1B, v5 always carries it — verified:
+    // mkfs.xfs forces ftype for crc=1) + child inode (same width as parent). Verified byte-for-byte against
+    // a real volume via xfs_db (see the amendment doc). No padding between entries, unlike ext4 dirents.
+    // Inode-number fields (parent + every child) are ALWAYS big-endian, even when this blob was captured
+    // from an LE-tagged log record — verified on the real host: they're raw get_unaligned_be32-style byte
+    // arrays in the kernel, never loaded into a native-endian in-core field the way the surrounding dinode
+    // core's mode/size/nlink are. Unlike ParseInodeCore, there is no littleEndian variant of this struct.
+    internal static SfDirResult? ParseShortformDir(ReadOnlySpan<byte> lit)
+    {
+        if (lit.Length < 6) return null; // shorter than count+i8count+the smallest legal parent field
+        int count = lit[0];
+        int inoWidth = lit[1] != 0 ? 8 : 4;
+        int pos = 2;
+        if (pos + inoWidth > lit.Length) return null;
+        ulong parent = ReadIno(lit, pos, inoWidth);
+        pos += inoWidth;
+
+        var entries = new List<SfDirEntry>();
+        int rejected = 0;
+        for (int e = 0; e < count; e++)
+        {
+            if (pos + 1 > lit.Length) { rejected++; break; } // can't even read namelen — truncated, stop
+            int namelen = lit[pos];
+            if (namelen == 0) { rejected++; break; } // never legal — stop rather than misread what follows
+            int ftypePos = pos + 1 + 2 + namelen; // namelen + offset(2) + name
+            if (ftypePos + 1 + inoWidth > lit.Length) { rejected++; break; } // ftype + inode must also fit
+            var nameBytes = lit.Slice(pos + 3, namelen);
+            ulong childIno = ReadIno(lit, ftypePos + 1, inoWidth);
+            pos = ftypePos + 1 + inoWidth;
+            var name = System.Text.Encoding.UTF8.GetString(nameBytes); // never throws (replacement fallback)
+            if (childIno == 0 || !LinuxDeletedCollector.IsPlausibleName(name)) { rejected++; continue; }
+            entries.Add(new SfDirEntry(childIno, name));
+        }
+        return new SfDirResult(parent, entries, rejected);
+    }
+
+    private static ulong ReadIno(ReadOnlySpan<byte> b, int off, int width) =>
+        width == 8 ? BinaryPrimitives.ReadUInt64BigEndian(b[off..]) : BinaryPrimitives.ReadUInt32BigEndian(b[off..]);
 
     /// <summary>Verified on a real host: XFS's inode-free path zeroes di_mode in the SAME transaction
     /// that sets nlink to 0 (25 of 25 real deletions logged this way — mode 00, not a stale valid type),

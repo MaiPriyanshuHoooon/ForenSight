@@ -214,6 +214,110 @@ public sealed class XfsDeletedRecoveryTests
         Assert.Null(XfsDeletedCollector.XfsTimeIso(0, ParsedGeo()));
     }
 
+    /// <summary>Byte-for-byte replica of a real `evidence` directory dump (`xfs_db -c 'inode 786560' -c
+    /// 'print'` on the seeded VM volume): count=9, i8count=0 (4-byte inode numbers), parent=128
+    /// (the volume's root inode), 9 entries KEEP-01.txt..KEEP-09.txt -> inodes 786561..786569, all
+    /// filetype=1. This is the exact structure the ScanForInodeCores fix now parses.</summary>
+    [Fact]
+    public void Parses_shortform_dir_matching_a_real_host_dump()
+    {
+        var entries = Enumerable.Range(1, 9)
+            .Select(i => ($"KEEP-{i:D2}.txt", (ulong)(786560 + i)))
+            .ToArray();
+        var lit = BuildShortformDir(parent: 128, wide: false, entries);
+
+        var sf = XfsDeletedCollector.ParseShortformDir(lit);
+        Assert.NotNull(sf);
+        Assert.Equal(128UL, sf!.Value.Parent);
+        Assert.Equal(0, sf.Value.Rejected);
+        Assert.Equal(9, sf.Value.Entries.Count);
+        Assert.Equal(("KEEP-01.txt", 786561UL), (sf.Value.Entries[0].Name, sf.Value.Entries[0].Ino));
+        Assert.Equal(("KEEP-09.txt", 786569UL), (sf.Value.Entries[8].Name, sf.Value.Entries[8].Ino));
+    }
+
+    /// <summary>i8count != 0 means EVERY inode number in the dir (parent + all children) is 8 bytes, not
+    /// 4 — the classic misparse the task called out. Uses an inode number that only round-trips correctly
+    /// if the full 8 bytes are read (a 4-byte misread would silently truncate it to something else).</summary>
+    [Fact]
+    public void Parses_wide_8_byte_inode_numbers_when_i8count_is_set()
+    {
+        const ulong bigIno = 0x1_0000_0007UL; // > uint.MaxValue — only survives an 8-byte read intact
+        var lit = BuildShortformDir(parent: 128, wide: true, ("big.txt", bigIno));
+        var sf = XfsDeletedCollector.ParseShortformDir(lit);
+        Assert.NotNull(sf);
+        Assert.Equal(128UL, sf!.Value.Parent);
+        Assert.Equal(bigIno, sf.Value.Entries[0].Ino);
+    }
+
+    [Fact]
+    public void Buffer_shorter_than_the_minimum_header_returns_null()
+    {
+        Assert.Null(XfsDeletedCollector.ParseShortformDir(new byte[4]));
+    }
+
+    [Fact]
+    public void Truncated_entry_list_stops_cleanly_and_counts_a_rejection()
+    {
+        var full = BuildShortformDir(parent: 128, wide: false, ("KEEP-01.txt", 786561), ("KEEP-02.txt", 786562));
+        var truncated = full[..(full.Length - 5)]; // chop mid-second-entry — no exception, no fabricated entry
+        var sf = XfsDeletedCollector.ParseShortformDir(truncated);
+        Assert.NotNull(sf);
+        Assert.Single(sf!.Value.Entries); // only the first, complete entry survives
+        Assert.True(sf.Value.Rejected >= 1);
+    }
+
+    [Theory]
+    [InlineData(0)]      // zero inode number — never a real child
+    public void Zero_inode_number_entry_is_rejected_not_reported(ulong badIno)
+    {
+        var lit = BuildShortformDir(parent: 128, wide: false, ("ghost.txt", badIno));
+        var sf = XfsDeletedCollector.ParseShortformDir(lit);
+        Assert.NotNull(sf);
+        Assert.Empty(sf!.Value.Entries);
+        Assert.Equal(1, sf.Value.Rejected);
+    }
+
+    /// <summary>Same fabricated-evidence class as the ext4 tier's rejection tests: a name with an
+    /// embedded NUL/'/' fails IsPlausibleName and must never surface as a recovered filename.</summary>
+    [Fact]
+    public void Name_with_embedded_slash_is_rejected_not_reported()
+    {
+        var lit = BuildShortformDirRaw(parent: 128, wide: false,
+            (nameBytes: new byte[] { (byte)'a', (byte)'/', (byte)'b' }, ino: 786561));
+        var sf = XfsDeletedCollector.ParseShortformDir(lit);
+        Assert.NotNull(sf);
+        Assert.Empty(sf!.Value.Entries);
+        Assert.Equal(1, sf.Value.Rejected);
+    }
+
+    [Fact]
+    public void Zero_namelen_stops_the_scan_rather_than_misreading_padding()
+    {
+        var lit = new byte[6 + 4]; // hdr (count=1,i8count=0,parent 4B) + one bogus zero-namelen entry start
+        lit[0] = 1; lit[1] = 0;
+        BinaryPrimitives.WriteUInt32BigEndian(lit.AsSpan(2), 128);
+        // lit[6] (namelen) stays 0
+        var sf = XfsDeletedCollector.ParseShortformDir(lit);
+        Assert.NotNull(sf);
+        Assert.Empty(sf!.Value.Entries);
+        Assert.Equal(1, sf.Value.Rejected);
+    }
+
+    /// <summary>Regression test for a real bug: the header was assumed to be xfs_dir3_blk_hdr alone (48
+    /// bytes), but real block-form directory data is xfs_dir3_data_hdr = blk_hdr(48) + bestfree[3](12) =
+    /// 60 — verified byte-for-byte on the seeded VM ('beta's real inode 262272 only decodes at relative
+    /// offset 96 from the XDB3 magic, which requires a 60-byte header). The old 48-byte assumption
+    /// silently found zero names on every real XFS block-form directory.</summary>
+    [Fact]
+    public void Parses_block_form_dir_entries_matching_a_real_host_dump()
+    {
+        var block = BuildDataBlock(("beta", 262272UL, (byte)2), ("BIG-DELETED.bin", 132UL, (byte)1));
+        var entries = XfsDeletedCollector.ParseDataBlockEntries(block);
+        Assert.Equal(2, entries.Count);
+        Assert.Equal((262272UL, "beta"), (entries[0].Ino, entries[0].Name));
+        Assert.Equal((132UL, "BIG-DELETED.bin"), (entries[1].Ino, entries[1].Name));
+    }
+
     [Fact]
     public void Parses_agi_unlinked_bucket_offset_and_empty_sentinel()
     {
@@ -266,6 +370,55 @@ public sealed class XfsDeletedRecoveryTests
     // ---- synthetic-structure builders -----------------------------------------------------------
 
     private const int XfsInodeCoreSize = 176;
+
+    // xfs_dir2_sf_hdr + entries, packed tightly (no padding), matching xfs_db's real-host decode.
+    // Inode-number fields are always big-endian (verified on the real host — see ParseShortformDir).
+    private static byte[] BuildShortformDir(ulong parent, bool wide, params (string Name, ulong Ino)[] entries) =>
+        BuildShortformDirRaw(parent, wide, entries.Select(e => (System.Text.Encoding.UTF8.GetBytes(e.Name), e.Ino)).ToArray());
+
+    private static byte[] BuildShortformDirRaw(ulong parent, bool wide, params (byte[] nameBytes, ulong ino)[] entries)
+    {
+        using var ms = new MemoryStream();
+        ms.WriteByte((byte)entries.Length);
+        ms.WriteByte((byte)(wide ? 1 : 0));
+        WriteIno(ms, parent, wide);
+        foreach (var (nameBytes, ino) in entries)
+        {
+            ms.WriteByte((byte)nameBytes.Length);
+            ms.WriteByte(0); ms.WriteByte(0x60); // offset field, unused by the parser
+            ms.Write(nameBytes);
+            ms.WriteByte(1); // ftype: regular file
+            WriteIno(ms, ino, wide);
+        }
+        return ms.ToArray();
+    }
+
+    private static void WriteIno(Stream s, ulong ino, bool wide)
+    {
+        Span<byte> b = stackalloc byte[8];
+        if (wide) { BinaryPrimitives.WriteUInt64BigEndian(b, ino); s.Write(b); }
+        else { BinaryPrimitives.WriteUInt32BigEndian(b[..4], (uint)ino); s.Write(b[..4]); }
+    }
+
+    // xfs_dir3_data_hdr (60-byte header, contents don't matter to the parser) + entries:
+    // inumber(8 BE) + namelen(u8) + name + ftype(1) + tag(2), padded to an 8-byte entsize.
+    private static byte[] BuildDataBlock(params (string Name, ulong Ino, byte FileType)[] entries)
+    {
+        using var ms = new MemoryStream();
+        ms.Write(new byte[60]); // header, unread by the parser
+        foreach (var (name, ino, ftype) in entries)
+        {
+            var nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
+            int entSize = ((8 + 1 + nameBytes.Length + 1 + 2) + 7) & ~7;
+            var entry = new byte[entSize];
+            BinaryPrimitives.WriteUInt64BigEndian(entry, ino);
+            entry[8] = (byte)nameBytes.Length;
+            nameBytes.CopyTo(entry, 9);
+            entry[9 + nameBytes.Length] = ftype;
+            ms.Write(entry);
+        }
+        return ms.ToArray();
+    }
 
     private static XfsDeletedCollector.XfsGeometry ParsedGeo() =>
         XfsDeletedCollector.ParseSuperblock(BuildSuperblock())!.Value;

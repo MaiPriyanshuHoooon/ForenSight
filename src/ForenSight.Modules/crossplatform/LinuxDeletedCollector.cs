@@ -214,7 +214,7 @@ internal static class LinuxDeletedCollector
         var chains = new Dictionary<long, ChainResult>();
         foreach (var ino in deleted.Keys)
             if (childLinks.TryGetValue(ino, out var link) && link.Parent is long p)
-                chains[ino] = WalkJournalChain(p, link.Name, dirParent, childLinks);
+                chains[ino] = WalkJournalChain(RootExt4Inode, p, link.Name, dirParent, childLinks);
 
         // Directories where the journal chain ran dry — resolve these against the live mounted tree, if any.
         var wanted = new HashSet<long>(chains.Values.Where(c => !c.Complete && c.StuckAt.HasValue).Select(c => c.StuckAt!.Value));
@@ -258,9 +258,11 @@ internal static class LinuxDeletedCollector
 
     internal readonly record struct ChainResult(List<string> Parts, bool Complete, string? Reason, long? StuckAt);
 
-    /// <summary>Walk journal-derived parent links from a file's parent dir to ext4 root, assembling path
-    /// components. Stops on a cycle/unknown link/depth cap, marking the unresolved prefix "?", never fabricating.</summary>
-    internal static ChainResult WalkJournalChain(long startParent, string leafName,
+    /// <summary>Walk journal-derived parent links from a file's parent dir to <paramref name="rootIno"/>,
+    /// assembling path components. Stops on a cycle/unknown link/depth cap, marking the unresolved prefix
+    /// "?", never fabricating. rootIno is a parameter (not the ext4 constant) so XfsDeletedCollector can
+    /// reuse this same walk against its own (superblock-reported) root inode.</summary>
+    internal static ChainResult WalkJournalChain(long rootIno, long startParent, string leafName,
         Dictionary<long, long> dirParent, Dictionary<long, (string Name, long? Parent)> childLinks)
     {
         var parts = new List<string> { leafName };
@@ -268,7 +270,7 @@ internal static class LinuxDeletedCollector
         long cur = startParent;
         for (int i = 0; i < ChainDepthCap; i++)
         {
-            if (cur == RootExt4Inode)
+            if (cur == rootIno)
                 return new ChainResult(parts, true, null, null);
             if (!visited.Add(cur))
             {
