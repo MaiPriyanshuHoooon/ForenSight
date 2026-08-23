@@ -486,12 +486,15 @@ internal static class MacOsMetricsCollector
                     ["password"] = passwords.GetValueOrDefault(ssid),
                     ["security_type"] = h?.SecurityType,
                     ["bssid"] = h?.Bssid,
-                    // Both derived from the JOIN timestamps, so first <= last always holds. AddedAt is
-                    // NOT used for either: it is when the entry reached THIS Mac, which for a
-                    // Cloud-Sync'd network is long after the joins it carries from its origin device.
-                    ["first_connected_utc"] = Iso(h?.EarliestConnectedUtc),
+                    // Normalized cross-OS Wi-Fi timestamps (one schema on Windows/macOS/Linux).
+                    // first_seen_utc = when THIS device first recorded the network: on macOS that is
+                    // AddedAt (the record-creation time — e.g. 2022 for a long-known network, NOT the
+                    // most-recent retained join, which used to be mislabelled "first connected" and
+                    // read as 2026). It is deliberately "seen" not "connected": for a Cloud-Sync'd
+                    // network AddedAt is the sync time, not a join. Windows fills the same column from
+                    // DateCreated (a genuine first connect). The raw macOS joins remain below.
+                    ["first_seen_utc"] = Iso(h?.AddedToThisMacUtc),
                     ["last_connected_utc"] = Iso(h?.LastConnectedUtc),
-                    ["added_to_this_mac_utc"] = Iso(h?.AddedToThisMacUtc),
                     ["connect_mode"] = h?.ConnectMode,
                     ["auto_joined_utc"] = Iso(h?.AutoJoinedUtc),
                     ["user_joined_utc"] = Iso(h?.UserJoinedUtc),
@@ -573,14 +576,15 @@ internal static class MacOsMetricsCollector
                       "or the user chose it, the security type, and the networks seen alongside each one. " +
                       $"Every key present in this host's store: {string.Join(", ", MacWifiKnownNetworks.LastSeenKeys)}. " +
                       "That inventory is listed so the two limits below are checkable against the real schema rather " +
-                      "than taken on trust. LIMIT 1 — 'first_connected_utc' is the EARLIEST CONNECTION THE STORE " +
-                      "STILL EVIDENCES, not provably the first ever: macOS keeps only the most recent system-join " +
-                      "and the most recent user-join per network, so a network joined many times shows the older of " +
-                      "those two and any earlier join is simply gone. It is derived from those joins alone, which is " +
-                      "why it can never post-date 'last_connected_utc'. 'added_to_this_mac_utc' is a SEPARATE, " +
-                      "non-connection event — the moment the entry reached THIS Mac — and for a network synced from " +
-                      "another Apple device ('how it was added' = Cloud Sync) it post-dates that device's joins by up " +
-                      "to 3.1 years on the measured host; it is never used as a connection time. LIMIT 2 — there " +
+                      "than taken on trust. LIMIT 1 — 'first_seen_utc' (the normalized cross-OS column) is macOS's " +
+                      "AddedAt: when this network's record was CREATED on this Mac. It is named 'seen' not " +
+                      "'connected' on purpose — for a network synced from another Apple device ('how it was added' = " +
+                      "Cloud Sync) it is the sync time, not a join, and can post-date that other device's joins by up " +
+                      "to 3.1 years on the measured host. macOS does NOT retain a provable first CONNECTION (the store " +
+                      "keeps only the most recent system-join and user-join, shown as 'auto_joined_utc'/" +
+                      "'user_joined_utc', the later of which is 'last_connected_utc'); it is the earliest signal " +
+                      "available, which is why the old 'first_connected' label — which showed the recent retained join " +
+                      "— was dropped. LIMIT 2 — there " +
                       "is no CONNECTION COUNT: 'channel_observations' is how many channel sightings the OS recorded, " +
                       "which tracks activity loosely but is NOT a number of joins. KNOWN LIMIT: " +
                       "current macOS does NOT retain the access point's BSSID/hardware address in this store, so the " +

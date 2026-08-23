@@ -400,6 +400,12 @@ internal static class LinuxOsMetricsCollector
                     ["password"] = Clean(security?.GetValueOrDefault("psk")),
                     ["network_type"] = Clean(connectionType),
                     ["key_management"] = Clean(security?.GetValueOrDefault("key-mgmt")),
+                    // Normalized cross-OS Wi-Fi timestamps (one schema on Windows/macOS/Linux).
+                    // NetworkManager records only 'timestamp' (last activation), so last_connected_utc
+                    // is populated and first_seen_utc is null — the OS's own store has no first-seen /
+                    // record-creation time, not a collection gap. The report drops the empty column in
+                    // the Linux view; the key stays so all three OSes share one Wi-Fi schema.
+                    ["first_seen_utc"] = null,
                     ["last_connected_utc"] = UnixSecondsToUtc(connection?.GetValueOrDefault("timestamp")),
                     ["profile_uuid"] = Clean(connection?.GetValueOrDefault("uuid")),
                     ["interface"] = Clean(connection?.GetValueOrDefault("interface-name")),
@@ -413,8 +419,9 @@ internal static class LinuxOsMetricsCollector
                 "NetworkManager connection file using root privilege. A profile whose 'psk-flags' tell " +
                 "NetworkManager to keep the secret in the user's login keyring stores NO psk in this file, so " +
                 "an absent password does not mean the network is open. NetworkManager records only " +
-                "'timestamp' — the LAST activation — so there is no first-connected column on Linux: that is " +
-                "an absence in the OS's own store, not a gap in collection.");
+                "'timestamp' — the LAST activation — so 'first_seen_utc' " +
+                "(the normalized cross-OS column) is empty on Linux: that is an absence in the OS's own " +
+                "store, not a gap in collection.");
         return facts;
     }
 

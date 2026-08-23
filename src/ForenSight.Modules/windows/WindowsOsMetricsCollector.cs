@@ -386,9 +386,13 @@ internal static class WindowsOsMetricsCollector
                     ["password"] = ssid is null ? null : wifiKeys.GetValueOrDefault(ssid),
                     ["description"] = Clean(Val(profile, "Description")),
                     ["network_type"] = WindowsOsMetricsParsers.DecodeNameType(Val(profile, "NameType")),
-                    ["first_connected_utc"] = WindowsOsMetricsParsers.SystemTimeToUtc(RawVal(profile, "DateCreated"), biasMinutes),
+                    // Normalized cross-OS Wi-Fi timestamps (one schema on Windows/macOS/Linux).
+                    // first_seen_utc = when THIS device first recorded the network. On Windows that is
+                    // DateCreated, which is a genuine first connection; macOS fills the same column
+                    // from its record-creation time (AddedAt). Same column, no nulls on either OS.
+                    ["first_seen_utc"] = WindowsOsMetricsParsers.SystemTimeToUtc(RawVal(profile, "DateCreated"), biasMinutes),
                     ["last_connected_utc"] = WindowsOsMetricsParsers.SystemTimeToUtc(RawVal(profile, "DateLastConnected"), biasMinutes),
-                    ["first_connected_local"] = WindowsOsMetricsParsers.SystemTimeToLocalString(RawVal(profile, "DateCreated")),
+                    ["first_seen_local"] = WindowsOsMetricsParsers.SystemTimeToLocalString(RawVal(profile, "DateCreated")),
                     ["last_connected_local"] = WindowsOsMetricsParsers.SystemTimeToLocalString(RawVal(profile, "DateLastConnected")),
                     ["profile_guid"] = Clean(profile.KeyName),
                     ["source"] = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles",

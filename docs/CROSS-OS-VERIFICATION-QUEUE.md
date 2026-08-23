@@ -135,6 +135,31 @@ One code path for all OSes, so a failure here is about the **data shape** a coll
 - [ ] Windows verified — date: ______ notes: ______
 - [ ] Linux verified — date: ______ notes: ______
 
+## 7. Wi-Fi timestamp normalization + bplist unsigned-int fix
+
+Two changes made on macOS, both touching the shared Wi-Fi schema; verify the Windows/Linux halves.
+
+**7a — one Wi-Fi timestamp schema across OSes.** Collapsed the old `first_connected_utc` /
+`added_to_this_mac_utc` / `added_to_device_utc` mess into **`first_seen_utc`** (when this device first
+recorded the network) + `last_connected_utc`. macOS fills `first_seen_utc` from AddedAt; Windows from
+`DateCreated`; Linux leaves it null (NetworkManager has only `timestamp`). Windows' local-time copy was
+renamed `first_connected_local` → `first_seen_local`.
+
+| # | OS | What to check | Proof it worked |
+|---|---|---|---|
+| 7.1 | Windows | Saved Wi-Fi table has `first_seen_utc` + `first_seen_local`, NOT `first_connected_*` | column header reads "First Seen"; value equals the profile's DateCreated |
+| 7.2 | Windows | No `added_to_device_utc` column and no empty `first_connected_utc` column | neither appears in report.html or facts.json |
+| 7.3 | Linux | `first_seen_utc` column is absent from the report (all-null, dropped), `last_connected_utc` present | Wi-Fi table shows last-connected only; footprint says first-seen is absent in NM's store |
+| 7.4 | Both | `facts.json` uses the same key names as macOS | `first_seen_utc` / `last_connected_utc` present; no OS-specific spelling |
+
+**7b — bplist 1-byte integers read unsigned.** `BinaryPlist` sign-extended 1/2/4-byte ints; per
+CFBinaryPlist they are unsigned. Symptom was macOS Wi-Fi 5GHz channels 149/153/157 showing as
+-107/-103/-99. **macOS-only parser** (plists are Apple), so no Windows/Linux row — noted here only so
+the channel-value fix is not mistaken for a cross-OS change. Covered by a synthetic unit test.
+
+- [ ] Windows verified — date: ______ notes: ______
+- [ ] Linux verified — date: ______ notes: ______
+
 ## 6. Recently Logged-On Users — known OS gap
 
 Not a verification item; a **parity gap** recorded so it is not mistaken for a bug.
@@ -151,6 +176,9 @@ Closing the Linux side means a new collector, not a tweak. Decide before promisi
 
 ## Not on this list, and why
 
-- **macOS System keychain Wi-Fi passwords** — Gateway approved, not yet built. macOS-only; no VM row.
-- **`--wifi-passwords` on macOS** — interactive by nature, capped at 25 dialogs. Windows (`netsh`) and
-  Linux (`psk`) are non-interactive and uncapped, so rows 1.2/1.7 should just work.
+- **macOS System keychain Wi-Fi passwords** — BUILT (`f65715c`): in-process System.keychain decrypt
+  against SystemKey, no dialogs. macOS-only; no VM row. VERIFIED non-viable on Apple Silicon + FileVault
+  (root cannot read SystemKey — Secure Enclave holds it; degrades + discloses). The readable-SystemKey
+  happy path is unverifiable without an Intel / FileVault-off Mac.
+- **`--wifi-passwords` on macOS** — now non-interactive (in-process decrypt, no cap). Windows (`netsh`)
+  and Linux (`psk`) are non-interactive too, so rows 1.2/1.7 should just work.

@@ -19,7 +19,7 @@ namespace ForenSight.Modules.MacOS;
 /// time, which macOS does not record anywhere. A network joined on another Apple device and synced
 /// over ("AddReason" = Cloud Sync) carries the ORIGINAL device's join timestamps alongside a much
 /// later AddedAt, so AddedAt routinely post-dates the last join by years. Measured on a real host:
-/// 12 of 64 networks, worst case 3.1 years. It is therefore surfaced as `added_to_this_mac_utc`.
+/// 12 of 64 networks, worst case 3.1 years. It is therefore surfaced as `first_seen_utc` (the normalized cross-OS key), named "seen" not "connected" because it is a record-creation event, not a join.
 ///
 /// NOTE ON BSSID: the access point's hardware address is NOT in this store on that host — Apple no
 /// longer retains a `BSSIDList` per known network. It is read when present and left empty otherwise,
