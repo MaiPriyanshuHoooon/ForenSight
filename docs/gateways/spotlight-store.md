@@ -146,12 +146,19 @@ evidence the file existed. That claim has to be made carefully:
 - Spotlight indexes only what it was allowed to index: `.noindex` trees, excluded volumes, and
   paths added to Spotlight Privacy never had a record, so **absence proves nothing**.
 
-## 6. Live Triage vs. Lab Mode
+## 6. Where it slots — Lab tier, no new module id
 
-- **Live Triage:** parse the store, emit records whose path is provably gone, plus every record
-  carrying `kMDItemWhereFroms` download provenance. Bounded by a record cap and a time budget, both
-  disclosed by number when hit.
-- **Lab Mode (`--lab`):** every record with its full decoded attribute set.
+`MacArtifactsLabModule` (`macos.artifacts.lab`) already names Spotlight as the slot a future tier
+would take, beside `FsEventsCollector`. The Spotlight collector goes there as a second sub-collector.
+
+This is deliberate and has two consequences worth stating. First, a whole-volume store parse is a
+heavy deep-parse, exactly the class this codebase already keeps out of the default fast triage pass
+(`--lab` only), so there is **no Live Triage Spotlight tier** — matching the established
+module-id-level Live/Lab boundary rather than inventing a third shape. Second, reusing an existing
+registered module id means **no new entitlement row**, which is the defect that made L4's first run
+return zero facts: an unentitled module is indistinguishable from an empty one.
+
+Bounded by a record cap and a wall-clock budget, both disclosed by number whenever either is hit.
 
 ## 7. Footprint
 
