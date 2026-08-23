@@ -77,11 +77,13 @@ var bitlockerKeyOption = new Option<bool>("--bitlocker-recovery-key")
 var wifiPasswordsOption = new Option<bool>("--wifi-passwords")
 {
     Description = "OPT-IN: read saved Wi-Fi passwords in cleartext (needs elevation, reads a real " +
-                  "secret disclosed in the footprint log + report). Off by default because on macOS it " +
-                  "is INTERACTIVE: /usr/bin/security is not in the Keychain item's ACL, so EVERY saved " +
-                  "network raises an authorization dialog ON THE TARGET MACHINE — 63 dialogs on a " +
-                  "measured real host. Network names, security type, first/last connected and auto-join " +
-                  "need no prompt and are always collected without this flag.",
+                  "secret disclosed in the footprint log + report). Off by default because it decrypts a " +
+                  "credential store. On macOS this is now done by decrypting the System keychain " +
+                  "IN-PROCESS against /private/var/db/SystemKey — no `security` shell-out, so ZERO " +
+                  "authorization dialogs on the target and no per-scan cap (the old path raised one dialog " +
+                  "per network — 63 on a measured host). Windows uses `netsh`, Linux reads the PSK files; " +
+                  "both are non-interactive. Network names, security type, first/last connected and " +
+                  "auto-join need no elevation and are always collected without this flag.",
 };
 var activeNetworkSweepOption = new Option<bool>("--active-network-sweep")
 {

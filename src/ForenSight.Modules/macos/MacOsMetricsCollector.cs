@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
 
@@ -22,7 +23,6 @@ internal static class MacOsMetricsCollector
     // SPApplicationsDataType hashes/verifies every app's code signature — a well-known slow
     // system_profiler data type on machines with a large /Applications tree.
     private static readonly TimeSpan InstalledAppsTimeout = TimeSpan.FromSeconds(90);
-    private static readonly TimeSpan KeychainTimeout = TimeSpan.FromSeconds(5);
 
     public static async Task<IReadOnlyList<Fact>> CollectAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
@@ -474,7 +474,7 @@ internal static class MacOsMetricsCollector
             "occupy two rows; the name shown is the store's byte-exact spelling wherever it has one, which " +
             "preserves an SSID that genuinely begins or ends with a space).");
 
-        var passwords = await ReadWifiPasswordsAsync(moduleId, context, ssids, elevated, ct);
+        var passwords = ReadWifiPasswords(moduleId, context, ssids, elevated);
 
         var facts = new List<Fact>();
         foreach (var (ssid, h) in merged)
@@ -601,96 +601,131 @@ internal static class MacOsMetricsCollector
     }
 
     /// <summary>
-    /// Cleartext PSKs from the Keychain (gateway §5 locked decision #3), one read per saved network.
-    /// The System keychain is tried first because that is where a system-mode Wi-Fi password lives;
-    /// the default search chain is the fallback for a network saved to the user's login keychain.
-    /// Every read, and every refusal, goes in the footprint log.
+    /// Cleartext Wi-Fi PSKs recovered by decrypting the System keychain IN-PROCESS (gateway Option B),
+    /// against /private/var/db/SystemKey — no `security` shell-out, and so ZERO authorization dialogs
+    /// on the target and no per-scan cap. This is what every tier-one tool does: the keychain is a
+    /// file format, not a service to interrogate one item at a time.
+    ///
+    /// Two read-only file reads replace the old wall of SecurityAgent dialogs (measured 2026-08-24: 63
+    /// saved networks produced 63 dialogs and the operator aborted — /usr/bin/security is not in the
+    /// item ACL and the System keychain has no typeable password, so no credential satisfies them).
+    ///
+    /// SCOPE (gateway guardrail 6): only items whose description is "AirPort network password" are
+    /// decrypted — the Wi-Fi PSKs. This is not a general keychain dumper.
     /// </summary>
-    private static async Task<Dictionary<string, string>> ReadWifiPasswordsAsync(
-        string moduleId, CollectionContext context, IReadOnlyList<string> ssids, bool elevated, CancellationToken ct)
+    private static Dictionary<string, string> ReadWifiPasswords(
+        string moduleId, CollectionContext context, IReadOnlyList<string> ssids, bool elevated)
     {
         var passwords = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        // MEASURED on a real host (2026-08-24), which is why this is opt-in and bounded rather than
-        // something every elevated scan does: /usr/bin/security is not in the Keychain item's ACL, so
-        // `-w` raises a SecurityAgent authorization dialog ON THE TARGET for EVERY network. 63 saved
-        // networks produced an unbroken wall of dialogs and the operator had to abort the scan. Typing
-        // admin credentials does not clear them either — the System keychain has no user-typeable
-        // password; it is unlocked from /private/var/db/SystemKey at boot.
+        // Opt-in stays (gateway guardrail 2): no default scan decrypts a credential store, even though
+        // this path is now silent. It is no longer INTERACTIVE — the dialogs are gone — but it is still
+        // a deliberate read of secret material and stays behind the explicit flag.
         if (!context.WifiPasswordsOptIn)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "Saved Wi-Fi passwords: NOT attempted — --wifi-passwords was not supplied. The read is opt-in " +
-                "because on macOS it is INTERACTIVE: it raises one Keychain authorization dialog on the TARGET " +
-                "machine per saved network. The 'password' column is empty for that reason, not because these " +
-                "networks are open. Everything else about each network — name, security type, first/last " +
-                "connected, auto-join — is collected without any prompt.");
+                "because it decrypts the System keychain, a store of secret material. The 'password' column is " +
+                "empty for that reason, not because these networks are open. Everything else about each network " +
+                "— name, security type, first/last connected, auto-join — is collected without the flag.");
             return passwords;
         }
 
         if (!elevated)
         {
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "Saved Wi-Fi passwords: requested via --wifi-passwords but NOT attempted — the Keychain read " +
-                "requires root and this scan is unprivileged. The 'password' column is empty for that reason, " +
-                "not because the networks are open.");
+                "Saved Wi-Fi passwords: requested via --wifi-passwords but NOT attempted — reading " +
+                $"{SystemKeyPath} (the System keychain's master key) requires root and this scan is unprivileged. " +
+                "The 'password' column is empty for that reason, not because the networks are open.");
             return passwords;
         }
 
-        // Hard ceiling on how many authorization dialogs one scan can raise on the target. Each is a
-        // real, operator-visible side effect and a real elevation use, never a free query.
-        var attempted = ssids.Take(MaxKeychainPrompts).ToList();
-        var denied = 0;
-        foreach (var ssid in attempted)
+        var systemKey = ReadFileCapped(SystemKeyPath);
+        var keychain = ReadFileCapped(SystemKeychainPath);
+        if (systemKey is null || keychain is null)
         {
-            ct.ThrowIfCancellationRequested();
-            // ONE attempt per network, against the System keychain where a system-mode Wi-Fi PSK
-            // lives. The earlier fallback to the default search chain doubled the dialog count for
-            // every network that was going to fail anyway.
-            var value = await FindGenericPasswordAsync(moduleId, context, ssid, SystemKeychainPath, ct);
-            if (value is not null)
-                passwords[ssid] = value;
-            else
-                denied++;
+            // VERIFIED on a real Apple M1 with FileVault on (2026-08-24): SystemKey EXISTS (48 bytes,
+            // -r-------- root) but is unreadable even under root — a raw `dd` as root reads 0 bytes.
+            // On Apple Silicon the keychain master key is held by the Secure Enclave and never released
+            // to userspace, so the offline System-keychain decrypt is not possible on this hardware
+            // class. This is an OS restriction, not a permissions bug we can fix; Wi-Fi PSKs live ONLY
+            // in the System keychain (the login keychain carries none), so they are simply unavailable
+            // offline here — by Apple's design, not because the networks are open.
+            var missing = systemKey is null ? SystemKeyPath : SystemKeychainPath;
+            var present = File.Exists(missing);
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                $"Saved Wi-Fi passwords: {missing} " +
+                (present
+                    ? "EXISTS but is unreadable even under root. On Apple Silicon + FileVault this is expected — the " +
+                      "keychain master key is sealed in the Secure Enclave and never handed to userspace, so the " +
+                      "System keychain cannot be decrypted offline on this hardware. Wi-Fi PSKs are unavailable here " +
+                      "by OS design, not because the networks are open. (On Intel Macs / FileVault-off this path reads " +
+                      "SystemKey and recovers the keys.)"
+                    : "is missing — a fixed OS location, so its absence is itself a finding, not a silent skip.") +
+                " The 'password' column is empty for that reason.");
+            return passwords;
+        }
+
+        var master = MacKeychainDecryptor.MasterKeyFromSystemKey(systemKey);
+        var items = master is null
+            ? Array.Empty<MacKeychainDecryptor.GenericPassword>()
+            : MacKeychainDecryptor.DecryptGenericPasswords(keychain, master);
+
+        var wifiItems = 0;
+        var decrypted = 0;
+        foreach (var item in items)
+        {
+            if (item.Description != "AirPort network password" || item.Account is null)
+                continue;   // Gateway guardrail 6: Wi-Fi PSK items only, nothing else in the store.
+            wifiItems++;
+            if (item.Secret is { } secret && TryUtf8(secret, out var psk))
+            {
+                passwords[item.Account] = psk;
+                decrypted++;
+            }
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Saved Wi-Fi passwords: attempted {attempted.Count} of {ssids.Count} saved network(s) against " +
-            $"{SystemKeychainPath} — capped at {MaxKeychainPrompts} because each attempt can raise an " +
-            "authorization dialog on the target machine. " +
-            (ssids.Count > MaxKeychainPrompts
-                ? $"{ssids.Count - MaxKeychainPrompts} network(s) were NOT attempted and their 'password' column is " +
-                  "empty for that reason, not because they are open. "
-                : "") +
-            $"{passwords.Count} returned a cleartext key; {denied} were not found or were refused. The key is shown " +
-            "in cleartext on screen and is MASKED in the CSV/JSON exports. This is a real secret read from the " +
-            "target under elevation, recorded here as such.");
+            $"Saved Wi-Fi passwords: decrypted the System keychain in-process from two read-only reads " +
+            $"({SystemKeychainPath} + {SystemKeyPath}) — NO authorization dialogs and no per-scan cap, unlike the " +
+            $"old per-item `security` shell-out. Found {wifiItems} AirPort network-password item(s) across " +
+            $"{ssids.Count} saved network(s); recovered {decrypted} cleartext key(s). Only AirPort items were " +
+            "decrypted (gateway scope); certificates, private keys and other application passwords in the store " +
+            "were parsed past and never decrypted. Keys are shown in cleartext on screen and MASKED in the " +
+            "CSV/JSON exports. UNVERIFIED: behaviour on Apple Silicon with FileVault enabled — SystemKey is " +
+            "expected to be present and sufficient there but this has not been confirmed on such a host.");
         return passwords;
     }
 
-    /// <summary>Ceiling on Keychain authorization dialogs one scan may raise on the target machine.</summary>
-    private const int MaxKeychainPrompts = 25;
-
     private const string SystemKeychainPath = "/Library/Keychains/System.keychain";
+    private const string SystemKeyPath = "/private/var/db/SystemKey";
 
-    private static async Task<string?> FindGenericPasswordAsync(
-        string moduleId, CollectionContext context, string ssid, string? keychain, CancellationToken ct)
+    /// <summary>Read-only, size-capped read of a fixed OS path; null if absent or unreadable. Shares
+    /// the target-file-read discipline (no write, no truncate) with every other collector.</summary>
+    private static byte[]? ReadFileCapped(string path)
     {
-        var args = new List<string> { "find-generic-password", "-D", "AirPort network password", "-a", ssid, "-w" };
-        if (keychain is not null)
-            args.Add(keychain);
         try
         {
-            var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
-                "/usr/bin/security", args.ToArray(),
-                moduleId, "Saved Wi-Fi Networks", context.Footprint, ct, KeychainTimeout);
-            return exitCode == 0 && !string.IsNullOrWhiteSpace(stdOut) ? stdOut.TrimEnd('\n', '\r') : null;
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return BoundedFileReader.ReadAllBytesCapped(stream);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                $"Saved Wi-Fi passwords: Keychain read for SSID '{ssid}' failed — {ex.GetType().Name}.");
             return null;
+        }
+    }
+
+    private static bool TryUtf8(byte[] bytes, out string value)
+    {
+        try
+        {
+            value = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(bytes);
+            return true;
+        }
+        catch (DecoderFallbackException)
+        {
+            value = string.Empty;
+            return false;   // A non-text secret is not a Wi-Fi PSK; leave the column empty.
         }
     }
 

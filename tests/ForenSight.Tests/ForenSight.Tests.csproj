@@ -25,6 +25,11 @@
   <ItemGroup>
     <None Include="Resources\dev-provisioning.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Resources\nsrl-fixture.hashidx" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Synthetic Apple keychain (security create-keychain, password "TestPass123") holding one
+         generic password "SuperSecretWifiKey!", plus a synthetic SystemKey UNLOCK_BLOB wrapping the
+         same master. Exercises both master-key sources of MacKeychainDecryptor offline. -->
+    <None Include="Resources\mac-keychain-fixture.keychain" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Resources\mac-keychain-fixture.systemkey" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
