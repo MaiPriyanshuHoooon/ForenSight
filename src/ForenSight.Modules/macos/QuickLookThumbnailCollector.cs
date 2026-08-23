@@ -243,12 +243,16 @@ internal static class QuickLookThumbnailCollector
         SqliteConnection conn, string cacheDir, string mountPoint, FootprintLog footprint, string moduleId, CancellationToken ct)
     {
         var rows = new List<QuickLookRow>();
-        var filesCols = await GetColumnNamesAsync(conn, "files", ct);
+        // 'basic_files' is the REAL table on macOS 26 — verified by dumping the schema out of a mounted
+        // snapshot. 'files' is kept as a fallback for older layouts, but it does not exist on this host.
+        var filesTable = "basic_files";
+        var filesCols = await GetColumnNamesAsync(conn, filesTable, ct);
+        if (filesCols.Count == 0) { filesTable = "files"; filesCols = await GetColumnNamesAsync(conn, filesTable, ct); }
         var thumbCols = await GetColumnNamesAsync(conn, "thumbnails", ct);
         if (filesCols.Count == 0 || thumbCols.Count == 0)
         {
             footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{cacheDir}' — 'files' and/or 'thumbnails' table not found (schema drift or a " +
+                $"{Sub}: '{cacheDir}' — neither 'basic_files' nor 'files', and/or 'thumbnails', was found (schema drift or a " +
                 "corrupt index.sqlite) — schema mismatch, this cache skipped per gateway §12.");
             return rows;
         }
@@ -256,8 +260,8 @@ internal static class QuickLookThumbnailCollector
         var pathCol = FindColumn(filesCols, "path", "file_path");
         var folderCol = FindColumn(filesCols, "folder", "directory", "dir");
         var nameCol = FindColumn(filesCols, "file_name", "filename", "name");
-        var fsIdCol = FindColumn(filesCols, "fs_id", "file_id", "id");
-        var volCol = FindColumn(filesCols, "volume_id", "volume_uuid", "store_id", "storeid", "vol_id");
+        var fsIdCol = FindColumn(filesCols, "fileId", "fs_id", "file_id", "id");
+        var volCol = FindColumn(filesCols, "fsid", "volume_id", "volume_uuid", "store_id", "storeid", "vol_id");
         var hitDateFilesCol = FindColumn(filesCols, "last_hit_date", "hit_date");
 
         if (fsIdCol is null || (pathCol is null && (folderCol is null || nameCol is null)))
@@ -269,7 +273,7 @@ internal static class QuickLookThumbnailCollector
             return rows;
         }
 
-        var fkCol = FindColumn(thumbCols, "file_id", "fs_id");
+        var fkCol = FindColumn(thumbCols, "file_id", "fs_id", "fileId");
         var offsetCol = FindColumn(thumbCols, "bitmapdata_location", "offset", "data_offset");
         var lengthCol = FindColumn(thumbCols, "bitmapdata_length", "length", "size", "data_length");
         if (fkCol is null || offsetCol is null || lengthCol is null)
@@ -297,7 +301,7 @@ internal static class QuickLookThumbnailCollector
         // of its identifier slot. RowCap bounds a hostile/oversized table.
         // Reads one past the cap so a truncated result can be DETECTED and disclosed by number, rather
         // than the recovered count silently reading as the whole cache.
-        cmd.CommandText = $"SELECT {string.Join(", ", select)} FROM files f JOIN thumbnails t " +
+        cmd.CommandText = $"SELECT {string.Join(", ", select)} FROM {Q(filesTable)} f JOIN thumbnails t " +
                            $"ON t.{Q(fkCol)} = f.{Q(fsIdCol)} LIMIT {RowCap + 1}";
         using var reader = await cmd.ExecuteReaderAsync(ct);
         int rowsSeen = 0;
@@ -336,7 +340,12 @@ internal static class QuickLookThumbnailCollector
     {
         var cols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = table == "files" ? "PRAGMA table_info(files)" : "PRAGMA table_info(thumbnails)";
+        cmd.CommandText = table switch
+        {
+            "basic_files" => "PRAGMA table_info(basic_files)",
+            "files" => "PRAGMA table_info(files)",
+            _ => "PRAGMA table_info(thumbnails)",
+        };
         using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
             cols.Add(reader.GetString(1)); // table_info column 1 = name

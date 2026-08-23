@@ -258,13 +258,19 @@ internal static class MacSpotlightCollector
             if (byItem.TryGetValue(r.ItemId, out var self))
             {
                 var (path2, complete) = BuildItemPath(r.ItemId, byItem);
-                fields["reconstructed_path"] = path2;
                 fields["path_complete"] = complete.ToString();
+                // Only emitted when the chain actually resolved. An unresolved chain yields "/name", which
+                // reads as "this file sat at the volume root" — a claim about where evidence lived that the
+                // data does not support. Measured on a real volume store: NOT ONE of 100,006 parent ids
+                // matched any parsed record's item id, so the gateway §4 parent-chain premise is unproven
+                // and no path is asserted until it is.
                 if (!complete)
-                    fields["path_fidelity"] = "PARTIAL — the parent chain did not resolve all the way to the " +
-                        "volume root within this run's parsed record set; this is a fragment, not the full path.";
+                    fields["path_fidelity"] = "NOT RECONSTRUCTED — the parent chain did not resolve, so no path " +
+                        "is claimed for this record. The file name is reported on its own; where the file lived " +
+                        "is unknown from this artifact alone.";
                 else
                 {
+                    fields["reconstructed_path"] = path2;
                     // Resolved against the volume the store was FOUND on, not the boot volume: a store under
                     // /Volumes/EXTERNAL reconstructs paths rooted at "/", and stat'ing those on the examiner's
                     // own boot disk reported files that are sitting on the mounted external drive as deleted.
