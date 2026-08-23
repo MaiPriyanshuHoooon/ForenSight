@@ -93,9 +93,14 @@ internal static class BinaryPlist
                     return lowNibble switch { 0x0 => null, 0x8 => false, 0x9 => true, _ => null };
                 case 0x1: // int
                     {
+                        // CFBinaryPlist: 1/2/4-byte integers are UNSIGNED; only 8/16-byte are signed
+                        // two's complement (matches Apple's CFBinaryPList.c and Python plistlib's
+                        // signed=byteCount>4). Reading a 1-byte value as signed turned Wi-Fi 5GHz
+                        // channels 149/153/157/161/165 into -107/-103/-99/-95/-91.
                         int size = 1 << lowNibble;
                         RequireRange(offset + 1, size, data.Length);
-                        return ReadSignedBigEndian(data.AsSpan((int)offset + 1, size));
+                        var span = data.AsSpan((int)offset + 1, size);
+                        return size <= 4 ? ReadBigEndianUInt(span) : ReadSignedBigEndian(span);
                     }
                 case 0x2: // real
                     {

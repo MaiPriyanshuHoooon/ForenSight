@@ -136,6 +136,30 @@ public sealed class BinaryPlistTests
     }
 
     [Fact]
+    public void One_byte_ints_above_127_decode_unsigned_not_negative()
+    {
+        // CFBinaryPlist 1-byte ints are unsigned (0-255). Reading them signed turned Wi-Fi 5GHz
+        // channels 149/153/157 into -107/-103/-99. Each value 128..255 must round-trip positive.
+        var b = new Builder();
+        var k149 = b.AddString("c149");
+        var v149 = b.AddInt(149);
+        var k157 = b.AddString("c157");
+        var v157 = b.AddInt(157);
+        var k255 = b.AddString("max");
+        var v255 = b.AddInt(255);
+        var k127 = b.AddString("c127");           // boundary that was always fine
+        var v127 = b.AddInt(127);
+        var root = b.AddDict((k149, v149), (k157, v157), (k255, v255), (k127, v127));
+
+        var dict = Assert.IsType<Dictionary<string, object?>>(BinaryPlist.Parse(b.Build(root)));
+
+        Assert.Equal(149L, dict["c149"]);
+        Assert.Equal(157L, dict["c157"]);
+        Assert.Equal(255L, dict["max"]);
+        Assert.Equal(127L, dict["c127"]);
+    }
+
+    [Fact]
     public void Rejects_bad_magic_without_throwing_an_unrelated_exception_type()
     {
         var bad = Encoding.ASCII.GetBytes("not-a-bplist-file-at-all-000000000000000000");
