@@ -447,31 +447,38 @@ internal static class MacOsMetricsCollector
                 "/usr/sbin/networksetup", new[] { "-listpreferredwirelessnetworks", device },
                 moduleId, "Saved Wi-Fi Networks", context.Footprint, ct, DefaultTimeout);
             if (exitCode == 0 && !string.IsNullOrWhiteSpace(stdOut))
-                preferred.AddRange(stdOut.Split('\n').Skip(1).Select(l => l.Trim()).Where(l => l.Length > 0));
+                foreach (var line in stdOut.Split('\n').Skip(1))
+                {
+                    // Strip ONLY the tab indent networksetup prints and the line ending. An SSID may
+                    // legitimately begin or end with a space — this host has one ("Malik_1st floor ").
+                    // A blanket Trim() rewrote that name, the rewritten name then failed to match the
+                    // known-networks store, and the network appeared TWICE: once with history under
+                    // the real name, once empty under the corrupted one.
+                    var ssid = line.TrimEnd('\r', '\n').TrimStart('\t');
+                    if (ssid.Length > 0)
+                        preferred.Add(ssid);
+                }
         }
 
         var history = ReadKnownNetworks(moduleId, context);
 
-        // The preferred list is the ordered auto-join list; the known-networks store can hold
-        // networks that have dropped off it. Both are saved networks, so the table is the union —
-        // a network the machine still remembers must not vanish because it is no longer preferred.
-        var ssids = new List<string>(preferred);
-        foreach (var ssid in history.Keys)
-            if (!ssids.Contains(ssid, StringComparer.OrdinalIgnoreCase))
-                ssids.Add(ssid);
+        var merged = MergeNetworks(preferred, history);
+        var ssids = merged.Select(m => m.Ssid).ToList();
 
         var elevated = Environment.IsPrivilegedProcess;
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
             $"Saved Wi-Fi Networks: privilege at time of attempt = {(elevated ? "elevated (root)" : "unprivileged")}. " +
             $"{preferred.Count} network(s) from `networksetup -listpreferredwirelessnetworks`, " +
-            $"{history.Count} from {MacWifiKnownNetworks.KnownNetworksPath}, {ssids.Count} distinct in total.");
+            $"{history.Count} from {MacWifiKnownNetworks.KnownNetworksPath}, {ssids.Count} distinct in total " +
+            "(matched between the two sources ignoring case and surrounding whitespace, so one network cannot " +
+            "occupy two rows; the name shown is the store's byte-exact spelling wherever it has one, which " +
+            "preserves an SSID that genuinely begins or ends with a space).");
 
         var passwords = await ReadWifiPasswordsAsync(moduleId, context, ssids, elevated, ct);
 
         var facts = new List<Fact>();
-        foreach (var ssid in ssids)
+        foreach (var (ssid, h) in merged)
         {
-            history.TryGetValue(ssid, out var h);
             facts.Add(new Fact(moduleId, "Saved Wi-Fi Networks", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
@@ -499,6 +506,51 @@ internal static class MacOsMetricsCollector
         }
 
         return facts;
+    }
+
+    /// <summary>
+    /// One row per network across BOTH sources. The preferred list is the ordered auto-join list; the
+    /// known-networks store can hold networks that have dropped off it — both are saved networks, so
+    /// a network the machine still remembers must not vanish because it is no longer preferred.
+    ///
+    /// Networks are matched on a whitespace- and case-insensitive key so one network can never occupy
+    /// two rows, and the displayed name is the STORE's spelling when it has one: that comes from the
+    /// raw `SSID` bytes and is exact, where `networksetup` output has already been through a text
+    /// pipeline. Preferred-list order is preserved; store-only networks follow.
+    /// </summary>
+    internal static List<(string Ssid, MacWifiKnownNetworks.WifiHistory? History)> MergeNetworks(
+        IReadOnlyList<string> preferred, IReadOnlyDictionary<string, MacWifiKnownNetworks.WifiHistory> history)
+    {
+        static string Key(string ssid) => ssid.Trim().ToLowerInvariant();
+
+        // The STORE can itself hold two entries that normalise the same (e.g. "Net" and "Net "), so
+        // this collapses rather than assuming uniqueness — ToDictionary would have thrown on that.
+        // The more recently connected entry wins, so the surviving row is the one with live evidence.
+        var byKey = new Dictionary<string, MacWifiKnownNetworks.WifiHistory>(StringComparer.Ordinal);
+        foreach (var entry in history.Values)
+        {
+            var key = Key(entry.Ssid);
+            if (!byKey.TryGetValue(key, out var existing)
+                || (entry.LastConnectedUtc ?? DateTimeOffset.MinValue) > (existing.LastConnectedUtc ?? DateTimeOffset.MinValue))
+                byKey[key] = entry;
+        }
+        var rows = new List<(string, MacWifiKnownNetworks.WifiHistory?)>();
+        var placed = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var ssid in preferred)
+        {
+            var key = Key(ssid);
+            if (!placed.Add(key))
+                continue; // The preferred list itself listed this network twice.
+            var match = byKey.GetValueOrDefault(key);
+            rows.Add((match?.Ssid ?? ssid, match));
+        }
+
+        foreach (var (key, entry) in byKey)
+            if (placed.Add(key))
+                rows.Add((entry.Ssid, entry));
+
+        return rows;
     }
 
     private static string? Iso(DateTimeOffset? value) => value?.UtcDateTime.ToString("o");
