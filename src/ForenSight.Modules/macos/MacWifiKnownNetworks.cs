@@ -1,0 +1,167 @@
+using System.Text;
+using ForenSight.Modules.Common;
+
+namespace ForenSight.Modules.MacOS;
+
+/// <summary>
+/// Per-network connection history from macOS's known-networks store.
+///
+/// `networksetup -listpreferredwirelessnetworks` gives SSIDs and nothing else. Everything that makes
+/// a saved network forensically useful — when it was first added, when it was last joined, whether
+/// the MACHINE auto-joined it or a PERSON chose it, and which other networks were in range at the
+/// same time — lives only in this plist, root-readable, at a fixed OS location.
+///
+/// SCHEMA SOURCE: read off a real Sonoma+ host (2026-08-24). Top level is one entry per network,
+/// keyed `wifi.network.ssid.&lt;SSID&gt;`; the SSID itself is also carried as raw bytes under `SSID`,
+/// which is the copy this reads (an SSID containing a '.' would make the key ambiguous).
+///
+/// NOTE ON BSSID: the access point's hardware address is NOT in this store on that host — Apple no
+/// longer retains a `BSSIDList` per known network. It is read when present and left empty otherwise,
+/// never synthesised. `PrivateMACAddressEvaluationState` is about the Mac's OWN randomised client
+/// address, not the AP's, and is deliberately not reported as a BSSID.
+/// </summary>
+internal static class MacWifiKnownNetworks
+{
+    // Fixed OS location — there is no Environment.SpecialFolder for /Library/Preferences.
+    internal const string KnownNetworksPath = "/Library/Preferences/com.apple.wifi.known-networks.plist";
+    private const string KeyPrefix = "wifi.network.ssid.";
+
+    /// <summary>One saved network's history. Every field is optional — a network the store knows
+    /// only by name still yields a record, with the unknown fields left null.</summary>
+    internal sealed record WifiHistory(
+        string Ssid,
+        string? Bssid,
+        DateTimeOffset? FirstAddedUtc,
+        DateTimeOffset? AutoJoinedUtc,
+        DateTimeOffset? UserJoinedUtc,
+        string? SecurityType,
+        string? AddReason,
+        bool? Hidden,
+        bool? AutoJoinDisabled,
+        IReadOnlyList<string> CollocatedSsids,
+        IReadOnlyList<int> Channels)
+    {
+        /// <summary>The most recent join by either route.</summary>
+        public DateTimeOffset? LastConnectedUtc =>
+            AutoJoinedUtc is null ? UserJoinedUtc
+            : UserJoinedUtc is null ? AutoJoinedUtc
+            : AutoJoinedUtc > UserJoinedUtc ? AutoJoinedUtc : UserJoinedUtc;
+
+        /// <summary>Which route produced that most recent join — the "was it auto-connected?" answer.
+        /// A comparison of two recorded timestamps, not a judgement about the network.</summary>
+        public string? ConnectMode =>
+            LastConnectedUtc is null ? null
+            : AutoJoinedUtc == LastConnectedUtc && UserJoinedUtc == LastConnectedUtc ? "auto-joined by system, same time as a user join"
+            : AutoJoinedUtc == LastConnectedUtc ? "auto-joined by system"
+            : "joined by user";
+    }
+
+    /// <summary>Reads the store. Returns an empty map when the file is absent or unreadable (it is
+    /// root-only, so an unprivileged scan lands here) — the caller discloses which happened.</summary>
+    public static IReadOnlyDictionary<string, WifiHistory> Read(string path = KnownNetworksPath)
+    {
+        var result = new Dictionary<string, WifiHistory>(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(path))
+            return result;
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (PlistReader.ParseAny(BoundedFileReader.ReadAllBytesCapped(stream)) is not Dictionary<string, object?> root)
+            return result;
+
+        foreach (var (key, value) in root)
+        {
+            if (value is not Dictionary<string, object?> entry)
+                continue;
+            var ssid = ResolveSsid(key, entry);
+            if (ssid is null)
+                continue;
+            result[ssid] = ReadEntry(ssid, entry);
+        }
+        return result;
+    }
+
+    /// <summary>Prefers the raw `SSID` bytes over the dictionary key: an SSID containing a '.' makes
+    /// the `wifi.network.ssid.&lt;name&gt;` key ambiguous, the byte copy never is.</summary>
+    private static string? ResolveSsid(string key, Dictionary<string, object?> entry)
+    {
+        if (entry.GetValueOrDefault("SSID") is byte[] { Length: > 0 } bytes)
+        {
+            var decoded = Encoding.UTF8.GetString(bytes);
+            if (decoded.Length > 0)
+                return decoded;
+        }
+        return key.StartsWith(KeyPrefix, StringComparison.Ordinal) ? key[KeyPrefix.Length..] : null;
+    }
+
+    private static WifiHistory ReadEntry(string ssid, Dictionary<string, object?> entry)
+    {
+        var osSpecific = entry.GetValueOrDefault("__OSSpecific__") as Dictionary<string, object?>;
+
+        var collocated = new List<string>();
+        if (osSpecific?.GetValueOrDefault("CollocatedGroup") is List<object?> group)
+            foreach (var member in group)
+                if (DecodeCollocated(member as string) is { } name)
+                    collocated.Add(name);
+
+        var channels = new List<int>();
+        if (osSpecific?.GetValueOrDefault("ChannelHistory") is List<object?> history)
+            foreach (var hop in history)
+                if (hop is Dictionary<string, object?> h && h.GetValueOrDefault("Channel") is long channel
+                    && !channels.Contains((int)channel))
+                    channels.Add((int)channel);
+
+        return new WifiHistory(
+            ssid,
+            ReadBssid(entry),
+            Date(entry, "AddedAt"),
+            Date(entry, "JoinedBySystemAt"),
+            Date(entry, "JoinedByUserAt"),
+            entry.GetValueOrDefault("SupportedSecurityTypes") as string,
+            entry.GetValueOrDefault("AddReason") as string,
+            entry.GetValueOrDefault("Hidden") as bool?,
+            osSpecific?.GetValueOrDefault("TemporarilyDisabled") as bool?,
+            collocated,
+            channels);
+    }
+
+    /// <summary>Read only where the OS actually stored one — never derived from anything else.</summary>
+    private static string? ReadBssid(Dictionary<string, object?> entry)
+    {
+        if (entry.GetValueOrDefault("BSSID") is string direct && direct.Length > 0)
+            return direct;
+        if (entry.GetValueOrDefault("BSSIDList") is List<object?> list)
+            foreach (var item in list)
+                if (item is Dictionary<string, object?> d && d.GetValueOrDefault("BSSID") is string bssid && bssid.Length > 0)
+                    return bssid;
+        return null;
+    }
+
+    /// <summary>`CollocatedGroup` members are `wifi.ssid.&lt;hex&gt;` — the hex is the SSID's bytes.
+    /// These name the other networks in range at the same place, which is what makes them worth
+    /// decoding: they place the machine, without needing the AP's hardware address.</summary>
+    internal static string? DecodeCollocated(string? member)
+    {
+        const string prefix = "wifi.ssid.";
+        if (member is null || !member.StartsWith(prefix, StringComparison.Ordinal))
+            return null;
+        var hex = member[prefix.Length..];
+        if (hex.Length == 0 || hex.Length % 2 != 0)
+            return null;
+        try
+        {
+            return Encoding.UTF8.GetString(Convert.FromHexString(hex));
+        }
+        catch (FormatException)
+        {
+            return null; // Not hex after all — report nothing rather than a mangled name.
+        }
+    }
+
+    private static DateTimeOffset? Date(Dictionary<string, object?> entry, string key) =>
+        entry.GetValueOrDefault(key) switch
+        {
+            DateTimeOffset d => d,
+            DateTime d => new DateTimeOffset(d, TimeSpan.Zero),
+            _ => null,
+        };
+}

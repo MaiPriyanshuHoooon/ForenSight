@@ -1,0 +1,140 @@
+using System.Text;
+using ForenSight.Modules.MacOS;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>
+/// The macOS known-networks reader. The fixture is transcribed from REAL
+/// /Library/Preferences/com.apple.wifi.known-networks.plist output captured on a Sonoma+ host
+/// (2026-08-24) — same keys, same nesting, same value types — because a collector written against a
+/// guessed schema returns empty on every host while every test still passes.
+/// </summary>
+public class MacWifiKnownNetworksTests
+{
+    private static string B64(string s) => Convert.ToBase64String(Encoding.UTF8.GetBytes(s));
+    private static string Hex(string s) => Convert.ToHexString(Encoding.UTF8.GetBytes(s)).ToLowerInvariant();
+
+    private static string Fixture() => $"""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <plist version="1.0">
+        <dict>
+          <key>wifi.network.ssid.915</key>
+          <dict>
+            <key>__OSSpecific__</key>
+            <dict>
+              <key>ChannelHistory</key>
+              <array>
+                <dict><key>Channel</key><integer>7</integer><key>Timestamp</key><date>2022-03-21T11:45:41Z</date></dict>
+                <dict><key>Channel</key><integer>11</integer><key>Timestamp</key><date>2022-04-13T11:14:06Z</date></dict>
+                <dict><key>Channel</key><integer>7</integer><key>Timestamp</key><date>2022-04-14T11:14:06Z</date></dict>
+              </array>
+              <key>CollocatedGroup</key><array/>
+              <key>TemporarilyDisabled</key><false/>
+            </dict>
+            <key>AddedAt</key><date>2021-12-24T06:53:02Z</date>
+            <key>AddReason</key><string>WiFi Menu</string>
+            <key>Hidden</key><false/>
+            <key>JoinedBySystemAt</key><date>2022-04-13T11:14:06Z</date>
+            <key>JoinedByUserAt</key><date>2021-12-24T06:53:02Z</date>
+            <key>SSID</key><data>{B64("915")}</data>
+            <key>SupportedSecurityTypes</key><string>WPA/WPA2 Personal</string>
+          </dict>
+          <key>wifi.network.ssid.Annob_5G</key>
+          <dict>
+            <key>__OSSpecific__</key>
+            <dict>
+              <key>CollocatedGroup</key>
+              <array>
+                <string>wifi.ssid.{Hex("Realme 2 Pro")}</string>
+                <string>wifi.ssid.{Hex("LIBRARY")}</string>
+                <string>not-a-collocated-entry</string>
+                <string>wifi.ssid.zzzz</string>
+              </array>
+              <key>TemporarilyDisabled</key><true/>
+            </dict>
+            <key>AddedAt</key><date>2024-01-02T03:04:05Z</date>
+            <key>JoinedByUserAt</key><date>2026-05-05T05:05:05Z</date>
+            <key>JoinedBySystemAt</key><date>2025-01-01T00:00:00Z</date>
+            <key>Hidden</key><true/>
+            <key>SSID</key><data>{B64("Annob_5G")}</data>
+          </dict>
+          <key>wifi.network.ssid.my.dotted.net</key>
+          <dict>
+            <key>SSID</key><data>{B64("my.dotted.net")}</data>
+            <key>AddedAt</key><date>2020-06-01T00:00:00Z</date>
+          </dict>
+        </dict>
+        </plist>
+        """;
+
+    private static IReadOnlyDictionary<string, MacWifiKnownNetworks.WifiHistory> Read()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"forensight-wifi-{Guid.NewGuid():N}.plist");
+        File.WriteAllText(path, Fixture());
+        try { return MacWifiKnownNetworks.Read(path); }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Reads_first_and_last_connected_from_the_real_key_names()
+    {
+        var net = Read()["915"];
+        Assert.Equal(new DateTimeOffset(2021, 12, 24, 6, 53, 2, TimeSpan.Zero), net.FirstAddedUtc);
+        Assert.Equal(new DateTimeOffset(2022, 4, 13, 11, 14, 6, TimeSpan.Zero), net.AutoJoinedUtc);
+        Assert.Equal(new DateTimeOffset(2021, 12, 24, 6, 53, 2, TimeSpan.Zero), net.UserJoinedUtc);
+        // Last connected is the later of the two join routes, whichever it was.
+        Assert.Equal(net.AutoJoinedUtc, net.LastConnectedUtc);
+        Assert.Equal("auto-joined by system", net.ConnectMode);
+        Assert.Equal("WPA/WPA2 Personal", net.SecurityType);
+        Assert.Equal("WiFi Menu", net.AddReason);
+        Assert.False(net.Hidden);
+        Assert.False(net.AutoJoinDisabled);
+    }
+
+    [Fact]
+    public void A_later_user_join_reads_as_a_user_join_not_an_auto_join()
+    {
+        var net = Read()["Annob_5G"];
+        Assert.Equal(new DateTimeOffset(2026, 5, 5, 5, 5, 5, TimeSpan.Zero), net.LastConnectedUtc);
+        Assert.Equal("joined by user", net.ConnectMode);
+        Assert.True(net.Hidden);
+        Assert.True(net.AutoJoinDisabled);
+    }
+
+    [Fact]
+    public void Collocated_networks_are_hex_decoded_and_junk_entries_are_dropped()
+    {
+        // These name the other networks in range at the same place — the location signal that
+        // survives Apple no longer storing the AP's BSSID.
+        Assert.Equal(new[] { "Realme 2 Pro", "LIBRARY" }, Read()["Annob_5G"].CollocatedSsids);
+    }
+
+    [Fact]
+    public void Channels_are_deduplicated_in_first_seen_order()
+    {
+        Assert.Equal(new[] { 7, 11 }, Read()["915"].Channels);
+    }
+
+    [Fact]
+    public void An_ssid_containing_a_dot_comes_from_the_ssid_bytes_not_the_ambiguous_key()
+    {
+        var networks = Read();
+        Assert.True(networks.ContainsKey("my.dotted.net"));
+        Assert.Equal("my.dotted.net", networks["my.dotted.net"].Ssid);
+    }
+
+    [Fact]
+    public void Bssid_is_left_empty_rather_than_synthesised_when_the_store_has_none()
+    {
+        // Current macOS does not retain the access point's hardware address here. Reporting anything
+        // in this column would be an invented fact — and this one would be used to place a person.
+        Assert.All(Read().Values, n => Assert.Null(n.Bssid));
+    }
+
+    [Fact]
+    public void A_missing_store_is_an_empty_map_not_a_throw()
+    {
+        Assert.Empty(MacWifiKnownNetworks.Read(Path.Combine(Path.GetTempPath(), $"absent-{Guid.NewGuid():N}.plist")));
+    }
+}

@@ -432,72 +432,169 @@ internal static class MacOsMetricsCollector
         return facts;
     }
 
-    // ---- Saved Wi-Fi networks + elevation-gated cleartext passwords -----------------------
+    // ---- Saved Wi-Fi networks: history + elevation-gated cleartext passwords ---------------
+    // ONE table, not three. An SSID list on its own says almost nothing; the password, when it was
+    // first added, when it was last joined, whether the MACHINE auto-joined it or a PERSON chose it,
+    // and which networks were in range alongside it are all attributes OF that network, so they are
+    // columns on its row rather than separate sub-artifacts an investigator has to join by hand.
     private static async Task<IReadOnlyList<Fact>> CollectWifiNetworksAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
         var device = await GetWifiDeviceNameAsync(moduleId, context, ct);
-        if (device is null)
-            return Array.Empty<Fact>();
+        var preferred = new List<string>();
+        if (device is not null)
+        {
+            var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
+                "/usr/sbin/networksetup", new[] { "-listpreferredwirelessnetworks", device },
+                moduleId, "Saved Wi-Fi Networks", context.Footprint, ct, DefaultTimeout);
+            if (exitCode == 0 && !string.IsNullOrWhiteSpace(stdOut))
+                preferred.AddRange(stdOut.Split('\n').Skip(1).Select(l => l.Trim()).Where(l => l.Length > 0));
+        }
 
-        var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
-            "/usr/sbin/networksetup", new[] { "-listpreferredwirelessnetworks", device },
-            moduleId, "Saved Wi-Fi Networks", context.Footprint, ct, DefaultTimeout);
-        if (exitCode != 0 || string.IsNullOrWhiteSpace(stdOut))
-            return Array.Empty<Fact>();
+        var history = ReadKnownNetworks(moduleId, context);
 
-        var ssids = stdOut.Split('\n').Skip(1)
-            .Select(l => l.Trim())
-            .Where(l => l.Length > 0)
-            .ToList();
+        // The preferred list is the ordered auto-join list; the known-networks store can hold
+        // networks that have dropped off it. Both are saved networks, so the table is the union —
+        // a network the machine still remembers must not vanish because it is no longer preferred.
+        var ssids = new List<string>(preferred);
+        foreach (var ssid in history.Keys)
+            if (!ssids.Contains(ssid, StringComparer.OrdinalIgnoreCase))
+                ssids.Add(ssid);
+
+        var elevated = Environment.IsPrivilegedProcess;
+        context.Footprint.Record(FootprintKind.Elevation, moduleId,
+            $"Saved Wi-Fi Networks: privilege at time of attempt = {(elevated ? "elevated (root)" : "unprivileged")}. " +
+            $"{preferred.Count} network(s) from `networksetup -listpreferredwirelessnetworks`, " +
+            $"{history.Count} from {MacWifiKnownNetworks.KnownNetworksPath}, {ssids.Count} distinct in total.");
+
+        var passwords = await ReadWifiPasswordsAsync(moduleId, context, ssids, elevated, ct);
 
         var facts = new List<Fact>();
         foreach (var ssid in ssids)
+        {
+            history.TryGetValue(ssid, out var h);
             facts.Add(new Fact(moduleId, "Saved Wi-Fi Networks", FactClassification.SystemContextMetric,
-                new Dictionary<string, string?> { ["ssid"] = ssid, ["interface"] = device }));
-
-        // Elevation-gated cleartext secret (locked decision #3/gateway §5): privilege used is
-        // ALWAYS recorded, whether or not we go on to attempt the privileged read.
-        var elevated = Environment.IsPrivilegedProcess;
-        context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Saved Wi-Fi Passwords: privilege at time of attempt = {(elevated ? "elevated (root)" : "unprivileged")}.");
-
-        if (!elevated)
-        {
-            context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "Saved Wi-Fi Passwords: skipped — requires elevation (Keychain access), running unprivileged.");
-            return facts;
-        }
-
-        // Cap the number of Keychain prompts we can trigger in one run — each is a real,
-        // user-visible side effect and a real elevation use, not a free query.
-        foreach (var ssid in ssids.Take(10))
-        {
-            try
-            {
-                var (pwExit, pwOut, _) = await ProcessRunner.RunAsync(
-                    "/usr/bin/security",
-                    new[] { "find-generic-password", "-D", "AirPort network password", "-a", ssid, "-w" },
-                    moduleId, "Saved Wi-Fi Passwords", context.Footprint, ct, KeychainTimeout);
-
-                if (pwExit == 0 && !string.IsNullOrWhiteSpace(pwOut))
+                new Dictionary<string, string?>
                 {
-                    facts.Add(new Fact(moduleId, "Saved Wi-Fi Passwords", FactClassification.SystemContextMetric,
-                        new Dictionary<string, string?> { ["ssid"] = ssid, ["password"] = pwOut.Trim() }));
-                }
-                else
-                {
-                    context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                        $"Saved Wi-Fi Passwords: keychain read for SSID '{ssid}' denied or not found.");
-                }
-            }
-            catch (Exception ex)
-            {
-                context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                    $"Saved Wi-Fi Passwords: keychain read for SSID '{ssid}' failed — {ex.GetType().Name}.");
-            }
+                    ["ssid"] = ssid,
+                    ["password"] = passwords.GetValueOrDefault(ssid),
+                    ["security_type"] = h?.SecurityType,
+                    ["bssid"] = h?.Bssid,
+                    ["first_connected_utc"] = Iso(h?.FirstAddedUtc),
+                    ["last_connected_utc"] = Iso(h?.LastConnectedUtc),
+                    ["connect_mode"] = h?.ConnectMode,
+                    ["auto_joined_utc"] = Iso(h?.AutoJoinedUtc),
+                    ["user_joined_utc"] = Iso(h?.UserJoinedUtc),
+                    ["auto_join_disabled"] = Bool(h?.AutoJoinDisabled),
+                    ["hidden_network"] = Bool(h?.Hidden),
+                    ["networks_seen_alongside"] = h is { CollocatedSsids.Count: > 0 } ? string.Join(", ", h.CollocatedSsids) : null,
+                    ["channels_seen"] = h is { Channels.Count: > 0 } ? string.Join(", ", h.Channels) : null,
+                    ["how_it_was_added"] = h?.AddReason,
+                    ["interface"] = device,
+                }));
         }
 
         return facts;
+    }
+
+    private static string? Iso(DateTimeOffset? value) => value?.UtcDateTime.ToString("o");
+    private static string? Bool(bool? value) => value is null ? null : value.Value ? "yes" : "no";
+
+    /// <summary>Connection history, or an empty map with the reason disclosed. The store is
+    /// root-readable only, so an unprivileged scan legitimately gets nothing — and that has to read
+    /// differently from "this Mac has never joined a network".</summary>
+    private static IReadOnlyDictionary<string, MacWifiKnownNetworks.WifiHistory> ReadKnownNetworks(
+        string moduleId, CollectionContext context)
+    {
+        var path = MacWifiKnownNetworks.KnownNetworksPath;
+        try
+        {
+            var history = MacWifiKnownNetworks.Read();
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                history.Count > 0
+                    ? $"Saved Wi-Fi Networks: read connection history for {history.Count} network(s) from {path} " +
+                      "(read-only, no child process). Supplies first/last connected, whether the system auto-joined " +
+                      "or the user chose it, the security type, and the networks seen alongside each one. KNOWN LIMIT: " +
+                      "current macOS does NOT retain the access point's BSSID/hardware address in this store, so the " +
+                      "'bssid' column is empty unless an older entry still carries one — it is never synthesised. The " +
+                      "'networks seen alongside' column is the location signal that IS available: it names the other " +
+                      "networks in range at the same place."
+                    : $"Saved Wi-Fi Networks: {path} exists but yielded no entries — connection-history columns are empty.");
+            return history;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or FormatException)
+        {
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                $"Saved Wi-Fi Networks: could NOT read {path} — {ex.GetType().Name}. The store is root-readable only, " +
+                "so an unprivileged scan lands here. Connection-history columns (first/last connected, auto-join, " +
+                "security type, collocated networks) are EMPTY for that reason, not because the machine has no history.");
+            return new Dictionary<string, MacWifiKnownNetworks.WifiHistory>();
+        }
+    }
+
+    /// <summary>
+    /// Cleartext PSKs from the Keychain (gateway §5 locked decision #3), one read per saved network.
+    /// The System keychain is tried first because that is where a system-mode Wi-Fi password lives;
+    /// the default search chain is the fallback for a network saved to the user's login keychain.
+    /// Every read, and every refusal, goes in the footprint log.
+    /// </summary>
+    private static async Task<Dictionary<string, string>> ReadWifiPasswordsAsync(
+        string moduleId, CollectionContext context, IReadOnlyList<string> ssids, bool elevated, CancellationToken ct)
+    {
+        var passwords = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!elevated)
+        {
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                "Saved Wi-Fi passwords: NOT attempted — the Keychain read requires root and this scan is " +
+                "unprivileged. The 'password' column is empty for that reason, not because the networks are open. " +
+                "Re-run elevated to populate it.");
+            return passwords;
+        }
+
+        // No cap: the operator asked for every saved network's key, and running as root against the
+        // System keychain the read is non-interactive. Each attempt is still one recorded child
+        // process, and the totals below say exactly how many were made and how many succeeded.
+        var denied = 0;
+        foreach (var ssid in ssids)
+        {
+            ct.ThrowIfCancellationRequested();
+            var value = await FindGenericPasswordAsync(moduleId, context, ssid, SystemKeychainPath, ct)
+                        ?? await FindGenericPasswordAsync(moduleId, context, ssid, null, ct);
+            if (value is not null)
+                passwords[ssid] = value;
+            else
+                denied++;
+        }
+
+        context.Footprint.Record(FootprintKind.Elevation, moduleId,
+            $"Saved Wi-Fi passwords: {passwords.Count} of {ssids.Count} saved network(s) returned a cleartext key " +
+            $"from the Keychain; {denied} were not found or were refused (an open network has no key to store, and a " +
+            "network saved under another user's login keychain is not reachable from this one). The key is shown in " +
+            "cleartext on screen and is MASKED in the CSV/JSON exports. This is a real secret read from the target " +
+            "under elevation, recorded here as such.");
+        return passwords;
+    }
+
+    private const string SystemKeychainPath = "/Library/Keychains/System.keychain";
+
+    private static async Task<string?> FindGenericPasswordAsync(
+        string moduleId, CollectionContext context, string ssid, string? keychain, CancellationToken ct)
+    {
+        var args = new List<string> { "find-generic-password", "-D", "AirPort network password", "-a", ssid, "-w" };
+        if (keychain is not null)
+            args.Add(keychain);
+        try
+        {
+            var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
+                "/usr/bin/security", args.ToArray(),
+                moduleId, "Saved Wi-Fi Networks", context.Footprint, ct, KeychainTimeout);
+            return exitCode == 0 && !string.IsNullOrWhiteSpace(stdOut) ? stdOut.TrimEnd('\n', '\r') : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                $"Saved Wi-Fi passwords: Keychain read for SSID '{ssid}' failed — {ex.GetType().Name}.");
+            return null;
+        }
     }
 
     private static async Task<string?> GetWifiDeviceNameAsync(string moduleId, CollectionContext context, CancellationToken ct)
