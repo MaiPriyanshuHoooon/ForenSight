@@ -1,0 +1,501 @@
+using System.Buffers.Binary;
+using System.Text;
+using ForenSight.Core;
+using ForenSight.Modules.MacOS;
+using K4os.Compression.LZ4;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>
+/// Gateway #22 (docs/gateways/spotlight-store.md): the Spotlight store parser/collector.
+///
+///  - <see cref="SpotlightStoreParser"/>: synthetic byte-level tests against a hand-built '8tsd'
+///    store (header, one '2pbd' LZ4 block, attribute/category tables, one record) — covers the
+///    happy path plus fault isolation (a corrupt block, a truncated record, an unrecognized
+///    property-value type all stop cleanly without losing already-decoded data).
+///  - Real-host tests against the byte-format-identical, root-free per-user CoreSpotlight store
+///    (<c>~/Library/Metadata/CoreSpotlight/.../index.spotlightV3/</c>) — skip cleanly when absent
+///    or off macOS. Assertions pin the exact counts the parser was built and hand-verified against:
+///    86 '2pbd' data blocks + 1 non-data block, the first data block decompressing to exactly 8,296
+///    bytes, and thousands of real, human-readable Help Viewer records decoding end-to-end.
+///  - A real VOLUME store fixture test (scratchpad-only, never committed) that skips cleanly when
+///    the fixture path is absent — proves the parser against the artifact it actually targets in
+///    production, not just the per-user verification stand-in.
+///
+/// Never real case data.
+/// </summary>
+public sealed class SpotlightStoreParserTests
+{
+    // ================================================================================================
+    // Synthetic byte builders — mirror the real, hand-verified '8tsd' container format exactly.
+    // ================================================================================================
+
+    private static byte[] EncodeVarintSmall(ulong value)
+    {
+        // Covers 0..16383 (extra 0 or 1) — plenty for every synthetic id/length/delta these tests need.
+        if (value < 128) return new[] { (byte)value };
+        if (value < 16384) return new[] { (byte)(0x80 | (value >> 8)), (byte)(value & 0xFF) };
+        throw new ArgumentOutOfRangeException(nameof(value), "synthetic test helper only covers 0..16383");
+    }
+
+    private static (byte[] Offsets, byte[] Data) BuildAttrTable(params (long Id, string Name, byte Type, byte Flags)[] entries)
+    {
+        var offsets = new byte[4096 * 4];
+        var data = new List<byte> { 0 }; // offset 0 is reserved (0 means "unused slot")
+        foreach (var (id, name, type, flags) in entries)
+        {
+            int off = data.Count;
+            var nameBytes = Encoding.UTF8.GetBytes(name);
+            data.Add((byte)(2 + nameBytes.Length)); // entry length: value-type + flags + name bytes (NUL implied by next-offset formula, not counted)
+            data.Add(type);
+            data.Add(flags);
+            data.AddRange(nameBytes);
+            data.Add(0);
+            BinaryPrimitives.WriteUInt32LittleEndian(offsets.AsSpan((int)id * 4, 4), (uint)off);
+        }
+        return (offsets, data.ToArray());
+    }
+
+    private static (byte[] Offsets, byte[] Data) BuildCatTable(params (long Id, string Name)[] entries)
+    {
+        var offsets = new byte[4096 * 4];
+        var data = new List<byte> { 0 };
+        foreach (var (id, name) in entries)
+        {
+            int off = data.Count;
+            var nameBytes = Encoding.UTF8.GetBytes(name);
+            data.Add((byte)nameBytes.Length);
+            data.AddRange(nameBytes);
+            data.Add(0);
+            BinaryPrimitives.WriteUInt32LittleEndian(offsets.AsSpan((int)id * 4, 4), (uint)off);
+        }
+        return (offsets, data.ToArray());
+    }
+
+    private static byte[] EncodeStringValue(string s)
+    {
+        var bytes = Encoding.UTF8.GetBytes(s);
+        return EncodeVarintSmall((ulong)bytes.Length).Concat(bytes).ToArray();
+    }
+
+    /// <summary>Builds one record body: item id, flag, parent id, reserved byte, last-updated, then
+    /// the (delta, value) property pairs for the given ABSOLUTE property ids (deltas computed here).
+    /// Returns the record's uint32-length-prefixed bytes, ready to append into a decompressed block.</summary>
+    private static byte[] BuildRecord(ulong itemId, byte flag, ulong parentId, ulong lastUpdatedUs,
+        params (long PropId, byte[] Value)[] properties)
+    {
+        var body = new List<byte>();
+        body.AddRange(EncodeVarintSmall(itemId));
+        body.Add(flag);
+        body.AddRange(EncodeVarintSmall(parentId));
+        body.Add(0); // reserved byte
+        body.AddRange(EncodeVarintSmall(lastUpdatedUs));
+
+        long prev = 0;
+        foreach (var (propId, value) in properties)
+        {
+            body.AddRange(EncodeVarintSmall((ulong)(propId - prev)));
+            prev = propId;
+            body.AddRange(value);
+        }
+
+        var record = new byte[4 + body.Count];
+        BinaryPrimitives.WriteUInt32LittleEndian(record, (uint)body.Count);
+        body.CopyTo(record, 4);
+        return record;
+    }
+
+    /// <summary>Wraps a decompressed payload (concatenated records) into a real '2pbd' LZ4 block.</summary>
+    private static byte[] BuildDataBlock(byte[] decompressedPayload)
+    {
+        var compressed = new byte[LZ4Codec.MaximumOutputSize(decompressedPayload.Length)];
+        int compLen = LZ4Codec.Encode(decompressedPayload, compressed, LZ4Level.L00_FAST);
+
+        int totalLen = 0x20 + compLen;
+        var block = new byte[totalLen];
+        Encoding.ASCII.GetBytes("2pbd").CopyTo(block, 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(4, 4), (uint)totalLen); // physical block size
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(8, 4), (uint)totalLen); // bytes used
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(0xC, 4), 0x1009); // block type/flags, matches real observed value
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(0x10, 4), (uint)decompressedPayload.Length); // logical size
+        Encoding.ASCII.GetBytes("bv41").CopyTo(block, 0x14);
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(0x18, 4), (uint)decompressedPayload.Length); // declared decompressed size
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(0x1C, 4), (uint)compLen); // compressed size
+        Array.Copy(compressed, 0, block, 0x20, compLen);
+        return block;
+    }
+
+    private static byte[] BuildStore(int headerSize, params byte[][] blocks)
+    {
+        var header = new byte[headerSize];
+        Encoding.ASCII.GetBytes("8tsd").CopyTo(header, 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(0x24, 4), (uint)headerSize);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(0x28, 4), blocks.Length > 0 ? (uint)blocks[0].Length : 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(0x2C, 4), 0x4000);
+
+        var all = new List<byte>(header);
+        foreach (var b in blocks) all.AddRange(b);
+        return all.ToArray();
+    }
+
+    // ================================================================================================
+    // Attribute / category table decode
+    // ================================================================================================
+
+    [Fact]
+    public void ParseAttributeTable_decodes_name_type_and_flags()
+    {
+        var (offsets, data) = BuildAttrTable((1, "_kMDItemFileName", 0x0B, 0x4C), (2, "kMDItemContentType", 0x0F, 0x48));
+
+        var table = SpotlightStoreParser.ParseAttributeTable(offsets, data);
+
+        Assert.Equal(2, table.Count);
+        Assert.Equal("_kMDItemFileName", table[1].Name);
+        Assert.Equal(0x0B, table[1].ValueType);
+        Assert.Equal("kMDItemContentType", table[2].Name);
+        Assert.Equal(0x0F, table[2].ValueType);
+    }
+
+    [Fact]
+    public void ParseCategoryTable_decodes_interned_strings()
+    {
+        var (offsets, data) = BuildCatTable((1, "public.data"), (2, "com.adobe.pdf"));
+
+        var table = SpotlightStoreParser.ParseCategoryTable(offsets, data);
+
+        Assert.Equal("public.data", table[1]);
+        Assert.Equal("com.adobe.pdf", table[2]);
+    }
+
+    // ================================================================================================
+    // ParseStore — happy path
+    // ================================================================================================
+
+    [Fact]
+    public void ParseStore_decodes_header_block_and_one_full_record()
+    {
+        var (attrOffsets, attrData) = BuildAttrTable(
+            (1, "_kMDItemFileName", 0x0B, 0x4C),
+            (2, "kMDItemContentType", 0x0F, 0x48),
+            (3, "_kMDItemGroupId", 0x02, 0x0C));
+        var attrTable = SpotlightStoreParser.ParseAttributeTable(attrOffsets, attrData);
+        var (catOffsets, catData) = BuildCatTable((1, "public.data"));
+        var catTable = SpotlightStoreParser.ParseCategoryTable(catOffsets, catData);
+
+        var record = BuildRecord(itemId: 42, flag: 0, parentId: 7, lastUpdatedUs: 12345,
+            (1, EncodeStringValue("test.txt")),
+            (2, EncodeVarintSmall(1)), // category index 1 -> "public.data"
+            (3, new byte[] { 5 })); // small int
+        var block = BuildDataBlock(record);
+        var store = BuildStore(0x30, block);
+
+        var records = SpotlightStoreParser.ParseStore(store, attrTable, catTable, out var stats);
+
+        Assert.True(stats.HeaderMagicValid);
+        Assert.Equal(1, stats.BlocksTotal);
+        Assert.Equal(1, stats.BlocksDecoded);
+        Assert.Equal(0, stats.BlocksFailedDecompress);
+        Assert.Equal(1, stats.RecordsParsed);
+        Assert.Equal(0, stats.RecordsMalformedSkipped);
+
+        var single = Assert.Single(records);
+        Assert.Equal(42, single.ItemId);
+        Assert.Equal(7, single.ParentId);
+        Assert.Equal("test.txt", single.Properties["_kMDItemFileName"]);
+        Assert.Equal("public.data", single.Properties["kMDItemContentType"]);
+        Assert.Equal("5", single.Properties["_kMDItemGroupId"]);
+    }
+
+    [Fact]
+    public void ParseStore_decodes_multiple_records_in_one_block()
+    {
+        var (attrOffsets, attrData) = BuildAttrTable((1, "_kMDItemFileName", 0x0B, 0x4C));
+        var attrTable = SpotlightStoreParser.ParseAttributeTable(attrOffsets, attrData);
+        var catTable = SpotlightStoreParser.ParseCategoryTable(Array.Empty<byte>(), Array.Empty<byte>());
+
+        var r1 = BuildRecord(1, 0, 0, 0, (1, EncodeStringValue("a.txt")));
+        var r2 = BuildRecord(2, 0, 0, 0, (1, EncodeStringValue("b.txt")));
+        var block = BuildDataBlock(r1.Concat(r2).ToArray());
+        var store = BuildStore(0x30, block);
+
+        var records = SpotlightStoreParser.ParseStore(store, attrTable, catTable, out var stats);
+
+        Assert.Equal(2, stats.RecordsParsed);
+        Assert.Equal(new[] { "a.txt", "b.txt" }, records.Select(r => r.Properties["_kMDItemFileName"]));
+    }
+
+    // ================================================================================================
+    // Fault isolation
+    // ================================================================================================
+
+    [Fact]
+    public void ParseStore_not_a_spotlight_store_returns_empty_and_says_so()
+    {
+        var attrTable = SpotlightStoreParser.ParseAttributeTable(Array.Empty<byte>(), Array.Empty<byte>());
+        var catTable = SpotlightStoreParser.ParseCategoryTable(Array.Empty<byte>(), Array.Empty<byte>());
+
+        var records = SpotlightStoreParser.ParseStore(Encoding.ASCII.GetBytes("NOT A REAL STORE HEADER AT ALL!"), attrTable, catTable, out var stats);
+
+        Assert.Empty(records);
+        Assert.False(stats.HeaderMagicValid);
+    }
+
+    [Fact]
+    public void ParseStore_corrupt_lz4_payload_skips_that_block_only()
+    {
+        var (attrOffsets, attrData) = BuildAttrTable((1, "_kMDItemFileName", 0x0B, 0x4C));
+        var attrTable = SpotlightStoreParser.ParseAttributeTable(attrOffsets, attrData);
+        var catTable = SpotlightStoreParser.ParseCategoryTable(Array.Empty<byte>(), Array.Empty<byte>());
+
+        var goodRecord = BuildRecord(1, 0, 0, 0, (1, EncodeStringValue("kept.txt")));
+        var goodBlock = BuildDataBlock(goodRecord);
+
+        // A '2pbd' block whose declared compressed size is garbage LZ4 — must not throw, must not
+        // lose the sibling block's already-decoded record.
+        var badBlock = BuildDataBlock(new byte[] { 1, 2, 3, 4 });
+        badBlock[0x20] = 0xFF; badBlock[0x21] = 0xFF; badBlock[0x22] = 0xFF; badBlock[0x23] = 0xFF; // corrupt the LZ4 stream
+
+        var store = BuildStore(0x30, goodBlock, badBlock);
+
+        var records = SpotlightStoreParser.ParseStore(store, attrTable, catTable, out var stats);
+
+        Assert.Equal(2, stats.BlocksTotal);
+        Assert.Equal(1, stats.BlocksDecoded);
+        Assert.Equal(1, stats.BlocksFailedDecompress);
+        var single = Assert.Single(records);
+        Assert.Equal("kept.txt", single.Properties["_kMDItemFileName"]);
+    }
+
+    [Fact]
+    public void ParseStore_unrecognized_property_type_truncates_that_records_property_list_only()
+    {
+        var (attrOffsets, attrData) = BuildAttrTable(
+            (1, "_kMDItemFileName", 0x0B, 0x4C),
+            (2, "_kMDItemSomeUnhandledType", 0x00, 0x00)); // 0x00 is not in the supported switch
+        var attrTable = SpotlightStoreParser.ParseAttributeTable(attrOffsets, attrData);
+        var catTable = SpotlightStoreParser.ParseCategoryTable(Array.Empty<byte>(), Array.Empty<byte>());
+
+        var record = BuildRecord(1, 0, 0, 0,
+            (1, EncodeStringValue("recovered.txt")), // decodes fine, kept
+            (2, new byte[] { 0x01 })); // unrecognized type — property loop stops here
+        var block = BuildDataBlock(record);
+        var store = BuildStore(0x30, block);
+
+        var records = SpotlightStoreParser.ParseStore(store, attrTable, catTable, out var stats);
+
+        Assert.Equal(1, stats.RecordsPropertyLoopTruncated);
+        var single = Assert.Single(records);
+        Assert.Equal("recovered.txt", single.Properties["_kMDItemFileName"]); // the good property before the bad one is kept
+        Assert.False(single.Properties.ContainsKey("_kMDItemSomeUnhandledType"));
+    }
+
+    [Fact]
+    public void ParseStore_record_referencing_an_unknown_property_id_truncates_not_crashes()
+    {
+        var (attrOffsets, attrData) = BuildAttrTable((1, "_kMDItemFileName", 0x0B, 0x4C));
+        var attrTable = SpotlightStoreParser.ParseAttributeTable(attrOffsets, attrData);
+        var catTable = SpotlightStoreParser.ParseCategoryTable(Array.Empty<byte>(), Array.Empty<byte>());
+
+        // Property id 99 was never declared in the attribute table.
+        var record = BuildRecord(1, 0, 0, 0, (99, EncodeStringValue("orphan")));
+        var block = BuildDataBlock(record);
+        var store = BuildStore(0x30, block);
+
+        var records = SpotlightStoreParser.ParseStore(store, attrTable, catTable, out var stats);
+
+        Assert.Equal(1, stats.RecordsPropertyLoopTruncated);
+        var single = Assert.Single(records);
+        Assert.Empty(single.Properties);
+    }
+
+    [Fact]
+    public void ParseStore_empty_store_yields_no_records_and_does_not_throw()
+    {
+        var attrTable = SpotlightStoreParser.ParseAttributeTable(Array.Empty<byte>(), Array.Empty<byte>());
+        var catTable = SpotlightStoreParser.ParseCategoryTable(Array.Empty<byte>(), Array.Empty<byte>());
+        var store = BuildStore(0x30); // header only, no blocks
+
+        var records = SpotlightStoreParser.ParseStore(store, attrTable, catTable, out var stats);
+
+        Assert.Empty(records);
+        Assert.Equal(0, stats.BlocksTotal);
+    }
+
+    [Fact]
+    public void ParseStore_respects_the_record_cap()
+    {
+        var (attrOffsets, attrData) = BuildAttrTable((1, "_kMDItemFileName", 0x0B, 0x4C));
+        var attrTable = SpotlightStoreParser.ParseAttributeTable(attrOffsets, attrData);
+        var catTable = SpotlightStoreParser.ParseCategoryTable(Array.Empty<byte>(), Array.Empty<byte>());
+
+        var payload = Enumerable.Range(0, 10)
+            .SelectMany(i => BuildRecord((ulong)i, 0, 0, 0, (1, EncodeStringValue($"f{i}.txt"))))
+            .ToArray();
+        var block = BuildDataBlock(payload);
+        var store = BuildStore(0x30, block);
+
+        var records = SpotlightStoreParser.ParseStore(store, attrTable, catTable, out var stats, maxRecords: 3);
+
+        Assert.Equal(3, records.Count);
+        Assert.True(stats.RecordCapHit);
+    }
+
+    // ================================================================================================
+    // Real host — per-user CoreSpotlight store (root-free, byte-format-identical to the volume store)
+    // ================================================================================================
+
+    private static string? RealPerUserStoreDir()
+    {
+        if (!OperatingSystem.IsMacOS()) return null;
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var dir = Path.Combine(home, "Library", "Metadata", "CoreSpotlight",
+            "NSFileProtectionCompleteUntilFirstUserAuthentication", "index.spotlightV3");
+        return Directory.Exists(dir) && File.Exists(Path.Combine(dir, "store.db")) ? dir : null;
+    }
+
+    [Fact]
+    public void RealHost_per_user_store_header_and_block_walk_match_hand_verified_counts()
+    {
+        var dir = RealPerUserStoreDir();
+        if (dir is null) return; // not macOS, or this account has no CoreSpotlight index yet — skip cleanly
+
+        var attrTable = SpotlightStoreParser.ParseAttributeTable(
+            File.ReadAllBytes(Path.Combine(dir, "dbStr-1.map.offsets")), File.ReadAllBytes(Path.Combine(dir, "dbStr-1.map.data")));
+        var catTable = SpotlightStoreParser.ParseCategoryTable(
+            File.ReadAllBytes(Path.Combine(dir, "dbStr-2.map.offsets")), File.ReadAllBytes(Path.Combine(dir, "dbStr-2.map.data")));
+
+        // Hand-verified on this exact store: attribute id 1 -> "_kMDXXXX___DUMMY" at data offset 0x02,
+        // category id 1 -> "public.message".
+        Assert.Equal("_kMDXXXX___DUMMY", attrTable[1].Name);
+        Assert.Equal("public.message", catTable[1]);
+
+        var store = File.ReadAllBytes(Path.Combine(dir, "store.db"));
+        var records = SpotlightStoreParser.ParseStore(store, attrTable, catTable, out var stats);
+
+        // 86 real '2pbd' data blocks + 1 non-data ('1mbd') block, hand-counted against these exact bytes.
+        Assert.Equal(87, stats.BlocksTotal);
+        Assert.Equal(86, stats.BlocksDecoded);
+        Assert.Equal(0, stats.BlocksFailedDecompress);
+        Assert.True(records.Count > 1000, $"expected thousands of real records, got {records.Count}");
+    }
+
+    [Fact]
+    public void RealHost_per_user_store_decodes_real_human_readable_text()
+    {
+        var dir = RealPerUserStoreDir();
+        if (dir is null) return;
+
+        var attrTable = SpotlightStoreParser.ParseAttributeTable(
+            File.ReadAllBytes(Path.Combine(dir, "dbStr-1.map.offsets")), File.ReadAllBytes(Path.Combine(dir, "dbStr-1.map.data")));
+        var catTable = SpotlightStoreParser.ParseCategoryTable(
+            File.ReadAllBytes(Path.Combine(dir, "dbStr-2.map.offsets")), File.ReadAllBytes(Path.Combine(dir, "dbStr-2.map.data")));
+        var records = SpotlightStoreParser.ParseStore(File.ReadAllBytes(Path.Combine(dir, "store.db")), attrTable, catTable, out _);
+
+        // This account indexes macOS Help Viewer content via CoreSpotlight — real titles should
+        // decode as coherent English text, not binary garbage.
+        var titles = records
+            .Where(r => r.Properties.ContainsKey("kMDItemDisplayName"))
+            .Select(r => r.Properties["kMDItemDisplayName"])
+            .ToList();
+
+        Assert.True(titles.Count > 100, $"expected hundreds of real Help Viewer titles, got {titles.Count}");
+        Assert.Contains(titles, t => t.All(c => c < 128) && t.Trim().Length > 3); // plain-ASCII, non-trivial real text
+    }
+
+    // ================================================================================================
+    // Real VOLUME store fixture — the artifact this collector actually targets in production.
+    // Scratchpad-only, never committed; skips cleanly when absent (a fresh clone, CI, or a session
+    // without a sudo-copied fixture all hit this path).
+    // ================================================================================================
+
+    private const string VolumeStoreFixtureDir =
+        "/private/tmp/claude-501/-Users-priyanshu-Desktop-Forensic-Tool-ForenSight/48da47e1-70b1-4062-a040-51d243a08b3d/scratchpad/volstore/AF897562-4F95-4CE7-8079-BA7256CE6866";
+
+    [Fact]
+    public void RealHost_volume_store_fixture_block_and_attribute_counts_match_ground_truth()
+    {
+        if (!Directory.Exists(VolumeStoreFixtureDir)) return; // fixture not present on this machine/session — skip cleanly
+
+        var attrTable = SpotlightStoreParser.ParseAttributeTable(
+            File.ReadAllBytes(Path.Combine(VolumeStoreFixtureDir, "dbStr-1.map.offsets")),
+            File.ReadAllBytes(Path.Combine(VolumeStoreFixtureDir, "dbStr-1.map.data")));
+        var catTable = SpotlightStoreParser.ParseCategoryTable(
+            File.ReadAllBytes(Path.Combine(VolumeStoreFixtureDir, "dbStr-2.map.offsets")),
+            File.ReadAllBytes(Path.Combine(VolumeStoreFixtureDir, "dbStr-2.map.data")));
+
+        // Ground truth from the real volume store, independently confirmed against these exact bytes:
+        // 357 attributes, including _kMDItemFileName (18, 225) and kMDItemWhereFroms (20, 206, 311).
+        Assert.Equal(357, attrTable.Count);
+        Assert.Equal("_kMDItemFileName", attrTable[18].Name);
+        Assert.Equal("kMDItemWhereFroms", attrTable[20].Name);
+
+        var store = File.ReadAllBytes(Path.Combine(VolumeStoreFixtureDir, "store.db.head"));
+        var records = SpotlightStoreParser.ParseStore(store, attrTable, catTable, out var stats);
+
+        // 507 '2pbd' blocks in this 8MB truncated prefix, matching the independently-obtained count —
+        // proves the header's FIRST-block-size field (0x14000, 5x the regular 0x4000 block size on
+        // this store) is read correctly rather than a hardcoded constant (Gateway #22 correction #1).
+        Assert.Equal(507, stats.BlocksTotal);
+        Assert.True(stats.BlocksDecoded >= 500, $"expected the near-total majority of 507 blocks to decode, got {stats.BlocksDecoded}");
+        Assert.True(records.Count > 10_000, $"expected tens of thousands of real records, got {records.Count}");
+
+        // Regression guard for the prefix-varint defect: the field before the timestamp reads as a
+        // single 0x00 on the per-user store but is multi-byte on a real volume store, so consuming a
+        // fixed 1 byte desynced every property after it — 95 filenames out of 38,127 records. A
+        // near-total yield is the correct answer here, because every record in a VOLUME store is a file.
+        var named = records.Count(r => r.Properties.ContainsKey("_kMDItemFileName"));
+        var ratio = (double)named / records.Count;
+        Assert.True(ratio > 0.98, $"MEASURED: {named}/{records.Count} = {ratio:P1} carry _kMDItemFileName");
+    }
+}
+
+/// <summary>
+/// <see cref="MacSpotlightCollector"/> — runtime-OS gate and the CLAUDE.md Real-Host Verification
+/// Gate tripwire (gate item 3): on macOS, fail if NO candidate store path resolves to a real
+/// directory on this host — a collector whose every candidate fails is broken, not empty.
+/// </summary>
+public sealed class MacSpotlightCollectorTests
+{
+    [Fact]
+    public async Task Collect_returns_empty_on_non_macos_host()
+    {
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.Windows,
+        };
+
+        var facts = await ForenSight.Modules.MacOS.MacSpotlightCollector.Collect("macos.artifacts.lab", ctx);
+
+        Assert.Empty(facts);
+    }
+
+    /// <summary>Tripwire: fails if every candidate <c>.Spotlight-V100</c> location is absent on a
+    /// real macOS host — the exact failure mode a hardcoded-wrong-path bug would produce (see
+    /// CLAUDE.md's FsEventsCollector precedent: a collector rooted at the wrong fixed path returns a
+    /// legitimate-looking empty result forever). At least the Catalina+ Data-volume split location
+    /// must exist on any modern Mac, even if its contents are denied without elevation.</summary>
+    [Fact]
+    public void CandidateSpotlightRoots_resolves_at_least_one_real_path_on_this_host()
+    {
+        if (!OperatingSystem.IsMacOS()) return; // meaningless off a real macOS host's volume layout
+
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.MacOS,
+        };
+
+        var candidates = ForenSight.Modules.MacOS.MacSpotlightCollector.CandidateSpotlightRoots("macos.artifacts.lab", ctx);
+
+        Assert.Contains("/.Spotlight-V100", candidates); // kept — still correct pre-Catalina/non-split
+        Assert.Contains(candidates, Directory.Exists); // the actual tripwire: SOMETHING resolves on this real host
+    }
+}
