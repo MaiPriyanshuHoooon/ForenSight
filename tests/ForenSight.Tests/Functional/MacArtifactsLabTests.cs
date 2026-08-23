@@ -9,9 +9,10 @@ namespace ForenSight.Tests.Functional;
 
 /// <summary>
 /// Gateway #15 phase-2b (docs/gateways/filesystem-system-artifacts.md §1.2, table row "2b"):
-/// macOS Lab Artifacts — FSEvents only. Spotlight and Unified Logs are explicitly OUT OF SCOPE
-/// this round (deferred, see <see cref="MacArtifactsLabModule"/>'s class doc and the gateway §7
-/// "Phase-2b notes") — nothing here tests them.
+/// macOS Lab Artifacts — FSEvents. Spotlight (Gateway #22, docs/gateways/spotlight-store.md) is now
+/// built too — see Functional/SpotlightStoreParserTests.cs for its coverage, not here. Unified Logs
+/// remains explicitly OUT OF SCOPE this round (deferred, see <see cref="MacArtifactsLabModule"/>'s
+/// class doc and the gateway §7 "Phase-2b notes") — nothing here tests it.
 ///
 ///  - <see cref="FsEventsParser.Parse"/>: the hand-rolled DLS1/DLS2 page+record parser, against
 ///    synthetic gzip-compressed byte streams (built the same way a real <c>fseventsd</c> file is:

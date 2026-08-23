@@ -14,23 +14,25 @@ namespace ForenSight.Modules.MacOS;
 ///
 ///  - <see cref="FsEventsCollector"/> — <c>/.fseventsd/*</c>, a coarse per-volume filesystem
 ///    change timeline (DLS1/DLS2 page format) that survives file deletion.
+///  - <see cref="MacSpotlightCollector"/> — Gateway #22 (docs/gateways/spotlight-store.md):
+///    <c>.Spotlight-V100/Store-V2/&lt;uuid&gt;/{store.db,.store.db}</c>, Apple's per-file metadata
+///    index (filenames, content types, <c>kMDItemWhereFroms</c> download provenance, dates) — a
+///    hand-rolled parser (header/block-walk/LZ4/attribute-and-category-table/record framing), since
+///    the format has no official vendor spec. Built and verified against real bytes on this dev
+///    host; see the class's own doc comment for exactly what's proven vs. still degraded.
 ///
-/// ponytail: Spotlight (<c>.spotlight-V100/store.db</c>) and Unified Logs
-/// (<c>/var/db/diagnostics/*.tracev3</c>) are deliberately NOT included this round — same posture
-/// as EVTX's deferral in <c>WindowsArtifactsLabModule</c> (phase-1c). Both were investigated
-/// (docs/gateways/filesystem-system-artifacts.md §7 "Phase-2b notes") and found to be Apple's own
-/// proprietary, largely-unreverse-engineered-in-any-official-spec formats — Spotlight's store
-/// format has no public documentation beyond a handful of independent research blogs/tools and is
-/// fragile/version-dependent; Unified Logs' <c>tracev3</c> is chunked, LZ4-compressed, AND
-/// cross-referenced against separate <c>uuidtext</c>/<c>dsc</c> string-cache files whose own
-/// layout changes across macOS versions (e.g. Monterey) — a materially bigger and riskier lift
-/// than FSEvents, comparable to or exceeding EVTX's binary-XML complexity. No offline-mirrorable
-/// library exists for either (checked <c>/Users/priyanshu/nuget-offline</c> — nothing FSEvents/
-/// Spotlight/Unified-Log-related is there, unsurprising since the reference implementations are
-/// all Python/Rust DFIR tools, not NuGet packages, and this codebase does not shell out to
-/// external interpreters). Upgrade path: a future, SEPARATELY gated Gateway review once either an
-/// offline-mirrorable library is found or a hand-rolled parser for one of these is scoped on its
-/// own (Unified Logs being the far larger of the two remaining lifts).
+/// ponytail: Unified Logs (<c>/var/db/diagnostics/*.tracev3</c>) remains deliberately NOT included
+/// this round — same posture as EVTX's deferral in <c>WindowsArtifactsLabModule</c> (phase-1c).
+/// Investigated (docs/gateways/filesystem-system-artifacts.md §7 "Phase-2b notes") and found to be
+/// chunked, LZ4-compressed, AND cross-referenced against separate <c>uuidtext</c>/<c>dsc</c>
+/// string-cache files whose own layout changes across macOS versions (e.g. Monterey) — a
+/// materially bigger and riskier lift than either FSEvents or Spotlight, comparable to or
+/// exceeding EVTX's binary-XML complexity. No offline-mirrorable library exists (checked
+/// <c>/Users/priyanshu/nuget-offline</c> — nothing Unified-Log-related is there, unsurprising
+/// since the reference implementations are all Python/Rust DFIR tools, not NuGet packages, and
+/// this codebase does not shell out to external interpreters). Upgrade path: a future, SEPARATELY
+/// gated Gateway review once either an offline-mirrorable library is found or a hand-rolled parser
+/// is scoped on its own.
 ///
 /// FSEvents is genuinely FULL-tier (a heavy/whole-artifact-directory parse, not the bounded Live
 /// subset — §6.6): Lab-Mode-gated the same way <c>WindowsArtifactsLabModule</c>/<c>CarvingModule</c>
@@ -73,13 +75,12 @@ public sealed class MacArtifactsLabModule : ICollectorModule
         // Isolate each sub-collector: a malformed/hostile artifact must not discard facts a
         // sibling sub-collector already produced — the same per-tier isolation
         // WindowsArtifactsLabModule/MacArtifactsModule already establish for this codebase.
-        // (Only one sub-collector today; kept for the same reason WindowsArtifactsLabModule kept
-        // it with two — this is where a future Spotlight/Unified-Logs tier would slot in.)
         // O1: shared helper, see ArtifactTierRunner's doc comment.
         Task RunTier(string tier, Func<Task<IReadOnlyList<Fact>>> collect) =>
             ArtifactTierRunner.RunAsync(context, facts, Id, "macOS Lab Artifacts", tier, collect);
 
         await RunTier("FSEvents", () => FsEventsCollector.Collect(Id, context));
+        await RunTier("Spotlight", () => MacSpotlightCollector.Collect(Id, context));
 
         context.Progress.ReportItems(facts.Count);
         return facts;

@@ -25,10 +25,12 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// them): on this macOS dev host the Windows/Linux modules (now including both Event Log modules)
 /// runtime-gate to empty, so their integrity contribution here is "a gated module still writes
 /// nothing"; the EVTX parse path itself is covered by the real-VM-byte-validated synthetic-fixture
-/// unit tests in Functional/EvtxParserTests.cs, not by this fixture. FSEvents
-/// (<c>macos.artifacts.lab</c>) reads the hardcoded <c>/.fseventsd</c> + <c>/Volumes/*/.fseventsd</c>
-/// — not HOME-redirectable, so it is exercised only as far as this host's permissions allow
-/// (root-owned → skip+disclose).
+/// unit tests in Functional/EvtxParserTests.cs, not by this fixture. FSEvents AND Spotlight
+/// (<c>macos.artifacts.lab</c>) read fixed OS locations (<c>/.fseventsd</c> + <c>/Volumes/*/
+/// .fseventsd</c>; <c>/.Spotlight-V100</c> + <c>/System/Volumes/Data/.Spotlight-V100</c> +
+/// <c>/Volumes/*/.Spotlight-V100</c>) — not HOME-redirectable, so both are exercised only as far
+/// as this host's permissions allow (root-owned → skip+disclose; Spotlight's own real-byte-format
+/// coverage lives in Functional/SpotlightStoreParserTests.cs instead).
 /// </summary>
 public sealed class OsArtifactsCliIntegrityFixture : IAsyncLifetime
 {
