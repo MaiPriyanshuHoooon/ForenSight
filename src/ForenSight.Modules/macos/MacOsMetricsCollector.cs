@@ -85,7 +85,113 @@ internal static class MacOsMetricsCollector
             foreach (var bus in buses.EnumerateArray())
                 WalkUsbNode(bus, moduleId, facts);
 
+        var attached = facts.Count;
+        facts.AddRange(CollectRemovableVolumeHistory(moduleId, context));
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"USB Device History: {attached} device(s) attached at scan time (system_profiler SPUSBDataType " +
+            "is a live snapshot — an Apple Silicon laptop with nothing plugged in legitimately reports zero, " +
+            $"which is a finding, not a failure), plus {facts.Count - attached} volume(s) recovered from the " +
+            "Finder's FavoriteVolumes shared-file-list. macOS keeps no USBSTOR-equivalent registry of past " +
+            "devices; the unified log's IOUSBHostFamily records were measured at ~100s to scan for 30 days " +
+            "and retain nothing useful past its rotation, so the shared-file-list is the persistent source.");
+
         return facts;
+    }
+
+    // ---- Persistent removable/external volume history (the counterpart to the live snapshot) ----
+    // The Finder's FavoriteVolumes shared-file-list is an NSKeyedArchiver-wrapped bookmark plist that
+    // accumulates every volume ever mounted, including USB media long since unplugged. Stale .sfl2/.sfl3
+    // generations are read alongside the current .sfl4 — they hold volumes dropped from the live list.
+    private const int MaxVolumeHistoryEntries = 2_000;
+
+    private static IReadOnlyList<Fact> CollectRemovableVolumeHistory(string moduleId, CollectionContext context)
+    {
+        var facts = new List<Fact>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
+        {
+            var sflDir = Path.Combine(home, "Library", "Application Support", "com.apple.sharedfilelist");
+            if (!Directory.Exists(sflDir))
+                continue;
+
+            IReadOnlyList<string> files;
+            try
+            {
+                files = Directory.GetFiles(sflDir, "com.apple.LSSharedFileList.FavoriteVolumes.sfl*");
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"USB Device History: listing '{sflDir}' failed ({ex.GetType().Name}) — volume history skipped for this user.");
+                continue;
+            }
+
+            foreach (var file in files)
+            {
+                try
+                {
+                    using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    foreach (var value in ExtractBookmarkVolumePaths(BoundedFileReader.ReadAllBytesCapped(stream)))
+                    {
+                        if (!seen.Add(value) || facts.Count >= MaxVolumeHistoryEntries)
+                            continue;
+                        facts.Add(new Fact(moduleId, "USB Device History", FactClassification.SystemContextMetric,
+                            new Dictionary<string, string?>
+                            {
+                                ["name"] = value["/Volumes/".Length..],
+                                ["mount_point"] = value,
+                                ["user"] = Path.GetFileName(home),
+                                ["source_file"] = file,
+                                ["scope"] = "persistent mount history (Finder FavoriteVolumes shared-file-list) — " +
+                                            "a volume mounted at some point in the past, not necessarily attached now. " +
+                                            "The list does not distinguish removable media from mounted disk images, " +
+                                            "and carries no per-entry connect timestamp, vendor/product ID or serial " +
+                                            "number: a full Apple bookmark-blob decode was not attempted.",
+                            }));
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"USB Device History: '{file}' failed to read/parse ({ex.GetType().Name}) — skipped.");
+                }
+            }
+        }
+
+        return facts;
+    }
+
+    /// <summary>Pulls the mounted-volume paths out of a FavoriteVolumes shared-file-list. The volume
+    /// paths live inside Apple bookmark blobs, not in the NSKeyedArchiver's own $objects strings, so a
+    /// plist walk recovers nothing — instead this scans for the bookmark's own length-prefixed string
+    /// record (4-byte LE length, then the type tag 01 01 00 00) and keeps the ones rooted at /Volumes.
+    /// REDUCED FIDELITY by design: a full bookmark decode (volume UUID, creation date, device id) is a
+    /// separate spec and is not attempted — see the `scope` field on every emitted fact.</summary>
+    private static IEnumerable<string> ExtractBookmarkVolumePaths(byte[] bytes)
+    {
+        var utf8 = new UTF8Encoding(false, throwOnInvalidBytes: true);
+        for (var i = 4; i + 4 <= bytes.Length; i++)
+        {
+            if (bytes[i] != 0x01 || bytes[i + 1] != 0x01 || bytes[i + 2] != 0x00 || bytes[i + 3] != 0x00)
+                continue;
+            var length = BitConverter.ToUInt32(bytes, i - 4);
+            if (length is 0 or > 1024 || i + 4 + length > bytes.Length)
+                continue;
+
+            string value;
+            try
+            {
+                value = utf8.GetString(bytes, i + 4, (int)length);
+            }
+            catch (ArgumentException)
+            {
+                continue; // Not a string record — a length/tag coincidence in unrelated bytes.
+            }
+            if (value.StartsWith("/Volumes/", StringComparison.Ordinal))
+                yield return value;
+        }
     }
 
     private static void WalkUsbNode(JsonElement node, string moduleId, List<Fact> facts)
@@ -377,20 +483,55 @@ internal static class MacOsMetricsCollector
             return Array.Empty<Fact>();
 
         var facts = new List<Fact>();
+        var dropped = 0;
         using var doc = JsonDocument.Parse(stdOut);
         if (doc.RootElement.TryGetProperty("SPApplicationsDataType", out var apps))
             foreach (var app in apps.EnumerateArray())
+            {
+                var path = GetString(app, "path");
+                var version = GetString(app, "version");
+                if (!IsUserInstalledApp(path) || string.IsNullOrWhiteSpace(version))
+                {
+                    dropped++;
+                    continue;
+                }
                 facts.Add(new Fact(moduleId, "Installed Applications", FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
                         ["name"] = GetString(app, "_name"),
-                        ["version"] = GetString(app, "version"),
+                        ["version"] = version,
                         ["obtained_from"] = GetString(app, "obtained_from"),
                         ["last_modified"] = GetString(app, "lastModified") ?? GetString(app, "last_modified"),
-                        ["path"] = GetString(app, "path"),
+                        ["path"] = path,
                     }));
+            }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Installed Applications: {facts.Count} record(s) reported, {dropped} suppressed. Suppressed = " +
+            "OS/vendor plumbing bundles under /System, /Library, /usr and /private (CoreServices helpers, " +
+            "framework-embedded agents, Xcode-bundled tools) plus bundles whose Info.plist yielded no " +
+            "version string (uninstaller stubs and cloud-placeholder copies that system_profiler could not " +
+            "read, which otherwise appear as duplicate empty rows beside the real install). Only bundles " +
+            "under /Applications, a user's ~/Applications, or a download folder are reported. This is a " +
+            "REPORTING filter, not a collection limit — the suppressed bundles were enumerated and counted.");
 
         return facts;
+    }
+
+    /// <summary>True for a bundle a person actually installed. /System, /Library, /usr and /private hold
+    /// OS and vendor plumbing (CoreServices, frameworks, helper agents) — noise, not installed software.</summary>
+    private static bool IsUserInstalledApp(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+        if (path.StartsWith("/System/", StringComparison.Ordinal)
+            || path.StartsWith("/Library/", StringComparison.Ordinal)
+            || path.StartsWith("/usr/", StringComparison.Ordinal)
+            || path.StartsWith("/private/", StringComparison.Ordinal))
+            return false;
+        // Covers /Applications, ~/Applications, and any Downloads folder (incl. cloud-synced ones).
+        return path.Contains("/Applications/", StringComparison.Ordinal)
+            || path.Contains("/Downloads/", StringComparison.Ordinal);
     }
 
     // ---- Mapped network drives (mounted network filesystems) ------------------------------
@@ -856,7 +997,8 @@ internal static class MacOsMetricsCollector
                     ["model_name"] = GetString(hw, "machine_name") ?? GetString(hw, "model_name"),
                     ["model_identifier"] = GetString(hw, "machine_model") ?? GetString(hw, "model_identifier"),
                     ["physical_memory"] = GetString(hw, "physical_memory"),
-                    ["cpu_type"] = GetString(hw, "cpu_type"),
+                    // Apple Silicon dropped `cpu_type` for `chip_type` ("Apple M1"); Intel Macs still use the old key.
+                    ["cpu_type"] = GetString(hw, "cpu_type") ?? GetString(hw, "chip_type"),
                 }),
         };
     }

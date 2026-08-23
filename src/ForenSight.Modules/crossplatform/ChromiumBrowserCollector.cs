@@ -312,28 +312,41 @@ internal static class ChromiumBrowserCollector
         return facts;
     }
 
+    // Chrome writes one keyword_search_terms row per RESULT URL, so re-running the same search — or just
+    // paging it — emits the same term many times with a different tracking-parameter URL each time. One
+    // row per term, first URL shown, the rest carried in `other_urls` for the report's expand-row.
+    private const int OtherUrlCap = 50;
+
     private static IReadOnlyList<Fact> ReadSearchTerms(SqliteConnection conn, string moduleId, string browser, string profileDir)
     {
         var facts = new List<Fact>();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = $"SELECT kst.term, u.url FROM keyword_search_terms kst JOIN urls u ON u.id = kst.url_id LIMIT {RowCap};";
+        cmd.CommandText = $"SELECT kst.term, u.url FROM keyword_search_terms kst JOIN urls u ON u.id = kst.url_id ORDER BY u.id LIMIT {RowCap};";
+        var rows = new List<(string Term, string? Url)>();
         try
         {
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
-            {
-                facts.Add(new Fact(moduleId, SubSearchTerms, FactClassification.SystemContextMetric,
-                    new Dictionary<string, string?>
-                    {
-                        ["browser"] = browser,
-                        ["profile"] = System.IO.Path.GetFileName(profileDir),
-                        ["term"] = reader.IsDBNull(0) ? null : reader.GetString(0),
-                        ["url"] = reader.IsDBNull(1) ? null : reader.GetString(1),
-                    }));
-            }
+                rows.Add((reader.IsDBNull(0) ? "" : reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)));
         }
         catch (SqliteException)
         {
+            return facts;
+        }
+
+        foreach (var group in rows.GroupBy(r => r.Term, StringComparer.OrdinalIgnoreCase))
+        {
+            var urls = group.Select(r => r.Url).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+            facts.Add(new Fact(moduleId, SubSearchTerms, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = browser,
+                    ["profile"] = System.IO.Path.GetFileName(profileDir),
+                    ["term"] = group.First().Term,
+                    ["url"] = urls.FirstOrDefault(),
+                    ["result_urls"] = urls.Count.ToString(),
+                    ["other_urls"] = urls.Count > 1 ? string.Join("\n", urls.Skip(1).Take(OtherUrlCap)) : null,
+                }));
         }
         return facts;
     }

@@ -57,7 +57,11 @@ internal static class MacRecentItemsCollector
             }
             // Targeted enumeration of ONE known artifact directory tree (Shared File List entries
             // nest one level under per-app subdirectories), not a sequential full-disk crawl.
-            files = Directory.EnumerateFiles(sflDir, "*.sfl2", SearchOption.AllDirectories).Take(MaxFiles).ToList();
+            // FavoriteVolumes is deliberately excluded: OS Artifacts' "USB Device History" owns it as the
+            // persistent removable-media record, and a second copy here would double-count the same volumes.
+            files = Directory.EnumerateFiles(sflDir, "*.sfl2", SearchOption.AllDirectories)
+                .Where(f => !Path.GetFileName(f).StartsWith("com.apple.LSSharedFileList.FavoriteVolumes", StringComparison.Ordinal))
+                .Take(MaxFiles).ToList();
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
