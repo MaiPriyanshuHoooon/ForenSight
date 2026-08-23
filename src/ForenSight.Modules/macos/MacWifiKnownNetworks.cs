@@ -64,6 +64,19 @@ internal static class MacWifiKnownNetworks
             : UserJoinedUtc is null ? AutoJoinedUtc
             : AutoJoinedUtc > UserJoinedUtc ? AutoJoinedUtc : UserJoinedUtc;
 
+        /// <summary>Earliest evidence THIS Mac holds of the network — the earlier of when its record
+        /// was created here (<see cref="AddedToThisMacUtc"/>) and the earliest join the store still
+        /// retains (<see cref="EarliestConnectedUtc"/>). Surfaced as the cross-OS `first_seen_utc`.
+        /// Taking the MIN matters: for a Cloud-Sync'd network AddedAt is the sync time and can post-date
+        /// the joins carried from the origin device by years, so using AddedAt alone would print a
+        /// first-seen LATER than last_connected. The min is always &lt;= <see cref="LastConnectedUtc"/>
+        /// (EarliestConnectedUtc already is, and AddedAt only pulls it earlier), so the column can never
+        /// read backwards. For a locally-added network it is effectively the first connection.</summary>
+        public DateTimeOffset? FirstSeenUtc =>
+            AddedToThisMacUtc is null ? EarliestConnectedUtc
+            : EarliestConnectedUtc is null ? AddedToThisMacUtc
+            : AddedToThisMacUtc < EarliestConnectedUtc ? AddedToThisMacUtc : EarliestConnectedUtc;
+
         /// <summary>Which route produced that most recent join — the "was it auto-connected?" answer.
         /// A comparison of two recorded timestamps, not a judgement about the network.</summary>
         public string? ConnectMode =>

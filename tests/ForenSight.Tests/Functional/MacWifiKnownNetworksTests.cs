@@ -64,6 +64,13 @@ public class MacWifiKnownNetworksTests
             <key>SSID</key><data>{B64("my.dotted.net")}</data>
             <key>AddedAt</key><date>2020-06-01T00:00:00Z</date>
           </dict>
+          <key>wifi.network.ssid.SyncedLate</key>
+          <dict>
+            <key>SSID</key><data>{B64("SyncedLate")}</data>
+            <key>AddedAt</key><date>2026-08-01T00:00:00Z</date>
+            <key>JoinedBySystemAt</key><date>2022-04-13T11:14:06Z</date>
+            <key>JoinedByUserAt</key><date>2022-01-01T00:00:00Z</date>
+          </dict>
         </dict>
         </plist>
         """;
@@ -137,6 +144,25 @@ public class MacWifiKnownNetworksTests
         var net = Read()["Annob_5G"];
         Assert.Equal(new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero), net.EarliestConnectedUtc); // system join
         Assert.Equal(new DateTimeOffset(2026, 5, 5, 5, 5, 5, TimeSpan.Zero), net.LastConnectedUtc);     // later user join
+    }
+
+    [Fact]
+    public void First_seen_is_the_earliest_signal_and_never_post_dates_last_connected()
+    {
+        // first_seen_utc = min(AddedAt, earliest retained join). For every network it must stay <=
+        // last_connected, even a Cloud-Sync'd one whose AddedAt lands years after the origin device's
+        // joins — otherwise the report prints "first seen" AFTER "last connected", which reads as a bug.
+        foreach (var net in Read().Values)
+            if (net.FirstSeenUtc is { } first && net.LastConnectedUtc is { } last)
+                Assert.True(first <= last, $"{net.Ssid}: first_seen {first:o} is after last {last:o}");
+
+        var nets = Read();
+        // SyncedLate: AddedAt 2026-08 is AFTER both joins, so the min must fall back to the earliest
+        // join (2022-01), NOT AddedAt — proving the inversion is designed out.
+        Assert.Equal(new DateTimeOffset(2022, 1, 1, 0, 0, 0, TimeSpan.Zero), nets["SyncedLate"].FirstSeenUtc);
+        // Annob_5G: AddedAt 2024-01 is earlier than the earliest join (2025-01), so AddedAt is used —
+        // the "known since" signal a long-lived network carries.
+        Assert.Equal(nets["Annob_5G"].AddedToThisMacUtc, nets["Annob_5G"].FirstSeenUtc);
     }
 
     [Fact]
