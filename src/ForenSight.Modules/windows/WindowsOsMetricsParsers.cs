@@ -64,6 +64,36 @@ internal static class WindowsOsMetricsParsers
             $"UTC{(offset < TimeSpan.Zero ? "-" : "+")}{offset.Duration():hh\\:mm}");
     }
 
+    /// <summary>
+    /// The same SYSTEMTIME as an ISO-8601 UTC instant, using the machine's OWN recorded time-zone bias
+    /// (Windows defines UTC = local + bias). Emitted ALONGSIDE the local string, never instead of it:
+    /// the local reading is what the OS actually recorded and stays authoritative, while the derived
+    /// UTC is what lets the report sort these rows chronologically against every other artifact and
+    /// re-render them in the examiner's zone.
+    ///
+    /// KNOWN IMPRECISION, disclosed rather than hidden: the bias in the registry is the CURRENT one.
+    /// An event recorded under the opposite DST state converts one hour out, and a machine whose time
+    /// zone was changed after the event converts by the wrong offset entirely. Where the two disagree,
+    /// the local column is the record.
+    /// </summary>
+    public static string? SystemTimeToUtc(byte[]? raw, string? biasMinutes)
+    {
+        if (raw is not { Length: 16 } || !int.TryParse(biasMinutes, NumberStyles.Integer, CultureInfo.InvariantCulture, out var bias))
+            return null;
+        try
+        {
+            var local = new DateTime(
+                BitConverter.ToUInt16(raw, 0), BitConverter.ToUInt16(raw, 2), BitConverter.ToUInt16(raw, 6),
+                BitConverter.ToUInt16(raw, 8), BitConverter.ToUInt16(raw, 10), BitConverter.ToUInt16(raw, 12),
+                BitConverter.ToUInt16(raw, 14), DateTimeKind.Utc);
+            return local.AddMinutes(bias).ToString("o");
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Unix-epoch REG_DWORD (CurrentVersion InstallDate) to an ISO-8601 UTC stamp.</summary>
     public static string? UnixSecondsToUtc(string? value) =>
         long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds) && seconds > 0

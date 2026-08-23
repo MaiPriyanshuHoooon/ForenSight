@@ -79,10 +79,11 @@ internal static class WindowsOsMetricsCollector
             () => Task.FromResult(CollectHardwareFootprint(moduleId, context, software, system, controlSet)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Mapped Network Drives",
             () => Task.FromResult(CollectMappedDrives(moduleId, context, raw, ct)), ct);
+        // Passwords are gathered first so they can be stamped onto the network rows as a COLUMN —
+        // one Wi-Fi table per OS, matching macOS/Linux, instead of a second table to join by hand.
+        var wifiKeys = await CollectWifiPasswordsAsync(moduleId, context, ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Saved Wi-Fi Networks",
-            () => Task.FromResult(CollectSavedNetworks(moduleId, context, software)), ct);
-        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Saved Wi-Fi Passwords",
-            () => CollectWifiPasswordsAsync(moduleId, context, ct), ct);
+            () => Task.FromResult(CollectSavedNetworks(moduleId, context, software, system, controlSet, wifiKeys)), ct);
 
         DiscloseDelegatedSubArtifacts(moduleId, context);
         return facts;
@@ -361,40 +362,63 @@ internal static class WindowsOsMetricsCollector
     }
 
     // ---- Saved networks (NetworkList profiles — Wi-Fi and wired) ------------------------------
-    private static IReadOnlyList<Fact> CollectSavedNetworks(string moduleId, CollectionContext context, RegistryHive? software)
+    private static IReadOnlyList<Fact> CollectSavedNetworks(
+        string moduleId, CollectionContext context, RegistryHive? software, RegistryHive? system,
+        string? controlSet, IReadOnlyDictionary<string, string> wifiKeys)
     {
         var profiles = software?.GetKey(@"Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles");
         if (profiles is null)
             return Array.Empty<Fact>();
 
+        // The machine's OWN bias, so the derived UTC columns are computed against the target's clock
+        // rather than the examining workstation's.
+        var tz = system is null || controlSet is null ? null : system.GetKey($@"{controlSet}\Control\TimeZoneInformation");
+        var (biasMinutes, _) = WindowsOsMetricsParsers.DecodeTimeZoneBias(tz is null ? null : Val(tz, "Bias"));
+
         var facts = new List<Fact>();
         foreach (var profile in profiles.SubKeys)
+        {
+            var ssid = Clean(Val(profile, "ProfileName"));
             facts.Add(new Fact(moduleId, "Saved Wi-Fi Networks", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
-                    ["ssid"] = Clean(Val(profile, "ProfileName")),
+                    ["ssid"] = ssid,
+                    ["password"] = ssid is null ? null : wifiKeys.GetValueOrDefault(ssid),
                     ["description"] = Clean(Val(profile, "Description")),
                     ["network_type"] = WindowsOsMetricsParsers.DecodeNameType(Val(profile, "NameType")),
+                    ["first_connected_utc"] = WindowsOsMetricsParsers.SystemTimeToUtc(RawVal(profile, "DateCreated"), biasMinutes),
+                    ["last_connected_utc"] = WindowsOsMetricsParsers.SystemTimeToUtc(RawVal(profile, "DateLastConnected"), biasMinutes),
                     ["first_connected_local"] = WindowsOsMetricsParsers.SystemTimeToLocalString(RawVal(profile, "DateCreated")),
                     ["last_connected_local"] = WindowsOsMetricsParsers.SystemTimeToLocalString(RawVal(profile, "DateLastConnected")),
                     ["profile_guid"] = Clean(profile.KeyName),
                     ["source"] = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles",
                 }));
+        }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "Saved Wi-Fi Networks: the NetworkList profile keys are the OS's list of networks this machine " +
             "has CONNECTED TO, wired as well as wireless (see 'network_type') — read straight off the " +
             "SOFTWARE hive, no scan requested and no radio touched. Windows records DateCreated/" +
-            "DateLastConnected as SYSTEMTIME in the machine's LOCAL time, so they are reported here exactly " +
-            "as recorded and are deliberately NOT converted to UTC — read them against the machine's own " +
-            "time zone (reported under OS Install Info), not against the examiner's.");
+            "DateLastConnected as SYSTEMTIME in the machine's LOCAL time. BOTH spellings are reported: " +
+            "'*_local' is exactly as recorded and remains the authoritative reading, and '*_utc' is that " +
+            "same value converted using the machine's OWN time-zone bias" +
+            (biasMinutes is null
+                ? " — except the bias could not be read on this host, so the UTC columns are EMPTY and only the local ones are present."
+                : $" of {biasMinutes} minute(s), so the report can sort these rows against other artifacts and " +
+                  "re-render them in the examiner's zone. That conversion uses the CURRENT bias: an event " +
+                  "recorded under the opposite DST state converts one hour out, and a machine whose time zone " +
+                  "changed after the event converts by the wrong offset entirely. Where the two disagree, the " +
+                  "local column is the record."));
         return facts;
     }
 
     // ---- Saved Wi-Fi passwords (the one elevation-gated, non-on-disk secret) -------------------
-    private static async Task<IReadOnlyList<Fact>> CollectWifiPasswordsAsync(
+    /// <summary>SSID -> cleartext key, for stamping onto the Saved Wi-Fi Networks rows. Returns facts
+    /// no longer: the password is a COLUMN on the network it belongs to, not a second table.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> CollectWifiPasswordsAsync(
         string moduleId, CollectionContext context, CancellationToken ct)
     {
+        var keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         // Locked decision #3 / §3: privilege used is ALWAYS recorded, whether or not the privileged
         // read is then attempted.
         var elevated = Environment.IsPrivilegedProcess;
@@ -406,7 +430,7 @@ internal static class WindowsOsMetricsCollector
                 "Saved Wi-Fi Passwords: skipped — the cleartext key is DPAPI-sealed and only 'netsh wlan show " +
                 "profile ... key=clear' running as Administrator can unseal it. Not attempted, so the absence " +
                 "of this sub-artifact says nothing about whether saved keys exist.");
-            return Array.Empty<Fact>();
+            return keys;
         }
 
         var netsh = Path.Combine(Environment.SystemDirectory, "netsh.exe");
@@ -414,7 +438,7 @@ internal static class WindowsOsMetricsCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "Saved Wi-Fi Passwords: netsh.exe not found at the trusted System32 path — skipped (no PATH/CWD fallback).");
-            return Array.Empty<Fact>();
+            return keys;
         }
 
         var (listExit, listOut, _) = await ProcessRunner.RunAsync(
@@ -425,7 +449,7 @@ internal static class WindowsOsMetricsCollector
                 $"Saved Wi-Fi Passwords: 'netsh wlan show profiles' exited {listExit} (no Wi-Fi adapter, adapter " +
                 "disabled, or the WLAN AutoConfig service isn't running) — surface degraded/unknown, NOT a " +
                 "finding of 'no saved networks'.");
-            return Array.Empty<Fact>();
+            return keys;
         }
 
         var profileNames = WindowsOsMetricsParsers.ParseProfileNames(listOut);
@@ -435,7 +459,7 @@ internal static class WindowsOsMetricsCollector
                 "Saved Wi-Fi Passwords: 'netsh wlan show profiles' succeeded but ZERO profile names parsed. The " +
                 "parser matches the ENGLISH label 'All User Profile', so a localized Windows install produces " +
                 "exactly this outcome even when profiles exist. Degraded/unknown, not evidence of absence.");
-            return Array.Empty<Fact>();
+            return keys;
         }
 
         var facts = new List<Fact>();
@@ -455,13 +479,9 @@ internal static class WindowsOsMetricsCollector
                 continue;
             }
 
-            facts.Add(new Fact(moduleId, "Saved Wi-Fi Passwords", FactClassification.SystemContextMetric,
-                new Dictionary<string, string?>
-                {
-                    ["ssid"] = Clean(name),
-                    ["password"] = Clean(keyContent),
-                    ["source"] = "netsh wlan show profile name=<ssid> key=clear (Administrator)",
-                }));
+            var cleanName = Clean(name);
+            if (cleanName is not null && Clean(keyContent) is { } cleanKey)
+                keys[cleanName] = cleanKey;
         }
 
         if (profileNames.Count > MaxWifiKeyReads)
@@ -469,7 +489,7 @@ internal static class WindowsOsMetricsCollector
                 $"Saved Wi-Fi Passwords: {profileNames.Count} saved profiles found; the cleartext key was read " +
                 $"for the first {MaxWifiKeyReads} only — each read is a real privileged secret extraction, so the " +
                 "count is capped. The remaining profiles' names still appear under Saved Wi-Fi Networks.");
-        return facts;
+        return keys;
     }
 
     // ---- Shared helpers -----------------------------------------------------------------------

@@ -391,35 +391,30 @@ internal static class LinuxOsMetricsCollector
             // NetworkManager stores wired/VPN/mobile connections in the same directory; keep them,
             // typed, rather than pretending every profile is Wi-Fi.
             var ssid = wifi?.GetValueOrDefault("ssid") ?? connection?.GetValueOrDefault("id");
+            // ONE Wi-Fi table, same shape as macOS/Windows: the PSK is a column on the network it
+            // belongs to rather than a second sub-artifact to join by hand.
             facts.Add(new Fact(moduleId, "Saved Wi-Fi Networks", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["ssid"] = Clean(ssid),
+                    ["password"] = Clean(security?.GetValueOrDefault("psk")),
                     ["network_type"] = Clean(connectionType),
-                    ["profile_uuid"] = Clean(connection?.GetValueOrDefault("uuid")),
                     ["key_management"] = Clean(security?.GetValueOrDefault("key-mgmt")),
-                    ["interface"] = Clean(connection?.GetValueOrDefault("interface-name")),
                     ["last_connected_utc"] = UnixSecondsToUtc(connection?.GetValueOrDefault("timestamp")),
+                    ["profile_uuid"] = Clean(connection?.GetValueOrDefault("uuid")),
+                    ["interface"] = Clean(connection?.GetValueOrDefault("interface-name")),
                     ["source"] = Clean(file),
                 }));
-
-            var psk = security?.GetValueOrDefault("psk");
-            if (psk is not null)
-                facts.Add(new Fact(moduleId, "Saved Wi-Fi Passwords", FactClassification.SystemContextMetric,
-                    new Dictionary<string, string?>
-                    {
-                        ["ssid"] = Clean(ssid),
-                        ["password"] = Clean(psk),
-                        ["source"] = Clean(file),
-                    }));
         }
 
         if (facts.Count > 0)
             context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "Saved Wi-Fi Passwords: any cleartext PSK below was read directly out of a NetworkManager " +
-                "connection file using root privilege. A profile whose 'psk-flags' tell NetworkManager to " +
-                "keep the secret in the user's login keyring stores NO psk in this file, so an absent " +
-                "password does not mean the network is open.");
+                "Saved Wi-Fi Networks: the 'password' column is the cleartext PSK read directly out of the " +
+                "NetworkManager connection file using root privilege. A profile whose 'psk-flags' tell " +
+                "NetworkManager to keep the secret in the user's login keyring stores NO psk in this file, so " +
+                "an absent password does not mean the network is open. NetworkManager records only " +
+                "'timestamp' — the LAST activation — so there is no first-connected column on Linux: that is " +
+                "an absence in the OS's own store, not a gap in collection.");
         return facts;
     }
 
