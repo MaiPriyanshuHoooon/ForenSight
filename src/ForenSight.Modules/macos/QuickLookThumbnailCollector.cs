@@ -52,26 +52,38 @@ internal static class QuickLookThumbnailCollector
 
     /// <summary>Bounded two-level glob (§2 option 3, LOCKED recommendation): every local account's
     /// cache in one pass, no per-user getconf impersonation, no full-disk crawl.</summary>
-    internal static IReadOnlyList<string> FindCacheDirs(string mountedRoot)
+    internal static IReadOnlyList<string> FindCacheDirs(string mountedRoot, out int deniedPaths)
     {
         var hits = new List<string>();
+        deniedPaths = 0;
         var foldersRoot = Path.Combine(mountedRoot, "private", "var", "folders");
-        if (!Directory.Exists(foldersRoot))
-            return hits;
-        foreach (var l1 in SafeEnumerateDirs(foldersRoot))
-            foreach (var l2 in SafeEnumerateDirs(l1))
+        foreach (var l1 in SafeEnumerateDirs(foldersRoot, ref deniedPaths))
+            foreach (var l2 in SafeEnumerateDirs(l1, ref deniedPaths))
             {
+                // Probed by enumerating rather than Directory.Exists, which returns false for a denial
+                // exactly as it does for an absence — the difference between "QuickLook was never used"
+                // and "we were not allowed to look", which must never be conflated in a report.
                 var cache = Path.Combine(l2, "C", CacheRelativePath);
-                if (Directory.Exists(cache))
+                try
+                {
+                    _ = new DirectoryInfo(cache).EnumerateFileSystemInfos().GetEnumerator().MoveNext();
                     hits.Add(cache);
+                }
+                catch (UnauthorizedAccessException) { deniedPaths++; hits.Add(cache); }
+                catch (DirectoryNotFoundException) { }
+                catch (IOException) { deniedPaths++; }
             }
         return hits;
     }
 
-    private static IEnumerable<string> SafeEnumerateDirs(string path)
+    // Counts denials instead of discarding them: a swallowed EACCES here made a permission failure
+    // indistinguishable from an empty cache, which is the FsEventsCollector fabrication class.
+    private static IEnumerable<string> SafeEnumerateDirs(string path, ref int deniedPaths)
     {
-        try { return Directory.EnumerateDirectories(path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Array.Empty<string>(); }
+        try { return Directory.EnumerateDirectories(path).ToList(); }
+        catch (UnauthorizedAccessException) { deniedPaths++; return Array.Empty<string>(); }
+        catch (DirectoryNotFoundException) { return Array.Empty<string>(); }
+        catch (IOException) { deniedPaths++; return Array.Empty<string>(); }
     }
 
     /// <summary>Entry point called from inside an already-mounted snapshot (gateway §15.4 point 1 —
@@ -81,14 +93,22 @@ internal static class QuickLookThumbnailCollector
     public static async Task<IReadOnlyList<Fact>> CollectFromMountAsync(
         string moduleId, CollectionContext context, string mountedRoot, string mountPoint, string scratchDir, CancellationToken ct)
     {
-        var dirs = FindCacheDirs(mountedRoot);
+        var dirs = FindCacheDirs(mountedRoot, out int deniedPaths);
+        if (deniedPaths > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: {deniedPaths} path(s) under '/private/var/folders' could NOT be listed — permission " +
+                "denied, not empty. Any account whose cache lives under a denied path is NOT covered by the " +
+                "counts below, and its absence here is NOT evidence that QuickLook was unused for that account.");
         if (dirs.Count == 0)
         {
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: no cache directory found under the mounted snapshot at the bounded glob " +
-                "'/private/var/folders/*/*/C/" + CacheRelativePath + "' for any local account — QuickLook " +
-                "was never used, the cache was reset (qlmanage -r cache), or no local-account cache exists " +
-                "on this volume. Empty, disclosed.");
+            context.Footprint.Record(FootprintKind.Other, moduleId, deniedPaths > 0
+                ? $"{Sub}: no readable cache directory found under the mounted snapshot, AND {deniedPaths} " +
+                  "path(s) were denied. This result is INCONCLUSIVE — it does NOT establish that QuickLook was " +
+                  "never used on this volume."
+                : $"{Sub}: no cache directory found under the mounted snapshot at the bounded glob " +
+                  "'/private/var/folders/*/*/C/" + CacheRelativePath + "' for any local account, and every " +
+                  "candidate path was readable — QuickLook was never used, the cache was reset " +
+                  "(qlmanage -r cache), or no local-account cache exists on this volume. Empty, disclosed.");
             return Array.Empty<Fact>();
         }
 
@@ -129,6 +149,12 @@ internal static class QuickLookThumbnailCollector
         // Mandatory reuse (task spec): the on-target path is never opened read-write; the WAL-copy-to-
         // scratch path is exercised whenever a live cache daemon left a non-empty -wal behind (§15.5 —
         // measured 1.2MB on a real host, holding the newest, most evidentially interesting rows).
+        // Gateway §13 requires naming every artifact opened, by path. Recorded here because the
+        // immutable-open branch of BrowserSqliteAcquisition records nothing of its own.
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: opening '{indexPath}' read-only. It lives inside a 'mount_apfs -o ro' snapshot mount, so " +
+            "this read canNOT update its atime — the kernel refuses writes to that mount. The thumbnailed " +
+            "source files themselves are never opened, so their timestamps are untouched.");
         using var conn = await BrowserSqliteAcquisition.OpenAsync(indexPath, scratchDir, moduleId, Sub, context.Footprint, ct);
         if (conn is null)
             return Array.Empty<Fact>(); // OpenAsync already disclosed why
@@ -269,21 +295,36 @@ internal static class QuickLookThumbnailCollector
         // Every identifier is quoted+escaped via Q() (never string-concatenated raw) — the schema
         // itself is attacker/seized-media-controlled, so a hostile column name must not break out
         // of its identifier slot. RowCap bounds a hostile/oversized table.
+        // Reads one past the cap so a truncated result can be DETECTED and disclosed by number, rather
+        // than the recovered count silently reading as the whole cache.
         cmd.CommandText = $"SELECT {string.Join(", ", select)} FROM files f JOIN thumbnails t " +
-                           $"ON t.{Q(fkCol)} = f.{Q(fsIdCol)} LIMIT {RowCap}";
+                           $"ON t.{Q(fkCol)} = f.{Q(fsIdCol)} LIMIT {RowCap + 1}";
         using var reader = await cmd.ExecuteReaderAsync(ct);
+        int rowsSeen = 0;
         while (await reader.ReadAsync(ct))
         {
             ct.ThrowIfCancellationRequested();
+            if (++rowsSeen > RowCap)
+            {
+                footprint.Record(FootprintKind.Other, moduleId,
+                    $"{Sub}: '{cacheDir}' has MORE than the {RowCap:N0}-row cap this tier reads; the remaining " +
+                    "rows were NOT examined and are not reported either way. The counts below are a TRUNCATED " +
+                    "view of this cache, not its full contents.");
+                break;
+            }
             var srcPath = reader["src_path"] is DBNull ? null : reader["src_path"]?.ToString();
             var vol = volCol is not null && reader["vol"] is not DBNull ? reader["vol"].ToString() : null;
             var hitDate = hitDateThumbCol is not null && reader["hitt"] is not DBNull ? FormatHitDate(reader["hitt"])
                         : hitDateFilesCol is not null && reader["hitf"] is not DBNull ? FormatHitDate(reader["hitf"])
                         : null;
-            long? offset = reader["off"] is DBNull ? null : Convert.ToInt64(reader["off"]);
-            long? length = reader["len"] is DBNull ? null : Convert.ToInt64(reader["len"]);
-            long? width = widthCol is not null && reader["w"] is not DBNull ? Convert.ToInt64(reader["w"]) : null;
-            long? height = heightCol is not null && reader["h"] is not DBNull ? Convert.ToInt64(reader["h"]) : null;
+            // SQLite columns are untyped whatever their declared affinity, so a seized index.sqlite can
+            // hold a BLOB or a string where an integer belongs. Convert.ToInt64 throws Format/InvalidCast/
+            // Overflow there — none of them a SqliteException — and the escape discarded the whole APFS
+            // tier, including deleted files the raw tier had already recovered.
+            long? offset = AsInt64(reader["off"]);
+            long? length = AsInt64(reader["len"]);
+            long? width = widthCol is not null ? AsInt64(reader["w"]) : null;
+            long? height = heightCol is not null ? AsInt64(reader["h"]) : null;
 
             var (stillExists, note) = ResolveLiveness(srcPath, mountPoint);
             rows.Add(new QuickLookRow(srcPath, vol, stillExists, hitDate, offset, length, width, height, cacheDir, note));
@@ -311,7 +352,7 @@ internal static class QuickLookThumbnailCollector
 
     private static string? FormatHitDate(object raw) =>
         raw is double or long or int or short
-            ? BrowserSqliteAcquisition.FromMacAbsoluteTime(Convert.ToDouble(raw))?.ToString("O")
+            ? BrowserSqliteAcquisition.FromMacAbsoluteTime(AsDouble(raw))?.ToString("O")
             : raw.ToString();
 
     /// <summary>The gateway §5/§9 three(+one)-state existence check — MUST use
@@ -399,4 +440,27 @@ internal static class QuickLookThumbnailCollector
             return (null, $"decode failed ({ex.GetType().Name}) — thumbnail_base64 left null, other rows unaffected");
         }
     }
+
+    /// <summary>A cell from a seized DB coerced to a long, or null when it is not a number. Never throws:
+    /// the column's declared affinity is not a guarantee about what is actually stored in the row.</summary>
+    private static long? AsInt64(object? cell) => cell switch
+    {
+        null or DBNull => null,
+        long l => l,
+        int i => i,
+        double d when d >= long.MinValue && d <= long.MaxValue && !double.IsNaN(d) => (long)d,
+        string sv when long.TryParse(sv, out var parsed) => parsed,
+        _ => null,
+    };
+
+    /// <summary>Same contract as <see cref="AsInt64"/> for a floating-point cell.</summary>
+    private static double? AsDouble(object? cell) => cell switch
+    {
+        null or DBNull => null,
+        double d => d,
+        long l => l,
+        int i => i,
+        string sv when double.TryParse(sv, out var parsed) => parsed,
+        _ => null,
+    };
 }

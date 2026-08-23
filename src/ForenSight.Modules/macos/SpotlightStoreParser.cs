@@ -123,7 +123,8 @@ internal static class SpotlightStoreParser
         for (int id = 0; id < offsets.Length / 4; id++)
         {
             uint off = BinaryPrimitives.ReadUInt32LittleEndian(offsets.AsSpan(id * 4, 4));
-            if (off == 0 || off + 3 >= data.Length) continue; // 0 = unused slot
+            // Compared against the length rather than by adding to off: off is uint and off + 3 wraps, so a crafted offsets file passed this guard and then indexed out of bounds.
+            if (off == 0 || off > (uint)data.Length - 4) continue; // 0 = unused slot
             byte valueType = data[off + 1], flags = data[off + 2];
             var name = ReadNulTerminated(data, (int)off + 3);
             if (name is not null) table[id] = new AttributeInfo(name, valueType, flags);
@@ -268,7 +269,8 @@ internal static class SpotlightStoreParser
         {
             uint len = BinaryPrimitives.ReadUInt32LittleEndian(block.AsSpan(p, 4));
             int bodyStart = p + 4, bodyEnd = bodyStart + (int)len;
-            if (len == 0 || bodyEnd > block.Length) return; // not a record boundary — stop this block's walk
+            // Bounds-checked on len itself: (int)len is unchecked, so a high-bit length made bodyEnd negative, which either walked p backwards into a crash or left the loop not advancing at all.
+            if (len == 0 || len > (uint)(block.Length - bodyStart)) return; // not a record boundary — stop this block's walk
 
             if (records.Count >= maxRecords) { capHit = true; return; }
             if (sw.Elapsed > budget) { budgetHit = true; return; }
@@ -310,7 +312,8 @@ internal static class SpotlightStoreParser
         q += lb;
 
         DateTimeOffset? lastUpdated = null;
-        try { lastUpdated = DateTimeOffset.UnixEpoch.AddTicks((long)lastUpdatedUs * 10); }
+        // Range-checked before the multiply, which is unchecked and would otherwise wrap a hostile varint into a plausible in-range date instead of the null intended here.
+        try { if (lastUpdatedUs <= long.MaxValue / 10) lastUpdated = DateTimeOffset.UnixEpoch.AddTicks((long)lastUpdatedUs * 10); }
         catch (ArgumentOutOfRangeException) { /* leave null rather than fabricate an out-of-range date */ }
 
         var props = new Dictionary<string, string>();

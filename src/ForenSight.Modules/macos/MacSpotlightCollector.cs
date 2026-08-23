@@ -265,7 +265,19 @@ internal static class MacSpotlightCollector
                         "volume root within this run's parsed record set; this is a fragment, not the full path.";
                 else
                 {
-                    var liveness = MacDeletedCollector.CheckLiveness(path2);
+                    // Resolved against the volume the store was FOUND on, not the boot volume: a store under
+                    // /Volumes/EXTERNAL reconstructs paths rooted at "/", and stat'ing those on the examiner's
+                    // own boot disk reported files that are sitting on the mounted external drive as deleted.
+                    var livePath = Path.GetFullPath(Path.Combine(spotlightRoot, path2.TrimStart('/')));
+                    var contained = livePath.StartsWith(
+                        Path.GetFullPath(spotlightRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
+                        StringComparison.Ordinal) || livePath == Path.GetFullPath(spotlightRoot);
+                    // A recovered name is seized-media data and may contain "..", so a path that escapes the
+                    // volume is never stat'ed and never judged.
+                    var liveness = contained
+                        ? MacDeletedCollector.CheckLiveness(livePath)
+                        : MacDeletedCollector.Liveness.Undeterminable;
+                    fields["liveness_checked_at"] = contained ? livePath : "(not checked — reconstructed path escaped the volume root)";
                     fields["liveness"] = liveness switch
                     {
                         MacDeletedCollector.Liveness.ProvablyAbsent => "ProvablyAbsent — the index still has a record for a file that is now gone from the volume",

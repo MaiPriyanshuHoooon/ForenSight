@@ -35,7 +35,7 @@ public sealed class QuickLookThumbnailCollectorTests
             "com.apple.QuickLook.thumbnailcache");
         Directory.CreateDirectory(wrongDir);
 
-        var hits = QuickLookThumbnailCollector.FindCacheDirs(mount.Path);
+        var hits = QuickLookThumbnailCollector.FindCacheDirs(mount.Path, out _);
 
         Assert.Equal(new[] { goodDir }, hits);
     }
@@ -44,7 +44,7 @@ public sealed class QuickLookThumbnailCollectorTests
     public void FindCacheDirs_returns_empty_when_no_var_folders_tree_exists()
     {
         using var mount = new TempDirectory();
-        Assert.Empty(QuickLookThumbnailCollector.FindCacheDirs(mount.Path));
+        Assert.Empty(QuickLookThumbnailCollector.FindCacheDirs(mount.Path, out _));
     }
 
     // ---- ResolveLiveness: the gateway §5/§9 three(+one)-state check ---------------------------------

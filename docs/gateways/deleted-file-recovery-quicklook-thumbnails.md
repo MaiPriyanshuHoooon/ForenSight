@@ -20,7 +20,13 @@
 >
 > See §15 for the full findings and their design consequences.
 
-> **Status:** 📝 DRAFT — awaiting approval. This is a **feature inside the already-approved Gateway #11
+> **Status:** ✅ APPROVED AND BUILT 2026-08-23 (commits `248504f`, plus the review/audit fixes that
+> followed). The §"Approval questions" section below is kept as the historical record of what was
+> asked; every one of those questions is now settled — Q1–Q4 and Q6 as recommended, Q5 by building
+> against documented behaviour and then verifying on real hardware, which is what produced §15. Two
+> later decisions override parts of the body: **§15** (the DataVault seal denies root, so this is a
+> consumer of the snapshot-mount tier) and **§16** (creating a snapshot was proposed and DECLINED).
+> Read §15 and §16 before the body; where they conflict, they win. This is a **feature inside the already-approved Gateway #11
 > (Deleted-File Recovery)**, sitting beside the FileVault-snapshot amendment
 > (`docs/gateways/deleted-file-recovery-filevault-amendment.md`) — **not its own gateway**. No full gateway
 > ceremony, no stop-phrase; this is the focused pre-build spec Planning.md §0.1 still wants before any code.
