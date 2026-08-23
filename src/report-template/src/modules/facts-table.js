@@ -1,4 +1,4 @@
-import { el } from "./dom.js";
+import { el, fmtInstant, fmtInstantLocal, isInstant, isLocalTimeDisplay, setLocalTimeDisplay, onDisplayTimezoneChange, LOCAL_TZ_NAME } from "./dom.js";
 import { chartCard } from "./kebab.js";
 import { statTile, widgetCard } from "./widgets.js";
 import { collectColumns, pickFilterFields, pickTimestampField } from "./data.js";
@@ -8,6 +8,11 @@ import { makeColumnsResizable, estimateColumnWidth } from "./resizable-table.js"
 
 // Gateway #19 — the field NoiseClassifier stamps on a fact it classed as OS churn or stale.
 const NOISE_CLASS_FIELD = "noise_class";
+
+// Stamped by BrowserArtifactsModule. One table can hold three browsers at once, and a bare URL list
+// gives no clue which one the suspect actually lived in — so the machine's default browser sorts to
+// the top of the table before the newest-first rule applies within each group.
+const DEFAULT_SOURCE_FIELD = "is_default_browser";
 
 /** Every built facts table registers {expand, restore} here so printing can momentarily render all
  * matched rows (UI.md §7 print completeness) and then drop back to the on-screen page. */
@@ -52,26 +57,30 @@ function truncatedCell(children) {
 
 function fieldCell(key, value) {
   if (value == null || value === "") return el("td", { class: "px-3 py-1.5 text-text-muted" }, [truncatedCell("—")]);
-  return el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary" }, [truncatedCell(value)]);
+  return el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary" }, [truncatedCell(fmtInstant(value))]);
 }
 
 /** The click-to-expand detail row (UI.md §4 v2.4 item 8): every field, full
  * length, wrapped normally and selectable — the un-truncated counterpart to
  * `fieldCell`. Hidden by default; toggled by the data row's own click
  * handler in `renderSubModuleView`. */
-function detailRow(fact, columns) {
+function detailRow(fact, columns, colspan) {
   const rows = columns.map((col) => {
     const value = fact.Fields?.[col];
     const valueNode = value == null || value === ""
       ? el("span", { class: "text-text-muted" }, "—")
-      : el("span", { class: "mono text-text-secondary break-all whitespace-pre-wrap" }, value);
+      : el("span", { class: "mono text-text-secondary break-all whitespace-pre-wrap" }, fmtInstant(value));
+    // The expanded row is the un-truncated view of the RECORD, so a re-rendered instant always
+    // shows the collected UTC string alongside it — the display toggle can never hide the value
+    // that is actually in facts.json.
+    const rawNode = isInstant(value) ? el("span", { class: "mono text-[11px] text-text-muted ml-2" }, `(collected: ${value})`) : null;
     return el("div", { class: "grid grid-cols-[160px_1fr] gap-3 py-1.5 border-b border-border-rest/40 last:border-0" }, [
       el("span", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted pt-0.5 truncate" }, col),
-      el("div", { class: "text-[13px]" }, [valueNode]),
+      el("div", { class: "text-[13px]" }, rawNode ? [valueNode, rawNode] : [valueNode]),
     ]);
   });
   return el("tr", { class: "fact-detail-row hidden border-b border-border-rest/60" }, [
-    el("td", { class: "px-4 py-3", colspan: String(columns.length) }, [el("div", { class: "space-y-0.5" }, rows)]),
+    el("td", { class: "px-4 py-3", colspan: String(colspan) }, [el("div", { class: "space-y-0.5" }, rows)]),
   ]);
 }
 
@@ -142,6 +151,23 @@ function labeledFilterRow(control, opts) {
     el("span", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted mr-1" }, control.fieldLabel),
     control.render(opts),
   ]);
+}
+
+/** UTC ↔ machine-local switch, in every sub-module header. Display only — see dom.js: the
+ * collected UTC string stays in `fact.Fields`, in every export, and in facts.json. All toggles
+ * drive one shared preference, so the whole report follows the switch flipped in any one view. */
+function timezoneToggle() {
+  const buttons = [
+    { label: "UTC", local: false },
+    { label: `Local (${LOCAL_TZ_NAME})`, local: true },
+  ].map(({ label, local }) => {
+    const btn = el("button", { type: "button", class: "filter-chip text-[11px]", onClick: () => setLocalTimeDisplay(local) }, label);
+    btn.setAttribute("aria-pressed", String(isLocalTimeDisplay() === local));
+    return { btn, local };
+  });
+  const sync = () => buttons.forEach(({ btn, local }) => btn.setAttribute("aria-pressed", String(isLocalTimeDisplay() === local)));
+  onDisplayTimezoneChange(sync);
+  return el("div", { class: "no-print flex items-center gap-1", role: "group", "aria-label": "Timestamp display timezone" }, buttons.map((b) => b.btn));
 }
 
 /** UI.md §4 v2.2 Level 3 — sub-module views open with a component strip (2-4
@@ -267,23 +293,39 @@ function filterBar(container, { primaryControl, secondaryControl, timestampField
  * content and PII; only the CSV/JSON exports mask credential-shaped fields
  * (export.js). Search below therefore indexes every column too. */
 export function renderSubModuleView(container, { moduleName, subArtifact, facts, truncation = null }) {
-  const columns = collectColumns(facts);
+  // A column every fact leaves empty is a column of dashes — it costs horizontal room the columns
+  // with evidence in them need. Dropped from the DISPLAY only: exports read `fact.Fields` directly
+  // and facts.json is untouched, so nothing here can hide a value that exists.
+  const populatedColumns = collectColumns(facts).filter((c) => facts.some((f) => {
+    const v = f.Fields?.[c];
+    return v != null && v !== "";
+  }));
+
+  // The noise fields are the classifier's own plumbing — the "show N system-noise facts" checkbox
+  // already surfaces the classification, and `noise_reason` is a paragraph that wrecks the row
+  // rhythm. Kept in the expanded detail row, where the reason is worth reading.
+  const columns = populatedColumns.filter((c) => c !== NOISE_CLASS_FIELD && c !== "noise_reason");
+  const detailColumns = populatedColumns;
 
   // v2.5: order inverted — the sub-artifact title leads (and is enlarged
   // past the standard 24px page-title size, since this is the thing the
   // user actually navigated to), the parent module name drops to a small
   // line underneath it instead of sitting above as the more prominent line.
+  const timezoneNote = el("span", {}, "");
   container.appendChild(
     el("div", { class: "flex flex-wrap items-center gap-2 mb-1" }, [
       el("h1", { class: "text-[30px] font-semibold text-text-primary" }, subArtifact),
       severityBadge(highestSeverityTier(facts)),
       el("span", { class: "text-[13px] text-text-muted ml-auto" }, `${facts.length} fact(s)`),
+      timezoneToggle(),
     ])
   );
   container.appendChild(
     el("div", { class: "mb-4 flex items-center gap-2 text-[12px] text-text-muted" }, [
       el("span", { class: "w-1.5 h-1.5 rounded-full bg-accent-cyan" }),
       moduleName,
+      el("span", { class: "text-text-muted/60" }, "·"),
+      timezoneNote,
     ])
   );
 
@@ -315,12 +357,33 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
   const [primaryPick, secondaryPick] = pickFilterFields(facts);
   const timestampField = pickTimestampField(facts);
 
+  // One table can mix collectors that name their time column differently — Chromium history is
+  // `last_visit_utc`, Safari's is `visit_utc`. Reading ONE picked column would score every Safari
+  // row as undated and strand all 2,475 of them at the bottom, so recency is resolved per FACT:
+  // its own first parseable `*_utc` value, the same rule ReportBudget uses server-side.
+  const recencyOf = (fact) => {
+    for (const [key, value] of Object.entries(fact.Fields ?? {})) {
+      if (!/_utc$/i.test(key) || value == null || value === "") continue;
+      const t = new Date(value).getTime();
+      if (!Number.isNaN(t)) return t;
+    }
+    return null;
+  };
+
+  const anyDated = facts.some((f) => recencyOf(f) != null);
+
   const primaryControl = primaryPick ? categoricalFilter(primaryPick.field.replace(/_/g, " "), primaryPick.counts, categoricalColorMap(primaryPick.counts.map(([l]) => l))) : null;
   const secondaryControl = secondaryPick ? categoricalFilter(secondaryPick.field.replace(/_/g, " "), secondaryPick.counts, categoricalColorMap(secondaryPick.counts.map(([l]) => l))) : null;
 
   componentStrip(container, facts, primaryControl, primaryPick);
 
-  const { dateFromInput, dateToInput } = filterBar(container, { primaryControl, secondaryControl, timestampField });
+  const { dateFromInput, dateToInput } = filterBar(container, {
+    primaryControl,
+    secondaryControl,
+    // Labelled with the picked column when there is a single obvious one, otherwise generically —
+    // the filter itself always runs on each fact's own timestamp.
+    timestampField: anyDated ? (timestampField ?? "timestamp") : null,
+  });
 
   const searchInput = el("input", {
     type: "search",
@@ -371,12 +434,31 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
   // Paging was only ever a visibility pass, so it capped what you could SEE, never what was built.
   const rowEntries = facts.map((fact) => ({
     fact,
-    searchText: [subArtifact, ...columns.map((c) => fact.Fields?.[c] ?? "")].join(" ").toLowerCase(),
+    ts: recencyOf(fact),
+    // Instants are indexed in BOTH spellings so a date typed in local time still finds a row
+    // currently displayed in UTC, and vice versa — the display toggle never hides a row from search.
+    searchText: [subArtifact, ...detailColumns.flatMap((c) => {
+      const v = fact.Fields?.[c] ?? "";
+      return isInstant(v) ? [v, fmtInstant(v), fmtInstantLocal(v)] : [v];
+    })].join(" ").toLowerCase(),
   }));
+
+  // v2.7 — a triage exhibit is read from the most recent activity backwards, so every table that
+  // has a primary timestamp column opens newest-first, and where the facts name a default source
+  // (the machine's default browser) that source's rows lead. Display order only: facts.json keeps
+  // the collector's own emission order. Rows with no parseable timestamp keep their relative order
+  // and sort to the end — "undated" must never read as "oldest".
+  const defaultSource = facts.find((f) => f.Fields?.[DEFAULT_SOURCE_FIELD] === "yes")?.Fields?.browser ?? null;
+  if (anyDated || defaultSource) {
+    const pinned = (fact) => (fact.Fields?.[DEFAULT_SOURCE_FIELD] === "yes" ? 0 : 1);
+    rowEntries.sort((a, b) =>
+      (defaultSource ? pinned(a.fact) - pinned(b.fact) : 0) ||
+      (b.ts ?? -Infinity) - (a.ts ?? -Infinity));
+  }
 
   function buildRowNodes({ fact, searchText }) {
     const row = el("tr", { class: "border-b border-border-rest/60 hover:bg-bg-tertiary/30 fact-row", dataset: { search: searchText } }, columns.map((c) => fieldCell(c, fact.Fields?.[c])));
-    const detail = detailRow(fact, columns);
+    const detail = detailRow(fact, detailColumns, columns.length);
     // UI.md §4 v2.4 item 8 — click anywhere on the row to see every field
     // full-length. Skipped while the user has an active text selection so
     // copying a truncated value's underlying text doesn't also toggle the
@@ -476,12 +558,11 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
       if (matches && !showNoise && !q && fact.Fields?.[NOISE_CLASS_FIELD]) matches = false;
       if (matches && primaryControl?.state.value != null) matches = fact.Fields?.[primaryPick.field] === primaryControl.state.value;
       if (matches && secondaryControl?.state.value != null) matches = fact.Fields?.[secondaryPick.field] === secondaryControl.state.value;
-      if (matches && timestampField && (dFrom || dTo)) {
-        const t = new Date(fact.Fields?.[timestampField]);
-        if (Number.isNaN(t.getTime())) matches = false;
+      if (matches && (dFrom || dTo)) {
+        if (entry.ts == null) matches = false;
         else {
-          if (dFrom && t < dFrom) matches = false;
-          if (dTo && t > dTo) matches = false;
+          if (dFrom && entry.ts < dFrom.getTime()) matches = false;
+          if (dTo && entry.ts > dTo.getTime()) matches = false;
         }
       }
       if (matches) matched.push(entry);
@@ -531,6 +612,23 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
     expand: () => renderRows(matchedEntries),
     restore: () => setPage(page),
   });
+
+  // Timestamps are re-rendered, not re-fetched: flipping the header toggle just rebuilds the
+  // visible page from the same descriptors.
+  // The ordering rule is stated on the page: a reader must never have to guess why a row is on top.
+  const orderNote = [
+    defaultSource ? `${defaultSource} (default browser) first` : null,
+    anyDated ? "newest first" : null,
+  ].filter(Boolean).join(", ");
+  function syncTimezoneNote() {
+    const zone = isLocalTimeDisplay() ? `Times shown in machine-local time (${LOCAL_TZ_NAME})` : "Times shown in UTC";
+    timezoneNote.textContent = orderNote ? `${zone} · sorted ${orderNote}` : zone;
+  }
+  onDisplayTimezoneChange(() => {
+    syncTimezoneNote();
+    setPage(page);
+  });
+  syncTimezoneNote();
 
   // Initial pass: applies the default noise filter and renders page 1.
   applyFilters();

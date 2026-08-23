@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 using ForenSight.Modules.MacOS;
 
 namespace ForenSight.Modules.Crossplatform;
@@ -87,6 +88,53 @@ public sealed class BrowserArtifactsModule : ICollectorModule
             catch (UnauthorizedAccessException) { /* same */ }
         }
 
-        return facts;
+        return StampDefaultBrowser(facts, context);
+    }
+
+    /// <summary>
+    /// Marks every browser-attributed fact with whether it came from the machine's DEFAULT browser.
+    /// One table can hold three browsers at once, and a URL list gives no clue which of them the
+    /// suspect actually lived in — so the report sorts the default browser's rows to the top and the
+    /// field is filterable. Added LAST so it never displaces an existing column's place in the
+    /// report's own field-order-driven filter picks.
+    /// </summary>
+    private IReadOnlyList<Fact> StampDefaultBrowser(List<Fact> facts, CollectionContext context)
+    {
+        var (defaultBrowser, source) = DefaultBrowserDetector.Detect(
+            context.HostOs, BrowserHomes.ResolveHomeDirectories(Id, context));
+
+        context.Footprint.Record(FootprintKind.Other, Id,
+            defaultBrowser is null
+                ? $"Default browser: NOT determined ({source}). Read-only preference lookup, no child process. " +
+                  "Every browser's facts are therefore marked 'unknown' and none is sorted ahead of the others — " +
+                  "absence of a default is stated, never guessed from whichever browser happens to hold the most rows."
+                : $"Default browser: {defaultBrowser}, from {source}. Read-only preference lookup, no child process. " +
+                  "This is the registration for the user whose home resolved first (the current user unless the " +
+                  "scan is elevated), not necessarily every account on the machine. It is recorded as context only: " +
+                  "it drives report ORDERING and nothing else — no fact is added, dropped, or scored because of it. " +
+                  "HOST-VERIFICATION STATUS: the macOS LaunchServices path is verified on a real host; the Windows " +
+                  "(HKCU UserChoice) and Linux (mimeapps.list) paths are written from the documented registration " +
+                  "locations and have NOT been run on a real host of those platforms.");
+
+        if (facts.Count == 0)
+            return facts;
+
+        var stamped = new List<Fact>(facts.Count);
+        foreach (var fact in facts)
+        {
+            if (!fact.Fields.TryGetValue("browser", out var browser) || string.IsNullOrWhiteSpace(browser))
+            {
+                stamped.Add(fact);
+                continue;
+            }
+            var fields = new Dictionary<string, string?>(fact.Fields, StringComparer.Ordinal)
+            {
+                ["is_default_browser"] = defaultBrowser is null
+                    ? "unknown"
+                    : string.Equals(browser, defaultBrowser, StringComparison.OrdinalIgnoreCase) ? "yes" : "no",
+            };
+            stamped.Add(fact with { Fields = fields });
+        }
+        return stamped;
     }
 }
