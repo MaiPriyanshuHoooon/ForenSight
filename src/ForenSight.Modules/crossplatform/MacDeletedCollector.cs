@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
+using ForenSight.Modules.MacOS;
 
 namespace ForenSight.Modules.Crossplatform;
 
@@ -100,15 +101,22 @@ internal static class MacDeletedCollector
             return facts;
         }
 
+        // QuickLook thumbnail-cache feature spec (docs/gateways/deleted-file-recovery-quicklook-
+        // thumbnails.md §15.4 point 2): the snapshot-vs-live DIFF below is redundant once the raw
+        // tier already found deletions (LOCKED ordering, unchanged — diff still never runs twice for
+        // the same reason). But the QuickLook cache reaches back in time BEFORE the snapshot itself,
+        // a time window the raw tier's success does not cover and cannot make redundant. So the
+        // mount now still runs when the raw tier succeeded — ONE snapshot, QuickLook only, never a
+        // second diff pass. This WIDENS when this tier mounts (previously: zero mounts once the raw
+        // tier succeeded; now: exactly one) — disclosed here, not silently changed.
         var rawRecovered = rawFacts.Count(f => f.SubArtifact == "APFS Snapshot (Deleted)");
-        if (rawRecovered > 0)
-        {
+        var skipDiff = rawRecovered > 0;
+        if (skipDiff)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"APFS FileVault snapshot mount-and-diff: SKIPPED — the raw tier already recovered " +
-                $"{rawRecovered} deleted file(s) with zero target-state mutation (LOCKED ordering: mount only " +
-                "when the cheaper raw path finds nothing).");
-            return facts;
-        }
+                $"APFS FileVault snapshot mount-and-diff: snapshot-vs-live DIFF SKIPPED — the raw tier " +
+                $"already recovered {rawRecovered} deleted file(s) (LOCKED ordering unchanged). The mount " +
+                "STILL RUNS, one snapshot only, for the QuickLook thumbnail-cache tier (see gateway §15.4 " +
+                "point 2 — it is not made redundant by the raw tier's success).");
 
         if (resolved.MountPoint is null)
         {
@@ -147,7 +155,9 @@ internal static class MacDeletedCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"APFS FileVault snapshot mount-and-diff: volume '{resolved.VolumeName ?? resolved.MountPoint}' is " +
-                "unlocked but has NO local Time Machine snapshots — no mount-and-diff recovery surface.");
+                "unlocked but has NO local Time Machine snapshots — no mount-and-diff recovery surface (including " +
+                "the QuickLook thumbnail-cache tier, which inherits this same snapshot dependency in full — " +
+                "gateway §15.4 point 2).");
             return facts;
         }
 
@@ -182,6 +192,10 @@ internal static class MacDeletedCollector
         var reportedPaths = new HashSet<string>(StringComparer.Ordinal);
         var examinedSnapshots = 0;
         var anyTruncated = false;
+        // QuickLook runs exactly ONCE per RunMountTierAsync call, on the first (newest) snapshot
+        // actually mounted — the cache is a single cumulative history, not something that benefits
+        // from being re-read once per snapshot the diff loop happens to visit.
+        var quickLookPending = true;
         foreach (var snap in snapshots.OrderByDescending(s => s, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
@@ -195,11 +209,19 @@ internal static class MacDeletedCollector
                     "snapshots SKIPPED; partial results from earlier ones kept.");
                 break;
             }
+            var runQuickLookHere = quickLookPending;
             var (snapFacts, truncated) = await MountOneSnapshotAndDiffAsync(
-                moduleId, context, resolved.MountPoint, resolved.TargetSubPath, snap, remaining, reportedPaths, ct);
+                moduleId, context, resolved.MountPoint, resolved.TargetSubPath, snap, remaining, reportedPaths, ct,
+                runDiff: !skipDiff, runQuickLook: runQuickLookHere);
             facts.AddRange(snapFacts);
             anyTruncated |= truncated;
             examinedSnapshots++;
+            if (runQuickLookHere)
+                quickLookPending = false;
+            // Diff already skipped and QuickLook already attempted once: nothing further this loop
+            // can usefully do — mounting additional snapshots would only re-read the same cache.
+            if (skipDiff && !quickLookPending)
+                break;
         }
 
         // F11: an investigator quotes this line — a truncated/partial run must say so, not read like
@@ -207,8 +229,10 @@ internal static class MacDeletedCollector
         var partialNote = anyTruncated ? " — PARTIAL (time-budget truncated; more deleted files may exist)" : "";
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"APFS FileVault snapshot mount-and-diff: unlocked, ran against {examinedSnapshots} of {snapshots.Count} " +
-            $"local snapshot(s) of '{resolved.VolumeName ?? resolved.MountPoint}' — {facts.Count} deleted file(s) " +
-            $"recovered (genuine plaintext, read through the OS's own already-unwrapped decryption path){partialNote}.");
+            $"local snapshot(s) of '{resolved.VolumeName ?? resolved.MountPoint}' — {facts.Count} fact(s) " +
+            $"recovered (deleted-file diff{(skipDiff ? " SKIPPED, raw tier already succeeded" : "")} + QuickLook " +
+            $"thumbnail cache; genuine plaintext, read through the OS's own already-unwrapped decryption path)" +
+            $"{partialNote}.");
         return facts;
     }
 
@@ -937,9 +961,13 @@ internal static class MacDeletedCollector
     // internal (not private): lets the mount-fails-cleanup-still-runs forensic-integrity test call
     // this directly, since the elevation gate at the top of CollectAsync makes it unreachable via
     // the public entry point on any unelevated test host.
+    // runDiff/runQuickLook default to the ORIGINAL behaviour (diff on, QuickLook off) so every
+    // existing caller — including the forensic-integrity test that pins this function directly —
+    // keeps compiling and behaving exactly as before without passing the new arguments.
     internal static async Task<(List<Fact> Facts, bool Truncated)> MountOneSnapshotAndDiffAsync(
         string moduleId, CollectionContext context, string mountPoint, string? targetSubPath, string snapshotName,
-        TimeSpan walkBudget, HashSet<string> reportedPaths, CancellationToken ct)
+        TimeSpan walkBudget, HashSet<string> reportedPaths, CancellationToken ct,
+        bool runDiff = true, bool runQuickLook = false)
     {
         var facts = new List<Fact>();
         var mountDir = Path.Combine(context.OutputDirectory, ".forensight-snapshot-mount-" + Guid.NewGuid().ToString("N")[..8]);
@@ -970,31 +998,50 @@ internal static class MacDeletedCollector
                 $"discipline. RESIDUE ON KILL: a SIGKILL or power loss before cleanup LEAVES THIS MOUNT on the " +
                 $"target — operator recovery: run 'umount {mountDir}' (or 'diskutil unmount force {mountDir}').");
 
-            // Streamed, not materialized — a whole-volume snapshot can be millions of entries.
-            // Diffs each snapshot path against the ONE corresponding live path (CheckLiveness) rather
-            // than a pre-built live set, so an incomplete enumeration can only under-report, never
-            // fabricate a deletion (§ fix: the old HashSet-vs-IgnoreInaccessible false-positive).
-            // Walk only --target's subtree, not the whole volume: on a real disk the time budget would
-            // otherwise be spent in /System and never reach /Users, where the evidence is.
-            var walkRoot = targetSubPath is null ? mountDir : Path.Combine(mountDir, targetSubPath);
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                targetSubPath is null
-                    ? $"APFS FileVault snapshot mount-and-diff: SCOPE — walking the ENTIRE snapshot ('{mountDir}'), because --target is the volume root. On a large volume the time budget may truncate before reaching user data; point --target at a narrower path to focus the search."
-                    : $"APFS FileVault snapshot mount-and-diff: SCOPE — walking ONLY '{targetSubPath}' inside the snapshot (from --target '{context.TargetPath}'). Deleted files OUTSIDE this subtree are NOT examined and are not reported either way.");
+            // QuickLook first (docs/gateways/deleted-file-recovery-quicklook-thumbnails.md §15.4 point
+            // 1 — this collector is a CONSUMER of this mount, never mounts anything itself): cheap
+            // (a bounded SQLite query per local account), run before the diff walk below so it always
+            // gets a chance even if the walk's own time budget runs out.
+            if (runQuickLook)
+                await ArtifactTierRunner.RunWithScratchDirAsync(context, moduleId, "forensight-quicklook-scratch",
+                    async scratchDir => facts.AddRange(
+                        await QuickLookThumbnailCollector.CollectFromMountAsync(moduleId, context, mountDir, mountPoint, scratchDir, ct)));
 
-            var result = WalkAndDiffSnapshot(moduleId, mountDir, mountPoint, walkRoot, snapshotName, walkBudget, reportedPaths, ct);
-            facts.AddRange(result.Facts);
-            truncated = result.Truncated;
-            if (result.Undeterminable > 0)
+            if (!runDiff)
+            {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"APFS FileVault snapshot mount-and-diff: snapshot '{snapshotName}' — {result.Undeterminable} live-path " +
-                    "check(s) were UNDETERMINABLE (permission/path-length/symlink-loop/IO ambiguity, not proven " +
-                    "absence) and were SKIPPED, not reported as deleted.");
-            if (truncated)
+                    $"APFS FileVault snapshot mount-and-diff: snapshot-vs-live diff walk SKIPPED for snapshot " +
+                    $"'{snapshotName}' (raw tier already recovered deleted files) — this mount was used for the " +
+                    "QuickLook thumbnail-cache tier only.");
+            }
+            else
+            {
+                // Streamed, not materialized — a whole-volume snapshot can be millions of entries.
+                // Diffs each snapshot path against the ONE corresponding live path (CheckLiveness) rather
+                // than a pre-built live set, so an incomplete enumeration can only under-report, never
+                // fabricate a deletion (§ fix: the old HashSet-vs-IgnoreInaccessible false-positive).
+                // Walk only --target's subtree, not the whole volume: on a real disk the time budget would
+                // otherwise be spent in /System and never reach /Users, where the evidence is.
+                var walkRoot = targetSubPath is null ? mountDir : Path.Combine(mountDir, targetSubPath);
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"APFS FileVault snapshot mount-and-diff: snapshot '{snapshotName}' walk TRUNCATED after " +
-                    $"{walkBudget.TotalMinutes:0.0} min ({result.Examined} entries examined) — PARTIAL results kept " +
-                    $"({facts.Count} found so far); more deleted files may exist beyond this point.");
+                    targetSubPath is null
+                        ? $"APFS FileVault snapshot mount-and-diff: SCOPE — walking the ENTIRE snapshot ('{mountDir}'), because --target is the volume root. On a large volume the time budget may truncate before reaching user data; point --target at a narrower path to focus the search."
+                        : $"APFS FileVault snapshot mount-and-diff: SCOPE — walking ONLY '{targetSubPath}' inside the snapshot (from --target '{context.TargetPath}'). Deleted files OUTSIDE this subtree are NOT examined and are not reported either way.");
+
+                var result = WalkAndDiffSnapshot(moduleId, mountDir, mountPoint, walkRoot, snapshotName, walkBudget, reportedPaths, ct);
+                facts.AddRange(result.Facts);
+                truncated = result.Truncated;
+                if (result.Undeterminable > 0)
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"APFS FileVault snapshot mount-and-diff: snapshot '{snapshotName}' — {result.Undeterminable} live-path " +
+                        "check(s) were UNDETERMINABLE (permission/path-length/symlink-loop/IO ambiguity, not proven " +
+                        "absence) and were SKIPPED, not reported as deleted.");
+                if (truncated)
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"APFS FileVault snapshot mount-and-diff: snapshot '{snapshotName}' walk TRUNCATED after " +
+                        $"{walkBudget.TotalMinutes:0.0} min ({result.Examined} entries examined) — PARTIAL results kept " +
+                        $"({facts.Count} found so far); more deleted files may exist beyond this point.");
+            }
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
