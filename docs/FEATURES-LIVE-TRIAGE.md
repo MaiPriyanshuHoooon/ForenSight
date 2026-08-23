@@ -574,6 +574,34 @@ telephone number.
 | `NTFS $MFT (Deleted)` | Elevated raw read |
 | `APFS Snapshot (Deleted)` | Elevated raw read |
 | `ext4 Journal (Deleted)` | Elevated raw read |
+| `QuickLook Thumbnail Cache` | Elevated, snapshot-mount only — see below |
+
+
+### QuickLook Thumbnail Cache — added 2026-08-23 (Gateway #11 feature spec)
+
+macOS caches a rendered preview every time a file is previewed in Finder, and **the thumbnail
+outlives the file**. That makes it the strongest "this file existed and someone looked at it"
+artifact on a Mac.
+
+**It can only be reached through a snapshot mount, and that is not a limitation we chose.** The
+cache directory is a kernel-enforced **DataVault**: it denies reads to *root*, with Full Disk Access
+granted — verified on a real host. The seal does not follow into a read-only APFS snapshot, so the
+collector mounts an existing local snapshot read-only, reads inside it, and unmounts. Requires
+`--recover-filevault-snapshots`.
+
+**No snapshot on the target means no thumbnails.** Creating one was proposed and **declined**,
+because it writes to the evidence disk (`docs/gateways/deleted-file-recovery-quicklook-thumbnails.md`
+§16). On a Mac with no local snapshots this artifact is unreachable, and that is reported as a
+disclosed ceiling — never as "no thumbnails found", which would read as evidence of absence.
+
+**Live Triage reads metadata only** and never opens `thumbnails.data`. Lab Mode (`--lab`)
+additionally extracts and decodes the bitmap, and only for rows whose source file is gone.
+
+**Ceiling found by running it.** The real `index.sqlite` carries **no path and no filename** — only
+`fsid`, an inode — so source identity is an inode, not a path. The paths live in
+`cloudthumbnails.db`, which this collector does not yet parse. Thumbnails are also low-resolution
+derivatives, never a substitute for the original bytes, and a missing thumbnail means only that
+QuickLook was never invoked on that file.
 
 ### In plain language
 

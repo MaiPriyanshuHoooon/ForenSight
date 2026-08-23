@@ -42,8 +42,8 @@ provenance, TCC, persistence, shell history, install log, Safari, recent items.
 |---|---|---|---|
 | M1 | **FSEvents parser — actively broken** (`#15-1`, CAPABILITY-GAPS P0.1) | **174 log files read → 0 facts** on a real host. `FsEventsParser` accepts only the `1SLD`/`2SLD` page magics and every real file on a modern Mac uses something else. FSEvents is macOS's own log of deletions **with paths, needing no snapshot** — on a Mac with no local snapshots (the common case) it is the best answer to "what did the suspect delete". Currently marked *paused*. Identify the real page format first; do not guess it. | already #15 |
 | M2 | **Unified Logs (`.tracev3`)** | The macOS equivalent of EVTX and the largest missing macOS source. Deliberately deferred: chunked, LZ4-compressed and requiring the `uuidtext`/`dsc` catalogue to resolve format strings. Real work, but a tier-1 tool sees system events on macOS. | **NEW gateway** |
-| M3 | **Spotlight store (`.Spotlight-V100/store.db`)** | File metadata for the whole volume including `kMDItemWhereFroms` (where a file was downloaded from) and records of files **no longer present**. Deliberately deferred alongside M2 for the same format-risk reason. | **NEW gateway** |
-| M4 | **QuickLook thumbnail cache** (`#11-3`, already 🔥) | Shows an actual **picture** of a deleted file after the file is gone for good. The best deleted-file evidence on a Mac and not built. | already #11 |
+| ~~M3~~ | ✅ **DONE 2026-08-23 — Spotlight store, Gateway #22** | Real-host verified elevated: **100,004 records with a clean file name**, and `kMDItemWhereFroms` recovering genuine download provenance (`Polyverse-Wider-V2.0.0.dmg` ← polyversemusic.com, `mern-crud-basic.zip` ← chatgpt.com). Format derived from real bytes, which corrected the literature: the `bv41` frame is **LZ4, not the LZVN** every published writeup claims — taking that on trust would have shipped a parser decoding nothing while looking like an empty index. Running it found two defects a green suite could not: a prefix field consumed as a fixed 1 byte is a **varint** (it reads as a single `0x00` on the per-user store, so one store "verified" it while the real volume store desynced every property after it — 95 filenames out of 38,127, a 394× miss), and a `Directory.Exists` reporting a permission denial as "not present". ⚠️ **Two capabilities are NOT delivered:** full paths and deletion detection. Gateway §4's parent-chain premise is disproven on real data — **not one of 100,006 parent ids matched any parsed record's item id** — so no path is asserted and liveness resolves for no record. | none — built |
+| ~~M4~~ | ✅ **DONE 2026-08-23 — QuickLook thumbnail cache** | The mount → read → unmount sequence is proven end-to-end on real hardware: FDA granted, snapshot mounted read-only, both local-account caches found by the bounded glob, `index.sqlite` opened read-only with the WAL-copy path exercised, clean unmount. Two published claims were wrong and were corrected against the host: the cache sits one level deeper than every writeup states (under `com.apple.quicklook.ThumbnailsAgent/`), and the table is **`basic_files`, not `files`** — which is why the first clean run recovered 0 rows. ⚠️ **Ceilings:** the cache is a kernel-enforced DataVault that denies **root**, reachable only inside a snapshot mount, so a target with no local snapshot yields nothing (creating one was proposed and **declined** — it writes to evidence, §16). And `index.sqlite` carries **no path or filename**, only an inode; the paths live in the still-unparsed `cloudthumbnails.db`. Row-return after the schema fix is unverified. | already #11 |
 | M5 | **FileVault RAW-tier fabrication + symlinked `--output`** (`#11-1`, `#11-2`, CAPABILITY-GAPS P0.2) | Correctness, not capability: on a truncated image the RAW tier can report a file as **deleted when it wasn't** (a claim about a suspect that is simply false), and a symlinked `--output` can write **onto the seized disk**. Both currently *paused*. Approved fix shape is prove-completeness-or-refuse. | already #11 |
 
 ---
@@ -97,11 +97,12 @@ first honest step is running what exists on a real Linux host — see `WINDOWS-V
 4. ~~**L1 (journald compression)**~~ — done 2026-08-22.
 5. ~~**L3 (non-ext4 disclosure)**~~ — done 2026-08-22.
 6. ~~**L4 (containers)**~~ — done 2026-08-22.
-7. **M1 (FSEvents)** — shipped code returning zero on every real Mac. Now the only remaining member of the "ships and returns zero" class.
+7. ~~**M3 (Spotlight)** / **M4 (QuickLook)**~~ — both done 2026-08-23.
+8. **M1 (FSEvents)** — shipped code returning zero on every real Mac. Now the only remaining member of the "ships and returns zero" class.
 5. **W4 (SRUM)** / **W6 (Volume Shadow Copies)** — the next untouched Windows artifacts.
 6. **W5 (RAM acquirer)** — Windows memory capture is impossible until this is answered.
 
-W5, M2 and M3 each need a Gateway Review before any code. (L4's — Gateway #21 — was approved and built 2026-08-22.)
+W5 and M2 each need a Gateway Review before any code. (M3's — Gateway #22 — was approved and built 2026-08-23.) (L4's — Gateway #21 — was approved and built 2026-08-22.)
 
 ---
 

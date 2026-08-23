@@ -364,7 +364,43 @@ inclusion, and record cap differ. Feeds the analyzers like every other collector
 
 > Gateway #15 phase-2b · **macOS only** · `LabOnly = true`
 
-**Sub-artifact:** `macOS FSEvents`
+**Sub-artifacts:** `macOS FSEvents` · `Spotlight Store`
+
+### Spotlight Store — added 2026-08-23 (Gateway #22)
+
+Reads Apple's own metadata index, `.Spotlight-V100/Store-V2/<uuid>/store.db` and `.store.db`. This
+is the index behind Spotlight search, and it holds a record per file the OS indexed.
+
+**What it gives you.** A file name for essentially every indexed record, the content type, the
+indexing timestamps, and — the reason this module is worth having — `kMDItemWhereFroms`, which is
+**where a downloaded file came from**. On the dev host that produced real provenance such as
+`Polyverse-Wider-V2.0.0.dmg` from `polyversemusic.com` and `mern-crud-basic.zip` from `chatgpt.com`.
+
+**Where it lives.** Not at `/`. Since Catalina the store is on the **Data** volume and is not
+firmlinked, so `/.Spotlight-V100` does not exist on any modern Mac. Elevation is required; an
+unelevated run is disclosed as *denied*, never as empty.
+
+**Honest ceilings — read these before quoting the output.**
+
+| Claim | Status |
+|---|---|
+| A file existed and was indexed | ✅ supported |
+| Where a download came from | ✅ supported via `kMDItemWhereFroms` |
+| The full path of the file | ❌ **not** reconstructed — see below |
+| The file was deleted | ❌ **not** supported today |
+
+The store is keyed by inode, and the gateway's assumption that a record's `parent_id` chains to
+another record's `item_id` is **disproven on real data**: not one of 100,006 parent ids matched any
+parsed record. So no path is asserted unless a chain genuinely resolves, and because the
+"is it still there" check depends on that chain, **liveness currently resolves for no record.**
+Absence of a path is reported as unknown, not as a deletion.
+
+Two further limits: the store is a cache whose entries are evicted and which `mdutil -E` erases
+outright, and anything excluded from indexing (`.noindex`, Spotlight Privacy) never had a record at
+all — so **absence proves nothing**. Records that do not decode to exactly their declared length are
+dropped and counted rather than reported, because a garbled filename is a false statement about a
+suspect.
+
 
 ### In plain language
 

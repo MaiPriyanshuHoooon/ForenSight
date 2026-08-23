@@ -666,3 +666,37 @@ the arithmetic implies, so the base table really does hold 437,796,262 rows: the
 includes `file_name` and `package_id`, so one file shipped in several packages is several rows,
 and NIST's "files" figure counts something narrower. No double-read; the exact match with the delta
 count was coincidence.
+
+---
+
+## macOS M3 + M4 — built 2026-08-23, with two capabilities explicitly NOT delivered
+
+**Spotlight metadata store** (`macos.artifacts.lab`, Gateway #22) and **QuickLook thumbnail cache**
+(`crossplatform.deletedfiles`) are both built, reviewed, audited and run elevated on a real host.
+
+**Delivered.** 100,004 Spotlight records with a clean file name, and `kMDItemWhereFroms` recovering
+genuine download provenance. QuickLook's mount → read → unmount sequence proven end to end: the
+DataVault seal really is bypassed by a read-only snapshot mount.
+
+**NOT delivered, and neither is a bug to be patched — both premises were disproven by running the
+code:**
+
+1. **Spotlight cannot reconstruct a path or state that a file was deleted.** Gateway §4 assumed a
+   record's `parent_id` chains to another record's `item_id`, as the ext4 tier does. On the real
+   volume store **not one of 100,006 parent ids matched any parsed record's item id.** No path is
+   asserted, and liveness therefore resolves for no record. M3 proves a file was *indexed*, not that
+   it was deleted. Re-deriving what `parent_id` references is the prerequisite for both capabilities.
+2. **QuickLook cannot identify a thumbnail's source file by path.** The real `index.sqlite` carries
+   no path and no filename — only `fsid`, an inode. The paths live in `cloudthumbnails.db`, which is
+   detected and disclosed but not parsed.
+
+Both artifacts are **inode-keyed**, which is the promising thread: a Spotlight record's item id and a
+QuickLook row's `fsid` are the same kind of identifier, so the two modules could resolve each other's
+identities. Not attempted.
+
+**Method note worth keeping.** Four gates (unit tests, a real-bytes fixture, code review, security
+audit) all passed a Spotlight parser that recovered **95 filenames out of 38,127** — 0.25% where the
+correct answer is near-total. What caught it was running the binary elevated against the real
+machine. The defect: a prefix field consumed as a fixed 1 byte is a varint, which reads as a single
+`0x00` on the per-user store used to verify it. **Verifying on one instance of an artifact and
+generalising is the failure mode**, and it is invisible to every gate that is not the real host.
