@@ -121,6 +121,25 @@ public class MacWifiKnownNetworksTests
     }
 
     [Fact]
+    public void First_connected_can_never_post_date_last_connected()
+    {
+        // The regression this pins: 12 of 64 networks on a real host reported a first connection AFTER
+        // their last connection, because AddedAt was being used as the first-connection time. Both
+        // ends now come from the join timestamps, so the inversion is unrepresentable.
+        foreach (var net in Read().Values)
+            if (net.EarliestConnectedUtc is { } first && net.LastConnectedUtc is { } last)
+                Assert.True(first <= last, $"{net.Ssid}: first {first:o} is after last {last:o}");
+    }
+
+    [Fact]
+    public void First_connected_is_the_earlier_join_by_either_route()
+    {
+        var net = Read()["Annob_5G"];
+        Assert.Equal(new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero), net.EarliestConnectedUtc); // system join
+        Assert.Equal(new DateTimeOffset(2026, 5, 5, 5, 5, 5, TimeSpan.Zero), net.LastConnectedUtc);     // later user join
+    }
+
+    [Fact]
     public void AddedAt_is_surfaced_as_an_add_time_and_may_post_date_the_last_join()
     {
         // Real host: a Cloud-Sync'd network carries the ORIGINATING device's join timestamps next to

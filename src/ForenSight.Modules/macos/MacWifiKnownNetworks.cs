@@ -48,6 +48,16 @@ internal static class MacWifiKnownNetworks
         IReadOnlyList<int> Channels,
         int ChannelObservations)
     {
+        /// <summary>The EARLIEST connection the store still evidences — the earlier of the two join
+        /// timestamps. Derived from the joins, never from AddedAt, so it can never post-date
+        /// <see cref="LastConnectedUtc"/>. It is an upper bound on the true first connection: the store
+        /// keeps only the most recent system-join and the most recent user-join, so a network joined
+        /// many times shows the older of those two, not its actual first ever join.</summary>
+        public DateTimeOffset? EarliestConnectedUtc =>
+            AutoJoinedUtc is null ? UserJoinedUtc
+            : UserJoinedUtc is null ? AutoJoinedUtc
+            : AutoJoinedUtc < UserJoinedUtc ? AutoJoinedUtc : UserJoinedUtc;
+
         /// <summary>The most recent join by either route.</summary>
         public DateTimeOffset? LastConnectedUtc =>
             AutoJoinedUtc is null ? UserJoinedUtc
