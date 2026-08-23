@@ -128,9 +128,9 @@ lives. `--target` identifies the volume/scope; it is not a search root.
 | `OS Install Info` | Which OS, which build, installed when — the baseline every timestamp is judged against |
 | `User Accounts` | Who has an account on this machine |
 | `Recently Logged-On Users` | Who actually used it, and when |
-| `Installed Applications` | What software is present |
-| `Hardware Footprint` | Machine identity — serial, model, UUID |
-| `USB Device History` | Which removable devices were ever attached |
+| `Installed Applications` | What software a person actually installed |
+| `Hardware Footprint` | Machine identity — serial, model, UUID, CPU, RAM |
+| `USB Device History` | Which external media was attached |
 | `Saved Wi-Fi Networks` | Which networks this machine has joined |
 | `Mapped Network Drives` | Which shares it reaches |
 
@@ -141,7 +141,31 @@ computer this is, who used it, what was installed, and what was plugged into it.
 is evidence only once you can say which machine it was on and who was logged in.
 
 `USB Device History` is the one investigators reach for most: it survives the device itself being
-gone. A USB stick attached two years ago and never seen again still leaves its serial number here.
+gone. **What survives is not the same on every OS, and the difference matters in a report:**
+
+- **Windows** keeps a true registry of past mass-storage devices. A USB stick attached two years ago
+  and never seen again still leaves its vendor, product and **serial number** here.
+- **macOS keeps no equivalent.** There is no serial number for a device that has been unplugged. What
+  survives is the Finder's record of which **volumes** were mounted — a name and a mount point, no
+  device identity, no attach timestamp. The unified log's USB records were measured at ~100 seconds
+  to scan 30 days and retained nothing useful past rotation, so they are not used.
+- **Linux** keeps no equivalent either. This sub-artifact is what is attached **right now**;
+  historical attachments live in the kernel log, collected by `linux.artifacts`.
+
+This section reports **external media only**. On macOS that means installers are excluded: mounting a
+downloaded `.dmg` creates a `/Volumes/…` entry that is indistinguishable from a USB drive by name.
+The bookmark that Finder stores says which is which — a volume served by a disk image carries an
+extra resource level naming the image file, and a volume on physical media does not. Volumes sitting
+on the machine's own internal disk are excluded the same way, by cross-checking the live storage map.
+On a real dev Mac this took the section from 113 rows to 8. Every suppressed entry is counted in the
+footprint log; nothing is skipped unread.
+
+`Installed Applications` applies the same discipline. macOS reports only bundles under
+`/Applications`, a user's `~/Applications` or a download folder — `/System`, `/Library`, `/usr` and
+`/private` hold CoreServices helpers, framework-embedded agents and uninstaller stubs, which are
+plumbing, not installed software (427 bundles → 73 on the dev host). Windows suppresses Uninstall
+keys flagged `SystemComponent`, typed as an update/hotfix, or owned by a parent product. Both are
+**reporting** filters with a counted footprint entry, never a collection limit.
 
 ### Technically
 
@@ -172,17 +196,34 @@ runtime OS detect → per-OS sub-collector → OS API / config file / argument-a
 and the fault-isolation model. A report from a Windows scan and a report from a Linux scan have the
 same navigation tree.
 
+**Column names are normalized across all three OSes** — one key per concept, and a collector with
+nothing for a column leaves it null rather than inventing a differently-named one. `vendor`,
+`serial_number`, `device_kind`, `attached_now`, `last_seen_utc`, `install_location`,
+`model_identifier`, `cpu_type`, `physical_memory`. `physical_memory` uses the same probe and
+formatter everywhere, so it no longer reads `8 GB` on macOS, `8039312 kB` on Linux and blank on
+Windows. The full contract is in
+[CROSS-OS-VERIFICATION-QUEUE.md §8](CROSS-OS-VERIFICATION-QUEUE.md).
+
 **Windows.** Registry-driven. `SYSTEM\ControlSet00x\Enum\USBSTOR` yields USB vendor/product/serial
-with the key's last-write time as an attach-recency proxy; `SYSTEM\MountedDevices` maps devices to
-drive letters; the Uninstall keys yield installed applications.
+with the key's last-write time as an attach-recency proxy — USBSTOR records mass storage only, so a
+keyboard or dongle never appears; `SYSTEM\MountedDevices` maps devices to drive letters; the
+Uninstall keys yield installed applications; `cpu_type` comes from the live `HARDWARE` hive, never
+from WMI (`Win32_Processor` spawns a provider host, and `Win32_Product` triggers an MSI
+reconfiguration — a WRITE on a seized machine).
 
 **macOS.** Argument-array CLI shell-out to `system_profiler`, `scutil`, `dscl`, `networksetup` and
 `security` — each child process recorded in the footprint log. Native IOKit reads are a deferred
 optimisation, not v1 scope. Some artefacts need Full Disk Access; a denial degrades that one
-sub-artifact with the grant-FDA guidance attached.
+sub-artifact with the grant-FDA guidance attached. External-media history is the exception to the
+shell-out rule: it is parsed in-process from the Finder's `FavoriteVolumes` shared-file-list,
+including the stale `.sfl2`/`.sfl3` generations, which hold volumes already dropped from the current
+list. `cpu_type` reads Apple Silicon's `chip_type` as well as Intel's `cpu_type` — the column was
+blank on every M-series Mac until it did.
 
 **Linux.** Direct config and `sysfs` file reads — **no** `dpkg`, `nmcli` or `lsusb` shell-out at
-all. This is deliberately below the footprint budget the open-source baseline (UAC) accepts: no
+all. USB devices are classed by their USB-IF class code so hubs, keyboards and webcams stay out of an
+external-media section; the test is **fail-open** — only a positive non-storage match suppresses, so a
+device whose class cannot be read is still reported rather than silently dropped. This is deliberately below the footprint budget the open-source baseline (UAC) accepts: no
 child PID, no process-accounting entry, nothing for the target's own audit log to record beyond an
 `open()`. User accounts and logon history are deliberately *not* collected here because
 `linux.artifacts` already reads `passwd`/`group`/`wtmp` — a second copy would double-count.
@@ -207,7 +248,7 @@ host all 1,515 dpkg packages carry the same distro mailing-list address, which w
 | `Browsing History` | ✅ | URL, title, visit count, last visit |
 | `Downloads` | ✅ | Source URL, target path, bytes received — the provenance chain |
 | `Bookmarks` | ✅ | Deliberate saves, not incidental visits |
-| `Search Terms` | ✅ | What was typed, separate from what was visited |
+| `Search Terms` | ✅ | What was typed — **one row per term**, not per result URL |
 | `Cookies (Metadata)` | ✅ | Host, name, expiry — **never values** |
 | `Autofill (Metadata)` | ✅ | Field names — **never values** |
 | `Saved Logins (Metadata)` | ✅ | Origin and username — **never passwords** |
@@ -227,6 +268,14 @@ The metadata-only boundary is deliberate and worth stating to a court: ForenSigh
 saved login exists for a site and *which username*, never the password. Same for cookies and
 autofill. The existence of the credential is the evidence; the credential itself is not needed and
 carries real risk if extracted.
+
+`Search Terms` is **one row per term, not per result URL.** Chrome writes a
+`keyword_search_terms` row for every result page a search produced, so re-running a search — or just
+paging it — filed the same term several times over, each with a different tracking-parameter URL.
+"gmail" was seven near-identical rows on the dev host. The rows are now collapsed: the term, the
+URL it was **first** searched from, a `result_urls` count, and the remaining URLs in `other_urls`,
+which the report's click-to-expand row shows in full. Nothing is discarded — the collapse is in the
+fact shape, so `facts.json` carries every URL too.
 
 ### Technically
 
@@ -252,6 +301,9 @@ The hard problem here is not parsing — it is **opening a live database without
 4. **Cap.** Every SQL query carries a row cap, and the cap is disclosed in the footprint.
 5. **Normalise.** Chromium's WebKit epoch, Firefox's microsecond epoch and Safari's Mac-absolute
    epoch all become one UTC field, so a timeline across three browsers is directly comparable.
+6. **Group.** Chromium search terms are grouped per term within each profile before they become
+   facts — see the note above. Firefox has no `keyword_search_terms` equivalent (its searches are
+   ordinary history URLs), so it contributes no `Search Terms` rows on any OS.
 
 ### Data flow
 
@@ -663,7 +715,7 @@ recovers bodies with no names. Deleted-file recovery produces the cluster list; 
 | `Amcache` | `Amcache.hve` | Program presence with SHA-1 |
 | `Shimcache` | `SYSTEM` hive `AppCompatCache` blob | Executables the OS saw, even unrun |
 | `Run Keys` | `SOFTWARE` + every `NTUSER.DAT` | Autostart persistence |
-| `USB Device History` | `SYSTEM\...\Enum\USBSTOR` | Attached removable devices |
+| `USB Device History` | `SYSTEM\...\Enum\USBSTOR` | USB **mass-storage** ever attached, with serials |
 | `Mounted Devices` | `SYSTEM\MountedDevices` | Device → drive-letter mapping |
 | `LNK Files` | `%APPDATA%\...\Recent\*.lnk` | Files opened, incl. from removed media |
 | `JumpList (AutomaticDestinations)` | OLE2/CFB containers | Per-application recent files |
