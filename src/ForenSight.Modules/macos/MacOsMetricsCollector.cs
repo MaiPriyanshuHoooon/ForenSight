@@ -115,7 +115,22 @@ internal static class MacOsMetricsCollector
                 WalkUsbNode(child, moduleId, facts);
     }
 
-    // ---- Recently logged-on users (wtmp via `last`, read-only) ----------------------------
+    // ---- Recently logged-on users (login records via `last`, read-only) --------------------
+    // Volume guard only. `last` output on macOS is bounded by ASL retention (a few hundred rows
+    // on a workstation); this exists so a long-lived server cannot balloon the fact set.
+    private const int MaxLoginRecords = 5000;
+
+    // A sub-minute session is an open-and-close inside the same reporting minute — launchd/Terminal
+    // machinery, not a person typing. Three or more on the same tty on the same day are rolled into
+    // one summary row so the exhibit stays readable (the originals are kept, never dropped).
+    private static readonly TimeSpan SubMinuteSession = TimeSpan.FromMinutes(1);
+    private const int MinSessionsToGroup = 3;
+
+    /// <summary>One parsed row of `last` output. Times are local-host times, as `last` prints them.</summary>
+    internal sealed record LoginSession(
+        string User, string Line, string? Host, DateTime LoginLocal,
+        DateTime? LogoutLocal, TimeSpan? Duration, string EndState, string Raw);
+
     private static async Task<IReadOnlyList<Fact>> CollectLoggedOnUsersAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
         context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -126,27 +141,226 @@ internal static class MacOsMetricsCollector
         if (exitCode != 0 || string.IsNullOrWhiteSpace(stdOut))
             return Array.Empty<Fact>();
 
+        var sessions = ParseLastOutput(stdOut, DateTime.Now, out var unparsed, out var truncated);
+
+        // Group key = user + tty + local calendar day, so a burst of sub-minute sessions collapses
+        // per day rather than across the whole retention window.
+        var groups = sessions
+            .Select((s, i) => (Session: s, Index: i))
+            .Where(x => x.Session.Duration is { } d && d < SubMinuteSession)
+            .GroupBy(x => (x.Session.User, x.Session.Line, x.Session.LoginLocal.Date))
+            .Where(g => g.Count() >= MinSessionsToGroup)
+            .ToDictionary(g => g.Key, g => g.ToList());
+        var groupedIndexes = groups.Values.SelectMany(g => g.Select(x => x.Index)).ToHashSet();
+        var groupEmitted = new HashSet<(string, string, DateTime)>();
+
         var facts = new List<Fact>();
-        foreach (var line in stdOut.Split('\n').Take(50))
+        for (var i = 0; i < sessions.Count; i++)
         {
-            var trimmed = line.Trim();
-            if (trimmed.Length == 0 || trimmed.StartsWith("wtmp begins", StringComparison.Ordinal))
-                continue;
+            var s = sessions[i];
+            var key = (s.User, s.Line, s.LoginLocal.Date);
 
-            var tokens = trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (tokens.Length < 2)
-                continue;
+            // The summary row goes in immediately before the first member it summarises, so the two
+            // read together when the noise toggle is switched on.
+            if (groupedIndexes.Contains(i) && groupEmitted.Add(key))
+                facts.Add(GroupedLoginFact(moduleId, groups[key].Select(x => x.Session).ToList()));
 
-            facts.Add(new Fact(moduleId, "Recently Logged-On Users", FactClassification.SystemContextMetric,
-                new Dictionary<string, string?>
-                {
-                    ["user"] = tokens[0],
-                    ["tty_or_source"] = tokens[1],
-                    ["raw_entry"] = trimmed,
-                }));
+            var fields = LoginFields(s);
+            if (groupedIndexes.Contains(i))
+            {
+                fields[Analyzers.NoiseClassifier.NoiseClassField] = Analyzers.NoiseClassifier.ClassSystemChurn;
+                fields[Analyzers.NoiseClassifier.NoiseReasonField] =
+                    $"Sub-minute {s.Line} session — opened and closed inside the same minute, which is " +
+                    "automated terminal/launchd churn rather than a human login. Summarised in the grouped " +
+                    $"row for {s.Line} on {s.LoginLocal:yyyy-MM-dd}. Classified only: this record is unchanged " +
+                    "here behind the noise toggle, and present in facts.json in full.";
+            }
+            facts.Add(new Fact(moduleId, "Recently Logged-On Users", FactClassification.SystemContextMetric, fields));
         }
 
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Recently Logged-On Users: parsed {sessions.Count} login record(s) from `last`" +
+            (unparsed > 0 ? $" ({unparsed} line(s) were in an unrecognised format and were emitted with the raw text only)" : "") +
+            (truncated ? $"; output was capped at {MaxLoginRecords} record(s) and older records were NOT read" : "; the full retained history was read") +
+            $". {groupedIndexes.Count} sub-minute session(s) in {groups.Count} burst(s) were classified as system noise and " +
+            "summarised by a grouped row; none were removed. `last` prints no year, so each record's year is " +
+            "inferred by walking the newest-first output backwards from the scan clock — a gap longer than " +
+            "12 months between two consecutive records would date the older one a year late.");
+
         return facts;
+    }
+
+    private static Dictionary<string, string?> LoginFields(LoginSession s) => new()
+    {
+        ["user"] = s.User,
+        ["source_meaning"] = SourceMeaning(s),
+        ["tty_or_source"] = s.Line,
+        ["remote_host"] = s.Host,
+        ["login_time_utc"] = ToUtc(s.LoginLocal),
+        ["logout_time_utc"] = s.LogoutLocal is { } o ? ToUtc(o) : null,
+        ["session_duration"] = s.Duration is { } d ? HumanDuration(d) : null,
+        ["session_end"] = s.EndState,
+        ["raw_entry"] = s.Raw,
+    };
+
+    private static Fact GroupedLoginFact(string moduleId, IReadOnlyList<LoginSession> members)
+    {
+        var first = members[^1]; // `last` prints newest first, so the last member is the earliest.
+        var lastOne = members[0];
+        var sample = members[0];
+        return new Fact(moduleId, "Recently Logged-On Users", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["user"] = sample.User,
+                ["source_meaning"] = SourceMeaning(sample),
+                ["tty_or_source"] = sample.Line,
+                ["remote_host"] = sample.Host,
+                ["login_time_utc"] = ToUtc(first.LoginLocal),
+                ["logout_time_utc"] = ToUtc(lastOne.LogoutLocal ?? lastOne.LoginLocal),
+                ["session_duration"] = $"{members.Count} sessions, each under 1 min",
+                ["session_end"] = "grouped summary",
+                ["raw_entry"] =
+                    $"{sample.User} opened {members.Count} sub-minute {sample.Line} sessions between " +
+                    $"{first.LoginLocal:HH:mm} and {lastOne.LoginLocal:HH:mm} on {first.LoginLocal:yyyy-MM-dd} " +
+                    "(host local time). The individual records are in this table behind the system-noise " +
+                    "toggle, and in facts.json in full.",
+            });
+    }
+
+    /// <summary>Plain-English reading of the tty/source column, for a non-technical reader.</summary>
+    private static string SourceMeaning(LoginSession s)
+    {
+        if (string.Equals(s.User, "reboot", StringComparison.Ordinal)) return "System startup";
+        if (string.Equals(s.User, "shutdown", StringComparison.Ordinal)) return "System shutdown";
+        if (!string.IsNullOrEmpty(s.Host)) return "Remote login (network)";
+        if (s.Line.StartsWith("console", StringComparison.Ordinal)) return "Desktop login (GUI)";
+        if (s.Line.StartsWith("tty", StringComparison.Ordinal)) return "Terminal window";
+        return "Other";
+    }
+
+    private static string ToUtc(DateTime local) =>
+        DateTime.SpecifyKind(local, DateTimeKind.Local).ToUniversalTime().ToString("o");
+
+    private static string HumanDuration(TimeSpan d)
+    {
+        if (d < SubMinuteSession) return "under 1 min";
+        if (d.TotalHours < 1) return $"{(int)d.TotalMinutes}m";
+        if (d.TotalDays < 1) return $"{(int)d.TotalHours}h {d.Minutes:00}m";
+        return $"{(int)d.TotalDays}d {d.Hours:00}h";
+    }
+
+    private static readonly string[] DayNames = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+    private static readonly string[] MonthNames = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+
+    /// <summary>
+    /// Parses `last` output into structured sessions. `last` prints "Dow Mon DD HH:MM" with NO year,
+    /// so the year is recovered by walking the newest-first output backwards from <paramref name="nowLocal"/>
+    /// and rolling the year back each time the month jumps forward.
+    /// ponytail: a gap longer than 12 months between two consecutive records dates the older one a
+    /// year late — the text carries nothing to detect that; parse the binary records if it ever matters.
+    /// </summary>
+    internal static IReadOnlyList<LoginSession> ParseLastOutput(string stdOut, DateTime nowLocal, out int unparsed, out bool truncated)
+    {
+        unparsed = 0;
+        var sessions = new List<LoginSession>();
+        var lines = stdOut.Split('\n');
+        truncated = false;
+        var year = nowLocal.Year;
+        DateTime? previous = null;
+
+        foreach (var raw in lines)
+        {
+            var trimmed = raw.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith("wtmp begins", StringComparison.Ordinal))
+                continue;
+            if (sessions.Count >= MaxLoginRecords) { truncated = true; break; }
+
+            var tokens = trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            var d = IndexOfDate(tokens);
+            if (d < 2 || !TryReadDate(tokens, d, out var month, out var day, out var hour, out var minute))
+            {
+                unparsed++;
+                sessions.Add(new LoginSession(tokens.Length > 0 ? tokens[0] : "", tokens.Length > 1 ? tokens[1] : "",
+                    null, DateTime.MinValue, null, null, "unrecognised record format", trimmed));
+                continue;
+            }
+
+            // Descending walk: any date that reads as LATER than the one above it has wrapped a year.
+            DateTime login;
+            while (true)
+            {
+                login = SafeDate(year, month, day, hour, minute);
+                if (previous is { } p ? login <= p : login <= nowLocal.AddDays(1)) break;
+                year--;
+            }
+            previous = login;
+
+            var user = tokens[0];
+            var line = tokens[1];
+            var host = d > 2 ? tokens[2] : null;
+            var (duration, endState) = ReadSessionEnd(tokens, d + 4);
+            sessions.Add(new LoginSession(user, line, host, login,
+                duration is { } dur && endState != "still logged in" ? login + dur : null,
+                duration, endState, trimmed));
+        }
+
+        return sessions;
+    }
+
+    // Guards a malformed day-of-month (e.g. "Feb 31") rather than throwing out the whole record.
+    private static DateTime SafeDate(int year, int month, int day, int hour, int minute) =>
+        day > DateTime.DaysInMonth(year, month)
+            ? new DateTime(year, month, DateTime.DaysInMonth(year, month), hour, minute, 0, DateTimeKind.Unspecified)
+            : new DateTime(year, month, day, hour, minute, 0, DateTimeKind.Unspecified);
+
+    /// <summary>Index of the "Dow Mon DD HH:MM" run, which is where the leading user/tty/host columns end.</summary>
+    private static int IndexOfDate(string[] tokens)
+    {
+        for (var i = 2; i + 3 < tokens.Length; i++)
+            if (Array.IndexOf(DayNames, tokens[i]) >= 0 && Array.IndexOf(MonthNames, tokens[i + 1]) >= 0)
+                return i;
+        return -1;
+    }
+
+    private static bool TryReadDate(string[] tokens, int d, out int month, out int day, out int hour, out int minute)
+    {
+        month = day = hour = minute = 0;
+        if (d + 3 >= tokens.Length) return false;
+        month = Array.IndexOf(MonthNames, tokens[d + 1]) + 1;
+        if (month == 0 || !int.TryParse(tokens[d + 2], out day) || day is < 1 or > 31) return false;
+        var hm = tokens[d + 3].Split(':');
+        return hm.Length == 2 && int.TryParse(hm[0], out hour) && int.TryParse(hm[1], out minute)
+               && hour is >= 0 and < 24 && minute is >= 0 and < 60;
+    }
+
+    /// <summary>Reads the tail after the login date: "still logged in", "- HH:MM (dur)", "- shutdown (dur)", or nothing.</summary>
+    private static (TimeSpan? Duration, string EndState) ReadSessionEnd(string[] tokens, int start)
+    {
+        if (start >= tokens.Length) return (null, "n/a (system event)");
+        var tail = tokens[start..];
+        if (tail[0] != "-") return (null, "still logged in");
+
+        var duration = tail.Length > 2 ? ParseDuration(tail[^1]) : null;
+        var endState = tail.Length > 1 && tail[1] switch { "shutdown" => true, "crash" => true, "down" => true, _ => false }
+            ? $"ended by {tail[1]}"
+            : "logged out";
+        return (duration, endState);
+    }
+
+    /// <summary>`last` durations read "(HH:MM)" or "(DD+HH:MM)".</summary>
+    private static TimeSpan? ParseDuration(string token)
+    {
+        var text = token.Trim('(', ')');
+        var days = 0;
+        var plus = text.IndexOf('+');
+        if (plus > 0)
+        {
+            if (!int.TryParse(text[..plus], out days)) return null;
+            text = text[(plus + 1)..];
+        }
+        var hm = text.Split(':');
+        if (hm.Length != 2 || !int.TryParse(hm[0], out var h) || !int.TryParse(hm[1], out var m)) return null;
+        return new TimeSpan(days, h, m, 0);
     }
 
     // ---- Installed applications ------------------------------------------------------------

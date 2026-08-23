@@ -60,3 +60,75 @@ export function slug(str) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
 }
+
+// ---- Display timezone ---------------------------------------------------------------
+// Facts carry instants as ISO-8601 UTC. Investigators read a scene in the machine's own
+// wall-clock time, so every sub-module table offers a UTC ↔ local switch. This is a DISPLAY
+// preference and nothing else: `fact.Fields` is never rewritten, so CSV/JSON export, the raw
+// string shown beside each expanded value, and facts.json all stay the collected UTC value.
+// One shared state behind every toggle — flipping it in one view keeps the whole report
+// consistent rather than leaving each table on its own setting.
+
+/** Only a value that names its own offset (…Z or …±HH:MM) is an unambiguous instant and is safe
+ * to re-render in another zone. Anything else is passed through untouched. */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
+
+export const LOCAL_TZ_NAME = (() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "local time";
+  } catch {
+    return "local time";
+  }
+})();
+
+let showLocalTime = false;
+const tzSubscribers = new Set();
+
+export function isLocalTimeDisplay() {
+  return showLocalTime;
+}
+
+export function setLocalTimeDisplay(next) {
+  if (showLocalTime === next) return;
+  showLocalTime = next;
+  for (const fn of tzSubscribers) fn();
+}
+
+/** Registers a re-render callback; returns nothing — views live for the report's lifetime. */
+export function onDisplayTimezoneChange(fn) {
+  tzSubscribers.add(fn);
+}
+
+const pad = (n) => String(n).padStart(2, "0");
+
+/** Renders an ISO instant in the active display zone. Non-instants are returned unchanged. */
+export function fmtInstant(value) {
+  if (typeof value !== "string" || !ISO_INSTANT.test(value)) return value;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  if (!showLocalTime)
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
+      `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC`;
+  const offsetMinutes = -d.getTimezoneOffset();
+  const sign = offsetMinutes < 0 ? "-" : "+";
+  const abs = Math.abs(offsetMinutes);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ` +
+    `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ` +
+    `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+}
+
+/** True when `value` is an instant this module would re-render — lets callers index both
+ * spellings for search without duplicating the regex. */
+export function isInstant(value) {
+  return typeof value === "string" && ISO_INSTANT.test(value);
+}
+
+/** The local-zone spelling of an instant regardless of the active toggle — search indexes both
+ * so a query typed in local time finds a row displayed in UTC and vice versa. */
+export function fmtInstantLocal(value) {
+  const was = showLocalTime;
+  showLocalTime = true;
+  const out = fmtInstant(value);
+  showLocalTime = was;
+  return out;
+}
