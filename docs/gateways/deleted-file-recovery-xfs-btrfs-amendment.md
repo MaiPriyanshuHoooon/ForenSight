@@ -161,3 +161,54 @@ timestamp conversion, runtime-OS/elevation gates).
   evidence alone. Deferred, disclosed ceiling.
 - External log devices (`sb_logstart == 0`) are unreachable by this single-block-device-target build; falls
   back to the AGI tier only, disclosed.
+
+---
+
+## btrfs — measured 2026-08-23
+
+Built as `BtrfsDeletedCollector`, wired into `DeletedFileRecoveryModule`'s fstype dispatch. Recovery
+runs off the superblock's `super_roots[4]` backup roots plus an orphaned-leaf scan for COW leftovers,
+harvesting `INODE_ITEM` / `INODE_REF` / `DIR_ITEM` / `EXTENT_DATA` from generations the current tree
+has moved past.
+
+### Verified on a seeded 512 MB loop volume (ground truth in `tools/vm-seed/seed-linux-fs-recovery.sh`)
+
+| Check | Result |
+|---|---|
+| Seeded deletions recovered **name-for-name** | **13 of 13**, including the 180-char long name |
+| Full paths | **13 of 13**, all `complete_journal` — the INODE_REF parent chain reaches the subvolume root on tree evidence alone, with no inode-number guessing |
+| Live negative controls falsely reported deleted | **0 of 9** |
+| Structurally invalid survivors | **0** |
+| **Content recoverable** | **12 of 13** |
+
+### btrfs is the only Linux tier where contents actually come back
+
+ext4 and XFS both free the extent map on unlink, so they are metadata-only. btrfs is copy-on-write:
+an older generation's `EXTENT_DATA` still points at extents that are frequently still allocated.
+
+**Proven, not asserted.** `DEL-05.txt`'s recovered extent published physical offset `105971712`;
+reading the raw device there returns `FORENSIGHT-DELETED-PAYLOAD-05FORENSIGHT-DELETED-PAYLOAD-05` —
+the deleted file's real bytes. `DEL-01.txt` likewise at `105906176`, matching an independent
+`grep -abo` of the raw device exactly.
+
+The one non-recoverable file is `BIG-DELETED.bin` (8 MB urandom): its chunk was reclaimed after
+deletion, so `disk_bytenr` no longer translates. That is the honest outcome — reported
+`recoverable: false` rather than pointing at bytes that are no longer the file's.
+
+### Two defects found by running it, both invisible to the test suite
+
+1. **`file_name` was never populated** — left `null` with a `// populated below` comment that was
+   never written. The name was sitting in `full_path`'s leaf the whole time, so the tier looked like
+   it recovered no names when it had recovered all 13. Exactly the XFS shortform lesson repeating.
+2. **The published `disk_bytenr` was a raw LOGICAL address.** btrfs addresses metadata in a logical
+   space; an examiner following the printed number read **zeros**. The chunk-translated physical
+   offset is now published alongside it (`physical offset N`, or `physical UNRESOLVED`), and
+   `recoverable` is true only when the translation actually resolves. On this volume the logical→
+   physical delta was 41,943,040 (40 MiB) — no identity mapping, which is why this had to be measured.
+
+### Verification note
+
+An earlier btrfs run reported **0 facts and "no btrfs superblock (bad magic)"**. The collector was
+correct; the loop devices had been detached between phases, so it was reading a device that no longer
+existed. Re-attaching produced the 13/13 result above. A "bad magic" disclosure is worth checking
+against `losetup -a` before concluding the parser is wrong.
