@@ -498,58 +498,31 @@ deleted-file use case that justified it, and is a strong argument for surveying 
 
 ---
 
-## 16. AMENDMENT 2026-08-23 — creating a snapshot when none exists (USER-APPROVED)
+## 16. CONSIDERED AND DECLINED 2026-08-23 — creating a snapshot when none exists
 
-### The problem this answers
+Raised, then **rejected by the user the same day**. Recorded here so it is not re-proposed as if it
+were an open question, and so the reasoning survives.
 
-§15 established that the QuickLook cache is reachable only inside a read-only APFS snapshot mount.
-That left the feature with a hard dependency on a snapshot the target happened to already have.
-Measured on the dev host: `tmutil listlocalsnapshots /` returned **zero**. Time Machine is often
-never configured on a seized Mac, and even when it is, local snapshots are thinned within roughly
-24 hours. So on the common real target, M4 as built reads nothing — correctly, but uselessly.
+**The proposal.** §15 leaves M4 dependent on a snapshot the target happens to already have, and on
+the dev host `tmutil listlocalsnapshots /` returned zero. Time Machine is frequently never
+configured on a seized Mac, and local snapshots are thinned within roughly 24 hours even when it is.
+So on the common real target, M4 reads nothing. The proposal was to create a local snapshot when
+none exists, under an explicit opt-in flag.
 
-### The decision
+**Why it was declined.** It would write to the evidence disk. The tool's first pillar is read-only,
+and the existing mount tier's approval rests on a claim printed in its own footprint text —
+*"Transient, in-kernel mount-table entry only, zero bytes written to the target's persistent
+disk."* Creating a snapshot breaks that claim outright. An opt-in flag and an honest disclosure
+would have made the breach visible, but visible is not the same as acceptable, and the user's call
+is that a triage tool does not write to seized media to reach an artifact.
 
-**The user explicitly approved (2026-08-23) creating a local snapshot when none exists, on condition
-that the report discloses honestly that this writes to the evidence disk.** That condition is the
-load-bearing half of the decision and is specified below, not left to implementation taste.
+**What this means for M4, stated plainly.** The collector uses an existing local snapshot or it
+recovers nothing. On a target with no local snapshots the QuickLook cache is **unreachable**, and
+that is reported as a disclosed ceiling — never as "no thumbnails found", which would read as
+evidence of absence. This is a real coverage limit, accepted deliberately in exchange for keeping
+the read-only guarantee intact.
 
-### Why this is categorically different from the mount tier
-
-The existing mount tier's approval rests on a claim printed in its own footprint text: *"Transient,
-in-kernel mount-table entry only — zero bytes written to the target's persistent disk."* Snapshot
-creation breaks that claim. It is a **persistent write to the evidence volume**. It must therefore
-NOT be folded into `--recover-filevault-snapshots`, whose approval was premised on the zero-write
-property. It gets its own opt-in flag, and an operator who enables only the mount tier must never
-get a snapshot created as a side effect.
-
-### Required shape
-
-1. **Separate opt-in flag.** Distinct from `--recover-filevault-snapshots`, named so that it cannot
-   be read as anything but a write (e.g. `--create-snapshot-writes-to-target`). Off by default. It
-   implies the mount tier; the mount tier never implies it.
-2. **A new `FootprintKind`.** `TargetMount` is documented as *read-only* mount/unmount and must not
-   be reused to record a write. A new kind — `TargetWrite` — makes the entry impossible to overlook,
-   and since the report groups the footprint log by kind, it surfaces as its own category rather
-   than as one more line in a list of benign reads.
-3. **Only when there is genuinely no alternative.** If any usable local snapshot already exists, use
-   it and create nothing. Creation is a fallback, never the default path.
-4. **Disclose before acting, and disclose specifics.** Following `MemoryAcquirerRunner`'s precedent
-   for its own irreversible step: record the intent *before* the write, then record the created
-   snapshot's exact name, its creation timestamp, and the command that removes it.
-5. **Do not delete it afterwards.** Deleting an APFS snapshot releases the blocks it pinned, which
-   makes previously-frozen free space eligible for reuse — on evidence, that is a worse act than
-   leaving an examiner-created artifact behind. It stays, and it is disclosed by name so the lab can
-   account for it. Note in the disclosure that its existence also *pins* freed blocks, which
-   preserves rather than destroys, so the net effect is stated fairly rather than only as damage.
-6. **The report says it in plain words.** Not "target state mutation" — the disclosure must say that
-   ForenSight wrote to the evidence disk, what it wrote, and why, in language an investigator can
-   quote in court without translating it first.
-
-### Honest statement of what this costs
-
-The tool's first pillar is read-only. This feature deliberately breaches it under an explicit
-operator opt-in, because the alternative is that the best available proof a deleted file once
-existed is unreachable on most real targets. That trade is the operator's to make per-case, which is
-exactly why it is a flag and not a default — and why the report must make the breach conspicuous
-rather than bury it.
+**Still open, and genuinely better if it works.** Raw APFS extraction off the block device bypasses
+the VFS entirely, so the DataVault seal never applies and no snapshot is needed. It only works on
+non-FileVault volumes, and it needs extent-level content extraction that the existing raw APFS
+parser does not yet do. That is the route worth funding if this coverage gap starts to bite.
