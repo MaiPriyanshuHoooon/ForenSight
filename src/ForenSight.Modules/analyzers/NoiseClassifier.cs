@@ -70,7 +70,7 @@ public static class NoiseClassifier
         "si_modified_utc", "modified_utc", "last_modified_utc", "last_modified", "mtime",
         "si_created_utc", "created_utc", "date_created_utc", "date_added_utc",
         "si_mft_changed_utc", "key_last_write_utc", "deletion_time_utc", "deleted_utc",
-        "last_run_utc", "last_visit_utc", "visit_utc", "start_time_utc", "start_utc",
+        "last_run_utc", "visit_time_utc", "last_visit_utc", "visit_utc", "start_time_utc", "start_utc",
         "si_accessed_utc", "accessed_utc", "timestamp_utc", "timestamp", "event_time",
     };
 

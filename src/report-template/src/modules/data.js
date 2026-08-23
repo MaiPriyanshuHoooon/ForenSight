@@ -124,7 +124,7 @@ export function pickFilterFields(facts) {
 // A column counts as "the primary timestamp column" when its key ends in
 // `_utc` (every collector already names ISO-8601 fields this way — see
 // docs/report-data-contract.md's FootprintEntry.TimestampUtc and e.g.
-// ChromiumBrowserCollector's last_visit_utc/created_utc) and at least one of
+// ChromiumBrowserCollector's visit_time_utc/created_utc) and at least one of
 // its values actually parses as a date. Generic and data-driven rather than
 // a hardcoded per-sub-artifact column name.
 const TIMESTAMP_KEY_PATTERN = /_utc$/i;

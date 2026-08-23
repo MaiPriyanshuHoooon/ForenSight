@@ -17,7 +17,7 @@ public class FairShareBudgetTests
             {
                 ["browser"] = browser,
                 ["url"] = $"https://example.test/{browser}/{visited.Ticks}",
-                ["last_visit_utc"] = visited.ToString("o"),
+                ["visit_time_utc"] = visited.ToString("o"),
             });
 
     private static List<Fact> Corpus()
@@ -70,7 +70,7 @@ public class FairShareBudgetTests
         foreach (var browser in new[] { "Brave", "Safari" })
         {
             var kept = carried.Where(f => f.Fields["browser"] == browser)
-                .Select(f => DateTimeOffset.Parse(f.Fields["last_visit_utc"]!)).ToList();
+                .Select(f => DateTimeOffset.Parse(f.Fields["visit_time_utc"]!)).ToList();
             var total = browser == "Brave" ? 6306 : 10000;
             // The newest 2,475 of that browser's own rows, and nothing older.
             Assert.Equal(basis.AddMinutes(total - 1), kept.Max());

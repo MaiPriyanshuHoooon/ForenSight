@@ -157,7 +157,7 @@ internal static class SafariBrowserCollector
                     ["browser"] = "Safari",
                     ["url"] = reader.IsDBNull(0) ? null : reader.GetString(0),
                     ["title"] = reader.IsDBNull(1) ? null : reader.GetString(1),
-                    ["visit_utc"] = reader.IsDBNull(2) ? null : SafeMacDate(reader.GetDouble(2))?.ToString("O"),
+                    ["visit_time_utc"] = reader.IsDBNull(2) ? null : SafeMacDate(reader.GetDouble(2))?.ToString("O"),
                     ["visit_count"] = reader.IsDBNull(3) ? null : reader.GetInt64(3).ToString(),
                 }));
         }
@@ -421,7 +421,7 @@ internal static class SafariBrowserCollector
                     ["browser"] = "Safari",
                     ["url"] = url,
                     ["title"] = title,
-                    ["visit_utc"] = SafeMacDate(visitTime)?.ToString("O"),
+                    ["visit_time_utc"] = SafeMacDate(visitTime)?.ToString("O"),
                     ["recovered_from"] = cell.RowIdKnown
                         ? cell.Source.ToString().ToLowerInvariant()
                         : cell.Source.ToString().ToLowerInvariant() + "-resync",

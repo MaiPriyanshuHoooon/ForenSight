@@ -217,7 +217,7 @@ internal static class FirefoxBrowserCollector
                     ["url"] = reader.IsDBNull(0) ? null : reader.GetString(0),
                     ["title"] = reader.IsDBNull(1) ? null : reader.GetString(1),
                     ["visit_count"] = reader.IsDBNull(2) ? null : reader.GetInt64(2).ToString(),
-                    ["last_visit_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
+                    ["visit_time_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
                 }));
         }
         return facts;
@@ -246,7 +246,7 @@ internal static class FirefoxBrowserCollector
                         ["profile"] = Path.GetFileName(profileDir),
                         ["source_url"] = reader.IsDBNull(0) ? null : reader.GetString(0),
                         ["title"] = reader.IsDBNull(1) ? null : reader.GetString(1),
-                        ["visit_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))?.ToString("O"),
+                        ["visit_time_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))?.ToString("O"),
                     }));
             }
         }
@@ -503,7 +503,7 @@ internal static class FirefoxBrowserCollector
                     ["url"] = url,
                     ["title"] = title,
                     ["visit_count"] = visitCount?.ToString(),
-                    ["last_visit_utc"] = lastVisitDate is { } lvd ? BrowserSqliteAcquisition.FromFirefoxTime(lvd)?.ToString("O") : null,
+                    ["visit_time_utc"] = lastVisitDate is { } lvd ? BrowserSqliteAcquisition.FromFirefoxTime(lvd)?.ToString("O") : null,
                     ["recovered_from"] = cell.RowIdKnown
                         ? cell.Source.ToString().ToLowerInvariant()
                         : cell.Source.ToString().ToLowerInvariant() + "-resync",

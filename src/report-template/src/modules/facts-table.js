@@ -357,10 +357,11 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
   const [primaryPick, secondaryPick] = pickFilterFields(facts);
   const timestampField = pickTimestampField(facts);
 
-  // One table can mix collectors that name their time column differently — Chromium history is
-  // `last_visit_utc`, Safari's is `visit_utc`. Reading ONE picked column would score every Safari
-  // row as undated and strand all 2,475 of them at the bottom, so recency is resolved per FACT:
-  // its own first parseable `*_utc` value, the same rule ReportBudget uses server-side.
+  // Recency is resolved per FACT — its own first parseable `*_utc` value, the same rule ReportBudget
+  // uses server-side — rather than from one column picked for the whole table. Browser history used
+  // to need this (Safari filed visits under `visit_utc`, Chromium under `last_visit_utc`, so a single
+  // picked column scored every Safari row undated); the collectors now normalize that to
+  // `visit_time_utc`, but any table fed by more than one collector can hit the same mismatch.
   const recencyOf = (fact) => {
     for (const [key, value] of Object.entries(fact.Fields ?? {})) {
       if (!/_utc$/i.test(key) || value == null || value === "") continue;
@@ -568,8 +569,10 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
       if (matches) matched.push(entry);
     }
     matchedEntries = matched;
-    const hiddenNoise = noiseCount > 0 && !showNoise ? ` ${noiseCount.toLocaleString()} system-noise fact(s) hidden — tick the box to include them.` : "";
-    resultSummary.textContent = `Showing ${matched.length} of ${facts.length} fact(s).${hiddenNoise}`;
+    // The count of hidden noise is NOT repeated here: the checkbox sitting next to this line already
+    // reads "Show N system-noise fact(s) hidden by default", so Gateway #19's "the filter announces
+    // itself" rule is satisfied once, not twice.
+    resultSummary.textContent = `Showing ${matched.length} of ${facts.length} fact(s).`;
     setPage(0);
   }
 

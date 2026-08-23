@@ -67,6 +67,17 @@ public sealed class BrowserArtifactsModule : ICollectorModule
             "require that same unbuilt raw-volume reader to recover and is skipped-and-logged per " +
             "profile instead (see BrowserSqliteAcquisition).");
 
+        context.Footprint.Record(FootprintKind.Other, Id,
+            "Timestamp normalization: every browser's history visit time is emitted under ONE key, " +
+            "'visit_time_utc', so a table holding several browsers has one consistent time column " +
+            "instead of Safari rows appearing undated beside Chromium rows. The underlying columns " +
+            "differ in MEANING and that difference is not visible per row, so it is stated here: for " +
+            "Chromium-family and Firefox the value is the URL's MOST RECENT visit (urls.last_visit_time " +
+            "/ moz_places.last_visit_date — one row per URL, earlier visits of the same URL are not " +
+            "separate facts), while for Safari it is ONE specific visit (history_visits.visit_time — the " +
+            "same URL can appear repeatedly). A Safari row count is therefore visits; a Chromium/Firefox " +
+            "row count is distinct URLs. No value is altered by the rename — only the key it is filed under.");
+
         var facts = new List<Fact>();
         try
         {
