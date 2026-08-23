@@ -105,19 +105,24 @@ W5, M2 and M3 each need a Gateway Review before any code. (L4's — Gateway #21 
 
 ---
 
-## Open decision for the user — XFS / btrfs deleted-file recovery
+## ✅ CLOSED 2026-08-23 — XFS and btrfs deleted-file recovery are BUILT
 
-Linux deleted-file recovery is **ext4-only**. That is now disclosed by name on every other filesystem
-(L3), so nobody reads a silent zero as a clean machine — but the capability gap is real: **XFS** is the
-default on RHEL / CentOS / Rocky / Alma, and **btrfs** is the default on Fedora and openSUSE. On those
-hosts ForenSight recovers no deleted files at all.
+Linux deleted-file recovery is no longer ext4-only. All three now run, each verified against a
+purpose-seeded volume with exact known ground truth (`tools/vm-seed/seed-linux-fs-recovery.sh`).
 
-Neither is a port of the ext4 work. XFS has no journal of inode-table blocks in the jbd2 sense, and
-btrfs recovery means walking superseded tree roots (`btrfs restore -t`'s technique). Each is its own
-build with its own format risk, which is why it was not started speculatively.
+| Filesystem | Default on | Names recovered | Paths | Contents |
+|---|---|---|---|---|
+| **ext4** | Ubuntu, Debian | 61 of 540 (real host, ambient) | 19 complete / 40 partial — all inode-matched, **leads to verify** | ❌ metadata only |
+| **XFS** | RHEL, Rocky, Alma | **13 of 13** | via shortform parent chain | ❌ metadata only |
+| **btrfs** | Fedora, openSUSE | **13 of 13** | **13 of 13 complete**, tree evidence, no guessing | ✅ **12 of 13, bytes proven** |
 
-**Decide:** fund XFS and/or btrfs recovery as a gateway amendment, or accept ext4-only as a disclosed
-v1 ceiling.
+**btrfs is the only tier where file contents actually come back.** ext4 and XFS free the extent map
+on unlink; btrfs is copy-on-write, so an older generation's `EXTENT_DATA` still points at extents that
+are usually still allocated. Proven rather than asserted: `DEL-05.txt`'s recovered extent published
+physical offset `105971712`, and reading the raw device there returns the seeded payload byte-for-byte.
+
+Zero live negative controls were ever reported as deleted on any of the three, and zero structurally
+invalid survivors. Details and the defects found by running them: `docs/gateways/deleted-file-recovery-xfs-btrfs-amendment.md`.
 
 ---
 
