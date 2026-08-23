@@ -274,12 +274,13 @@ internal static class SpotlightStoreParser
             if (sw.Elapsed > budget) { budgetHit = true; return; }
 
             var parsed = TryParseOneRecord(block, bodyStart, bodyEnd, attrTable, catTable, out bool truncated, out int props);
+            // A record that did not consume exactly its declared length has desynced, so every value after the drift is another property's bytes misread as this one's. Dropped, not emitted: a garbled filename in a forensic report is a false statement about a suspect.
             if (parsed is null) recordsMalformed++;
+            else if (truncated) recordsTruncated++;
             else
             {
                 records.Add(parsed.Value);
                 propertiesDecoded += props;
-                if (truncated) recordsTruncated++;
             }
 
             p = bodyEnd;
@@ -359,6 +360,24 @@ internal static class SpotlightStoreParser
         }
     }
 
+
+    /// <summary>A 0x0B region is one or more NUL-terminated strings, and its declared length covers the
+    /// terminators. Returning the raw region verbatim left a trailing NUL on every filename and collapsed
+    /// multi-valued fields such as kMDItemWhereFroms into one blob, so the values are split out here and
+    /// rejoined for display.</summary>
+    internal static string DecodeStringRegion(byte[] block, int start, int length)
+    {
+        var parts = new List<string>();
+        int segStart = start, end = start + length;
+        for (int i = start; i <= end; i++)
+        {
+            if (i != end && block[i] != 0x00) continue;
+            if (i > segStart) parts.Add(Encoding.UTF8.GetString(block, segStart, i - segStart));
+            segStart = i + 1;
+        }
+        return string.Join(" | ", parts);
+    }
+
     /// <summary>One property value, per its declared type. NOTE: correction #6 (class doc) — the
     /// gateway's "0x02 flags bit means multi-valued, decode as a count-prefixed array" reading was
     /// TRIED and DISPROVEN: <c>kMDItemDisplayName</c> also carries that bit (flags 0x43) yet decodes
@@ -376,10 +395,8 @@ internal static class SpotlightStoreParser
         consumed = -1;
         switch (valueType)
         {
-            case 0x02: // small int, 1 raw byte — proven (_kMDItemGroupId)
-                if (valStart >= bodyEnd) return false;
-                consumed = 1; value = block[valStart].ToString();
-                return true;
+            // Every small/integral type is varint-encoded. Leaving 0x00/0x01/0x03/0x04/0x05 unhandled made the whole record abort the moment one appeared, which on the real volume store is most of them.
+            case 0x00: case 0x01: case 0x02: case 0x03: case 0x04: case 0x05:
             case 0x06: case 0x07: // varint number — proven for 0x07 (_kMDItemSerialNumber, sizes, _kMDItemOwnerUserID)
                 if (!TryReadVarint(block, valStart, bodyEnd, out ulong num, out consumed)) return false;
                 value = num.ToString();
@@ -392,9 +409,12 @@ internal static class SpotlightStoreParser
                 if (valStart + 8 > bodyEnd) return false;
                 consumed = 8; value = BinaryPrimitives.ReadDoubleLittleEndian(block.AsSpan(valStart, 8)).ToString("G17");
                 return true;
-            case 0x0C: // date — unverified for property-level values; Mac-absolute per gateway §3, varint-encoded like every other numeric field here
-                if (!TryReadVarint(block, valStart, bodyEnd, out ulong macSecs, out consumed)) return false;
-                value = Common.BrowserSqliteAcquisition.FromMacAbsoluteTime((double)macSecs)?.ToString("O");
+            // An 8-byte little-endian double in Mac-absolute seconds, NOT a varint: hand-decoded off the real volume store, where 17 80 58 a3 5c 16 c8 41 is a 2026 date. Dates are the commonest property here, so reading one as a varint desynced almost every record.
+            case 0x0C:
+                if (valStart + 8 > bodyEnd) return false;
+                consumed = 8;
+                value = Common.BrowserSqliteAcquisition.FromMacAbsoluteTime(
+                    BinaryPrimitives.ReadDoubleLittleEndian(block.AsSpan(valStart, 8)))?.ToString("O");
                 return true;
             case 0x0B: // string, varint length + UTF8 — proven (Help Viewer titles/keywords/descriptions AND real volume-store filenames/whereFroms)
             case 0x0E: // blob, varint length + raw bytes — same framing as string, content kept as a hex preview
@@ -402,7 +422,7 @@ internal static class SpotlightStoreParser
                 if (slen > 1_000_000 || valStart + snb + (int)slen > bodyEnd) return false; // guard an absurd/OOB declared length
                 consumed = snb + (int)slen;
                 value = valueType == 0x0B
-                    ? Encoding.UTF8.GetString(block, valStart + snb, (int)slen)
+                    ? DecodeStringRegion(block, valStart + snb, (int)slen)
                     : "0x" + Convert.ToHexString(block, valStart + snb, Math.Min((int)slen, 128)) + (slen > 128 ? "…" : "");
                 return true;
             case 0x0F: // category index — proven (kMDItemContentType, kMDItemContentTypeTree, _kMDItemBundleID)

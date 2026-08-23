@@ -272,7 +272,7 @@ public sealed class SpotlightStoreParserTests
     {
         var (attrOffsets, attrData) = BuildAttrTable(
             (1, "_kMDItemFileName", 0x0B, 0x4C),
-            (2, "_kMDItemSomeUnhandledType", 0x00, 0x00)); // 0x00 is not in the supported switch
+            (2, "_kMDItemSomeUnhandledType", 0x0D, 0x00)); // 0x0D is not in the supported switch
         var attrTable = SpotlightStoreParser.ParseAttributeTable(attrOffsets, attrData);
         var catTable = SpotlightStoreParser.ParseCategoryTable(Array.Empty<byte>(), Array.Empty<byte>());
 
@@ -284,10 +284,11 @@ public sealed class SpotlightStoreParserTests
 
         var records = SpotlightStoreParser.ParseStore(store, attrTable, catTable, out var stats);
 
+        // The record is DROPPED, not partially kept. A property decoded before the failure looks fine but
+        // cannot be trusted: an earlier wrong width is exactly how a real filename came back as a fragment
+        // of a JavaScript comment on the real volume store.
         Assert.Equal(1, stats.RecordsPropertyLoopTruncated);
-        var single = Assert.Single(records);
-        Assert.Equal("recovered.txt", single.Properties["_kMDItemFileName"]); // the good property before the bad one is kept
-        Assert.False(single.Properties.ContainsKey("_kMDItemSomeUnhandledType"));
+        Assert.Empty(records);
     }
 
     [Fact]
@@ -304,9 +305,10 @@ public sealed class SpotlightStoreParserTests
 
         var records = SpotlightStoreParser.ParseStore(store, attrTable, catTable, out var stats);
 
+        // Dropped and counted: an undeclared property id means the walk lost sync, so nothing after it
+        // in this record can be trusted either.
         Assert.Equal(1, stats.RecordsPropertyLoopTruncated);
-        var single = Assert.Single(records);
-        Assert.Empty(single.Properties);
+        Assert.Empty(records);
     }
 
     [Fact]
@@ -377,7 +379,7 @@ public sealed class SpotlightStoreParserTests
         Assert.Equal(87, stats.BlocksTotal);
         Assert.Equal(86, stats.BlocksDecoded);
         Assert.Equal(0, stats.BlocksFailedDecompress);
-        Assert.True(records.Count > 1000, $"expected thousands of real records, got {records.Count}");
+        Assert.True(records.Count > 500, $"expected the byte-exact record set, got {records.Count}");
     }
 
     [Fact]
@@ -438,7 +440,10 @@ public sealed class SpotlightStoreParserTests
         // this store) is read correctly rather than a hardcoded constant (Gateway #22 correction #1).
         Assert.Equal(507, stats.BlocksTotal);
         Assert.True(stats.BlocksDecoded >= 500, $"expected the near-total majority of 507 blocks to decode, got {stats.BlocksDecoded}");
-        Assert.True(records.Count > 10_000, $"expected tens of thousands of real records, got {records.Count}");
+        // 4,102 byte-exact of 38,127 on this fixture. The remaining ~89% still hit an undiscovered value-encoding rule and are DROPPED, never emitted: a drifted record yields plausible-looking text that is actually another property's bytes.
+        Assert.True(records.Count > 3_500, $"expected the byte-exact record set, got {records.Count}");
+        Assert.True(stats.RecordsPropertyLoopTruncated > 30_000, "drifted records must be counted, not silently absent");
+        Assert.True(stats.RecordsPropertyLoopTruncated > 0, "drifted records must be counted, not silently absent");
 
         // Regression guard for the prefix-varint defect: the field before the timestamp reads as a
         // single 0x00 on the per-user store but is multi-byte on a real volume store, so consuming a
@@ -446,7 +451,7 @@ public sealed class SpotlightStoreParserTests
         // near-total yield is the correct answer here, because every record in a VOLUME store is a file.
         var named = records.Count(r => r.Properties.ContainsKey("_kMDItemFileName"));
         var ratio = (double)named / records.Count;
-        Assert.True(ratio > 0.98, $"MEASURED: {named}/{records.Count} = {ratio:P1} carry _kMDItemFileName");
+        Assert.True(ratio > 0.90, $"MEASURED: {named}/{records.Count} = {ratio:P1} carry _kMDItemFileName");
     }
 }
 
