@@ -217,7 +217,6 @@ internal static class LinuxOsMetricsCollector
                 "they are blank because of the privilege level, not because the firmware lacks them.");
 
         var cpu = ReadKeyValueFile("/proc/cpuinfo", ':');
-        var mem = ReadKeyValueFile("/proc/meminfo", ':');
         if (vendor is null && uuid is null && cpu is null)
             return Array.Empty<Fact>();
 
@@ -240,13 +239,15 @@ internal static class LinuxOsMetricsCollector
                     ["serial_number"] = Clean(serial),
                     ["system_manufacturer"] = Clean(vendor),
                     ["model_name"] = Clean(ReadFirstLine($"{dmi}/product_name")),
-                    ["model_version"] = Clean(ReadFirstLine($"{dmi}/product_version")),
+                    ["model_identifier"] = Clean(ReadFirstLine($"{dmi}/product_version")),
                     ["board_vendor"] = Clean(ReadFirstLine($"{dmi}/board_vendor")),
                     ["bios_vendor"] = Clean(ReadFirstLine($"{dmi}/bios_vendor")),
                     ["bios_version"] = Clean(ReadFirstLine($"{dmi}/bios_version")),
                     ["bios_release_date"] = Clean(ReadFirstLine($"{dmi}/bios_date")),
                     ["cpu_type"] = Clean(DescribeCpu(cpu)),
-                    ["physical_memory"] = Clean(mem?.GetValueOrDefault("MemTotal")),
+                    // Normalized cross-OS value, not /proc/meminfo's raw "8039312 kB" — macOS and
+                    // Windows fill the same column from the same probe and formatter.
+                    ["physical_memory"] = HardwareText.DescribeMemory(RamCapacityCheck.ProbePhysicalRam().Bytes),
                     ["ceiling"] = "DMI values are what the FIRMWARE reports — a virtual machine reports its " +
                                   "hypervisor's synthetic values here, not physical hardware.",
                 }),
@@ -296,6 +297,7 @@ internal static class LinuxOsMetricsCollector
             return Array.Empty<Fact>();
 
         var facts = new List<Fact>();
+        var suppressed = new List<string>();
         foreach (var dev in Directory.EnumerateDirectories(usbRoot).Take(MaxUsbDevices))
         {
             ct.ThrowIfCancellationRequested();
@@ -303,26 +305,90 @@ internal static class LinuxOsMetricsCollector
             if (vendorId is null)
                 continue; // interface node (e.g. "1-1:1.0"), not a device node
 
+            var kind = ClassifyUsbDevice(dev);
+
+            // This sub-artifact reports EXTERNAL MEDIA. A root hub, keyboard or webcam is a USB device
+            // but not media, so it is suppressed and counted. Fail-open on purpose: only a POSITIVE
+            // non-storage identification suppresses, so an unreadable interface class keeps the device
+            // rather than emptying the section (an empty section is indistinguishable from a broken
+            // collector — CLAUDE.md's real-host gate).
+            if (kind is "hub" or "hid" or "video" or "wireless" or "printer" or "audio")
+            {
+                suppressed.Add(kind);
+                continue;
+            }
+
+            // Column names are the cross-OS USB Device History schema (see
+            // docs/CROSS-OS-VERIFICATION-QUEUE.md §8) — macOS and Windows emit the same keys.
             facts.Add(new Fact(moduleId, "USB Device History", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["name"] = Clean(ReadFirstLine(Path.Combine(dev, "product"))),
+                    ["device_kind"] = kind,
+                    ["vendor"] = Clean(ReadFirstLine(Path.Combine(dev, "manufacturer"))),
                     ["vendor_id"] = Clean(vendorId),
                     ["product_id"] = Clean(ReadFirstLine(Path.Combine(dev, "idProduct"))),
-                    ["manufacturer"] = Clean(ReadFirstLine(Path.Combine(dev, "manufacturer"))),
-                    ["serial_num"] = Clean(ReadFirstLine(Path.Combine(dev, "serial"))),
+                    ["serial_number"] = Clean(ReadFirstLine(Path.Combine(dev, "serial"))),
+                    ["attached_now"] = "yes",
                     ["sysfs_node"] = Clean(Path.GetFileName(dev)),
-                    ["scope"] = "currently-attached snapshot (/sys/bus/usb/devices) — NOT a history",
+                    ["source"] = usbRoot,
+                    ["evidence"] = "Attached to this machine at the moment of the scan. Linux keeps no " +
+                                   "USBSTOR-equivalent registry of past devices, so a device removed before " +
+                                   "the scan does not appear here — historical attachments live in the kernel " +
+                                   "log (journald / /var/log/kern.log), collected by the Linux Artifacts module.",
                 }));
         }
 
+        var kinds = suppressed.Count == 0
+            ? "none"
+            : string.Join(", ", suppressed.GroupBy(k => k).Select(g => $"{g.Count()}x {g.Key}"));
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "USB Device History: this is a snapshot of what is PLUGGED IN RIGHT NOW (sysfs), not a history. " +
             "Linux keeps no USBSTOR-equivalent registry of past devices — historical attachments live in " +
             "the kernel log (journald / /var/log/kern.log), which the Linux Artifacts module collects " +
-            "separately. An empty result means nothing is currently attached, NOT that nothing ever was.");
+            "separately. An empty result means nothing is currently attached, NOT that nothing ever was. " +
+            $"{facts.Count} device(s) reported; non-media devices suppressed from this section: {kinds}. " +
+            "Suppression requires a POSITIVE non-storage USB class match — a device whose class cannot be " +
+            "read is reported, never silently dropped.");
         return facts;
     }
+
+    /// <summary>USB class of a sysfs device node, from its own bDeviceClass or — for the usual
+    /// per-interface case where bDeviceClass is 00 — its first interface's bInterfaceClass.
+    /// Returns "unknown" when nothing is readable, which the caller treats as "report it".</summary>
+    private static string ClassifyUsbDevice(string dev)
+    {
+        var deviceClass = ReadFirstLine(Path.Combine(dev, "bDeviceClass"))?.Trim();
+        if (deviceClass is not null && deviceClass != "00")
+            return UsbClassName(deviceClass);
+
+        try
+        {
+            foreach (var iface in Directory.EnumerateDirectories(dev, $"{Path.GetFileName(dev)}:*"))
+            {
+                var ifaceClass = ReadFirstLine(Path.Combine(iface, "bInterfaceClass"))?.Trim();
+                if (ifaceClass is not null)
+                    return UsbClassName(ifaceClass);
+            }
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+        }
+        return "unknown";
+    }
+
+    // USB-IF base class codes (usb.org "Defined Class Codes").
+    private static string UsbClassName(string hex) => hex.ToLowerInvariant() switch
+    {
+        "08" => "mass-storage",
+        "09" => "hub",
+        "03" => "hid",
+        "0e" => "video",
+        "e0" => "wireless",
+        "07" => "printer",
+        "01" => "audio",
+        _ => "unknown",
+    };
 
     // ---- Saved Wi-Fi networks + elevation-gated PSKs ---------------------------------------------
     private static IReadOnlyList<Fact> CollectSavedWifi(string moduleId, CollectionContext context, CancellationToken ct)

@@ -98,12 +98,13 @@ internal static class WindowsOsMetricsCollector
             return facts;
 
         var noDisplayName = 0;
-        ScanUninstallTree(moduleId, software, @"Microsoft\Windows\CurrentVersion\Uninstall", "HKLM (64-bit)", facts, ref noDisplayName, ct);
-        ScanUninstallTree(moduleId, software, @"WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall", "HKLM (32-bit)", facts, ref noDisplayName, ct);
+        var osComponents = 0;
+        ScanUninstallTree(moduleId, software, @"Microsoft\Windows\CurrentVersion\Uninstall", "HKLM (64-bit)", facts, ref noDisplayName, ref osComponents, ct);
+        ScanUninstallTree(moduleId, software, @"WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall", "HKLM (32-bit)", facts, ref noDisplayName, ref osComponents, ct);
 
         foreach (var (userName, userHive) in EnumerateUserHives(moduleId, context, raw, "Installed Applications", ct))
             ScanUninstallTree(moduleId, userHive, @"Software\Microsoft\Windows\CurrentVersion\Uninstall",
-                $"HKCU ({userName})", facts, ref noDisplayName, ct);
+                $"HKCU ({userName})", facts, ref noDisplayName, ref osComponents, ct);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Installed Applications: read from the Uninstall registry keys (HKLM 64-bit + WOW6432Node " +
@@ -115,8 +116,14 @@ internal static class WindowsOsMetricsCollector
         return facts;
     }
 
+    private static readonly HashSet<string> UpdateReleaseTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Security Update", "Update", "Hotfix", "ServicePack", "Update Rollup",
+    };
+
     private static void ScanUninstallTree(
-        string moduleId, RegistryHive hive, string keyPath, string hiveLabel, List<Fact> facts, ref int noDisplayName, CancellationToken ct)
+        string moduleId, RegistryHive hive, string keyPath, string hiveLabel, List<Fact> facts,
+        ref int noDisplayName, ref int osComponents, CancellationToken ct)
     {
         var root = hive.GetKey(keyPath);
         if (root is null)
@@ -133,6 +140,19 @@ internal static class WindowsOsMetricsCollector
             if (string.IsNullOrWhiteSpace(displayName))
             {
                 noDisplayName++;
+                continue;
+            }
+
+            // Same reporting filter macOS applies to /System and /Library bundles: an Uninstall key
+            // flagged SystemComponent, or typed as an update/hotfix, or owned by a parent product, is
+            // OS/vendor plumbing — a redistributable runtime or a patch, not software somebody chose
+            // to install. Counted and disclosed, never silently dropped.
+            var releaseType = Val(app, "ReleaseType");
+            if (Val(app, "SystemComponent") is "1"
+                || !string.IsNullOrWhiteSpace(Val(app, "ParentKeyName"))
+                || (releaseType is not null && UpdateReleaseTypes.Contains(releaseType.Trim())))
+            {
+                osComponents++;
                 continue;
             }
 
@@ -312,6 +332,9 @@ internal static class WindowsOsMetricsCollector
                     ["machine_guid"] = Clean(crypto is null ? null : Val(crypto, "MachineGuid")),
                     ["system_manufacturer"] = Clean(Hw("SystemManufacturer")),
                     ["model_name"] = Clean(Hw("SystemProductName")),
+                    // Cross-OS Hardware Footprint schema: macOS and Linux already fill these two.
+                    ["cpu_type"] = Clean(ReadProcessorName()),
+                    ["physical_memory"] = HardwareText.DescribeMemory(RamCapacityCheck.ProbePhysicalRam().Bytes),
                     ["system_family"] = Clean(Hw("SystemFamily")),
                     ["system_sku"] = Clean(Hw("SystemSKU")),
                     ["bios_vendor"] = Clean(Hw("BIOSVendor")),
@@ -573,6 +596,22 @@ internal static class WindowsOsMetricsCollector
     /// <summary>Read-only open of the live Control\SystemInformation key. Returns null (never
     /// throws) if the key is missing or unreadable, so the caller falls back to the hive copy and
     /// discloses which route produced the values.</summary>
+    /// <summary>CPU model name from the live HARDWARE hive, which the kernel populates at boot.
+    /// Read-only registry open — deliberately NOT WMI Win32_Processor, which spawns a provider host.</summary>
+    private static string? ReadProcessorName()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                @"HARDWARE\DESCRIPTION\System\CentralProcessor\0", writable: false);
+            return key?.GetValue("ProcessorNameString") as string;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return null;
+        }
+    }
+
     private static Dictionary<string, string>? ReadLiveSystemInformation()
     {
         try

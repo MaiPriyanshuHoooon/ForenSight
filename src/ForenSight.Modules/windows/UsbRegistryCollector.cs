@@ -51,20 +51,27 @@ internal static class UsbRegistryCollector
                     var friendlyName = instance.Values
                         .FirstOrDefault(v => v.ValueName.Equals("FriendlyName", StringComparison.OrdinalIgnoreCase))
                         ?.ValueData;
+                    // Column names are the cross-OS USB Device History schema (see
+                    // docs/CROSS-OS-VERIFICATION-QUEUE.md §8) — macOS and Linux emit the same keys.
                     facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
                         new Dictionary<string, string?>
                         {
-                            ["device_class"] = deviceClass.KeyName,
+                            ["name"] = friendlyName ?? product,
+                            ["device_kind"] = "mass-storage",
                             ["vendor"] = vendor,
                             ["product"] = product,
                             ["revision"] = revision,
                             ["serial_number"] = instance.KeyName,
-                            ["friendly_name"] = friendlyName,
-                            ["key_last_write_utc"] = instance.LastWriteTime?.UtcDateTime.ToString("o"),
-                            ["key_last_write_meaning"] =
-                                "attach-recency PROXY, not a true first/last-attach timestamp — a device's " +
-                                "USBSTOR key's last-write updates whenever Windows re-enumerates it, not only " +
-                                "on first install.",
+                            ["attached_now"] = "unknown",
+                            ["last_seen_utc"] = instance.LastWriteTime?.UtcDateTime.ToString("o"),
+                            ["device_class"] = deviceClass.KeyName,
+                            ["source"] = $@"SYSTEM\{controlSet}\Enum\USBSTOR",
+                            ["evidence"] =
+                                "A USB MASS-STORAGE device that was attached to this machine at some point — " +
+                                "USBSTOR records storage only, so a keyboard or dongle never appears here. " +
+                                "'last_seen_utc' is an attach-recency PROXY, not a true first/last-attach " +
+                                "timestamp: the device's USBSTOR key's last-write updates whenever Windows " +
+                                "re-enumerates it, not only on first install.",
                         }));
                 }
             }

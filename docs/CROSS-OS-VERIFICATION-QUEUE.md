@@ -172,6 +172,100 @@ Not a verification item; a **parity gap** recorded so it is not mistaken for a b
 
 Closing the Linux side means a new collector, not a tweak. Decide before promising parity.
 
+
+## 8. OS Artifacts noise reduction + normalized column names
+
+Written on macOS in response to real-report review. Three sub-artifacts were reporting OS/vendor
+plumbing beside real evidence, and the same value was filed under a different column name on each OS.
+**The Windows and Linux halves of every row below are unverified.**
+
+### 8a — The normalized column contract
+
+One key per concept, identical on all three OSes. A collector that has nothing for a column leaves it
+null (the report drops all-null columns) — it does **not** invent a differently-named one.
+
+**`USB Device History`**
+
+| column | macOS | Windows | Linux |
+|---|---|---|---|
+| `name` | `_name` / volume name | `FriendlyName` ?? `Prod_` | `product` |
+| `device_kind` | `mass-storage` / `usb-device` / `external-volume` | `mass-storage` | USB class code → `mass-storage`/`unknown` |
+| `vendor` | `manufacturer` | `Ven_` | `manufacturer` |
+| `product` | — | `Prod_` | — |
+| `vendor_id` / `product_id` | ✅ | — | `idVendor` / `idProduct` |
+| `serial_number` | `serial_num` | USBSTOR instance key | `serial` |
+| `revision` | — | `Rev_` | — |
+| `mount_point` | ✅ (volume rows) | — | — |
+| `attached_now` | `yes` / `no` | `unknown` | `yes` |
+| `last_seen_utc` | — | USBSTOR key last-write | — |
+| `source` / `evidence` | ✅ | ✅ | ✅ |
+
+Renamed away: `manufacturer`→`vendor`, `serial_num`→`serial_number`, `friendly_name`→`name`,
+`key_last_write_utc`→`last_seen_utc`, `key_last_write_meaning`/`scope`→`evidence`.
+
+**`Hardware Footprint`** — `platform_uuid`, `serial_number`, `system_manufacturer`, `model_name`,
+`model_identifier`, `cpu_type`, `physical_memory`, `bios_*`. Renamed: Linux `model_version` →
+`model_identifier`. Added: Windows `cpu_type` (live `HKLM\HARDWARE\DESCRIPTION\System\
+CentralProcessor\0\ProcessorNameString`, **not** WMI) and `physical_memory`. macOS `cpu_type` now
+falls back to `chip_type`, which is where Apple Silicon reports it — it was blank on every M-series Mac.
+`physical_memory` is now the SAME probe and formatter on all three (`RamCapacityCheck.ProbePhysicalRam`
+→ `HardwareText.DescribeMemory`), replacing "8 GB" / "8039312 kB" / nothing.
+
+**`Installed Applications`** — `name`, `version`, `publisher`, `install_location`, `install_date`.
+Renamed: macOS `path` → `install_location`.
+
+### 8b — What each OS now suppresses, and why
+
+Every suppression is a **reporting** filter with a counted, disclosed footprint entry. Nothing is
+skipped unread.
+
+| OS | Suppressed from `Installed Applications` | Measured |
+|---|---|---|
+| macOS | bundles outside `/Applications`, `~/Applications` and download folders; bundles with no version string | 427 → 73 on the dev host |
+| Windows | `SystemComponent=1`, `ReleaseType` in Security Update/Update/Hotfix/ServicePack/Update Rollup, non-empty `ParentKeyName` | **unmeasured** |
+| Linux | nothing yet — dpkg is already state-filtered; a "user-installed vs pulled-in dependency" split would need `/var/lib/apt/extended_states` | n/a |
+
+| OS | Suppressed from `USB Device History` | Measured |
+|---|---|---|
+| macOS | Finder FavoriteVolumes entries that are disk-image FILES, volumes served BY a disk image, and volumes on this machine's own internal disk | 113 → 8 on the dev host |
+| Windows | nothing — USBSTOR is mass-storage only by construction | n/a |
+| Linux | positively-identified hub/hid/video/wireless/printer/audio devices; **fail-open** — an unreadable class is reported | **unmeasured** |
+
+> The macOS discriminator is the bookmark's TOC chain (`AppleBookmark`): a volume served by a disk
+> image carries an extra `0xFA0`-family level naming the image file. Verified against 59 real
+> bookmarks. **Beware: `0xF000` is numerically larger than `0xFA0`** — a `>=` threshold instead of a
+> family match flags every bookmark and empties the section. There is a unit test pinning exactly this.
+
+### 8c — Rows to run
+
+| # | OS | What to check | Proof it worked |
+|---|---|---|---|
+| 8.1 | Win | `Hardware Footprint` has a populated `cpu_type` | matches what Task Manager reports for the CPU |
+| 8.2 | Win | `physical_memory` reads `N GB (n bytes)`, same shape as macOS | not blank, not a raw byte count |
+| 8.3 | Win | `USB Device History` rows use `name`/`vendor`/`serial_number`/`last_seen_utc` | no `friendly_name` or `key_last_write_utc` anywhere in `facts.json` |
+| 8.4 | Win | Attach a known USB stick, scan, find it | its serial appears with `device_kind = mass-storage` |
+| 8.5 | Win | Installed-apps suppression count is sane | footprint names the suppressed count; VC++ redistributables and KB patches are gone, real apps remain |
+| 8.6 | Win | ⚠️ Suppression did not eat real software | compare against Settings → Installed apps. **A big count with an empty table means the filter is too broad — that is the failure mode.** |
+| 8.7 | Lnx | `USB Device History` uses the normalized columns | no `manufacturer` / `serial_num` / `scope` keys |
+| 8.8 | Lnx | Attach a USB stick, scan as root, find it | row with `device_kind = mass-storage` and the stick's serial |
+| 8.9 | Lnx | ⚠️ Non-storage suppression is fail-open | on a VM whose USB tablet/keyboard is emulated, footprint lists the suppressed kinds AND the table is not empty; a device with an unreadable class must still be reported |
+| 8.10 | Lnx | `Hardware Footprint` has `model_identifier`, not `model_version` | key renamed in `facts.json` |
+| 8.11 | Lnx | `physical_memory` normalized | reads `N GB (n bytes)`, not `8039312 kB` |
+| 8.12 | Both | `Search Terms` collapse per term | one fact per term, `result_urls` counts them, `other_urls` holds the extras; expand-row shows them |
+| 8.13 | Both | `Installed Applications` uses `install_location` | no `path` key on macOS rows, no divergent name on Win/Lnx |
+
+> **8.9 is the one most likely to be wrong**, and it is the CLAUDE.md failure mode exactly: if
+> `bInterfaceClass` is unreadable in the VM's sysfs, `ClassifyUsbDevice` returns `unknown`, which is
+> deliberately REPORTED rather than suppressed. If the Linux USB table comes back empty, do not accept
+> it — that means the classifier is suppressing what it should keep.
+
+> **Firefox has no `Search Terms` sub-artifact on any OS** — Firefox keeps no `keyword_search_terms`
+> equivalent; its searches are ordinary `moz_places` URLs. 8.12 covers Chromium-family only. Recorded
+> so the absence is not read as a Linux regression.
+
+- [ ] Windows verified — date: ______ notes: ______
+- [ ] Linux verified — date: ______ notes: ______
+
 ---
 
 ## Not on this list, and why

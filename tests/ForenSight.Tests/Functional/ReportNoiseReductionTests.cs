@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using ForenSight.Core;
 using ForenSight.Modules.Crossplatform;
@@ -86,49 +87,144 @@ public sealed class ReportNoiseReductionTests
     }
 
     [Fact]
-    public void Bookmark_volume_paths_are_read_from_the_length_prefixed_record_not_scanned_as_loose_text()
+    public void A_bookmark_on_physical_media_carries_no_nested_resource_level()
     {
-        // One real FavoriteVolumes shape: a bookmark string record is a 4-byte LE length, the tag
-        // 01 01 00 00, then the bytes — NOT NUL-terminated, so a loose text scan over-reads into the
-        // next field. The decoy below is exactly that trap: '/Volumes/Real' immediately followed by
-        // more printable bytes that are a different field.
-        var blob = new List<byte>();
-        blob.AddRange(new byte[] { 0x62, 0x6F, 0x6F, 0x6B }); // "book" magic, skipped by the i=4 start
-        blob.AddRange(Record("/Volumes/T7"));
-        blob.AddRange(Record("/Volumes/Real"));
-        blob.AddRange(Record("NOTAVOLUME-adjacent-field"));
-        blob.AddRange(Record("Volumes"));                       // bare path component, must not match
-        blob.AddRange(new byte[] { 0x08, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0xFF, 0xFE, 0xFD, 0xFC, 0x00, 0x00, 0x00, 0x00 }); // invalid UTF-8 → skipped, not thrown
+        var blob = Bookmark(new (uint Id, string? Target)[] { (1, "/Volumes/T7"), (0xF000, null) });
+        var target = AppleBookmark.TryReadTarget(blob);
 
-        var method = typeof(MacOsMetricsCollector).GetMethod("ExtractBookmarkVolumePaths", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var found = ((IEnumerable<string>)method.Invoke(null, new object?[] { blob.ToArray() })!).ToList();
-
-        Assert.Equal(new[] { "/Volumes/T7", "/Volumes/Real" }, found);
+        Assert.NotNull(target);
+        Assert.Equal("/Volumes/T7", target!.Path);
+        Assert.False(target.ImageBacked);
+        Assert.Null(target.BackingFile);
     }
 
-    /// <summary>Tripwire (CLAUDE.md real-host gate #3): on a real Mac the FavoriteVolumes list is
-    /// always present for the logged-in user. If this directory stops resolving, the USB Device
-    /// History section is silently empty again and no other test would notice.</summary>
     [Fact]
-    public void RealHost_favorite_volumes_shared_file_list_resolves_on_macos()
+    public void A_volume_mounted_from_a_disk_image_is_flagged_by_its_nested_resource_toc()
+    {
+        // 0xFA0 is the level naming the image file. Note 0xF000 > 0xFA0 numerically — a threshold
+        // test here would flag every bookmark, including physical media, and empty the section.
+        var blob = Bookmark(new (uint Id, string? Target)[] { (1, "/Volumes/Discord"), (0xF000, null), (0xFA0, null) });
+        var target = AppleBookmark.TryReadTarget(blob);
+
+        Assert.True(target!.ImageBacked);
+    }
+
+    [Fact]
+    public void A_second_target_outside_Volumes_flags_the_image_and_is_reported_as_the_backing_file()
+    {
+        var blob = Bookmark(new (uint Id, string? Target)[]
+        {
+            (1, "/Volumes/Claude"),
+            (2, "/Users/x/Downloads/Claude.dmg"),
+        });
+        var target = AppleBookmark.TryReadTarget(blob);
+
+        Assert.Equal("/Volumes/Claude", target!.Path);
+        Assert.True(target.ImageBacked);
+        Assert.Equal("/Users/x/Downloads/Claude.dmg", target.BackingFile);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 1, 2, 3 })]                                  // too short
+    [InlineData(new byte[] { (byte)'n', (byte)'o', (byte)'p', (byte)'e', 0, 0, 0, 0, 0, 0, 0, 0, 48, 0, 0, 0 })]
+    public void A_malformed_blob_returns_null_rather_than_reading_out_of_bounds(byte[] blob) =>
+        Assert.Null(AppleBookmark.TryReadTarget(blob));
+
+    [Fact]
+    public void A_truncated_bookmark_returns_null_rather_than_throwing()
+    {
+        var blob = Bookmark(new (uint Id, string? Target)[] { (1, "/Volumes/T7"), (0xF000, null) });
+        for (var cut = 16; cut < blob.Length; cut += 7)
+            Assert.Null(Record.Exception(() => AppleBookmark.TryReadTarget(blob.AsSpan(0, cut).ToArray())));
+    }
+
+    /// <summary>Tripwire (CLAUDE.md real-host gate #2): a parser that silently returns null for every
+    /// blob looks exactly like a Mac with no mount history. This asserts the parser actually reaches
+    /// real data on this host — the synthetic tests above cannot tell the difference.</summary>
+    [Fact]
+    public void RealHost_favorite_volumes_parse_yields_real_targets_on_macos()
     {
         if (!OperatingSystem.IsMacOS())
             return;
         var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             "Library", "Application Support", "com.apple.sharedfilelist");
-        Assert.True(Directory.Exists(dir), $"'{dir}' does not resolve on this host.");
-        Assert.NotEmpty(Directory.GetFiles(dir, "com.apple.LSSharedFileList.FavoriteVolumes.sfl*"));
+        var files = Directory.Exists(dir)
+            ? Directory.GetFiles(dir, "com.apple.LSSharedFileList.FavoriteVolumes.sfl*")
+            : Array.Empty<string>();
+        Assert.True(files.Length > 0, $"No FavoriteVolumes list under '{dir}' on this host.");
+
+        var targets = files
+            .SelectMany(f => AppleBookmark.EnumerateBlobs(File.ReadAllBytes(f)))
+            .Select(b => AppleBookmark.TryReadTarget(b))
+            .OfType<AppleBookmark.Target>()
+            .ToList();
+
+        Assert.NotEmpty(targets);
+        Assert.Contains(targets, t => t.Path.StartsWith("/", StringComparison.Ordinal) && t.Path.Length > 1);
     }
 
-    private static byte[] Record(string value)
+    /// <summary>Builds a bookmark blob: 48-byte header, then a TOC chain. Each TOC optionally carries
+    /// key 0x1004 (target path components) pointing at an array-of-strings record.</summary>
+    private static byte[] Bookmark((uint Id, string? Target)[] tocs)
     {
-        var body = Encoding.UTF8.GetBytes(value);
-        var record = new List<byte>();
-        record.AddRange(BitConverter.GetBytes((uint)body.Length));
-        record.AddRange(new byte[] { 0x01, 0x01, 0x00, 0x00 });
-        record.AddRange(body);
-        while (record.Count % 4 != 0) record.Add(0x00); // bookmark records are 4-byte aligned
-        return record.ToArray();
+        const int headerSize = 48;
+        var body = new List<byte>();
+        void U32(uint v) => body.AddRange(BitConverter.GetBytes(v));
+        void U32At(int at, uint v) => BitConverter.GetBytes(v).CopyTo(CollectionsMarshal.AsSpan(body)[at..]);
+
+        U32(0); // rel 0: offset of the first TOC, patched below
+
+        // One array-of-strings record per TOC that has a target.
+        var targetRecords = new uint[tocs.Length];
+        for (var i = 0; i < tocs.Length; i++)
+        {
+            if (tocs[i].Target is not { } path)
+                continue;
+            var parts = path.TrimStart('/').Split('/');
+            var partOffsets = new uint[parts.Length];
+            for (var n = 0; n < parts.Length; n++)
+            {
+                var utf8 = Encoding.UTF8.GetBytes(parts[n]);
+                partOffsets[n] = (uint)body.Count;
+                U32((uint)utf8.Length);
+                U32(0x0101);
+                body.AddRange(utf8);
+                while (body.Count % 4 != 0) body.Add(0);
+            }
+            targetRecords[i] = (uint)body.Count;
+            U32((uint)(partOffsets.Length * 4));
+            U32(0x0601);
+            foreach (var o in partOffsets) U32(o);
+        }
+
+        var tocStarts = new int[tocs.Length];
+        for (var i = 0; i < tocs.Length; i++)
+        {
+            tocStarts[i] = body.Count;
+            var hasTarget = tocs[i].Target is not null;
+            U32(20 + (hasTarget ? 12u : 0u)); // tocsize
+            U32(0xFFFFFFFE);                  // magic
+            U32(tocs[i].Id);
+            U32(0);                           // next-TOC offset, patched below
+            U32(hasTarget ? 1u : 0u);         // entry count
+            if (hasTarget)
+            {
+                U32(0x1004);
+                U32(targetRecords[i]);
+                U32(0);
+            }
+        }
+
+        U32At(0, (uint)tocStarts[0]);
+        for (var i = 0; i + 1 < tocs.Length; i++)
+            U32At(tocStarts[i] + 12, (uint)tocStarts[i + 1]);
+
+        var blob = new byte[headerSize + body.Count];
+        Encoding.ASCII.GetBytes("book").CopyTo(blob, 0);
+        BitConverter.GetBytes((uint)blob.Length).CopyTo(blob, 4);
+        BitConverter.GetBytes((uint)headerSize).CopyTo(blob, 12);
+        body.CopyTo(blob, headerSize);
+        return blob;
     }
 
     private static IReadOnlyList<Fact> InvokePrivateReader(Type type, string methodName, params object?[] args)

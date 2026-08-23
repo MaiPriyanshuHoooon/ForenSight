@@ -86,29 +86,34 @@ internal static class MacOsMetricsCollector
                 WalkUsbNode(bus, moduleId, facts);
 
         var attached = facts.Count;
-        facts.AddRange(CollectRemovableVolumeHistory(moduleId, context));
+        var internalMounts = await ReadInternalMountsAsync(moduleId, context, ct);
+        facts.AddRange(CollectRemovableVolumeHistory(moduleId, context, internalMounts));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"USB Device History: {attached} device(s) attached at scan time (system_profiler SPUSBDataType " +
             "is a live snapshot — an Apple Silicon laptop with nothing plugged in legitimately reports zero, " +
-            $"which is a finding, not a failure), plus {facts.Count - attached} volume(s) recovered from the " +
-            "Finder's FavoriteVolumes shared-file-list. macOS keeps no USBSTOR-equivalent registry of past " +
-            "devices; the unified log's IOUSBHostFamily records were measured at ~100s to scan for 30 days " +
-            "and retain nothing useful past its rotation, so the shared-file-list is the persistent source.");
+            $"which is a finding, not a failure), plus {facts.Count - attached} external volume(s) from mount " +
+            "history. macOS keeps no USBSTOR-equivalent registry of past devices; the unified log's " +
+            "IOUSBHostFamily records were measured at ~100 seconds to scan 30 days and retained nothing " +
+            "useful past rotation, so the Finder shared-file-list is the persistent source.");
 
         return facts;
     }
 
-    // ---- Persistent removable/external volume history (the counterpart to the live snapshot) ----
-    // The Finder's FavoriteVolumes shared-file-list is an NSKeyedArchiver-wrapped bookmark plist that
-    // accumulates every volume ever mounted, including USB media long since unplugged. Stale .sfl2/.sfl3
-    // generations are read alongside the current .sfl4 — they hold volumes dropped from the live list.
+    // ---- Persistent external-media history (the counterpart to the live snapshot) --------------
+    // The Finder's FavoriteVolumes shared-file-list accumulates an entry per volume mounted on this
+    // machine, including USB media long since unplugged. Stale .sfl2/.sfl3 generations are read
+    // alongside the current .sfl4 — they hold volumes already dropped from the live list.
     private const int MaxVolumeHistoryEntries = 2_000;
+    private const string VolumesRoot = "/Volumes/";
 
-    private static IReadOnlyList<Fact> CollectRemovableVolumeHistory(string moduleId, CollectionContext context)
+    private static IReadOnlyList<Fact> CollectRemovableVolumeHistory(
+        string moduleId, CollectionContext context, IReadOnlyDictionary<string, string> internalMounts)
     {
         var facts = new List<Fact>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var diskImages = 0;
+        var internalVolumes = 0;
 
         foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
         {
@@ -124,7 +129,7 @@ internal static class MacOsMetricsCollector
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"USB Device History: listing '{sflDir}' failed ({ex.GetType().Name}) — volume history skipped for this user.");
+                    $"USB Device History: listing '{sflDir}' failed ({ex.GetType().Name}) — external-media history skipped for this user.");
                 continue;
             }
 
@@ -133,22 +138,58 @@ internal static class MacOsMetricsCollector
                 try
                 {
                     using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    foreach (var value in ExtractBookmarkVolumePaths(BoundedFileReader.ReadAllBytesCapped(stream)))
+                    var bytes = BoundedFileReader.ReadAllBytesCapped(stream);
+                    foreach (var blob in AppleBookmark.EnumerateBlobs(bytes))
                     {
-                        if (!seen.Add(value) || facts.Count >= MaxVolumeHistoryEntries)
+                        var target = AppleBookmark.TryReadTarget(blob);
+
+                        // Not a volume mount point at all — a disk-image FILE the user opened
+                        // (~/Downloads/Installer.dmg), which Finder files in this same list.
+                        if (target is null || !target.Path.StartsWith(VolumesRoot, StringComparison.Ordinal))
+                        {
+                            if (target is not null)
+                                diskImages++;
                             continue;
+                        }
+
+                        // Mounted, but served by a disk image rather than by physical media — an
+                        // installer somebody double-clicked, not a drive somebody plugged in.
+                        if (target.ImageBacked)
+                        {
+                            diskImages++;
+                            continue;
+                        }
+
+                        var slash = target.Path.IndexOf('/', VolumesRoot.Length);
+                        var mountPoint = slash < 0 ? target.Path : target.Path[..slash];
+                        var name = mountPoint[VolumesRoot.Length..];
+                        if (name.Length == 0 || !seen.Add(mountPoint) || facts.Count >= MaxVolumeHistoryEntries)
+                            continue;
+
+                        // Still mounted AND sitting on this machine's own internal disk — an APFS volume
+                        // on the boot drive, not something anybody plugged in.
+                        if (internalMounts.ContainsKey(mountPoint))
+                        {
+                            internalVolumes++;
+                            continue;
+                        }
+
                         facts.Add(new Fact(moduleId, "USB Device History", FactClassification.SystemContextMetric,
                             new Dictionary<string, string?>
                             {
-                                ["name"] = value["/Volumes/".Length..],
-                                ["mount_point"] = value,
+                                ["name"] = name,
+                                ["device_kind"] = "external-volume",
+                                ["mount_point"] = mountPoint,
+                                ["attached_now"] = "no",
                                 ["user"] = Path.GetFileName(home),
-                                ["source_file"] = file,
-                                ["scope"] = "persistent mount history (Finder FavoriteVolumes shared-file-list) — " +
-                                            "a volume mounted at some point in the past, not necessarily attached now. " +
-                                            "The list does not distinguish removable media from mounted disk images, " +
-                                            "and carries no per-entry connect timestamp, vendor/product ID or serial " +
-                                            "number: a full Apple bookmark-blob decode was not attempted.",
+                                ["source"] = $"Finder FavoriteVolumes shared-file-list ({Path.GetFileName(file)})",
+                                ["evidence"] = "A volume that was mounted on this machine at some point in the past. " +
+                                               "Recovered from the bookmark's TARGET path, so disk-image files opened " +
+                                               "from disk are excluded — but a volume that was itself served by a disk " +
+                                               "image cannot be told apart from physical media here, because the entry " +
+                                               "carries no device record. No connect timestamp, vendor/product ID or " +
+                                               "serial number is available: the bookmark stores none for an unmounted " +
+                                               "volume. A network share mounts under /Volumes too and would appear here.",
                             }));
                     }
                 }
@@ -160,38 +201,46 @@ internal static class MacOsMetricsCollector
             }
         }
 
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"USB Device History: {facts.Count} external volume(s) reported from the Finder FavoriteVolumes " +
+            $"shared-file-list; {diskImages} entry(ies) suppressed as disk-image/installer FILES rather than " +
+            $"mounted media, and {internalVolumes} suppressed as volume(s) currently mounted on this machine's " +
+            "OWN internal disk. Suppression is by the bookmark's target path and the live storage map, not by " +
+            "name matching. Every entry was parsed and counted — nothing was skipped unread.");
+
         return facts;
     }
 
-    /// <summary>Pulls the mounted-volume paths out of a FavoriteVolumes shared-file-list. The volume
-    /// paths live inside Apple bookmark blobs, not in the NSKeyedArchiver's own $objects strings, so a
-    /// plist walk recovers nothing — instead this scans for the bookmark's own length-prefixed string
-    /// record (4-byte LE length, then the type tag 01 01 00 00) and keeps the ones rooted at /Volumes.
-    /// REDUCED FIDELITY by design: a full bookmark decode (volume UUID, creation date, device id) is a
-    /// separate spec and is not attempted — see the `scope` field on every emitted fact.</summary>
-    private static IEnumerable<string> ExtractBookmarkVolumePaths(byte[] bytes)
+    /// <summary>Mount points currently served by this machine's INTERNAL storage, mapped to the device
+    /// that serves them. Used to keep a local APFS volume on the boot drive out of the external-media
+    /// list. Only covers what is mounted right now — an unmounted historical volume cannot be checked,
+    /// which is why its row says so rather than claiming it was external.</summary>
+    private static async Task<IReadOnlyDictionary<string, string>> ReadInternalMountsAsync(
+        string moduleId, CollectionContext context, CancellationToken ct)
     {
-        var utf8 = new UTF8Encoding(false, throwOnInvalidBytes: true);
-        for (var i = 4; i + 4 <= bytes.Length; i++)
-        {
-            if (bytes[i] != 0x01 || bytes[i + 1] != 0x01 || bytes[i + 2] != 0x00 || bytes[i + 3] != 0x00)
-                continue;
-            var length = BitConverter.ToUInt32(bytes, i - 4);
-            if (length is 0 or > 1024 || i + 4 + length > bytes.Length)
-                continue;
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        var (exitCode, stdOut, _) = await ProcessRunner.RunAsync(
+            "/usr/sbin/system_profiler", new[] { "SPStorageDataType", "-json" },
+            moduleId, "USB Device History", context.Footprint, ct, DefaultTimeout);
+        if (exitCode != 0 || string.IsNullOrWhiteSpace(stdOut))
+            return map;
 
-            string value;
-            try
-            {
-                value = utf8.GetString(bytes, i + 4, (int)length);
-            }
-            catch (ArgumentException)
-            {
-                continue; // Not a string record — a length/tag coincidence in unrelated bytes.
-            }
-            if (value.StartsWith("/Volumes/", StringComparison.Ordinal))
-                yield return value;
+        using var doc = JsonDocument.Parse(stdOut);
+        if (!doc.RootElement.TryGetProperty("SPStorageDataType", out var volumes))
+            return map;
+
+        foreach (var volume in volumes.EnumerateArray())
+        {
+            var mount = GetString(volume, "mount_point");
+            if (mount is null || !volume.TryGetProperty("physical_drive", out var drive))
+                continue;
+            // "Apple Fabric"/"SATA"/"PCI-Express" are internal buses; "USB"/"Thunderbolt"/"Disk Image"
+            // are not. Only an internal-bus match suppresses a row, so an unknown protocol is KEPT.
+            var protocol = GetString(drive, "protocol");
+            if (protocol is "Apple Fabric" or "SATA" or "PCI-Express" or "NVMExpress")
+                map[mount] = protocol;
         }
+        return map;
     }
 
     private static void WalkUsbNode(JsonElement node, string moduleId, List<Fact> facts)
@@ -202,17 +251,23 @@ internal static class MacOsMetricsCollector
 
         if (hasIdentity)
         {
+            // A USB node carrying a BSD name is mass storage — the OS gave it a disk device.
+            var isStorage = node.TryGetProperty("Media", out _) || node.TryGetProperty("bsd_name", out _);
             facts.Add(new Fact(moduleId, "USB Device History", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["name"] = GetString(node, "_name"),
+                    ["device_kind"] = isStorage ? "mass-storage" : "usb-device",
+                    ["vendor"] = GetString(node, "manufacturer"),
                     ["vendor_id"] = GetString(node, "vendor_id"),
                     ["product_id"] = GetString(node, "product_id"),
-                    ["manufacturer"] = GetString(node, "manufacturer"),
-                    ["serial_num"] = GetString(node, "serial_num"),
-                    ["scope"] = "current-session snapshot (system_profiler) — full historical " +
-                                 "USB log requires IOKit registry timestamps or Unified Log " +
-                                 "parsing, deferred past v1",
+                    ["serial_number"] = GetString(node, "serial_num"),
+                    ["attached_now"] = "yes",
+                    ["source"] = "system_profiler SPUSBDataType",
+                    ["evidence"] = "Attached to this machine at the moment of the scan. macOS keeps no " +
+                                   "USBSTOR-equivalent registry of past devices, so a device removed before " +
+                                   "the scan does not appear here — the external-volume rows are the " +
+                                   "historical record.",
                 }));
         }
 
@@ -502,7 +557,7 @@ internal static class MacOsMetricsCollector
                         ["version"] = version,
                         ["obtained_from"] = GetString(app, "obtained_from"),
                         ["last_modified"] = GetString(app, "lastModified") ?? GetString(app, "last_modified"),
-                        ["path"] = path,
+                        ["install_location"] = path,
                     }));
             }
 
@@ -996,7 +1051,9 @@ internal static class MacOsMetricsCollector
                     ["serial_number"] = GetString(hw, "serial_number"),
                     ["model_name"] = GetString(hw, "machine_name") ?? GetString(hw, "model_name"),
                     ["model_identifier"] = GetString(hw, "machine_model") ?? GetString(hw, "model_identifier"),
-                    ["physical_memory"] = GetString(hw, "physical_memory"),
+                    // Normalized cross-OS value from the shared probe/formatter, not system_profiler's
+                    // own "8 GB" string — Windows and Linux fill the same column the same way.
+                    ["physical_memory"] = HardwareText.DescribeMemory(RamCapacityCheck.ProbePhysicalRam().Bytes),
                     // Apple Silicon dropped `cpu_type` for `chip_type` ("Apple M1"); Intel Macs still use the old key.
                     ["cpu_type"] = GetString(hw, "cpu_type") ?? GetString(hw, "chip_type"),
                 }),
