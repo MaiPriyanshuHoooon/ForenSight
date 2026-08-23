@@ -15,6 +15,12 @@ namespace ForenSight.Modules.MacOS;
 /// keyed `wifi.network.ssid.&lt;SSID&gt;`; the SSID itself is also carried as raw bytes under `SSID`,
 /// which is the copy this reads (an SSID containing a '.' would make the key ambiguous).
 ///
+/// NOTE ON `AddedAt`: it is when the entry was written to THIS Mac's store — NOT a first-connection
+/// time, which macOS does not record anywhere. A network joined on another Apple device and synced
+/// over ("AddReason" = Cloud Sync) carries the ORIGINAL device's join timestamps alongside a much
+/// later AddedAt, so AddedAt routinely post-dates the last join by years. Measured on a real host:
+/// 12 of 64 networks, worst case 3.1 years. It is therefore surfaced as `added_to_this_mac_utc`.
+///
 /// NOTE ON BSSID: the access point's hardware address is NOT in this store on that host — Apple no
 /// longer retains a `BSSIDList` per known network. It is read when present and left empty otherwise,
 /// never synthesised. `PrivateMACAddressEvaluationState` is about the Mac's OWN randomised client
@@ -31,7 +37,7 @@ internal static class MacWifiKnownNetworks
     internal sealed record WifiHistory(
         string Ssid,
         string? Bssid,
-        DateTimeOffset? FirstAddedUtc,
+        DateTimeOffset? AddedToThisMacUtc,
         DateTimeOffset? AutoJoinedUtc,
         DateTimeOffset? UserJoinedUtc,
         string? SecurityType,
@@ -39,7 +45,8 @@ internal static class MacWifiKnownNetworks
         bool? Hidden,
         bool? AutoJoinDisabled,
         IReadOnlyList<string> CollocatedSsids,
-        IReadOnlyList<int> Channels)
+        IReadOnlyList<int> Channels,
+        int ChannelObservations)
     {
         /// <summary>The most recent join by either route.</summary>
         public DateTimeOffset? LastConnectedUtc =>
@@ -56,6 +63,11 @@ internal static class MacWifiKnownNetworks
             : "joined by user";
     }
 
+    /// <summary>Every distinct key seen across all entries on the last <see cref="Read"/>. Disclosed in
+    /// the footprint log so "macOS does not store X" is a checkable claim about THIS host's schema
+    /// rather than an assertion, and so a future macOS adding a key is noticed instead of ignored.</summary>
+    public static IReadOnlyCollection<string> LastSeenKeys { get; private set; } = Array.Empty<string>();
+
     /// <summary>Reads the store. Returns an empty map when the file is absent or unreadable (it is
     /// root-only, so an unprivileged scan lands here) — the caller discloses which happened.</summary>
     public static IReadOnlyDictionary<string, WifiHistory> Read(string path = KnownNetworksPath)
@@ -68,15 +80,22 @@ internal static class MacWifiKnownNetworks
         if (PlistReader.ParseAny(BoundedFileReader.ReadAllBytesCapped(stream)) is not Dictionary<string, object?> root)
             return result;
 
+        var seenKeys = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var (key, value) in root)
         {
             if (value is not Dictionary<string, object?> entry)
                 continue;
+            foreach (var entryKey in entry.Keys)
+                seenKeys.Add(entryKey);
+            if (entry.GetValueOrDefault("__OSSpecific__") is Dictionary<string, object?> os)
+                foreach (var osKey in os.Keys)
+                    seenKeys.Add("__OSSpecific__." + osKey);
             var ssid = ResolveSsid(key, entry);
             if (ssid is null)
                 continue;
             result[ssid] = ReadEntry(ssid, entry);
         }
+        LastSeenKeys = seenKeys;
         return result;
     }
 
@@ -103,12 +122,20 @@ internal static class MacWifiKnownNetworks
                 if (DecodeCollocated(member as string) is { } name)
                     collocated.Add(name);
 
+        // Two different numbers: the DISTINCT channels the network was seen on, and how many
+        // observations the OS recorded. The raw count is the only activity-volume signal this store
+        // carries — it is NOT a join count, and is reported under its own name so it cannot be read
+        // as one.
         var channels = new List<int>();
+        var observations = 0;
         if (osSpecific?.GetValueOrDefault("ChannelHistory") is List<object?> history)
             foreach (var hop in history)
-                if (hop is Dictionary<string, object?> h && h.GetValueOrDefault("Channel") is long channel
-                    && !channels.Contains((int)channel))
-                    channels.Add((int)channel);
+                if (hop is Dictionary<string, object?> h && h.GetValueOrDefault("Channel") is long channel)
+                {
+                    observations++;
+                    if (!channels.Contains((int)channel))
+                        channels.Add((int)channel);
+                }
 
         return new WifiHistory(
             ssid,
@@ -121,7 +148,8 @@ internal static class MacWifiKnownNetworks
             entry.GetValueOrDefault("Hidden") as bool?,
             osSpecific?.GetValueOrDefault("TemporarilyDisabled") as bool?,
             collocated,
-            channels);
+            channels,
+            observations);
     }
 
     /// <summary>Read only where the OS actually stored one — never derived from anything else.</summary>

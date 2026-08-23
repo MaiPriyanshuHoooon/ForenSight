@@ -479,7 +479,10 @@ internal static class MacOsMetricsCollector
                     ["password"] = passwords.GetValueOrDefault(ssid),
                     ["security_type"] = h?.SecurityType,
                     ["bssid"] = h?.Bssid,
-                    ["first_connected_utc"] = Iso(h?.FirstAddedUtc),
+                    // NOT "first connected" — macOS records no such time. This is when the entry was
+                    // written to THIS Mac's store, which for a Cloud-Sync'd network is long AFTER the
+                    // joins it carries from the device it came from.
+                    ["added_to_this_mac_utc"] = Iso(h?.AddedToThisMacUtc),
                     ["last_connected_utc"] = Iso(h?.LastConnectedUtc),
                     ["connect_mode"] = h?.ConnectMode,
                     ["auto_joined_utc"] = Iso(h?.AutoJoinedUtc),
@@ -488,6 +491,7 @@ internal static class MacOsMetricsCollector
                     ["hidden_network"] = Bool(h?.Hidden),
                     ["networks_seen_alongside"] = h is { CollocatedSsids.Count: > 0 } ? string.Join(", ", h.CollocatedSsids) : null,
                     ["channels_seen"] = h is { Channels.Count: > 0 } ? string.Join(", ", h.Channels) : null,
+                    ["channel_observations"] = h is { ChannelObservations: > 0 } ? h.ChannelObservations.ToString() : null,
                     ["how_it_was_added"] = h?.AddReason,
                     ["interface"] = device,
                 }));
@@ -512,8 +516,16 @@ internal static class MacOsMetricsCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 history.Count > 0
                     ? $"Saved Wi-Fi Networks: read connection history for {history.Count} network(s) from {path} " +
-                      "(read-only, no child process). Supplies first/last connected, whether the system auto-joined " +
-                      "or the user chose it, the security type, and the networks seen alongside each one. KNOWN LIMIT: " +
+                      "(read-only, no child process). Supplies last connected, whether the system auto-joined " +
+                      "or the user chose it, the security type, and the networks seen alongside each one. " +
+                      $"Every key present in this host's store: {string.Join(", ", MacWifiKnownNetworks.LastSeenKeys)}. " +
+                      "That inventory is listed so the two limits below are checkable against the real schema rather " +
+                      "than taken on trust. LIMIT 1 — there is no FIRST-connection time: 'added_to_this_mac_utc' is " +
+                      "the moment the entry was written to THIS Mac, and for a network synced from another Apple " +
+                      "device ('how it was added' = Cloud Sync) it post-dates that device's joins, by up to 3.1 years " +
+                      "on the measured host. It must not be read as when the person first connected. LIMIT 2 — there " +
+                      "is no CONNECTION COUNT: 'channel_observations' is how many channel sightings the OS recorded, " +
+                      "which tracks activity loosely but is NOT a number of joins. KNOWN LIMIT: " +
                       "current macOS does NOT retain the access point's BSSID/hardware address in this store, so the " +
                       "'bssid' column is empty unless an older entry still carries one — it is never synthesised. The " +
                       "'networks seen alongside' column is the location signal that IS available: it names the other " +

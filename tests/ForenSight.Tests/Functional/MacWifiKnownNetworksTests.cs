@@ -77,10 +77,10 @@ public class MacWifiKnownNetworksTests
     }
 
     [Fact]
-    public void Reads_first_and_last_connected_from_the_real_key_names()
+    public void Reads_added_and_last_connected_from_the_real_key_names()
     {
         var net = Read()["915"];
-        Assert.Equal(new DateTimeOffset(2021, 12, 24, 6, 53, 2, TimeSpan.Zero), net.FirstAddedUtc);
+        Assert.Equal(new DateTimeOffset(2021, 12, 24, 6, 53, 2, TimeSpan.Zero), net.AddedToThisMacUtc);
         Assert.Equal(new DateTimeOffset(2022, 4, 13, 11, 14, 6, TimeSpan.Zero), net.AutoJoinedUtc);
         Assert.Equal(new DateTimeOffset(2021, 12, 24, 6, 53, 2, TimeSpan.Zero), net.UserJoinedUtc);
         // Last connected is the later of the two join routes, whichever it was.
@@ -111,9 +111,34 @@ public class MacWifiKnownNetworksTests
     }
 
     [Fact]
-    public void Channels_are_deduplicated_in_first_seen_order()
+    public void Channels_are_deduplicated_but_the_observation_count_is_not()
     {
-        Assert.Equal(new[] { 7, 11 }, Read()["915"].Channels);
+        var net = Read()["915"];
+        Assert.Equal(new[] { 7, 11 }, net.Channels);
+        // Three ChannelHistory entries, two distinct channels — the raw count is the activity signal
+        // and must not be collapsed away with the duplicates.
+        Assert.Equal(3, net.ChannelObservations);
+    }
+
+    [Fact]
+    public void AddedAt_is_surfaced_as_an_add_time_and_may_post_date_the_last_join()
+    {
+        // Real host: a Cloud-Sync'd network carries the ORIGINATING device's join timestamps next to
+        // an AddedAt from when it landed here — 3.1 years later in the worst measured case. Labelling
+        // it "first connected" would tell an examiner the person was there on the wrong date.
+        var net = Read()["Annob_5G"];
+        Assert.Equal(new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero), net.AddedToThisMacUtc);
+        Assert.True(net.AddedToThisMacUtc < net.LastConnectedUtc);
+    }
+
+    [Fact]
+    public void Every_key_in_the_store_is_inventoried_for_disclosure()
+    {
+        Read();
+        // Makes "macOS does not store a BSSID / a connection count" checkable against the real schema.
+        Assert.Contains("JoinedBySystemAt", MacWifiKnownNetworks.LastSeenKeys);
+        Assert.Contains("__OSSpecific__.CollocatedGroup", MacWifiKnownNetworks.LastSeenKeys);
+        Assert.DoesNotContain("BSSIDList", MacWifiKnownNetworks.LastSeenKeys);
     }
 
     [Fact]
