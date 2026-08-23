@@ -74,6 +74,15 @@ var bitlockerKeyOption = new Option<bool>("--bitlocker-recovery-key")
                   "only, needs elevation, reads a real secret disclosed in the footprint log + report). " +
                   "Off by default → protector presence/type only.",
 };
+var wifiPasswordsOption = new Option<bool>("--wifi-passwords")
+{
+    Description = "OPT-IN: read saved Wi-Fi passwords in cleartext (needs elevation, reads a real " +
+                  "secret disclosed in the footprint log + report). Off by default because on macOS it " +
+                  "is INTERACTIVE: /usr/bin/security is not in the Keychain item's ACL, so EVERY saved " +
+                  "network raises an authorization dialog ON THE TARGET MACHINE — 63 dialogs on a " +
+                  "measured real host. Network names, security type, first/last connected and auto-join " +
+                  "need no prompt and are always collected without this flag.",
+};
 var activeNetworkSweepOption = new Option<bool>("--active-network-sweep")
 {
     Description = "OPT-IN: active subnet device discovery for Live/IoC. Sends one UDP datagram " +
@@ -208,6 +217,7 @@ scanCommand.Options.Add(labOption);
 scanCommand.Options.Add(sidecarOption);
 scanCommand.Options.Add(encryptionFileTriageOption);
 scanCommand.Options.Add(bitlockerKeyOption);
+scanCommand.Options.Add(wifiPasswordsOption);
 scanCommand.Options.Add(activeNetworkSweepOption);
 scanCommand.Options.Add(externalIpOption);
 scanCommand.Options.Add(sinceOption);
@@ -237,6 +247,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var sidecar = parseResult.GetValue(sidecarOption);
         var encryptionFileTriage = parseResult.GetValue(encryptionFileTriageOption);
         var bitlockerKey = parseResult.GetValue(bitlockerKeyOption);
+        var wifiPasswords = parseResult.GetValue(wifiPasswordsOption);
         var activeNetworkSweep = parseResult.GetValue(activeNetworkSweepOption);
         var externalIp = parseResult.GetValue(externalIpOption);
         var sinceDays = parseResult.GetValue(sinceOption);
@@ -337,6 +348,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             lab = lab || resolvedTemplate.Lab;
             encryptionFileTriage = encryptionFileTriage || resolvedTemplate.Flag("encryptionFileTriage");
             bitlockerKey = bitlockerKey || resolvedTemplate.Flag("bitlockerRecoveryKey");
+            wifiPasswords = wifiPasswords || resolvedTemplate.Flag("wifiPasswords");
             activeNetworkSweep = activeNetworkSweep || resolvedTemplate.Flag("activeNetworkSweep");
             externalIp = externalIp || resolvedTemplate.Flag("externalIp");
             screenshot = screenshot || resolvedTemplate.Flag("screenshot");
@@ -442,7 +454,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         // render report". Analyzers come from the registry OS-unfiltered (they are OS-agnostic).
         var result = await ScanRunner.RunAsync(
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
-            encryptionFileTriage, bitlockerKey, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
+            encryptionFileTriage, bitlockerKey, wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
             indexExporter, carveUnallocated, caseNumber: caseNumber, recoverFileVaultSnapshots: recoverFileVaultSnapshots,
             carveFreeSpaceOnly: carveFreeSpaceOnly, templateId: resolvedTemplate?.Id, externalIp: externalIp,
             noiseClassifier: ForenSight.Modules.Analyzers.NoiseClassifier.Classify,

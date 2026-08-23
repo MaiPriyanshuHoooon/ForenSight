@@ -48,6 +48,14 @@ public sealed class CollectionContext
     /// requirement disclosed in the report, not enforced here (CLI <c>--bitlocker-recovery-key</c>).</summary>
     public bool BitLockerRecoveryKeyOptIn { get; init; }
 
+    /// <summary>Opt-in for the macOS/Linux/Windows saved Wi-Fi PASSWORD read. OFF by default because
+    /// on macOS it is INTERACTIVE: `security find-generic-password -w` is not in the Keychain item's
+    /// ACL, so each saved network raises a SecurityAgent authorization dialog ON THE TARGET MACHINE —
+    /// a measured 63 dialogs on a real host, which is both unusable and a large, visible interaction
+    /// with the evidence. Network names, security type and connection history need no such prompt and
+    /// are always collected (CLI <c>--wifi-passwords</c>).</summary>
+    public bool WifiPasswordsOptIn { get; init; }
+
     public bool ActiveNetworkSweepOptIn { get; init; }
 
     /// <summary>Opt-in for the Live/IoC External IP lookup (net-1; amends docs/gateways/

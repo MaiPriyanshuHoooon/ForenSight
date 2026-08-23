@@ -541,24 +541,44 @@ internal static class MacOsMetricsCollector
         string moduleId, CollectionContext context, IReadOnlyList<string> ssids, bool elevated, CancellationToken ct)
     {
         var passwords = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (!elevated)
+
+        // MEASURED on a real host (2026-08-24), which is why this is opt-in and bounded rather than
+        // something every elevated scan does: /usr/bin/security is not in the Keychain item's ACL, so
+        // `-w` raises a SecurityAgent authorization dialog ON THE TARGET for EVERY network. 63 saved
+        // networks produced an unbroken wall of dialogs and the operator had to abort the scan. Typing
+        // admin credentials does not clear them either — the System keychain has no user-typeable
+        // password; it is unlocked from /private/var/db/SystemKey at boot.
+        if (!context.WifiPasswordsOptIn)
         {
-            context.Footprint.Record(FootprintKind.Elevation, moduleId,
-                "Saved Wi-Fi passwords: NOT attempted — the Keychain read requires root and this scan is " +
-                "unprivileged. The 'password' column is empty for that reason, not because the networks are open. " +
-                "Re-run elevated to populate it.");
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Saved Wi-Fi passwords: NOT attempted — --wifi-passwords was not supplied. The read is opt-in " +
+                "because on macOS it is INTERACTIVE: it raises one Keychain authorization dialog on the TARGET " +
+                "machine per saved network. The 'password' column is empty for that reason, not because these " +
+                "networks are open. Everything else about each network — name, security type, first/last " +
+                "connected, auto-join — is collected without any prompt.");
             return passwords;
         }
 
-        // No cap: the operator asked for every saved network's key, and running as root against the
-        // System keychain the read is non-interactive. Each attempt is still one recorded child
-        // process, and the totals below say exactly how many were made and how many succeeded.
+        if (!elevated)
+        {
+            context.Footprint.Record(FootprintKind.Elevation, moduleId,
+                "Saved Wi-Fi passwords: requested via --wifi-passwords but NOT attempted — the Keychain read " +
+                "requires root and this scan is unprivileged. The 'password' column is empty for that reason, " +
+                "not because the networks are open.");
+            return passwords;
+        }
+
+        // Hard ceiling on how many authorization dialogs one scan can raise on the target. Each is a
+        // real, operator-visible side effect and a real elevation use, never a free query.
+        var attempted = ssids.Take(MaxKeychainPrompts).ToList();
         var denied = 0;
-        foreach (var ssid in ssids)
+        foreach (var ssid in attempted)
         {
             ct.ThrowIfCancellationRequested();
-            var value = await FindGenericPasswordAsync(moduleId, context, ssid, SystemKeychainPath, ct)
-                        ?? await FindGenericPasswordAsync(moduleId, context, ssid, null, ct);
+            // ONE attempt per network, against the System keychain where a system-mode Wi-Fi PSK
+            // lives. The earlier fallback to the default search chain doubled the dialog count for
+            // every network that was going to fail anyway.
+            var value = await FindGenericPasswordAsync(moduleId, context, ssid, SystemKeychainPath, ct);
             if (value is not null)
                 passwords[ssid] = value;
             else
@@ -566,13 +586,21 @@ internal static class MacOsMetricsCollector
         }
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"Saved Wi-Fi passwords: {passwords.Count} of {ssids.Count} saved network(s) returned a cleartext key " +
-            $"from the Keychain; {denied} were not found or were refused (an open network has no key to store, and a " +
-            "network saved under another user's login keychain is not reachable from this one). The key is shown in " +
-            "cleartext on screen and is MASKED in the CSV/JSON exports. This is a real secret read from the target " +
-            "under elevation, recorded here as such.");
+            $"Saved Wi-Fi passwords: attempted {attempted.Count} of {ssids.Count} saved network(s) against " +
+            $"{SystemKeychainPath} — capped at {MaxKeychainPrompts} because each attempt can raise an " +
+            "authorization dialog on the target machine. " +
+            (ssids.Count > MaxKeychainPrompts
+                ? $"{ssids.Count - MaxKeychainPrompts} network(s) were NOT attempted and their 'password' column is " +
+                  "empty for that reason, not because they are open. "
+                : "") +
+            $"{passwords.Count} returned a cleartext key; {denied} were not found or were refused. The key is shown " +
+            "in cleartext on screen and is MASKED in the CSV/JSON exports. This is a real secret read from the " +
+            "target under elevation, recorded here as such.");
         return passwords;
     }
+
+    /// <summary>Ceiling on Keychain authorization dialogs one scan may raise on the target machine.</summary>
+    private const int MaxKeychainPrompts = 25;
 
     private const string SystemKeychainPath = "/Library/Keychains/System.keychain";
 

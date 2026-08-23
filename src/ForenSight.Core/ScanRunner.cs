@@ -51,6 +51,7 @@ public static class ScanRunner
         string? sidecarBaseDirectory = null,
         bool encryptionFileTriage = false,
         bool bitLockerRecoveryKey = false,
+        bool wifiPasswords = false,
         bool activeNetworkSweep = false,
         bool screenshot = false,
         bool captureRam = false,
@@ -71,7 +72,7 @@ public static class ScanRunner
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
-            activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
+            wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
             externalIp, noiseClassifier, staleBefore, reportFactCap);
     }
@@ -88,6 +89,7 @@ public static class ScanRunner
         string? sidecarBaseDirectory = null,
         bool encryptionFileTriage = false,
         bool bitLockerRecoveryKey = false,
+        bool wifiPasswords = false,
         bool activeNetworkSweep = false,
         bool screenshot = false,
         bool captureRam = false,
@@ -193,6 +195,7 @@ public static class ScanRunner
                 SidecarBaseDirectory = sidecar,
                 EncryptionFileTriageEnabled = encryptionFileTriage,
                 BitLockerRecoveryKeyOptIn = bitLockerRecoveryKey,
+                WifiPasswordsOptIn = wifiPasswords,
                 ActiveNetworkSweepOptIn = activeNetworkSweep,
                 ExternalIpOptIn = externalIp,
                 ScreenshotOptIn = screenshot,
