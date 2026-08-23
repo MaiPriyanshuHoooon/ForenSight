@@ -103,6 +103,20 @@ public sealed class BrowserArtifactsModule : ICollectorModule
     }
 
     /// <summary>
+    /// Compares a fact's browser label against the detected default, ignoring the packaging suffix
+    /// the Linux roots carry. The collector labels a snap install "Chromium (snap)" while the XDG
+    /// registration only ever names the application ("Chromium"), so a plain string compare marked
+    /// every snap/flatpak browser as NOT the default — on the mainstream Ubuntu desktop, where snap
+    /// is how Chromium and Firefox ship, that is every browser on the machine.
+    /// </summary>
+    internal static bool IsSameBrowser(string label, string detected)
+    {
+        var paren = label.IndexOf(" (", StringComparison.Ordinal);
+        var bare = paren < 0 ? label : label[..paren];
+        return string.Equals(bare, detected, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Marks every browser-attributed fact with whether it came from the machine's DEFAULT browser.
     /// One table can hold three browsers at once, and a URL list gives no clue which of them the
     /// suspect actually lived in — so the report sorts the default browser's rows to the top and the
@@ -142,7 +156,7 @@ public sealed class BrowserArtifactsModule : ICollectorModule
             {
                 ["is_default_browser"] = defaultBrowser is null
                     ? "unknown"
-                    : string.Equals(browser, defaultBrowser, StringComparison.OrdinalIgnoreCase) ? "yes" : "no",
+                    : IsSameBrowser(browser, defaultBrowser) ? "yes" : "no",
             };
             stamped.Add(fact with { Fields = fields });
         }

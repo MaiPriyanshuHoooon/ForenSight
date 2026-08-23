@@ -118,3 +118,52 @@ public class FairShareBudgetTests
         Assert.Equal(2, allocation.Values.Sum());
     }
 }
+
+/// <summary>
+/// The default-browser stamp has to survive Linux packaging suffixes: the collector labels a snap
+/// install "Chromium (snap)" but the XDG registration only names "Chromium", so a plain string
+/// compare marked every snap/flatpak browser as not-default — on Ubuntu, that is all of them.
+/// </summary>
+public class DefaultBrowserMatchTests
+{
+    [Theory]
+    [InlineData("com.brave.browser", "Brave")]
+    [InlineData("com.apple.Safari", "Safari")]
+    [InlineData("com.google.Chrome", "Chrome")]
+    [InlineData("com.microsoft.edgemac", "Edge")]
+    [InlineData("ChromeHTML", "Chrome")]
+    [InlineData("MSEdgeHTM", "Edge")]
+    [InlineData("FirefoxURL-308046B0AF4A39CB", "Firefox")]
+    [InlineData("BraveHTML", "Brave")]
+    [InlineData("OperaGXStable", "Opera GX")]
+    [InlineData("OperaStable", "Opera")]
+    [InlineData("VivaldiHTM", "Vivaldi")]
+    [InlineData("brave-browser.desktop", "Brave")]
+    [InlineData("firefox_firefox.desktop", "Firefox")]
+    [InlineData("chromium_chromium.desktop", "Chromium")]
+    [InlineData("google-chrome.desktop", "Chrome")]
+    public void Handler_ids_map_to_the_labels_the_collectors_stamp(string handler, string expected) =>
+        Assert.Equal(expected, ForenSight.Modules.Common.DefaultBrowserDetector.MapHandler(handler));
+
+    [Theory]
+    [InlineData("not-a-browser.desktop")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void An_unrecognised_handler_is_null_rather_than_a_guess(string? handler) =>
+        Assert.Null(ForenSight.Modules.Common.DefaultBrowserDetector.MapHandler(handler));
+
+    [Theory]
+    [InlineData("Chromium (snap)", "Chromium", true)]
+    [InlineData("Chrome (flatpak)", "Chrome", true)]
+    [InlineData("Brave (snap)", "Brave", true)]
+    [InlineData("Brave", "Brave", true)]
+    [InlineData("Chromium (snap)", "Chrome", false)]
+    [InlineData("Safari", "Brave", false)]
+    public void A_packaging_suffix_does_not_hide_the_default_browser(string label, string detected, bool expected) =>
+        Assert.Equal(expected, ForenSight.Modules.Crossplatform.BrowserArtifactsModule.IsSameBrowser(label, detected));
+
+    // "Opera GX" must not be swallowed by the shorter "Opera" needle sitting later in the map.
+    [Fact]
+    public void Opera_gx_is_not_matched_as_plain_opera() =>
+        Assert.Equal("Opera GX", ForenSight.Modules.Common.DefaultBrowserDetector.MapHandler("com.operasoftware.OperaGX"));
+}
