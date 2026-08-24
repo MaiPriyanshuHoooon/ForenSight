@@ -251,13 +251,21 @@ skipped unread.
 | 8.9 | Lnx | ⚠️ Non-storage suppression is fail-open | on a VM whose USB tablet/keyboard is emulated, footprint lists the suppressed kinds AND the table is not empty; a device with an unreadable class must still be reported |
 | 8.10 | Lnx | `Hardware Footprint` has `model_identifier`, not `model_version` | key renamed in `facts.json` |
 | 8.11 | Lnx | `physical_memory` normalized | reads `N GB (n bytes)`, not `8039312 kB` |
-| 8.12 | Both | `Search Terms` collapse per term | one fact per term, `result_urls` counts them, `other_urls` holds the extras; expand-row shows them |
+| 8.12 | Both | `Search Terms` collapse per term | one fact per term, `url_count` counts them, `other_urls` holds the extras; expand-row shows them |
+| 8.14 | Both | `Browsing History` is one row per title per host | `url_count` > 1 somewhere; `other_urls` + `other_visits_utc` populated; a `grouped` note on those rows |
+| 8.15 | Both | ⚠️ Untitled rows stayed separate | count rows with an empty `title` — each must still be its own fact, never one fused row |
+| 8.16 | Both | ⚠️ Nothing was lost to the collapse | for each row compute `1 + lines(other_visits_utc)` and sum: it must equal the pre-collapse record count. **Do NOT use `url_count`** — it counts DISTINCT URLs, and repeat visits to one URL legitimately make it smaller |
+| 8.17 | Lnx | **Firefox** history collapses too — the only untested collector | seed a Firefox profile with a title visited via ≥2 URLs; one row with `url_count = 2` |
 | 8.13 | Both | `Installed Applications` uses `install_location` | no `path` key on macOS rows, no divergent name on Win/Lnx |
 
 > **8.9 is the one most likely to be wrong**, and it is the CLAUDE.md failure mode exactly: if
 > `bInterfaceClass` is unreadable in the VM's sysfs, `ClassifyUsbDevice` returns `unknown`, which is
 > deliberately REPORTED rather than suppressed. If the Linux USB table comes back empty, do not accept
 > it — that means the classifier is suppressing what it should keep.
+
+> **8.16 is the row that matters most.** The history collapse is a RE-SHAPING, not a filter — unlike
+> every other row in this section, it must lose nothing. If the grouped row count drops but
+> `url_count` does not account for the difference, records are being dropped and that is a defect.
 
 > **Firefox has no `Search Terms` sub-artifact on any OS** — Firefox keeps no `keyword_search_terms`
 > equivalent; its searches are ordinary `moz_places` URLs. 8.12 covers Chromium-family only. Recorded

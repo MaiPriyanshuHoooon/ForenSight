@@ -220,7 +220,7 @@ internal static class FirefoxBrowserCollector
                     ["visit_time_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
                 }));
         }
-        return facts;
+        return BrowsingHistoryGrouping.Collapse(facts, moduleId, SubHistory);
     }
 
     private static IReadOnlyList<Fact> ReadDownloads(SqliteConnection conn, string moduleId, string profileDir)

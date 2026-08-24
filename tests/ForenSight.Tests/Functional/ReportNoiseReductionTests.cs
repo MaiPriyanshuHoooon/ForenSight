@@ -75,14 +75,14 @@ public sealed class ReportNoiseReductionTests
 
         Assert.Equal(2, facts.Count); // three 'youtube' rows, one fact — not three
         var youtube = facts.Single(f => string.Equals(f.Fields["term"], "youtube", StringComparison.OrdinalIgnoreCase));
-        Assert.Equal("3", youtube.Fields["result_urls"]);
+        Assert.Equal("3", youtube.Fields["url_count"]);
         Assert.Equal("https://g.example/?q=youtube&s=first", youtube.Fields["url"]); // lowest urls.id = first seen
         Assert.Equal(
             "https://g.example/?q=youtube&s=second\nhttps://g.example/?q=youtube&s=third",
             youtube.Fields["other_urls"]);
 
         var sejda = facts.Single(f => f.Fields["term"] == "sejda");
-        Assert.Equal("1", sejda.Fields["result_urls"]);
+        Assert.Equal("1", sejda.Fields["url_count"]);
         Assert.Null(sejda.Fields["other_urls"]); // a single-URL term gains no expand row
     }
 

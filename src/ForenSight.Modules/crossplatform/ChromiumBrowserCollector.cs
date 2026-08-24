@@ -276,7 +276,7 @@ internal static class ChromiumBrowserCollector
                     ["visit_time_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
                 }));
         }
-        return facts;
+        return BrowsingHistoryGrouping.Collapse(facts, moduleId, SubHistory);
     }
 
     private static IReadOnlyList<Fact> ReadDownloads(SqliteConnection conn, string moduleId, string browser, string profileDir)
@@ -344,7 +344,7 @@ internal static class ChromiumBrowserCollector
                     ["profile"] = System.IO.Path.GetFileName(profileDir),
                     ["term"] = group.First().Term,
                     ["url"] = urls.FirstOrDefault(),
-                    ["result_urls"] = urls.Count.ToString(),
+                    ["url_count"] = urls.Count.ToString(),
                     ["other_urls"] = urls.Count > 1 ? string.Join("\n", urls.Skip(1).Take(OtherUrlCap)) : null,
                 }));
         }

@@ -161,7 +161,7 @@ internal static class SafariBrowserCollector
                     ["visit_count"] = reader.IsDBNull(3) ? null : reader.GetInt64(3).ToString(),
                 }));
         }
-        return facts;
+        return BrowsingHistoryGrouping.Collapse(facts, moduleId, SubHistory);
     }
 
     // ---- Downloads.plist / Bookmarks.plist / TopSites.plist (binary plist) -------------------

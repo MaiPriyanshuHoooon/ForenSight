@@ -245,7 +245,7 @@ host all 1,515 dpkg packages carry the same distro mailing-list address, which w
 
 | Sub-artifact | Live Triage | Notes |
 |---|---|---|
-| `Browsing History` | ✅ | URL, title, visit count, last visit |
+| `Browsing History` | ✅ | **One row per page title**, with every URL and visit time carried |
 | `Downloads` | ✅ | Source URL, target path, bytes received — the provenance chain |
 | `Bookmarks` | ✅ | Deliberate saves, not incidental visits |
 | `Search Terms` | ✅ | What was typed — **one row per term**, not per result URL |
@@ -273,9 +273,32 @@ carries real risk if extracted.
 `keyword_search_terms` row for every result page a search produced, so re-running a search — or just
 paging it — filed the same term several times over, each with a different tracking-parameter URL.
 "gmail" was seven near-identical rows on the dev host. The rows are now collapsed: the term, the
-URL it was **first** searched from, a `result_urls` count, and the remaining URLs in `other_urls`,
-which the report's click-to-expand row shows in full. Nothing is discarded — the collapse is in the
-fact shape, so `facts.json` carries every URL too.
+URL it was **first** searched from, a `url_count`, and the remaining URLs in `other_urls`, which the
+report's click-to-expand row shows in full. Nothing is discarded — the collapse is in the fact
+shape, so `facts.json` carries every URL too.
+
+`Browsing History` collapses the same way, **one row per page title per host**. The duplication here
+is worse and comes from two directions: Safari stores one row per *visit*, so one chess game
+revisited 161 times was 161 rows; Chromium stores one row per *URL*, so a page reached through 398
+different tracking-parameter links was 398 rows. On the dev host this took 16,394 rows to 7,602. The
+surviving row carries `url` and `visit_time_utc` from the **most recent** record — the two always
+come from the same record, so a row can never pair one page's timestamp with another page's link —
+plus a summed `visit_count`, a `url_count`, and every remaining URL and visit time in `other_urls`
+and `other_visits_utc`.
+
+Two grouping rules exist because the naive version is wrong on real data, and both are pinned by
+tests:
+
+- **An untitled row is never grouped.** 1,481 rows on the dev host had no title. Keying on the empty
+  string fuses 1,481 unrelated URLs into one row that claims to be a page.
+- **The host is part of the key.** 125 titles spanned more than one domain — "Google" covered
+  `accounts.google.co.in`, `accounts.youtube.com` and `www.google.com`. Grouping on title alone
+  hides that a distinct host was visited.
+
+**This is a re-shaping, not a filter.** Unlike the OS-artifact suppressions above, no record is
+dropped: every URL and every visit timestamp survives on the collapsed fact, so `facts.json` holds
+what it always did and the analyzers — which scan every string field — still see every URL. Only the
+row count changes.
 
 ### Technically
 
@@ -301,9 +324,11 @@ The hard problem here is not parsing — it is **opening a live database without
 4. **Cap.** Every SQL query carries a row cap, and the cap is disclosed in the footprint.
 5. **Normalise.** Chromium's WebKit epoch, Firefox's microsecond epoch and Safari's Mac-absolute
    epoch all become one UTC field, so a timeline across three browsers is directly comparable.
-6. **Group.** Chromium search terms are grouped per term within each profile before they become
-   facts — see the note above. Firefox has no `keyword_search_terms` equivalent (its searches are
-   ordinary history URLs), so it contributes no `Search Terms` rows on any OS.
+6. **Group.** Browsing history is collapsed per (browser, profile, title, host) by one shared
+   helper, so Chromium, Firefox and Safari cannot drift into three row shapes for one idea. Chromium
+   search terms are grouped per term within each profile. Firefox has no `keyword_search_terms`
+   equivalent (its searches are ordinary history URLs), so it contributes no `Search Terms` rows on
+   any OS.
 
 ### Data flow
 
