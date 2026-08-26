@@ -408,12 +408,11 @@ internal static class SafariBrowserCollector
                     ["date_last_used_utc"] = info.LastWriteTimeUtc.ToString("O"),
                     ["store"] = path,
                     ["size_bytes"] = info.Length.ToString(),
-                    ["disclosure"] = "Safari saved form values EXIST on this host, but 'Form Values' is " +
-                                     "encrypted against a Safari keychain item — no field names, categories or " +
-                                     "values can be read from it, by this tool or any other, without that key. " +
-                                     "Reported as present-but-unreadable rather than omitted, so an empty Safari " +
-                                     "autofill table is never mistaken for a user who never autofilled anything. " +
-                                     "The timestamp is the store's last write, not any individual field's last use.",
+                    ["disclosure"] = "Saved form entries exist for Safari on this machine, but they are encrypted " +
+                                     "and cannot be read. No field names or values can be recovered. This is recorded " +
+                                     "rather than omitted from the report, so an empty Safari autofill list is not " +
+                                     "mistaken for a user who never used autofill. The timestamp shown is when the " +
+                                     "saved-form data was last changed, not when any single entry was last used.",
                 }),
         };
     }
@@ -540,13 +539,11 @@ internal static class SafariBrowserCollector
                     ["store"] = keychain,
                     ["size_bytes"] = info.Length.ToString(),
                     ["last_write_utc"] = info.LastWriteTimeUtc.ToString("O"),
-                    ["disclosure"] = "Safari stores saved website logins in the macOS LOGIN KEYCHAIN, not in a " +
-                                     "browser database. That keychain is encrypted with the user account's login " +
-                                     "password, which this tool does not have and does not prompt for, so neither " +
-                                     "usernames nor password presence can be enumerated from it on-scene. The store's " +
-                                     "existence and last-write time are reported instead. Recovering its contents " +
-                                     "requires the account password (or a Lab-Mode credential attack) and is out of " +
-                                     "scope for Live Triage. An empty Safari row here means UNREADABLE, not absent.",
+                    ["disclosure"] = "Safari's saved website logins are held in an encrypted system store that can " +
+                                     "only be opened with the user account's own login password. Without that " +
+                                     "password neither usernames nor the presence of saved passwords can be listed. " +
+                                     "Its existence and last-changed time are reported instead. An empty Safari row " +
+                                     "here means UNREADABLE, not absent. Recorded rather than omitted from the report.",
                 }),
         };
     }
@@ -608,9 +605,9 @@ internal static class SafariBrowserCollector
                     ["site_category"] = BrowserSemantics.SiteCategory(
                         reader2.IsDBNull(3) ? null : SafeHostOf(reader2.GetString(3))),
                     ["last_accessed_utc"] = null,
-                    ["timestamp_note"] = "Safari records no per-tab access time — the tab row's last_modified and " +
-                                         "date_closed columns are NULL for every tab in this store, so no last-viewed " +
-                                         "time exists to report. Tab ORDER within a group is preserved; time is not.",
+                    ["timestamp_note"] = "Safari does not record when an individual tab was last viewed, so no " +
+                                         "last-viewed time can be reported. The order tabs were arranged in is " +
+                                         "preserved; the time is not. Recorded rather than omitted from the report.",
                 }));
         }
         return facts;
@@ -709,13 +706,12 @@ internal static class SafariBrowserCollector
                 ["cached_entries"] = total.ToString(),
                 ["disclosure"] =
                     $"{total} entries across {domains.Count} domains recovered from Safari's CFURL cache index " +
-                    "(Cache.db, read from the Safari CONTAINER — the frequently-cited ~/Library/Caches/com.apple.Safari/" +
-                    "Cache.db path does not exist on a sandboxed modern Safari). NOTE: this index typically holds " +
-                    "Safari's OWN configuration downloads rather than the user's page traffic, so a short domain list " +
-                    "here is normal and is NOT evidence of little browsing. Safari's real page cache is the WebKit " +
-                    $"NetworkCache blob store ({blobCount} files present), whose Blobs directory stores response " +
-                    "BODIES with no URL key beside them — no domain can be attributed to those entries without reading " +
-                    "body content, which is not done on-scene. Document/image/media counts are by URL extension only.",
+                    "for Safari. NOTE: this index typically holds Safari's OWN configuration downloads rather than " +
+                    "the user's page traffic, so a short domain list here is normal and is NOT evidence of little " +
+                    $"browsing. Safari's main page cache holds a further {blobCount} stored items whose web addresses " +
+                    "Safari does not record alongside them, so no site can be attributed to those. This limitation is " +
+                    "recorded rather than omitted from the report. Document, image and media counts are based on the " +
+                    "web address only.",
             }));
         return facts;
     }
@@ -871,12 +867,12 @@ internal static class SafariBrowserCollector
                             : "unknown — the freeblock header overwrote this record's rowid varint; deduped on content, not on rowid",
                     ["history_item_id"] = historyItem.ToString(),
                     ["url_resolution"] = url is null
-                        ? "the parent history_items row is also deleted, so this visit's URL could not be resolved"
+                        ? "The web address for this visit was also deleted and could not be recovered."
                         : cell.RowIdKnown
                             ? null
-                            : "the URL was NOT recovered with this record — it was joined from the LIVE history_items " +
-                              $"table using history_item={historyItem}, an integer decoded from free space. If those " +
-                              "bytes were never a history_item id, this URL belongs to an unrelated visit.",
+                            : "This web address was NOT recovered with the record itself — it was matched to the " +
+                              "browser's current data using a recovered reference. If that reference was misread, " +
+                              "this address may belong to an unrelated visit. Treat it as uncertain.",
                 }));
         }
 
@@ -928,9 +924,7 @@ internal static class SafariBrowserCollector
             new Dictionary<string, string?>
             {
                 ["browser_family"] = "Safari",
-                ["statement"] = "Deleted browsing history and private-browsing sessions leave no on-disk " +
-                                 "record in History.db and are generally unrecoverable without WAL/unallocated-" +
-                                 "space carving (Lab Mode / AXIOM-class tooling). Not collected on-scene; " +
-                                 "flagged rather than silently omitted.",
+                ["statement"] = "Deleted browsing history and private-browsing sessions cannot be recovered from this " +
+                                 "store. This limitation is recorded here rather than omitted from the report.",
             });
 }

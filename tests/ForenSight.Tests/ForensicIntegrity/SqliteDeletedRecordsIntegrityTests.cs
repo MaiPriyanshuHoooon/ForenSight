@@ -97,7 +97,7 @@ public sealed class SqliteDeletedRecordsIntegrityTests
         Assert.DoesNotContain("freelist_leaf_pages", fields.Keys);
         Assert.DoesNotContain("journal_present", fields.Keys);
         Assert.DoesNotContain("wal_present", fields.Keys);
-        Assert.DoesNotContain("secure_delete_inferred_active", fields.Keys);
+        Assert.DoesNotContain("deleted_data_erased_by_browser", fields.Keys);
         Assert.Contains("not be read as a zero-recovery result", fields["statement"]);
     }
 

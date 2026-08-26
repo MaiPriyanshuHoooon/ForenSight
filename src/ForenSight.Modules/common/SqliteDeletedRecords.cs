@@ -841,9 +841,9 @@ internal static class SqliteDeletedRecords
     }
 
     private const string IncognitoStatement =
-        "Private/incognito browsing sessions use an in-memory database and leave nothing in this " +
-        "on-disk store regardless of Lab Mode — this measurement covers only the persistent, " +
-        "on-disk profile store.";
+        "Private/incognito browsing sessions leave no record in this store and cannot be recovered " +
+        "from it. Only saved, on-disk browsing data is covered here. This limitation is recorded " +
+        "rather than omitted from the report.";
 
     /// <summary>
     /// Shared measured-disclosure fields for the Lab-Mode "Recoverability Disclosure" fact (§4 of
@@ -898,9 +898,10 @@ internal static class SqliteDeletedRecords
             ["browser_family"] = browserFamily,
             ["profile"] = profile,
             ["read_failed"] = "true",
-            ["statement"] = $"Deleted-record recovery did not run for this profile: {RedactExaminerPaths(reason)}. Its freelist, rollback " +
-                             "journal and WAL were NOT examined — this is an unresolved read failure, NOT evidence " +
-                             "that no deleted browsing history exists in this store.",
+            ["statement"] = $"Deleted-record recovery could not be completed for this profile: {RedactExaminerPaths(reason)}. " +
+                             "This store was NOT examined. This is an unresolved read failure and must not be read as " +
+                             "evidence that no deleted browsing history exists. It is recorded here rather than omitted " +
+                             "from the report.",
         };
 
     public static Dictionary<string, string?> BuildMeasuredDisclosureFields(
@@ -916,7 +917,7 @@ internal static class SqliteDeletedRecords
 
         if (!outcome.MainDbPresent)
         {
-            fields["statement"] = "No on-disk store exists for this profile — nothing to measure.";
+            fields["statement"] = "No stored data exists for this profile — there was nothing to examine.";
             return fields;
         }
 
@@ -924,32 +925,30 @@ internal static class SqliteDeletedRecords
             outcome.Freelist == EmptyFreelist && outcome.Journal == EmptyJournal && outcome.Wal == EmptyWal)
         {
             fields["read_failed"] = "true";
-            fields["statement"] = $"Could not read this store: {RedactExaminerPaths(totalFailure)}. Freelist/journal/WAL were NOT " +
-                                   "measured and this must not be read as a zero-recovery result — it is an " +
-                                   "unresolved read failure, not evidence of an absence of deleted data.";
+            fields["statement"] = $"This store could not be read: {RedactExaminerPaths(totalFailure)}. It was NOT examined, " +
+                                   "and this must not be read as a zero-recovery result — it is an unresolved read " +
+                                   "failure, not evidence that no deleted data exists. It is recorded here rather " +
+                                   "than omitted from the report.";
             return fields;
         }
 
         var freelist = outcome.Freelist;
         if (freelist.NotScanned)
         {
-            fields["secure_delete_inferred_active"] = "unknown";
-            fields["freelist_statement"] = "the main DB's free space was NOT scanned — the record cap was reached while " +
-                                            "decoding the rollback journal and WAL, which are scanned first because they " +
-                                            "carry whole pre-image pages. No freelist measurement exists for this profile " +
-                                            "and no conclusion about deleted rows in the main DB may be drawn from its absence.";
+            fields["deleted_data_erased_by_browser"] = "unknown";
+            fields["freelist_statement"] = "This profile's free space was NOT examined because the result limit for the " +
+                                            "profile was reached first. No conclusion about deleted rows may be drawn from " +
+                                            "its absence. Recorded here rather than omitted from the report.";
         }
         else
         {
         string freelistStatement = freelist.LeafPageCount == 0
-            ? "main DB currently has 0 freelist pages (no free space to inspect) — this establishes no evidence " +
-              "either way about whether this store zeroes freed pages."
+            ? "This profile had no free space available to examine. That establishes no evidence either way about " +
+              "whether deleted data was retained."
             : freelist.NonZeroLeafPageCount == 0
-                ? $"{freelist.LeafPageCount:N0} freelist leaf page(s) inspected, all {freelist.LeafPageCount:N0} had a fully " +
-                  "zeroed body — this store zeroes freed pages (PRAGMA secure_delete or equivalent); no in-DB deleted rows " +
-                  "are recoverable from the freelist for this profile."
-                : $"{freelist.LeafPageCount:N0} freelist leaf page(s) inspected, {freelist.NonZeroLeafPageCount:N0} retained " +
-                  "non-zero byte content (secure_delete appears OFF for this profile) and were decoded for candidate rows.";
+                ? "This profile is configured to erase deleted data as it is removed, so no deleted rows remain " +
+                  "recoverable from its free space. Recorded here rather than omitted from the report."
+                : "This profile retains deleted data in its free space, and that space was examined for recoverable rows.";
 
         string secureDeleteInferred = freelist.LeafPageCount == 0
             ? "unknown"
@@ -957,7 +956,7 @@ internal static class SqliteDeletedRecords
 
         fields["freelist_leaf_pages"] = freelist.LeafPageCount.ToString();
         fields["freelist_leaf_pages_nonzero"] = freelist.NonZeroLeafPageCount.ToString();
-        fields["secure_delete_inferred_active"] = secureDeleteInferred;
+        fields["deleted_data_erased_by_browser"] = secureDeleteInferred;
         fields["freelist_statement"] = freelistStatement;
         }
 
@@ -995,15 +994,13 @@ internal static class SqliteDeletedRecords
         fields["rows_matched_freeblock"] = matchedCountsBySource.GetValueOrDefault(SqliteRecoverySource.Freeblock).ToString();
         fields["rows_matched_page_gap"] = matchedCountsBySource.GetValueOrDefault(SqliteRecoverySource.PageGap).ToString();
         fields["rows_matched_but_still_live"] = suppressedAsStillLive.ToString();
-        fields["live_comparison_note"] = "a candidate is only reported as deleted when it is absent from the live " +
-                                          "table. On a live target the live rows are read from the WAL-checkpointed " +
-                                          "scratch copy while the recovery scan reads the on-target files, so a page " +
-                                          "visited between those two reads can appear as a deletion. Re-run against a " +
-                                          "quiesced or imaged target when a single row's status is decisive.";
-        fields["rows_matched_note"] = "the rows_matched_* counts above are records whose SHAPE matched this " +
-                                       $"browser's history schema; {suppressedAsStillLive} of them were then suppressed because the row is " +
-                                       "still present in the live table and is therefore not a deletion. Emitted " +
-                                       "deleted-history facts = matched minus suppressed.";
+        fields["live_comparison_note"] = "A record is only reported as deleted when it is no longer present in the " +
+                                          "browser's current data. On a machine that is still running, data changed " +
+                                          "during the scan can appear as a deletion. Re-run against a powered-down or " +
+                                          "imaged machine when a single record's status is decisive.";
+        fields["rows_matched_note"] = "The counts above are candidate records matching this browser's history format; " +
+                                       $"{suppressedAsStillLive} were excluded because the record is still present in the browser's " +
+                                       "current data and is therefore not a deletion.";
         fields["journal_page_numbers_out_of_range"] = outcome.Journal.PageNumbersOutOfRange.ToString();
         fields["undecodable_cells"] = outcome.UndecodableCells.ToString();
         fields["skipped_overflow_cells"] = outcome.SkippedOverflowCells.ToString();

@@ -100,7 +100,7 @@ public sealed class RamAcquisitionModule : ICollectorModule
             "the logical volatile-state collection; NO kext attempted, NO fake image (LOCKED).");
 
         var unsupported = new AcquireOutcome(HostOs.MacOS,
-            Mechanism: "none — physical RAM image not supported on Apple Silicon (SIP/Secure Boot; OSXPmem dead)",
+            Mechanism: "none — a physical memory image is not supported on this hardware and operating system",
             Format: "n/a", DriverOrModuleLoaded: false, Degraded: true,
             DegradedReason: "physical RAM image not supported on this platform (Apple Silicon)");
 

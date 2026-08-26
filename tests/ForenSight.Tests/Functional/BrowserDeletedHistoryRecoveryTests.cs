@@ -339,8 +339,10 @@ public sealed class BrowserDeletedHistoryRecoveryTests
         var row = Assert.Single(recovered);
         Assert.Equal("https://example.invalid/resync-target", row.Fields["url"]);
         Assert.NotNull(row.Fields["url_resolution"]);
-        Assert.Contains("NOT recovered with this record", row.Fields["url_resolution"]!);
-        Assert.Contains("history_item=7", row.Fields["url_resolution"]!);
+        // The substance under test is that the row says the address was matched in, not recovered —
+        // the internal join key is no longer echoed into the report.
+        Assert.Contains("NOT recovered with the record itself", row.Fields["url_resolution"]!);
+        Assert.Contains("Treat it as uncertain", row.Fields["url_resolution"]!);
     }
 
     [Fact]

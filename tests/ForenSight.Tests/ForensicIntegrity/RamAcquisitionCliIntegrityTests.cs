@@ -78,7 +78,7 @@ public sealed class RamAcquisitionCliIntegrityTests : IClassFixture<RamAcquisiti
         var manifest = Assert.Single(all, f => f.GetProperty("SubArtifact").GetString() == "RAM Capture Manifest");
         var fields = manifest.GetProperty("Fields");
         Assert.Equal("MacOS", fields.GetProperty("os").GetString());
-        Assert.Contains("physical RAM image not supported on Apple Silicon", fields.GetProperty("mechanism").GetString());
+        Assert.Contains("a physical memory image is not supported on this hardware", fields.GetProperty("mechanism").GetString());
         Assert.Equal("true", fields.GetProperty("degraded").GetString());
         Assert.Equal("false", fields.GetProperty("driver_or_module_loaded").GetString());
         Assert.Equal(JsonValueKind.Null, fields.GetProperty("destination_path").ValueKind);

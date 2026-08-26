@@ -255,13 +255,13 @@ public sealed class SqliteDeletedRecordsDecoderTests
         Assert.Contains(walCells, c => c.RowId == 2 && c.WalSaltGeneration == 1);
     }
 
-    // ---- secure_delete_inferred_active tri-state (bug #3) ------------------------------------
+    // ---- deleted_data_erased_by_browser tri-state (bug #3) ------------------------------------
     [Fact]
     public void Secure_delete_inferred_is_unknown_when_there_are_zero_freelist_pages_to_inspect()
     {
         var outcome = SyntheticSuccessOutcome(freelist: new(0, 0));
         var fields = SqliteDeletedRecords.BuildMeasuredDisclosureFields("Chrome", "Default", outcome, EmptyMatches());
-        Assert.Equal("unknown", fields["secure_delete_inferred_active"]);
+        Assert.Equal("unknown", fields["deleted_data_erased_by_browser"]);
     }
 
     [Fact]
@@ -269,7 +269,7 @@ public sealed class SqliteDeletedRecordsDecoderTests
     {
         var outcome = SyntheticSuccessOutcome(freelist: new(5, 0));
         var fields = SqliteDeletedRecords.BuildMeasuredDisclosureFields("Chrome", "Default", outcome, EmptyMatches());
-        Assert.Equal("true", fields["secure_delete_inferred_active"]);
+        Assert.Equal("true", fields["deleted_data_erased_by_browser"]);
     }
 
     [Fact]
@@ -277,7 +277,7 @@ public sealed class SqliteDeletedRecordsDecoderTests
     {
         var outcome = SyntheticSuccessOutcome(freelist: new(5, 2));
         var fields = SqliteDeletedRecords.BuildMeasuredDisclosureFields("Chrome", "Default", outcome, EmptyMatches());
-        Assert.Equal("false", fields["secure_delete_inferred_active"]);
+        Assert.Equal("false", fields["deleted_data_erased_by_browser"]);
     }
 
     // ---- tripwire: the decoder must reach REAL recovered content, not merely "not throw" -----
@@ -463,7 +463,7 @@ public sealed class SqliteDeletedRecordsDecoderTests
         Assert.Equal("Default", fields["profile"]);
         Assert.Equal("true", fields["read_failed"]);
         Assert.Contains("NOT examined", fields["statement"]);
-        Assert.Contains("NOT evidence that no deleted browsing history exists", fields["statement"]);
+        Assert.Contains("must not be read as evidence that no deleted browsing history exists", fields["statement"]);
     }
 
     [Fact]
@@ -494,8 +494,8 @@ public sealed class SqliteDeletedRecordsDecoderTests
         Assert.True(outcome.Freelist.NotScanned);
 
         var fields = SqliteDeletedRecords.BuildMeasuredDisclosureFields("Chrome", "Default", outcome, EmptyMatches());
-        Assert.Equal("unknown", fields["secure_delete_inferred_active"]);
-        Assert.Contains("NOT scanned", fields["freelist_statement"]);
+        Assert.Equal("unknown", fields["deleted_data_erased_by_browser"]);
+        Assert.Contains("NOT examined", fields["freelist_statement"]);
         Assert.DoesNotContain("freelist_leaf_pages", fields.Keys);
     }
 
@@ -608,7 +608,7 @@ public sealed class SqliteDeletedRecordsDecoderTests
         Assert.Equal("4", fields["journal_page_numbers_out_of_range"]);
         Assert.Equal("9", fields["undecodable_cells"]);
         Assert.Equal("2", fields["skipped_overflow_cells"]);
-        Assert.Contains("WAL-checkpointed", fields["live_comparison_note"]);
+        Assert.Contains("data changed during the scan can appear as a deletion", fields["live_comparison_note"]);
     }
 
     [Fact]
@@ -621,8 +621,8 @@ public sealed class SqliteDeletedRecordsDecoderTests
 
         Assert.Equal("9", fields["rows_matched_page_gap"]);
         Assert.Equal("7", fields["rows_matched_but_still_live"]);
-        Assert.Contains("matched minus suppressed", fields["rows_matched_note"]);
-        Assert.Contains("7 of them were then suppressed", fields["rows_matched_note"]);
+        Assert.Contains("still present in the browser's current data", fields["rows_matched_note"]);
+        Assert.Contains("7 were excluded", fields["rows_matched_note"]);
     }
 
     private static object InvokeTryDecodeCell(byte[] page, int cellStart)

@@ -156,12 +156,12 @@ internal static class MacPersistenceCollector
                             ["scope"] = "user",
                             ["recovered_value"] = s,
                             ["source_file"] = btmPath,
-                            ["fidelity"] = "REDUCED — backgrounditems.btm is an NSKeyedArchiver-wrapped bplist; " +
-                                            "string objects were recovered from its $objects array without full " +
-                                            "keyed-archiver class resolution, so this value cannot be tied back to " +
-                                            "a specific login-item entry (bundle id / path / display name are all " +
-                                            "flattened into the same list). Treat as \"these strings exist " +
-                                            "somewhere in the login-items store\", not a structured per-item record.",
+                            ["fidelity"] = "REDUCED — this value was recovered from the login-items store, but the " +
+                                            "store's format does not allow it to be tied back to a specific login " +
+                                            "item, because the identifier, path and display name of every item are " +
+                                            "held together in one list. Treat this as \"this value exists somewhere " +
+                                            "in the login-items store\", not as a record of one specific item. " +
+                                            "Recorded rather than omitted from the report.",
                         }));
                 }
                 context.Footprint.Record(FootprintKind.Other, moduleId,

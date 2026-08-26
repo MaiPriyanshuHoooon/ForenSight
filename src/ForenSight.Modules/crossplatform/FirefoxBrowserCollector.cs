@@ -580,10 +580,7 @@ internal static class FirefoxBrowserCollector
             new Dictionary<string, string?>
             {
                 ["browser_family"] = "Firefox",
-                ["statement"] = "Deleted browsing history and private-browsing sessions leave no on-disk " +
-                                 "record in places.sqlite/cookies.sqlite and are generally unrecoverable " +
-                                 "without WAL/unallocated-space carving (Lab Mode / AXIOM-class tooling). Not " +
-                                 "collected on-scene; flagged rather than silently omitted " +
-                                 ".",
+                ["statement"] = "Deleted browsing history and private-browsing sessions cannot be recovered from this " +
+                                 "store. This limitation is recorded here rather than omitted from the report.",
             });
 }

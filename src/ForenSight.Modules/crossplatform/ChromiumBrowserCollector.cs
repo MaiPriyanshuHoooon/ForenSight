@@ -886,13 +886,11 @@ internal static class ChromiumBrowserCollector
                     ["browser"] = browser,
                     ["profile"] = System.IO.Path.GetFileName(profileDir),
                     ["title"] = "[session files not parsed]",
-                    ["disclosure"] = $"{unparsed} file(s) in this profile's Sessions directory yielded no tabs. " +
-                                     "'Tabs_*' files belong to Chromium's tab-RESTORE service (recently-closed tabs) " +
-                                     "and use a different command numbering than the 'Session_*' format parsed here; " +
-                                     "they are skipped rather than decoded against the wrong table, which would " +
-                                     "produce plausible-looking but wrong URLs. A 'Session_*' file can also yield " +
-                                     "nothing legitimately — an empty or newly-rotated session holds no navigation " +
-                                     "commands yet.",
+                    ["disclosure"] = $"{unparsed} saved session file(s) for this profile yielded no tabs. Some hold " +
+                                     "recently-closed tabs in a format this report does not cover, and are skipped " +
+                                     "rather than reported inaccurately. A session file can also be legitimately " +
+                                     "empty when the browser had just started a new session. Recorded rather than " +
+                                     "omitted from the report.",
                 }));
 
         return facts;
@@ -1026,19 +1024,19 @@ internal static class ChromiumBrowserCollector
                 ["size_bytes"] = sampled ? $"{totalSize}+ (sampled)" : totalSize.ToString(),
                 ["most_recent_write_utc"] = mostRecent == DateTime.MinValue ? null : mostRecent.ToString("O"),
                 ["disclosure"] =
-                    $"{domains.Count} distinct domains recovered from {entryCount - unreadableKeys} readable cache " +
-                    $"entry keys; {unreadableKeys} entries carried no readable URL key (index/journal files, or the " +
-                    "older block-file cache format, which stores keys differently and is not parsed). " +
+                    $"{domains.Count} distinct sites identified from {entryCount - unreadableKeys} stored items; " +
+                    $"{unreadableKeys} further items carried no readable web address and could not be attributed to " +
+                    "a site. " +
                     (sampled
-                        ? $"The walk STOPPED at {RowCap} entries — this directory holds more, so every count here is a " +
-                          "sample of the newest-enumerated entries, not a total. "
+                        ? $"Examination STOPPED at {RowCap} items — this profile holds more, so every count here is a " +
+                          "sample, not a total. "
                         : "") +
                     (domains.Count >= CacheDomainCap
-                        ? $"The domain list also hit its {CacheDomainCap}-domain cap; entries for domains beyond it were " +
+                        ? $"The site list also reached its {CacheDomainCap}-site limit; items for sites beyond that were " +
                           "counted in the summary but not listed individually. "
                         : "") +
-                    "Document/image/media classification is by URL EXTENSION only — cache response bodies are never " +
-                    "read or carved on-scene, so a document served from an extensionless URL is not counted here.",
+                    "Document, image and media counts are based on the web address only, so an item served from an " +
+                    "address without a file extension is not counted here. Recorded rather than omitted from the report.",
             }));
         return facts;
     }
@@ -1199,11 +1197,8 @@ internal static class ChromiumBrowserCollector
             new Dictionary<string, string?>
             {
                 ["browser_family"] = family,
-                ["statement"] = "Deleted browsing history and private/incognito sessions leave no on-disk " +
-                                 "record in the profile stores this collector reads and are generally " +
-                                 "unrecoverable without WAL/unallocated-space carving (Lab Mode / AXIOM-class " +
-                                 "tooling). Not collected on-scene; flagged rather than silently omitted " +
-                                 ".",
+                ["statement"] = "Deleted browsing history and private-browsing sessions cannot be recovered from this " +
+                                 "store. This limitation is recorded here rather than omitted from the report.",
             });
 
 }

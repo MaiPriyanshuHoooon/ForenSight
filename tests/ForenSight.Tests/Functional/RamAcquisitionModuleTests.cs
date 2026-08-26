@@ -376,7 +376,7 @@ public sealed class RamAcquisitionModuleTests
 
         var manifest = Assert.Single(facts, f => f.SubArtifact == "RAM Capture Manifest");
         Assert.Equal("MacOS", manifest.Fields["os"]);
-        Assert.Contains("physical RAM image not supported on Apple Silicon", manifest.Fields["mechanism"]);
+        Assert.Contains("a physical memory image is not supported on this hardware", manifest.Fields["mechanism"]);
         Assert.Equal("true", manifest.Fields["degraded"]);
         Assert.Equal("false", manifest.Fields["driver_or_module_loaded"]);
         Assert.Contains("not supported on this platform", manifest.Fields["degraded_reason"]);
