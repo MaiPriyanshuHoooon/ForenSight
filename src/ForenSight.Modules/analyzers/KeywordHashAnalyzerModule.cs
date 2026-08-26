@@ -61,9 +61,13 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     public async Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {
         var findings = new List<Fact>();
+        // Collected during the field walk, resolved against the watchlist after it — so the chain
+        // label and watchlist verdict are decided once per address rather than per field visit.
+        var cryptoFindings = new List<(Fact Source, string FieldName, PiiHit Hit)>();
         var keywordLists = KeywordListLoader.LoadKeywordLists(context, Id);
         var regexLists = KeywordListLoader.LoadRegexLists(context, Id);
         using var hashMatcher = HashMatcher.Load(context, Id);
+        var cryptoWatchlist = CryptoWatchlist.Load(context, Id);
         hashMatcher.DiscloseMemoryFootprint(context.Footprint, Id); // M2(b)
 
         var suppressedCount = 0;
@@ -106,6 +110,11 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     {
                         var severity = hit.ChecksumValid ? Severity.High : Severity.Medium;
                         findings.Add(BuildPiiFinding(fact, fieldName, hit, severity));
+
+                        // A detected wallet address says a wallet exists. Whether it is one we are
+                        // looking for is a different question, and only a watchlist answers it.
+                        if (hit.Kind is PiiKind.BitcoinAddress or PiiKind.EthereumAddress)
+                            cryptoFindings.Add((fact, fieldName, hit));
                     }
                 }
             }
@@ -154,6 +163,49 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             var newHits = findings.Count - findingsBefore;
             if (newHits > 0)
                 context.Progress.ReportHits(newHits);
+        }
+
+        // ---- crypto address chain labelling + sanctioned/known-bad watchlist ------------------
+        // Runs whether or not a watchlist is loaded: the CHAIN label is useful on its own (an
+        // analyst gets a per-chain list instead of a pile of strings), and the disclosure below
+        // has to distinguish "no address was on the list" from "no list was loaded".
+        var distinctAddresses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var watchlistHits = 0;
+        foreach (var (source, fieldName, hit) in cryptoFindings)
+        {
+            distinctAddresses.Add(hit.MatchedValue);
+            var match = cryptoWatchlist.Match(hit.MatchedValue);
+            if (match is null)
+                continue;
+            watchlistHits++;
+            findings.Add(new Fact(Id, "Crypto Address Watchlist Hit", FactClassification.ThreatAnomaly,
+                new Dictionary<string, string?>
+                {
+                    ["sourceModuleId"] = source.ModuleId,
+                    ["sourceSubArtifact"] = source.SubArtifact,
+                    ["matchKind"] = "crypto-watchlist",
+                    ["listName"] = match.Value.ListName,
+                    ["fieldName"] = fieldName,
+                    ["address"] = Truncate(hit.MatchedValue),
+                    ["chain"] = CryptoWatchlist.ChainOf(hit.Kind, hit.MatchedValue),
+                    ["checksumValid"] = hit.ChecksumValid.ToString(),
+                    ["sourceRecoveredFrom"] = RecoveredProvenance(source),
+                },
+                match.Value.Severity));
+        }
+
+        if (distinctAddresses.Count > 0 || cryptoWatchlist.HasAnyList)
+        {
+            context.Footprint.Record(FootprintKind.Other, Id, !cryptoWatchlist.HasAnyList
+                ? $"Crypto watchlist: {distinctAddresses.Count} distinct wallet address(es) were detected and " +
+                  "chain-labelled, but NO address watchlist is present on the sidecar — so none of them was checked " +
+                  "against any sanctions or known-bad list. Zero watchlist hits in this report therefore means 'not " +
+                  "checked', NOT 'checked and clean'. Place one address per line under <sidecar>/crypto-addresses/ " +
+                  "(e.g. the OFAC SDN crypto address list, offline) to enable this check."
+                : $"Crypto watchlist: {cryptoWatchlist.Count:N0} watchlist address(es) loaded; " +
+                  $"{distinctAddresses.Count} distinct address(es) found in this scan; {watchlistHits} matched. " +
+                  "Matching is exact and offline — no address was submitted to any network or blockchain service, " +
+                  "so no balance, transaction history or clustering information is implied by a hit here.");
         }
 
         if (piiExemptFieldsSkipped > 0)
