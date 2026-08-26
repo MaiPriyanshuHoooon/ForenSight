@@ -140,6 +140,14 @@ var contentExtractionOption = new Option<bool>("--content-extraction")
                   "for images/scanned PDFs, OCRs via a vendored sidecar tesseract/pdfium CLI. Off by " +
                   "default (no extra file-body reads without it).",
 };
+var hashAllOption = new Option<bool>("--hash-all")
+{
+    Description = "OPT-IN: lift the 500MB per-file cap on collection-time hashing. " +
+                  "Requires --lab too. Live Triage caps a promoted MD5/SHA256 read so one huge file " +
+                  "cannot stall an on-scene pass; this removes that cap for a lab run. Only files a " +
+                  "known-bad hashset already promoted are hashed — this widens the SIZE limit, it does " +
+                  "not hash every file on the target.",
+};
 var carveUnallocatedOption = new Option<bool>("--carve-unallocated")
 {
     Description = "OPT-IN: Lab-Mode Unallocated-Space Signature Carving. " +
@@ -227,6 +235,7 @@ scanCommand.Options.Add(reportCapOption);
 scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
+scanCommand.Options.Add(hashAllOption);
 scanCommand.Options.Add(carveUnallocatedOption);
 scanCommand.Options.Add(carveFreeSpaceOnlyOption);
 scanCommand.Options.Add(recoverFileVaultSnapshotsOption);
@@ -257,6 +266,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var screenshot = parseResult.GetValue(screenshotOption);
         var captureRam = parseResult.GetValue(captureRamOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
+        var hashAll = parseResult.GetValue(hashAllOption);
         var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
         var carveFreeSpaceOnly = parseResult.GetValue(carveFreeSpaceOnlyOption);
         var recoverFileVaultSnapshots = parseResult.GetValue(recoverFileVaultSnapshotsOption);
@@ -356,6 +366,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             screenshot = screenshot || resolvedTemplate.Flag("screenshot");
             captureRam = captureRam || resolvedTemplate.Flag("captureRam");
             contentExtraction = contentExtraction || resolvedTemplate.Flag("contentExtraction");
+            hashAll = hashAll || resolvedTemplate.Flag("hashAll");
             carveUnallocated = carveUnallocated || resolvedTemplate.Flag("carveUnallocated");
             recoverFileVaultSnapshots = recoverFileVaultSnapshots || resolvedTemplate.Flag("recoverFileVaultSnapshots");
             exportIndex = exportIndex || resolvedTemplate.Flag("exportIndex");
@@ -401,6 +412,14 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         if (modules.Count == 0)
         {
             Console.Error.WriteLine("No modules to run. Run 'list-modules' to see available ids.");
+            return 1;
+        }
+
+        // Lab-gated like --content-extraction/--carve-unallocated: lifting the hashing cap is a
+        // deliberate lab-bench decision, never something an on-scene pass should do by accident.
+        if (hashAll && !lab)
+        {
+            Console.Error.WriteLine("--hash-all requires --lab (lifting the per-file hashing cap is Lab-Mode-only).");
             return 1;
         }
 
@@ -461,7 +480,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             carveFreeSpaceOnly: carveFreeSpaceOnly, templateId: resolvedTemplate?.Id, externalIp: externalIp,
             noiseClassifier: ForenSight.Modules.Analyzers.NoiseClassifier.Classify,
             staleBefore: sinceDays is > 0 ? DateTimeOffset.UtcNow.AddDays(-sinceDays.Value) : null,
-            reportFactCap: reportFactCap);
+            reportFactCap: reportFactCap,
+            hashAll: hashAll);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

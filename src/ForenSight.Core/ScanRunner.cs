@@ -67,14 +67,15 @@ public static class ScanRunner
         bool externalIp = false,
         NoiseClassifierDelegate? noiseClassifier = null,
         DateTimeOffset? staleBefore = null,
-        int reportFactCap = ReportBudget.DefaultPerSubArtifactCap)
+        int reportFactCap = ReportBudget.DefaultPerSubArtifactCap,
+        bool hashAll = false)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -110,7 +111,8 @@ public static class ScanRunner
         // which is the default (Gateway #19 §5 Q3: a default-on age filter would silently change what
         // every scan reports).
         DateTimeOffset? staleBefore = null,
-        int reportFactCap = ReportBudget.DefaultPerSubArtifactCap)
+        int reportFactCap = ReportBudget.DefaultPerSubArtifactCap,
+        bool hashAll = false)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -203,6 +205,7 @@ public static class ScanRunner
                 ContentExtractionEnabled = contentExtraction,
                 CarveUnallocatedOptIn = carveUnallocated,
                 CarveFreeSpaceOnly = carveFreeSpaceOnly,
+                HashAllOptIn = hashAll,
                 RecoverFileVaultSnapshotsOptIn = recoverFileVaultSnapshots,
             };
 

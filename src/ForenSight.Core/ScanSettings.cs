@@ -30,6 +30,16 @@ public static class ScanSettings
                 : Off("Lab Mode (heavy analysis)",
                     "Live Triage only — fast metadata, hashing and high-value-directory work. No heavy analysis stage was available to run."),
 
+            (context.HashAllOptIn, context.LabMode) switch
+            {
+                (true, true) => On("Uncapped file hashing (--hash-all)",
+                    "The 500MB per-file cap on collection-time hashing was lifted for this run, so a promoted candidate was hashed whatever its size. This widens the SIZE limit only — the set of files eligible for hashing is still exactly those a loaded known-bad hashset promoted, never every file on the target."),
+                (true, false) => Inert("Uncapped file hashing (--hash-all)",
+                    "The flag was accepted but is inert outside Lab Mode. The 500MB Live Triage per-file hashing cap remained in force; any candidate larger than that was NOT read, and each one is named in the footprint log."),
+                (false, _) => Off("Uncapped file hashing (--hash-all)",
+                    "NOT enabled. The 500MB Live Triage per-file hashing cap was in force, so any promoted candidate larger than that was NOT hashed and therefore could not be matched against any loaded hashset. Each skipped file is named individually in the footprint log — a file's absence from the hash results is NOT evidence that it failed to match."),
+            },
+
             context.EncryptionFileTriageEnabled
                 ? On("Encrypted-file triage (EFS bit, archive encryption bit, entropy)",
                     "The File Category walk additionally read the EFS/encryption attribute, the archive encryption bit, and the Shannon entropy of its unclassified large residue.")

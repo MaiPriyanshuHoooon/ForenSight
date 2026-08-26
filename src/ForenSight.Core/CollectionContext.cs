@@ -104,6 +104,12 @@ public sealed class CollectionContext
     /// into <see cref="LabMode"/> — mirrors <see cref="CaptureRamOptIn"/> (CLI <c>--recover-filevault-snapshots</c>).</summary>
     public bool RecoverFileVaultSnapshotsOptIn { get; init; }
 
+    /// <summary>Opt-in for Lab-Mode uncapped hashing (docs/gateways/keyword-hash.md §5 #6). OFF by
+    /// default: Live Triage caps a promoted hash read at 500MB so one huge file cannot stall an
+    /// on-scene pass. When true the cap is lifted and every candidate is hashed whatever its size
+    /// (CLI <c>--hash-all</c>, requires <see cref="LabMode"/>).</summary>
+    public bool HashAllOptIn { get; init; }
+
     /// <summary>Per-RUN "already footprint-disclosed this run" set for the §9 OCR sidecar tier's
     /// Gateway #7 M1 binary-hash disclosure (<c>OcrSidecarRunner</c>). Deliberately scoped to ONE
     /// <see cref="CollectionContext"/> (one scan), not a process-static field — a GUI/test harness

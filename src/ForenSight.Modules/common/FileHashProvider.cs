@@ -24,6 +24,11 @@ internal static class FileHashProvider
     // `--hash-all` (gateway §5 #6) is the intentional escape hatch for anything bigger.
     private const long MaxHashBytes = 500L * 1024 * 1024;
 
+    /// <summary>The per-file cap in force for this run: the Live Triage backstop, or uncapped under
+    /// Lab Mode <c>--hash-all</c>.</summary>
+    private static long CapFor(CollectionContext context) =>
+        context.HashAllOptIn ? long.MaxValue : MaxHashBytes;
+
     /// <summary>
     /// Computes MD5 and SHA256 in a single streamed pass for the candidates that clear the
     /// <see cref="MaxHashBytes"/> cap, and emits one fact per hashed file.
@@ -55,7 +60,7 @@ internal static class FileHashProvider
             if (actualSize is not { } size)
                 continue; // vanished/inaccessible before we ever opened it — skip, never throw
 
-            if (size > MaxHashBytes)
+            if (size > CapFor(context))
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"File Hash: '{path}' ({size:N0} bytes) exceeds the {MaxHashBytes / (1024 * 1024)}MB " +
