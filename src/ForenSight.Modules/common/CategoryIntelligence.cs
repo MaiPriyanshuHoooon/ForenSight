@@ -44,6 +44,12 @@ internal static class CategoryIntelligence
         await SubArtifactRunner.RunAsync(moduleId, context, facts, VirtualMachineCollector.InventorySubArtifact,
             () => Task.FromResult(VirtualMachineCollector.Collect(moduleId, walkFacts, context)), ct);
 
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, GamingAccountCollector.SubArtifact,
+            () => Task.FromResult(GamingAccountCollector.Collect(moduleId, context)), ct);
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, MessagingStoreCollector.SubArtifact,
+            () => Task.FromResult(MessagingStoreCollector.Collect(moduleId, context)), ct);
+
         return facts;
     }
 }
