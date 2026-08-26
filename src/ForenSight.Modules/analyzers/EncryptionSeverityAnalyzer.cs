@@ -29,11 +29,24 @@ public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
     {
         var findings = new List<Fact>();
 
+        // Paths a container tool RECORDED having opened (VeraCrypt/TrueCrypt History.xml and
+        // Favorite Volumes.xml, via the File Category intelligence stage). The entropy heuristic
+        // below cannot confirm a container by design — but a high-entropy blob that the container
+        // tool itself lists as a volume it mounted is no longer a guess about that file.
+        var recordedContainers = context.Facts
+            .Where(f => f.SubArtifact == "Encrypted Container History")
+            .Select(f => f.Fields.GetValueOrDefault("volume_path"))
+            .Where(p => !string.IsNullOrEmpty(p))
+            .Select(p => p!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var corroborated = 0;
+
         foreach (var fact in context.Facts)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var finding = Map(fact);
+            var finding = Map(fact, recordedContainers, ref corroborated);
             if (finding is null)
                 continue;
 
@@ -45,12 +58,19 @@ public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
             context.Footprint.Record(FootprintKind.Other, Id,
                 $"Encryption/FDE severity layer: promoted {findings.Count} neutral state fact(s) to scored " +
                 "findings (state→tier lookup; collectors never scored these). Critical-FDE = active FDE / " +
-                "running encryptor; High = EFS/archive-encryption bit; Medium = entropy container heuristic.");
+                "running encryptor; High = EFS/archive-encryption bit; Medium = entropy container heuristic. " +
+                $"{corroborated} entropy candidate(s) were CORROBORATED against a container tool's own recorded " +
+                "volume list and promoted Medium→High. " +
+                (recordedContainers.Count == 0
+                    ? "No VeraCrypt/TrueCrypt volume history was available this run, so NO entropy candidate could be " +
+                      "corroborated either way — an uncorroborated candidate here means 'no history to check against', " +
+                      "not 'checked and found unrelated'."
+                    : $"{recordedContainers.Count} recorded container path(s) were available to check against."));
 
         return Task.FromResult<IReadOnlyList<Fact>>(findings);
     }
 
-    private Fact? Map(Fact fact)
+    private Fact? Map(Fact fact, IReadOnlySet<string> recordedContainers, ref int corroborated)
     {
         switch (fact.SubArtifact)
         {
@@ -78,6 +98,16 @@ public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
                 return Finding(fact, "Encrypted Archive", Severity.High,
                     "Archive header declares its contents encrypted (encryption bit read from header bytes only, " +
                     "never decompressed).");
+
+            // Corroborated first: same artifact, but no longer a heuristic about THIS file.
+            case "Potential Encrypted Container"
+                when fact.Fields.GetValueOrDefault("path") is { } candidatePath && recordedContainers.Contains(candidatePath):
+                corroborated++;
+                return Finding(fact, "Encrypted Container (corroborated by the container tool's own history)", Severity.High,
+                    "High-entropy, sector-multiple, no-magic blob AND this exact path appears in VeraCrypt/TrueCrypt's " +
+                    "own recorded volume list — so the container tool itself records having opened it. The entropy " +
+                    "heuristic alone is probabilistic; this corroboration is not, which is why this is High rather " +
+                    "than Medium. It still says nothing about the CONTENTS, which remain unreadable without the key.");
 
             case "Potential Encrypted Container":
                 return Finding(fact, "Potential Encrypted Container (heuristic — not confirmable)", Severity.Medium,
