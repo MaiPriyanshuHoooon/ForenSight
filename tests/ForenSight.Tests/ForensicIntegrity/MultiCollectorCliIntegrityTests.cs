@@ -121,12 +121,16 @@ public sealed class MultiCollectorCliIntegrityTests : IClassFixture<MultiCollect
     {
         if (_f.Skipped) return;
 
-        // The seeded VirtualBox VMs/real.vmdk yields exactly ONE filecategory fact. Running
+        // The seeded VirtualBox VMs/real.vmdk yields exactly ONE *catalog walk* fact. Running
         // 'crossplatform.filecategory,crossplatform.filecategory' must dedupe to a single run, so
         // that fact appears exactly once — a doubled (un-deduped) run would emit it twice.
+        // Scoped to the walk's own sub-artifact deliberately: the post-walk intelligence stage
+        // also emits a "Virtual Disk Images" header fact for this same path, which is a DIFFERENT
+        // fact about one file, not the duplication this test exists to catch.
         using var doc = JsonDocument.Parse(_f.FactsJsonDupFileCategory);
         var seededVmdkFacts = doc.RootElement.EnumerateArray().Count(f =>
             f.GetProperty("ModuleId").GetString() == "crossplatform.filecategory" &&
+            f.GetProperty("SubArtifact").GetString() == "Virtual Machine Disk Files" &&
             f.GetProperty("Fields").TryGetProperty("path", out var p) &&
             p.GetString() == _f.SeededVmdk);
 

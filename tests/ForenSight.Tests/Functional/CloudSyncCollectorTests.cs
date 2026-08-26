@@ -23,15 +23,10 @@ public sealed class CloudSyncCollectorTests
             Progress = new ProgressBroadcaster(),
             Footprint = footprint,
             SidecarBaseDirectory = home.Path,
+            HomeDirectoryOverride = home.Path,
         };
 
-        var previous = Environment.GetEnvironmentVariable("HOME");
-        try
-        {
-            Environment.SetEnvironmentVariable("HOME", home.Path);
             return (CloudSyncCollector.Collect("test.module", context), footprint);
-        }
-        finally { Environment.SetEnvironmentVariable("HOME", previous); }
     }
 
     /// <summary>

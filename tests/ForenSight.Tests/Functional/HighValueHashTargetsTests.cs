@@ -24,15 +24,10 @@ public sealed class HighValueHashTargetsTests
             Progress = new ProgressBroadcaster(),
             Footprint = footprint,
             SidecarBaseDirectory = home.Path,
+            HomeDirectoryOverride = home.Path,
         };
 
-        var previous = Environment.GetEnvironmentVariable("HOME");
-        try
-        {
-            Environment.SetEnvironmentVariable("HOME", home.Path);
             return (HighValueHashTargets.Resolve("test.module", context, removable ?? Array.Empty<string>()), footprint);
-        }
-        finally { Environment.SetEnvironmentVariable("HOME", previous); }
     }
 
     [Fact]

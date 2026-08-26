@@ -78,15 +78,10 @@ public sealed class TorrentResumeTests
             Progress = new ProgressBroadcaster(),
             Footprint = footprint,
             SidecarBaseDirectory = home.Path,
+            HomeDirectoryOverride = home.Path,
         };
 
-        var previous = Environment.GetEnvironmentVariable("HOME");
-        try
-        {
-            Environment.SetEnvironmentVariable("HOME", home.Path);
             return (TorrentResumeCollector.Collect("test.module", context), footprint);
-        }
-        finally { Environment.SetEnvironmentVariable("HOME", previous); }
     }
 
     [Fact]

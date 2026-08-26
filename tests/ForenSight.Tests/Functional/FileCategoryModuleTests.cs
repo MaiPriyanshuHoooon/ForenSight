@@ -249,7 +249,10 @@ public sealed class FileCategoryModuleTests
         var facts = await new FileCategoryModule().CollectAsync(context, CancellationToken.None);
 
         var cwd = Directory.GetCurrentDirectory();
-        foreach (var path in facts.Select(f => f.Fields["path"]!))
+        // Only walk-produced facts carry a path. The post-walk intelligence stage also emits
+        // account, torrent and posture facts that legitimately have none, so this filters rather
+        // than indexing — the claim under test is about the paths the walk DID produce.
+        foreach (var path in facts.Select(f => f.Fields.GetValueOrDefault("path")).Where(p => !string.IsNullOrEmpty(p)).Select(p => p!))
         {
             Assert.True(Path.IsPathFullyQualified(path), $"catalog walk produced a relative path: '{path}'");
             Assert.False(path.StartsWith(cwd, StringComparison.Ordinal), $"catalog walk crawled its own working directory: '{path}'");

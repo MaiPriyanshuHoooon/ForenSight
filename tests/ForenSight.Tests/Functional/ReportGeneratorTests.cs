@@ -116,12 +116,13 @@ public sealed class ReportGeneratorTests
     {
         var settings = ScanSettings.Describe(SampleContext());
 
-        Assert.Equal(12, settings.Count);
+        Assert.Equal(13, settings.Count); // 13th is the --hash-all per-file cap row
         Assert.All(settings, s => Assert.False(string.IsNullOrWhiteSpace(s.Name)));
         Assert.All(settings, s => Assert.False(string.IsNullOrWhiteSpace(s.Note)));
         Assert.Contains(settings, s => s.Name.Contains("Lab Mode", StringComparison.Ordinal));
         Assert.Contains(settings, s => s.Name.Contains("BitLocker", StringComparison.Ordinal));
         Assert.Contains(settings, s => s.Name.Contains("RAM capture", StringComparison.Ordinal));
+        Assert.Contains(settings, s => s.Name.Contains("Uncapped file hashing", StringComparison.Ordinal));
 
         var exif = Assert.Single(settings, s => s.Name.Contains("EXIF", StringComparison.Ordinal));
         Assert.Equal(ScanSettings.StateOn, exif.State);
@@ -171,7 +172,7 @@ public sealed class ReportGeneratorTests
         Assert.Equal(7, meta.GetProperty("Hits").GetInt64());
         Assert.Equal("/tmp/target", meta.GetProperty("TargetPath").GetString());
         Assert.Equal("quick-triage", meta.GetProperty("ScanTemplateId").GetString());
-        Assert.Equal(12, meta.GetProperty("Settings").GetArrayLength());
+        Assert.Equal(13, meta.GetProperty("Settings").GetArrayLength()); // 13th is the --hash-all per-file cap row
         Assert.Equal(ScanSettings.StateOff, meta.GetProperty("Settings")[0].GetProperty("State").GetString());
     }
 

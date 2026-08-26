@@ -30,8 +30,10 @@ internal static class BrowserHomes
 
     public static IReadOnlyList<string> ResolveHomeDirectories(string moduleId, CollectionContext context)
     {
-        var current = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var elevated = Environment.IsPrivilegedProcess;
+        var current = context.HomeDirectoryOverride ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        // An explicit override means "these are the homes" — never widen it by enumerating the
+        // real host's other users, which would silently escape the caller's chosen scope.
+        var elevated = Environment.IsPrivilegedProcess && context.HomeDirectoryOverride is null;
 
         // Caller-agnostic wording (not "Browser profile discovery") — this same call now backs
         // File Category Scanner's home-rooted rules too, and the footprint log must describe

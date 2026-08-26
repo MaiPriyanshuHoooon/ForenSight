@@ -104,6 +104,17 @@ public sealed class CollectionContext
     /// into <see cref="LabMode"/> — mirrors <see cref="CaptureRamOptIn"/> (CLI <c>--recover-filevault-snapshots</c>).</summary>
     public bool RecoverFileVaultSnapshotsOptIn { get; init; }
 
+    /// <summary>Home directory to resolve user-rooted artifacts under, instead of the live
+    /// process's own. Null (the default) means "use the real host", which is what every shipped
+    /// entry point does — there is no CLI or GUI switch for this.
+    ///
+    /// It exists because the alternative is worse: a test that wants a synthetic home has to
+    /// mutate the process-global HOME environment variable, and xUnit runs classes in parallel, so
+    /// that races every other test reading the real home. That is not hypothetical — it produced
+    /// intermittent failures in three unrelated real-host tests. An explicit field keeps each scan
+    /// hermetic instead.</summary>
+    public string? HomeDirectoryOverride { get; init; }
+
     /// <summary>Opt-in for Lab-Mode uncapped hashing (docs/gateways/keyword-hash.md §5 #6). OFF by
     /// default: Live Triage caps a promoted hash read at 500MB so one huge file cannot stall an
     /// on-scene pass. When true the cap is lifted and every candidate is hashed whatever its size

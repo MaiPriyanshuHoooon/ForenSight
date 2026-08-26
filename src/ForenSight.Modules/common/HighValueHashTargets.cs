@@ -95,7 +95,9 @@ internal static class HighValueHashTargets
                      Environment.SpecialFolder.DesktopDirectory,
                  })
         {
-            var resolved = Environment.GetFolderPath(folder);
+            var resolved = context.HomeDirectoryOverride is { } home
+                ? (folder == Environment.SpecialFolder.UserProfile ? home : Path.Combine(home, "Desktop"))
+                : Environment.GetFolderPath(folder);
             if (string.IsNullOrEmpty(resolved))
                 continue;
             if (folder == Environment.SpecialFolder.UserProfile)

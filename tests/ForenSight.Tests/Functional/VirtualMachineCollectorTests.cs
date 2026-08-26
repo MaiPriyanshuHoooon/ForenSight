@@ -24,15 +24,10 @@ public sealed class VirtualMachineCollectorTests
             Progress = new ProgressBroadcaster(),
             Footprint = footprint,
             SidecarBaseDirectory = home.Path,
+            HomeDirectoryOverride = home.Path,
         };
 
-        var previous = Environment.GetEnvironmentVariable("HOME");
-        try
-        {
-            Environment.SetEnvironmentVariable("HOME", home.Path);
             return (VirtualMachineCollector.Collect("test.module", walkFacts ?? Array.Empty<Fact>(), context), footprint);
-        }
-        finally { Environment.SetEnvironmentVariable("HOME", previous); }
     }
 
     private static Fact DiskWalkFact(string path) =>
