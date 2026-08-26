@@ -29,6 +29,9 @@ internal static class CategoryIntelligence
         await SubArtifactRunner.RunAsync(moduleId, context, facts, TorrentResumeCollector.SubArtifact,
             () => Task.FromResult(TorrentResumeCollector.Collect(moduleId, context)), ct);
 
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, CloudSyncCollector.AccountSubArtifact,
+            () => Task.FromResult(CloudSyncCollector.Collect(moduleId, context)), ct);
+
         return facts;
     }
 }
