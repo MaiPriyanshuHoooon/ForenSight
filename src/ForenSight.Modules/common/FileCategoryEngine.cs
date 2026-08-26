@@ -472,7 +472,7 @@ internal static class FileCategoryEngine
     };
 
     // ---- removable/external volume discovery -------------------------------------------------
-    private static IEnumerable<string> ResolveRemovableRoots(HostOs hostOs)
+    internal static IEnumerable<string> ResolveRemovableRoots(HostOs hostOs)
     {
         // ponytail: DriveInfo.DriveType is well-known unreliable for "is this actually
         // removable/external media" on macOS/Linux — a USB/Thunderbolt external disk normally

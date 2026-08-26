@@ -86,12 +86,22 @@ public sealed class FileCategoryModule : ICollectorModule
 
         if (knownBad.AnySetLoaded)
         {
+            // Beyond the catalog's own matches, sweep the directories an investigator looks in
+            // first. A dropper in Downloads matches no wallet/VPN/P2P rule, so before this the one
+            // place that matters most in a malware or fraud case was invisible to the hash tier.
+            var highValue = HighValueHashTargets.Resolve(Id, context,
+                FileCategoryEngine.ResolveRemovableRoots(context.HostOs).ToList());
+
             var candidates = categoryMatches
                 .Select(f => (
                     Path: f.Fields.GetValueOrDefault("path"),
                     Size: long.TryParse(f.Fields.GetValueOrDefault("size_bytes"), out var s) ? s : (long?)null))
                 .Where(c => c.Path is not null)
                 .Select(c => (Path: c.Path!, Size: c.Size))
+                .Concat(highValue)
+                // The same file can be both a category match and a Downloads resident; hashing it
+                // twice would double the read and double the fact.
+                .DistinctBy(c => c.Path, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             if (knownBad.Sizes.Count > 0)
