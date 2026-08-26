@@ -171,6 +171,26 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         // has to distinguish "no address was on the list" from "no list was loaded".
         var distinctAddresses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var watchlistHits = 0;
+
+        // Collectors that already KNOW a field holds wallet addresses publish them explicitly
+        // (Browser Wallet Extensions' eth_addresses/sol_addresses, Wallet Contents' address).
+        // Those are checked directly rather than only through PiiEngine, because PiiEngine
+        // detects Bitcoin and Ethereum shapes only — a Solana or Tron address on a sanctions list
+        // would otherwise be silently excluded from the check while appearing in the report.
+        foreach (var fact in context.Facts)
+        {
+            foreach (var fieldName in ExplicitAddressFields)
+            {
+                if (!fact.Fields.TryGetValue(fieldName, out var value) || string.IsNullOrEmpty(value))
+                    continue;
+                foreach (var address in value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    cryptoFindings.Add((fact, fieldName, new PiiHit(
+                        // Chain is taken from the field name the collector chose; ChainOf's
+                        // Bitcoin/Ethereum forms do not describe these, so they are labelled below.
+                        PiiKind.BitcoinAddress, address, 0, ChecksumValid: false)));
+            }
+        }
+
         foreach (var (source, fieldName, hit) in cryptoFindings)
         {
             distinctAddresses.Add(hit.MatchedValue);
@@ -187,7 +207,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     ["listName"] = match.Value.ListName,
                     ["fieldName"] = fieldName,
                     ["address"] = Truncate(hit.MatchedValue),
-                    ["chain"] = CryptoWatchlist.ChainOf(hit.Kind, hit.MatchedValue),
+                    ["chain"] = ChainLabel(fieldName, hit),
                     ["checksumValid"] = hit.ChecksumValid.ToString(),
                     ["sourceRecoveredFrom"] = RecoveredProvenance(source),
                 },
@@ -339,6 +359,18 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["sourceRecoveredFrom"] = RecoveredProvenance(source),
             },
             severity);
+
+    /// <summary>Fields a collector publishes knowing they hold wallet addresses, semicolon-joined.</summary>
+    private static readonly string[] ExplicitAddressFields = { "eth_addresses", "sol_addresses", "address" };
+
+    /// <summary>Chain for a watchlist hit. A collector that named the field after its chain is
+    /// more authoritative than inferring from the address form.</summary>
+    private static string ChainLabel(string fieldName, PiiHit hit) => fieldName switch
+    {
+        "sol_addresses" => "Solana",
+        "eth_addresses" => "Ethereum / EVM-compatible",
+        _ => CryptoWatchlist.ChainOf(hit.Kind, hit.MatchedValue),
+    };
 
     private Fact BuildPiiFinding(Fact source, string fieldName, PiiHit hit, Severity severity) =>
         new(Id, "PII Hit", FactClassification.ThreatAnomaly,

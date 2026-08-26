@@ -41,6 +41,9 @@ public static class ModuleRegistration
         registry.RegisterAnalyzer(new KeywordHashAnalyzerModule());
         registry.RegisterAnalyzer(new EncryptionSeverityAnalyzer());
         registry.RegisterAnalyzer(new LiveIocAnalyzer());
+        // Registered LAST: it correlates the findings the other analyzers and every collector
+        // produced, so it must see a fully populated store.
+        registry.RegisterAnalyzer(new MachinePostureAnalyzer());
         return registry;
     }
 }
