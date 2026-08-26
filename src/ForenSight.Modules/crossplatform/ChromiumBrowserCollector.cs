@@ -33,7 +33,10 @@ internal static class ChromiumBrowserCollector
     private const string SubTopSites = "Top Sites";
     private const string SubDisclosure = "Recoverability Disclosure";
     private const string SubDeletedHistory = "Deleted History (Recovered)";
-    private const string SubResidue = "Browsing Not In History (Recovered)";
+    // Deliberately NOT "(Recovered)": nothing is recovered here. Every row is an inference from a
+    // site's ABSENCE from the history database, which is circumstantial — unlike
+    // SubDeletedHistory, whose rows are actual deleted records read back out of the store.
+    private const string SubResidue = "Sites Missing From History";
 
     /// <summary>
     /// <see cref="CacheBase"/> is set only where the OS keeps browser cache OUTSIDE the profile
