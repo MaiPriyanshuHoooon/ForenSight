@@ -2,7 +2,12 @@
 
 > **Type:** Planning.md §0.1 Mandatory Gateway Architectural Gate
 > **Module:** `analyzers.networkcorrelation` (proposed, OS-agnostic analyzer — Planning.md §6)
-> **Status:** 📝 DRAFTED 2026-08-26 — awaiting user approval. No code written.
+> **Status:** ❌ **DECLINED 2026-08-26 by the user — this module will NOT be built.** No code was
+> written and none is to be written. The review is retained because its §4 findings are measured
+> facts about the platforms (macOS retains no usable connection log; SSID/BSSID are redacted in the
+> unified log; the persistent stores record join *instants*, not intervals) that are worth not
+> re-discovering. Do not re-open this as a feature request without new evidence that one of those
+> findings has changed.
 > **Ask:** correlate browser artifact timestamps (`created_utc` on cookies, `visit_time_utc` on
 > history, `searched_at_utc` on search terms) against network-presence records (saved Wi-Fi
 > first/last-connected, ARP, IP config) to answer *"which network was this machine on when this
