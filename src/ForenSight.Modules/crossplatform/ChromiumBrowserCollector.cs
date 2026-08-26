@@ -335,7 +335,24 @@ internal static class ChromiumBrowserCollector
         }
         catch (SqliteException)
         {
-            return facts;
+            // A schema variant without urls.last_visit_time must cost the TIMESTAMP, not every
+            // search term in the profile — dropping the whole sub-artifact over one missing column
+            // is indistinguishable from "this user never searched".
+            rows.Clear();
+            using var fallback = conn.CreateCommand();
+            fallback.CommandText = $"SELECT kst.term, u.url FROM keyword_search_terms kst JOIN urls u ON u.id = kst.url_id ORDER BY u.id LIMIT {RowCap};";
+            try
+            {
+                using var reader = fallback.ExecuteReader();
+                while (reader.Read())
+                    rows.Add((reader.IsDBNull(0) ? "" : reader.GetString(0),
+                              reader.IsDBNull(1) ? null : reader.GetString(1),
+                              null));
+            }
+            catch (SqliteException)
+            {
+                return facts;
+            }
         }
 
         foreach (var group in rows.GroupBy(r => r.Term, StringComparer.OrdinalIgnoreCase))
@@ -646,39 +663,90 @@ internal static class ChromiumBrowserCollector
     }
 
     // ---- Sessions/open tabs — directory metadata only (SNSS command parsing deferred) --------
+    /// <summary>
+    /// The tabs that were actually open, parsed out of the profile's SNSS session files (see
+    /// <see cref="SnssSessionParser"/>) — title, URL, which window it sat in, its position in that
+    /// window, whether it was the frontmost tab, and when it was last active.
+    ///
+    /// This replaces the previous file-level listing (which session files exist, how big they are),
+    /// which told an examiner nothing about what the suspect had on screen. Every Session_* file in
+    /// the directory is parsed, not just the newest, so prior sessions are recovered too — each row
+    /// names the file it came from. `Tabs_*` files use the tab-restore service's different command
+    /// numbering and are counted in a disclosure rather than parsed with the wrong table.
+    /// </summary>
     private static IReadOnlyList<Fact> ReadSessionMetadata(string moduleId, string browser, string profileDir)
     {
-        // ponytail: full SNSS command-level parsing (extracting each tab's navigation URL)
-        // is a meaningful binary-format investment beyond this round's "where cheaply
-        // parseable" bar (gateway §"Freely-readable facts"); file-level metadata (which
-        // session files exist, when they last changed) is the cheap slice and is what's
-        // collected here. Upgrade path: SNSS command-stream parser if tab-level URLs become
-        // a real triage need.
         var sessionsDir = System.IO.Path.Combine(profileDir, "Sessions");
         if (!Directory.Exists(sessionsDir))
             return Array.Empty<Fact>();
 
+        List<string> files;
+        try { files = Directory.EnumerateFiles(sessionsDir).Take(RowCap).ToList(); }
+        catch (IOException) { return Array.Empty<Fact>(); }
+
         var facts = new List<Fact>();
-        foreach (var file in Directory.EnumerateFiles(sessionsDir).Take(RowCap))
+        var unparsed = 0;
+        foreach (var file in files)
         {
-            FileInfo info;
-            try { info = new FileInfo(file); }
+            var name = System.IO.Path.GetFileName(file);
+            if (!name.StartsWith("Session_", StringComparison.Ordinal))
+            {
+                unparsed++;
+                continue;
+            }
+
+            DateTime fileWritten;
+            try { fileWritten = new FileInfo(file).LastWriteTimeUtc; }
             catch (IOException) { continue; }
 
+            var tabs = SnssSessionParser.Parse(file);
+            if (tabs.Count == 0)
+            {
+                unparsed++;
+                continue;
+            }
+
+            foreach (var tab in tabs)
+            {
+                facts.Add(new Fact(moduleId, SubSessions, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["browser"] = browser,
+                        ["profile"] = System.IO.Path.GetFileName(profileDir),
+                        ["title"] = tab.Title,
+                        ["url"] = tab.Url,
+                        ["window_group"] = $"window {tab.WindowId}",
+                        ["tab_index"] = tab.TabIndex?.ToString(),
+                        ["is_active"] = tab.IsActive.ToString(),
+                        ["site_category"] = BrowserSemantics.SiteCategory(tab.Url is null ? null : SafeHost(tab.Url)),
+                        ["last_accessed_utc"] = tab.LastActive?.ToString("O"),
+                        ["session_file"] = name,
+                        ["session_file_written_utc"] = fileWritten.ToString("O"),
+                    }));
+                if (facts.Count >= RowCap)
+                    return facts;
+            }
+        }
+
+        if (unparsed > 0)
             facts.Add(new Fact(moduleId, SubSessions, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["browser"] = browser,
                     ["profile"] = System.IO.Path.GetFileName(profileDir),
-                    ["session_file"] = System.IO.Path.GetFileName(file),
-                    ["size_bytes"] = info.Length.ToString(),
-                    ["last_write_utc"] = info.LastWriteTimeUtc.ToString("O"),
+                    ["title"] = "[session files not parsed]",
+                    ["disclosure"] = $"{unparsed} file(s) in this profile's Sessions directory yielded no tabs. " +
+                                     "'Tabs_*' files belong to Chromium's tab-RESTORE service (recently-closed tabs) " +
+                                     "and use a different command numbering than the 'Session_*' format parsed here; " +
+                                     "they are skipped rather than decoded against the wrong table, which would " +
+                                     "produce plausible-looking but wrong URLs. A 'Session_*' file can also yield " +
+                                     "nothing legitimately — an empty or newly-rotated session holds no navigation " +
+                                     "commands yet.",
                 }));
-        }
+
         return facts;
     }
 
-    // ---- Cache — directory-level metadata only, never carved blob content -------------------
     /// <summary>
     /// What the browser cache says the suspect actually FETCHED — the cached request URLs, grouped
     /// by domain, with the document/image/media entries in each called out.

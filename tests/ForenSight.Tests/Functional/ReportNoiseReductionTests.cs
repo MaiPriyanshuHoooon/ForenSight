@@ -55,13 +55,13 @@ public sealed class ReportNoiseReductionTests
             await conn.OpenAsync();
             await Exec(conn,
                 """
-                CREATE TABLE urls (id INTEGER PRIMARY KEY, url LONGVARCHAR);
+                CREATE TABLE urls (id INTEGER PRIMARY KEY, url LONGVARCHAR, last_visit_time INTEGER);
                 CREATE TABLE keyword_search_terms (keyword_id INTEGER NOT NULL, url_id INTEGER NOT NULL,
                     term LONGVARCHAR NOT NULL, normalized_term LONGVARCHAR NOT NULL);
-                INSERT INTO urls VALUES (10, 'https://g.example/?q=youtube&s=first');
-                INSERT INTO urls VALUES (11, 'https://g.example/?q=youtube&s=second');
-                INSERT INTO urls VALUES (12, 'https://g.example/?q=youtube&s=third');
-                INSERT INTO urls VALUES (20, 'https://g.example/?q=sejda');
+                INSERT INTO urls VALUES (10, 'https://g.example/?q=youtube&s=first', 13350000000000000);
+                INSERT INTO urls VALUES (11, 'https://g.example/?q=youtube&s=second', 13350000000000001);
+                INSERT INTO urls VALUES (12, 'https://g.example/?q=youtube&s=third', 13350000000000002);
+                INSERT INTO urls VALUES (20, 'https://g.example/?q=sejda', 13350000000000003);
                 INSERT INTO keyword_search_terms VALUES (2, 12, 'youtube', 'youtube');
                 INSERT INTO keyword_search_terms VALUES (2, 10, 'YouTube', 'youtube');
                 INSERT INTO keyword_search_terms VALUES (2, 11, 'youtube', 'youtube');
@@ -84,6 +84,36 @@ public sealed class ReportNoiseReductionTests
         var sejda = facts.Single(f => f.Fields["term"] == "sejda");
         Assert.Equal("1", sejda.Fields["url_count"]);
         Assert.Null(sejda.Fields["other_urls"]); // a single-URL term gains no expand row
+    }
+
+    /// <summary>A schema variant missing urls.last_visit_time must cost the timestamp only. Losing
+    /// every search term over one absent column looks exactly like a user who never searched.</summary>
+    [Fact]
+    public async Task Search_terms_survive_a_schema_with_no_last_visit_time_column()
+    {
+        using var dir = new TempDirectory();
+        var dbPath = Path.Combine(dir.Path, "History");
+
+        await using (var conn = new SqliteConnection($"Data Source={dbPath}"))
+        {
+            await conn.OpenAsync();
+            await Exec(conn,
+                """
+                CREATE TABLE urls (id INTEGER PRIMARY KEY, url LONGVARCHAR);
+                CREATE TABLE keyword_search_terms (keyword_id INTEGER NOT NULL, url_id INTEGER NOT NULL,
+                    term LONGVARCHAR NOT NULL, normalized_term LONGVARCHAR NOT NULL);
+                INSERT INTO urls VALUES (10, 'https://g.example/?q=vpn');
+                INSERT INTO keyword_search_terms VALUES (2, 10, 'vpn', 'vpn');
+                """);
+        }
+
+        await using var read = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly");
+        await read.OpenAsync();
+        var facts = InvokePrivateReader(typeof(ChromiumBrowserCollector), "ReadSearchTerms", read, "test.module", "Chrome", dir.Path);
+
+        var fact = Assert.Single(facts);
+        Assert.Equal("vpn", fact.Fields["term"]);
+        Assert.Null(fact.Fields["searched_at_utc"]);
     }
 
     [Fact]
