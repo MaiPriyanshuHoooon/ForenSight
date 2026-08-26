@@ -33,6 +33,7 @@ internal static class ChromiumBrowserCollector
     private const string SubTopSites = "Top Sites";
     private const string SubDisclosure = "Recoverability Disclosure";
     private const string SubDeletedHistory = "Deleted History (Recovered)";
+    private const string SubResidue = "Browsing Not In History (Recovered)";
 
     /// <summary>
     /// <see cref="CacheBase"/> is set only where the OS keeps browser cache OUTSIDE the profile
@@ -206,6 +207,10 @@ internal static class ChromiumBrowserCollector
 
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubTopSites,
                     () => ReadTopSitesAsync(historyConn, moduleId, browser, profileDir, scratchDir, context, ct), ct);
+
+                if (context.LabMode)
+                    await SubArtifactRunner.RunAsync(moduleId, context, facts, SubResidue,
+                        () => ReadHistoryResidueAsync(historyConn, moduleId, browser, profileDir, scratchDir, context, ct), ct);
 
                 if (context.LabMode)
                     await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDeletedHistory,
@@ -1045,6 +1050,100 @@ internal static class ChromiumBrowserCollector
     {
         public long Entries, Bytes, Documents, Images, Media, Archives;
         public DateTime MostRecent = DateTime.MinValue;
+    }
+
+    // ---- Browsing not in history (Lab Mode) ---------------------------------------------------
+    /// <summary>
+    /// Browsing the history database no longer contains, recovered from the OTHER stores the
+    /// browser keeps alongside it.
+    ///
+    /// Why this exists: clearing browsing history removes rows from the history database, but the
+    /// browser also records the same sites in its icon store, its most-visited list and its
+    /// address-bar shortcuts, and those are not always cleared with it. Measured on a real host: one
+    /// Chrome profile whose history held only 20 addresses still had icon-store records for banking
+    /// and share-trading sites appearing nowhere in its history, and a Brave profile had 45 such.
+    ///
+    /// It also covers the case that defeats record-level recovery entirely — every browser store on
+    /// that host erases deleted data as it removes it, so nothing survives inside the history file
+    /// itself, yet these sibling stores still hold the evidence.
+    ///
+    /// A site is reported only when its HOST appears nowhere in the history database. Matching on
+    /// the full address instead would flag ordinary rewrites of the same page (tracking parameters
+    /// differ between the two stores), which on the measured host would have produced 357 false
+    /// positives in one profile and 0 real ones.
+    /// </summary>
+    private static async Task<IReadOnlyList<Fact>> ReadHistoryResidueAsync(
+        SqliteConnection historyConn, string moduleId, string browser, string profileDir,
+        string scratchDir, CollectionContext context, CancellationToken ct)
+    {
+        var liveHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var cmd = historyConn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT url FROM urls;";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                if (!reader.IsDBNull(0) && SafeHost(reader.GetString(0)) is { } host)
+                    liveHosts.Add(host);
+        }
+
+        var sources = new (string File, string Query, string Source)[]
+        {
+            ("Favicons", $"SELECT DISTINCT page_url, NULL FROM icon_mapping LIMIT {RowCap};", "site icon store"),
+            ("Top Sites", "SELECT url, title FROM top_sites;", "most-visited list"),
+            ("Shortcuts", "SELECT url, text FROM omni_box_shortcuts;", "address-bar shortcuts"),
+        };
+
+        var facts = new List<Fact>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (file, query, source) in sources)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var conn = await BrowserSqliteAcquisition.OpenAsync(
+                System.IO.Path.Combine(profileDir, file), scratchDir, moduleId, SubResidue, context.Footprint, ct);
+            if (conn is null)
+                continue;
+
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = query;
+            SqliteDataReader reader;
+            try { reader = cmd.ExecuteReader(); }
+            catch (SqliteException) { continue; } // schema variant without this table — skip this source only
+
+            using (reader)
+            {
+                while (reader.Read())
+                {
+                    if (reader.IsDBNull(0))
+                        continue;
+                    var url = reader.GetString(0);
+                    var host = SafeHost(url);
+                    if (host is null || liveHosts.Contains(host))
+                        continue;
+                    if (!seen.Add(host + " " + url))
+                        continue;
+
+                    facts.Add(new Fact(moduleId, SubResidue, FactClassification.SystemContextMetric,
+                        new Dictionary<string, string?>
+                        {
+                            ["browser"] = browser,
+                            ["profile"] = System.IO.Path.GetFileName(profileDir),
+                            ["host"] = host,
+                            ["url"] = url,
+                            ["site_category"] = BrowserSemantics.SiteCategory(host),
+                            ["typed_text"] = reader.IsDBNull(1) ? null : reader.GetValue(1)?.ToString(),
+                            ["recovered_from"] = source,
+                            ["statement"] = "This site is recorded elsewhere in the browser's own data but does NOT " +
+                                            "appear in its browsing history, which is consistent with the history " +
+                                            "having been cleared while this record was left behind. It is not proof " +
+                                            "of deletion on its own — a site can also be recorded here without a " +
+                                            "history entry. Recorded rather than omitted from the report.",
+                        }));
+                    if (facts.Count >= RowCap)
+                        return facts;
+                }
+            }
+        }
+        return facts;
     }
 
     // ---- Deleted history recovery (Lab Mode only, gateway §5 #8) ----------------------------
