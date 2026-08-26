@@ -421,7 +421,6 @@ internal static class ChromiumBrowserCollector
             }
         }
 
-        var source = ranked.Count > 0 ? "Top Sites database (Chromium's own ranking)" : null;
         if (ranked.Count == 0)
         {
             using var cmd = historyConn.CreateCommand();
@@ -431,7 +430,6 @@ internal static class ChromiumBrowserCollector
             while (reader.Read())
                 if (!reader.IsDBNull(0))
                     ranked.Add((reader.GetString(0), rank++, reader.IsDBNull(1) ? null : reader.GetString(1)));
-            source = "derived from History (top by visit_count) — no Top Sites ranking was available";
         }
 
         // One lookup for the whole shortlist rather than a query per row.
@@ -470,10 +468,6 @@ internal static class ChromiumBrowserCollector
                     ["visit_count"] = stats.ContainsKey(url) ? stat.Visits.ToString() : null,
                     ["typed_count"] = stats.ContainsKey(url) ? stat.Typed.ToString() : null,
                     ["last_visit_utc"] = stat.Last?.ToString("O"),
-                    ["ranking_source"] = source,
-                    ["thumbnail"] = "not stored — modern Chromium's Top Sites database holds no thumbnail " +
-                                    "blob (the legacy 'thumbnails' table with thumbnail/boring_score was removed " +
-                                    "from Chromium and is absent from this profile)",
                 }));
         }
         return facts;
@@ -625,41 +619,198 @@ internal static class ChromiumBrowserCollector
         long.TryParse(value, out var micros) ? BrowserSqliteAcquisition.FromChromeTime(micros) : null;
 
     // ---- Extensions (from Preferences JSON) --------------------------------------------------
+    /// <summary>
+    /// Installed extensions, merged from the two places Chromium splits the information across.
+    ///
+    /// "Secure Preferences" alone is not enough: on a real Brave profile here, 34 of its
+    /// extensions.settings entries exist but 22 carry only an `active_permissions` or `allowlist`
+    /// fragment — no manifest and no state — so a prefs-only reader shows a bare id with a blank
+    /// name and a blank state. The authoritative name/version live in the ON-DISK manifest at
+    /// Extensions/&lt;id&gt;/&lt;version&gt;/manifest.json, which this now reads as the primary source and
+    /// falls back to prefs for.
+    ///
+    /// Manifest names are frequently the i18n placeholder "__MSG_extName__" rather than a literal
+    /// (3 of 11 on-disk extensions here), which must be resolved against
+    /// _locales/&lt;default_locale&gt;/messages.json — otherwise the report shows the placeholder.
+    /// </summary>
     private static IReadOnlyList<Fact> ReadExtensions(string moduleId, string browser, string profileDir)
     {
-        // Chrome writes per-extension settings (manifest, install state, from_webstore) into
-        // "Secure Preferences", not "Preferences" — "Preferences" only carries a thin
-        // extensions.{alerts,pinned_extensions,...} summary with no per-extension settings map.
-        // Fall back to "Preferences" for older/rarer profiles that still keep it there.
+        var onDisk = ReadExtensionManifests(profileDir);
+        var prefs = ReadExtensionPreferences(profileDir);
+
+        var facts = new List<Fact>();
+        foreach (var id in onDisk.Keys.Concat(prefs.Keys).Distinct(StringComparer.Ordinal).Take(RowCap))
+        {
+            onDisk.TryGetValue(id, out var disk);
+            prefs.TryGetValue(id, out var pref);
+            facts.Add(new Fact(moduleId, SubExtensions, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = browser,
+                    ["profile"] = System.IO.Path.GetFileName(profileDir),
+                    ["extension_id"] = id,
+                    ["name"] = disk.Name ?? pref.Name ?? "[name not recorded]",
+                    ["version"] = disk.Version ?? pref.Version,
+                    ["state"] = StateLabel(pref.State, onDisk.ContainsKey(id)),
+                    ["from_webstore"] = pref.FromWebstore,
+                    ["description"] = disk.Description,
+                    ["installed_on_disk"] = (disk.Name is not null || disk.Version is not null).ToString(),
+                }));
+        }
+        return facts;
+    }
+
+    private readonly record struct ExtensionDiskInfo(string? Name, string? Version, string? Description);
+    private readonly record struct ExtensionPrefInfo(string? Name, string? Version, int? State, string? FromWebstore);
+
+    /// <summary>
+    /// Chromium's Extension::State enum. A missing state is NOT the same as disabled — it means the
+    /// profile holds only a settings fragment for this id (a permission or allow-list record left
+    /// behind), which is itself worth stating rather than leaving the column blank.
+    /// </summary>
+    private static string StateLabel(int? state, bool installedOnDisk) => state switch
+    {
+        0 => "Disabled",
+        1 => "Enabled",
+        2 => "Uninstalled (external)",
+        3 => "Enabled (component)",
+        null when installedOnDisk =>
+            "Not recorded — the extension is installed on disk, but this profile stores no enable/disable flag for it",
+        null =>
+            "Not installed — this profile holds only a leftover settings fragment for this id (a permission or " +
+            "allow-list record), with no extension files on disk",
+        _ => $"Unrecognised state code {state}",
+    };
+
+    private static Dictionary<string, ExtensionPrefInfo> ReadExtensionPreferences(string profileDir)
+    {
+        var result = new Dictionary<string, ExtensionPrefInfo>(StringComparer.Ordinal);
+
+        // Chrome writes per-extension settings into "Secure Preferences"; older/rarer profiles keep
+        // them in "Preferences".
         var path = System.IO.Path.Combine(profileDir, "Secure Preferences");
         if (!File.Exists(path))
             path = System.IO.Path.Combine(profileDir, "Preferences");
         if (!File.Exists(path))
-            return Array.Empty<Fact>();
+            return result;
 
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var doc = JsonDocument.Parse(stream);
-        var facts = new List<Fact>();
-        if (doc.RootElement.TryGetProperty("extensions", out var extensions) &&
-            extensions.TryGetProperty("settings", out var settings))
+        try
         {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var doc = JsonDocument.Parse(stream);
+            if (!doc.RootElement.TryGetProperty("extensions", out var extensions) ||
+                !extensions.TryGetProperty("settings", out var settings) ||
+                settings.ValueKind != JsonValueKind.Object)
+                return result;
+
             foreach (var entry in settings.EnumerateObject())
             {
-                var manifest = entry.Value.TryGetProperty("manifest", out var m) ? m : (JsonElement?)null;
-                facts.Add(new Fact(moduleId, SubExtensions, FactClassification.SystemContextMetric,
-                    new Dictionary<string, string?>
-                    {
-                        ["browser"] = browser,
-                        ["profile"] = System.IO.Path.GetFileName(profileDir),
-                        ["extension_id"] = entry.Name,
-                        ["name"] = manifest is { } man ? JsonHelpers.GetString(man, "name") : null,
-                        ["version"] = manifest is { } man2 ? JsonHelpers.GetString(man2, "version") : null,
-                        ["from_webstore"] = JsonHelpers.GetBool(entry.Value, "from_webstore")?.ToString(),
-                        ["state"] = entry.Value.TryGetProperty("state", out var st) ? st.ToString() : null,
-                    }));
+                if (entry.Value.ValueKind != JsonValueKind.Object)
+                    continue;
+                var manifest = entry.Value.TryGetProperty("manifest", out var m) && m.ValueKind == JsonValueKind.Object
+                    ? m
+                    : (JsonElement?)null;
+                int? state = entry.Value.TryGetProperty("state", out var st) && st.TryGetInt32(out var code) ? code : null;
+                result[entry.Name] = new ExtensionPrefInfo(
+                    manifest is { } man ? JsonHelpers.GetString(man, "name") : null,
+                    manifest is { } man2 ? JsonHelpers.GetString(man2, "version") : null,
+                    state,
+                    JsonHelpers.GetBool(entry.Value, "from_webstore")?.ToString());
             }
         }
-        return facts;
+        catch (JsonException) { /* malformed target JSON — degrade to the on-disk manifests alone */ }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return result;
+    }
+
+    private static Dictionary<string, ExtensionDiskInfo> ReadExtensionManifests(string profileDir)
+    {
+        var result = new Dictionary<string, ExtensionDiskInfo>(StringComparer.Ordinal);
+        var root = System.IO.Path.Combine(profileDir, "Extensions");
+        if (!Directory.Exists(root))
+            return result;
+
+        IEnumerable<string> idDirs;
+        try { idDirs = Directory.EnumerateDirectories(root).Take(RowCap); }
+        catch (IOException) { return result; }
+
+        foreach (var idDir in idDirs)
+        {
+            var id = System.IO.Path.GetFileName(idDir);
+            if (id == "Temp")
+                continue;
+
+            string? versionDir;
+            try { versionDir = Directory.EnumerateDirectories(idDir).OrderBy(d => d, StringComparer.Ordinal).LastOrDefault(); }
+            catch (IOException) { continue; }
+            if (versionDir is null)
+                continue;
+
+            var manifestPath = System.IO.Path.Combine(versionDir, "manifest.json");
+            if (!File.Exists(manifestPath))
+                continue;
+
+            try
+            {
+                using var stream = new FileStream(manifestPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var doc = JsonDocument.Parse(stream);
+                var rootEl = doc.RootElement;
+                var locale = JsonHelpers.GetString(rootEl, "default_locale");
+                result[id] = new ExtensionDiskInfo(
+                    ResolveI18n(JsonHelpers.GetString(rootEl, "name"), versionDir, locale),
+                    JsonHelpers.GetString(rootEl, "version"),
+                    ResolveI18n(JsonHelpers.GetString(rootEl, "description"), versionDir, locale));
+            }
+            catch (JsonException) { }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Turns "__MSG_extName__" into the real string from _locales/&lt;locale&gt;/messages.json, whose
+    /// shape is { "extName": { "message": "..." } }. Tries the manifest's declared default_locale
+    /// first, then "en" and "en_US", since a manifest may name a locale whose folder is absent.
+    /// Returns the input unchanged when it is not a placeholder or cannot be resolved — a visible
+    /// "__MSG_..." is more honest than a silently blanked name.
+    /// </summary>
+    private static string? ResolveI18n(string? value, string versionDir, string? defaultLocale)
+    {
+        if (value is null || !value.StartsWith("__MSG_", StringComparison.Ordinal) || !value.EndsWith("__", StringComparison.Ordinal))
+            return value;
+
+        var key = value[6..^2];
+        if (key.Length == 0)
+            return value;
+
+        foreach (var locale in new[] { defaultLocale, "en", "en_US" })
+        {
+            if (string.IsNullOrEmpty(locale))
+                continue;
+            var messages = System.IO.Path.Combine(versionDir, "_locales", locale, "messages.json");
+            if (!File.Exists(messages))
+                continue;
+            try
+            {
+                using var stream = new FileStream(messages, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var doc = JsonDocument.Parse(stream);
+                // Message keys are case-insensitive in the extension i18n system.
+                foreach (var entry in doc.RootElement.EnumerateObject())
+                {
+                    if (!string.Equals(entry.Name, key, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    var message = JsonHelpers.GetString(entry.Value, "message");
+                    if (!string.IsNullOrEmpty(message))
+                        return message;
+                }
+            }
+            catch (JsonException) { }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return value;
     }
 
     // ---- Sessions/open tabs — directory metadata only (SNSS command parsing deferred) --------

@@ -16,8 +16,21 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class BinaryPlist
 {
+    private static bool LooksLikeXml(byte[] data)
+    {
+        var probe = Encoding.ASCII.GetString(data, 0, Math.Min(data.Length, 64)).TrimStart();
+        return probe.StartsWith("<?xml", StringComparison.Ordinal) || probe.StartsWith("<plist", StringComparison.Ordinal);
+    }
+
     public static object? Parse(byte[] data)
     {
+        // Apple ships BOTH plist encodings and the same filename can be either — Safari's
+        // Downloads/Bookmarks/TopSites are binary, while its AppExtensions/WebExtensions
+        // Extensions.plist are XML on a real host. Dispatch on the actual bytes rather than
+        // assuming, so a caller never gets an empty result purely because of the encoding.
+        if (LooksLikeXml(data))
+            return XmlPlist.Parse(data);
+
         if (data.Length < 40 || Encoding.ASCII.GetString(data, 0, 8) != "bplist00")
             throw new InvalidDataException("Not a bplist00 file (bad magic).");
 

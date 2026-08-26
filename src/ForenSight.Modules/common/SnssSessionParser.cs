@@ -88,12 +88,9 @@ internal static class SnssSessionParser
                     selectedTabInWindow[BitConverter.ToInt32(body[..4])] = BitConverter.ToInt32(body[4..8]);
                     break;
                 case 21 when body.Length >= 16:
-                    var ticks = BitConverter.ToInt64(body[8..16]);
-                    if (ticks > 0 && ticks < long.MaxValue / 10)
-                    {
-                        try { lastActiveByTab[BitConverter.ToInt32(body[..4])] = Epoch1601.AddTicks(ticks * 10); }
-                        catch (ArgumentOutOfRangeException) { /* implausible tick count — drop the time, keep the tab */ }
-                    }
+                    var stamp = ToWallClock(BitConverter.ToInt64(body[8..16]));
+                    if (stamp is not null)
+                        lastActiveByTab[BitConverter.ToInt32(body[..4])] = stamp.Value;
                     break;
                 case 6:
                     if (TryParseNavigation(body, out var tabId, out var navIndex, out var url, out var title))
@@ -127,6 +124,26 @@ internal static class SnssSessionParser
         }
 
         return tabs.OrderBy(t => t.WindowId).ThenBy(t => t.TabIndex ?? int.MaxValue).ToList();
+    }
+
+    // A plausible wall-clock last-active time, or null. Older Chromium wrote kCommandLastActiveTime
+    // as base::TimeTicks — a MONOTONIC counter since boot, not an epoch — before switching to
+    // base::Time (microseconds since 1601). The two are indistinguishable by type and only tell
+    // apart by MAGNITUDE: a real 2020s timestamp is ~1.3e16, while a TimeTicks value is machine
+    // uptime, typically 1e10-1e14. Decoding uptime as an epoch produced "1601-01-01T10:54" rows on
+    // this host's 2022 Chrome session files. A value outside the plausible window is not a wall
+    // clock, so no time is reported for that tab rather than a 1601 date that looks like real data.
+    private static readonly DateTimeOffset PlausibleStart = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset PlausibleEnd = new(2100, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private static DateTimeOffset? ToWallClock(long microsecondsSince1601)
+    {
+        if (microsecondsSince1601 <= 0 || microsecondsSince1601 > long.MaxValue / 10)
+            return null;
+        DateTimeOffset value;
+        try { value = Epoch1601.AddTicks(microsecondsSince1601 * 10); }
+        catch (ArgumentOutOfRangeException) { return null; }
+        return value > PlausibleStart && value < PlausibleEnd ? value : null;
     }
 
     /// <summary>Pickle body of command 6. Strings carry an int32 length and are padded out to the

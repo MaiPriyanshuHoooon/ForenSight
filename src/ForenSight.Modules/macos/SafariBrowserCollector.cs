@@ -30,6 +30,7 @@ internal static class SafariBrowserCollector
     private const string SubLogins = "Saved Logins (Metadata)";
     private const string SubSessions = "Open Tabs / Sessions";
     private const string SubCache = "Cache (Metadata)";
+    private const string SubExtensions = "Extensions";
     private const string SubTopSites = "Top Sites";
     private const string SubDisclosure = "Recoverability Disclosure";
     private const string SubDeletedHistory = "Deleted History (Recovered)";
@@ -113,6 +114,9 @@ internal static class SafariBrowserCollector
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubLogins,
             () => Task.FromResult(ReadLogins(moduleId, home)), ct);
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, SubExtensions,
+            () => Task.FromResult(ReadExtensions(moduleId, home, context)), ct);
 
         var containerSafari = Path.Combine(home, "Library", "Containers", "com.apple.Safari", "Data", "Library", "Safari");
         using (var tabsConn = await BrowserSqliteAcquisition.OpenAsync(
@@ -412,6 +416,98 @@ internal static class SafariBrowserCollector
                                      "The timestamp is the store's last write, not any individual field's last use.",
                 }),
         };
+    }
+
+    // ---- Extensions -----------------------------------------------------------------------------
+    /// <summary>
+    /// Safari extensions, from the two Extensions.plist files the Safari container keeps: one for
+    /// legacy App Extensions and one for the modern Web Extensions. Verified on a real host — the
+    /// dictionary key is the extension's bundle identifier with its developer Team ID in
+    /// parentheses, e.g. "de.APPenzeller.PiPifier.PiPifier-Safari-Extension (AW9CBV6SY7)", and each
+    /// value carries Enabled, AddedDate and a WebsiteAccess level describing how much of the user's
+    /// browsing the extension could see.
+    ///
+    /// Safari has no per-extension manifest to read a display name from, so the bundle id IS the
+    /// name; the last dotted component is surfaced separately as the readable label.
+    /// </summary>
+    private static IReadOnlyList<Fact> ReadExtensions(string moduleId, string home, CollectionContext context)
+    {
+        var container = Path.Combine(home, "Library", "Containers", "com.apple.Safari", "Data", "Library", "Safari");
+        var sources = new (string Path, string Kind)[]
+        {
+            (Path.Combine(container, "WebExtensions", "Extensions.plist"), "Web Extension"),
+            (Path.Combine(container, "AppExtensions", "Extensions.plist"), "App Extension"),
+        };
+
+        var facts = new List<Fact>();
+        foreach (var (path, kind) in sources)
+        {
+            var root = ReadPlistDict(path, moduleId, SubExtensions, context);
+            if (root is null)
+                continue;
+
+            foreach (var (bundleId, value) in root)
+            {
+                if (value is not Dictionary<string, object?> entry)
+                    continue;
+
+                var enabled = entry.TryGetValue("Enabled", out var en) ? en : null;
+                facts.Add(new Fact(moduleId, SubExtensions, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["browser"] = "Safari",
+                        ["extension_id"] = bundleId,
+                        ["name"] = ReadableExtensionName(bundleId),
+                        ["state"] = enabled switch
+                        {
+                            true or 1L or 1 => "Enabled",
+                            false or 0L or 0 => "Disabled",
+                            _ => "Not recorded — Safari stores no enabled/disabled flag for this extension",
+                        },
+                        ["kind"] = kind,
+                        ["added_utc"] = PlistDate(entry, "AddedDate")?.ToString("O"),
+                        ["website_access"] = entry.TryGetValue("WebsiteAccess", out var wa) &&
+                                             wa is Dictionary<string, object?> access
+                            ? PlistString(access, "Level")
+                            : null,
+                        ["installed_on_disk"] = "True",
+                    }));
+                if (facts.Count >= RowCap)
+                    return facts;
+            }
+        }
+        return facts;
+    }
+
+    /// <summary>"de.APPenzeller.PiPifier.PiPifier-Safari-Extension (AW9CBV6SY7)" → "PiPifier-Safari-
+    /// Extension". The Team ID suffix and the reverse-DNS prefix are noise in a name column; the
+    /// full identifier is still carried in extension_id.</summary>
+    // Trailing components that name the bundle TYPE rather than the product, so
+    // "com.NeatDownloadManager-Extension.Extension" reads as "NeatDownloadManager" and not "Extension".
+    private static readonly string[] GenericBundleWords =
+        { "extension", "safari-extension", "safariextension", "safariwebextension", "app", "extensions", "macos" };
+
+    private static string ReadableExtensionName(string bundleId)
+    {
+        var withoutTeam = bundleId;
+        var paren = withoutTeam.IndexOf(" (", StringComparison.Ordinal);
+        if (paren > 0)
+            withoutTeam = withoutTeam[..paren];
+
+        var parts = withoutTeam.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = parts.Length - 1; i >= 0; i--)
+        {
+            var part = parts[i];
+            if (GenericBundleWords.Contains(part.ToLowerInvariant()))
+                continue;
+            // "NeatDownloadManager-Extension" -> "NeatDownloadManager"
+            foreach (var word in GenericBundleWords)
+                if (part.EndsWith("-" + word, StringComparison.OrdinalIgnoreCase))
+                    part = part[..^(word.Length + 1)];
+            if (part.Length > 0)
+                return part;
+        }
+        return bundleId;
     }
 
     // ---- Saved logins ---------------------------------------------------------------------------
