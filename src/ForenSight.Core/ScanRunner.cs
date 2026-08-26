@@ -423,7 +423,7 @@ public static class ScanRunner
     // Planning.md §4 honest-footprint disclosure: merely RUNNING the tool marks the machine it runs
     // on, and that cannot be avoided without writing to the target. Recorded on every scan from the
     // one path both the CLI and GUI share, so no entry point can omit it.
-    private static void RecordSelfExecutionFootprint(FootprintLog footprint, string target)
+    internal static void RecordSelfExecutionFootprint(FootprintLog footprint, string target)
     {
         var detail = HostOsDetector.Current == HostOs.Windows
             ? "ForenSight's own execution leaves traces on the machine it executes on. These are caused by " +
@@ -459,8 +459,40 @@ public static class ScanRunner
               "evidence — a live on-scene triage — they are on the evidence, and this paragraph is the " +
               "disclosure of that fact. When the target is an attached/mounted volume, they are on the " +
               "examiner's own workstation instead."
+            : HostOsDetector.Current == HostOs.MacOS
+            ? "ForenSight's own execution leaves traces on the machine it executes on. These are caused by " +
+              "macOS recording that a program ran, NOT by anything this tool writes, and they cannot be " +
+              "suppressed without modifying the target — which this tool never does. Verified on macOS " +
+              "(Darwin 25.x, Apple Silicon) by a differential census across a full '-m all' scan " +
+              "(2026-08-27): the UNIFIED LOG records this process by name. One full scan produced 717 " +
+              "entries attributed to process 'triage', each carrying the process name, PID, TID and " +
+              "timestamp, emitted through 'libsystem_info.dylib' while resolving user and group " +
+              "identities. They persist in the unified-log ring buffer under '/var/db/diagnostics' and " +
+              "are recoverable afterwards with: log show --predicate 'process == \"triage\"'. Every child " +
+              "process the run spawns (system_profiler, ioreg, diskutil, ps, lsof, arp, networksetup, " +
+              "socketfilterfw, dscl, last, mount, fdesetup, df — each itemised individually below) is " +
+              "recorded the same way under its own name. The census found NO filesystem write outside the " +
+              "report output folder attributable to any collector: the set of files modified during the " +
+              "scan window, minus the set modified during an equal-length control window with no scan " +
+              "running, contained nothing named 'triage' or 'forensight' and nothing attributable to a " +
+              "collector — the remainder was ambient churn from unrelated applications and macOS's own " +
+              "prediction and indexing daemons. The licence anti-rollback high-water mark " +
+              "('.forensight-hwm') is written beside the LICENCE FILE on the tool media, never onto the " +
+              "target — confirmed in the same census. 'com.apple.LaunchServices.QuarantineEventsV2' was " +
+              "NOT modified, because this binary was compiled locally; a copy that arrives carrying a " +
+              "download quarantine xattr WOULD add a Gatekeeper record on first launch, so distribute the " +
+              "tool on physical media rather than by download if that record matters. NOT VERIFIED, " +
+              "because the census ran unprivileged: '/private/var/db/analyticsd/', " +
+              "'/private/var/db/SystemPolicyConfiguration/' (syspolicy/Gatekeeper), '/private/var/log/', " +
+              "and the Data volume's '.Spotlight-V100' and '.fseventsd' stores — note that FSEvents on the " +
+              "volume holding the OUTPUT folder almost certainly records the report files being written " +
+              "there. Those five are gaps in our verification, NOT a claim that they are clean. IMPORTANT: " +
+              "these traces land on the machine this process RUNS on. When that machine is the evidence — " +
+              "a live on-scene triage — they are on the evidence, and this paragraph is the disclosure of " +
+              "that fact. When the target is an attached/mounted volume, they are on the examiner's own " +
+              "workstation instead."
             : $"ForenSight's own execution leaves traces on the machine it executes on. The specific " +
-              $"artifacts have been enumerated by census on Windows and Linux only; no equivalent " +
+              $"artifacts have been enumerated by census on Windows, macOS and Linux only; no equivalent " +
               $"census has been run on {HostOsDetector.Current}, so this entry lists none for this host. " +
               "The ABSENCE of a list here is a gap in our verification, NOT a claim that running the tool " +
               "on this OS leaves no trace — it must never be read as one.";
