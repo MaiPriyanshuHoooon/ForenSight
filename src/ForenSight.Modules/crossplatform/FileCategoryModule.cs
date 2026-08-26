@@ -127,7 +127,12 @@ public sealed class FileCategoryModule : ICollectorModule
             }
         }
 
-        var result = facts.Concat(encryptionFacts).Concat(hashFacts).ToList();
+        // Post-walk intelligence stage: reads each matched application's own state store to turn
+        // "installed" into "used, and here is what for". Layered like the two stages above —
+        // additive only, and individually contained, so one malformed store cannot lose the walk.
+        var intelligenceFacts = await CategoryIntelligence.RunAsync(Id, facts, context, cancellationToken);
+
+        var result = facts.Concat(encryptionFacts).Concat(hashFacts).Concat(intelligenceFacts).ToList();
         var walletDeepParseFacts = await RunWalletDeepParseAsync(facts, context, cancellationToken);
         return walletDeepParseFacts.Count == 0 ? result : result.Concat(walletDeepParseFacts).ToList();
     }
