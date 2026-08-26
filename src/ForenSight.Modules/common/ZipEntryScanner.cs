@@ -82,6 +82,13 @@ internal static class ZipEntryScanner
                     $"declared entries (caps: {MaxEntriesPerArchive} entries / {MaxTotalFilenameBytes / 1024}KB " +
                     $"total filename bytes / {MaxEntryNameLength} chars per name).");
 
+            // Concealment shapes, read from the names alone — no entry is ever decompressed.
+            // The entry-name list itself is already matched against the keyword/regex/PII lists by
+            // the analyzer, which walks every fact field; these three add what a word list cannot
+            // express, because they are about the SHAPE of a name rather than its content.
+            var doubleExtension = names.Where(LooksDoubleExtension).ToList();
+            var nestedArchives = names.Where(n => ArchiveExtensions.Contains(Path.GetExtension(n))).ToList();
+
             return new Fact(moduleId, "Archive Contents", FactClassification.SystemContextMetric, new Dictionary<string, string?>
             {
                 ["path"] = path,
@@ -90,12 +97,54 @@ internal static class ZipEntryScanner
                 ["listed_entry_count"] = names.Count.ToString(),
                 ["entries_truncated"] = truncated.ToString(),
                 ["entries"] = string.Join("\n", names),
+                // "invoice.pdf.exe" — a document-shaped name over an executable extension.
+                ["double_extension_entries"] = doubleExtension.Count > 0 ? string.Join("\n", doubleExtension.Take(50)) : null,
+                ["double_extension_count"] = doubleExtension.Count.ToString(),
+                // An archive inside an archive defeats name-level inspection of its own contents.
+                ["nested_archive_entries"] = nestedArchives.Count > 0 ? string.Join("\n", nestedArchives.Take(50)) : null,
+                ["nested_archive_count"] = nestedArchives.Count.ToString(),
+                ["nested_contents_examined"] = nestedArchives.Count > 0 ? "False" : null,
+                ["nested_note"] = nestedArchives.Count > 0
+                    ? "This archive contains further archive(s). Their entry names were NOT enumerated — nesting is " +
+                      "not descended — so no keyword or filename evidence inside them appears anywhere in this report."
+                    : null,
             });
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
             return null;
         }
+    }
+
+    private static readonly HashSet<string> ArchiveExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".zip", ".rar", ".7z", ".gz", ".bz2", ".xz", ".tar", ".tgz", ".cab", ".arj", ".lzh", ".iso",
+    };
+
+    // Extensions that EXECUTE. A name whose real extension is one of these, carried behind an
+    // inner extension that suggests a document, is a deliberate disguise rather than a coincidence.
+    private static readonly HashSet<string> ExecutableExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".exe", ".scr", ".com", ".bat", ".cmd", ".pif", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
+        ".ps1", ".msi", ".jar", ".lnk", ".app", ".dmg", ".sh", ".hta", ".cpl",
+    };
+
+    private static readonly HashSet<string> DocumentLikeExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".rtf", ".jpg", ".jpeg",
+        ".png", ".gif", ".mp4", ".mp3", ".csv", ".htm", ".html",
+    };
+
+    /// <summary>True for "invoice.pdf.exe": a document-looking inner extension in front of a real
+    /// extension that executes.</summary>
+    private static bool LooksDoubleExtension(string name)
+    {
+        var fileName = Path.GetFileName(name);
+        var outer = Path.GetExtension(fileName);
+        if (!ExecutableExtensions.Contains(outer))
+            return false;
+        var inner = Path.GetExtension(Path.GetFileNameWithoutExtension(fileName));
+        return DocumentLikeExtensions.Contains(inner);
     }
 
     private static long? ReadCentralDirectoryOffset(FileStream stream)

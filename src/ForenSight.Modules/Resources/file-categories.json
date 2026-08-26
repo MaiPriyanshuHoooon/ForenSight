@@ -221,6 +221,93 @@
           "matchType": "path",
           "systemBase": "opt",
           "relativePath": "Exodus"
+        },
+        {
+          "app": "Ledger Live (hardware wallet manager)",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Ledger Live.app"
+        },
+        {
+          "app": "Ledger Live (hardware wallet manager)",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Library/Application Support/Ledger Live"
+        },
+        {
+          "app": "Ledger Live (hardware wallet manager)",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Local/Programs/ledger-live-desktop"
+        },
+        {
+          "app": "Ledger Live (hardware wallet manager)",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/Ledger Live"
+        },
+        {
+          "app": "Ledger Live (hardware wallet manager)",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/Ledger Live"
+        },
+        {
+          "app": "Trezor Suite (hardware wallet manager)",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Trezor Suite.app"
+        },
+        {
+          "app": "Trezor Suite (hardware wallet manager)",
+          "os": "macos",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "Library/Application Support/@trezor/suite-desktop"
+        },
+        {
+          "app": "Trezor Suite (hardware wallet manager)",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/@trezor/suite-desktop"
+        },
+        {
+          "app": "Trezor Suite (hardware wallet manager)",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".config/@trezor/suite-desktop"
+        },
+        {
+          "app": "Sparrow Wallet",
+          "os": "macos",
+          "root": "system",
+          "matchType": "path",
+          "systemBase": "applications",
+          "relativePath": "Sparrow.app"
+        },
+        {
+          "app": "Sparrow Wallet",
+          "os": "windows",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": "AppData/Roaming/Sparrow"
+        },
+        {
+          "app": "Sparrow Wallet",
+          "os": "linux",
+          "root": "home",
+          "matchType": "path",
+          "relativePath": ".sparrow"
         }
       ]
     },
