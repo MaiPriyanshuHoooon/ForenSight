@@ -25,6 +25,8 @@ internal static class SafariBrowserCollector
     private const string SubDownloads = "Downloads";
     private const string SubBookmarks = "Bookmarks";
     private const string SubCookies = "Cookies (Metadata)";
+    private const string SubSearchTerms = "Search Terms";
+    private const string SubAutofill = "Autofill (Metadata)";
     private const string SubTopSites = "Top Sites";
     private const string SubDisclosure = "Recoverability Disclosure";
     private const string SubDeletedHistory = "Deleted History (Recovered)";
@@ -78,6 +80,9 @@ internal static class SafariBrowserCollector
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubHistory,
                     () => Task.FromResult(ReadHistory(historyConn, moduleId)), ct);
 
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSearchTerms,
+                    () => Task.FromResult(ReadSearchTerms(historyConn, moduleId)), ct);
+
                 if (context.LabMode)
                     await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDeletedHistory,
                         () => Task.FromResult(ReadDeletedHistory(historyConn, moduleId, historyDbPath, context.Footprint, ct)), ct);
@@ -99,6 +104,9 @@ internal static class SafariBrowserCollector
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubTopSites,
             () => Task.FromResult(ReadTopSites(moduleId, safariDir, context)), ct);
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, SubAutofill,
+            () => Task.FromResult(ReadAutofill(moduleId, safariDir)), ct);
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
             () => Task.FromResult(ReadCookies(moduleId, home, context)), ct);
@@ -289,6 +297,98 @@ internal static class SafariBrowserCollector
     private static DateTimeOffset? PlistDate(Dictionary<string, object?> dict, string key) =>
         dict.TryGetValue(key, out var v) ? v as DateTimeOffset? : null;
 
+    // ---- Search terms (derived from History.db result URLs) ----------------------------------
+    /// <summary>
+    /// Safari has no keyword_search_terms table — the only record of a search is the result page
+    /// left in History.db — so the term is read back out of the URL's own query string. One row
+    /// per distinct term, matching the Chromium collector's shape, with the term's most recent
+    /// visit as its timestamp.
+    /// </summary>
+    private static IReadOnlyList<Fact> ReadSearchTerms(SqliteConnection conn, string moduleId)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            $"""
+            SELECT hi.url, MAX(hv.visit_time) FROM history_visits hv
+            JOIN history_items hi ON hi.id = hv.history_item
+            GROUP BY hi.url
+            ORDER BY 2 DESC
+            LIMIT {RowCap};
+            """;
+
+        var rows = new List<(string Term, string Engine, string Url, DateTimeOffset? At)>();
+        using (var reader = cmd.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                if (reader.IsDBNull(0))
+                    continue;
+                var url = reader.GetString(0);
+                var (term, engine) = BrowserSemantics.SearchTermFromUrl(url);
+                if (term is null)
+                    continue;
+                rows.Add((term, engine ?? "", url, reader.IsDBNull(1) ? null : SafeMacDate(reader.GetDouble(1))));
+            }
+        }
+
+        var facts = new List<Fact>();
+        foreach (var group in rows.GroupBy(r => r.Term, StringComparer.OrdinalIgnoreCase))
+        {
+            var urls = group.Select(r => r.Url).Distinct(StringComparer.Ordinal).ToList();
+            facts.Add(new Fact(moduleId, SubSearchTerms, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = "Safari",
+                    ["term"] = group.First().Term,
+                    ["searched_at_utc"] = group.Max(r => r.At)?.ToString("O"),
+                    ["engine"] = group.First().Engine,
+                    ["url"] = urls.FirstOrDefault(),
+                    ["url_count"] = urls.Count.ToString(),
+                    ["other_urls"] = urls.Count > 1 ? string.Join("\n", urls.Skip(1).Take(50)) : null,
+                }));
+            if (facts.Count >= RowCap)
+                break;
+        }
+        return facts;
+    }
+
+    // ---- Autofill ('Form Values') --------------------------------------------------------------
+    /// <summary>
+    /// Safari's saved form values live in ~/Library/Safari/Form Values, which — unlike Chromium's
+    /// plaintext `autofill` table — is ENCRYPTED against a Safari keychain item. Verified on a real
+    /// host: the file's first bytes are high-entropy, with no bplist00 header. No field names or
+    /// values are recoverable from it without that key, so rather than emit nothing (which reads
+    /// identically to "this user never used autofill"), the store's EXISTENCE and last-write time
+    /// are reported with the reason its contents are absent.
+    /// </summary>
+    private static IReadOnlyList<Fact> ReadAutofill(string moduleId, string safariDir)
+    {
+        var path = Path.Combine(safariDir, "Form Values");
+        if (!File.Exists(path))
+            return Array.Empty<Fact>();
+
+        var info = new FileInfo(path);
+        return new List<Fact>
+        {
+            new(moduleId, SubAutofill, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = "Safari",
+                    ["field_name"] = "not recoverable — store is encrypted",
+                    ["field_category"] = null,
+                    ["date_last_used_utc"] = info.LastWriteTimeUtc.ToString("O"),
+                    ["store"] = path,
+                    ["size_bytes"] = info.Length.ToString(),
+                    ["disclosure"] = "Safari saved form values EXIST on this host, but 'Form Values' is " +
+                                     "encrypted against a Safari keychain item — no field names, categories or " +
+                                     "values can be read from it, by this tool or any other, without that key. " +
+                                     "Reported as present-but-unreadable rather than omitted, so an empty Safari " +
+                                     "autofill table is never mistaken for a user who never autofilled anything. " +
+                                     "The timestamp is the store's last write, not any individual field's last use.",
+                }),
+        };
+    }
+
     // ---- Cookies.binarycookies (metadata only, §5 #4) ------------------------------------------
     private static IReadOnlyList<Fact> ReadCookies(string moduleId, string home, CollectionContext context)
     {
@@ -328,9 +428,10 @@ internal static class SafariBrowserCollector
                     ["path"] = record.Path,
                     ["created_utc"] = record.CreationUtc?.ToString("O"),
                     ["expires_utc"] = record.ExpiryUtc?.ToString("O"),
+                    ["site_category"] = BrowserSemantics.SiteCategory(record.Url),
+                    ["account_hint"] = BrowserSemantics.AccountHint(record.Name, record.Path),
                     ["secure"] = record.Secure.ToString(),
                     ["http_only"] = record.HttpOnly.ToString(),
-                    ["value"] = "not collected (metadata only)",
                 }));
         }
         return facts;

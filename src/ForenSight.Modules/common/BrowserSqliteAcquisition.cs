@@ -118,6 +118,27 @@ internal static class BrowserSqliteAcquisition
         catch (ArgumentOutOfRangeException) { return null; } // malformed/adversarial value
     }
 
+    /// <summary>
+    /// Chromium's `autofill` table does NOT use the 1601-microsecond epoch the rest of the browser
+    /// stores use — `date_created`/`date_last_used` are written with base::Time::ToTimeT(), i.e.
+    /// UNIX SECONDS. Feeding one of those to <see cref="FromChromeTime"/> yields 1601-01-01 plus a
+    /// few thousand ticks, which is how every autofill row in this report used to be dated.
+    /// Which epoch a given build wrote is decided from the VALUE, not from a Chromium version
+    /// guess: the two ranges are ~7 orders of magnitude apart (a plausible Unix-seconds timestamp
+    /// is ~1.7e9; the same instant in 1601-microseconds is ~1.3e16), so 1e12 separates them with
+    /// enormous margin in both directions — as Unix seconds it is the year 33658, and as
+    /// 1601-microseconds it is 11 days after 1601-01-01.
+    /// </summary>
+    public static DateTimeOffset? FromChromeAutofillTime(long? value)
+    {
+        if (value is null or <= 0)
+            return null;
+        if (value.Value >= 1_000_000_000_000L)
+            return FromChromeTime(value);
+        try { return DateTimeOffset.UnixEpoch.AddSeconds(value.Value); }
+        catch (ArgumentOutOfRangeException) { return null; }
+    }
+
     /// <summary>Firefox epoch (microseconds since 1970-01-01 UTC) → UTC.</summary>
     public static DateTimeOffset? FromFirefoxTime(long? microsecondsSince1970)
     {

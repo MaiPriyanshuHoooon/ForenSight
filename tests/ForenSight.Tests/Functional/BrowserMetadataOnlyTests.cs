@@ -61,7 +61,9 @@ public sealed class BrowserMetadataOnlyTests
         var fact = Assert.Single(facts);
         AssertNoFieldContains(fact, Secret);
         Assert.Equal("example.com", fact.Fields["host"]);
-        Assert.Equal("not collected (metadata only)", fact.Fields["value"]);
+        // The sub-artifact name already says "(Metadata)", so the placeholder column was dropped;
+        // the guarantee under test is that no value column exists to leak into at all.
+        Assert.False(fact.Fields.ContainsKey("value"));
     }
 
     [Fact]
@@ -132,7 +134,9 @@ public sealed class BrowserMetadataOnlyTests
         var fact = Assert.Single(facts);
         AssertNoFieldContains(fact, Secret);
         Assert.Equal(".example.com", fact.Fields["host"]);
-        Assert.Equal("not collected (metadata only)", fact.Fields["value"]);
+        // The sub-artifact name already says "(Metadata)", so the placeholder column was dropped;
+        // the guarantee under test is that no value column exists to leak into at all.
+        Assert.False(fact.Fields.ContainsKey("value"));
     }
 
     private static void AssertNoFieldContains(Fact fact, string secret)

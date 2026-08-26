@@ -309,9 +309,12 @@ internal static class FirefoxBrowserCollector
                     ["created_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
                     // expiry is seconds (not microseconds) since the Unix epoch in Firefox's schema.
                     ["expires_utc"] = reader.IsDBNull(4) ? null : DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(4)).ToString("O"),
+                    ["site_category"] = BrowserSemantics.SiteCategory(reader.IsDBNull(0) ? null : reader.GetString(0)),
+                    ["account_hint"] = BrowserSemantics.AccountHint(
+                        reader.IsDBNull(1) ? null : reader.GetString(1),
+                        reader.IsDBNull(2) ? null : reader.GetString(2)),
                     ["secure"] = reader.IsDBNull(5) ? null : (reader.GetInt64(5) != 0).ToString(),
                     ["http_only"] = reader.IsDBNull(6) ? null : (reader.GetInt64(6) != 0).ToString(),
-                    ["value"] = "not collected (metadata only)",
                 }));
         }
         return facts;
@@ -334,10 +337,10 @@ internal static class FirefoxBrowserCollector
                         ["browser"] = "Firefox",
                         ["profile"] = Path.GetFileName(profileDir),
                         ["field_name"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                        ["field_category"] = BrowserSemantics.AutofillFieldCategory(reader.IsDBNull(0) ? null : reader.GetString(0)),
                         ["times_used"] = reader.IsDBNull(1) ? null : reader.GetInt64(1).ToString(),
                         ["first_used_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))?.ToString("O"),
                         ["last_used_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
-                        ["value"] = "not collected (metadata only)",
                     }));
             }
         }

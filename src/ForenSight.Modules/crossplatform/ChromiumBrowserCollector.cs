@@ -319,13 +319,15 @@ internal static class ChromiumBrowserCollector
     {
         var facts = new List<Fact>();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = $"SELECT kst.term, u.url FROM keyword_search_terms kst JOIN urls u ON u.id = kst.url_id ORDER BY u.id LIMIT {RowCap};";
-        var rows = new List<(string Term, string? Url)>();
+        cmd.CommandText = $"SELECT kst.term, u.url, u.last_visit_time FROM keyword_search_terms kst JOIN urls u ON u.id = kst.url_id ORDER BY u.id LIMIT {RowCap};";
+        var rows = new List<(string Term, string? Url, DateTimeOffset? SearchedAt)>();
         try
         {
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
-                rows.Add((reader.IsDBNull(0) ? "" : reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)));
+                rows.Add((reader.IsDBNull(0) ? "" : reader.GetString(0),
+                          reader.IsDBNull(1) ? null : reader.GetString(1),
+                          BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))));
         }
         catch (SqliteException)
         {
@@ -341,6 +343,10 @@ internal static class ChromiumBrowserCollector
                     ["browser"] = browser,
                     ["profile"] = System.IO.Path.GetFileName(profileDir),
                     ["term"] = group.First().Term,
+                    // keyword_search_terms itself is undated; the time comes from the RESULT URL's
+                    // urls.last_visit_time, so this is when a result page for the term was last
+                    // opened — the closest thing Chromium records to "when the search was run".
+                    ["searched_at_utc"] = group.Max(r => r.SearchedAt)?.ToString("O"),
                     ["url"] = urls.FirstOrDefault(),
                     ["url_count"] = urls.Count.ToString(),
                     ["other_urls"] = urls.Count > 1 ? string.Join("\n", urls.Skip(1).Take(OtherUrlCap)) : null,
@@ -368,9 +374,12 @@ internal static class ChromiumBrowserCollector
                     ["path"] = reader.IsDBNull(2) ? null : reader.GetString(2),
                     ["created_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
                     ["expires_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(4) ? null : reader.GetInt64(4))?.ToString("O"),
+                    ["site_category"] = BrowserSemantics.SiteCategory(reader.IsDBNull(0) ? null : reader.GetString(0)),
+                    ["account_hint"] = BrowserSemantics.AccountHint(
+                        reader.IsDBNull(1) ? null : reader.GetString(1),
+                        reader.IsDBNull(2) ? null : reader.GetString(2)),
                     ["secure"] = reader.IsDBNull(5) ? null : (reader.GetInt64(5) != 0).ToString(),
                     ["http_only"] = reader.IsDBNull(6) ? null : (reader.GetInt64(6) != 0).ToString(),
-                    ["value"] = "not collected (metadata only)",
                 }));
         }
         return facts;
@@ -392,10 +401,10 @@ internal static class ChromiumBrowserCollector
                         ["browser"] = browser,
                         ["profile"] = System.IO.Path.GetFileName(profileDir),
                         ["field_name"] = reader.IsDBNull(0) ? null : reader.GetString(0),
+                        ["field_category"] = BrowserSemantics.AutofillFieldCategory(reader.IsDBNull(0) ? null : reader.GetString(0)),
                         ["times_used"] = reader.IsDBNull(1) ? null : reader.GetInt64(1).ToString(),
-                        ["date_created_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))?.ToString("O"),
-                        ["date_last_used_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
-                        ["value"] = "not collected (metadata only)",
+                        ["date_created_utc"] = BrowserSqliteAcquisition.FromChromeAutofillTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))?.ToString("O"),
+                        ["date_last_used_utc"] = BrowserSqliteAcquisition.FromChromeAutofillTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
                     }));
             }
         }
