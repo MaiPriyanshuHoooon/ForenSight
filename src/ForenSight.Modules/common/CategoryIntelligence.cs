@@ -32,6 +32,15 @@ internal static class CategoryIntelligence
         await SubArtifactRunner.RunAsync(moduleId, context, facts, CloudSyncCollector.AccountSubArtifact,
             () => Task.FromResult(CloudSyncCollector.Collect(moduleId, context)), ct);
 
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, AntiForensicsCollector.ContainerHistorySubArtifact,
+            () => Task.FromResult(AntiForensicsCollector.Collect(moduleId, context)), ct);
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, TorStateCollector.SubArtifact,
+            () => Task.FromResult(TorStateCollector.Collect(moduleId, context)), ct);
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, VpnConfigCollector.SubArtifact,
+            () => Task.FromResult(VpnConfigCollector.Collect(moduleId, context)), ct);
+
         return facts;
     }
 }
