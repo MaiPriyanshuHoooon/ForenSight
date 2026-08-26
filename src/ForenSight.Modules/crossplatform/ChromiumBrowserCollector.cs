@@ -1086,15 +1086,25 @@ internal static class ChromiumBrowserCollector
                     liveHosts.Add(host);
         }
 
+        // Column 2 is a per-source timestamp where the store keeps one. The icon store's
+        // last_updated is when the browser last fetched that site's icon, which happens on a visit,
+        // so it dates the last visit to the site rather than merely proving one happened. Both were
+        // confirmed to hold real dates on a real host. Top Sites keeps no timestamp at all, which
+        // the row states rather than leaving the reader to wonder.
         var sources = new (string File, string Query, string Source)[]
         {
-            ("Favicons", $"SELECT DISTINCT page_url, NULL FROM icon_mapping LIMIT {RowCap};", "site icon store"),
-            ("Top Sites", "SELECT url, title FROM top_sites;", "most-visited list"),
-            ("Shortcuts", "SELECT url, text FROM omni_box_shortcuts;", "address-bar shortcuts"),
+            ("Favicons",
+             $"""
+              SELECT im.page_url, NULL, MAX(MAX(COALESCE(fb.last_updated, 0)), MAX(COALESCE(fb.last_requested, 0)))
+              FROM icon_mapping im JOIN favicon_bitmaps fb ON fb.icon_id = im.icon_id
+              GROUP BY im.page_url LIMIT {RowCap};
+              """,
+             "site icon store"),
+            ("Top Sites", "SELECT url, title, NULL FROM top_sites;", "most-visited list"),
+            ("Shortcuts", $"SELECT url, text, last_access_time FROM omni_box_shortcuts LIMIT {RowCap};", "address-bar shortcuts"),
         };
 
-        var facts = new List<Fact>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var byHost = new Dictionary<string, ResidueHost>(StringComparer.OrdinalIgnoreCase);
         foreach (var (file, query, source) in sources)
         {
             ct.ThrowIfCancellationRequested();
@@ -1117,34 +1127,75 @@ internal static class ChromiumBrowserCollector
                         continue;
                     var url = reader.GetString(0);
                     var host = SafeHost(url);
-                    if (host is null || liveHosts.Contains(host))
-                        continue;
-                    if (!seen.Add(host + " " + url))
+                    if (host is null || liveHosts.Contains(host) || IsNotARealSite(host))
                         continue;
 
-                    facts.Add(new Fact(moduleId, SubResidue, FactClassification.SystemContextMetric,
-                        new Dictionary<string, string?>
-                        {
-                            ["browser"] = browser,
-                            ["profile"] = System.IO.Path.GetFileName(profileDir),
-                            ["host"] = host,
-                            ["url"] = url,
-                            ["site_category"] = BrowserSemantics.SiteCategory(host),
-                            ["typed_text"] = reader.IsDBNull(1) ? null : reader.GetValue(1)?.ToString(),
-                            ["recovered_from"] = source,
-                            ["statement"] = "This site is recorded elsewhere in the browser's own data but does NOT " +
-                                            "appear in its browsing history, which is consistent with the history " +
-                                            "having been cleared while this record was left behind. It is not proof " +
-                                            "of deletion on its own — a site can also be recorded here without a " +
-                                            "history entry. Recorded rather than omitted from the report.",
-                        }));
-                    if (facts.Count >= RowCap)
-                        return facts;
+                    if (!byHost.TryGetValue(host, out var entry))
+                    {
+                        if (byHost.Count >= RowCap)
+                            break;
+                        byHost[host] = entry = new ResidueHost();
+                    }
+                    entry.Urls.Add(url);
+                    entry.Sources.Add(source);
+                    if (!reader.IsDBNull(1) && reader.GetValue(1)?.ToString() is { Length: > 0 } typed)
+                        entry.TypedText.Add(typed);
+
+                    var seenAt = reader.FieldCount > 2 && !reader.IsDBNull(2)
+                        ? BrowserSqliteAcquisition.FromChromeTime(reader.GetInt64(2))
+                        : null;
+                    if (seenAt is not null && (entry.LastSeen is null || seenAt > entry.LastSeen))
+                        entry.LastSeen = seenAt;
                 }
             }
         }
-        return facts;
+
+        return byHost.OrderByDescending(h => h.Value.Urls.Count).Select(pair => new Fact(
+            moduleId, SubResidue, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["browser"] = browser,
+                ["profile"] = System.IO.Path.GetFileName(profileDir),
+                ["host"] = pair.Key,
+                ["site_category"] = BrowserSemantics.SiteCategory(pair.Key),
+                ["page_count"] = pair.Value.Urls.Count.ToString(),
+                ["last_seen_utc"] = pair.Value.LastSeen?.ToString("O"),
+                ["timestamp_note"] = pair.Value.LastSeen is null
+                    ? "No date is available for this site — the record it was recovered from does not carry one."
+                    : "This is when the browser last recorded activity for this site outside its history, which " +
+                      "dates the visit but is not the visit time itself.",
+                ["url"] = pair.Value.Urls.First(),
+                ["other_urls"] = pair.Value.Urls.Count > 1
+                    ? string.Join("\n", pair.Value.Urls.Skip(1).Take(OtherUrlCap))
+                    : null,
+                ["typed_text"] = pair.Value.TypedText.Count > 0 ? string.Join(", ", pair.Value.TypedText.Take(20)) : null,
+                ["recovered_from"] = string.Join(", ", pair.Value.Sources),
+                ["statement"] = "This site is recorded elsewhere in the browser's own data but does NOT appear " +
+                                "in its browsing history, which is consistent with the history having been cleared " +
+                                "while this record was left behind. It is not proof of deletion on its own — a site " +
+                                "can also be recorded here without ever having had a history entry. Recorded rather " +
+                                "than omitted from the report.",
+            })).ToList();
     }
+
+    private sealed class ResidueHost
+    {
+        public readonly HashSet<string> Urls = new(StringComparer.Ordinal);
+        public readonly SortedSet<string> Sources = new(StringComparer.Ordinal);
+        public readonly SortedSet<string> TypedText = new(StringComparer.OrdinalIgnoreCase);
+        public DateTimeOffset? LastSeen;
+    }
+
+    /// <summary>
+    /// Hosts that are browser bookkeeping rather than a site anyone visited. Brave fills its icon
+    /// store with "&lt;uuid&gt;.invalid" placeholder mappings — 34 of the first 64 rows this collector
+    /// produced on a real host were those, i.e. more than half the output was noise. `.invalid` is
+    /// reserved by RFC 2606 and can never resolve, so nothing real is lost by dropping it.
+    /// </summary>
+    private static bool IsNotARealSite(string host) =>
+        host.EndsWith(".invalid", StringComparison.OrdinalIgnoreCase) ||
+        host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase) ||
+        host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
 
     // ---- Deleted history recovery (Lab Mode only, gateway §5 #8) ----------------------------
     private static IReadOnlyList<Fact> ReadDeletedHistory(
