@@ -283,7 +283,7 @@ internal static class ChromiumBrowserCollector
     {
         var facts = new List<Fact>();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = $"SELECT target_path, tab_url, start_time, end_time, received_bytes, total_bytes, danger_type, state FROM downloads LIMIT {RowCap};";
+        cmd.CommandText = $"SELECT target_path, tab_url, start_time, end_time, received_bytes, total_bytes FROM downloads LIMIT {RowCap};";
         try
         {
             using var reader = cmd.ExecuteReader();
@@ -300,8 +300,6 @@ internal static class ChromiumBrowserCollector
                         ["end_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
                         ["received_bytes"] = reader.IsDBNull(4) ? null : reader.GetInt64(4).ToString(),
                         ["total_bytes"] = reader.IsDBNull(5) ? null : reader.GetInt64(5).ToString(),
-                        ["danger_type"] = reader.IsDBNull(6) ? null : reader.GetInt64(6).ToString(),
-                        ["state"] = reader.IsDBNull(7) ? null : reader.GetInt64(7).ToString(),
                     }));
             }
         }

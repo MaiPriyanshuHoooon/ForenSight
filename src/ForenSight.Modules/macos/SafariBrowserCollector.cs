@@ -40,7 +40,6 @@ internal static class SafariBrowserCollector
 
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var safariDir = Path.Combine(home, "Library", "Safari");
-        var cookiesDir = Path.Combine(home, "Library", "Cookies");
 
         var facts = new List<Fact>();
         var anyData = false;
@@ -102,7 +101,7 @@ internal static class SafariBrowserCollector
             () => Task.FromResult(ReadTopSites(moduleId, safariDir, context)), ct);
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
-            () => Task.FromResult(ReadCookies(moduleId, cookiesDir, context)), ct);
+            () => Task.FromResult(ReadCookies(moduleId, home, context)), ct);
 
         if (!context.LabMode && (anyData || facts.Count > 0))
             facts.Add(DisclosureFact(moduleId));
@@ -291,10 +290,17 @@ internal static class SafariBrowserCollector
         dict.TryGetValue(key, out var v) ? v as DateTimeOffset? : null;
 
     // ---- Cookies.binarycookies (metadata only, §5 #4) ------------------------------------------
-    private static IReadOnlyList<Fact> ReadCookies(string moduleId, string cookiesDir, CollectionContext context)
+    private static IReadOnlyList<Fact> ReadCookies(string moduleId, string home, CollectionContext context)
     {
-        var path = Path.Combine(cookiesDir, "Cookies.binarycookies");
-        if (!File.Exists(path))
+        // Sandboxed Safari (macOS 10.14+) keeps its cookie jar inside its container; the legacy
+        // ~/Library/Cookies survives as an EMPTY directory, so reading only that returned zero
+        // cookies on every modern Mac — indistinguishable from a Mac with no cookies.
+        var path = new[]
+        {
+            Path.Combine(home, "Library", "Containers", "com.apple.Safari", "Data", "Library", "Cookies", "Cookies.binarycookies"),
+            Path.Combine(home, "Library", "Cookies", "Cookies.binarycookies"),
+        }.FirstOrDefault(File.Exists);
+        if (path is null)
             return Array.Empty<Fact>();
 
         byte[] bytes;
