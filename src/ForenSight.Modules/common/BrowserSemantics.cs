@@ -33,6 +33,34 @@ internal static class BrowserSemantics
         ("Media / Streaming", new[] { "youtube", "netflix", "spotify", "hulu", "disneyplus", "primevideo", "hotstar", "soundcloud", "vimeo", "dailymotion" }),
     };
 
+    private static readonly HashSet<string> DocumentExt = new(StringComparer.OrdinalIgnoreCase)
+        { ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".rtf", ".csv", ".txt", ".epub" };
+    private static readonly HashSet<string> ImageExt = new(StringComparer.OrdinalIgnoreCase)
+        { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic", ".tif", ".tiff", ".svg", ".avif", ".ico" };
+    private static readonly HashSet<string> MediaExt = new(StringComparer.OrdinalIgnoreCase)
+        { ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg" };
+    private static readonly HashSet<string> ArchiveExt = new(StringComparer.OrdinalIgnoreCase)
+        { ".zip", ".rar", ".7z", ".tar", ".gz", ".dmg", ".iso", ".exe", ".msi", ".pkg", ".apk" };
+
+    /// <summary>
+    /// "Document" / "Image" / "Media" / "Archive or installer" for a cached URL, from its path
+    /// extension — the only classifier available without reading the response body, which this tool
+    /// deliberately does not do for cache entries. Null for ordinary page/script/style traffic.
+    /// </summary>
+    public static string? UrlContentKind(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return null;
+        var ext = Path.GetExtension(uri.AbsolutePath);
+        if (ext.Length is 0 or > 6)
+            return null;
+        if (DocumentExt.Contains(ext)) return "Document";
+        if (ImageExt.Contains(ext)) return "Image";
+        if (MediaExt.Contains(ext)) return "Media";
+        if (ArchiveExt.Contains(ext)) return "Archive or installer";
+        return null;
+    }
+
     /// <summary>Category label for a cookie host / site domain; null when nothing matches.</summary>
     public static string? SiteCategory(string? host)
     {

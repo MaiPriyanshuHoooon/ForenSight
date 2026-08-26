@@ -94,7 +94,9 @@ public sealed class BrowserMetadataOnlyTests
         var fact = Assert.Single(facts);
         AssertNoFieldContains(fact, Secret);
         Assert.DoesNotContain("password_value", fact.Fields.Keys);
-        Assert.Equal("True", fact.Fields["username_present"]);
+        // The username is plaintext in the table and is now emitted in full; the PASSWORD is
+        // still never read beyond its length. That split is the whole point of this test.
+        Assert.Equal("alice", fact.Fields["username_value"]);
         Assert.Equal("True", fact.Fields["password_blob_present"]);
     }
 

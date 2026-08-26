@@ -30,6 +30,7 @@ internal static class ChromiumBrowserCollector
     private const string SubExtensions = "Extensions";
     private const string SubSessions = "Open Tabs / Sessions";
     private const string SubCache = "Cache (Metadata)";
+    private const string SubTopSites = "Top Sites";
     private const string SubDisclosure = "Recoverability Disclosure";
     private const string SubDeletedHistory = "Deleted History (Recovered)";
 
@@ -203,6 +204,9 @@ internal static class ChromiumBrowserCollector
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSearchTerms,
                     () => Task.FromResult(ReadSearchTerms(historyConn, moduleId, browser, profileDir)), ct);
 
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubTopSites,
+                    () => ReadTopSitesAsync(historyConn, moduleId, browser, profileDir, scratchDir, context, ct), ct);
+
                 if (context.LabMode)
                     await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDeletedHistory,
                         () => Task.FromResult(ReadDeletedHistory(historyConn, moduleId, browser, profileDir, historyPath, context.Footprint, ct)), ct);
@@ -355,6 +359,112 @@ internal static class ChromiumBrowserCollector
         return facts;
     }
 
+    // ---- Top Sites --------------------------------------------------------------------------
+    /// <summary>
+    /// The most-visited sites Chromium itself ranks, so the report shows the same "where did this
+    /// person actually spend their time" shortlist Safari already had.
+    ///
+    /// Verified against real Chrome and Brave profiles on this host: the modern `Top Sites` DB holds
+    /// ONLY <c>top_sites(url, url_rank, title[, redirects])</c>. It carries NO visit counts, NO
+    /// timestamps, and — despite widely-copied guidance to the contrary — NO thumbnail blobs; the
+    /// old <c>thumbnails(thumbnail, boring_score, ...)</c> table was removed from Chromium years ago
+    /// and does not exist in either profile here. Visit/typed counts and last-visit times are
+    /// therefore JOINED from the History DB's `urls` table, which is where they actually live.
+    ///
+    /// When the ranked table is missing or empty the ranking is derived from History directly
+    /// (top <see cref="TopSitesCap"/> by visit_count), and the row says which of the two it was.
+    /// </summary>
+    private const int TopSitesCap = 20;
+
+    private static async Task<IReadOnlyList<Fact>> ReadTopSitesAsync(
+        SqliteConnection historyConn, string moduleId, string browser, string profileDir,
+        string scratchDir, CollectionContext context, CancellationToken ct)
+    {
+        var ranked = new List<(string Url, long Rank, string? Title)>();
+        using (var topConn = await BrowserSqliteAcquisition.OpenAsync(
+                   System.IO.Path.Combine(profileDir, "Top Sites"), scratchDir, moduleId, SubTopSites, context.Footprint, ct))
+        {
+            if (topConn is not null)
+            {
+                using var cmd = topConn.CreateCommand();
+                cmd.CommandText = $"SELECT url, url_rank, title FROM top_sites ORDER BY url_rank LIMIT {TopSitesCap};";
+                try
+                {
+                    using var reader = cmd.ExecuteReader();
+                    while (reader.Read())
+                        if (!reader.IsDBNull(0))
+                            ranked.Add((reader.GetString(0),
+                                        reader.IsDBNull(1) ? 0 : reader.GetInt64(1),
+                                        reader.IsDBNull(2) ? null : reader.GetString(2)));
+                }
+                catch (SqliteException)
+                {
+                    // Schema older/newer than top_sites(url, url_rank, title) — fall through to History.
+                }
+            }
+        }
+
+        var source = ranked.Count > 0 ? "Top Sites database (Chromium's own ranking)" : null;
+        if (ranked.Count == 0)
+        {
+            using var cmd = historyConn.CreateCommand();
+            cmd.CommandText = $"SELECT url, title FROM urls ORDER BY visit_count DESC LIMIT {TopSitesCap};";
+            using var reader = cmd.ExecuteReader();
+            long rank = 0;
+            while (reader.Read())
+                if (!reader.IsDBNull(0))
+                    ranked.Add((reader.GetString(0), rank++, reader.IsDBNull(1) ? null : reader.GetString(1)));
+            source = "derived from History (top by visit_count) — no Top Sites ranking was available";
+        }
+
+        // One lookup for the whole shortlist rather than a query per row.
+        var stats = new Dictionary<string, (long Visits, long Typed, DateTimeOffset? Last)>(StringComparer.Ordinal);
+        if (ranked.Count > 0)
+        {
+            using var cmd = historyConn.CreateCommand();
+            var names = new List<string>();
+            for (var i = 0; i < ranked.Count; i++)
+            {
+                names.Add($"$u{i}");
+                cmd.Parameters.AddWithValue($"$u{i}", ranked[i].Url);
+            }
+            cmd.CommandText = $"SELECT url, visit_count, typed_count, last_visit_time FROM urls WHERE url IN ({string.Join(",", names)});";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                stats[reader.GetString(0)] = (
+                    reader.IsDBNull(1) ? 0 : reader.GetInt64(1),
+                    reader.IsDBNull(2) ? 0 : reader.GetInt64(2),
+                    BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(3) ? null : reader.GetInt64(3)));
+        }
+
+        var facts = new List<Fact>();
+        foreach (var (url, rank, title) in ranked)
+        {
+            stats.TryGetValue(url, out var stat);
+            facts.Add(new Fact(moduleId, SubTopSites, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = browser,
+                    ["profile"] = System.IO.Path.GetFileName(profileDir),
+                    ["rank"] = (rank + 1).ToString(),
+                    ["url"] = url,
+                    ["title"] = title,
+                    ["site_category"] = BrowserSemantics.SiteCategory(SafeHost(url)),
+                    ["visit_count"] = stats.ContainsKey(url) ? stat.Visits.ToString() : null,
+                    ["typed_count"] = stats.ContainsKey(url) ? stat.Typed.ToString() : null,
+                    ["last_visit_utc"] = stat.Last?.ToString("O"),
+                    ["ranking_source"] = source,
+                    ["thumbnail"] = "not stored — modern Chromium's Top Sites database holds no thumbnail " +
+                                    "blob (the legacy 'thumbnails' table with thumbnail/boring_score was removed " +
+                                    "from Chromium and is absent from this profile)",
+                }));
+        }
+        return facts;
+    }
+
+    private static string? SafeHost(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : null;
+
     // ---- Cookies / Autofill / Logins (metadata only, §5 #4) ---------------------------------
     private static IReadOnlyList<Fact> ReadCookies(SqliteConnection conn, string moduleId, string browser, string profileDir)
     {
@@ -430,7 +540,13 @@ internal static class ChromiumBrowserCollector
                         ["browser"] = browser,
                         ["profile"] = System.IO.Path.GetFileName(profileDir),
                         ["origin_url"] = reader.IsDBNull(0) ? null : reader.GetString(0),
-                        ["username_present"] = (!reader.IsDBNull(1) && reader.GetString(1).Length > 0).ToString(),
+                        // The username is stored in PLAINTEXT in this table — no decryption, no
+                        // keychain/DPAPI call. It is the account identifier an examiner needs to tie
+                        // a site to a person, so the real string is emitted; only the password blob
+                        // stays a presence flag. Disclosed in the footprint, not silently widened.
+                        ["username_value"] = reader.IsDBNull(1) || reader.GetString(1).Length == 0
+                            ? "[empty]"
+                            : reader.GetString(1),
                         ["date_created_utc"] = BrowserSqliteAcquisition.FromChromeTime(reader.IsDBNull(2) ? null : reader.GetInt64(2))?.ToString("O"),
                         ["password_blob_present"] = (!reader.IsDBNull(3) && reader.GetInt64(3) > 0).ToString(),
                     }));
@@ -563,15 +679,25 @@ internal static class ChromiumBrowserCollector
     }
 
     // ---- Cache — directory-level metadata only, never carved blob content -------------------
+    /// <summary>
+    /// What the browser cache says the suspect actually FETCHED — the cached request URLs, grouped
+    /// by domain, with the document/image/media entries in each called out.
+    ///
+    /// This used to emit one row of directory statistics (entry count, total bytes), which told an
+    /// examiner nothing they could act on. Each Simple Cache entry file carries its request URL in
+    /// plaintext in its header (see <see cref="SimpleCacheKey"/>), so the domains are readable for
+    /// the cost of a 20-byte header read per entry. Response BODIES are still never read or carved
+    /// on-scene — the classification is by URL extension only, and is labelled as such.
+    /// </summary>
+    private const int CacheDomainCap = 500;
+
     private static IReadOnlyList<Fact> ReadCacheMetadata(string moduleId, string browser, string profileDir, string? externalCacheDir)
     {
         // externalCacheDir (when set) is the profile-named directory under the OS's real cache
         // root (macOS ~/Library/Caches/<vendor>/<product>/Default, Linux ~/.cache/...) — the
         // SAME shape as profileDir, just rooted differently. Chrome nests actual cache entries
         // one or two levels under THAT: <base>/Cache/Cache_Data/<entries> (Simple Cache, current
-        // format) or <base>/Cache/<entries> (older block-file format). Confirmed against a real
-        // ~27k-entry Cache_Data on this Mac — the base directory itself only ever holds a stray
-        // .DS_Store, never the entries.
+        // format) or <base>/Cache/<entries> (older block-file format).
         var bases = new[] { externalCacheDir, profileDir }.Where(b => b is not null).Cast<string>();
         var candidates = bases.SelectMany(b => new[]
         {
@@ -582,12 +708,11 @@ internal static class ChromiumBrowserCollector
         if (cacheDir is null)
             return Array.Empty<Fact>();
 
-        // A real Simple Cache directory routinely holds tens of thousands of entries (e.g.
-        // ~27k on a normal daily-driver profile) — cap the walk so this stays a Live Triage
-        // "minutes not hours" stat, not an unbounded directory crawl. Beyond the cap the
-        // aggregate is an honest sample, not a full count (RowCap-consistent with every other
-        // sub-artifact's row limit).
-        long entryCount = 0, totalSize = 0;
+        // A real Simple Cache directory routinely holds tens of thousands of entries (58,422 in the
+        // Brave profile on this host) — cap the walk so this stays a Live Triage "minutes not hours"
+        // stat. Beyond the cap the aggregate is an honest sample, not a full count, and says so.
+        var domains = new Dictionary<string, CacheDomainStat>(StringComparer.OrdinalIgnoreCase);
+        long entryCount = 0, totalSize = 0, unreadableKeys = 0;
         var sampled = false;
         DateTime mostRecent = DateTime.MinValue;
         try
@@ -600,10 +725,48 @@ internal static class ChromiumBrowserCollector
                     break;
                 }
                 entryCount++;
-                var info = new FileInfo(file);
-                totalSize += info.Length;
-                if (info.LastWriteTimeUtc > mostRecent)
-                    mostRecent = info.LastWriteTimeUtc;
+
+                long length;
+                DateTime written;
+                try
+                {
+                    var info = new FileInfo(file);
+                    length = info.Length;
+                    written = info.LastWriteTimeUtc;
+                }
+                catch (IOException) { continue; }
+
+                totalSize += length;
+                if (written > mostRecent)
+                    mostRecent = written;
+
+                var url = SimpleCacheKey.ReadUrl(file);
+                var host = url is null ? null : SafeHost(url);
+                if (host is null)
+                {
+                    // Block-file-format cache, an index/journal file, or a key that is not a URL.
+                    unreadableKeys++;
+                    continue;
+                }
+
+                if (!domains.TryGetValue(host, out var stat))
+                {
+                    if (domains.Count >= CacheDomainCap)
+                        continue;
+                    stat = new CacheDomainStat();
+                    domains[host] = stat;
+                }
+                stat.Entries++;
+                stat.Bytes += length;
+                if (written > stat.MostRecent)
+                    stat.MostRecent = written;
+                switch (BrowserSemantics.UrlContentKind(url))
+                {
+                    case "Document": stat.Documents++; break;
+                    case "Image": stat.Images++; break;
+                    case "Media": stat.Media++; break;
+                    case "Archive or installer": stat.Archives++; break;
+                }
             }
         }
         catch (IOException)
@@ -614,19 +777,57 @@ internal static class ChromiumBrowserCollector
         if (entryCount == 0)
             return Array.Empty<Fact>();
 
-        return new List<Fact>
+        var facts = new List<Fact>();
+        foreach (var (host, stat) in domains.OrderByDescending(d => d.Value.Entries))
         {
-            new(moduleId, SubCache, FactClassification.SystemContextMetric,
+            facts.Add(new Fact(moduleId, SubCache, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["browser"] = browser,
                     ["profile"] = System.IO.Path.GetFileName(profileDir),
-                    ["entry_count"] = sampled ? $"{entryCount}+ (sampled)" : entryCount.ToString(),
-                    ["total_size_bytes"] = sampled ? $"{totalSize}+ (sampled)" : totalSize.ToString(),
-                    ["most_recent_write_utc"] = mostRecent == DateTime.MinValue ? null : mostRecent.ToString("O"),
-                    ["note"] = "directory-level metadata only — cache blob content never carved on-scene",
-                }),
-        };
+                    ["domain"] = host,
+                    ["site_category"] = BrowserSemantics.SiteCategory(host),
+                    ["cached_entries"] = stat.Entries.ToString(),
+                    ["documents"] = stat.Documents.ToString(),
+                    ["images"] = stat.Images.ToString(),
+                    ["media"] = stat.Media.ToString(),
+                    ["archives"] = stat.Archives.ToString(),
+                    ["size_bytes"] = stat.Bytes.ToString(),
+                    ["most_recent_write_utc"] = stat.MostRecent == DateTime.MinValue ? null : stat.MostRecent.ToString("O"),
+                }));
+        }
+
+        facts.Add(new Fact(moduleId, SubCache, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["browser"] = browser,
+                ["profile"] = System.IO.Path.GetFileName(profileDir),
+                ["domain"] = "[cache summary]",
+                ["cached_entries"] = sampled ? $"{entryCount}+ (sampled)" : entryCount.ToString(),
+                ["size_bytes"] = sampled ? $"{totalSize}+ (sampled)" : totalSize.ToString(),
+                ["most_recent_write_utc"] = mostRecent == DateTime.MinValue ? null : mostRecent.ToString("O"),
+                ["disclosure"] =
+                    $"{domains.Count} distinct domains recovered from {entryCount - unreadableKeys} readable cache " +
+                    $"entry keys; {unreadableKeys} entries carried no readable URL key (index/journal files, or the " +
+                    "older block-file cache format, which stores keys differently and is not parsed). " +
+                    (sampled
+                        ? $"The walk STOPPED at {RowCap} entries — this directory holds more, so every count here is a " +
+                          "sample of the newest-enumerated entries, not a total. "
+                        : "") +
+                    (domains.Count >= CacheDomainCap
+                        ? $"The domain list also hit its {CacheDomainCap}-domain cap; entries for domains beyond it were " +
+                          "counted in the summary but not listed individually. "
+                        : "") +
+                    "Document/image/media classification is by URL EXTENSION only — cache response bodies are never " +
+                    "read or carved on-scene, so a document served from an extensionless URL is not counted here.",
+            }));
+        return facts;
+    }
+
+    private sealed class CacheDomainStat
+    {
+        public long Entries, Bytes, Documents, Images, Media, Archives;
+        public DateTime MostRecent = DateTime.MinValue;
     }
 
     // ---- Deleted history recovery (Lab Mode only, gateway §5 #8) ----------------------------

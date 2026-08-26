@@ -27,6 +27,9 @@ internal static class SafariBrowserCollector
     private const string SubCookies = "Cookies (Metadata)";
     private const string SubSearchTerms = "Search Terms";
     private const string SubAutofill = "Autofill (Metadata)";
+    private const string SubLogins = "Saved Logins (Metadata)";
+    private const string SubSessions = "Open Tabs / Sessions";
+    private const string SubCache = "Cache (Metadata)";
     private const string SubTopSites = "Top Sites";
     private const string SubDisclosure = "Recoverability Disclosure";
     private const string SubDeletedHistory = "Deleted History (Recovered)";
@@ -107,6 +110,28 @@ internal static class SafariBrowserCollector
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubAutofill,
             () => Task.FromResult(ReadAutofill(moduleId, safariDir)), ct);
+
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, SubLogins,
+            () => Task.FromResult(ReadLogins(moduleId, home)), ct);
+
+        var containerSafari = Path.Combine(home, "Library", "Containers", "com.apple.Safari", "Data", "Library", "Safari");
+        using (var tabsConn = await BrowserSqliteAcquisition.OpenAsync(
+                   Path.Combine(containerSafari, "SafariTabs.db"), scratchDir, moduleId, SubSessions, context.Footprint, ct))
+        {
+            if (tabsConn is not null)
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSessions,
+                    () => Task.FromResult(ReadOpenTabs(tabsConn, moduleId)), ct);
+        }
+
+        var cachePath = Path.Combine(home, "Library", "Containers", "com.apple.Safari", "Data",
+                                     "Library", "Caches", "com.apple.Safari", "Cache.db");
+        using (var cacheConn = await BrowserSqliteAcquisition.OpenAsync(
+                   cachePath, scratchDir, moduleId, SubCache, context.Footprint, ct))
+        {
+            if (cacheConn is not null)
+                await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCache,
+                    () => Task.FromResult(ReadCache(cacheConn, moduleId, home)), ct);
+        }
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
             () => Task.FromResult(ReadCookies(moduleId, home, context)), ct);
@@ -387,6 +412,216 @@ internal static class SafariBrowserCollector
                                      "The timestamp is the store's last write, not any individual field's last use.",
                 }),
         };
+    }
+
+    // ---- Saved logins ---------------------------------------------------------------------------
+    /// <summary>
+    /// Safari keeps saved website credentials in the user's LOGIN KEYCHAIN, not in a file store —
+    /// there is no Safari equivalent of Chromium's `Login Data` table. Verified on a real host:
+    /// ~/Library/Safari and the Safari container hold no credential database of any kind; the only
+    /// candidate is ~/Library/Keychains/login.keychain-db, which is encrypted with the account's
+    /// own login password and cannot be opened without it. (This is materially different from the
+    /// SYSTEM keychain the Wi-Fi-password module unwraps against /private/var/db/SystemKey — that
+    /// key is on disk; this one is not.) Reported as an explicit gap so an empty Safari logins list
+    /// is never read as "this user saved no passwords in Safari".
+    /// </summary>
+    private static IReadOnlyList<Fact> ReadLogins(string moduleId, string home)
+    {
+        var keychain = Path.Combine(home, "Library", "Keychains", "login.keychain-db");
+        if (!File.Exists(keychain))
+            return Array.Empty<Fact>();
+
+        var info = new FileInfo(keychain);
+        return new List<Fact>
+        {
+            new(moduleId, SubLogins, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = "Safari",
+                    ["origin_url"] = "not recoverable — credentials are in the login keychain",
+                    ["username_value"] = "not recoverable — see disclosure",
+                    ["password_blob_present"] = "unknown",
+                    ["store"] = keychain,
+                    ["size_bytes"] = info.Length.ToString(),
+                    ["last_write_utc"] = info.LastWriteTimeUtc.ToString("O"),
+                    ["disclosure"] = "Safari stores saved website logins in the macOS LOGIN KEYCHAIN, not in a " +
+                                     "browser database. That keychain is encrypted with the user account's login " +
+                                     "password, which this tool does not have and does not prompt for, so neither " +
+                                     "usernames nor password presence can be enumerated from it on-scene. The store's " +
+                                     "existence and last-write time are reported instead. Recovering its contents " +
+                                     "requires the account password (or a Lab-Mode credential attack) and is out of " +
+                                     "scope for Live Triage. An empty Safari row here means UNREADABLE, not absent.",
+                }),
+        };
+    }
+
+    // ---- Open tabs (SafariTabs.db) --------------------------------------------------------------
+    /// <summary>
+    /// Safari's open/restorable tabs, from the container's SafariTabs.db. Schema confirmed on a real
+    /// host: one `bookmarks` row per tab (type=0) parented to a tab-group row (type=1, titled
+    /// "Local" or "Private"), with `order_index` giving the tab's position and the GROUP's
+    /// `last_selected_child` naming the tab that was frontmost in it.
+    ///
+    /// The `windows` table is empty whenever Safari is not holding a live session, so the tab GROUP
+    /// is used as the grouping unit rather than a window id — it is the unit Safari actually
+    /// persists. Per-tab timestamps are NOT available: `last_modified` and `date_closed` are NULL
+    /// on every tab row on this host, so `last_accessed_utc` is deliberately absent rather than
+    /// filled with a substitute time that would misrepresent when the tab was last viewed.
+    /// </summary>
+    private static IReadOnlyList<Fact> ReadOpenTabs(SqliteConnection conn, string moduleId)
+    {
+        var activeByGroup = new Dictionary<long, long>();
+        var groupTitle = new Dictionary<long, string?>();
+        using (var groups = conn.CreateCommand())
+        {
+            groups.CommandText = "SELECT id, title, last_selected_child FROM bookmarks WHERE type = 1;";
+            using var reader = groups.ExecuteReader();
+            while (reader.Read())
+            {
+                var id = reader.GetInt64(0);
+                groupTitle[id] = reader.IsDBNull(1) ? null : reader.GetString(1);
+                if (!reader.IsDBNull(2))
+                    activeByGroup[id] = reader.GetInt64(2);
+            }
+        }
+
+        var facts = new List<Fact>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            $"""
+            SELECT id, parent, title, url, order_index FROM bookmarks
+            WHERE type = 0 AND url IS NOT NULL AND deleted = 0
+            ORDER BY parent DESC, order_index
+            LIMIT {RowCap};
+            """;
+        using var reader2 = cmd.ExecuteReader();
+        while (reader2.Read())
+        {
+            var id = reader2.GetInt64(0);
+            var parent = reader2.IsDBNull(1) ? 0L : reader2.GetInt64(1);
+            var group = groupTitle.GetValueOrDefault(parent);
+            facts.Add(new Fact(moduleId, SubSessions, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = "Safari",
+                    ["title"] = reader2.IsDBNull(2) ? null : reader2.GetString(2),
+                    ["url"] = reader2.IsDBNull(3) ? null : reader2.GetString(3),
+                    ["window_group"] = group is null ? parent.ToString() : $"{group} #{parent}",
+                    ["tab_index"] = reader2.IsDBNull(4) ? null : reader2.GetInt64(4).ToString(),
+                    ["is_active"] = (activeByGroup.TryGetValue(parent, out var active) && active == id).ToString(),
+                    ["site_category"] = BrowserSemantics.SiteCategory(
+                        reader2.IsDBNull(3) ? null : SafeHostOf(reader2.GetString(3))),
+                    ["last_accessed_utc"] = null,
+                    ["timestamp_note"] = "Safari records no per-tab access time — the tab row's last_modified and " +
+                                         "date_closed columns are NULL for every tab in this store, so no last-viewed " +
+                                         "time exists to report. Tab ORDER within a group is preserved; time is not.",
+                }));
+        }
+        return facts;
+    }
+
+    private static string? SafeHostOf(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : null;
+
+    // ---- Cache (CFURL Cache.db) -----------------------------------------------------------------
+    /// <summary>
+    /// Safari's CFURL cache index, grouped by domain to match the Chromium cache rows in the same
+    /// table. MEASURED CAVEAT, stated in the row rather than discovered later: on a real host this
+    /// store held only Apple's own Safari configuration downloads (configuration.apple.com plists),
+    /// NOT the user's page traffic. Safari's actual page cache is the WebKit NetworkCache blob
+    /// store, whose Blobs directory holds response BODIES with no recoverable URL key alongside
+    /// them, so no domain can be attributed to those entries without reading body content — which
+    /// this tool does not do on-scene. Both facts are disclosed on the summary row.
+    /// </summary>
+    private static IReadOnlyList<Fact> ReadCache(SqliteConnection conn, string moduleId, string home)
+    {
+        var domains = new Dictionary<string, (long Entries, long Documents, long Images, long Media, DateTimeOffset? Recent)>(StringComparer.OrdinalIgnoreCase);
+        long total = 0;
+
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = $"SELECT request_key, time_stamp FROM cfurl_cache_response LIMIT {RowCap};";
+            SqliteDataReader reader;
+            try { reader = cmd.ExecuteReader(); }
+            catch (SqliteException) { return Array.Empty<Fact>(); }
+
+            using (reader)
+            {
+                while (reader.Read())
+                {
+                    if (reader.IsDBNull(0))
+                        continue;
+                    var url = reader.GetString(0);
+                    var host = SafeHostOf(url);
+                    if (host is null)
+                        continue;
+                    total++;
+
+                    // time_stamp is a 'YYYY-MM-DD HH:MM:SS' UTC string, not a numeric epoch.
+                    DateTimeOffset? stamp = null;
+                    if (!reader.IsDBNull(1) &&
+                        DateTimeOffset.TryParse(reader.GetValue(1)?.ToString(),
+                            System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                            out var parsed))
+                        stamp = parsed;
+
+                    domains.TryGetValue(host, out var stat);
+                    var kind = BrowserSemantics.UrlContentKind(url);
+                    domains[host] = (stat.Entries + 1,
+                                     stat.Documents + (kind == "Document" ? 1 : 0),
+                                     stat.Images + (kind == "Image" ? 1 : 0),
+                                     stat.Media + (kind == "Media" ? 1 : 0),
+                                     stamp > stat.Recent ? stamp : stat.Recent);
+                }
+            }
+        }
+
+        var facts = new List<Fact>();
+        foreach (var (host, stat) in domains.OrderByDescending(d => d.Value.Entries))
+        {
+            facts.Add(new Fact(moduleId, SubCache, FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["browser"] = "Safari",
+                    ["domain"] = host,
+                    ["site_category"] = BrowserSemantics.SiteCategory(host),
+                    ["cached_entries"] = stat.Entries.ToString(),
+                    ["documents"] = stat.Documents.ToString(),
+                    ["images"] = stat.Images.ToString(),
+                    ["media"] = stat.Media.ToString(),
+                    ["most_recent_write_utc"] = stat.Recent?.ToString("O"),
+                }));
+        }
+
+        var blobDir = Path.Combine(home, "Library", "Containers", "com.apple.Safari", "Data",
+                                   "Library", "Caches", "com.apple.Safari", "WebKitCache");
+        var blobCount = 0;
+        try
+        {
+            if (Directory.Exists(blobDir))
+                blobCount = Directory.EnumerateFiles(blobDir, "*", SearchOption.AllDirectories).Take(RowCap).Count();
+        }
+        catch (IOException) { /* best-effort count for the disclosure only */ }
+        catch (UnauthorizedAccessException) { }
+
+        facts.Add(new Fact(moduleId, SubCache, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["browser"] = "Safari",
+                ["domain"] = "[cache summary]",
+                ["cached_entries"] = total.ToString(),
+                ["disclosure"] =
+                    $"{total} entries across {domains.Count} domains recovered from Safari's CFURL cache index " +
+                    "(Cache.db, read from the Safari CONTAINER — the frequently-cited ~/Library/Caches/com.apple.Safari/" +
+                    "Cache.db path does not exist on a sandboxed modern Safari). NOTE: this index typically holds " +
+                    "Safari's OWN configuration downloads rather than the user's page traffic, so a short domain list " +
+                    "here is normal and is NOT evidence of little browsing. Safari's real page cache is the WebKit " +
+                    $"NetworkCache blob store ({blobCount} files present), whose Blobs directory stores response " +
+                    "BODIES with no URL key beside them — no domain can be attributed to those entries without reading " +
+                    "body content, which is not done on-scene. Document/image/media counts are by URL extension only.",
+            }));
+        return facts;
     }
 
     // ---- Cookies.binarycookies (metadata only, §5 #4) ------------------------------------------
