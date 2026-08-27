@@ -13,6 +13,12 @@ static DRIVER_DISPATCH ForenRamDeviceControl;
 
 static PDEVICE_OBJECT g_Device;
 
+// Snapshot taken once at load, not per request: the whole capture must be described by one consistent
+// layout, and Phase 4 validates every read against this exact list. Pool-allocated, freed at unload.
+static PPHYSICAL_MEMORY_RANGE g_Ranges;
+static ULONG g_RangeCount;
+static ULONGLONG g_TotalBytes;
+
 static NTSTATUS Complete(_In_ PIRP Irp, _In_ NTSTATUS Status, _In_ ULONG_PTR Information)
 {
     Irp->IoStatus.Status = Status;
@@ -44,7 +50,22 @@ static NTSTATUS ForenRamDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
 
         FORENRAM_PING* out = (FORENRAM_PING*)Irp->AssociatedIrp.SystemBuffer;
         out->Version = FORENRAM_PROTOCOL_VERSION;
+        out->RangeCount = g_RangeCount;
+        out->TotalBytes = g_TotalBytes;
         return Complete(Irp, STATUS_SUCCESS, sizeof(FORENRAM_PING));
+    }
+
+    case IOCTL_FORENRAM_RANGES: {
+        const ULONG need = g_RangeCount * sizeof(FORENRAM_RANGE);
+        if (outLen < need)
+            return Complete(Irp, STATUS_BUFFER_TOO_SMALL, 0);
+
+        FORENRAM_RANGE* out = (FORENRAM_RANGE*)Irp->AssociatedIrp.SystemBuffer;
+        for (ULONG i = 0; i < g_RangeCount; i++) {
+            out[i].Base = (ULONG64)g_Ranges[i].BaseAddress.QuadPart;
+            out[i].Length = (ULONG64)g_Ranges[i].NumberOfBytes.QuadPart;
+        }
+        return Complete(Irp, STATUS_SUCCESS, need);
     }
     default:
         return Complete(Irp, STATUS_INVALID_DEVICE_REQUEST, 0);
@@ -63,6 +84,10 @@ static VOID ForenRamUnload(PDRIVER_OBJECT DriverObject)
     if (g_Device) {
         IoDeleteDevice(g_Device);
         g_Device = NULL;
+    }
+    if (g_Ranges) {
+        ExFreePool(g_Ranges);
+        g_Ranges = NULL;
     }
     DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "forenram: unload\n");
 }
@@ -95,6 +120,20 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
         return status;
     }
 
+    // MmGetPhysicalMemoryRanges returns a pool array the caller owns, terminated by a zeroed entry.
+    g_Ranges = MmGetPhysicalMemoryRanges();
+    if (!g_Ranges) {
+        IoDeleteSymbolicLink(&linkName);
+        IoDeleteDevice(g_Device);
+        g_Device = NULL;
+        DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "forenram: MmGetPhysicalMemoryRanges failed\n");
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    for (ULONG i = 0; g_Ranges[i].BaseAddress.QuadPart || g_Ranges[i].NumberOfBytes.QuadPart; i++) {
+        g_RangeCount++;
+        g_TotalBytes += (ULONGLONG)g_Ranges[i].NumberOfBytes.QuadPart;
+    }
+
     DriverObject->MajorFunction[IRP_MJ_CREATE] = ForenRamCreateClose;
     DriverObject->MajorFunction[IRP_MJ_CLOSE] = ForenRamCreateClose;
     DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL] = ForenRamDeviceControl;
@@ -106,6 +145,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     // IoCreateDevice leaves this set; the I/O manager rejects opens until it is cleared.
     g_Device->Flags &= ~DO_DEVICE_INITIALIZING;
 
-    DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "forenram: load\n");
+    DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL,
+                "forenram: load, %lu ranges, %llu bytes\n", g_RangeCount, g_TotalBytes);
     return STATUS_SUCCESS;
 }

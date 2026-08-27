@@ -36,7 +36,18 @@ kernel driver + user-mode loader.
       (ACCESS_DENIED)** while the Administrator control run succeeds. A default-ACL device would have let
       any logged-on user read all of physical memory.
       *Build note:* `wdmsec.lib` needs `libcntpr.lib` (kernel CRT) for `__security_push_cookie`.
-- [ ] **P3 — Memory layout.** `MmGetPhysicalMemoryRanges` → range array back to user mode. Reconcile the total against `Win32_ComputerSystem.TotalPhysicalMemory`.
+- [x] **P3 — Memory layout.** `MmGetPhysicalMemoryRanges` snapshotted once at load, returned via
+      `IOCTL_FORENRAM_RANGES`. **Reconciled exactly on the VM — 7 ranges, `0x80000000`–`0x180000000`
+      (ARM64 starts RAM at 2 GiB):**
+      | check | value |
+      |---|---|
+      | our total usable | **4,289,478,656** |
+      | `Win32_ComputerSystem.TotalPhysicalMemory` | 4,289,478,656 ✓ |
+      | `Win32_OperatingSystem.TotalVisibleMemorySize` | 4,289,478,656 ✓ |
+      | `GetPhysicallyInstalledSystemMemory` (SMBIOS) | 4,294,967,296 |
+      | interior holes we skip | 5,488,640 |
+      | 4,294,967,296 − 5,488,640 | **4,289,478,656** ✓ |
+      Not an empty-and-plausible result: every byte is accounted for against three independent sources.
 - [ ] **P4 — Memory read.** `MmMapIoSpaceEx(PAGE_READONLY)` + `MmUnmapIoSpace`, chunked, with a `__try` guard.
 - [ ] **P5 — Integration.** Stream chunks to `.raw`; swap the Windows `AcquirerSpec` in `src/ForenSight.Modules/common/MemoryAcquirerRunner.cs` off DumpIt onto ForenRam.
 

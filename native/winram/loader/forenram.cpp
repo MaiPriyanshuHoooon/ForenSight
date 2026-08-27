@@ -7,6 +7,7 @@
 #include <winioctl.h>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "../include/forenram_ioctl.h"
 
@@ -88,31 +89,93 @@ int Load()
     return 0;
 }
 
-int Ping()
+bool OpenDevice(FileHandle& dev)
 {
-    FileHandle dev(CreateFileW(FORENRAM_USER_PATH, GENERIC_READ, 0, nullptr,
-                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!dev) { Fail("CreateFile(\\\\.\\forenram)"); return 1; }
+    dev.h = CreateFileW(FORENRAM_USER_PATH, GENERIC_READ, 0, nullptr,
+                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (!dev) { Fail("CreateFile(\\\\.\\forenram)"); return false; }
+    return true;
+}
 
-    FORENRAM_PING ping{};
+bool Handshake(const FileHandle& dev, FORENRAM_PING& ping)
+{
     DWORD returned = 0;
     if (!DeviceIoControl(dev.h, IOCTL_FORENRAM_PING, nullptr, 0,
                          &ping, sizeof(ping), &returned, nullptr)) {
         Fail("DeviceIoControl(PING)");
-        return 1;
+        return false;
     }
     if (returned != sizeof(ping)) {
         std::fprintf(stderr, "forenram: PING returned %lu bytes, expected %zu\n", returned, sizeof(ping));
-        return 1;
+        return false;
     }
     // A driver from a different build would misinterpret every later struct, so refuse rather than guess.
     if (ping.Version != FORENRAM_PROTOCOL_VERSION) {
         std::fprintf(stderr, "forenram: driver protocol v%lu, loader expects v%u\n",
                      ping.Version, FORENRAM_PROTOCOL_VERSION);
-        return 1;
+        return false;
     }
+    return true;
+}
 
-    std::printf("forenram: ping ok, protocol v%lu\n", ping.Version);
+bool FetchRanges(const FileHandle& dev, const FORENRAM_PING& ping, std::vector<FORENRAM_RANGE>& ranges)
+{
+    if (ping.RangeCount == 0) {
+        std::fprintf(stderr, "forenram: driver reported zero physical ranges\n");
+        return false;
+    }
+    ranges.resize(ping.RangeCount);
+
+    const DWORD bytes = static_cast<DWORD>(ranges.size() * sizeof(FORENRAM_RANGE));
+    DWORD returned = 0;
+    if (!DeviceIoControl(dev.h, IOCTL_FORENRAM_RANGES, nullptr, 0,
+                         ranges.data(), bytes, &returned, nullptr)) {
+        Fail("DeviceIoControl(RANGES)");
+        return false;
+    }
+    if (returned != bytes) {
+        std::fprintf(stderr, "forenram: RANGES returned %lu bytes, expected %lu\n", returned, bytes);
+        return false;
+    }
+    return true;
+}
+
+int Ping()
+{
+    FileHandle dev(INVALID_HANDLE_VALUE);
+    FORENRAM_PING ping{};
+    if (!OpenDevice(dev) || !Handshake(dev, ping)) return 1;
+
+    std::printf("forenram: ping ok, protocol v%lu, %lu ranges, %llu bytes\n",
+                ping.Version, ping.RangeCount, ping.TotalBytes);
+    return 0;
+}
+
+int Ranges()
+{
+    FileHandle dev(INVALID_HANDLE_VALUE);
+    FORENRAM_PING ping{};
+    std::vector<FORENRAM_RANGE> ranges;
+    if (!OpenDevice(dev) || !Handshake(dev, ping) || !FetchRanges(dev, ping, ranges)) return 1;
+
+    std::printf("%-4s %-20s %-20s %14s\n", "#", "base", "end", "length");
+    unsigned long long total = 0, gaps = 0, prevEnd = 0;
+    for (size_t i = 0; i < ranges.size(); i++) {
+        const auto& r = ranges[i];
+        std::printf("%-4zu 0x%016llx   0x%016llx   %14llu\n", i, r.Base, r.Base + r.Length, r.Length);
+        if (i > 0) gaps += r.Base - prevEnd;
+        prevEnd = r.Base + r.Length;
+        total += r.Length;
+    }
+    // The gap total is the hardware/firmware hole that Phase 4 must never map -- printed so the
+    // operator sees it rather than wondering why the image is smaller than installed RAM.
+    std::printf("\ntotal usable %llu bytes (%.2f GiB) in %zu ranges; %llu bytes of interior holes skipped\n",
+                total, static_cast<double>(total) / (1024.0 * 1024.0 * 1024.0), ranges.size(), gaps);
+
+    ULONGLONG installedKb = 0;
+    if (GetPhysicallyInstalledSystemMemory(&installedKb))
+        std::printf("installed (SMBIOS)  %llu bytes (%.2f GiB)\n", installedKb * 1024,
+                    static_cast<double>(installedKb) / (1024.0 * 1024.0));
     return 0;
 }
 
@@ -146,7 +209,8 @@ int wmain(int argc, wchar_t** argv)
     if (argc == 2 && std::wstring(argv[1]) == L"load")   return Load();
     if (argc == 2 && std::wstring(argv[1]) == L"unload") return Unload();
     if (argc == 2 && std::wstring(argv[1]) == L"ping")   return Ping();
+    if (argc == 2 && std::wstring(argv[1]) == L"ranges") return Ranges();
 
-    std::fwprintf(stderr, L"usage: %s load|unload|ping\n", argc > 0 ? argv[0] : L"forenram.exe");
+    std::fwprintf(stderr, L"usage: %s load|unload|ping|ranges\n", argc > 0 ? argv[0] : L"forenram.exe");
     return 2;
 }
