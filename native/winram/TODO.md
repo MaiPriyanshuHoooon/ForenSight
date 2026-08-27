@@ -1,0 +1,39 @@
+# ForenRam — custom Windows RAM acquisition driver
+
+Replaces the vendored `sidecar/acquirers/DumpIt_*.exe` with our own signed
+kernel driver + user-mode loader.
+
+**Status marks:** `[ ]` not started · `[~]` in progress · `[x]` done and proven on the real VM · `[!]` blocked
+
+## Environment (verified 2026-08-28 over SSH, not assumed)
+
+| Fact | Value |
+|---|---|
+| VM | `Priyanshu@172.16.247.128`, Windows 11 Pro **10.0.26200**, **ARM64** |
+| SSH token | `Windows_VM\Priyanshu`, `IsInRole(Administrator) = True` — `net session` returns the list, not error 5 |
+| Test signing | `testsigning Yes` |
+| VBS / HVCI | `VirtualizationBasedSecurityStatus = 0`, `SecurityServicesRunning = 0` — off, so a test-signed driver can load |
+| Toolchain | Visual Studio **18** Community (not 2022) — `C:\Program Files\Microsoft Visual Studio\18\Community`, MSVC 14.51.36231 |
+| WDK | Kit **10.0.28000.0** — `Include\km`, `Lib\km\{x64,arm64}`, `Lib\wdf\kmdf` all present |
+| WDK MSBuild integration | **ABSENT** — no `WindowsDriver` VC targets, no `Windows Kits\10\build`. A `.vcxproj` driver project cannot build here. |
+| Cross-compile | `vcvarsarm64_amd64.bat` present, `Lib\10.0.28000.0\km\x64` present — x64 driver can be *built* here |
+| Physical RAM | 4,289,478,656 B (~4.0 GiB) → full raw dump ≈ 4.0 GB |
+| Free on C: | 13.8 GB |
+
+## Phases
+
+- [x] **P1 — Scaffolding.** WDM skeleton (`DriverEntry`/`Unload`), SCM-based loader, `build.cmd`.
+      **Proven on the real VM 2026-08-28:** arm64 built clean (`/W4 /WX`, zero warnings), signed with the
+      self-signed cert, `forenram.exe load` → `sc query` `STATE: 4 RUNNING`, `driverquery /v` lists it
+      `Kernel / Running / OK`, 4,096 bytes resident; `forenram.exe unload` → `sc query` `1060: service does
+      not exist`. Full load/unload/deregister cycle, no reboot, no residue.
+      x64 cross-built and signed (4,496 B) but **NOT loaded — no x64 Windows host.**
+- [ ] **P2 — IOCTL.** Device object + symbolic link, `IRP_MJ_CREATE/CLOSE/DEVICE_CONTROL` dispatch, round-trip ping from the loader.
+- [ ] **P3 — Memory layout.** `MmGetPhysicalMemoryRanges` → range array back to user mode. Reconcile the total against `Win32_ComputerSystem.TotalPhysicalMemory`.
+- [ ] **P4 — Memory read.** `MmMapIoSpaceEx(PAGE_READONLY)` + `MmUnmapIoSpace`, chunked, with a `__try` guard.
+- [ ] **P5 — Integration.** Stream chunks to `.raw`; swap the Windows `AcquirerSpec` in `src/ForenSight.Modules/common/MemoryAcquirerRunner.cs` off DumpIt onto ForenRam.
+
+## Open risks
+
+- **x64 is the product target; this VM is ARM64.** We can cross-build x64 but cannot load or test it here. Per `CLAUDE.md`'s Real-Host Verification Gate the x64 driver stays **unverified** until an x64 Windows host exists. Do not report it as working.
+- Self-signed kernel signing on **ARM64** Windows 11 is stricter than on x64. P1 is the experiment that settles whether testsigning + Secure Boot off is enough here.
