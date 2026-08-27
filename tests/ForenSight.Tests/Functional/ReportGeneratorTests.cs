@@ -122,7 +122,7 @@ public sealed class ReportGeneratorTests
         Assert.Contains(settings, s => s.Name.Contains("Lab Mode", StringComparison.Ordinal));
         Assert.Contains(settings, s => s.Name.Contains("BitLocker", StringComparison.Ordinal));
         Assert.Contains(settings, s => s.Name.Contains("RAM capture", StringComparison.Ordinal));
-        Assert.Contains(settings, s => s.Name.Contains("Uncapped file hashing", StringComparison.Ordinal));
+        Assert.Contains(settings, s => s.Name.Contains("Widened file hashing", StringComparison.Ordinal));
 
         var exif = Assert.Single(settings, s => s.Name.Contains("EXIF", StringComparison.Ordinal));
         Assert.Equal(ScanSettings.StateOn, exif.State);

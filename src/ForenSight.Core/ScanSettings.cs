@@ -32,12 +32,12 @@ public static class ScanSettings
 
             (context.HashAllOptIn, context.LabMode) switch
             {
-                (true, true) => On("Uncapped file hashing (--hash-all)",
-                    "The 500MB per-file cap on collection-time hashing was lifted for this run, so a promoted candidate was hashed whatever its size. This widens the SIZE limit only — the set of files eligible for hashing is still exactly those a loaded known-bad hashset promoted, never every file on the target."),
-                (true, false) => Inert("Uncapped file hashing (--hash-all)",
-                    "The flag was accepted but is inert outside Lab Mode. The 500MB Live Triage per-file hashing cap remained in force; any candidate larger than that was NOT read, and each one is named in the footprint log."),
-                (false, _) => Off("Uncapped file hashing (--hash-all)",
-                    "NOT enabled. The 500MB Live Triage per-file hashing cap was in force, so any promoted candidate larger than that was NOT hashed and therefore could not be matched against any loaded hashset. Each skipped file is named individually in the footprint log — a file's absence from the hash results is NOT evidence that it failed to match."),
+                (true, true) => On("Widened file hashing (--hash-all)",
+                    "Two things were enabled for this run: the 500MB per-file cap on collection-time hashing was lifted, and the Downloads/Desktop/removable-media sweep was additionally handed to any SIZE-LESS known-bad set. A size-less set cannot prefilter on size, so every candidate given to it is opened — that is why it is opt-in and Lab-only. Files eligible for hashing are still only those a loaded known-bad set drives; this is not a hash of every file on the target."),
+                (true, false) => Inert("Widened file hashing (--hash-all)",
+                    "The flag was accepted but is inert outside Lab Mode. The 500MB per-file hashing cap remained in force (any larger candidate was NOT read, and each is named in the footprint log), and a size-less known-bad set stayed scoped to catalog-matched files."),
+                (false, _) => Off("Widened file hashing (--hash-all)",
+                    "NOT enabled. Two limits were in force. The 500MB per-file cap meant any larger candidate was NOT hashed and so could not be matched at all. And any SIZE-LESS known-bad set was scoped to catalog-matched files only, so files under Downloads/Desktop/removable media were NOT hashed against it. A SIZED set was unaffected and received the full sweep. Every skipped file is named individually in the footprint log — a file's absence from the hash results is NOT evidence that it failed to match."),
             },
 
             context.EncryptionFileTriageEnabled

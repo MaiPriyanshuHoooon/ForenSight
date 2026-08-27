@@ -87,20 +87,36 @@ public sealed class FileCategoryModule : ICollectorModule
         if (knownBad.AnySetLoaded)
         {
             // Beyond the catalog's own matches, sweep the directories an investigator looks in
-            // first. A dropper in Downloads matches no wallet/VPN/P2P rule, so before this the one
-            // place that matters most in a malware or fraud case was invisible to the hash tier.
-            var highValue = HighValueHashTargets.Resolve(Id, context,
-                FileCategoryEngine.ResolveRemovableRoots(context.HostOs).ToList());
+            // first — a dropper in Downloads matches no wallet/VPN/P2P rule, so before this the one
+            // place that matters most in a malware case was invisible to the hash tier.
+            //
+            // But the sweep's COST depends entirely on whether the loaded set carries sizes:
+            //  • sized set   → the prefilter rejects a non-candidate from directory metadata alone,
+            //                  so widening the candidate list costs no file reads at all. Always on.
+            //  • sizeless set → nothing can be prefiltered, so a wide sweep means opening EVERY file
+            //                  under Downloads/Desktop/removable. Measured at 3,688 files / 6.12 GB
+            //                  on a real host. That is a deliberate lab decision, never something an
+            //                  on-scene pass should do unasked, so it needs --hash-all.
+            var sweepIsFree = knownBad.Sizes.Count > 0;
+            var sweepWide = sweepIsFree || context.HashAllOptIn;
 
-            var candidates = categoryMatches
+            var highValue = sweepWide
+                ? HighValueHashTargets.Resolve(Id, context,
+                    FileCategoryEngine.ResolveRemovableRoots(context.HostOs).ToList())
+                : Array.Empty<(string Path, long? SizeBytes)>();
+
+            var walkCandidates = categoryMatches
                 .Select(f => (
                     Path: f.Fields.GetValueOrDefault("path"),
                     Size: long.TryParse(f.Fields.GetValueOrDefault("size_bytes"), out var s) ? s : (long?)null))
                 .Where(c => c.Path is not null)
                 .Select(c => (Path: c.Path!, Size: c.Size))
+                .ToList();
+
+            // The same file can be both a category match and a Downloads resident; hashing it twice
+            // would double the read and double the fact.
+            var candidates = walkCandidates
                 .Concat(highValue)
-                // The same file can be both a category match and a Downloads resident; hashing it
-                // twice would double the read and double the fact.
                 .DistinctBy(c => c.Path, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
@@ -126,7 +142,21 @@ public sealed class FileCategoryModule : ICollectorModule
                 // candidate instead (still bounded by FileHashProvider.MaxHashBytes), skipping any
                 // path the sized pass above already hashed so this never reads a file twice.
                 var alreadyHashed = hashFacts.Select(f => f.Fields["path"]).ToHashSet(StringComparer.Ordinal);
-                var remaining = candidates.Where(c => !alreadyHashed.Contains(c.Path));
+
+                // A size-less set cannot prefilter, so every candidate handed to it IS opened.
+                // Scope it to the catalog's own matches unless the operator asked for the wide
+                // sweep explicitly — otherwise loading one plain hash-per-line list silently turns
+                // every Live Triage scan into a multi-gigabyte read of three whole directories.
+                var sizelessScope = context.HashAllOptIn ? candidates : walkCandidates;
+                var remaining = sizelessScope.Where(c => !alreadyHashed.Contains(c.Path));
+
+                if (!context.HashAllOptIn && highValue.Count > 0)
+                    context.Footprint.Record(FootprintKind.Other, Id,
+                        $"File Hash: the high-value directory sweep contributed {highValue.Count:N0} candidate(s) for " +
+                        "the SIZE-PREFILTERED pass, but they were deliberately NOT handed to the size-less pass. A " +
+                        "size-less hashset cannot prefilter, so doing so would open every one of them — measured at " +
+                        "6.12 GB on a real host. Those files were therefore NOT hashed against the size-less set(s) " +
+                        "and a non-match for them is NOT a clearance. Re-run with --lab --hash-all to include them.");
 
                 context.Footprint.Record(FootprintKind.Other, Id,
                     "File Categories: a size-less known-bad hashset was loaded (no per-entry sizes to " +

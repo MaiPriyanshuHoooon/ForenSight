@@ -23,7 +23,7 @@ public sealed class HashAllCapTests
 
     private static ScanSetting Row(bool hashAll, bool lab) =>
         ScanSettings.Describe(NewContext(hashAll, lab))
-            .Single(s => s.Name.StartsWith("Uncapped file hashing", StringComparison.Ordinal));
+            .Single(s => s.Name.StartsWith("Widened file hashing", StringComparison.Ordinal));
 
     [Fact]
     public void Off_by_default_and_says_a_missing_hash_is_not_a_failed_match()
@@ -46,10 +46,22 @@ public sealed class HashAllCapTests
     }
 
     [Fact]
+    public void Off_note_names_the_size_less_scoping_so_a_non_match_is_not_read_as_a_clearance()
+    {
+        // The 6.12GB case: a size-less set cannot prefilter, so without --hash-all the
+        // Downloads/Desktop sweep is deliberately withheld from it. The report must say so,
+        // or those files silently look "checked and clean".
+        var note = Row(hashAll: false, lab: true).Note;
+        Assert.Contains("SIZE-LESS", note);
+        Assert.Contains("were NOT hashed against it", note);
+        Assert.Contains("A SIZED set was unaffected", note);
+    }
+
+    [Fact]
     public void On_note_does_not_claim_every_file_was_hashed()
     {
         // A size cap lifted is NOT a scope widened — an operator who reads it that way would
         // wrongly conclude an unhashed file had been checked and cleared.
-        Assert.Contains("never every file on the target", Row(hashAll: true, lab: true).Note);
+        Assert.Contains("not a hash of every file on the target", Row(hashAll: true, lab: true).Note);
     }
 }

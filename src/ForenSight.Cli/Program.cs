@@ -142,11 +142,13 @@ var contentExtractionOption = new Option<bool>("--content-extraction")
 };
 var hashAllOption = new Option<bool>("--hash-all")
 {
-    Description = "OPT-IN: lift the 500MB per-file cap on collection-time hashing. " +
-                  "Requires --lab too. Live Triage caps a promoted MD5/SHA256 read so one huge file " +
-                  "cannot stall an on-scene pass; this removes that cap for a lab run. Only files a " +
-                  "known-bad hashset already promoted are hashed — this widens the SIZE limit, it does " +
-                  "not hash every file on the target.",
+    Description = "OPT-IN: widen collection-time hashing. Requires --lab too. Does two things: (1) lifts " +
+                  "the 500MB per-file cap, and (2) hands the Downloads/Desktop/removable-media sweep to " +
+                  "SIZE-LESS known-bad sets as well. Without it, a size-less set (a plain hash-per-line " +
+                  "list, e.g. the abuse.ch export) is scoped to catalog-matched files only — because it " +
+                  "cannot prefilter, so every candidate given to it is opened, measured at 6.12GB across " +
+                  "three directories on a real host. A SIZED set always gets the full sweep in both modes: " +
+                  "it rejects non-candidates from directory metadata alone, at zero read cost.",
 };
 var carveUnallocatedOption = new Option<bool>("--carve-unallocated")
 {
