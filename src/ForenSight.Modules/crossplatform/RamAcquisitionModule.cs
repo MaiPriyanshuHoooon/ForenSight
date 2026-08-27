@@ -17,14 +17,14 @@ namespace ForenSight.Modules.Crossplatform;
 ///
 /// Opt-in ONLY (Q6): runs solely when <see cref="CollectionContext.CaptureRamOptIn"/> is set
 /// (CLI --capture-ram / GUI scan-config checkbox) — NEVER in the default fast pass. Per-OS (Option C):
-/// Linux = vendored AVML (userspace, no module) → LiME; Windows = OPERATOR-PROVISIONED Magnet DumpIt
+/// Linux = vendored AVML (userspace, no module) → LiME; Windows = ForenRam, ForenSight's OWN driver
 /// on the USB sidecar (its own kernel-mode driver) → Microsoft crash dump, never embedded (amendment 3);
 /// macOS = NO physical image (Apple Silicon ceiling) — the deliverable is the §8.2 logical
 /// volatile-state collector, with an honest "physical unsupported" fact. Only AVML is embedded (see
 /// the .csproj); the acquirer writes its image file directly to the off-target destination and we hash
 /// the persisted file (§6 Q4). AVML's builds are Linux x86-64/aarch64, so on this macOS arm64 dev host
 /// the Linux path extracts-then-fails-to-exec and degrades honestly, and Windows degrades as an honest
-/// "acquirer not provisioned" until the operator supplies DumpIt; the macOS logical path is fully real
+/// "acquirer not provisioned" until the ForenRam build is placed on the sidecar; the macOS path is real
 /// here. On Windows a blocked full capture falls back to a clearly-labeled PARTIAL §8.3 process minidump.
 /// </summary>
 public sealed class RamAcquisitionModule : ICollectorModule
@@ -168,82 +168,80 @@ public sealed class RamAcquisitionModule : ICollectorModule
                 : new[] { "acquire", dest });
     }
 
-    // ---- Windows: OPERATOR-PROVISIONED Magnet DumpIt (sidecar only, never embedded); absent-skip ----
+    // ---- Windows: ForenRam, ForenSight's own signed WDM driver (native/winram); absent-skip ----
 
     private async Task<AcquireOutcome> AcquireWindowsAsync(CollectionContext context, CancellationToken ct)
     {
-        // Disclosed on EVERY Windows run, not once per build — the operator supplies their own DumpIt.
+        // Disclosed on EVERY Windows run, not once per build — loading kernel code into a seized host is
+        // the single least-reversible thing ForenSight does, so it is stated every time it happens.
         context.Footprint.Record(FootprintKind.Other, Id,
-            "RAM: Windows uses Magnet DumpIt, which BY DEFAULT SENDS USAGE ANALYTICS to Comae Technologies over " +
-            "the network. ForenSight passes /N (NOLYTICS) on every single run to suppress that egress: network " +
-            "traffic originating from a seized evidence machine is a hard violation of the offline-first and " +
-            "zero-footprint pillars (§3-4), and it is not ours to emit on the operator's behalf. Verified on a " +
-            "real host (DumpIt 3.6.20230117, Windows 11 ARM64 build 10.0.26200, 2026-08-18). ForenSight ALSO " +
-            "passes /J (NOJSON) to suppress the vendor's sidecar metadata .json file, so no unexpected second " +
-            "file appears next to the image: ForenSight computes and records its own SHA-256/MD5 over the " +
-            "persisted image itself (§6 Q4, LOCKED) and does not depend on the vendor's metadata. Compression is " +
-            "made EXPLICIT in both directions (/R to compress, /U to not) rather than left to DumpIt's default, " +
-            "which auto-compresses above 32 GB of RAM — an implicit switch would make the on-disk format depend " +
-            "on the target's RAM size and silently break the pre-flight capacity arithmetic.");
+            "RAM: Windows uses ForenRam, ForenSight's OWN kernel-mode driver (native/winram) — not a third-party " +
+            "acquirer. It makes NO network connection of any kind, emits no telemetry and writes no vendor " +
+            "metadata file. What it DOES do to the target is affirmative and disclosed: the loader unpacks the " +
+            "signed .sys it carries as a resource into its own off-target working directory, registers it as a " +
+            "kernel service, starts it, captures, then stops the service, DEREGISTERS it and deletes the unpacked " +
+            "driver. A registered-but-stopped service would be permanent residue, so deregistration is not " +
+            "optional. Physical memory is read with MmCopyMemory(MM_COPY_MEMORY_PHYSICAL), the documented kernel " +
+            "API for the job; every request is validated to lie wholly inside one range from " +
+            "MmGetPhysicalMemoryRanges, so no MMIO or firmware-reserved hole is ever mapped. The image is RAW " +
+            "with FILE OFFSET EQUAL TO PHYSICAL ADDRESS and holes zero-filled — the layout Volatility and " +
+            "Rekall's raw layer expect — which means the image is as large as the HIGHEST physical address, not " +
+            "as large as installed RAM. On hosts whose RAM does not start at 0 (ARM64 starts at 2 GiB) the image " +
+            "is therefore LARGER than the pre-flight capacity estimate, so the acquirer re-checks free space " +
+            "itself against the true image size and refuses before writing a byte rather than failing mid-capture. " +
+            "FAT destinations are refused outright: a 4 GiB file cap would truncate the capture into a short " +
+            "image that still looks valid. NOT VERIFIED ON x64 — proven on Windows 11 ARM64 build 10.0.26200 " +
+            "only (see native/winram/TODO.md).");
 
         return await MemoryAcquirerRunner.AcquireAsync(Id, WindowsSpec(), context, ct);
     }
 
     /// <summary>
-    /// The Windows acquirer, per Gateway #7 amendment 3 (docs/gateways/ram-acquisition-dumpit-amendment.md
-    /// §9): Magnet DumpIt for Windows, resolved ONLY from the USB sidecar's <c>acquirers/</c> directory.
+    /// The Windows acquirer: ForenRam, ForenSight's own WDM kernel driver plus its loader, built from
+    /// <c>native/winram</c>. Replaces the operator-provisioned Magnet DumpIt of Gateway #7 amendment 3.
     ///
-    /// Nothing of Magnet's is embedded or redistributed — amendment 1 found the previously-embedded
-    /// "WinPmem (Apache-2.0)" was in fact a Binalyze-signed, cert-expired kernel driver shipped under a
-    /// licence claim we could not substantiate. The operator downloads DumpIt themselves under their own
-    /// acceptance of Magnet's EULA and drops it on the sidecar; we hash-pin and subprocess-invoke it.
-    /// An absent Windows acquirer is therefore the NORMAL state, and the runner already treats it as a
-    /// disclosed skip.
+    /// Because ForenSight now BUILDS this binary, the amendment-1 finding no longer applies: licence,
+    /// signer and provenance are ours to state, and there is no vendor EULA the operator must accept.
+    /// The driver is carried INSIDE the loader as an RCDATA resource, so the acquirer is ONE file — the
+    /// runner resolves and copies exactly one binary out to its working directory, and a two-file
+    /// acquirer would arrive with its driver missing.
     ///
-    /// The binary is arch-selected the same way <see cref="LinuxSpec"/> does it, from the RUNNING
-    /// process architecture: Windows ARM64 (Surface Pro X-class) is ordinary evidence now, and DumpIt
-    /// ships a separate ARM64 build (KAPE carries a whole second module for it).
+    /// Selected on ProcessArchitecture. There is no x86 build: no x86 kernel driver is produced, and
+    /// ForenSight ships only x64 and arm64 Windows binaries, so an x86 process is not a shape that occurs.
     /// </summary>
     internal static AcquirerSpec WindowsSpec()
     {
         // ProcessArchitecture, not OSArchitecture — a 32-bit process on a 64-bit kernel still needs a PE it can exec.
-        var binaryName = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
-        {
-            System.Runtime.InteropServices.Architecture.Arm64 => "DumpIt_arm64.exe",
-            System.Runtime.InteropServices.Architecture.X86 => "DumpIt_x86.exe",
-            _ => "DumpIt_x64.exe",
-        };
+        var binaryName = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+            == System.Runtime.InteropServices.Architecture.Arm64
+                ? "forenram_arm64.exe"
+                : "forenram_x64.exe";
 
         return new(
             HostOs.Windows,
-            // Deliberately claims NO licence, signer or provenance: amendment 1's finding was that the
-            // old "WinPmem (Apache-2.0) — own signed .sys driver" string asserted all three about a
-            // binary none of them were true of. What IS verified: DumpIt loads a kernel-mode driver.
-            Mechanism: $"Magnet DumpIt for Windows ({binaryName}) — kernel-mode driver load to read physical " +
-                       "memory; signer, certificate validity and licence terms of the operator's copy are NOT " +
-                       "verified by ForenSight. OPERATOR-PROVISIONED on the USB sidecar only — never embedded, " +
-                       "never redistributed by ForenSight",
-            // Microsoft crash dump is DumpIt's own default and directly Volatility/WinDbg-consumable;
-            // `/T RAW` exists and works if the base gateway's Q2 raw lock is ever re-asserted.
-            Format: "Microsoft crash dump (.dmp)",
-            // A never-resolving sentinel, on purpose: ResolveAcquirer looks the embedded resource up
-            // first and falls through to the sidecar when it misses, so this needs no runner change.
+            Mechanism: $"ForenSight ForenRam ({binaryName}) — ForenSight's own WDM kernel driver, carried as a " +
+                       "resource inside the loader and unpacked at run time; physical memory read with " +
+                       "MmCopyMemory(MM_COPY_MEMORY_PHYSICAL), validated against MmGetPhysicalMemoryRanges. " +
+                       "Service is deregistered and the unpacked driver deleted after capture. Proven on " +
+                       "Windows 11 ARM64 build 10.0.26200; NOT yet verified on x64",
+            // Raw, offset = physical address: the only layout Volatility/Rekall's raw layer can parse.
+            Format: "raw (file offset = physical address, holes zero-filled)",
+            // Still a never-resolving sentinel: the binary is built on Windows and cannot be produced by
+            // the macOS/Linux .NET build, so it is not embedded as a resource yet. ResolveAcquirer misses
+            // here and falls through to the sidecar, exactly as it did for DumpIt — no runner change.
             EmbeddedResourceName: "ForenSight.Modules.Resources.__no_embedded_windows_acquirer__",
             SidecarRelativePath: Path.Combine("acquirers", binaryName),
-            ImageFileName: $"memory-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}.dmp",
+            ImageFileName: $"memory-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssZ}.raw",
             LoadsKernelCode: true,
-            // /R (COMPRESS) is real, and DumpIt AUTO-compresses above 32 GB unless told otherwise —
-            // so compression is available to the capacity check, and never left implicit.
-            SupportsCompression: true,
-            // `DumpIt.exe /O <dest> /Q /N /J {/R|/U}` — CONFIRMED ON A REAL HOST against the binary's
-            // own `/?` output and a successful exit-0 capture: DumpIt 3.6.20230117, Windows 11 ARM64
-            // build 10.0.26200, 2026-08-18. /N is MANDATORY (default behaviour sends usage analytics
-            // to Comae over the network); /J suppresses the vendor metadata .json since we hash the
-            // image ourselves; /R vs /U is passed EXPLICITLY so the output format never depends on the
-            // target's RAM size. Pinned here because this module has shipped two wrong arg arrays
-            // (WinPmem `--format raw -o`, AVML with no `acquire` subcommand) that made capture
-            // impossible while every test stayed green.
-            BuildArgs: (dest, compress) => new[] { "/O", dest, "/Q", "/N", "/J", compress ? "/R" : "/U" });
+            // ForenRam writes plain raw and never compresses, so the capacity check must budget for the
+            // FULL image. Claiming compression here would let a capture start that cannot finish.
+            SupportsCompression: false,
+            // `forenram.exe dump <dest>`. The loader loads the driver, captures, and unloads it in one
+            // invocation, so there is no separate load/unload step for the runner to get wrong. Pinned
+            // here because this module has already shipped three wrong arg arrays (WinPmem
+            // `--format raw -o`, AVML with no `acquire` subcommand, DumpIt with a `--` style) that made
+            // capture impossible while every test stayed green.
+            BuildArgs: (dest, _) => new[] { "dump", dest });
     }
 
     // ---- neutral manifest fact (the §0.2/§4 fact shape; carries every field the report-frontend

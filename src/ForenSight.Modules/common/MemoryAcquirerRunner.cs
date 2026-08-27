@@ -92,17 +92,18 @@ internal static class MemoryAcquirerRunner
                 $"RAM: {spec.Os} physical capture SKIPPED — the vendored acquirer for '{spec.Mechanism}' is not " +
                 $"provisioned (neither embedded resource '{spec.EmbeddedResourceName}' nor USB sidecar " +
                 $"'{spec.SidecarRelativePath}' is present). An absent acquirer is a normal shape, not a " +
-                "failure. On WINDOWS it is the normal EXPECTED state: ForenSight embeds and redistributes no " +
-                "Windows memory acquirer and no third-party kernel driver at all — Magnet DumpIt for Windows is " +
-                "downloaded by the operator directly from Magnet under their own acceptance of Magnet's EULA and " +
-                "placed on the USB sidecar under 'acquirers/'. Because ForenSight embeds no copy, it CANNOT pin " +
-                "DumpIt's SHA-256 at build time: a SEPARATE PROVISIONING STEP IS STILL REQUIRED — whoever prepares " +
-                "the sidecar must hash the exact file they downloaded and record that digest into the signed " +
-                "acquirer manifest (Licensing.AcquirerManifest) before the sidecar ships. No build of ForenSight " +
-                "currently pins any DumpIt digest, so a DumpIt placed on the sidecar without that provisioning step " +
-                "is REFUSED at the self-integrity check and never executed (fail-closed by design, not a defect). " +
-                "Linux AVML (MIT) is embedded and pinned at build time, so it needs no provisioning. No image was " +
-                "produced; no kernel code was loaded.");
+                "failure. On WINDOWS it is the normal EXPECTED state, but for a different reason than the other " +
+                "platforms: the Windows acquirer is ForenSight's OWN driver (ForenRam, native/winram), not a " +
+                "third-party binary — there is no vendor and no EULA — but it is a Windows kernel binary that " +
+                "cannot be produced by the macOS/Linux .NET build, so it is not embedded as a resource. It must " +
+                "be built on Windows and placed on the sidecar under 'acquirers/'. A SEPARATE PROVISIONING STEP " +
+                "IS STILL REQUIRED: whoever prepares the sidecar must hash the exact forenram_<arch>.exe they " +
+                "built and record that digest into the signed acquirer manifest (Licensing.AcquirerManifest) " +
+                "before the sidecar ships. No build of ForenSight currently pins any ForenRam digest, so a " +
+                "ForenRam placed on the sidecar without that provisioning step is REFUSED at the self-integrity " +
+                "check and never executed (fail-closed by design, not a defect). Linux AVML (MIT) is embedded " +
+                "and pinned at build time, so it needs no provisioning. No image was produced; no kernel code " +
+                "was loaded.");
             return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, DriverOrModuleLoaded: false,
                 Degraded: true, DegradedReason: "acquirer not provisioned (embedded resource + USB sidecar both absent)");
         }

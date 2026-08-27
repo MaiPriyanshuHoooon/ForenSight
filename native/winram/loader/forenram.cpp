@@ -41,7 +41,8 @@ void Fail(const char* what)
     std::fprintf(stderr, "forenram: %s failed, win32 error %lu\n", what, GetLastError());
 }
 
-// Resolves the .sys sitting next to this exe; CreateService rejects a relative path.
+// Where the embedded driver gets written. Deliberately not "forenram.sys" -- that is the build
+// output's name, and this file is created and deleted on every run.
 bool DriverPath(std::wstring& out)
 {
     wchar_t exe[MAX_PATH]{};
@@ -52,9 +53,29 @@ bool DriverPath(std::wstring& out)
     const size_t slash = path.find_last_of(L'\\');
     if (slash == std::wstring::npos) return false;
 
-    out = path.substr(0, slash + 1) + L"forenram.sys";
-    if (GetFileAttributesW(out.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        std::fwprintf(stderr, L"forenram: driver not found at %s\n", out.c_str());
+    out = path.substr(0, slash + 1) + L"forenram_drv.sys";
+    return true;
+}
+
+// Unpacks the driver carried in this exe's resources. Always rewrites it, so a stale or swapped .sys
+// left in the working directory can never be the thing that gets loaded into the kernel.
+bool ExtractDriver(const std::wstring& sysPath)
+{
+    HRSRC res = FindResourceW(nullptr, L"FORENRAM_SYS", RT_RCDATA);
+    if (!res) { Fail("FindResource(FORENRAM_SYS)"); return false; }
+
+    const DWORD size = SizeofResource(nullptr, res);
+    HGLOBAL loaded = LoadResource(nullptr, res);
+    const void* data = loaded ? LockResource(loaded) : nullptr;
+    if (!data || size == 0) { Fail("LoadResource(FORENRAM_SYS)"); return false; }
+
+    FileHandle sys(CreateFileW(sysPath.c_str(), GENERIC_WRITE, 0, nullptr,
+                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!sys) { Fail("CreateFile(driver)"); return false; }
+
+    DWORD written = 0;
+    if (!WriteFile(sys.h, data, size, &written, nullptr) || written != size) {
+        Fail("WriteFile(driver)");
         return false;
     }
     return true;
@@ -63,7 +84,7 @@ bool DriverPath(std::wstring& out)
 int Load()
 {
     std::wstring sys;
-    if (!DriverPath(sys)) return 1;
+    if (!DriverPath(sys) || !ExtractDriver(sys)) return 1;
 
     ScHandle scm(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CREATE_SERVICE));
     if (!scm) { Fail("OpenSCManager"); return 1; }
@@ -246,6 +267,10 @@ int Unload()
     // Deregistering matters more than stopping: a stopped-but-registered service is a permanent
     // artifact left on the target, which is exactly what zero-footprint triage must not do.
     if (!DeleteService(svc.h)) { Fail("DeleteService"); return 1; }
+
+    // The unpacked driver is scratch, not evidence -- it goes with the service registration.
+    std::wstring sys;
+    if (DriverPath(sys)) DeleteFileW(sys.c_str());
 
     std::wprintf(L"forenram: unloaded and deregistered\n");
     return 0;

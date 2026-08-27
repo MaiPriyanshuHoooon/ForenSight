@@ -30,12 +30,6 @@ if /i "%ARCH%"=="arm64" (
 call "%VS%\VC\Auxiliary\Build\%VCVARS%" >nul || exit /b 1
 if not exist "%OUT%" mkdir "%OUT%"
 
-echo === loader (%ARCH%) ===
-cl /nologo /c /W4 /WX /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE ^
-   /Fo"%OUT%\loader.obj" "%HERE%loader\forenram.cpp" || exit /b 1
-link /nologo /INCREMENTAL:NO /MACHINE:%LMACH% /OUT:"%OUT%\forenram.exe" ^
-   "%OUT%\loader.obj" advapi32.lib || exit /b 1
-
 echo === driver (%ARCH%) ===
 rem The kernel headers must fully replace the user-mode ones, so INCLUDE/LIB are rebuilt, not appended to.
 setlocal
@@ -49,10 +43,19 @@ link /nologo /DRIVER /SUBSYSTEM:NATIVE,10.00 /ENTRY:DriverEntry /NODEFAULTLIB /R
    ntoskrnl.lib hal.lib wdmsec.lib libcntpr.lib bufferoverflowfastfailk.lib || exit /b 1
 endlocal
 
-echo === sign ===
+echo === sign driver ===
 rem No /t timestamp URL on purpose: ForenSight builds and runs with zero network access.
 "%KIT%\bin\%KV%\arm64\signtool.exe" sign /fd sha256 /sm /s My /n "ForenSight Test Signing" ^
    "%OUT%\forenram.sys" || exit /b 1
+
+echo === loader (%ARCH%) ===
+rem The SIGNED driver is compiled into the exe as an RCDATA resource, so the acquirer ships as one
+rem file. That is why the driver is built and signed before the loader, not after.
+rc /nologo /fo "%OUT%\forenram_res.res" /i "%OUT%" "%HERE%loader\forenram.rc" || exit /b 1
+cl /nologo /c /W4 /WX /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE ^
+   /Fo"%OUT%\loader.obj" "%HERE%loader\forenram.cpp" || exit /b 1
+link /nologo /INCREMENTAL:NO /MACHINE:%LMACH% /OUT:"%OUT%\forenram.exe" ^
+   "%OUT%\loader.obj" "%OUT%\forenram_res.res" advapi32.lib || exit /b 1
 
 echo === built %OUT% ===
 dir /b "%OUT%\forenram.sys" "%OUT%\forenram.exe"

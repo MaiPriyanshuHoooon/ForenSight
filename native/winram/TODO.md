@@ -70,7 +70,21 @@ kernel driver + user-mode loader.
       Layout: file offset **is** the physical address, holes zero-filled — the only layout Volatility
       and Rekall's raw layer can parse. Destination is refused up front if it is FAT (4 GiB file cap)
       or has less free space than the image needs.
-  - [ ] Swap `RamAcquisitionModule.WindowsSpec()` off `DumpIt_*.exe` onto ForenRam.
+  - [x] Single-file acquirer: the signed `.sys` is compiled into the exe as an RCDATA resource and
+        unpacked at run time. The runner copies exactly ONE binary to its working directory, so a
+        two-file acquirer would arrive with its driver missing. **Proven:** the exe alone in an empty
+        `C:\solo` loads, pings (`protocol v3, 7 ranges`), unloads, and leaves the directory as it found it.
+  - [x] `RamAcquisitionModule.WindowsSpec()` swapped onto ForenRam — raw not `.dmp`,
+        `BuildArgs: dump <dest>`, `SupportsCompression: false` (ForenRam never compresses, so the
+        capacity check must budget the full image). DumpIt's Comae-analytics disclosure replaced with
+        ForenRam's own kernel-load disclosure.
+  - [x] Acquirer manifest re-signed via `license resign-acquirers` (narrow path — does **not** rotate
+        the Ed25519 key, so existing licences stay valid). All 5 pre-existing digests verified byte-for-byte
+        unchanged; `forenram_x64.exe` + `forenram_arm64.exe` added. Without this the runner fail-closes
+        and refuses to exec ForenRam, by design.
+  - [ ] **End-to-end run of the real CLI on the VM** (`triage scan --module crossplatform.ram`).
+        Not yet done — this is the Real-Host Verification Gate for the integration, distinct from the
+        acquirer's own proven capture.
 
 ## Bugchecks hit during P4/P5 — read before touching the read path
 

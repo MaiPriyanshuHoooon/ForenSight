@@ -43,45 +43,46 @@ public sealed class RamAcquisitionModuleTests
     }
 
     /// <summary>
-    /// Gateway #7 amendment 3: the Windows acquirer is Magnet DumpIt, resolved ONLY from the USB
-    /// sidecar. Nothing of Magnet's is embedded, so the spec must name a resource that can never
-    /// resolve — that sentinel is what makes ResolveAcquirer fall through to the sidecar. If someone
-    /// ever points EmbeddedResourceName at a real resource again, this fails and the "we redistribute
-    /// no third-party kernel driver" claim in the footprint stops being true.
+    /// The Windows acquirer is ForenRam, ForenSight's own driver (native/winram), resolved from the USB
+    /// sidecar. The Windows kernel binary cannot be produced by the macOS/Linux .NET build, so the spec
+    /// must name a resource that can never resolve — that sentinel is what makes ResolveAcquirer fall
+    /// through to the sidecar. If someone points EmbeddedResourceName at a real resource without also
+    /// wiring the Windows build into the .csproj, capture silently stops reaching the sidecar copy.
     /// </summary>
     [Fact]
-    public void Windows_acquirer_is_sidecar_only_arch_selected_and_claims_no_unverified_provenance()
+    public void Windows_acquirer_is_forenram_sidecar_resolved_and_arch_selected()
     {
         var spec = RamAcquisitionModule.WindowsSpec();
-        var expected = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
-        {
-            System.Runtime.InteropServices.Architecture.Arm64 => "DumpIt_arm64.exe",
-            System.Runtime.InteropServices.Architecture.X86 => "DumpIt_x86.exe",
-            _ => "DumpIt_x64.exe",
-        };
+        var expected = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+            == System.Runtime.InteropServices.Architecture.Arm64
+                ? "forenram_arm64.exe"
+                : "forenram_x64.exe";
 
         Assert.EndsWith(expected, spec.SidecarRelativePath);
         Assert.StartsWith("acquirers", spec.SidecarRelativePath);
         Assert.Null(typeof(RamAcquisitionModule).Assembly.GetManifestResourceStream(spec.EmbeddedResourceName));
 
         // Amendment 1's mislabel: the old string asserted a licence AND a signer AND signed-driver
-        // provenance for a binary none of them were verified for. None of that may come back.
+        // provenance for a third-party binary none of them were verified for. ForenRam is ours, so the
+        // claim is now legitimate — but the unverified-platform caveat must survive.
         Assert.DoesNotContain("Apache", spec.Mechanism);
         Assert.DoesNotContain("WinPmem", spec.Mechanism);
-        Assert.Contains("NOT", spec.Mechanism); // "...are NOT verified by ForenSight"
-        Assert.Contains("never embedded", spec.Mechanism);
+        Assert.DoesNotContain("DumpIt", spec.Mechanism);
+        Assert.Contains("NOT yet verified on x64", spec.Mechanism);
 
-        // Crash dump, not WinPmem's raw — the file extension and the declared format must agree.
-        Assert.EndsWith(".dmp", spec.ImageFileName);
-        Assert.Contains("crash dump", spec.Format);
+        // Raw, not a crash dump — the file extension and the declared format must agree.
+        Assert.EndsWith(".raw", spec.ImageFileName);
+        Assert.Contains("file offset = physical address", spec.Format);
 
-        // The KAPE-cross-referenced contract, pending real-host confirmation. Pinned here because
-        // this module has already shipped two arg arrays that made capture impossible while every
-        // test stayed green — a wrong constant is the one failure mode tests CAN catch.
-        // /N suppresses DumpIt's default telemetry to Comae; /J its metadata json; /U pins the format
-        // against DumpIt's automatic >32 GB compression. Verified on Windows 11 ARM64, 2026-08-18.
-        Assert.Equal(new[] { "/O", "/tmp/x.dmp", "/Q", "/N", "/J", "/U" }, spec.BuildArgs("/tmp/x.dmp", false));
-        Assert.Equal(new[] { "/O", "/tmp/x.dmp", "/Q", "/N", "/J", "/R" }, spec.BuildArgs("/tmp/x.dmp", true));
+        // ForenRam never compresses, so the capacity check must budget the full image. Claiming
+        // compression here would let a capture start that cannot finish.
+        Assert.False(spec.SupportsCompression);
+
+        // Pinned because this module has already shipped three arg arrays that made capture impossible
+        // while every test stayed green — a wrong constant is the one failure mode tests CAN catch.
+        // The compress flag is deliberately ignored: `forenram.exe dump <dest>` takes no format switch.
+        Assert.Equal(new[] { "dump", "/tmp/x.raw" }, spec.BuildArgs("/tmp/x.raw", false));
+        Assert.Equal(new[] { "dump", "/tmp/x.raw" }, spec.BuildArgs("/tmp/x.raw", true));
     }
 
     [Fact]
@@ -144,12 +145,13 @@ public sealed class RamAcquisitionModuleTests
         Assert.Null(manifest.Fields["sha256"]);
         Assert.Empty(Directory.GetFileSystemEntries(output.Path));
 
-        // Nothing was extracted, because nothing of Magnet's ships with ForenSight. The disclosure must
-        // say WHY an absent Windows acquirer is expected, not just that one is missing.
+        // Nothing was extracted: ForenRam is a Windows kernel binary the .NET build cannot produce, so
+        // it is not embedded. The disclosure must say WHY an absent Windows acquirer is expected, and
+        // must still name the manifest-pinning step that a sidecar copy alone does not satisfy.
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("extracted the"));
         Assert.Contains(footprint.Snapshot(), e =>
             e.Detail.Contains("not provisioned") && e.Detail.Contains("normal EXPECTED state") &&
-            e.Detail.Contains("Magnet DumpIt") && e.Detail.Contains("EULA"));
+            e.Detail.Contains("ForenRam") && e.Detail.Contains("SEPARATE PROVISIONING STEP"));
     }
 
     [Fact]

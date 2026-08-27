@@ -1,0 +1,3 @@
+// The signed driver rides inside the exe: the acquirer must be ONE file, because ForenSight's
+// MemoryAcquirerRunner resolves and copies a single binary out to its off-target working directory.
+FORENRAM_SYS RCDATA "forenram.sys"
