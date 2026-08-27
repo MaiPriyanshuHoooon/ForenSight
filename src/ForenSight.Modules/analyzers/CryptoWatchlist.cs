@@ -86,6 +86,9 @@ internal sealed class CryptoWatchlist
             // full-disk-encryption and live-IoC findings, each of which drives specific report and
             // licence behaviour; a sanctioned-address hit is serious but is not one of those, and
             // quietly borrowing one of their tiers would misrepresent it. High is the ceiling.
+            // An unrecognised suffix is part of the name, not a severity — but "aggressive.critical"
+            // should not display its rejected suffix either.
+            "critical" => (stem[..lastDot], Severity.High),
             _ => (stem, Severity.High),
         };
     }

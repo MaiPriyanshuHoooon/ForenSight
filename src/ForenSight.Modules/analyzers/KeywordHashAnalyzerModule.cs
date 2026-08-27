@@ -184,16 +184,23 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 if (!fact.Fields.TryGetValue(fieldName, out var value) || string.IsNullOrEmpty(value))
                     continue;
                 foreach (var address in value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    // PiiKind here is a carrier only — ChainLabel below decides the chain from the
+                    // field name and the collector's own wallet_format, never from this value.
                     cryptoFindings.Add((fact, fieldName, new PiiHit(
-                        // Chain is taken from the field name the collector chose; ChainOf's
-                        // Bitcoin/Ethereum forms do not describe these, so they are labelled below.
                         PiiKind.BitcoinAddress, address, 0, ChecksumValid: false)));
             }
         }
 
+        // PiiEngine already found addresses in these same fields, so the explicit-field pass above
+        // re-adds values it had matched. Without this, one address on the list emits two hit facts
+        // and watchlistHits contradicts the "N distinct address(es) found" line beside it.
+        var emitted = new HashSet<(string, string, string)>();
+
         foreach (var (source, fieldName, hit) in cryptoFindings)
         {
             distinctAddresses.Add(hit.MatchedValue);
+            if (!emitted.Add((source.ModuleId, source.SubArtifact, hit.MatchedValue)))
+                continue;
             var match = cryptoWatchlist.Match(hit.MatchedValue);
             if (match is null)
                 continue;
@@ -207,8 +214,10 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     ["listName"] = match.Value.ListName,
                     ["fieldName"] = fieldName,
                     ["address"] = Truncate(hit.MatchedValue),
-                    ["chain"] = ChainLabel(fieldName, hit),
-                    ["checksumValid"] = hit.ChecksumValid.ToString(),
+                    ["chain"] = ChainLabel(source, fieldName, hit),
+                    ["checksumValid"] = ExplicitAddressFields.Contains(fieldName)
+                        ? "not checked (address published by the collector, not shape-matched here)"
+                        : hit.ChecksumValid.ToString(),
                     ["sourceRecoveredFrom"] = RecoveredProvenance(source),
                 },
                 match.Value.Severity));
@@ -365,10 +374,19 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
     /// <summary>Chain for a watchlist hit. A collector that named the field after its chain is
     /// more authoritative than inferring from the address form.</summary>
-    private static string ChainLabel(string fieldName, PiiHit hit) => fieldName switch
+    private static string ChainLabel(Fact source, string fieldName, PiiHit hit) => fieldName switch
     {
         "sol_addresses" => "Solana",
         "eth_addresses" => "Ethereum / EVM-compatible",
+        // The generic "address" field is emitted by WalletFileParser for several wallet formats.
+        // Its sibling wallet_format states the chain authoritatively; inferring from the address
+        // shape instead reported every Ethereum keystore address as Bitcoin.
+        "address" => source.Fields.GetValueOrDefault("wallet_format") switch
+        {
+            "ethereum_keystore" => "Ethereum / EVM-compatible",
+            { } format when format.Length > 0 => $"declared by collector as '{format}'",
+            _ => "unknown (declared by collector, not derived from the address)",
+        },
         _ => CryptoWatchlist.ChainOf(hit.Kind, hit.MatchedValue),
     };
 

@@ -80,7 +80,7 @@ internal static class MessagingStoreCollector
             if (isFile)
             {
                 size = SafeLength(storePath);
-                modified = SafeLastWriteUtc(storePath);
+                modified = FileTimestamps.LastWriteUtc(storePath);
             }
             else if (isDirectory)
             {
@@ -92,7 +92,14 @@ internal static class MessagingStoreCollector
             // under tdata/ — counting only the root under-reports against a disclosure that names it.
             secretsSkipped += SecretBearingRoots(appRoot, storePath)
                 .SelectMany(root => SecretBearingFiles.Select(name => Path.Combine(root, name)))
-                .Count(candidate => File.Exists(candidate) || Directory.Exists(candidate));
+                // The store PATH itself can be the secret-bearing item — Discord's is
+                // "Local Storage/leveldb", so combining roots with names produced
+                // ".../leveldb/leveldb" and the store went uncounted while the disclosure named it.
+                .Append(SecretBearingFiles.Contains(Path.GetFileName(storePath), StringComparer.OrdinalIgnoreCase)
+                    ? storePath : null)
+                .Where(candidate => candidate is not null)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count(candidate => File.Exists(candidate!) || Directory.Exists(candidate!));
 
             facts.Add(new Fact(moduleId, SubArtifact, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
@@ -175,9 +182,4 @@ internal static class MessagingStoreCollector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
     }
 
-    private static string? SafeLastWriteUtc(string path)
-    {
-        try { return File.GetLastWriteTimeUtc(path).ToString("O"); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-    }
 }

@@ -47,7 +47,7 @@ public sealed class MachinePostureAnalyzer : IAnalyzerModule
         // ---- anti-forensic / concealment posture -------------------------------------------
         Add(indicators, facts, "tor", "Tor with bridges configured", 3,
             f => f.Fields.GetValueOrDefault("record_type") == "tor configuration" && f.Fields.GetValueOrDefault("uses_bridges") == "True",
-            f => $"bridge transports: {f.Fields.GetValueOrDefault("bridge_transports")}, Tor last wrote its state at {f.Fields.GetValueOrDefault("tor_last_written")}");
+            f => $"bridge transports: {f.Fields.GetValueOrDefault("bridge_transports")}, Tor last wrote its state at {f.Fields.GetValueOrDefault("tor_last_written_utc") ?? f.Fields.GetValueOrDefault("tor_last_written_raw")}");
 
         Add(indicators, facts, "tor-present", "Tor installed", 2,
             f => f.Fields.GetValueOrDefault("record_type") == "tor configuration",
@@ -62,7 +62,10 @@ public sealed class MachinePostureAnalyzer : IAnalyzerModule
             f => f.Fields.GetValueOrDefault("tool") ?? "unknown tool");
 
         Add(indicators, facts, "container-offhost", "Encrypted container on media not attached to this host", 3,
-            f => f.Fields.GetValueOrDefault("record_type") == "container history" && f.Fields.GetValueOrDefault("currently_present") == "False",
+            // A path on a network share is deliberately never probed, so currently_present is
+            // null rather than "False" — the most seizure-relevant case must still count.
+            f => f.Fields.GetValueOrDefault("record_type") == "container history" &&
+                 (f.Fields.GetValueOrDefault("currently_present") == "False" || f.Fields.GetValueOrDefault("remote_path") == "True"),
             f => $"{f.Fields.GetValueOrDefault("tool")} recorded {f.Fields.GetValueOrDefault("volume_path")}");
 
         Add(indicators, facts, "container", "Encrypted container history present", 2,
@@ -71,7 +74,11 @@ public sealed class MachinePostureAnalyzer : IAnalyzerModule
 
         // ---- distribution / network posture --------------------------------------------------
         Add(indicators, facts, "torrent-seeding", "Torrent content uploaded in excess of what was downloaded", 3,
-            f => f.Fields.GetValueOrDefault("record_type") == "torrent activity" && Ratio(f) > 1.0,
+            // Ratio is null when nothing was downloaded — content seeded from local files. That is
+            // distribution with no possession-by-download at all, the strongest form of the signal,
+            // and testing Ratio() > 1.0 alone discarded it.
+            f => f.Fields.GetValueOrDefault("record_type") == "torrent activity" &&
+                 (Ratio(f) > 1.0 || f.Fields.GetValueOrDefault("share_ratio") == UploadedWithNoDownload),
             f => $"'{f.Fields.GetValueOrDefault("torrent_name")}' share ratio {f.Fields.GetValueOrDefault("share_ratio")}");
 
         Add(indicators, facts, "torrent", "Torrent client with recorded activity", 2,
@@ -92,12 +99,20 @@ public sealed class MachinePostureAnalyzer : IAnalyzerModule
             f => f.Fields.GetValueOrDefault("category") is "Crypto Wallet Files" or "Crypto Wallet Apps",
             f => f.Fields.GetValueOrDefault("app") ?? "wallet");
 
-        Add(indicators, facts, "watchlist", "Wallet address on a loaded watchlist", 3,
-            f => f.SubArtifact == "Crypto Address Watchlist Hit",
-            f => $"{f.Fields.GetValueOrDefault("chain")} address on list '{f.Fields.GetValueOrDefault("listName")}'");
+        // Recomputed here rather than read from KeywordHashAnalyzer's findings: ScanRunner gives
+        // every analyzer the same snapshot of COLLECTOR facts and never each other's output, so
+        // matching on that analyzer's "Crypto Address Watchlist Hit" scored zero on every run.
+        var watchlist = CryptoWatchlist.Load(context, Id);
+        if (watchlist.HasAnyList)
+        {
+            Add(indicators, facts, "watchlist", "Wallet address on a loaded watchlist", 3,
+                f => WatchlistedAddresses(f, watchlist).Any(),
+                f => string.Join(", ", WatchlistedAddresses(f, watchlist).Take(3)));
+        }
 
         Add(indicators, facts, "vm-offhost", "Virtual machine whose files are not on this host", 3,
-            f => f.Fields.GetValueOrDefault("record_type") == "vm inventory" && f.Fields.GetValueOrDefault("config_present") == "False",
+            f => f.Fields.GetValueOrDefault("record_type") == "vm inventory" &&
+                 (f.Fields.GetValueOrDefault("config_present") == "False" || f.Fields.GetValueOrDefault("remote_path") == "True"),
             f => $"'{f.Fields.GetValueOrDefault("vm_name")}' at {f.Fields.GetValueOrDefault("config_path")}",
             Kind.OffHostEvidence);
 
@@ -189,11 +204,7 @@ public sealed class MachinePostureAnalyzer : IAnalyzerModule
         List<Indicator> indicators, IReadOnlyList<Fact> facts, string key, string label, int weight,
         Func<Fact, bool> predicate, Func<Fact, string> evidence, Kind kind = Kind.Concealment, int minimumCount = 1)
     {
-        var matches = facts.Where(f =>
-        {
-            try { return predicate(f); }
-            catch (Exception ex) when (ex is FormatException or OverflowException) { return false; }
-        }).ToList();
+        var matches = facts.Where(predicate).ToList();
 
         if (matches.Count < minimumCount)
             return;
@@ -220,6 +231,22 @@ public sealed class MachinePostureAnalyzer : IAnalyzerModule
         return indicators
             .Where(i => !(supersededBy.TryGetValue(i.Key, out var stronger) && present.Contains(stronger)))
             .ToList();
+    }
+
+    /// <summary>Sentinel the torrent collector emits when bytes went out but none came in.</summary>
+    internal const string UploadedWithNoDownload = "uploaded with no recorded download";
+
+    /// <summary>Addresses on this fact that appear on the loaded watchlist.</summary>
+    private static IEnumerable<string> WatchlistedAddresses(Fact fact, CryptoWatchlist watchlist)
+    {
+        foreach (var field in new[] { "address", "eth_addresses", "sol_addresses" })
+        {
+            if (!fact.Fields.TryGetValue(field, out var value) || string.IsNullOrEmpty(value))
+                continue;
+            foreach (var address in value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                if (watchlist.Match(address) is { } hit)
+                    yield return $"{address} on list '{hit.ListName}'";
+        }
     }
 
     private static double Ratio(Fact fact) =>

@@ -57,7 +57,8 @@ internal static class TorrentResumeCollector
             searched.Add(directory);
 
             string[] entries;
-            try { entries = Directory.GetFiles(directory, store.Pattern); }
+            // Sorted: an unordered truncated subset would differ between runs of the same evidence.
+            try { entries = Directory.GetFiles(directory, store.Pattern).OrderBy(f => f, StringComparer.Ordinal).ToArray(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -166,7 +167,9 @@ internal static class TorrentResumeCollector
         // Transmission's filename is "<name>.<16-hex-prefix>.resume" — the prefix is a truncated
         // info-hash, so it is labelled as a prefix rather than passed off as the full hash.
         var parts = Path.GetFileNameWithoutExtension(path).Split('.');
-        var hashPrefix = parts.Length > 1 ? parts[^1] : null;
+        // "MyFile.bar.resume" would otherwise report "bar" as an info-hash prefix.
+        var candidate = parts.Length > 1 ? parts[^1] : null;
+        var hashPrefix = candidate is { Length: 16 } && candidate.All(Uri.IsHexDigit) ? candidate : null;
 
         return new Fact(moduleId, SubArtifact, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
@@ -213,8 +216,14 @@ internal static class TorrentResumeCollector
 
     /// <summary>Upload:download ratio. Above 1.0 means more was sent than received — the
     /// distinction between possessing content and distributing it.</summary>
-    private static string? Ratio(long? uploaded, long? downloaded) =>
-        uploaded is null || downloaded is null or 0
-            ? null
-            : ((double)uploaded.Value / downloaded.Value).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
+    private static string? Ratio(long? uploaded, long? downloaded)
+    {
+        if (uploaded is null)
+            return null;
+        // Nothing downloaded but bytes sent = content seeded from local files. Reporting null here
+        // discarded the strongest distribution signal there is, so it gets an explicit sentinel.
+        if (downloaded is null or 0)
+            return uploaded > 0 ? ForenSight.Modules.Analyzers.MachinePostureAnalyzer.UploadedWithNoDownload : null;
+        return ((double)uploaded.Value / downloaded.Value).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
+    }
 }

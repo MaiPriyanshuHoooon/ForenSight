@@ -37,7 +37,7 @@ public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
             .Where(f => f.Fields.GetValueOrDefault("record_type") == "container history")
             .Select(f => f.Fields.GetValueOrDefault("volume_path"))
             .Where(p => !string.IsNullOrEmpty(p))
-            .Select(p => p!)
+            .Select(Normalize)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var corroborated = 0;
@@ -101,7 +101,7 @@ public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
 
             // Corroborated first: same artifact, but no longer a heuristic about THIS file.
             case "Potential Encrypted Container"
-                when fact.Fields.GetValueOrDefault("path") is { } candidatePath && recordedContainers.Contains(candidatePath):
+                when fact.Fields.GetValueOrDefault("path") is { } candidatePath && recordedContainers.Contains(Normalize(candidatePath)):
                 corroborated++;
                 return Finding(fact, "Encrypted Container (corroborated by the container tool's own history)", Severity.High,
                     "High-entropy, sector-multiple, no-magic blob AND this exact path appears in VeraCrypt/TrueCrypt's " +
@@ -119,6 +119,17 @@ public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
             default:
                 return null;
         }
+    }
+
+    /// <summary>Both sides of this comparison are raw strings from different sources — a walk path
+    /// and a path VeraCrypt recorded — so a trailing slash or macOS's /private prefix would
+    /// otherwise defeat an otherwise-correct match.</summary>
+    private static string Normalize(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return string.Empty;
+        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return path; }
     }
 
     private Fact Finding(Fact source, string label, Severity severity, string note) =>

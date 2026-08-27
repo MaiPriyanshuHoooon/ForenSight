@@ -118,7 +118,4 @@ internal static class Bencode
 
     public static Dictionary<string, object>? Map(this Dictionary<string, object> map, string key) =>
         map.TryGetValue(key, out var v) ? v as Dictionary<string, object> : null;
-
-    public static byte[]? Raw(this Dictionary<string, object> map, string key) =>
-        map.TryGetValue(key, out var v) ? v as byte[] : null;
 }

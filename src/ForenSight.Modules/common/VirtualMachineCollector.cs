@@ -24,9 +24,15 @@ internal static class VirtualMachineCollector
 
     private const long MaxConfigBytes = 8 * 1024 * 1024;
 
+    /// <summary>Registry files that existed this run — lets an empty result distinguish
+    /// "no hypervisor" from "hypervisor with nothing registered".</summary>
+    [ThreadStatic] private static List<string>? _registriesSeen;
+    private static List<string> RegistriesSeen => _registriesSeen ??= new List<string>();
+
     public static IReadOnlyList<Fact> Collect(string moduleId, IReadOnlyList<Fact> walkFacts, CollectionContext context)
     {
         var facts = new List<Fact>();
+        RegistriesSeen.Clear();
         var homes = BrowserHomes.ResolveHomeDirectories(moduleId, context);
 
         foreach (var home in homes)
@@ -35,11 +41,16 @@ internal static class VirtualMachineCollector
             facts.AddRange(VirtualBoxInventory(moduleId, home, context));
         }
 
-        var offHost = facts.Count(f => f.Fields.GetValueOrDefault("config_present") == "False");
+        var offHost = facts.Count(f => f.Fields.GetValueOrDefault("config_present") == "False"
+                                    || f.Fields.GetValueOrDefault("remote_path") == "True");
         context.Footprint.Record(FootprintKind.Other, moduleId, facts.Count == 0
-            ? $"{InventorySubArtifact}: no hypervisor machine registry was found, so no VM inventory could be read. " +
-              "That is 'no registry present', NOT 'no virtual machine exists' — a VM run from portable media, or one " +
-              "whose hypervisor was uninstalled, leaves no entry here."
+            ? (RegistriesSeen.Count == 0
+                ? $"{InventorySubArtifact}: no hypervisor machine registry was found, so no VM inventory could be read. " +
+                  "That is 'no registry present', NOT 'no virtual machine exists' — a VM run from portable media, or one " +
+                  "whose hypervisor was uninstalled, leaves no entry here."
+                : $"{InventorySubArtifact}: {RegistriesSeen.Count} hypervisor registry file(s) EXIST and were parsed — " +
+                  string.Join(", ", RegistriesSeen) + " — but contain zero registered machines. This is a hypervisor " +
+                  "installed with no VM registered to it, which is a different finding from no registry at all.")
             : $"{InventorySubArtifact}: {facts.Count} registered virtual machine(s) found, of which {offHost} " +
               "reference a configuration path that does NOT resolve on this host. A non-resolving path means the VM's " +
               "files are on storage that is not attached — external media, a network share, or a deleted directory — " +
@@ -47,6 +58,15 @@ internal static class VirtualMachineCollector
 
         // The disk half rides the walk's own "Virtual Machine Disk Files" matches rather than
         // re-walking: the catalog already found them, so this only adds the header read.
+        var diskCandidates = walkFacts.Where(f =>
+                     f.Fields.GetValueOrDefault("category") == "Virtual Machine Disk Files" &&
+                     f.Fields.GetValueOrDefault("path") is not null).ToList();
+        if (diskCandidates.Count == 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{DiskSubArtifact}: the catalog walk matched no virtual disk image, so no disk header was read. " +
+                "That is 'no disk found at a catalog location', NOT 'no virtual disk exists' — an image outside the " +
+                "catalog's directories, or on media not attached, is not visible to this stage.");
+
         foreach (var fact in walkFacts.Where(f =>
                      f.Fields.GetValueOrDefault("category") == "Virtual Machine Disk Files" &&
                      f.Fields.GetValueOrDefault("path") is not null))
@@ -72,6 +92,7 @@ internal static class VirtualMachineCollector
             if (!File.Exists(path))
                 continue;
 
+            RegistriesSeen.Add(path);
             var settings = KeyValueConfig(path, moduleId, InventorySubArtifact, context);
             if (settings is null)
                 continue;
@@ -121,6 +142,7 @@ internal static class VirtualMachineCollector
             if (!File.Exists(path))
                 continue;
 
+            RegistriesSeen.Add(path);
             XDocument document;
             try
             {
@@ -173,7 +195,9 @@ internal static class VirtualMachineCollector
             fileSize = info.Length;
             using var stream = UnlockedFileReader.OpenRead(path);
             header = new byte[Math.Min(2048, fileSize)];
-            var read = stream.Read(header, 0, header.Length);
+            // A single Read may return short on any stream; a truncated header can fall below the
+            // VDI/VHDX length guards and silently downgrade a real image to "magic not matched".
+            var read = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
             if (read < header.Length)
                 header = header[..read];
         }
@@ -209,7 +233,7 @@ internal static class VirtualMachineCollector
                 ["examination_note"] = "HEADER ONLY. This virtual disk contains a filesystem that was NOT scanned. " +
                                        "No finding in this report — and no ABSENCE of a finding — applies to its " +
                                        "contents. Attach and scan it separately.",
-                ["modified_utc"] = SafeLastWriteUtc(path),
+                ["modified_utc"] = FileTimestamps.LastWriteUtc(path),
             });
     }
 
@@ -237,15 +261,17 @@ internal static class VirtualMachineCollector
         if (header.Length >= 21 && System.Text.Encoding.ASCII.GetString(header, 0, 21) == "# Disk DescriptorFile")
             return ("VMDK (text descriptor)", null);
 
-        // VDI: signature 0x7F10DABE at offset 64; virtual size (u64 LE) at offset 0x170.
+        // VDI: VirtualBox writes VDI_IMAGE_SIGNATURE (0xBEDA107F) natively, so a real image has the
+        // bytes 7F 10 DA BE at offset 0x40 — which read little-endian is 0xBEDA107F, NOT 0x7F10DABE.
+        // Comparing against the byte-reversed constant matched no real VDI ever produced.
         if (header.Length >= 0x178 &&
-            System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(64, 4)) == 0x7F10DABE)
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(64, 4)) == 0xBEDA107F)
         {
             var size = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(0x170, 8));
             return ("VDI", size > 0 ? size : null);
         }
 
-        // VHDX: "vhdxfile" in UTF-16LE at offset 0.
+        // VHDX: the ASCII signature "vhdxfile" at offset 0.
         if (header.Length >= 8 && System.Text.Encoding.ASCII.GetString(header, 0, 8) == "vhdxfile")
             return ("VHDX", null);
 
@@ -280,9 +306,4 @@ internal static class VirtualMachineCollector
         }
     }
 
-    private static string? SafeLastWriteUtc(string path)
-    {
-        try { return File.GetLastWriteTimeUtc(path).ToString("O"); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-    }
 }

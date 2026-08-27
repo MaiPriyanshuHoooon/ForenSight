@@ -20,8 +20,10 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class CloudSyncCollector
 {
+    /// <summary>Both halves report under the walk's own category (see the module contract:
+    /// SubArtifact == the catalog category); record_type separates the rows.</summary>
     public const string AccountSubArtifact = "Cloud-Sync";
-    public const string PlaceholderSubArtifact = "Cloud-Sync";
+    public const string PlaceholderSubArtifact = AccountSubArtifact;
 
     private const long MaxConfigBytes = 4 * 1024 * 1024;
 

@@ -192,17 +192,5 @@ internal static class ZipEntryScanner
         return null;
     }
 
-    private static string Sanitize(string s)
-    {
-        foreach (var c in s)
-            if (IsUnsafeForLog(c))
-                return new string(Array.ConvertAll(s.ToCharArray(), ch => IsUnsafeForLog(ch) ? '�' : ch));
-        return s;
-    }
-
-    private static bool IsUnsafeForLog(char c) =>
-        char.IsControl(c)
-        || (c >= '​' && c <= '‏')
-        || (c >= '‪' && c <= '‮')
-        || (c >= '⁦' && c <= '⁩');
+    private static string Sanitize(string s) => ForenSight.Core.SuspectText.Clean(s)!;
 }

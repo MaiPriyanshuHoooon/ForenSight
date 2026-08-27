@@ -10,7 +10,8 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class Vdf
 {
-    private const int MaxDepth = 32;
+    // loginusers.vdf, the only consumer, is two levels deep. 8 is generous headroom.
+    private const int MaxDepth = 8;
 
     /// <summary>A parsed node: either a leaf value or a nested section, never both.</summary>
     internal sealed class Node

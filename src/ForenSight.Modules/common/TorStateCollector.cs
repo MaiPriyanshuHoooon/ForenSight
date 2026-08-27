@@ -67,9 +67,12 @@ internal static class TorStateCollector
                     ["data_directory"] = directory,
                     // Tor writes this line itself, so it dates Tor's own execution rather than the
                     // file's mtime, which any copy operation would disturb.
-                    ["tor_last_written"] = Value(state, "LastWritten"),
+                    // Tor writes "YYYY-MM-DD HH:MM:SS" local time; normalised so it sorts with the ISO
+                    // siblings in the same fact, with the raw value kept beside it.
+                    ["tor_last_written_utc"] = NormalizeTorTimestamp(Value(state, "LastWritten")),
+                    ["tor_last_written_raw"] = Value(state, "LastWritten"),
                     ["tor_version"] = Value(state, "TorVersion"),
-                    ["state_file_mtime_utc"] = SafeLastWriteUtc(Path.Combine(directory, "state")),
+                    ["state_file_mtime_utc"] = FileTimestamps.LastWriteUtc(Path.Combine(directory, "state")),
                     ["torrc_present"] = (torrc is not null).ToString(),
                     ["uses_bridges"] = (useBridges || bridges.Count > 0).ToString(),
                     ["bridge_count"] = bridges.Count.ToString(),
@@ -117,6 +120,14 @@ internal static class TorStateCollector
         }
     }
 
+    /// <summary>Tor's own "YYYY-MM-DD HH:MM:SS" (local time, no zone) to round-trip UTC.</summary>
+    private static string? NormalizeTorTimestamp(string? raw) =>
+        DateTime.TryParseExact(raw, "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeLocal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+            out var parsed)
+            ? parsed.ToString("O")
+            : null;
+
     private static string? Value(List<string>? lines, string key) => lines?
         .FirstOrDefault(l => l.StartsWith(key + " ", StringComparison.OrdinalIgnoreCase))?[(key.Length + 1)..].Trim();
 
@@ -129,9 +140,4 @@ internal static class TorStateCollector
         return matches is { Count: > 0 } ? string.Join(" | ", matches) : null;
     }
 
-    private static string? SafeLastWriteUtc(string path)
-    {
-        try { return File.Exists(path) ? File.GetLastWriteTimeUtc(path).ToString("O") : null; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-    }
 }

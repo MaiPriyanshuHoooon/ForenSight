@@ -1,4 +1,4 @@
-namespace ForenSight.Modules.Common;
+namespace ForenSight.Core;
 
 /// <summary>
 /// Neutralises control characters and bidirectional overrides in text taken from a suspect-
@@ -9,11 +9,12 @@ namespace ForenSight.Modules.Common;
 /// volume path or a Steam persona makes the report RENDER a string that differs from what is
 /// actually on disk, inside a document meant to be court-defensible.
 ///
-/// The logic already existed twice (ZipEntryScanner for archive entry names, ThumbnailStage for
-/// recovered thumbnail paths). Torrent names, container paths and VM config paths are the same
-/// trust class, so this is the one shared copy rather than a third.
+/// This lives in Core because ThumbnailStage (Core) and the Modules collectors both need it and
+/// the project reference is one-directional. It replaces the two identical private copies that
+/// previously sat in ZipEntryScanner and ThumbnailStage — torrent names, container paths and VM
+/// config paths are the same trust class as archive entry names.
 /// </summary>
-internal static class SuspectText
+public static class SuspectText
 {
     /// <summary>Replaces every unsafe character with U+FFFD, or returns the input unchanged when
     /// it holds none (the overwhelmingly common case, so no allocation for it).</summary>

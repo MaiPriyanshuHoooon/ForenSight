@@ -143,8 +143,21 @@ public sealed class VirtualMachineCollectorTests
     private static byte[] Vdi(long virtualSize)
     {
         var header = new byte[0x200];
-        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(64, 4), 0x7F10DABE);
+        // Written as the LITERAL bytes a real VirtualBox image carries at 0x40. The previous
+        // fixture used WriteUInt32LittleEndian(0x7F10DABE), which lays down BE DA 10 7F — a byte
+        // order no VirtualBox has ever produced — so it agreed with a collector bug instead of
+        // catching it. Building from real bytes is what makes this test able to fail.
+        new byte[] { 0x7F, 0x10, 0xDA, 0xBE }.CopyTo(header, 64);
         BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(0x170, 8), virtualSize);
         return header;
+    }
+
+    [Fact]
+    public void The_vdi_fixture_carries_the_byte_order_a_real_image_has()
+    {
+        // Guards the guard: if someone "simplifies" Vdi() back to a WriteUInt32 call, this fails.
+        var header = Vdi(1024);
+        Assert.Equal(new byte[] { 0x7F, 0x10, 0xDA, 0xBE }, header[64..68]);
+        Assert.Equal(0xBEDA107Fu, BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(64, 4)));
     }
 }

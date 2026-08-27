@@ -17,7 +17,7 @@ namespace ForenSight.Modules.Common;
 internal static class AntiForensicsCollector
 {
     public const string ContainerHistorySubArtifact = "Encryption & Anti-Forensics";
-    public const string WiperSubArtifact = "Encryption & Anti-Forensics";
+    public const string WiperSubArtifact = ContainerHistorySubArtifact;
 
     private const long MaxConfigBytes = 4 * 1024 * 1024;
 
@@ -49,6 +49,7 @@ internal static class AntiForensicsCollector
         var facts = new List<Fact>();
         var homes = BrowserHomes.ResolveHomeDirectories(moduleId, context);
         var containerVolumes = 0;
+        var wiperConfigs = 0;
 
         foreach (var home in homes)
         {
@@ -68,8 +69,13 @@ internal static class AntiForensicsCollector
             foreach (var config in WiperConfigs.Where(c => c.Os == context.HostOs))
             {
                 var path = Path.Combine(home, config.RelativePath.Replace('/', Path.DirectorySeparatorChar), config.FileName);
-                if (File.Exists(path))
-                    facts.AddRange(WiperConfiguration(moduleId, config.Tool, path, context));
+                if (!File.Exists(path))
+                    continue;
+                foreach (var fact in WiperConfiguration(moduleId, config.Tool, path, context))
+                {
+                    wiperConfigs++;
+                    facts.Add(fact);
+                }
             }
         }
 
@@ -81,6 +87,15 @@ internal static class AntiForensicsCollector
               "path(s) from tool configuration. A path here means the tool RECORDED that volume, not that the volume " +
               "is present now — a path resolving to absent media indicates a container on a device that is not " +
               "attached to this machine. No container was opened and nothing was mounted.");
+
+        context.Footprint.Record(FootprintKind.Other, moduleId, wiperConfigs == 0
+            ? $"{WiperSubArtifact}: no BleachBit/CCleaner configuration file was found, so no anti-forensic tool " +
+              "settings or last-interaction timestamp could be read. That is 'no config present', NOT 'no wiping " +
+              "took place' — a portable build, a tool run once and uninstalled, or a manually cleared config all " +
+              "leave nothing at these paths."
+            : $"{WiperSubArtifact}: read {wiperConfigs} anti-forensic tool configuration(s). Settings and file " +
+              "timestamps only — these tools keep no run log by default, so nothing here confirms that a wipe " +
+              "actually executed.");
 
         return facts;
     }
@@ -94,7 +109,6 @@ internal static class AntiForensicsCollector
                  {
                      ("History.xml", "recent volume history"),
                      ("Favorite Volumes.xml", "pinned favourite volumes"),
-                     ("Configuration.xml", "tool configuration"),
                  })
         {
             var path = Path.Combine(directory, fileName);
@@ -117,7 +131,7 @@ internal static class AntiForensicsCollector
                 continue;
             }
 
-            var lastWritten = SafeLastWriteUtc(path);
+            var lastWritten = FileTimestamps.LastWriteUtc(path);
 
             foreach (var element in document.Descendants("volume"))
             {
@@ -188,7 +202,7 @@ internal static class AntiForensicsCollector
                 // Named for what it actually is. These tools keep no run log by default, so the
                 // config's own mtime is the closest available proxy and must not be presented as
                 // a confirmed execution time.
-                ["config_last_written_utc"] = SafeLastWriteUtc(path),
+                ["config_last_written_utc"] = FileTimestamps.LastWriteUtc(path),
                 ["config_source"] = path,
                 ["timestamp_meaning"] = "Last modification of the tool's configuration file. This is a PROXY for when " +
                                         "the tool was last interacted with, NOT a record that a wipe ran — these tools " +
@@ -197,9 +211,4 @@ internal static class AntiForensicsCollector
             });
     }
 
-    private static string? SafeLastWriteUtc(string path)
-    {
-        try { return File.GetLastWriteTimeUtc(path).ToString("O"); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-    }
 }

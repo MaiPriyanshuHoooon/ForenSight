@@ -87,27 +87,16 @@ internal static class HighValueHashTargets
     private static IEnumerable<string> Roots(
         string moduleId, CollectionContext context, IReadOnlyCollection<string> removableRoots)
     {
-        // SpecialFolder rather than a literal path (§4) — correct across Windows/macOS/Linux and
-        // across a redirected or non-English profile.
-        foreach (var folder in new[]
-                 {
-                     Environment.SpecialFolder.UserProfile,
-                     Environment.SpecialFolder.DesktopDirectory,
-                 })
+        // Every other collector in this stage resolves homes through BrowserHomes, which handles
+        // the elevated multi-user case. Reading SpecialFolder directly here swept only the running
+        // user's Downloads/Desktop — under the elevated-only posture that silently skipped every
+        // other profile on the box.
+        foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
         {
-            var resolved = context.HomeDirectoryOverride is { } home
-                ? (folder == Environment.SpecialFolder.UserProfile ? home : Path.Combine(home, "Desktop"))
-                : Environment.GetFolderPath(folder);
-            if (string.IsNullOrEmpty(resolved))
-                continue;
-            if (folder == Environment.SpecialFolder.UserProfile)
-            {
-                // .NET exposes no SpecialFolder for Downloads on Unix; it is a stable, XDG-standard
-                // name under the profile on all three platforms.
-                yield return Path.Combine(resolved, "Downloads");
-                continue;
-            }
-            yield return resolved;
+            // .NET exposes no SpecialFolder for Downloads on Unix, and both names are stable
+            // XDG/Windows conventions under the profile on all three platforms.
+            yield return Path.Combine(home, "Downloads");
+            yield return Path.Combine(home, "Desktop");
         }
 
         foreach (var removable in removableRoots)

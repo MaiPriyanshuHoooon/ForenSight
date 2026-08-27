@@ -368,17 +368,5 @@ public static class ThumbnailStage
     /// filename DISPLAY as something other than what it is in the report's footprint view — a
     /// court-defensibility concern, not just a terminal-escape one) so a crafted filename cannot inject
     /// line breaks/escapes/spoofed rendering into the disclosure record.</summary>
-    private static string Sanitize(string s)
-    {
-        foreach (var c in s)
-            if (IsUnsafeForLog(c))
-                return new string(Array.ConvertAll(s.ToCharArray(), ch => IsUnsafeForLog(ch) ? '�' : ch));
-        return s;
-    }
-
-    private static bool IsUnsafeForLog(char c) =>
-        char.IsControl(c)
-        || (c >= '​' && c <= '‏') // zero-width space/non-joiner/joiner, LRM/RLM
-        || (c >= '‪' && c <= '‮') // LRE/RLE/PDF/LRO/RLO — bidi overrides
-        || (c >= '⁦' && c <= '⁩'); // LRI/RLI/FSI/PDI — bidi isolates
+    private static string Sanitize(string s) => SuspectText.Clean(s)!;
 }

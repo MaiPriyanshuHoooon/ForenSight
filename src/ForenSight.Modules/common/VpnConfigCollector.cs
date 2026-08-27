@@ -159,7 +159,7 @@ internal static class VpnConfigCollector
                 ["peer_public_key"] = Value(lines, "PublicKey"),
                 ["allowed_ips"] = Value(lines, "AllowedIPs"),
                 ["dns"] = Value(lines, "DNS"),
-                ["config_last_written_utc"] = SafeLastWriteUtc(path),
+                ["config_last_written_utc"] = FileTimestamps.LastWriteUtc(path),
                 ["secret_fields_skipped"] = secretsHere.ToString(),
                 ["config_source"] = path,
             });
@@ -191,9 +191,4 @@ internal static class VpnConfigCollector
         return separator > 0 ? line[(separator + 1)..].Trim() : line[(key.Length + 1)..].Trim();
     }
 
-    private static string? SafeLastWriteUtc(string path)
-    {
-        try { return File.GetLastWriteTimeUtc(path).ToString("O"); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-    }
 }

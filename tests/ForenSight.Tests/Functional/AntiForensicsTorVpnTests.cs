@@ -129,8 +129,10 @@ public sealed class AntiForensicsTorVpnTests
         });
 
         var fact = Assert.Single(facts);
-        // Tor writes this itself, so it dates execution rather than a file copy.
-        Assert.Equal("2026-08-20 14:32:11", fact.Fields["tor_last_written"]);
+        // Tor writes this itself, so it dates execution rather than a file copy. The raw value is
+        // kept beside a normalised UTC one so it sorts with the ISO siblings in the same fact.
+        Assert.Equal("2026-08-20 14:32:11", fact.Fields["tor_last_written_raw"]);
+        Assert.NotNull(fact.Fields["tor_last_written_utc"]);
         Assert.Equal("Tor 0.4.8.12", fact.Fields["tor_version"]);
         // Bridges are never a default — configuring one is deliberate censorship evasion.
         Assert.Equal("True", fact.Fields["uses_bridges"]);
