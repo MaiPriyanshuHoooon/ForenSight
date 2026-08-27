@@ -46,45 +46,45 @@ public sealed class MachinePostureAnalyzer : IAnalyzerModule
 
         // ---- anti-forensic / concealment posture -------------------------------------------
         Add(indicators, facts, "tor", "Tor with bridges configured", 3,
-            f => f.SubArtifact == "Tor Configuration & Last Use" && f.Fields.GetValueOrDefault("uses_bridges") == "True",
+            f => f.Fields.GetValueOrDefault("record_type") == "tor configuration" && f.Fields.GetValueOrDefault("uses_bridges") == "True",
             f => $"bridge transports: {f.Fields.GetValueOrDefault("bridge_transports")}, Tor last wrote its state at {f.Fields.GetValueOrDefault("tor_last_written")}");
 
         Add(indicators, facts, "tor-present", "Tor installed", 2,
-            f => f.SubArtifact == "Tor Configuration & Last Use",
+            f => f.Fields.GetValueOrDefault("record_type") == "tor configuration",
             f => $"data directory {f.Fields.GetValueOrDefault("data_directory")}");
 
         Add(indicators, facts, "wiper-freespace", "Wiper configured to overwrite free space", 3,
-            f => f.SubArtifact == "Anti-Forensic Tool Configuration" && f.Fields.GetValueOrDefault("free_space_overwrite_enabled") == "True",
+            f => f.Fields.GetValueOrDefault("record_type") == "anti-forensic tool config" && f.Fields.GetValueOrDefault("free_space_overwrite_enabled") == "True",
             f => $"{f.Fields.GetValueOrDefault("tool")}, config last written {f.Fields.GetValueOrDefault("config_last_written_utc")}");
 
         Add(indicators, facts, "wiper", "Anti-forensic wiper present", 2,
-            f => f.SubArtifact == "Anti-Forensic Tool Configuration",
+            f => f.Fields.GetValueOrDefault("record_type") == "anti-forensic tool config",
             f => f.Fields.GetValueOrDefault("tool") ?? "unknown tool");
 
         Add(indicators, facts, "container-offhost", "Encrypted container on media not attached to this host", 3,
-            f => f.SubArtifact == "Encrypted Container History" && f.Fields.GetValueOrDefault("currently_present") == "False",
+            f => f.Fields.GetValueOrDefault("record_type") == "container history" && f.Fields.GetValueOrDefault("currently_present") == "False",
             f => $"{f.Fields.GetValueOrDefault("tool")} recorded {f.Fields.GetValueOrDefault("volume_path")}");
 
         Add(indicators, facts, "container", "Encrypted container history present", 2,
-            f => f.SubArtifact == "Encrypted Container History",
+            f => f.Fields.GetValueOrDefault("record_type") == "container history",
             f => f.Fields.GetValueOrDefault("volume_path") ?? "recorded volume");
 
         // ---- distribution / network posture --------------------------------------------------
         Add(indicators, facts, "torrent-seeding", "Torrent content uploaded in excess of what was downloaded", 3,
-            f => f.SubArtifact == "Torrent Activity" && Ratio(f) > 1.0,
+            f => f.Fields.GetValueOrDefault("record_type") == "torrent activity" && Ratio(f) > 1.0,
             f => $"'{f.Fields.GetValueOrDefault("torrent_name")}' share ratio {f.Fields.GetValueOrDefault("share_ratio")}");
 
         Add(indicators, facts, "torrent", "Torrent client with recorded activity", 2,
-            f => f.SubArtifact == "Torrent Activity",
+            f => f.Fields.GetValueOrDefault("record_type") == "torrent activity",
             f => $"{f.Fields.GetValueOrDefault("client")}, '{f.Fields.GetValueOrDefault("torrent_name")}'");
 
         Add(indicators, facts, "vpn-multi", "Multiple VPN profiles configured", 2,
-            f => f.SubArtifact == "VPN Configuration",
+            f => f.Fields.GetValueOrDefault("record_type") == "vpn profile",
             f => $"{f.Fields.GetValueOrDefault("vpn_type")} → {f.Fields.GetValueOrDefault("provider_hint") ?? f.Fields.GetValueOrDefault("endpoints")}",
             minimumCount: 2);
 
         Add(indicators, facts, "vpn", "VPN configured", 1,
-            f => f.SubArtifact == "VPN Configuration",
+            f => f.Fields.GetValueOrDefault("record_type") == "vpn profile",
             f => f.Fields.GetValueOrDefault("provider_hint") ?? "configured endpoint");
 
         // ---- value / off-host storage --------------------------------------------------------
@@ -97,17 +97,17 @@ public sealed class MachinePostureAnalyzer : IAnalyzerModule
             f => $"{f.Fields.GetValueOrDefault("chain")} address on list '{f.Fields.GetValueOrDefault("listName")}'");
 
         Add(indicators, facts, "vm-offhost", "Virtual machine whose files are not on this host", 3,
-            f => f.SubArtifact == "Virtual Machine Inventory" && f.Fields.GetValueOrDefault("config_present") == "False",
+            f => f.Fields.GetValueOrDefault("record_type") == "vm inventory" && f.Fields.GetValueOrDefault("config_present") == "False",
             f => $"'{f.Fields.GetValueOrDefault("vm_name")}' at {f.Fields.GetValueOrDefault("config_path")}",
             Kind.OffHostEvidence);
 
         Add(indicators, facts, "vm-disk", "Virtual disk present but not examined", 2,
-            f => f.SubArtifact == "Virtual Disk Images",
+            f => f.Fields.GetValueOrDefault("record_type") == "virtual disk header",
             f => $"{f.Fields.GetValueOrDefault("disk_format")} at {f.Fields.GetValueOrDefault("path")}",
             Kind.OffHostEvidence);
 
         Add(indicators, facts, "cloud-offhost", "Substantial cloud-only content not present on this disk", 2,
-            f => f.SubArtifact == "Cloud-Only Files" && long.TryParse(f.Fields.GetValueOrDefault("cloud_only_files"), out var n) && n > 0,
+            f => f.Fields.GetValueOrDefault("record_type") == "cloud-only file census" && long.TryParse(f.Fields.GetValueOrDefault("cloud_only_files"), out var n) && n > 0,
             f => $"{f.Fields.GetValueOrDefault("cloud_only_files")} of {f.Fields.GetValueOrDefault("files_sampled")} sampled under {f.Fields.GetValueOrDefault("cloud_root")}",
             Kind.OffHostEvidence);
 

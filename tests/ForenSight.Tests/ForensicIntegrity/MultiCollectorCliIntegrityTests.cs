@@ -125,12 +125,15 @@ public sealed class MultiCollectorCliIntegrityTests : IClassFixture<MultiCollect
         // 'crossplatform.filecategory,crossplatform.filecategory' must dedupe to a single run, so
         // that fact appears exactly once — a doubled (un-deduped) run would emit it twice.
         // Scoped to the walk's own sub-artifact deliberately: the post-walk intelligence stage
-        // also emits a "Virtual Disk Images" header fact for this same path, which is a DIFFERENT
+        // also emits a "Virtual Machine Disk Files" header fact for this same path, which is a DIFFERENT
         // fact about one file, not the duplication this test exists to catch.
         using var doc = JsonDocument.Parse(_f.FactsJsonDupFileCategory);
         var seededVmdkFacts = doc.RootElement.EnumerateArray().Count(f =>
             f.GetProperty("ModuleId").GetString() == "crossplatform.filecategory" &&
             f.GetProperty("SubArtifact").GetString() == "Virtual Machine Disk Files" &&
+            // After the sub-artifact merge the disk-header fact shares this category, so scope to
+            // the walk's own rows: a header fact about the same file is not a duplicated run.
+            !f.GetProperty("Fields").TryGetProperty("record_type", out _) &&
             f.GetProperty("Fields").TryGetProperty("path", out var p) &&
             p.GetString() == _f.SeededVmdk);
 

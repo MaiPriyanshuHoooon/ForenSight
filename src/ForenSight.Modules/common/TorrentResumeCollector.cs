@@ -15,7 +15,7 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class TorrentResumeCollector
 {
-    public const string SubArtifact = "Torrent Activity";
+    public const string SubArtifact = "P2P Apps";
 
     // A resume entry is small structured metadata; anything larger is not one.
     private const long MaxResumeBytes = 8 * 1024 * 1024;
@@ -143,6 +143,7 @@ internal static class TorrentResumeCollector
 
         return new Fact(moduleId, SubArtifact, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
+            ["record_type"] = "torrent activity",
             ["client"] = client,
             ["torrent_name"] = SuspectText.Clean(d.Text("qBt-name") ?? d.Text("name")),
             ["info_hash"] = infoHash,
@@ -169,6 +170,7 @@ internal static class TorrentResumeCollector
 
         return new Fact(moduleId, SubArtifact, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
+            ["record_type"] = "torrent activity",
             ["client"] = client,
             ["torrent_name"] = SuspectText.Clean(d.Text("name")),
             ["info_hash_prefix"] = hashPrefix,
@@ -189,6 +191,7 @@ internal static class TorrentResumeCollector
         var downloaded = d.Number("downloaded");
         return new Fact(moduleId, SubArtifact, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
+            ["record_type"] = "torrent activity",
             ["client"] = client,
             ["torrent_name"] = SuspectText.Clean(d.Text("caption") ?? torrentFile),
             ["torrent_file"] = SuspectText.Clean(torrentFile),

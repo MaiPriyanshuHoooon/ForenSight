@@ -19,8 +19,8 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class VirtualMachineCollector
 {
-    public const string InventorySubArtifact = "Virtual Machine Inventory";
-    public const string DiskSubArtifact = "Virtual Disk Images";
+    public const string InventorySubArtifact = "Virtual Machine Apps";
+    public const string DiskSubArtifact = "Virtual Machine Disk Files";
 
     private const long MaxConfigBytes = 8 * 1024 * 1024;
 
@@ -91,6 +91,7 @@ internal static class VirtualMachineCollector
                 yield return new Fact(moduleId, InventorySubArtifact, FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
+                        ["record_type"] = "vm inventory",
                         ["hypervisor"] = "VMware",
                         ["vm_name"] = SuspectText.Clean(Field("DisplayName")),
                         ["config_path"] = SuspectText.Clean(config),
@@ -145,6 +146,7 @@ internal static class VirtualMachineCollector
                 yield return new Fact(moduleId, InventorySubArtifact, FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
+                        ["record_type"] = "vm inventory",
                         ["hypervisor"] = "VirtualBox",
                         ["vm_name"] = SuspectText.Clean(Path.GetFileNameWithoutExtension(source)),
                         ["config_path"] = SuspectText.Clean(source),
@@ -195,6 +197,7 @@ internal static class VirtualMachineCollector
         return new Fact(moduleId, DiskSubArtifact, FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
+                ["record_type"] = "virtual disk header",
                 ["path"] = path,
                 ["disk_format"] = format,
                 ["allocated_bytes"] = fileSize.ToString(),

@@ -15,7 +15,7 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class VpnConfigCollector
 {
-    public const string SubArtifact = "VPN Configuration";
+    public const string SubArtifact = "VPN Apps";
 
     private const long MaxConfigBytes = 2 * 1024 * 1024;
     private const int MaxConfigsPerRoot = 500;
@@ -148,6 +148,7 @@ internal static class VpnConfigCollector
         return new Fact(moduleId, SubArtifact, FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
+                ["record_type"] = "vpn profile",
                 ["vpn_type"] = isWireGuard ? "WireGuard" : "OpenVPN",
                 ["profile_name"] = Path.GetFileNameWithoutExtension(path),
                 // The provider to address legal process to, inferred from the endpoint's own domain.

@@ -18,8 +18,8 @@ public sealed class EncryptionCorroborationTests
             new Dictionary<string, string?> { ["path"] = path, ["entropy"] = "7.9518", ["size_bytes"] = "6291456" });
 
     private static Fact History(string volumePath) =>
-        new("crossplatform.filecategory", "Encrypted Container History", FactClassification.SystemContextMetric,
-            new Dictionary<string, string?> { ["tool"] = "VeraCrypt", ["volume_path"] = volumePath });
+        new("crossplatform.filecategory", "Encryption & Anti-Forensics", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["record_type"] = "container history", ["tool"] = "VeraCrypt", ["volume_path"] = volumePath });
 
     private static (IReadOnlyList<Fact> Findings, FootprintLog Footprint) Analyze(params Fact[] facts)
     {

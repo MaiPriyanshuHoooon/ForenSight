@@ -19,7 +19,7 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class MessagingStoreCollector
 {
-    public const string SubArtifact = "Messaging Store";
+    public const string SubArtifact = "Messaging Apps";
 
     private sealed record App(string Name, string Relative, HostOs Os, string StoreRelative, bool EncryptedAtRest, string Note);
 
@@ -97,6 +97,7 @@ internal static class MessagingStoreCollector
             facts.Add(new Fact(moduleId, SubArtifact, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
+                    ["record_type"] = "messaging store",
                     ["app"] = app.Name,
                     ["app_data_root"] = appRoot,
                     ["store_path"] = isFile || isDirectory ? storePath : null,

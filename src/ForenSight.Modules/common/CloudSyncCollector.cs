@@ -20,8 +20,8 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class CloudSyncCollector
 {
-    public const string AccountSubArtifact = "Cloud Account";
-    public const string PlaceholderSubArtifact = "Cloud-Only Files";
+    public const string AccountSubArtifact = "Cloud-Sync";
+    public const string PlaceholderSubArtifact = "Cloud-Sync";
 
     private const long MaxConfigBytes = 4 * 1024 * 1024;
 
@@ -105,6 +105,7 @@ internal static class CloudSyncCollector
             yield return new Fact(moduleId, AccountSubArtifact, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
+                    ["record_type"] = "cloud account",
                     ["provider"] = "iCloud",
                     ["account_id"] = entry.GetValueOrDefault("AccountID") as string,
                     ["account_dsid"] = entry.GetValueOrDefault("AccountDSID") as string,
@@ -151,6 +152,7 @@ internal static class CloudSyncCollector
                     yield return new Fact(moduleId, AccountSubArtifact, FactClassification.SystemContextMetric,
                         new Dictionary<string, string?>
                         {
+                            ["record_type"] = "cloud account",
                             ["provider"] = "Dropbox",
                             ["account_type"] = account.Name,
                             // The numeric host id is Dropbox's own identifier for this linked
@@ -209,6 +211,7 @@ internal static class CloudSyncCollector
                 yield return new Fact(moduleId, AccountSubArtifact, FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
+                        ["record_type"] = "cloud account",
                         ["provider"] = "OneDrive",
                         ["account_type"] = Path.GetFileName(profile),
                         ["account_cid"] = string.IsNullOrWhiteSpace(cid) ? null : cid,
@@ -242,6 +245,7 @@ internal static class CloudSyncCollector
                 yield return new Fact(moduleId, AccountSubArtifact, FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
+                        ["record_type"] = "cloud account",
                         ["provider"] = "Google Drive",
                         ["account_id"] = name,
                         ["config_source"] = directory,
@@ -265,6 +269,7 @@ internal static class CloudSyncCollector
             yield return new Fact(moduleId, AccountSubArtifact, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
+                    ["record_type"] = "cloud account",
                     ["provider"] = dash > 0 ? name[..dash] : name,
                     ["account_label"] = dash > 0 ? SuspectText.Clean(name[(dash + 1)..]) : null,
                     ["local_path"] = directory,
@@ -354,6 +359,7 @@ internal static class CloudSyncCollector
             yield return new Fact(moduleId, PlaceholderSubArtifact, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
+                    ["record_type"] = "cloud-only file census",
                     ["cloud_root"] = root,
                     ["files_sampled"] = sampled.ToString(),
                     ["cloud_only_files"] = placeholders.ToString(),

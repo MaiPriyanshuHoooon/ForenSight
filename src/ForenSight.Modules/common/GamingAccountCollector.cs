@@ -15,7 +15,7 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class GamingAccountCollector
 {
-    public const string SubArtifact = "Gaming Account";
+    public const string SubArtifact = "Gaming Apps";
 
     private const long MaxConfigBytes = 4 * 1024 * 1024;
 
@@ -96,6 +96,7 @@ internal static class GamingAccountCollector
             yield return new Fact(moduleId, SubArtifact, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
+                    ["record_type"] = "gaming account",
                     ["platform"] = "Steam",
                     // The subpoena handle, and the link between a victim-supplied handle and this machine.
                     ["steam_id64"] = steamId,

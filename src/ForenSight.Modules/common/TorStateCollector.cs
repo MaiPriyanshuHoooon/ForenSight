@@ -13,7 +13,7 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class TorStateCollector
 {
-    public const string SubArtifact = "Tor Configuration & Last Use";
+    public const string SubArtifact = "Dark-Web Apps";
 
     private const long MaxConfigBytes = 2 * 1024 * 1024;
 
@@ -63,6 +63,7 @@ internal static class TorStateCollector
             facts.Add(new Fact(moduleId, SubArtifact, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
+                    ["record_type"] = "tor configuration",
                     ["data_directory"] = directory,
                     // Tor writes this line itself, so it dates Tor's own execution rather than the
                     // file's mtime, which any copy operation would disturb.

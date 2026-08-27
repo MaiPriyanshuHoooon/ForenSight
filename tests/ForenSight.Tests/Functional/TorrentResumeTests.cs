@@ -147,7 +147,7 @@ public sealed class TorrentResumeTests
         // The invisible-failure guard: zero torrents must never read as a clean machine.
         var (facts, footprint) = Run(_ => { });
         Assert.Empty(facts);
-        var entry = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("Torrent Activity:", StringComparison.Ordinal));
+        var entry = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("no torrent-client resume store", StringComparison.Ordinal));
         Assert.Contains("NOT 'nothing was downloaded or shared'", entry.Detail);
     }
 }

@@ -16,8 +16,8 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class AntiForensicsCollector
 {
-    public const string ContainerHistorySubArtifact = "Encrypted Container History";
-    public const string WiperSubArtifact = "Anti-Forensic Tool Configuration";
+    public const string ContainerHistorySubArtifact = "Encryption & Anti-Forensics";
+    public const string WiperSubArtifact = "Encryption & Anti-Forensics";
 
     private const long MaxConfigBytes = 4 * 1024 * 1024;
 
@@ -128,6 +128,7 @@ internal static class AntiForensicsCollector
                 yield return new Fact(moduleId, ContainerHistorySubArtifact, FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
+                        ["record_type"] = "container history",
                         ["tool"] = tool,
                         ["volume_path"] = SuspectText.Clean(volumePath),
                         ["list_kind"] = listKind,
@@ -178,6 +179,7 @@ internal static class AntiForensicsCollector
         yield return new Fact(moduleId, WiperSubArtifact, FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
+                ["record_type"] = "anti-forensic tool config",
                 ["tool"] = tool,
                 ["enabled_cleaners"] = enabled.Count > 0 ? string.Join(", ", enabled.Take(60)) : null,
                 ["enabled_cleaner_count"] = enabled.Count.ToString(),

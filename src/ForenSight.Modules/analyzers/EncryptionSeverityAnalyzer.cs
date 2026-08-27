@@ -34,7 +34,7 @@ public sealed class EncryptionSeverityAnalyzer : IAnalyzerModule
         // below cannot confirm a container by design — but a high-entropy blob that the container
         // tool itself lists as a volume it mounted is no longer a guess about that file.
         var recordedContainers = context.Facts
-            .Where(f => f.SubArtifact == "Encrypted Container History")
+            .Where(f => f.Fields.GetValueOrDefault("record_type") == "container history")
             .Select(f => f.Fields.GetValueOrDefault("volume_path"))
             .Where(p => !string.IsNullOrEmpty(p))
             .Select(p => p!)

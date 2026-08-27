@@ -32,8 +32,8 @@ public sealed class MachinePostureAnalyzerTests
     {
         // The false-positive guard. This shape is an ordinary laptop.
         var (finding, _) = Analyze(
-            F("Virtual Machine Inventory", ("vm_name", "Ubuntu"), ("config_path", "/Volumes/EXT/u.vmx"), ("config_present", "False")),
-            F("Cloud-Only Files", ("cloud_root", "~/iCloud"), ("cloud_only_files", "1220"), ("files_sampled", "1266")));
+            F("Virtual Machine Apps", ("record_type", "vm inventory"), ("vm_name", "Ubuntu"), ("config_path", "/Volumes/EXT/u.vmx"), ("config_present", "False")),
+            F("Cloud-Sync", ("record_type", "cloud-only file census"), ("cloud_root", "~/iCloud"), ("cloud_only_files", "1220"), ("files_sampled", "1266")));
 
         Assert.NotNull(finding);
         Assert.Equal(Severity.Low, finding!.Severity);
@@ -49,10 +49,10 @@ public sealed class MachinePostureAnalyzerTests
     public void Multiple_concealment_indicators_together_reach_a_high_verdict()
     {
         var (finding, _) = Analyze(
-            F("Tor Configuration & Last Use", ("uses_bridges", "True"), ("bridge_transports", "obfs4"), ("tor_last_written", "2026-08-20 14:32:11")),
-            F("Anti-Forensic Tool Configuration", ("tool", "BleachBit"), ("free_space_overwrite_enabled", "True")),
-            F("Encrypted Container History", ("tool", "VeraCrypt"), ("volume_path", "/Volumes/USB/a.hc"), ("currently_present", "False")),
-            F("Torrent Activity", ("torrent_name", "x"), ("share_ratio", "5.333"), ("client", "qBittorrent")));
+            F("Dark-Web Apps", ("record_type", "tor configuration"), ("uses_bridges", "True"), ("bridge_transports", "obfs4"), ("tor_last_written", "2026-08-20 14:32:11")),
+            F("Encryption & Anti-Forensics", ("record_type", "anti-forensic tool config"), ("tool", "BleachBit"), ("free_space_overwrite_enabled", "True")),
+            F("Encryption & Anti-Forensics", ("record_type", "container history"), ("tool", "VeraCrypt"), ("volume_path", "/Volumes/USB/a.hc"), ("currently_present", "False")),
+            F("P2P Apps", ("record_type", "torrent activity"), ("torrent_name", "x"), ("share_ratio", "5.333"), ("client", "qBittorrent")));
 
         Assert.NotNull(finding);
         Assert.Equal(Severity.High, finding!.Severity);
@@ -65,7 +65,7 @@ public sealed class MachinePostureAnalyzerTests
     {
         // Ratio below 1.0 is consumption, not distribution — the charge differs, so the
         // indicator must too.
-        var (finding, _) = Analyze(F("Torrent Activity", ("torrent_name", "x"), ("share_ratio", "0.074"), ("client", "qBittorrent")));
+        var (finding, _) = Analyze(F("P2P Apps", ("record_type", "torrent activity"), ("torrent_name", "x"), ("share_ratio", "0.074"), ("client", "qBittorrent")));
         Assert.NotNull(finding);
         Assert.DoesNotContain("in excess", finding!.Fields["indicators"] ?? "");
     }
@@ -76,7 +76,7 @@ public sealed class MachinePostureAnalyzerTests
         // "Tor with bridges" supersedes "Tor installed"; counting both would inflate the score
         // off a single artifact.
         var (finding, _) = Analyze(
-            F("Tor Configuration & Last Use", ("uses_bridges", "True"), ("bridge_transports", "obfs4")));
+            F("Dark-Web Apps", ("record_type", "tor configuration"), ("uses_bridges", "True"), ("bridge_transports", "obfs4")));
 
         Assert.NotNull(finding);
         Assert.Equal("1", finding!.Fields["concealment_indicator_count"]);
@@ -86,7 +86,7 @@ public sealed class MachinePostureAnalyzerTests
     [Fact]
     public void No_indicators_emits_nothing_and_says_that_is_not_a_clean_bill_of_health()
     {
-        var (finding, footprint) = Analyze(F("Cloud Account", ("provider", "Dropbox")));
+        var (finding, footprint) = Analyze(F("Cloud-Sync", ("record_type", "cloud account"), ("provider", "Dropbox")));
 
         Assert.Null(finding);
         var entry = Assert.Single(footprint.Snapshot());
@@ -98,7 +98,7 @@ public sealed class MachinePostureAnalyzerTests
     public void The_scoring_note_refuses_to_let_the_number_be_read_as_guilt()
     {
         var (finding, _) = Analyze(
-            F("Tor Configuration & Last Use", ("uses_bridges", "True"), ("bridge_transports", "obfs4")));
+            F("Dark-Web Apps", ("record_type", "tor configuration"), ("uses_bridges", "True"), ("bridge_transports", "obfs4")));
 
         var note = finding!.Fields["scoring_note"]!;
         Assert.Contains("NOT a probability", note);
@@ -111,7 +111,7 @@ public sealed class MachinePostureAnalyzerTests
     public void The_footprint_records_that_an_unrun_module_cannot_lower_the_score()
     {
         var (_, footprint) = Analyze(
-            F("Tor Configuration & Last Use", ("uses_bridges", "True"), ("bridge_transports", "obfs4")));
+            F("Dark-Web Apps", ("record_type", "tor configuration"), ("uses_bridges", "True"), ("bridge_transports", "obfs4")));
 
         Assert.Contains(footprint.Snapshot(), e =>
             e.Detail.Contains("cannot lower this score", StringComparison.Ordinal) &&
