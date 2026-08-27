@@ -733,3 +733,18 @@ Stated explicitly rather than left as an inference:
   `_GROUND-TRUTH.json` listing every embedded object's offset, length and SHA-256 for that test.
 - **No Windows or Linux artefacts.** The host is macOS. Those modules are runtime-gated and returned
   empty cleanly, which is the correct behaviour on the wrong platform.
+
+
+## `--hash-all` (Lab Mode only)
+
+Two effects, both opt-in:
+
+1. Hands the Downloads/Desktop/removable-media sweep to **size-less** known-bad sets. A size-less
+   list (a plain hash-per-line export) cannot prefilter on size, so every candidate handed to it is
+   opened — measured at 3,688 files and 6.12 GB on a real host. A **sized** set already receives
+   that sweep in Live Triage at no read cost, because it rejects non-candidates from directory
+   metadata alone.
+2. Lifts the 500 MB per-file hashing cap.
+
+When the sweep is withheld, the footprint names how many candidates were held back, why, and that
+a non-match for them is **not** a clearance.

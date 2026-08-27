@@ -199,3 +199,78 @@ This guard is a **disclosed safety-net heuristic, not a guarantee.** The PRIMARY
 ---
 
 Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch.
+
+---
+
+# Amendment A — the post-walk Intelligence Stage (approved 2026-08-27)
+
+> **Status:** ✅ APPROVED by user 2026-08-27. Amends the §0 framing and the §5 locked decisions
+> below; everything not restated here stands unchanged.
+
+## A.1 Why this amendment exists
+
+§0 point 2 of the original review says, verbatim:
+
+> *"Detection is deliberately shallow — filename / path / location, with an optional magic-number
+> confirm. … We never read whole file bodies, never compute entropy, never hash the payload here."*
+
+That is no longer true of the shipped module, and this amendment is the record of that change
+rather than a quiet drift. The catalog walk itself is **unchanged** — still single-pass, still
+targeted, still name/path matching with an optional 32-byte magic confirm. What was added is a
+**separate stage that runs after the walk finishes**, on the small set of applications the walk
+already found.
+
+The operational argument, which the original review did not anticipate: presence is a weak signal
+for most of this catalog. "VeraCrypt is installed" says nothing. "VeraCrypt recorded mounting
+`E:\archive.hc`, and that volume is not attached to this host" is a seizure instruction. The
+evidence that makes the difference lives in each application's own small configuration and state
+files, and reading those is the only way to get it.
+
+## A.2 What the stage reads
+
+`CategoryIntelligence` dispatches to one collector per category. Every one of them reads a **fixed,
+named set of configuration/state files** at known locations — never a content sweep, never the
+`--target` tree, and never the payload the application manages.
+
+| Category | Files opened | Never opened |
+|---|---|---|
+| Cloud-Sync | `MobileMeAccounts.plist`, `.dropbox/info.json`, OneDrive `global.ini`, DriveFS account dirs | any synced file body — reading a placeholder would make the OS **download** it |
+| P2P Apps | qBittorrent `*.fastresume`, Transmission `*.resume`, uTorrent `resume.dat` | the downloaded content itself |
+| Dark-Web Apps | Tor `state`, `torrc` | browsing history (that is Gateway #2's) |
+| VPN Apps | `*.ovpn`, `*.conf` | `PrivateKey`, `PresharedKey`, inline `<key>`/`<tls-crypt>` blocks — recognised so they are **skipped and counted** |
+| Messaging Apps | directory metadata only (size, mtime) | every message body; `config.json`/`key_datas`/LevelDB are **counted, never opened** |
+| Gaming Apps | Steam `loginusers.vdf` | chat logs, game content |
+| Encryption & Anti-Forensics | VeraCrypt/TrueCrypt `History.xml`, `Favorite Volumes.xml`, BleachBit/CCleaner `.ini` | any container — nothing is mounted |
+| Virtual Machine Apps | `vmInventory`, `VirtualBox.xml` | no VM is started |
+| VM Disk Files | first ≤2048 bytes of the disk header | the guest filesystem — explicitly disclosed as **not examined** |
+
+**The §0 point-3 boundary with Gateway #9 (Encryption) is unchanged.** This stage still does not
+compute entropy; the §9.2 file-triage that does remains opt-in behind `--encryption-file-triage`.
+
+## A.3 Amendment to §5 — hashing scope
+
+The original §5 #6 scoped collection-time hashing to *"Gateway #3 category-matched candidates"*,
+with `--hash-all` as a Lab-Mode escape hatch for a broader set. Two amendments:
+
+1. **The candidate set now includes Downloads, Desktop and mounted removable roots** when the
+   loaded known-bad set carries per-entry **sizes**. Rationale: a dropper matches no wallet/VPN/P2P
+   rule, so the single most-searched directory in a malware or fraud case was invisible to the hash
+   tier. Cost is nil — a sized set rejects a non-candidate from directory metadata alone.
+2. **A size-less set does NOT get that widened set unless `--hash-all` is passed.** A size-less
+   list cannot prefilter, so every candidate handed to it is opened: measured at 3,688 files and
+   6.12 GB on a real host. That is a lab decision, not an on-scene default.
+
+`--hash-all` (Lab-only) therefore means both halves of what §5 #6 intended: it widens the candidate
+set for size-less sets **and** lifts the 500 MB per-file cap.
+
+## A.4 Footprint consequences
+
+- Roughly thirty additional read-only opens of small config files per run. On a filesystem that
+  records access times these advance `atime` on those specific files; `mtime`/`ctime` are never
+  touched. Disclosed in the module's own footprint entry.
+- **No new child process, no network egress, no write outside the report folder.** A path read out
+  of a suspect config file is checked for locality first (`PathLocality`) and a UNC/URI/mapped-drive
+  path is reported but never probed — probing one would authenticate this host to a server the
+  suspect chose.
+- Every collector distinguishes "found nothing" from "did not look", because for this class of
+  artifact those are opposite findings.

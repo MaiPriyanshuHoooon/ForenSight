@@ -366,29 +366,53 @@ thousands of phantom "phone numbers".
 
 ## 3. File Types — `crossplatform.filecategory`
 
-> Gateway Review #3 · `docs/gateways/file-category.md` · every OS
+> Gateway Review #3 · `docs/gateways/file-category.md` (+ Amendment A, 2026-08-27) · every OS
 
 ### Sub-modules
 
 Sub-artifacts are the **catalog categories** themselves, so the report's navigation picks up a new
-category automatically when the catalog gains one:
+category automatically when the catalog gains one. Each category holds both the walk's own
+presence matches and the post-walk intelligence for that category, separated by a `record_type`
+field — there is deliberately **one** sub-artifact per category, never a parallel one beside it:
 
 `Crypto Wallet Files` · `Crypto Wallet Apps` · `Cloud-Sync` · `Dark-Web Apps` · `P2P Apps` ·
 `VPN Apps` · `Messaging Apps` · `Encryption & Anti-Forensics` · `Gaming Apps` ·
-`Virtual Machine Apps` · `Virtual Machine Disk Files` · plus `File Hash` and the encryption
-file-triage sub-artifacts described in §4.
+`Virtual Machine Apps` · `Virtual Machine Disk Files` · plus `File Hash`, `Archive Contents` and
+the encryption file-triage sub-artifacts described in §4.
 
 ### In plain language
 
-Answers "what kind of machine is this?" in one pass. Tor Browser installed, a VeraCrypt container,
-a Bitcoin wallet, a torrent client, a VPN — each is a fact about how the machine was used, and
-together they characterise it in seconds.
+Answers two questions in one pass: **what kind of machine is this**, and **what was actually done
+with it**.
 
-Presence is the evidence. The tool records that Tor Browser exists at a path; it does not open it.
+The first is presence — Tor Browser installed, a VeraCrypt container, a Bitcoin wallet, a torrent
+client, a VPN. The second is the part that changes a case. Presence alone is a weak signal for most
+of this catalog: "VeraCrypt is installed" says nothing, while "VeraCrypt recorded mounting a volume
+that is not attached to this host" is a seizure instruction.
+
+### The intelligence stage (Amendment A)
+
+After the walk finishes, a second stage reads each matched application's **own configuration and
+state files** — never its content, never the `--target` tree.
+
+| Category | Presence gives you | The intelligence stage adds |
+|---|---|---|
+| **Cloud-Sync** | a Dropbox/iCloud/OneDrive folder exists | the **signed-in account identity** (Apple ID + DSID, Dropbox host id, OneDrive cid, Drive account) — what legal process is addressed to — and a **cloud-only placeholder census**: how much of the synced tree is *not on this disk* and so will not be captured by imaging it |
+| **P2P Apps** | a torrent client is installed | every torrent's name, info-hash, save path, completion time, and **share ratio** — bytes out versus in, which separates distribution from possession |
+| **Dark-Web Apps** | Tor is installed | Tor's **self-written last-run timestamp** (dates execution, not a file copy) and `torrc` **bridge configuration** — a configured obfs4/snowflake bridge is deliberate censorship evasion, never a default |
+| **VPN Apps** | a VPN client is installed | the configured **endpoint and provider** to serve process on, plus peer key and DNS. Private keys, pre-shared keys and inline `<key>`/`<tls-crypt>` blocks are recognised so they can be **counted and skipped** |
+| **Messaging Apps** | Signal/Telegram/WhatsApp installed | whether a local **store exists, its size, last-modified time, and encryption-at-rest state** — what tells a lab whether the exhibit is worth prioritising. Key and token files are counted, never opened |
+| **Encryption & Anti-Forensics** | VeraCrypt/BleachBit installed | the **container volumes the tool recorded opening**, each flagged as present or absent on this host, and the wiper's **enabled cleaner list** including free-space overwrite |
+| **Gaming Apps** | Steam installed | **SteamID64**, account name, persona and last login — frequently the only identifier tying a victim-supplied handle to this machine |
+| **Virtual Machine Apps** | VMware/VirtualBox installed | the **registered VM inventory** with whether each config path resolves — a non-resolving path is a whole filesystem on storage nobody has seized |
+| **Virtual Machine Disk Files** | a `.vmdk`/`.vdi`/`.qcow2` exists | format and **declared virtual capacity** from the header, plus an explicit *"contents NOT examined"* so an unscanned guest filesystem cannot read as silence |
+| **Archive Contents** | entry names (already matched against keyword/PII lists) | **double-extension** (`invoice.pdf.exe`) and **nested-archive** flags — name *shapes* a word list cannot express |
+| **File Hash** | — | MD5 + SHA-256 of candidates, now including **Downloads, Desktop and removable media** (see the scoping rule below) |
 
 ### Technically
 
-A single-pass, targeted, parallel walk driven by an **embedded JSON catalog**. Three rule types:
+A single-pass, targeted, parallel walk driven by an **embedded JSON catalog**, then the intelligence
+stage over what it found. Three rule types:
 
 | Rule type | Matches on | Example |
 |---|---|---|
@@ -403,39 +427,62 @@ A single-pass, targeted, parallel walk driven by an **embedded JSON catalog**. T
 2. **Filter by OS.** Rules carry an `os` field; non-matching rules are dropped before the walk.
 3. **Group by walk shape.** Rules sharing a directory, recursion flag and entry kind are merged
    into one `WalkTarget`, so a directory is enumerated **once** no matter how many rules want it.
-   This is the reason the pass is fast.
 4. **Bounded depth.** Recursion is depth-capped. Nothing crawls a whole disk.
-5. **Stage-2 signature confirm.** A name or path match may be confirmed by reading a small header.
-   Only candidates that already matched by name get a body read — never every file.
+5. **Stage-2 signature confirm.** Only candidates that already matched by name get a capped
+   32-byte header read — never every file.
 6. **Removable intake.** Mounted removable volumes are walked for `removable`-rooted rules.
-7. **Scope disclosure.** The footprint records how many catalog roots resolved, how many existed
-   and were searched, and — explicitly — that `--target` is **not** walked by this module.
+7. **Intelligence stage.** For each matched category, read that application's own config/state
+   files at fixed known locations. Each collector is individually contained, so a malformed
+   suspect-controlled store costs its own sub-artifact and never the walk.
+8. **Scope disclosure.** The footprint records how many catalog roots resolved, how many existed
+   and were searched, that `--target` is **not** walked by this module, and — per collector —
+   the difference between "found nothing" and "did not look".
+
+### Hashing scope (Amendment A.3)
+
+Hashing is demand-driven: **no known-bad hashset on the sidecar means no file is hashed at all.**
+When one is loaded, what gets hashed depends on whether that set carries per-entry sizes:
+
+| Loaded set | Candidates | Why |
+|---|---|---|
+| **has sizes** | catalog matches **+ Downloads, Desktop, removable roots** | the size prefilter rejects a non-candidate from directory metadata alone — widening costs no file reads |
+| **size-less** (a plain hash-per-line list) | catalog matches only, unless `--hash-all` | nothing can be prefiltered, so every candidate handed to it is **opened** — measured at 3,688 files and 6.12 GB on a real host |
+
+`--hash-all` (Lab Mode only) does both halves: hands the wide sweep to size-less sets **and** lifts
+the 500 MB per-file cap. When the sweep is withheld the footprint names how many candidates were
+held back and that a non-match for them is **not** a clearance.
 
 ### Data flow
 
 ```
 embedded catalog JSON → OS filter → root resolution → grouped bounded walk
                       → name/path match → optional Stage-2 magic confirm
-                      → Fact(SubArtifact = category) → store
-                      → [known-bad hashset present?] → File Hash promotion → analyzers.keywordhash
+                      → Fact(SubArtifact = category)
+                      → CategoryIntelligence: per-category config/state read
+                      → [known-bad hashset present?] → File Hash promotion
+                      → store → analyzers.keywordhash / analyzers.posture
 ```
 
 ### Per-OS behaviour
 
-**Cross-platform.** The walk engine itself is genuinely OS-independent. Only root resolution differs.
+**Cross-platform.** The walk engine and the intelligence stage are both OS-independent; only root
+resolution and each application's config location differ.
 
-**Windows.** `%APPDATA%`/`%LOCALAPPDATA%` app data, `Program Files` installs.
-**macOS.** `/Applications/*.app` bundles, `~/Library/Application Support` containers.
-**Linux.** `~/.config`, `~/.local/share`, `/opt`, and `/usr/share/applications/*.desktop` entries.
+**Windows.** `%APPDATA%`/`%LOCALAPPDATA%` app data, `Program Files` installs, Steam outside the
+profile. **macOS.** `/Applications/*.app`, `~/Library/Application Support`. **Linux.**
+`~/.config`, `~/.local/share`, `/opt`, `/usr/share/applications/*.desktop`.
+
+Cloud-only placeholder detection is a **kernel-flag read** and exists on macOS (`SF_DATALESS`) and
+Windows (recall attributes) only; on Linux the fact and the footprint both state that detection was
+unavailable rather than reporting zero.
 
 ### Works with
 
-- **`crossplatform.encryption`** — the §9.2 file-triage stage *rides this walk* rather than doing a
-  second one. See §4.
-- **`analyzers.keywordhash`** — when a known-bad hashset is on the sidecar, category-matched files
-  are promoted to a full-content read for MD5/SHA-256, producing `File Hash` facts which the hash
-  tier then matches. **No hashset on the sidecar means no hashing happens at all** — the promotion
-  is demand-driven, not unconditional.
+- **`crossplatform.encryption`** — the §9.2 file-triage stage *rides this walk*. See §4. An entropy
+  candidate whose path also appears in the recovered container history is promoted Medium→High.
+- **`analyzers.keywordhash`** — category-matched and swept files are hashed and matched; wallet
+  addresses in any fact field are checked against `<sidecar>/crypto-addresses/`.
+- **`analyzers.posture`** — correlates this module's findings into one verdict. See §13.
 
 ---
 
@@ -1104,6 +1151,56 @@ sidecar for C2 IPs, domains and filename patterns, plus the encryptor-process di
 
 The live-vs-dormant distinction is the whole point: a known-bad file sitting on disk is a lead; the
 same file executing with an open connection is an incident.
+
+---
+
+## 15. Machine Posture — `analyzers.posture`
+
+> Gateway Review · `docs/gateways/machine-posture.md` · OS-agnostic analyzer
+
+### In plain language
+
+One sentence at the top of the report that reads every other finding together.
+
+Each sub-module answers a narrow question, and each answer is individually unremarkable — plenty of
+people run a VPN, plenty run Tor. That is exactly how a report full of true, innocuous facts can
+still fail to state the obvious conclusion. Six of them together is a finding.
+
+### Logic and algorithm
+
+1. Scan the collector facts for weighted indicators (Tor with bridges, a wiper set to overwrite
+   free space, a recorded container on absent or remote media, a torrent uploaded in excess of what
+   was taken in, multiple VPN profiles, a wallet, a watchlisted address).
+2. **De-duplicate** so one artifact cannot score twice through a weak and a strong form —
+   Tor-with-bridges supersedes Tor-present.
+3. Sum only the **concealment** class. Score ≥9 → High, ≥5 → Medium, else Low.
+4. List every contributing indicator with its evidence, so the verdict can be checked against the
+   underlying facts rather than trusted.
+
+### The calibration that matters
+
+**Off-host evidence is reported in full but never scored.** A VM on an external disk, cloud-only
+files, an unexamined virtual disk — these mean *"the evidence is elsewhere, go and get it"*, not
+*"this person is concealing something"*. An early build scored them and rated an ordinary developer
+Mac "ELEVATED POSTURE" off nothing but iCloud and a VMware entry. A false elevated verdict is wrong
+in the most damaging possible direction for a tool used as evidence, so the two are separate
+classes with their own headings.
+
+### Honesty constraints
+
+- The score is **not a probability and not a measure of guilt** — stated in the fact itself.
+- **A low score is never evidence of innocence.** A module that did not run contributes nothing
+  and cannot lower it, so the verdict describes only what was examined.
+- When nothing qualifies, no fact is emitted and the footprint says explicitly that this is not a
+  clean bill of health.
+- Severity ceiling is **High** — the Critical tiers mean CSAM / FDE / live-IoC specifically.
+
+### Works with
+
+Everything. It consumes collector facts only, so it needs no target access and adds no reads.
+Because `ScanRunner` gives every analyzer the same collector-fact snapshot and never another
+analyzer's output, the watchlist indicator recomputes its own match rather than reading
+`analyzers.keywordhash`'s findings.
 
 ---
 
