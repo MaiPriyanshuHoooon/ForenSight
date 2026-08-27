@@ -144,9 +144,9 @@ internal static class TorrentResumeCollector
         return new Fact(moduleId, SubArtifact, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
             ["client"] = client,
-            ["torrent_name"] = d.Text("qBt-name") ?? d.Text("name"),
+            ["torrent_name"] = SuspectText.Clean(d.Text("qBt-name") ?? d.Text("name")),
             ["info_hash"] = infoHash,
-            ["save_path"] = d.Text("qBt-savePath") ?? d.Text("save_path"),
+            ["save_path"] = SuspectText.Clean(d.Text("qBt-savePath") ?? d.Text("save_path")),
             ["added_utc"] = Epoch(d.Number("added_time")),
             ["completed_utc"] = Epoch(d.Number("completed_time")),
             ["last_seen_complete_utc"] = Epoch(d.Number("last_seen_complete")),
@@ -170,9 +170,9 @@ internal static class TorrentResumeCollector
         return new Fact(moduleId, SubArtifact, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
             ["client"] = client,
-            ["torrent_name"] = d.Text("name"),
+            ["torrent_name"] = SuspectText.Clean(d.Text("name")),
             ["info_hash_prefix"] = hashPrefix,
-            ["save_path"] = d.Text("destination"),
+            ["save_path"] = SuspectText.Clean(d.Text("destination")),
             ["added_utc"] = Epoch(d.Number("added-date")),
             ["completed_utc"] = Epoch(d.Number("done-date")),
             ["last_activity_utc"] = Epoch(d.Number("activity-date")),
@@ -190,9 +190,9 @@ internal static class TorrentResumeCollector
         return new Fact(moduleId, SubArtifact, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
             ["client"] = client,
-            ["torrent_name"] = d.Text("caption") ?? torrentFile,
-            ["torrent_file"] = torrentFile,
-            ["save_path"] = d.Text("path"),
+            ["torrent_name"] = SuspectText.Clean(d.Text("caption") ?? torrentFile),
+            ["torrent_file"] = SuspectText.Clean(torrentFile),
+            ["save_path"] = SuspectText.Clean(d.Text("path")),
             ["added_utc"] = Epoch(d.Number("added_on")),
             ["completed_utc"] = Epoch(d.Number("completed_on")),
             ["bytes_downloaded"] = downloaded?.ToString(),

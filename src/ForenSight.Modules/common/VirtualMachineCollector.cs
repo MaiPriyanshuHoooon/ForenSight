@@ -92,10 +92,11 @@ internal static class VirtualMachineCollector
                     new Dictionary<string, string?>
                     {
                         ["hypervisor"] = "VMware",
-                        ["vm_name"] = Field("DisplayName"),
-                        ["config_path"] = config,
+                        ["vm_name"] = SuspectText.Clean(Field("DisplayName")),
+                        ["config_path"] = SuspectText.Clean(config),
                         // False here is the seizure-scope signal: the VM's files are elsewhere.
-                        ["config_present"] = File.Exists(config).ToString(),
+                        ["config_present"] = PathLocality.ExistsLocally(config, moduleId, InventorySubArtifact, context.Footprint)?.ToString(),
+                        ["remote_path"] = PathLocality.IsRemote(config) ? "True" : null,
                         ["vm_uuid"] = Field("UUID"),
                         // "locked" means the VM was running or was not shut down cleanly, which
                         // implies a memory/suspend state file alongside the disk.
@@ -145,9 +146,10 @@ internal static class VirtualMachineCollector
                     new Dictionary<string, string?>
                     {
                         ["hypervisor"] = "VirtualBox",
-                        ["vm_name"] = Path.GetFileNameWithoutExtension(source),
-                        ["config_path"] = source,
-                        ["config_present"] = File.Exists(source).ToString(),
+                        ["vm_name"] = SuspectText.Clean(Path.GetFileNameWithoutExtension(source)),
+                        ["config_path"] = SuspectText.Clean(source),
+                        ["config_present"] = PathLocality.ExistsLocally(source, moduleId, InventorySubArtifact, context.Footprint)?.ToString(),
+                        ["remote_path"] = PathLocality.IsRemote(source) ? "True" : null,
                         ["vm_uuid"] = entry.Attribute("uuid")?.Value,
                         ["registry_source"] = path,
                     });

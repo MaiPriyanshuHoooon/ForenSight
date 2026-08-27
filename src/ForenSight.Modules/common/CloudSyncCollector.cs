@@ -108,7 +108,7 @@ internal static class CloudSyncCollector
                     ["provider"] = "iCloud",
                     ["account_id"] = entry.GetValueOrDefault("AccountID") as string,
                     ["account_dsid"] = entry.GetValueOrDefault("AccountDSID") as string,
-                    ["display_name"] = entry.GetValueOrDefault("DisplayName") as string,
+                    ["display_name"] = SuspectText.Clean(entry.GetValueOrDefault("DisplayName") as string),
                     ["managed_apple_id"] = entry.GetValueOrDefault("isManagedAppleID")?.ToString(),
                     ["active_services"] = active is { Count: > 0 } ? string.Join(", ", active) : null,
                     ["config_source"] = path,
@@ -266,7 +266,7 @@ internal static class CloudSyncCollector
                 new Dictionary<string, string?>
                 {
                     ["provider"] = dash > 0 ? name[..dash] : name,
-                    ["account_label"] = dash > 0 ? name[(dash + 1)..] : null,
+                    ["account_label"] = dash > 0 ? SuspectText.Clean(name[(dash + 1)..]) : null,
                     ["local_path"] = directory,
                     ["config_source"] = "macOS File Provider container name",
                 });
@@ -277,7 +277,30 @@ internal static class CloudSyncCollector
 
     private static IEnumerable<Fact> PlaceholderCensus(string moduleId, string home, CollectionContext context)
     {
-        foreach (var root in CloudRoots(home).Where(Directory.Exists))
+        // Detection is a kernel-flag read; Linux has no equivalent, so on that host this sub-artifact
+        // can never report a placeholder and must not let its silence read as "none present".
+        var detectionAvailable = OperatingSystem.IsMacOS() || OperatingSystem.IsWindows();
+
+        var roots = CloudRoots(home).Where(Directory.Exists).ToList();
+        if (roots.Count == 0)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{PlaceholderSubArtifact}: no cloud-sync folder exists under '{home}', so NO placeholder census was " +
+                "run. That is 'there was nothing to examine', NOT 'the synced content is present on this disk'.");
+            yield break;
+        }
+
+        if (!detectionAvailable)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{PlaceholderSubArtifact}: {roots.Count} cloud root(s) exist, but cloud-only placeholder detection is " +
+                $"NOT IMPLEMENTED on {(OperatingSystem.IsLinux() ? "Linux" : "this OS")} — there is no kernel flag " +
+                "equivalent to macOS SF_DATALESS or the Windows recall attributes. Every file below is therefore " +
+                "counted as present, which may be WRONG: this scan cannot tell whether the synced content is on this " +
+                "disk. A zero cloud-only count here means 'not detectable', NOT 'all content present'.");
+        }
+
+        foreach (var root in roots)
         {
             int sampled = 0, placeholders = 0, stubs = 0;
             long placeholderBytes = 0;
@@ -321,7 +344,12 @@ internal static class CloudSyncCollector
             }
 
             if (sampled == 0)
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{PlaceholderSubArtifact}: '{root}' exists but contains no readable file at the sampled depth, so " +
+                    "no placeholder census was possible for it. Reported as no-data rather than as zero placeholders.");
                 continue;
+            }
 
             yield return new Fact(moduleId, PlaceholderSubArtifact, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
@@ -340,6 +368,8 @@ internal static class CloudSyncCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{PlaceholderSubArtifact}: '{root}' — {placeholders:N0} of {sampled:N0} sampled file(s) are CLOUD-ONLY " +
                 $"({placeholderBytes:N0} bytes of content not present on this disk)" +
+                (detectionAvailable ? "" : " — BUT placeholder detection is unavailable on this OS, so this count is " +
+                    "structurally zero and says nothing about whether the content is actually here") +
                 (truncated ? $", and sampling stopped at the {MaxSampledPerRoot:N0}-file cap so the real total is higher" : "") +
                 ". A disk image of this machine captures the placeholder, NOT the file content — that content exists only " +
                 "at the provider and needs separate legal process. Presence was read from file metadata alone; no " +
@@ -393,16 +423,28 @@ internal static class CloudSyncCollector
         }
     }
 
-    // macOS struct stat is a fixed 144-byte layout on arm64/x86_64: st_size at offset 96 and
-    // st_flags at 116. Verified against `ls -lO` and python os.stat().st_flags on a real host —
-    // an offset this parser gets wrong would silently report every file as present, which is
-    // exactly the failure mode that looks like a clean result.
+    // macOS `struct stat` is a fixed 144-byte layout with 64-bit inodes: st_size at 96,
+    // st_flags at 116. That layout is the ONLY one on arm64, but x86_64 libSystem still exports a
+    // legacy pre-10.6 `stat` with 32-bit ino_t (st_size at 72, st_flags at 92, 120 bytes) beside
+    // the modern `stat$INODE64`. Binding plain "stat" on x64 silently resolves to the legacy one,
+    // whereupon offset 116 lands in padding the kernel never wrote, flags read 0, and EVERY file
+    // reports as present on disk — a confident false negative on the exact question this module
+    // exists to answer. The original verification was done on Apple Silicon only, which is why
+    // that went unnoticed; osx-x64 is a shipped RID.
     private const int DarwinStatSize = 144;
     private const int DarwinStSizeOffset = 96;
     private const int DarwinStFlagsOffset = 116;
 
     [DllImport("libc", EntryPoint = "stat", SetLastError = true)]
-    private static extern int DarwinStat(string path, byte[] buffer);
+    private static extern int DarwinStatArm(string path, byte[] buffer);
+
+    [DllImport("libc", EntryPoint = "stat$INODE64", SetLastError = true)]
+    private static extern int DarwinStatX64(string path, byte[] buffer);
+
+    private static int DarwinStat(string path, byte[] buffer) =>
+        RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? DarwinStatX64(path, buffer)
+            : DarwinStatArm(path, buffer);
 
     internal static bool TryGetDarwinFlags(string path, out uint flags, out long size)
     {
@@ -411,8 +453,27 @@ internal static class CloudSyncCollector
         var buffer = new byte[DarwinStatSize];
         if (DarwinStat(path, buffer) != 0)
             return false;
+
         size = BitConverter.ToInt64(buffer, DarwinStSizeOffset);
         flags = BitConverter.ToUInt32(buffer, DarwinStFlagsOffset);
+
+        // Self-check, free: on the legacy layout offset 96 is st_blocks, not st_size. Comparing
+        // the value we just decoded against the size the runtime reports turns a mis-bound symbol
+        // or a drifted offset into a loud failure instead of a clean-looking zero.
+        try
+        {
+            if (size != new FileInfo(path).Length)
+            {
+                flags = 0;
+                size = 0;
+                return false;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
         return true;
     }
 

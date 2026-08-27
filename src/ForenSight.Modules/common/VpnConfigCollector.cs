@@ -23,6 +23,13 @@ internal static class VpnConfigCollector
     // Key names whose VALUE is secret material. Recognised so they are never emitted.
     private static readonly string[] SecretKeys = { "PrivateKey", "PresharedKey", "auth-user-pass" };
 
+    // OpenVPN inline blocks whose BODY is key material. <tls-crypt>/<tls-auth>/<tls-crypt-v2> carry
+    // secrets exactly as <key> does; counting only <key> made the "N secret fields skipped"
+    // disclosure under-report, and an undercount in a line that claims precision is worse than no
+    // number at all.
+    private static readonly string[] SecretBlockTags =
+        { "<key>", "<tls-crypt>", "<tls-auth>", "<tls-crypt-v2>", "<secret>" };
+
     private static readonly (string Relative, HostOs Os)[] ConfigRoots =
     {
         ("Library/Application Support/Tunnelblick/Configurations", HostOs.MacOS),
@@ -115,8 +122,9 @@ internal static class VpnConfigCollector
             return null;
         }
 
-        var secretsHere = lines.Count(l => SecretKeys.Any(k =>
-            l.StartsWith(k, StringComparison.OrdinalIgnoreCase) || l.Equals("<key>", StringComparison.OrdinalIgnoreCase)));
+        var secretsHere =
+            lines.Count(l => SecretKeys.Any(k => l.StartsWith(k, StringComparison.OrdinalIgnoreCase))) +
+            lines.Count(l => SecretBlockTags.Contains(l, StringComparer.OrdinalIgnoreCase));
         secretsSkipped += secretsHere;
 
         // OpenVPN: one or more "remote <host> [port] [proto]" lines.

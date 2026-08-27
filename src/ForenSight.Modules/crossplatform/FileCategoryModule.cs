@@ -140,6 +140,15 @@ public sealed class FileCategoryModule : ICollectorModule
         // Post-walk intelligence stage: reads each matched application's own state store to turn
         // "installed" into "used, and here is what for". Layered like the two stages above —
         // additive only, and individually contained, so one malformed store cannot lose the walk.
+        context.Footprint.Record(FootprintKind.Other, Id,
+            "File Categories: the post-walk intelligence stage opens a small, fixed set of application CONFIG and " +
+            "STATE files (torrc and Tor's state file, torrent resume stores, VeraCrypt/TrueCrypt history, " +
+            "BleachBit/CCleaner config, OpenVPN/WireGuard profiles, Steam loginusers.vdf, cloud-client account " +
+            "config, and hypervisor inventories). These are ordinary read-only opens, so on a filesystem that " +
+            "records access times they advance atime on those specific files — the same posture already disclosed " +
+            "for Stage-2 signature reads and hashing, now extended to this stage. mtime and ctime are never " +
+            "modified, and no message body, container, or virtual disk content is opened.");
+
         var intelligenceFacts = await CategoryIntelligence.RunAsync(Id, facts, context, cancellationToken);
 
         var result = facts.Concat(encryptionFacts).Concat(hashFacts).Concat(intelligenceFacts).ToList();

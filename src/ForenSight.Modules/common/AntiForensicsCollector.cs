@@ -129,13 +129,14 @@ internal static class AntiForensicsCollector
                     new Dictionary<string, string?>
                     {
                         ["tool"] = tool,
-                        ["volume_path"] = volumePath,
+                        ["volume_path"] = SuspectText.Clean(volumePath),
                         ["list_kind"] = listKind,
-                        ["mount_point"] = element.Attribute("mountpoint")?.Value,
+                        ["mount_point"] = SuspectText.Clean(element.Attribute("mountpoint")?.Value),
                         ["read_only"] = element.Attribute("readonly")?.Value,
                         // Whether the referenced volume is reachable right now is the seizure-scope
                         // question: a recorded container whose media is absent is a device to find.
-                        ["currently_present"] = ReferencedTargetExists(volumePath)?.ToString(),
+                        ["currently_present"] = PathLocality.ExistsLocally(volumePath, moduleId, ContainerHistorySubArtifact, context.Footprint)?.ToString(),
+                        ["remote_path"] = PathLocality.IsRemote(volumePath) ? "True" : null,
                         ["config_last_written_utc"] = lastWritten,
                         ["config_source"] = path,
                     });
@@ -192,17 +193,6 @@ internal static class AntiForensicsCollector
                                         "keep no run log by default. A wipe may have run without changing this file, " +
                                         "and this file may have changed without a wipe running.",
             });
-    }
-
-    /// <summary>Whether a recorded container path resolves on this host right now. Null when the
-    /// path is a Windows device path that cannot be tested by a file-existence check.</summary>
-    private static bool? ReferencedTargetExists(string volumePath)
-    {
-        if (volumePath.StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase) ||
-            volumePath.StartsWith(@"\\?\", StringComparison.Ordinal))
-            return null;
-        try { return File.Exists(volumePath) || Directory.Exists(volumePath); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
     }
 
     private static string? SafeLastWriteUtc(string path)

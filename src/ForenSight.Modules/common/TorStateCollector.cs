@@ -75,7 +75,7 @@ internal static class TorStateCollector
                     ["bridge_transports"] = bridges.Count > 0
                         ? string.Join(", ", bridges.Select(b => b.Split(' ').FirstOrDefault() ?? "unknown").Distinct())
                         : null,
-                    ["bridge_lines"] = bridges.Count > 0 ? string.Join(" | ", bridges.Take(20)) : null,
+                    ["bridge_lines"] = bridges.Count > 0 ? SuspectText.Clean(string.Join(" | ", bridges.Take(20))) : null,
                     ["client_transport_plugins"] = Joined(torrc, "ClientTransportPlugin"),
                     ["socks_port"] = Value(torrc, "SocksPort"),
                 }));

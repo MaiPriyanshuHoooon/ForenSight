@@ -99,8 +99,8 @@ internal static class GamingAccountCollector
                     ["platform"] = "Steam",
                     // The subpoena handle, and the link between a victim-supplied handle and this machine.
                     ["steam_id64"] = steamId,
-                    ["account_name"] = account["AccountName"],
-                    ["persona_name"] = account["PersonaName"],
+                    ["account_name"] = SuspectText.Clean(account["AccountName"]),
+                    ["persona_name"] = SuspectText.Clean(account["PersonaName"]),
                     ["last_login_utc"] = Epoch(account["Timestamp"]),
                     ["most_recent_account"] = account["MostRecent"] == "1" ? "True" : "False",
                     // Credentials cached on the box mean the account opens without a password —
