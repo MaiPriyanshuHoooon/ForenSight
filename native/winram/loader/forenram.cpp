@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include <algorithm>
 
 #include "../include/forenram_ioctl.h"
 
@@ -250,17 +251,136 @@ int Unload()
     return 0;
 }
 
+// Rejects a destination that physically cannot hold the image. FAT32 caps a file at 4 GiB and would
+// silently truncate a real capture into a short, quietly-wrong image -- the worst possible failure.
+bool DestinationUsable(const wchar_t* path, unsigned long long imageSize)
+{
+    wchar_t root[MAX_PATH]{};
+    if (!GetVolumePathNameW(path, root, MAX_PATH)) { Fail("GetVolumePathName"); return false; }
+
+    wchar_t fs[MAX_PATH]{};
+    if (!GetVolumeInformationW(root, nullptr, 0, nullptr, nullptr, nullptr, fs, MAX_PATH)) {
+        Fail("GetVolumeInformation");
+        return false;
+    }
+    if (std::wstring(fs).compare(0, 3, L"FAT") == 0) {
+        std::fwprintf(stderr, L"forenram: destination %s is %s -- refused. A memory image needs NTFS or "
+                              L"exFAT; FAT caps a file at 4 GiB and would truncate the capture.\n", root, fs);
+        return false;
+    }
+
+    ULARGE_INTEGER freeBytes{};
+    if (!GetDiskFreeSpaceExW(root, &freeBytes, nullptr, nullptr)) { Fail("GetDiskFreeSpaceEx"); return false; }
+    if (freeBytes.QuadPart < imageSize) {
+        std::fwprintf(stderr, L"forenram: destination %s has %llu bytes free, image needs %llu -- refused "
+                              L"before writing anything, never start-and-fail.\n",
+                      root, freeBytes.QuadPart, imageSize);
+        return false;
+    }
+    std::wprintf(L"forenram: destination %s (%s), %llu bytes free\n", root, fs, freeBytes.QuadPart);
+    return true;
+}
+
+int Dump(const wchar_t* path)
+{
+    if (Load() != 0) return 1;
+    // Unloads on every exit path, including a failed write -- the driver must never outlive the capture.
+    struct Unloader { ~Unloader() { Unload(); } } unloader;
+
+    FileHandle dev(INVALID_HANDLE_VALUE);
+    FORENRAM_PING ping{};
+    std::vector<FORENRAM_RANGE> ranges;
+    if (!OpenDevice(dev) || !Handshake(dev, ping) || !FetchRanges(dev, ping, ranges)) return 1;
+
+    // Offset in the file IS the physical address, holes zero-filled. Volatility and Rekall's raw layer
+    // assume exactly that; a packed image would be smaller but unreadable by every downstream tool.
+    // ponytail: not sparse, so the holes really occupy disk. On x64 that is a few hundred MB; on ARM64,
+    // where RAM starts at 2 GiB, it is the whole 2 GiB below it. Add FSCTL_SET_SPARSE if that bites.
+    const unsigned long long imageSize = ranges.back().Base + ranges.back().Length;
+    std::wprintf(L"forenram: %lu ranges, %llu usable bytes, %llu byte image (offset = physical address)\n",
+                 ping.RangeCount, ping.TotalBytes, imageSize);
+
+    if (!DestinationUsable(path, imageSize)) return 1;
+
+    // CREATE_NEW, never CREATE_ALWAYS: refuse to overwrite a file that may already be evidence.
+    FileHandle out(CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                               FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+    if (!out) { Fail("CreateFile(output)"); return 1; }
+
+    // Mark sparse before the first write. The image starts at the lowest physical address, which on
+    // ARM64 is 2 GiB, and without this NTFS synchronously zero-fills that whole gap before the first
+    // byte of evidence lands. Holes still read back as zeros, so the image and its hash are identical.
+    DWORD ignored = 0;
+    if (!DeviceIoControl(out.h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ignored, nullptr))
+        std::wprintf(L"forenram: note -- sparse not supported here, holes will be written out in full\n");
+
+    std::vector<unsigned char> buf(FORENRAM_MAX_READ);
+    unsigned long long done = 0, failedBytes = 0;
+    unsigned long failedChunks = 0;
+    int lastPercent = -1;
+    const ULONGLONG startTick = GetTickCount64();
+
+    for (const auto& r : ranges) {
+        for (unsigned long long off = 0; off < r.Length;) {
+            const unsigned long chunk =
+                static_cast<unsigned long>(std::min<unsigned long long>(FORENRAM_MAX_READ, r.Length - off));
+            const unsigned long long phys = r.Base + off;
+
+            if (ReadChunk(dev, phys, chunk, buf.data()) < 0) {
+                // A page the range list called RAM but that faulted anyway. Zero-fill and keep going --
+                // then say so. Aborting would throw away the rest of a one-shot volatile capture.
+                std::fill_n(buf.begin(), chunk, static_cast<unsigned char>(0));
+                failedBytes += chunk;
+                failedChunks++;
+            }
+
+            LARGE_INTEGER pos;
+            pos.QuadPart = static_cast<LONGLONG>(phys);
+            DWORD written = 0;
+            if (!SetFilePointerEx(out.h, pos, nullptr, FILE_BEGIN) ||
+                !WriteFile(out.h, buf.data(), chunk, &written, nullptr) || written != chunk) {
+                Fail("WriteFile");
+                return 1;
+            }
+
+            off += chunk;
+            done += chunk;
+            const int percent = static_cast<int>(done * 100 / ping.TotalBytes);
+            if (percent != lastPercent && percent % 5 == 0) {
+                std::wprintf(L"  %3d%%  %llu / %llu bytes\n", percent, done, ping.TotalBytes);
+                lastPercent = percent;
+            }
+        }
+    }
+
+    const double seconds = static_cast<double>(GetTickCount64() - startTick) / 1000.0;
+    std::wprintf(L"forenram: wrote %s -- %llu bytes in %.1fs (%.1f MiB/s)\n",
+                 path, imageSize, seconds,
+                 static_cast<double>(done) / (1024.0 * 1024.0) / (seconds > 0 ? seconds : 1));
+    if (failedChunks) {
+        std::wprintf(L"forenram: WARNING %lu chunks (%llu bytes) were unreadable and are zero-filled\n",
+                     failedChunks, failedBytes);
+    }
+    return 0;
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv)
 {
+    // Redirected stdout is block-buffered by default, so an abnormal exit silently discards progress
+    // and error lines. That cost two whole debugging cycles; the C# runner captures this output too.
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    setvbuf(stderr, nullptr, _IONBF, 0);
+
     if (argc == 2 && std::wstring(argv[1]) == L"load")   return Load();
     if (argc == 2 && std::wstring(argv[1]) == L"unload") return Unload();
     if (argc == 2 && std::wstring(argv[1]) == L"ping")   return Ping();
     if (argc == 2 && std::wstring(argv[1]) == L"ranges") return Ranges();
     if (argc == 4 && std::wstring(argv[1]) == L"read")
         return Read(std::wcstoull(argv[2], nullptr, 0), std::wcstoul(argv[3], nullptr, 0));
+    if (argc == 3 && std::wstring(argv[1]) == L"dump")   return Dump(argv[2]);
 
-    std::fwprintf(stderr, L"usage: %s load|unload|ping|ranges|read <base> <len>\n", argc > 0 ? argv[0] : L"forenram.exe");
+    std::fwprintf(stderr, L"usage: %s load|unload|ping|ranges|read <base> <len>|dump <path.raw>\n", argc > 0 ? argv[0] : L"forenram.exe");
     return 2;
 }

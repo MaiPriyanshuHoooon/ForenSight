@@ -104,27 +104,30 @@ static NTSTATUS ForenRamDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
         if (!dest)
             return Complete(Irp, STATUS_INSUFFICIENT_RESOURCES, 0);
 
-        PHYSICAL_ADDRESS phys;
-        phys.QuadPart = (LONGLONG)req.Base;
+        // MmCopyMemory is the supported API for reading physical memory, and it is the ONLY one of the
+        // three we tried that does not take the machine down. It maps internally, with the memory
+        // manager's own accounting, and returns a status for a bad address instead of bugchecking.
+        //
+        // Both alternatives bugchecked this host with MEMORY_MANAGEMENT 0x1A (0x1233), because both
+        // create a SECOND mapping of pages the memory manager already tracks:
+        //   - MmMapIoSpaceEx  -- for device I/O space, not system RAM. Died ~600 MB into a capture.
+        //   - a hand-built MDL + MmMapLockedPagesSpecifyCache -- MDL_PAGES_LOCKED set by hand means
+        //     MmUnmapLockedPages releases PFN references that were never taken. Died in the same way.
+        // WinPmem's "PTE remapping" is a fourth approach that edits a PTE directly and bypasses the
+        // memory manager entirely; it is architecture-specific and undocumented, and MmCopyMemory
+        // makes it unnecessary (docs/gateways/ram-acquisition.md:66).
+        MM_COPY_ADDRESS source;
+        source.PhysicalAddress.QuadPart = (LONGLONG)req.Base;
 
-        // PAGE_READONLY alone, deliberately: it yields a cached (write-back) mapping, matching how the
-        // kernel already maps this RAM. Adding PAGE_NOCACHE would create a conflicting cache attribute
-        // for the same physical page, which is architecturally illegal on both x64 and ARM64.
-        PVOID src = MmMapIoSpaceEx(phys, (SIZE_T)req.Length, PAGE_READONLY);
-        if (!src)
-            return Complete(Irp, STATUS_INSUFFICIENT_RESOURCES, 0);
+        SIZE_T copied = 0;
+        NTSTATUS copyStatus = MmCopyMemory(dest, source, (SIZE_T)req.Length,
+                                           MM_COPY_MEMORY_PHYSICAL, &copied);
 
-        NTSTATUS copyStatus = STATUS_SUCCESS;
-        __try {
-            RtlCopyMemory(dest, src, (SIZE_T)req.Length);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            // Last resort for a page the range list claims is RAM but the firmware carved out anyway.
-            // The capture reports the gap rather than taking the whole machine down mid-seizure.
-            copyStatus = GetExceptionCode();
-        }
+        // A short copy would leave stale buffer contents masquerading as evidence, so it is a failure.
+        if (NT_SUCCESS(copyStatus) && copied != req.Length)
+            copyStatus = STATUS_PARTIAL_COPY;
 
-        MmUnmapIoSpace(src, (SIZE_T)req.Length);
-        return Complete(Irp, copyStatus, NT_SUCCESS(copyStatus) ? (ULONG_PTR)req.Length : 0);
+        return Complete(Irp, copyStatus, NT_SUCCESS(copyStatus) ? (ULONG_PTR)copied : 0);
     }
 
     default:

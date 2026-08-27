@@ -61,7 +61,35 @@ kernel driver + user-mode loader.
       | `0xffcc9000 +8192` — straddles range 0's end into the hole | refused, outside range list |
       The straddle case is the important one: a length check alone would have passed it and mapped
       firmware-reserved space.
-- [ ] **P5 — Integration.** Stream chunks to `.raw`; swap the Windows `AcquirerSpec` in `src/ForenSight.Modules/common/MemoryAcquirerRunner.cs` off DumpIt onto ForenRam.
+- [~] **P5 — Integration.** Streaming `.raw` writer **done and proven**; C# swap still to do.
+      **Full capture on the VM, exit 0, no bugcheck:** 4,289,478,656 usable bytes into a
+      6,442,450,944-byte image in **32.7 s (125.1 MiB/s)**, driver unloaded and deregistered after.
+      **Proven to be real memory, not zeros:** a unique marker
+      (`FORENRAM-PROOF-BA89257919BB4F409C2515113BBEEE6D`) was pinned in a live PowerShell process's
+      heap before the capture and **found 4 times** in the resulting image.
+      Layout: file offset **is** the physical address, holes zero-filled — the only layout Volatility
+      and Rekall's raw layer can parse. Destination is refused up front if it is FAT (4 GiB file cap)
+      or has less free space than the image needs.
+  - [ ] Swap `RamAcquisitionModule.WindowsSpec()` off `DumpIt_*.exe` onto ForenRam.
+
+## Bugchecks hit during P4/P5 — read before touching the read path
+
+Three identical `0x1A MEMORY_MANAGEMENT (0x1233)` bugchecks on the VM, at 03:16, 03:30 and 03:35 on
+2026-08-28 (`C:\Windows\Minidump\082826-*.dmp`). All three had the same root cause: **creating a
+second mapping of RAM pages the memory manager already tracks.**
+
+| Approach | Result |
+|---|---|
+| `MmMapIoSpaceEx(PAGE_READONLY)` | Bugcheck ~600 MB into a capture. It is for **device I/O space, not system RAM.** Single 4 KB reads pass, which is exactly why it looked fine in P4's tests. |
+| Hand-built MDL + `MmMapLockedPagesSpecifyCache` | Bugcheck the same way. Setting `MDL_PAGES_LOCKED` by hand makes `MmUnmapLockedPages` drop PFN references that were never taken. |
+| **`MmCopyMemory` + `MM_COPY_MEMORY_PHYSICAL`** | **Correct.** The documented API for this exact job — maps internally with the memory manager's own accounting and returns a status for a bad address instead of bugchecking. Also the smallest code. |
+
+`docs/gateways/ram-acquisition.md:66` already said WinPmem moved off `MmMapIoSpace` for robustness.
+That line was the answer before the first bugcheck.
+
+**A single-chunk read cannot distinguish these.** Any future change to the read path needs the 200-cycle
+stress run (`forenram.exe read` in a loop) before a full capture, or it will look fine and take the
+host down mid-seizure.
 
 ## Open risks
 
