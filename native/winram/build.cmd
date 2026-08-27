@@ -46,7 +46,7 @@ cl /nologo /c /W4 /WX /O2 /Zi /kernel /GS- %KDEF% /D_WIN64 /DNTDDI_VERSION=0x0A0
 link /nologo /DRIVER /SUBSYSTEM:NATIVE,10.00 /ENTRY:DriverEntry /NODEFAULTLIB /RELEASE /DEBUG ^
    /INCREMENTAL:NO /MANIFEST:NO /OPT:REF /OPT:ICF /MACHINE:%LMACH% ^
    /OUT:"%OUT%\forenram.sys" "%OUT%\forenram.obj" ^
-   ntoskrnl.lib hal.lib bufferoverflowfastfailk.lib || exit /b 1
+   ntoskrnl.lib hal.lib wdmsec.lib libcntpr.lib bufferoverflowfastfailk.lib || exit /b 1
 endlocal
 
 echo === sign ===

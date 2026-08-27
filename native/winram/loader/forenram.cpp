@@ -4,8 +4,11 @@
 // from inside its own binary anyway.
 
 #include <windows.h>
+#include <winioctl.h>
 #include <cstdio>
 #include <string>
+
+#include "../include/forenram_ioctl.h"
 
 namespace {
 
@@ -19,6 +22,16 @@ struct ScHandle {
     ScHandle(const ScHandle&) = delete;
     ScHandle& operator=(const ScHandle&) = delete;
     explicit operator bool() const { return h != nullptr; }
+};
+
+// Wraps a kernel handle from CreateFileW the same way ScHandle wraps SCM handles.
+struct FileHandle {
+    HANDLE h{INVALID_HANDLE_VALUE};
+    explicit FileHandle(HANDLE handle) : h(handle) {}
+    ~FileHandle() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); }
+    FileHandle(const FileHandle&) = delete;
+    FileHandle& operator=(const FileHandle&) = delete;
+    explicit operator bool() const { return h != INVALID_HANDLE_VALUE; }
 };
 
 void Fail(const char* what)
@@ -75,6 +88,34 @@ int Load()
     return 0;
 }
 
+int Ping()
+{
+    FileHandle dev(CreateFileW(FORENRAM_USER_PATH, GENERIC_READ, 0, nullptr,
+                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!dev) { Fail("CreateFile(\\\\.\\forenram)"); return 1; }
+
+    FORENRAM_PING ping{};
+    DWORD returned = 0;
+    if (!DeviceIoControl(dev.h, IOCTL_FORENRAM_PING, nullptr, 0,
+                         &ping, sizeof(ping), &returned, nullptr)) {
+        Fail("DeviceIoControl(PING)");
+        return 1;
+    }
+    if (returned != sizeof(ping)) {
+        std::fprintf(stderr, "forenram: PING returned %lu bytes, expected %zu\n", returned, sizeof(ping));
+        return 1;
+    }
+    // A driver from a different build would misinterpret every later struct, so refuse rather than guess.
+    if (ping.Version != FORENRAM_PROTOCOL_VERSION) {
+        std::fprintf(stderr, "forenram: driver protocol v%lu, loader expects v%u\n",
+                     ping.Version, FORENRAM_PROTOCOL_VERSION);
+        return 1;
+    }
+
+    std::printf("forenram: ping ok, protocol v%lu\n", ping.Version);
+    return 0;
+}
+
 int Unload()
 {
     ScHandle scm(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT));
@@ -104,7 +145,8 @@ int wmain(int argc, wchar_t** argv)
 {
     if (argc == 2 && std::wstring(argv[1]) == L"load")   return Load();
     if (argc == 2 && std::wstring(argv[1]) == L"unload") return Unload();
+    if (argc == 2 && std::wstring(argv[1]) == L"ping")   return Ping();
 
-    std::fwprintf(stderr, L"usage: %s load|unload\n", argc > 0 ? argv[0] : L"forenram.exe");
+    std::fwprintf(stderr, L"usage: %s load|unload|ping\n", argc > 0 ? argv[0] : L"forenram.exe");
     return 2;
 }

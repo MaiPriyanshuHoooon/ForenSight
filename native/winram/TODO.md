@@ -28,7 +28,14 @@ kernel driver + user-mode loader.
       `Kernel / Running / OK`, 4,096 bytes resident; `forenram.exe unload` → `sc query` `1060: service does
       not exist`. Full load/unload/deregister cycle, no reboot, no residue.
       x64 cross-built and signed (4,496 B) but **NOT loaded — no x64 Windows host.**
-- [ ] **P2 — IOCTL.** Device object + symbolic link, `IRP_MJ_CREATE/CLOSE/DEVICE_CONTROL` dispatch, round-trip ping from the loader.
+- [x] **P2 — IOCTL.** Device object + symbolic link, `IRP_MJ_CREATE/CLOSE/DEVICE_CONTROL` dispatch, round-trip ping.
+      **Proven on the VM:** `forenram.exe ping` → `ping ok, protocol v1` through `IOCTL_FORENRAM_PING`;
+      after `unload` the same call fails with win32 error 2, so device + symlink really are torn down.
+      **Device ACL proven, not assumed:** `IoCreateDeviceSecure` + `SDDL_DEVOBJ_SYS_ALL_ADM_ALL` — the same
+      ping run as `NT AUTHORITY\LOCAL SERVICE` via a LIMITED scheduled task fails with **win32 error 5
+      (ACCESS_DENIED)** while the Administrator control run succeeds. A default-ACL device would have let
+      any logged-on user read all of physical memory.
+      *Build note:* `wdmsec.lib` needs `libcntpr.lib` (kernel CRT) for `__security_push_cookie`.
 - [ ] **P3 — Memory layout.** `MmGetPhysicalMemoryRanges` → range array back to user mode. Reconcile the total against `Win32_ComputerSystem.TotalPhysicalMemory`.
 - [ ] **P4 — Memory read.** `MmMapIoSpaceEx(PAGE_READONLY)` + `MmUnmapIoSpace`, chunked, with a `__try` guard.
 - [ ] **P5 — Integration.** Stream chunks to `.raw`; swap the Windows `AcquirerSpec` in `src/ForenSight.Modules/common/MemoryAcquirerRunner.cs` off DumpIt onto ForenRam.
