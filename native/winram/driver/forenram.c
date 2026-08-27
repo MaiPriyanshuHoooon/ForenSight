@@ -19,6 +19,23 @@ static PPHYSICAL_MEMORY_RANGE g_Ranges;
 static ULONG g_RangeCount;
 static ULONGLONG g_TotalBytes;
 
+// A request must sit wholly inside ONE range from the load-time snapshot. Spanning two ranges would
+// mean crossing the hole between them, and those holes are MMIO or firmware-reserved -- mapping one
+// can hang the bus or bugcheck the machine, which on a live seized host destroys the evidence.
+static BOOLEAN RangeCovers(_In_ ULONG64 Base, _In_ ULONG64 Length)
+{
+    if (Length == 0 || Base > MAXULONG64 - Length)
+        return FALSE;
+
+    for (ULONG i = 0; i < g_RangeCount; i++) {
+        const ULONG64 rBase = (ULONG64)g_Ranges[i].BaseAddress.QuadPart;
+        const ULONG64 rEnd = rBase + (ULONG64)g_Ranges[i].NumberOfBytes.QuadPart;
+        if (Base >= rBase && Base + Length <= rEnd)
+            return TRUE;
+    }
+    return FALSE;
+}
+
 static NTSTATUS Complete(_In_ PIRP Irp, _In_ NTSTATUS Status, _In_ ULONG_PTR Information)
 {
     Irp->IoStatus.Status = Status;
@@ -67,6 +84,49 @@ static NTSTATUS ForenRamDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
         }
         return Complete(Irp, STATUS_SUCCESS, need);
     }
+    case IOCTL_FORENRAM_READ: {
+        if (stack->Parameters.DeviceIoControl.InputBufferLength < sizeof(FORENRAM_READ))
+            return Complete(Irp, STATUS_INVALID_PARAMETER, 0);
+
+        // Copied out of the shared buffer before validating: user mode can still be writing to it, so
+        // checking one copy and mapping another would be a classic double-fetch.
+        const FORENRAM_READ req = *(const FORENRAM_READ*)Irp->AssociatedIrp.SystemBuffer;
+
+        if (req.Length == 0 || req.Length > FORENRAM_MAX_READ || outLen < req.Length)
+            return Complete(Irp, STATUS_INVALID_PARAMETER, 0);
+        if ((req.Base & (PAGE_SIZE - 1)) != 0)
+            return Complete(Irp, STATUS_INVALID_PARAMETER, 0);
+        if (!RangeCovers(req.Base, req.Length))
+            return Complete(Irp, STATUS_INVALID_ADDRESS, 0);
+
+        PVOID dest = MmGetSystemAddressForMdlSafe(Irp->MdlAddress,
+                                                  NormalPagePriority | MdlMappingNoExecute);
+        if (!dest)
+            return Complete(Irp, STATUS_INSUFFICIENT_RESOURCES, 0);
+
+        PHYSICAL_ADDRESS phys;
+        phys.QuadPart = (LONGLONG)req.Base;
+
+        // PAGE_READONLY alone, deliberately: it yields a cached (write-back) mapping, matching how the
+        // kernel already maps this RAM. Adding PAGE_NOCACHE would create a conflicting cache attribute
+        // for the same physical page, which is architecturally illegal on both x64 and ARM64.
+        PVOID src = MmMapIoSpaceEx(phys, (SIZE_T)req.Length, PAGE_READONLY);
+        if (!src)
+            return Complete(Irp, STATUS_INSUFFICIENT_RESOURCES, 0);
+
+        NTSTATUS copyStatus = STATUS_SUCCESS;
+        __try {
+            RtlCopyMemory(dest, src, (SIZE_T)req.Length);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            // Last resort for a page the range list claims is RAM but the firmware carved out anyway.
+            // The capture reports the gap rather than taking the whole machine down mid-seizure.
+            copyStatus = GetExceptionCode();
+        }
+
+        MmUnmapIoSpace(src, (SIZE_T)req.Length);
+        return Complete(Irp, copyStatus, NT_SUCCESS(copyStatus) ? (ULONG_PTR)req.Length : 0);
+    }
+
     default:
         return Complete(Irp, STATUS_INVALID_DEVICE_REQUEST, 0);
     }

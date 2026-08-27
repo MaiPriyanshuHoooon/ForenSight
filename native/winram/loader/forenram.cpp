@@ -140,6 +140,54 @@ bool FetchRanges(const FileHandle& dev, const FORENRAM_PING& ping, std::vector<F
     return true;
 }
 
+// Returns bytes read, or -1. Never partial: the driver either fills the whole chunk or fails it.
+long long ReadChunk(const FileHandle& dev, unsigned long long base, unsigned long length, void* out)
+{
+    FORENRAM_READ req{base, length};
+    DWORD returned = 0;
+    if (!DeviceIoControl(dev.h, IOCTL_FORENRAM_READ, &req, sizeof(req),
+                         out, length, &returned, nullptr))
+        return -1;
+    return returned == length ? static_cast<long long>(length) : -1;
+}
+
+int Read(unsigned long long base, unsigned long length)
+{
+    FileHandle dev(INVALID_HANDLE_VALUE);
+    FORENRAM_PING ping{};
+    if (!OpenDevice(dev) || !Handshake(dev, ping)) return 1;
+
+    std::vector<unsigned char> buf(length);
+    if (ReadChunk(dev, base, length, buf.data()) < 0) {
+        // STATUS_INVALID_ADDRESS maps to win32 59, which prints as "unexpected network error" -- name
+        // the real cause instead, since "outside the range list" is a normal, expected rejection.
+        const DWORD err = GetLastError();
+        const char* why = err == ERROR_UNEXP_NET_ERR ? "outside the driver's physical range list"
+                        : err == ERROR_INVALID_PARAMETER ? "malformed request (alignment, zero, or over the 1 MiB cap)"
+                        : "see win32 error";
+        std::fprintf(stderr, "forenram: read 0x%llx +%lu refused -- %s (win32 %lu)\n",
+                     base, length, why, err);
+        return 1;
+    }
+
+    unsigned long long nonZero = 0;
+    for (unsigned char c : buf) if (c) nonZero++;
+
+    for (unsigned long off = 0; off < length && off < 128; off += 16) {
+        std::printf("%08llx  ", base + off);
+        for (int i = 0; i < 16; i++) std::printf("%02x ", buf[off + i]);
+        std::printf(" |");
+        for (int i = 0; i < 16; i++) {
+            const unsigned char c = buf[off + i];
+            std::printf("%c", (c >= 0x20 && c < 0x7f) ? c : '.');
+        }
+        std::printf("|\n");
+    }
+    std::printf("\nread %lu bytes at 0x%llx, %llu non-zero (%.1f%%)\n",
+                length, base, nonZero, 100.0 * static_cast<double>(nonZero) / length);
+    return 0;
+}
+
 int Ping()
 {
     FileHandle dev(INVALID_HANDLE_VALUE);
@@ -210,7 +258,9 @@ int wmain(int argc, wchar_t** argv)
     if (argc == 2 && std::wstring(argv[1]) == L"unload") return Unload();
     if (argc == 2 && std::wstring(argv[1]) == L"ping")   return Ping();
     if (argc == 2 && std::wstring(argv[1]) == L"ranges") return Ranges();
+    if (argc == 4 && std::wstring(argv[1]) == L"read")
+        return Read(std::wcstoull(argv[2], nullptr, 0), std::wcstoul(argv[3], nullptr, 0));
 
-    std::fwprintf(stderr, L"usage: %s load|unload|ping|ranges\n", argc > 0 ? argv[0] : L"forenram.exe");
+    std::fwprintf(stderr, L"usage: %s load|unload|ping|ranges|read <base> <len>\n", argc > 0 ? argv[0] : L"forenram.exe");
     return 2;
 }

@@ -48,7 +48,19 @@ kernel driver + user-mode loader.
       | interior holes we skip | 5,488,640 |
       | 4,294,967,296 − 5,488,640 | **4,289,478,656** ✓ |
       Not an empty-and-plausible result: every byte is accounted for against three independent sources.
-- [ ] **P4 — Memory read.** `MmMapIoSpaceEx(PAGE_READONLY)` + `MmUnmapIoSpace`, chunked, with a `__try` guard.
+- [x] **P4 — Memory read.** `MmMapIoSpaceEx(PAGE_READONLY)` + `MmUnmapIoSpace`, 1 MiB cap,
+      `METHOD_OUT_DIRECT`, `__try` guard, single-fetch of the request struct.
+      **Proven on the VM.** Positive: `read 0x80000000 4096` returns the real UEFI memory map at the
+      base of RAM (16.3% non-zero, structured), no bugcheck. Negative — every one refused, none mapped:
+      | request | result |
+      |---|---|
+      | `0xffcca000` — inside the hole between range 0 and 1 | refused, outside range list |
+      | `0x1000` — below the lowest range | refused, outside range list |
+      | `0x80000001` — unaligned | refused, malformed |
+      | 2 MiB length — over the cap | refused, malformed |
+      | `0xffcc9000 +8192` — straddles range 0's end into the hole | refused, outside range list |
+      The straddle case is the important one: a length check alone would have passed it and mapped
+      firmware-reserved space.
 - [ ] **P5 — Integration.** Stream chunks to `.raw`; swap the Windows `AcquirerSpec` in `src/ForenSight.Modules/common/MemoryAcquirerRunner.cs` off DumpIt onto ForenRam.
 
 ## Open risks
