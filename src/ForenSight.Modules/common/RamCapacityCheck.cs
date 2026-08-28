@@ -44,9 +44,16 @@ internal static class RamCapacityCheck
     /// <summary>Pure decision (docs/gateways/ram-acquisition.md §6 Q5). <paramref name="ramBytes"/>
     /// is the physical RAM size estimate, <paramref name="freeBytes"/> the destination free space,
     /// <paramref name="compressionAvailable"/> whether the acquirer/format can compress. No I/O.</summary>
-    public static CapacityDecision Decide(long ramBytes, long freeBytes, bool compressionAvailable)
+    /// <param name="imageOverBytes">Extra bytes the on-disk image carries beyond <paramref name="ramBytes"/>.
+    /// A raw image whose file offset IS the physical address is as large as the HIGHEST physical
+    /// address, holes included — not as large as installed RAM. On a host whose RAM does not start at
+    /// 0 that gap is enormous: the ARM64 test host has 4.29 GB of RAM but a 6.44 GB image, so
+    /// budgeting ramBytes alone under-reserves by 47% and lets a capture start that cannot finish.</param>
+    public static CapacityDecision Decide(long ramBytes, long freeBytes, bool compressionAvailable,
+                                          long imageOverBytes = 0)
     {
-        long required = (long)(ramBytes * RawOverhead);
+        if (imageOverBytes < 0) imageOverBytes = 0;
+        long required = (long)(ramBytes * RawOverhead) + imageOverBytes;
         long compressed = (long)(ramBytes * CompressedFraction * RawOverhead);
 
         if (freeBytes >= required)

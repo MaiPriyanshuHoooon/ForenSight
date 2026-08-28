@@ -109,3 +109,68 @@ host down mid-seizure.
 
 - **x64 is the product target; this VM is ARM64.** We can cross-build x64 but cannot load or test it here. Per `CLAUDE.md`'s Real-Host Verification Gate the x64 driver stays **unverified** until an x64 Windows host exists. Do not report it as working.
 - Self-signed kernel signing on **ARM64** Windows 11 is stricter than on x64. P1 is the experiment that settles whether testsigning + Secure Boot off is enough here.
+
+
+## Audit round (code-review + security-audit, 2026-08-28)
+
+Both agents reviewed `fdbbf04..5ec73b8`. Findings and status.
+
+### Fixed and verified on the VM
+
+- [x] **Silent zero-fill.** A failed chunk was zero-filled and counted, but the warning went to stdout
+      and the C# runner discarded stdout, so a capture with fabricated zeros reported `degraded=false`
+      with a valid hash. Now: stderr + distinct exit code 3 → `Degraded=true` + reason in the manifest.
+- [x] **Driver loaded before the destination was checked.** `Dump()` registered and started the driver,
+      then refused a FAT/full destination — kernel code loaded for a capture that could never run.
+      Split into `DestinationPreflight` (FAT + volume, runs BEFORE load) and `DestinationHasRoom`.
+- [x] **`Unload()` skipped deregistration on its own failure paths** while the disclosure asserted it
+      unconditionally. Rewritten: single cleanup, no early returns, failures accumulated and reported,
+      `DeleteService` attempted even when the stop fails, exit code 4 surfaced to the manifest.
+- [x] **`.sys` swap TOCTOU.** The unpacked driver was closed, then registered and started — a window in
+      which anyone with write access to the media could swap it. Now reopened deny-write and
+      **re-verified byte-for-byte against the embedded resource** before `CreateService`.
+      (`ReOpenFile` and holding a write handle both fail — the kernel's own open needs the share.)
+- [x] **Service adoption removed.** `ERROR_SERVICE_EXISTS` used to adopt and start whatever the existing
+      registration pointed at — an anti-forensic pre-registration would have had the examiner's own tool
+      load someone else's driver. Now refuses with an explanatory message. **Proven on the VM** by
+      planting a `forenram` service pointing at `null.sys`.
+- [x] **Device is now exclusive.** Anything already running as SYSTEM on a live target could open
+      `\\.\forenram` alongside the capture and read all of memory through our driver. **Proven:** second
+      concurrent open refused, win32 error 5.
+- [x] **Capacity gate budgeted installed RAM, not the image** (4.29 GB vs the real 6.44 GB — 47% short).
+      `RamCapacityCheck.Decide` now takes `imageOverBytes`.
+- [x] **Image ACL.** Output inherited the destination directory's ACL; on exFAT there are none at all, so
+      a memory image holding every credential on the box was world-readable. Now explicit SYSTEM+Admins,
+      with a warning when the filesystem cannot carry ACLs.
+- [x] Missing footprint disclosures added: SYSTEM-hive residue (recoverable in `.LOG1/.LOG2` after
+      `sc delete`), our own Prefetch entry, kernel image-load ETW / CodeIntegrity / Sysmon 6 / EDR
+      alerting, and System event 7000.
+- [x] `SC_MANAGER_CONNECT` added — `OpenService` needs it and `CREATE_SERVICE` does not imply it.
+- [x] Failed `Load()` no longer leaves `forenram_drv.sys` behind.
+- [x] Heap over-read in the `read` hexdump (`read <addr> 8` printed 16 bytes from an 8-byte buffer).
+- [x] `MdlAddress` NULL check + IRQL guard before `MmCopyMemory`; `DbgPrintEx` wrapped in `#if DBG`.
+- [x] No WER crash dump on the target: `SetErrorMode` + a top-level handler.
+- [x] Ranges sorted rather than assumed sorted; zero-`TotalBytes` guard; "wrote N bytes" now reports
+      bytes actually read, not the sparse extent.
+- [x] Unreachable `DumpIt_*` digests dropped from the pinned acquirer list.
+- [x] **Sparse: I was wrong, the reviewer was right.** `fsutil sparse queryflag` → "This file is set as
+      sparse". Valid Data Length was the wrong metric — it advances to the highest completed write
+      regardless of allocation. The stale `ponytail:` comment claiming otherwise is gone.
+
+### Still open — needs a decision, not just a patch
+
+- [ ] **`--output` is never checked against the target volume.** `triage scan --capture-ram --output C:\case`
+      on a live Windows target writes a multi-GB image to the evidence disk while the module's own text
+      asserts it never touches the target. Same class as the already-fixed `ArtifactTierRunner` temp-path
+      claim, at ~6000x the byte count. Either refuse, or disclose conditionally.
+- [ ] **BYOVD hardening.** The signed driver is a clean arbitrary-physical-**read** primitive if it leaks:
+      dumps LSASS bypassing PPL, reads BitLocker FVEK from memory. No write primitive, so no direct
+      kernel-code-exec. Proposed mitigation: nonce challenge at `IRP_MJ_CREATE` + Ed25519 signature over
+      it using the existing licensing key, so a leaked `.sys` is inert without the private key.
+- [ ] **Production signing.** Test-signed only; will not load on any host without testsigning mode.
+      Needs an EV cert + Microsoft attestation signing. Also decide the blocklist risk — an attested
+      arbitrary-physical-read driver is a WDAC vulnerable-driver-blocklist candidate.
+- [ ] `setup-testcert.ps1` mints an **exportable** CA into LocalMachine `Root` + `TrustedPublisher` with
+      no testsigning guard and no removal instructions.
+- [ ] `forenram_drv.sys` is not recorded (path + SHA-256) in the footprint the way the extracted exe is.
+- [ ] **Gateway #7 amendment 4 filed but NOT approved** — `docs/gateways/ram-acquisition-forenram-amendment.md`.

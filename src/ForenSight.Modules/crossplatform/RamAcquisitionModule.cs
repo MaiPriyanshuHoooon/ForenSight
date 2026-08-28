@@ -191,9 +191,28 @@ public sealed class RamAcquisitionModule : ICollectorModule
             "itself against the true image size and refuses before writing a byte rather than failing mid-capture. " +
             "FAT destinations are refused outright: a 4 GiB file cap would truncate the capture into a short " +
             "image that still looks valid. NOT VERIFIED ON x64 — proven on Windows 11 ARM64 build 10.0.26200 " +
-            "only (see native/winram/TODO.md).");
+            "only (see native/winram/TODO.md). " +
+            "UNAVOIDABLE TRACES, disclosed rather than pretended away: (1) registering the kernel service " +
+            "writes HKLM\\SYSTEM\\CurrentControlSet\\Services\\forenram. `sc delete` unlinks the key but the " +
+            "cells remain recoverable in the SYSTEM hive and its .LOG1/.LOG2 transaction logs indefinitely, " +
+            "and the hive's last-written timestamp advances — the SYSTEM hive is itself evidence, so this is " +
+            "a permanent, forensically-recoverable modification to it, and an opposing examiner WILL find " +
+            "'forenram' there; (2) merely executing the acquirer creates a Prefetch entry " +
+            "(C:\\Windows\\Prefetch\\FORENRAM*.pf) on the target; (3) the driver load emits kernel image-load " +
+            "ETW, a Microsoft-Windows-CodeIntegrity/Operational record, Sysmon Event 6 where present, and " +
+            "will be seen — and likely alerted on — by any installed EDR, creating records on the target; " +
+            "(4) a failed service start logs System Event ID 7000. None of these can be avoided by any tool " +
+            "that loads a driver to read physical memory, ForenSight's or anyone else's.");
 
-        return await MemoryAcquirerRunner.AcquireAsync(Id, WindowsSpec(), context, ct);
+        // The image is as large as the HIGHEST physical address, holes included — on the ARM64 test
+        // host, 6.44 GB for 4.29 GB of RAM, a 47% under-reserve if we budget installed RAM alone.
+        // C# cannot enumerate physical ranges without loading the driver, which is exactly what the
+        // pre-flight exists to avoid, so a fixed allowance is used here and the ACQUIRER's own exact
+        // check (which runs before it writes a byte) stays authoritative.
+        // ponytail: fixed 2 GiB allowance, sized from the observed ARM64 gap. Replace with a real
+        // firmware-memory-map read if a host ever shows a larger hole below its first RAM range.
+        return await MemoryAcquirerRunner.AcquireAsync(Id, WindowsSpec(), context, ct,
+            imageOverRamBytes: 2L * 1024 * 1024 * 1024);
     }
 
     /// <summary>

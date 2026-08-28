@@ -85,11 +85,17 @@ static NTSTATUS ForenRamDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
         return Complete(Irp, STATUS_SUCCESS, need);
     }
     case IOCTL_FORENRAM_READ: {
+        // MmCopyMemory requires <= APC_LEVEL. True for any user-mode DeviceIoControl, but the device
+        // ACL cannot exclude a kernel caller, and being wrong here is a bugcheck on a seized host.
+        if (KeGetCurrentIrql() > APC_LEVEL)
+            return Complete(Irp, STATUS_INVALID_DEVICE_STATE, 0);
+
         if (stack->Parameters.DeviceIoControl.InputBufferLength < sizeof(FORENRAM_READ))
             return Complete(Irp, STATUS_INVALID_PARAMETER, 0);
 
-        // Copied out of the shared buffer before validating: user mode can still be writing to it, so
-        // checking one copy and mapping another would be a classic double-fetch.
+        // Copied once, before any validation. The I/O manager has already staged this into non-paged
+        // system memory for METHOD_OUT_DIRECT so user mode cannot race it -- but validating one read
+        // and acting on a second would be a double-fetch regardless, so the value is fetched once.
         const FORENRAM_READ req = *(const FORENRAM_READ*)Irp->AssociatedIrp.SystemBuffer;
 
         if (req.Length == 0 || req.Length > FORENRAM_MAX_READ || outLen < req.Length)
@@ -98,6 +104,11 @@ static NTSTATUS ForenRamDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
             return Complete(Irp, STATUS_INVALID_PARAMETER, 0);
         if (!RangeCovers(req.Base, req.Length))
             return Complete(Irp, STATUS_INVALID_ADDRESS, 0);
+
+        // Unreachable while req.Length >= 1 forces outLen >= 1, but this path has taken the machine
+        // down three times already, so the NULL is checked rather than assumed.
+        if (!Irp->MdlAddress)
+            return Complete(Irp, STATUS_INVALID_PARAMETER, 0);
 
         PVOID dest = MmGetSystemAddressForMdlSafe(Irp->MdlAddress,
                                                   NormalPagePriority | MdlMappingNoExecute);
@@ -152,7 +163,10 @@ static VOID ForenRamUnload(PDRIVER_OBJECT DriverObject)
         ExFreePool(g_Ranges);
         g_Ranges = NULL;
     }
+    #if DBG
+
     DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "forenram: unload\n");
+#endif
 }
 
 _Use_decl_annotations_
@@ -167,11 +181,17 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     // This device hands out every byte of physical RAM, so the ACL is explicit -- SYSTEM and the local
     // Administrators group only. A default-ACL device would let any logged-on user read all of memory.
     // FILE_DEVICE_SECURE_OPEN extends that ACL to names opened beneath the device, not just the device.
+    // Exclusive=TRUE: only one handle at a time. On a live seized machine anything already running as
+    // SYSTEM could otherwise open us alongside the capture and read all of memory through our driver,
+    // using none of its own -- and a second holder also makes our own service stop fail on the way out.
     NTSTATUS status = IoCreateDeviceSecure(DriverObject, 0, &deviceName, FILE_DEVICE_UNKNOWN,
-                                           FILE_DEVICE_SECURE_OPEN, FALSE,
+                                           FILE_DEVICE_SECURE_OPEN, TRUE,
                                            &SDDL_DEVOBJ_SYS_ALL_ADM_ALL, NULL, &g_Device);
     if (!NT_SUCCESS(status)) {
+        #if DBG
+
         DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "forenram: IoCreateDeviceSecure %08X\n", status);
+#endif
         return status;
     }
 
@@ -179,7 +199,10 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     if (!NT_SUCCESS(status)) {
         IoDeleteDevice(g_Device);
         g_Device = NULL;
+        #if DBG
+
         DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "forenram: IoCreateSymbolicLink %08X\n", status);
+#endif
         return status;
     }
 
@@ -189,7 +212,10 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
         IoDeleteSymbolicLink(&linkName);
         IoDeleteDevice(g_Device);
         g_Device = NULL;
+        #if DBG
+
         DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "forenram: MmGetPhysicalMemoryRanges failed\n");
+#endif
         return STATUS_INSUFFICIENT_RESOURCES;
     }
     for (ULONG i = 0; g_Ranges[i].BaseAddress.QuadPart || g_Ranges[i].NumberOfBytes.QuadPart; i++) {
@@ -208,7 +234,11 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     // IoCreateDevice leaves this set; the I/O manager rejects opens until it is cleared.
     g_Device->Flags &= ~DO_DEVICE_INITIALIZING;
 
+    #if DBG
+
+
     DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL,
                 "forenram: load, %lu ranges, %llu bytes\n", g_RangeCount, g_TotalBytes);
+#endif
     return STATUS_SUCCESS;
 }

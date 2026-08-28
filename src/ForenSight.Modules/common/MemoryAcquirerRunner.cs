@@ -72,7 +72,8 @@ internal static class MemoryAcquirerRunner
     public static async Task<AcquireOutcome> AcquireAsync(
         string moduleId, AcquirerSpec spec, CollectionContext context, CancellationToken ct,
         Func<string, string, (bool Allowed, string Detail)>? integrityVerifier = null,
-        CapacityDecision? forcedCapacity = null)
+        CapacityDecision? forcedCapacity = null,
+        long imageOverRamBytes = 0)
     {
         // Up-front elevation disclosure (§6 Q1 "elevation-gated + disclosed"): physical RAM capture
         // needs admin/root to load the driver/module and read physical memory. Reuse the same
@@ -122,7 +123,7 @@ internal static class MemoryAcquirerRunner
                 "destination free space undeterminable — capture refused pre-flight.");
         }
 
-        var capacity = forcedCapacity ?? RamCapacityCheck.Decide(ramBytes, freeBytes, spec.SupportsCompression);
+        var capacity = forcedCapacity ?? RamCapacityCheck.Decide(ramBytes, freeBytes, spec.SupportsCompression, imageOverRamBytes);
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"RAM: pre-flight capacity check — RAM≈{Gib(ramBytes)} (size probe: {ramSource}), " +
             $"required≈{Gib(capacity.RequiredBytes)}, destination free={Gib(freeBytes)} → {capacity.Verdict}.");
@@ -238,9 +239,10 @@ internal static class MemoryAcquirerRunner
             acquirerProcessStarted = true;
             int exit;
             string stderr;
+            string stdout;
             try
             {
-                (exit, stderr) = await RunAcquirerAsync(moduleId, spec, extractedBinary, workDir, imagePath, compress, context, ct);
+                (exit, stderr, stdout) = await RunAcquirerAsync(moduleId, spec, extractedBinary, workDir, imagePath, compress, context, ct);
             }
             // CreateProcess itself refused (WDAC/AppLocker block, ERROR_ELEVATION_REQUIRED, non-PE or
             // wrong-arch sidecar): no process ever existed, so there is nothing for cleanup to attribute.
@@ -249,6 +251,14 @@ internal static class MemoryAcquirerRunner
                 acquirerProcessStarted = false;
                 throw;
             }
+
+            // A degraded capture is NOT a failure: the image exists and is worth keeping, it simply
+            // contains zero-filled regions the hardware would not surrender. It must never be labelled
+            // clean, though, so it is carried through to Degraded=true rather than into `failure`.
+            var partialRead = exit == AcquirerDegradedExitCode;
+            var unloadIncomplete = exit == AcquirerUnloadIncompleteExitCode;
+            if (partialRead || unloadIncomplete)
+                exit = 0;
 
             string? failure =
                 exit != 0 ? $"acquirer exited {exit}{StderrSnippet(stderr)}"
@@ -271,7 +281,25 @@ internal static class MemoryAcquirerRunner
                         $"RAM: {spec.Os} physical image written by the acquirer to '{imagePath}' ({Gib(hash.ByteCount)}, {spec.Format}{degradedNote}) " +
                         $"— hashed over the PERSISTED file: sha256={hash.Sha256Hex}, md5={hash.Md5Hex}. External destination only.");
                     captureSucceeded = true; // only now is the image a keeper — any failure above purges it
-                    return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, spec.LoadsKernelCode, Degraded: false,
+
+                    // The acquirer told us part of RAM was unreadable and zero-filled, or that it could
+                    // not fully deregister itself. Both reach the manifest; neither is allowed to read
+                    // as a clean capture just because an image exists and hashes.
+                    string? degradedReason = null;
+                    if (partialRead)
+                        degradedReason = "capture INCOMPLETE — regions of physical memory were unreadable and are " +
+                                         "ZERO-FILLED in the image. The zeros are not evidence of empty memory. " +
+                                         AcquirerDetail(stderr, stdout);
+                    else if (unloadIncomplete)
+                        degradedReason = "image is complete, but the acquirer could not fully deregister its kernel " +
+                                         "service and/or delete its unpacked driver. " + AcquirerDetail(stderr, stdout);
+
+                    if (degradedReason is not null)
+                        context.Footprint.Record(FootprintKind.Other, moduleId,
+                            $"RAM: {spec.Os} capture DEGRADED — {degradedReason}");
+
+                    return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, spec.LoadsKernelCode,
+                        Degraded: degradedReason is not null, DegradedReason: degradedReason,
                         DestinationPath: imagePath, ByteCount: hash.ByteCount, Sha256: hash.Sha256Hex, Md5: hash.Md5Hex);
                 }
             }
@@ -355,13 +383,37 @@ internal static class MemoryAcquirerRunner
     /// footprint + kill hardening, with CWD pinned to the off-target work dir; no timeout (a real
     /// multi-GB capture legitimately takes minutes). Returns exit code + stderr; the caller hashes the
     /// persisted file.</summary>
-    private static async Task<(int Exit, string StdErr)> RunAcquirerAsync(
+    private static async Task<(int Exit, string StdErr, string StdOut)> RunAcquirerAsync(
         string moduleId, AcquirerSpec spec, string binaryPath, string workDir, string imagePath, bool compress, CollectionContext context, CancellationToken ct)
     {
         var args = spec.BuildArgs(imagePath, compress);
-        var (exit, _, stderr) = await ProcessRunner.RunAsync(
+        // stdout is KEPT. ForenRam reports unreadable, zero-filled regions on its progress stream, and
+        // discarding it meant a capture with fabricated zeros still produced degraded=false and a
+        // hash — an examiner certifying manufactured content. See AcquirerDegradedExitCode.
+        var (exit, stdout, stderr) = await ProcessRunner.RunAsync(
             binaryPath, args, moduleId, "RAM Acquire", context.Footprint, ct, timeout: null, workingDirectory: workDir);
-        return (exit, stderr);
+        return (exit, stderr, stdout);
+    }
+
+    /// <summary>ForenRam's "capture completed but part of RAM was unreadable and is zero-filled in the
+    /// image" exit code. The image is still worth keeping — it just may never be labelled clean.</summary>
+    internal const int AcquirerDegradedExitCode = 3;
+
+    /// <summary>ForenRam's "capture is fine but the driver service or unpacked .sys may still be on the
+    /// target" exit code. Residue, not evidence loss — the census cleanup below is the actual backstop.</summary>
+    internal const int AcquirerUnloadIncompleteExitCode = 4;
+
+    /// <summary>The acquirer's own words, for a degraded outcome. stderr carries the machine-readable
+    /// reason; stdout the progress detail. Both are bounded so a chatty acquirer cannot flood a fact.</summary>
+    private static string AcquirerDetail(string stderr, string stdout)
+    {
+        var detail = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
+        detail = string.Join(" ", detail.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                                        .Where(l => l.Contains("DEGRADED", StringComparison.Ordinal) ||
+                                                    l.Contains("INCOMPLETE", StringComparison.Ordinal))
+                                        .Take(4));
+        if (string.IsNullOrWhiteSpace(detail)) return "The acquirer reported no further detail.";
+        return detail.Length > 600 ? detail[..600] + "…" : detail;
     }
 
     // ---- Finding #7-1: the acquirer's driver service must not outlive the run --------------------

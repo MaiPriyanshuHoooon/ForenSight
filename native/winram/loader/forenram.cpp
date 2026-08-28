@@ -5,8 +5,11 @@
 
 #include <windows.h>
 #include <winioctl.h>
+#include <sddl.h>
 #include <cstdio>
+#include <cstring>
 #include <string>
+#include <stdexcept>
 #include <vector>
 #include <algorithm>
 
@@ -59,7 +62,7 @@ bool DriverPath(std::wstring& out)
 
 // Unpacks the driver carried in this exe's resources. Always rewrites it, so a stale or swapped .sys
 // left in the working directory can never be the thing that gets loaded into the kernel.
-bool ExtractDriver(const std::wstring& sysPath)
+bool ExtractDriver(const std::wstring& sysPath, FileHandle& out)
 {
     HRSRC res = FindResourceW(nullptr, L"FORENRAM_SYS", RT_RCDATA);
     if (!res) { Fail("FindResource(FORENRAM_SYS)"); return false; }
@@ -69,13 +72,38 @@ bool ExtractDriver(const std::wstring& sysPath)
     const void* data = loaded ? LockResource(loaded) : nullptr;
     if (!data || size == 0) { Fail("LoadResource(FORENRAM_SYS)"); return false; }
 
-    FileHandle sys(CreateFileW(sysPath.c_str(), GENERIC_WRITE, 0, nullptr,
-                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!sys) { Fail("CreateFile(driver)"); return false; }
+    {
+        FileHandle w(CreateFileW(sysPath.c_str(), GENERIC_WRITE, 0, nullptr,
+                                 CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+        if (!w) { Fail("CreateFile(driver)"); return false; }
 
-    DWORD written = 0;
-    if (!WriteFile(sys.h, data, size, &written, nullptr) || written != size) {
-        Fail("WriteFile(driver)");
+        DWORD written = 0;
+        if (!WriteFile(w.h, data, size, &written, nullptr) || written != size) {
+            Fail("WriteFile(driver)");
+            return false;
+        }
+        FlushFileBuffers(w.h);
+    }
+
+    // Reopen DENY-WRITE and hand the caller a handle it holds across CreateService/StartService.
+    // From this point the file cannot be modified or deleted by anyone. GENERIC_READ, not WRITE:
+    // a write handle makes the kernel's own open of the image fail ERROR_SHARING_VIOLATION.
+    out.h = CreateFileW(sysPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (!out) { Fail("CreateFile(driver, deny-write)"); return false; }
+
+    // Re-verify through the now-locked handle. This is what actually closes the swap window: on
+    // evidence media with permissive ACLs (exFAT carries none at all) a local non-admin could
+    // replace this .sys between the write above and the lock, and we would otherwise register and
+    // start THEIR driver as SYSTEM. Comparing against the resource we just wrote detects that.
+    LARGE_INTEGER onDiskSize{};
+    std::vector<unsigned char> onDisk(size);
+    DWORD got = 0;
+    if (!GetFileSizeEx(out.h, &onDiskSize) || onDiskSize.QuadPart != static_cast<LONGLONG>(size) ||
+        !ReadFile(out.h, onDisk.data(), size, &got, nullptr) || got != size ||
+        std::memcmp(onDisk.data(), data, size) != 0) {
+        std::fwprintf(stderr, L"forenram: the unpacked driver on disk does not match the one embedded in "
+                              L"this binary -- it was modified after being written. Refusing to load it.\n");
         return false;
     }
     return true;
@@ -84,21 +112,41 @@ bool ExtractDriver(const std::wstring& sysPath)
 int Load()
 {
     std::wstring sys;
-    if (!DriverPath(sys) || !ExtractDriver(sys)) return 1;
+    if (!DriverPath(sys)) return 1;
 
-    ScHandle scm(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CREATE_SERVICE));
+    FileHandle held(INVALID_HANDLE_VALUE);
+    if (!ExtractDriver(sys, held)) { DeleteFileW(sys.c_str()); return 1; }
+
+    // Every failure below must take the unpacked driver with it -- otherwise a failed load leaves a
+    // .sys behind on the operator's media, which on the retained-work-dir path is never swept.
+    struct SysCleanup {
+        const std::wstring& path; bool armed = true;
+        ~SysCleanup() { if (armed) DeleteFileW(path.c_str()); }
+    } sysCleanup{ sys };
+
+    // SC_MANAGER_CONNECT as well as CREATE_SERVICE: OpenService needs CONNECT on the SCM handle, and
+    // CREATE_SERVICE (0x0002) does not imply CONNECT (0x0001).
+    ScHandle scm(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE));
     if (!scm) { Fail("OpenSCManager"); return 1; }
 
     ScHandle svc(CreateServiceW(scm.h, kServiceName, kServiceName,
-                                SERVICE_START | SERVICE_STOP | DELETE,
+                                SERVICE_START | SERVICE_STOP | DELETE | SERVICE_QUERY_CONFIG,
                                 SERVICE_KERNEL_DRIVER, SERVICE_DEMAND_START,
                                 SERVICE_ERROR_NORMAL, sys.c_str(),
                                 nullptr, nullptr, nullptr, nullptr, nullptr));
 
-    // A leftover registration from a crashed run is normal; adopt it instead of refusing to start.
-    if (!svc.h && GetLastError() == ERROR_SERVICE_EXISTS)
-        svc.h = OpenServiceW(scm.h, kServiceName, SERVICE_START | SERVICE_STOP | DELETE);
-
+    // A pre-existing 'forenram' service is NEVER adopted. Adopting it would start whatever driver its
+    // ImagePath names -- not the binary we just wrote and whose digest the signed acquirer manifest
+    // pinned. Someone anticipating seizure could pre-register the name and have the examiner's own
+    // tool load their driver, and our Unload would then delete a registration that was already there.
+    // A stale registration from a crashed run points into a per-run work dir that no longer exists,
+    // so it cannot be reused either. Refuse and say why.
+    if (!svc.h && GetLastError() == ERROR_SERVICE_EXISTS) {
+        std::fwprintf(stderr, L"forenram: a kernel service named '%s' already exists and was NOT adopted "
+                              L"-- it may point at a driver that is not ours. Remove it with "
+                              L"'sc delete %s' after confirming what it is.\n", kServiceName, kServiceName);
+        return 1;
+    }
     if (!svc) { Fail("CreateService"); return 1; }
 
     if (!StartServiceW(svc.h, 0, nullptr) && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING) {
@@ -107,6 +155,9 @@ int Load()
         return 1;
     }
 
+    // Loaded: the kernel has its own reference now, so the deny-write handle and the file itself
+    // are Unload's problem from here.
+    sysCleanup.armed = false;
     std::wprintf(L"forenram: loaded from %s\n", sys.c_str());
     return 0;
 }
@@ -197,9 +248,13 @@ int Read(unsigned long long base, unsigned long length)
 
     for (unsigned long off = 0; off < length && off < 128; off += 16) {
         std::printf("%08llx  ", base + off);
-        for (int i = 0; i < 16; i++) std::printf("%02x ", buf[off + i]);
+        // Clamped: the driver only requires Length to be a page MULTIPLE, not >= 16, so `read <a> 8`
+        // allocates 8 bytes. Printing a fixed 16 walked off the end of the vector.
+        const unsigned long n = static_cast<unsigned long>(std::min<unsigned long long>(16, length - off));
+        for (unsigned long i = 0; i < 16; i++)
+            if (i < n) std::printf("%02x ", buf[off + i]); else std::printf("   ");
         std::printf(" |");
-        for (int i = 0; i < 16; i++) {
+        for (unsigned long i = 0; i < n; i++) {
             const unsigned char c = buf[off + i];
             std::printf("%c", (c >= 0x20 && c < 0x7f) ? c : '.');
         }
@@ -251,142 +306,221 @@ int Ranges()
 
 int Unload()
 {
-    ScHandle scm(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT));
-    if (!scm) { Fail("OpenSCManager"); return 1; }
-
-    ScHandle svc(OpenServiceW(scm.h, kServiceName, SERVICE_STOP | DELETE));
-    if (!svc) { Fail("OpenService"); return 1; }
-
-    SERVICE_STATUS status{};
-    if (!ControlService(svc.h, SERVICE_CONTROL_STOP, &status) &&
-        GetLastError() != ERROR_SERVICE_NOT_ACTIVE) {
-        Fail("ControlService(STOP)");
-        return 1;
+    // Single cleanup path with no early returns before the driver file is removed. Previously every
+    // failure here (SCM, OpenService, a stop refused because something else held the device) skipped
+    // BOTH DeleteService and DeleteFileW -- while the module's disclosure asserted unconditionally
+    // that the service is deregistered and the driver deleted. Failures are now accumulated and
+    // reported, and the .sys is removed regardless.
+    int failures = 0;
+    {
+        ScHandle scm(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT));
+        if (!scm) {
+            Fail("OpenSCManager");
+            failures++;
+        } else {
+            ScHandle svc(OpenServiceW(scm.h, kServiceName, SERVICE_STOP | DELETE));
+            if (!svc) {
+                // Already gone is the normal shape after a clean run, not a failure.
+                if (GetLastError() != ERROR_SERVICE_DOES_NOT_EXIST) { Fail("OpenService"); failures++; }
+            } else {
+                SERVICE_STATUS status{};
+                if (!ControlService(svc.h, SERVICE_CONTROL_STOP, &status) &&
+                    GetLastError() != ERROR_SERVICE_NOT_ACTIVE) {
+                    Fail("ControlService(STOP)");
+                    failures++;
+                }
+                // Attempted even when the stop failed: a registered-but-stopped service is permanent
+                // residue on a seized machine, so deregistration is never skipped.
+                if (!DeleteService(svc.h)) { Fail("DeleteService"); failures++; }
+            }
+        }
     }
 
-    // Deregistering matters more than stopping: a stopped-but-registered service is a permanent
-    // artifact left on the target, which is exactly what zero-footprint triage must not do.
-    if (!DeleteService(svc.h)) { Fail("DeleteService"); return 1; }
-
-    // The unpacked driver is scratch, not evidence -- it goes with the service registration.
+    // The unpacked driver is scratch, not evidence -- it goes whatever happened above.
     std::wstring sys;
-    if (DriverPath(sys)) DeleteFileW(sys.c_str());
+    if (DriverPath(sys) && !DeleteFileW(sys.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND) {
+        Fail("DeleteFile(driver)");
+        failures++;
+    }
 
+    if (failures) {
+        std::fwprintf(stderr, L"forenram: UNLOAD INCOMPLETE -- %d step(s) failed; a kernel service "
+                              L"and/or the unpacked driver may still be present on this machine.\n", failures);
+        return 1;
+    }
     std::wprintf(L"forenram: unloaded and deregistered\n");
     return 0;
 }
 
-// Rejects a destination that physically cannot hold the image. FAT32 caps a file at 4 GiB and would
-// silently truncate a real capture into a short, quietly-wrong image -- the worst possible failure.
-bool DestinationUsable(const wchar_t* path, unsigned long long imageSize)
+// Resolves the destination volume and rejects one that structurally cannot hold a memory image.
+// Driver-independent ON PURPOSE: it runs BEFORE any kernel code is loaded, so a doomed capture never
+// costs the target a driver load. FAT caps a file at 4 GiB and would truncate the capture into a
+// short image that still looks valid. Returns the volume root and whether it can carry ACLs.
+bool DestinationPreflight(const wchar_t* path, std::wstring& root, bool& carriesAcls)
 {
-    wchar_t root[MAX_PATH]{};
-    if (!GetVolumePathNameW(path, root, MAX_PATH)) { Fail("GetVolumePathName"); return false; }
+    wchar_t rootBuf[MAX_PATH]{};
+    if (!GetVolumePathNameW(path, rootBuf, MAX_PATH)) { Fail("GetVolumePathName"); return false; }
+    root = rootBuf;
 
     wchar_t fs[MAX_PATH]{};
-    if (!GetVolumeInformationW(root, nullptr, 0, nullptr, nullptr, nullptr, fs, MAX_PATH)) {
+    DWORD flags = 0;
+    if (!GetVolumeInformationW(root.c_str(), nullptr, 0, nullptr, nullptr, &flags, fs, MAX_PATH)) {
         Fail("GetVolumeInformation");
         return false;
     }
     if (std::wstring(fs).compare(0, 3, L"FAT") == 0) {
         std::fwprintf(stderr, L"forenram: destination %s is %s -- refused. A memory image needs NTFS or "
-                              L"exFAT; FAT caps a file at 4 GiB and would truncate the capture.\n", root, fs);
+                              L"exFAT; FAT caps a file at 4 GiB and would truncate the capture.\n",
+                      root.c_str(), fs);
         return false;
     }
 
+    carriesAcls = (flags & FILE_PERSISTENT_ACLS) != 0;
+    std::wprintf(L"forenram: destination %s (%s)%s\n", root.c_str(), fs,
+                 carriesAcls ? L"" : L" -- WARNING: this filesystem carries no ACLs, so the image "
+                                     L"will be readable by anyone with access to the media");
+    return true;
+}
+
+// Exact free-space check. Needs imageSize, which needs the range list, which needs the driver -- so
+// this necessarily runs after the load, unlike DestinationPreflight above.
+bool DestinationHasRoom(const std::wstring& root, unsigned long long imageSize)
+{
     ULARGE_INTEGER freeBytes{};
-    if (!GetDiskFreeSpaceExW(root, &freeBytes, nullptr, nullptr)) { Fail("GetDiskFreeSpaceEx"); return false; }
+    if (!GetDiskFreeSpaceExW(root.c_str(), &freeBytes, nullptr, nullptr)) {
+        Fail("GetDiskFreeSpaceEx");
+        return false;
+    }
     if (freeBytes.QuadPart < imageSize) {
         std::fwprintf(stderr, L"forenram: destination %s has %llu bytes free, image needs %llu -- refused "
                               L"before writing anything, never start-and-fail.\n",
-                      root, freeBytes.QuadPart, imageSize);
+                      root.c_str(), freeBytes.QuadPart, imageSize);
         return false;
     }
-    std::wprintf(L"forenram: destination %s (%s), %llu bytes free\n", root, fs, freeBytes.QuadPart);
+    std::wprintf(L"forenram: %llu bytes free, image needs %llu\n", freeBytes.QuadPart, imageSize);
     return true;
 }
 
 int Dump(const wchar_t* path)
 {
+    // Everything that can refuse the destination WITHOUT the driver runs first. Loading kernel code
+    // into a seized host is the least-reversible thing this tool does; it must never happen for a
+    // capture that was already impossible.
+    std::wstring root;
+    bool carriesAcls = false;
+    if (!DestinationPreflight(path, root, carriesAcls)) return 1;
+
     if (Load() != 0) return 1;
-    // Unloads on every exit path, including a failed write -- the driver must never outlive the capture.
-    struct Unloader { ~Unloader() { Unload(); } } unloader;
+    // Unloads on every exit path, including a failed write. Its result is kept: an incomplete unload
+    // means a kernel service may still be registered, and the caller has to hear about that.
+    struct Unloader { int result = 0; ~Unloader() { result = Unload(); } } unloader;
 
-    FileHandle dev(INVALID_HANDLE_VALUE);
-    FORENRAM_PING ping{};
-    std::vector<FORENRAM_RANGE> ranges;
-    if (!OpenDevice(dev) || !Handshake(dev, ping) || !FetchRanges(dev, ping, ranges)) return 1;
+    int captureStatus = 0;
+    {
+        FileHandle dev(INVALID_HANDLE_VALUE);
+        FORENRAM_PING ping{};
+        std::vector<FORENRAM_RANGE> ranges;
+        if (!OpenDevice(dev) || !Handshake(dev, ping) || !FetchRanges(dev, ping, ranges)) return 1;
+        if (ping.TotalBytes == 0) {
+            std::fwprintf(stderr, L"forenram: driver reported zero usable bytes\n");
+            return 1;
+        }
 
-    // Offset in the file IS the physical address, holes zero-filled. Volatility and Rekall's raw layer
-    // assume exactly that; a packed image would be smaller but unreadable by every downstream tool.
-    // ponytail: not sparse, so the holes really occupy disk. On x64 that is a few hundred MB; on ARM64,
-    // where RAM starts at 2 GiB, it is the whole 2 GiB below it. Add FSCTL_SET_SPARSE if that bites.
-    const unsigned long long imageSize = ranges.back().Base + ranges.back().Length;
-    std::wprintf(L"forenram: %lu ranges, %llu usable bytes, %llu byte image (offset = physical address)\n",
-                 ping.RangeCount, ping.TotalBytes, imageSize);
+        // Offset in the file IS the physical address, holes zero-filled. Volatility and Rekall's raw
+        // layer assume exactly that; a packed image would be smaller but unreadable downstream.
+        // Sorted rather than assumed sorted: imageSize below is the top of the LAST range, and an
+        // unordered list would silently under-size the image and the free-space check.
+        std::sort(ranges.begin(), ranges.end(),
+                  [](const FORENRAM_RANGE& a, const FORENRAM_RANGE& b) { return a.Base < b.Base; });
+        const unsigned long long imageSize = ranges.back().Base + ranges.back().Length;
+        std::wprintf(L"forenram: %lu ranges, %llu usable bytes, %llu byte image (offset = physical address)\n",
+                     ping.RangeCount, ping.TotalBytes, imageSize);
 
-    if (!DestinationUsable(path, imageSize)) return 1;
+        if (!DestinationHasRoom(root, imageSize)) return 1;
 
-    // CREATE_NEW, never CREATE_ALWAYS: refuse to overwrite a file that may already be evidence.
-    FileHandle out(CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                               FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
-    if (!out) { Fail("CreateFile(output)"); return 1; }
+        // Explicit DACL: SYSTEM and Administrators only. Without it the image inherits the destination
+        // directory's ACL, and a physical memory image holds every credential and key on the machine.
+        // Ignored by a filesystem with no ACLs (exFAT) -- hence the preflight warning.
+        SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, FALSE };
+        PSECURITY_DESCRIPTOR sd = nullptr;
+        if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                L"D:P(A;;FA;;;SY)(A;;FA;;;BA)", SDDL_REVISION_1, &sd, nullptr))
+            sa.lpSecurityDescriptor = sd;
 
-    // Mark sparse before the first write. The image starts at the lowest physical address, which on
-    // ARM64 is 2 GiB, and without this NTFS synchronously zero-fills that whole gap before the first
-    // byte of evidence lands. Holes still read back as zeros, so the image and its hash are identical.
-    DWORD ignored = 0;
-    if (!DeviceIoControl(out.h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ignored, nullptr))
-        std::wprintf(L"forenram: note -- sparse not supported here, holes will be written out in full\n");
+        // CREATE_NEW, never CREATE_ALWAYS: refuse to overwrite a file that may already be evidence.
+        FileHandle out(CreateFileW(path, GENERIC_WRITE, 0, sa.lpSecurityDescriptor ? &sa : nullptr,
+                                   CREATE_NEW, FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+        if (sd) LocalFree(sd);
+        if (!out) { Fail("CreateFile(output)"); return 1; }
 
-    std::vector<unsigned char> buf(FORENRAM_MAX_READ);
-    unsigned long long done = 0, failedBytes = 0;
-    unsigned long failedChunks = 0;
-    int lastPercent = -1;
-    const ULONGLONG startTick = GetTickCount64();
+        // Sparse before the first write: the image starts at the lowest physical address, which on
+        // ARM64 is 2 GiB, and NTFS would otherwise zero-fill that whole gap synchronously first.
+        // Holes still read back as zeros, so the image and its hash are unchanged either way.
+        DWORD ignored = 0;
+        if (!DeviceIoControl(out.h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ignored, nullptr))
+            std::wprintf(L"forenram: note -- sparse not supported here, holes will be written out in full\n");
 
-    for (const auto& r : ranges) {
-        for (unsigned long long off = 0; off < r.Length;) {
-            const unsigned long chunk =
-                static_cast<unsigned long>(std::min<unsigned long long>(FORENRAM_MAX_READ, r.Length - off));
-            const unsigned long long phys = r.Base + off;
+        std::vector<unsigned char> buf(FORENRAM_MAX_READ);
+        unsigned long long done = 0, failedBytes = 0;
+        unsigned long failedChunks = 0;
+        int lastPercent = -1;
+        const ULONGLONG startTick = GetTickCount64();
 
-            if (ReadChunk(dev, phys, chunk, buf.data()) < 0) {
-                // A page the range list called RAM but that faulted anyway. Zero-fill and keep going --
-                // then say so. Aborting would throw away the rest of a one-shot volatile capture.
-                std::fill_n(buf.begin(), chunk, static_cast<unsigned char>(0));
-                failedBytes += chunk;
-                failedChunks++;
+        for (const auto& r : ranges) {
+            for (unsigned long long off = 0; off < r.Length;) {
+                const unsigned long chunk =
+                    static_cast<unsigned long>(std::min<unsigned long long>(FORENRAM_MAX_READ, r.Length - off));
+                const unsigned long long phys = r.Base + off;
+
+                if (ReadChunk(dev, phys, chunk, buf.data()) < 0) {
+                    // A page the range list called RAM but that could not be read -- VBS/HVCI keeps
+                    // VTL1 pages out of reach, for one. Zero-fill and keep going, because a partial
+                    // image beats abandoning a one-shot volatile capture. But it is NEVER silent:
+                    // see the stderr report below, which is what marks the image degraded.
+                    std::fill_n(buf.begin(), chunk, static_cast<unsigned char>(0));
+                    failedBytes += chunk;
+                    failedChunks++;
+                }
+
+                LARGE_INTEGER pos;
+                pos.QuadPart = static_cast<LONGLONG>(phys);
+                DWORD written = 0;
+                if (!SetFilePointerEx(out.h, pos, nullptr, FILE_BEGIN) ||
+                    !WriteFile(out.h, buf.data(), chunk, &written, nullptr) || written != chunk) {
+                    Fail("WriteFile");
+                    return 1;
+                }
+
+                off += chunk;
+                done += chunk;
+                const int percent = static_cast<int>(done * 100 / ping.TotalBytes);
+                if (percent != lastPercent && percent % 5 == 0) {
+                    std::wprintf(L"  %3d%%  %llu / %llu bytes\n", percent, done, ping.TotalBytes);
+                    lastPercent = percent;
+                }
             }
+        }
 
-            LARGE_INTEGER pos;
-            pos.QuadPart = static_cast<LONGLONG>(phys);
-            DWORD written = 0;
-            if (!SetFilePointerEx(out.h, pos, nullptr, FILE_BEGIN) ||
-                !WriteFile(out.h, buf.data(), chunk, &written, nullptr) || written != chunk) {
-                Fail("WriteFile");
-                return 1;
-            }
+        const double seconds = static_cast<double>(GetTickCount64() - startTick) / 1000.0;
+        // done, not imageSize: imageSize includes holes that were never transferred.
+        std::wprintf(L"forenram: wrote %s -- %llu of %llu bytes read, %llu byte image, in %.1fs (%.1f MiB/s)\n",
+                     path, done, ping.TotalBytes, imageSize, seconds,
+                     static_cast<double>(done) / (1024.0 * 1024.0) / (seconds > 0 ? seconds : 1));
 
-            off += chunk;
-            done += chunk;
-            const int percent = static_cast<int>(done * 100 / ping.TotalBytes);
-            if (percent != lastPercent && percent % 5 == 0) {
-                std::wprintf(L"  %3d%%  %llu / %llu bytes\n", percent, done, ping.TotalBytes);
-                lastPercent = percent;
-            }
+        if (failedChunks) {
+            // STDERR and a distinct exit code, because stdout is discarded by the C# runner. Without
+            // this the manifest reports degraded=false over an image containing fabricated zeros --
+            // an examiner would be certifying manufactured content with a valid-looking hash.
+            std::fwprintf(stderr, L"forenram: DEGRADED -- %lu chunk(s), %llu bytes, were unreadable and "
+                                  L"are ZERO-FILLED in the image. The image is incomplete.\n",
+                          failedChunks, failedBytes);
+            captureStatus = 3;
         }
     }
 
-    const double seconds = static_cast<double>(GetTickCount64() - startTick) / 1000.0;
-    std::wprintf(L"forenram: wrote %s -- %llu bytes in %.1fs (%.1f MiB/s)\n",
-                 path, imageSize, seconds,
-                 static_cast<double>(done) / (1024.0 * 1024.0) / (seconds > 0 ? seconds : 1));
-    if (failedChunks) {
-        std::wprintf(L"forenram: WARNING %lu chunks (%llu bytes) were unreadable and are zero-filled\n",
-                     failedChunks, failedBytes);
-    }
-    return 0;
+    if (unloader.result != 0 && captureStatus == 0)
+        captureStatus = 4;
+    return captureStatus;
 }
 
 }  // namespace
@@ -398,6 +532,12 @@ int wmain(int argc, wchar_t** argv)
     setvbuf(stdout, nullptr, _IONBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
 
+    // No WER dump, no error dialog. An unhandled throw (bad_alloc on a multi-GB allocation, say) would
+    // otherwise write a crash dump under C:\ProgramData\...\WER on what may be the TARGET disk and log
+    // Application event 1000 -- an undisclosed target write from a tool that claims it makes none.
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+
+    try {
     if (argc == 2 && std::wstring(argv[1]) == L"load")   return Load();
     if (argc == 2 && std::wstring(argv[1]) == L"unload") return Unload();
     if (argc == 2 && std::wstring(argv[1]) == L"ping")   return Ping();
@@ -408,4 +548,11 @@ int wmain(int argc, wchar_t** argv)
 
     std::fwprintf(stderr, L"usage: %s load|unload|ping|ranges|read <base> <len>|dump <path.raw>\n", argc > 0 ? argv[0] : L"forenram.exe");
     return 2;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "forenram: unhandled exception: %s\n", e.what());
+        return 5;
+    } catch (...) {
+        std::fprintf(stderr, "forenram: unhandled non-standard exception\n");
+        return 5;
+    }
 }

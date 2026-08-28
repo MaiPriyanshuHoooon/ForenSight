@@ -16,11 +16,11 @@ public static class LicenseService
     // the sidecar runs `triage license keygen-dev/resign-acquirers --acquirers-dir <dir>` with their
     // own downloaded copy in place, and only the names actually present on disk get pinned. No pin
     // is fabricated: an unpinned acquirer is refused at exec time (fail-closed), never trusted.
-    // ForenRam is ForenSight's own Windows acquirer (native/winram) and replaces Magnet DumpIt. The
-    // DumpIt names stay listed so an existing sidecar keeps verifying rather than silently refusing.
+    // ForenRam is ForenSight's own Windows acquirer (native/winram) and replaced Magnet DumpIt.
+    // The DumpIt names are NOT listed: WindowsSpec() can only ever resolve forenram_{x64,arm64}.exe,
+    // so no DumpIt binary is reachable and pinning one would only imply a support that does not exist.
     private static readonly string[] AcquirerBinaryNames =
-        { "avml", "avml-aarch64", "forenram_x64.exe", "forenram_arm64.exe",
-          "DumpIt_x64.exe", "DumpIt_x86.exe", "DumpIt_arm64.exe" };
+        { "avml", "avml-aarch64", "forenram_x64.exe", "forenram_arm64.exe" };
 
     /// <summary>Build the launch-time gate for a licence file (or its absence). The returned
     /// <see cref="ILicenseGate.Decision"/> is Q7-authoritative: if it is not valid, the caller must
