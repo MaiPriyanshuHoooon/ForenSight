@@ -312,14 +312,14 @@ internal static class ContentExtraction
                     $"Content Extraction: '{path}' OCR SKIPPED — the {AggregateOcrBudgetPerTopLevelFile.TotalSeconds:0}s " +
                     "aggregate per-top-level-file OCR budget (MEDIUM-1) was already exhausted by earlier work in this " +
                     "file's own attachment tree.");
-                return BuildFact(moduleId, path, "pdf", "ocr-tesseract+pdfium", null, false, pageCount, null, containerPath, depth,
+                return BuildFact(moduleId, path, "pdf", "ocr-tesseract+embedded-image", null, false, pageCount, null, containerPath, depth,
                     "aggregate per-file/container OCR time budget exhausted before this PDF could be rasterized", probabilistic: false);
             }
 
             var ocr = await OcrSidecarRunner.RasterizeAndOcrPdfAsync(moduleId, path, scratchDir, pageCount, context, ct);
             return ocr.Text is { Length: > 0 }
-                ? BuildFact(moduleId, path, "pdf", "ocr-tesseract+pdfium", ocr.Text, ocr.Truncated, pageCount, ocr.Confidence, containerPath, depth, null, probabilistic: true)
-                : BuildFact(moduleId, path, "pdf", "ocr-tesseract+pdfium", null, false, pageCount, null, containerPath, depth, ocr.Error ?? "no text layer and OCR produced nothing", probabilistic: false);
+                ? BuildFact(moduleId, path, "pdf", "ocr-tesseract+embedded-image", ocr.Text, ocr.Truncated, pageCount, ocr.Confidence, containerPath, depth, null, probabilistic: true)
+                : BuildFact(moduleId, path, "pdf", "ocr-tesseract+embedded-image", null, false, pageCount, null, containerPath, depth, ocr.Error ?? "no text layer and OCR produced nothing", probabilistic: false);
         }
 
         return BuildFact(moduleId, path, "pdf", "pdfpig", capped, truncated, pageCount, null, containerPath, depth, null, probabilistic: false);

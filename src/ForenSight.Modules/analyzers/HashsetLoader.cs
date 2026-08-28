@@ -211,7 +211,10 @@ internal static class HashsetLoader
         }
     }
 
-    private static (string Name, Severity Severity) ParseSeveritySuffix(string stem, Severity fallback)
+    /// <summary>Shared with <see cref="KeywordMatcher"/>'s regex-list loader so the
+    /// "&lt;name&gt;.high.txt" severity convention means the same thing for a regex list as it
+    /// does for a hashset — one convention, one implementation.</summary>
+    internal static (string Name, Severity Severity) ParseSeveritySuffix(string stem, Severity fallback)
     {
         var lastDot = stem.LastIndexOf('.');
         if (lastDot < 0)

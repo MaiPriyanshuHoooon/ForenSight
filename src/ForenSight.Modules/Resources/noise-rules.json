@@ -1,5 +1,5 @@
 {
-  "_comment": "Gateway #19 §5 Q2. High-churn OS directories where the operating system itself creates and deletes files constantly, so their presence in a triage exhibit is volume without signal. These rules CLASSIFY ONLY: a matched fact is still collected, still written to facts.json in full, and still shown in the report behind a one-click toggle. Nothing here excludes anything from collection. Every rule carries a 'reason' that is printed next to the fact — never a bare boolean. Override this file by placing your own 'noise-rules.json' in the tool's sidecar directory; the sidecar copy REPLACES this one wholesale and its use is disclosed in the footprint log.",
+  "_comment": "Gateway #19 \u00a75 Q2. High-churn OS directories where the operating system itself creates and deletes files constantly, so their presence in a triage exhibit is volume without signal. These rules CLASSIFY ONLY: a matched fact is still collected, still written to facts.json in full, and still shown in the report behind a one-click toggle. Nothing here excludes anything from collection. Every rule carries a 'reason' that is printed next to the fact \u2014 never a bare boolean. Override this file by placing your own 'noise-rules.json' in the tool's sidecar directory; the sidecar copy REPLACES this one wholesale and its use is disclosed in the footprint log.",
   "version": 1,
   "rules": [
     {
@@ -12,7 +12,7 @@
       "id": "win-temp",
       "os": "Windows",
       "glob": "**/Windows/Temp/**",
-      "reason": "System temp directory. High churn from OS and installer activity. NOTE: this is also a common place to hide a file deliberately, which is why it is classified rather than excluded — the facts are all still here."
+      "reason": "System temp directory. High churn from OS and installer activity. NOTE: this is also a common place to hide a file deliberately, which is why it is classified rather than excluded \u2014 the facts are all still here."
     },
     {
       "id": "win-softwaredistribution",
@@ -42,7 +42,7 @@
       "id": "win-user-temp",
       "os": "Windows",
       "glob": "**/AppData/Local/Temp/**",
-      "reason": "Per-user temp directory. High churn — and, like the system temp directory, a common hiding place, so classified rather than excluded."
+      "reason": "Per-user temp directory. High churn \u2014 and, like the system temp directory, a common hiding place, so classified rather than excluded."
     },
     {
       "id": "win-inetcache",
@@ -54,7 +54,7 @@
       "id": "win-explorer-thumbs",
       "os": "Windows",
       "glob": "**/AppData/Local/Microsoft/Windows/Explorer/**",
-      "reason": "Explorer thumbnail and icon caches, rebuilt automatically. NOTE: thumbcache files can themselves be evidence of a deleted picture — this rule hides the churn from the exhibit, it does not stop the deleted-file modules from reporting a thumbnail hit."
+      "reason": "Explorer thumbnail and icon caches, rebuilt automatically. NOTE: thumbcache files can themselves be evidence of a deleted picture \u2014 this rule hides the churn from the exhibit, it does not stop the deleted-file modules from reporting a thumbnail hit."
     },
     {
       "id": "mac-caches",
@@ -78,13 +78,91 @@
       "id": "linux-var-tmp",
       "os": "Linux",
       "glob": "**/var/tmp/**",
-      "reason": "System temp directory. High churn — classified rather than excluded, for the same hiding-place reason as the Windows temp rules."
+      "reason": "System temp directory. High churn \u2014 classified rather than excluded, for the same hiding-place reason as the Windows temp rules."
     },
     {
       "id": "linux-proc-sys",
       "os": "Linux",
       "glob": "**/proc/**",
-      "reason": "Kernel pseudo-filesystem — synthetic entries, not files on the evidence medium."
+      "reason": "Kernel pseudo-filesystem \u2014 synthetic entries, not files on the evidence medium."
+    },
+    {
+      "id": "dev-node-modules",
+      "os": null,
+      "glob": "**/node_modules/**",
+      "reason": "npm/yarn dependency tree. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+    },
+    {
+      "id": "dev-py-site-pkgs",
+      "os": null,
+      "glob": "**/site-packages/**",
+      "reason": "Python site-packages (matplotlib, numpy et al ship thousands of .json/.txt/.md data files). Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+    },
+    {
+      "id": "dev-py-dist-pkgs",
+      "os": null,
+      "glob": "**/dist-packages/**",
+      "reason": "Distro-managed Python packages. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+    },
+    {
+      "id": "dev-py-venv",
+      "os": null,
+      "glob": "**/.venv/**",
+      "reason": "Python virtualenv. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+    },
+    {
+      "id": "dev-py-framework",
+      "os": null,
+      "glob": "**/Python.framework/**",
+      "reason": "Bundled CPython framework \u2014 interpreter stdlib scripts and data, not user material. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+    },
+    {
+      "id": "dev-vendor",
+      "os": null,
+      "glob": "**/vendor/**",
+      "reason": "Vendored dependency directory (Go/PHP/Ruby convention). Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+    },
+    {
+      "id": "dev-cocoapods",
+      "os": null,
+      "glob": "**/Pods/**",
+      "reason": "CocoaPods dependency tree. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+    },
+    {
+      "id": "dev-git-internals",
+      "os": null,
+      "glob": "**/.git/**",
+      "reason": "Git object/index internals \u2014 packed blobs and refs, not readable user documents. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+    },
+    {
+      "id": "dev-pkg-caches",
+      "os": null,
+      "glob": "**/.cargo/registry/**",
+      "reason": "Cargo crate registry cache. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+    },
+    {
+      "id": "dev-gradle-cache",
+      "os": null,
+      "glob": "**/.gradle/caches/**",
+      "reason": "Gradle dependency cache. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+    },
+    {
+      "id": "dev-nuget-cache",
+      "os": null,
+      "glob": "**/.nuget/packages/**",
+      "reason": "NuGet global package cache. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+    },
+    {
+      "id": "mac-app-frameworks",
+      "os": null,
+      "glob": "**/Contents/Frameworks/**",
+      "reason": "Embedded frameworks inside a macOS application bundle \u2014 shipped application code, not user material. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+    },
+    {
+      "id": "mac-sys-frameworks",
+      "os": null,
+      "glob": "**/System/Library/Frameworks/**",
+      "reason": "macOS system frameworks \u2014 OS-shipped code and resources. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     }
   ]
 }

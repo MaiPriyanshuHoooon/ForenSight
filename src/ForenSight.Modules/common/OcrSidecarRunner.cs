@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using UglyToad.PdfPig.Content;
 using System.Text;
 using ForenSight.Core;
 
@@ -39,15 +40,10 @@ internal static class OcrSidecarRunner
     public static string TessdataDir(CollectionContext context) =>
         Path.Combine(context.SidecarBaseDirectory, "ocr", "tessdata");
 
-    // ponytail: the pdfium sample CLI ("pdfium_test", from the bblanchon/pdfium-binaries project,
-    // BSD-3 same as pdfium itself — poppler/pdftoppm REJECTED for its GPL copyleft, §6 Q5) is the
-    // assumed rasterizer shape. This dev host has no such binary provisioned (verified: no
-    // pdftoppm/pdftocairo/mutool/qpdf on this Mac either), so the exact CLI argument contract below
-    // is UNVERIFIED against a real binary — documented honestly rather than pretended-tested.
-    // Upgrade path: once a real pdfium_test (or equivalent) ships on the sidecar, confirm/adjust
-    // the arg shape against it.
-    public static string RasterizerBinaryPath(CollectionContext context) =>
-        Path.Combine(context.SidecarBaseDirectory, "ocr", OperatingSystem.IsWindows() ? "pdfium_test.exe" : "pdfium_test");
+    // Max embedded images pulled per scanned page. A scanned page is ONE full-page image by
+    // construction; this small allowance covers a scanner that tiles a page into strips without
+    // letting a crafted PDF with thousands of 1x1 images turn one page into an OCR bomb.
+    private const int MaxImagesPerPage = 4;
 
     public readonly record struct OcrResult(string? Text, double? Confidence, bool Truncated, string? Error);
 
@@ -80,9 +76,19 @@ internal static class OcrSidecarRunner
         var absoluteImagePath = Path.GetFullPath(imagePath);
 
         // "stdout" as the output-base tells tesseract to write to stdout instead of a file (never
-        // touches the target/sidecar with an output file); "tsv" gives per-word confidence AND text
-        // in one invocation, avoiding a second spawn just to get a confidence figure.
-        var args = new List<string> { absoluteImagePath, "stdout", "-l", "eng", "--tessdata-dir", tessdata, "tsv" };
+        // touches the target/sidecar with an output file); TSV output gives per-word confidence AND
+        // text in one invocation, avoiding a second spawn just to get a confidence figure.
+        //
+        // REAL-HOST FIX: this used to pass a trailing bare "tsv" argument — tesseract resolves that
+        // as a CONFIG NAME, read from '<tessdata>/configs/tsv'. A sidecar provisioned with just
+        // 'eng.traineddata' (which is exactly what the provisioning step ships) has no 'configs/'
+        // directory, so tesseract printed "read_params_file: Can't open tsv", silently FELL BACK to
+        // plain-text output, and still exited 0 — after which ParseTsv found no TSV rows and
+        // returned an empty transcription with NO error. Verified against the real tesseract 5.5.1
+        // binary on a macOS arm64 host. '<tessdata>/configs/tsv' contains exactly one line,
+        // "tessedit_create_tsv 1", so setting that variable directly with -c gets identical output
+        // while removing the configs/ directory from the sidecar's provisioning contract entirely.
+        var args = new List<string> { absoluteImagePath, "stdout", "-l", "eng", "--tessdata-dir", tessdata, "-c", "tessedit_create_tsv=1" };
         try
         {
             var (exit, stdout, stderr) = await ProcessRunner.RunAsync(
@@ -90,7 +96,23 @@ internal static class OcrSidecarRunner
             if (exit != 0 && string.IsNullOrWhiteSpace(stdout))
                 return new OcrResult(null, null, false, $"tesseract exited {exit}: {Truncate(stderr, 200)}");
 
-            var (text, confidence) = ParseTsv(stdout);
+            var (text, confidence, looksLikeTsv) = ParseTsv(stdout);
+
+            // TRIPWIRE for the bug class above (CLAUDE.md real-host gate: "a broken collector and a
+            // correct-but-empty collector are indistinguishable"). Tesseract produced output, but not
+            // in the TSV shape we asked for — that is a BROKEN INVOCATION (wrong arg contract, an
+            // incompatible tesseract build), never a legitimate "this image has no text". Report it
+            // as an error so it surfaces instead of masquerading as an empty transcription.
+            if (!looksLikeTsv && !string.IsNullOrWhiteSpace(stdout))
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Content Extraction: OCR of '{imagePath}' returned output that is NOT the requested TSV " +
+                    "format — the sidecar tesseract build does not honour '-c tessedit_create_tsv=1'. This is a " +
+                    "provisioning/compatibility fault, NOT an image with no text; no transcription was recorded " +
+                    $"rather than a silently empty one. First bytes: '{Truncate(stdout.TrimStart(), 120)}'.");
+                return new OcrResult(null, null, false, "tesseract did not emit TSV output (sidecar binary incompatible)");
+            }
+
             var (capped, truncated) = ContentExtraction.CapText(text);
             return new OcrResult(capped, confidence, truncated, null);
         }
@@ -102,98 +124,202 @@ internal static class OcrSidecarRunner
         }
     }
 
-    /// <summary>Rasterizes an image-only/scanned PDF page-by-page (bounded to
-    /// <see cref="MaxOcrPagesPerPdf"/>) into the caller-owned ephemeral scratch dir, then OCRs each
-    /// page image — the §6 Q4 image-only-PDF path. Scratch bitmaps are purged by the caller's
-    /// try/finally (the same ephemeral-scratch discipline as the browser WAL-copy path); this
-    /// method never writes anywhere else. Degrades honestly if the rasterizer binary is absent.</summary>
+    /// <summary>Extracts the embedded page images from an image-only/scanned PDF (bounded to
+    /// <see cref="MaxOcrPagesPerPdf"/> pages) into the caller-owned ephemeral scratch dir, then OCRs
+    /// each — the §6 Q4 image-only-PDF path. Scratch PNGs are purged as soon as each is OCR'd, and
+    /// the caller's try/finally purges the directory (the same ephemeral-scratch discipline as the
+    /// browser WAL-copy path); this method never writes anywhere else.
+    ///
+    /// ROOT-CAUSE FIX (verified on a real macOS arm64 host): this used to shell out to a vendored
+    /// "pdfium_test" CLI on the sidecar, which meant every scanned PDF on every OS degraded to
+    /// "pdfium rasterizer not provisioned on sidecar" and produced NO text. That binary was never
+    /// provisionable: the pdfium project (bblanchon/pdfium-binaries, the BSD-3 source §6 Q5 locked)
+    /// publishes SHARED LIBRARIES ONLY (pdfium.dll / libpdfium.dylib / libpdfium.so) — "pdfium_test"
+    /// is a Chromium-internal test harness that ships in no release, on any OS. The two ways to
+    /// reach it were both closed: P/Invoking libpdfium is Option B, REJECTED by the gateway on
+    /// hostile-file process-isolation grounds, and building pdfium_test from source is a Chromium
+    /// depot_tools build we would then own on three platforms.
+    ///
+    /// So the rasterizer requirement is removed instead of provisioned. A scanned PDF is, by
+    /// construction, a page-sized raster image wrapped in a PDF container — the bytes we need are
+    /// already IN the file, so they can be pulled out with the pure-managed PdfPig that is already
+    /// referenced for Tier-1 text (PngFromPdfImageFactory), with no native rasterizer, no new
+    /// dependency, and identical behaviour on Windows/macOS/Linux. Tesseract remains the only
+    /// native sidecar binary this module needs.
+    ///
+    /// Honest limit of the substitution: this recovers embedded RASTER images, it does not RENDER a
+    /// page. A PDF whose page is drawn as vectors/curves with no text layer and no embedded image
+    /// (rare — that shape is not what a scanner produces) yields nothing here, and is disclosed as
+    /// such rather than silently returning empty.</summary>
     public static async Task<OcrResult> RasterizeAndOcrPdfAsync(
         string moduleId, string pdfPath, string scratchDir, int knownPageCount, CollectionContext context, CancellationToken ct)
     {
-        var rasterizer = RasterizerBinaryPath(context);
-        if (!File.Exists(rasterizer))
+        // Fail fast on the tesseract half before doing any image work — extracting page images we
+        // then cannot OCR is pure wasted I/O, and the operator needs the SAME actionable message.
+        var binary = TesseractBinaryPath(context);
+        var tessdata = TessdataDir(context);
+        if (!File.Exists(binary) || !Directory.Exists(tessdata))
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: image-only/scanned PDF '{pdfPath}' has no extractable text layer, but " +
-                $"the vendored pdfium rasterizer ('{rasterizer}') is not provisioned on the USB sidecar — OCR " +
-                "SKIPPED, disclosed honestly (no fabricated transcription). Lab-side provisioning, out " +
-                "of this build's scope.");
-            return new OcrResult(null, null, false, "pdfium rasterizer not provisioned on sidecar");
+                $"Content Extraction: image-only/scanned PDF '{pdfPath}' has no extractable text layer, but the " +
+                $"vendored tesseract ('{binary}') or tessdata ('{tessdata}') is not provisioned on the USB sidecar " +
+                "— OCR SKIPPED, disclosed honestly (no fabricated transcription). Provision it with " +
+                "tools/provision-sidecar.py --only ocr.");
+            return new OcrResult(null, null, false, "tesseract/tessdata not provisioned on sidecar");
         }
 
-        DiscloseBinaryOnce(moduleId, "pdfium rasterizer", rasterizer, context);
-
-        var pagesToRender = Math.Min(knownPageCount <= 0 ? MaxOcrPagesPerPdf : knownPageCount, MaxOcrPagesPerPdf);
         if (knownPageCount > MaxOcrPagesPerPdf)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: '{pdfPath}' has {knownPageCount} pages — OCR bounded to the first " +
-                $"{MaxOcrPagesPerPdf} pages (cap); remaining pages NOT rasterized/OCR'd this run.");
+                $"{MaxOcrPagesPerPdf} pages (cap); remaining pages NOT OCR'd this run.");
 
-        // Path.GetFullPath() absolute-path guard (see OcrImageAsync) — same "the child's own arg
-        // parser might treat a dash-prefixed path as a flag" concern; the rasterizer's exact CLI
-        // contract is unverified (no real pdfium_test binary provisioned on this dev host), so this
-        // is the cheap, tool-agnostic hardening rather than a "--" marker of unverified support.
-        var absolutePdfPath = Path.GetFullPath(pdfPath);
-        var pagePrefix = Path.GetFullPath(Path.Combine(scratchDir, "page_" + Guid.NewGuid().ToString("N")));
-        var args = new List<string> { "--png", $"--scale=2", $"--last-page={pagesToRender - 1}", absolutePdfPath, pagePrefix };
+        // §6 Q8 "OCR per-file time budget" — AGGREGATE across every page of THIS file, not just
+        // OcrTimeBudget per individual tesseract spawn: a 20-page scanned PDF spawning tesseract
+        // once per page could otherwise legitimately run ~20x a single page's budget before any
+        // timeout ever fired. Once the aggregate deadline passes, stop OCR'ing further pages, keep
+        // whatever was already transcribed, and mark the result truncated+disclosed.
+        var deadline = DateTime.UtcNow + AggregateOcrDeadlinePerFile;
+        var sb = new StringBuilder();
+        var confidences = new List<double>();
+        var truncated = false;
+        var pagesSkippedByDeadline = 0;
+        var imagesFound = 0;
+        var imagesUndecodable = 0;
 
         try
         {
-            var (exit, _, stderr) = await ProcessRunner.RunAsync(
-                rasterizer, args, moduleId, "OCR (pdfium rasterize)", context.Footprint, ct, timeout: OcrTimeBudget);
+            // Same read-only, share-permissive open posture as every other extractor in this module.
+            using var stream = new FileStream(pdfPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var document = UglyToad.PdfPig.PdfDocument.Open(stream);
+            var pagesToRead = Math.Min(document.NumberOfPages, MaxOcrPagesPerPdf);
 
-            var pageFiles = Directory.Exists(scratchDir)
-                ? Directory.EnumerateFiles(scratchDir, Path.GetFileName(pagePrefix) + "*.png").OrderBy(f => f, StringComparer.Ordinal).ToList()
-                : new List<string>();
-
-            if (exit != 0 || pageFiles.Count == 0)
-                return new OcrResult(null, null, false, $"rasterization produced no page images (exit {exit}): {Truncate(stderr, 200)}");
-
-            // §6 Q8 "OCR per-file time budget" — AGGREGATE across every page of THIS file, not just
-            // OcrTimeBudget per individual tesseract spawn (FIX #4): a 20-page scanned PDF spawning
-            // tesseract once per page could otherwise legitimately run ~20x a single page's budget
-            // before any timeout ever fired. Once the aggregate deadline passes, stop OCR'ing further
-            // pages, keep whatever was already transcribed, and mark the result truncated+disclosed —
-            // never silently short the operator on why later pages have no text.
-            var deadline = DateTime.UtcNow + AggregateOcrDeadlinePerFile;
-            var sb = new StringBuilder();
-            var confidences = new List<double>();
-            var truncated = false;
-            var pagesSkippedByDeadline = 0;
-            foreach (var pageFile in pageFiles)
+            for (var pageNumber = 1; pageNumber <= pagesToRead; pageNumber++)
             {
+                ct.ThrowIfCancellationRequested();
                 if (DateTime.UtcNow >= deadline)
                 {
                     pagesSkippedByDeadline++;
-                    ContentExtraction.TryDelete(pageFile);
                     continue;
                 }
-                var pageResult = await OcrImageAsync(moduleId, pageFile, context, ct);
-                if (pageResult.Text is { Length: > 0 })
-                    sb.Append(pageResult.Text).Append('\n');
-                if (pageResult.Confidence is { } c)
-                    confidences.Add(c);
-                if (pageResult.Truncated)
-                    truncated = true;
-                ContentExtraction.TryDelete(pageFile); // purge each rendered bitmap as soon as OCR'd — never left in scratch longer than needed
-            }
-            if (pagesSkippedByDeadline > 0)
-            {
-                truncated = true;
-                context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"Content Extraction: '{pdfPath}' hit the {AggregateOcrDeadlinePerFile.TotalSeconds:0}s aggregate " +
-                    $"per-file OCR time budget — {pagesSkippedByDeadline} remaining page(s) NOT OCR'd this run.");
-            }
 
-            var (capped, capTruncated) = ContentExtraction.CapText(sb.ToString());
-            return new OcrResult(capped, confidences.Count > 0 ? confidences.Average() : null, truncated || capTruncated, null);
+                var imagesThisPage = 0;
+                foreach (var image in document.GetPage(pageNumber).GetImages())
+                {
+                    if (imagesThisPage >= MaxImagesPerPage || DateTime.UtcNow >= deadline)
+                        break;
+                    imagesThisPage++;
+                    imagesFound++;
+
+                    // PdfPig decodes the embedded image to PNG in managed code, but returns false
+                    // for encodings it has no decoder for. Verified on a real host: the single most
+                    // common scanned-PDF encoding, /DCTDecode, is one of those — and it is exactly
+                    // the case we must not lose, because a DCTDecode stream's raw bytes ARE a
+                    // complete JPEG file, which tesseract/leptonica reads natively. So fall back to
+                    // handing the raw stream straight to tesseract with the right extension instead
+                    // of counting a perfectly OCR-able scan as undecodable.
+                    var (imageBytes, imageExtension) = DecodeEmbeddedImage(image);
+                    if (imageBytes is null)
+                    {
+                        imagesUndecodable++;
+                        continue;
+                    }
+
+                    var pageImagePath = Path.Combine(scratchDir, $"page_{pageNumber}_{imagesThisPage}_{Guid.NewGuid():N}{imageExtension}");
+                    try
+                    {
+                        await File.WriteAllBytesAsync(pageImagePath, imageBytes, ct);
+                        var pageResult = await OcrImageAsync(moduleId, pageImagePath, context, ct);
+                        if (pageResult.Text is { Length: > 0 })
+                            sb.Append(pageResult.Text).Append('\n');
+                        if (pageResult.Confidence is { } c)
+                            confidences.Add(c);
+                        if (pageResult.Truncated)
+                            truncated = true;
+                    }
+                    finally
+                    {
+                        // Purge each extracted page image as soon as it is OCR'd — never left in
+                        // scratch longer than needed, even if OCR of it threw.
+                        ContentExtraction.TryDelete(pageImagePath);
+                    }
+
+                    if (sb.Length >= ContentExtraction.MaxExtractedTextChars)
+                    {
+                        truncated = true;
+                        break;
+                    }
+                }
+            }
         }
-        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: PDF rasterization failed for '{pdfPath}' — {ex.GetType().Name}: {ex.Message}.");
+                $"Content Extraction: embedded-image extraction failed for scanned PDF '{pdfPath}' — {ex.GetType().Name}: {ex.Message}.");
             return new OcrResult(null, null, false, $"{ex.GetType().Name}: {ex.Message}");
         }
+
+        if (pagesSkippedByDeadline > 0)
+        {
+            truncated = true;
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: '{pdfPath}' hit the {AggregateOcrDeadlinePerFile.TotalSeconds:0}s aggregate " +
+                $"per-file OCR time budget — {pagesSkippedByDeadline} remaining page(s) NOT OCR'd this run.");
+        }
+
+        var (capped, capTruncated) = ContentExtraction.CapText(sb.ToString());
+        if (capped.Length == 0)
+        {
+            // Distinguish the three empty shapes for the operator instead of one blank result: no
+            // embedded image at all (a vector-drawn page this managed path genuinely cannot reach),
+            // images present but undecodable, or images OCR'd to nothing.
+            var reason = imagesFound == 0
+                ? "no text layer and no embedded page image to OCR (a vector-drawn page — this build extracts embedded raster images, it does not render pages)"
+                : imagesUndecodable >= imagesFound
+                    ? $"no text layer; all {imagesFound} embedded page image(s) use an encoding PdfPig cannot decode (e.g. JBIG2/JPX)"
+                    : "no text layer and OCR of the embedded page image(s) produced nothing";
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: scanned PDF '{pdfPath}' produced no transcription — {reason}.");
+            return new OcrResult(null, null, false, reason);
+        }
+
+        if (imagesUndecodable > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: '{pdfPath}' — {imagesUndecodable} of {imagesFound} embedded page image(s) " +
+                "could not be decoded by the managed PdfPig image path and were NOT OCR'd; the transcription " +
+                "below covers only the decodable remainder.");
+
+        return new OcrResult(capped, confidences.Count > 0 ? confidences.Average() : null, truncated || capTruncated, null);
+    }
+
+    /// <summary>Turns one embedded PDF image into bytes tesseract can open, plus the file extension
+    /// those bytes need. Managed PNG conversion first; on the encodings PdfPig has no decoder for,
+    /// sniff the RAW stream and pass it through when it is already a self-contained image file that
+    /// leptonica reads (JPEG from /DCTDecode, JPEG 2000 from /JPXDecode). Returns (null, "") only
+    /// when the bytes are genuinely unusable — e.g. JBIG2, which is neither PNG-convertible here nor
+    /// a standalone file format. Sniffing magic bytes rather than reading the /Filter entry keeps
+    /// this independent of PdfPig's token API and correct for chained filters, where the LAST filter
+    /// is what the raw bytes actually carry.</summary>
+    private static (byte[]? Bytes, string Extension) DecodeEmbeddedImage(IPdfImage image)
+    {
+        if (image.TryGetPng(out var png) && png is { Length: > 0 })
+            return (png, ".png");
+
+        byte[] raw;
+        try { raw = image.RawBytes.ToArray(); }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException) { return (null, ""); }
+        if (raw.Length < 12)
+            return (null, "");
+
+        // JPEG (/DCTDecode): SOI marker FF D8 FF.
+        if (raw[0] == 0xFF && raw[1] == 0xD8 && raw[2] == 0xFF)
+            return (raw, ".jpg");
+        // JPEG 2000 (/JPXDecode): either the JP2 box signature or a raw codestream SOC marker.
+        if (raw[0] == 0x00 && raw[1] == 0x00 && raw[2] == 0x00 && raw[3] == 0x0C && raw[4] == 0x6A && raw[5] == 0x50)
+            return (raw, ".jp2");
+        if (raw[0] == 0xFF && raw[1] == 0x4F && raw[2] == 0xFF && raw[3] == 0x51)
+            return (raw, ".j2k");
+
+        return (null, "");
     }
 
     // Gateway #7 M1 discipline folded in: hash + footprint-log a sidecar binary's identity BEFORE
@@ -224,17 +350,25 @@ internal static class OcrSidecarRunner
     // tesseract's "tsv" config emits one row per detected element: level, page_num, block_num,
     // par_num, line_num, word_num, left, top, width, height, conf, text (tab-separated). Word rows
     // (level 5) carry real text + a 0-100 confidence; non-word rows use conf==-1 and empty text.
-    private static (string Text, double? Confidence) ParseTsv(string tsv)
+    /// <summary><c>LooksLikeTsv</c> is the shape check the caller's tripwire needs: true once ANY
+    /// well-formed 12-column row is seen (the header, or any level row). Plain-text fallback output
+    /// — what a tesseract that ignored the TSV request emits — has no tab-delimited 12-column rows
+    /// at all, so it comes back false and the caller reports a fault instead of an empty
+    /// transcription.</summary>
+    private static (string Text, double? Confidence, bool LooksLikeTsv) ParseTsv(string tsv)
     {
         var sb = new StringBuilder();
         var confidences = new List<double>();
         var lastLineKey = "";
+        var looksLikeTsv = false;
         foreach (var rawLine in tsv.Split('\n'))
         {
             var line = rawLine.TrimEnd('\r');
             if (line.Length == 0)
                 continue;
             var cols = line.Split('\t');
+            if (cols.Length >= 12)
+                looksLikeTsv = true;
             if (cols.Length < 12 || !int.TryParse(cols[0], out var level) || level != 5)
                 continue; // header row or non-word (page/block/par/line) row
 
@@ -247,7 +381,7 @@ internal static class OcrSidecarRunner
             if (double.TryParse(cols[10], System.Globalization.CultureInfo.InvariantCulture, out var conf) && conf >= 0)
                 confidences.Add(conf);
         }
-        return (sb.ToString(), confidences.Count > 0 ? confidences.Average() : null);
+        return (sb.ToString(), confidences.Count > 0 ? confidences.Average() : null, looksLikeTsv);
     }
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "…";

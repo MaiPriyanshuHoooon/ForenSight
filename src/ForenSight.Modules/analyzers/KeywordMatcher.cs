@@ -185,7 +185,14 @@ internal static class KeywordListLoader
             if (lines.Count == 0)
                 continue;
 
-            var compiled = CompiledRegexList.Compile(Path.GetFileNameWithoutExtension(file), lines, Severity.Medium);
+            // Per-list severity via the SAME "<name>.high.txt" filename convention the hashset
+            // loader already uses (HashsetLoader.ParseSeveritySuffix). A credential list —
+            // private keys, cloud access keys — is a materially stronger triage signal than a
+            // generic identity-document pattern, and severity is how this codebase already
+            // expresses "high-value hit"; it needs no new field. Regex lists only: keyword lists
+            // carry their own ".substr" filename suffix and are deliberately left alone.
+            var (listName, listSeverity) = HashsetLoader.ParseSeveritySuffix(Path.GetFileNameWithoutExtension(file), Severity.Medium);
+            var compiled = CompiledRegexList.Compile(listName, lines, listSeverity);
             if (compiled.PatternCount == 0)
                 continue;
 

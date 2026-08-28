@@ -162,21 +162,16 @@ public sealed class ContentExtractionOcrProvisionedTests
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(Path.Combine(ocrSidecar, "tesseract"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         File.Copy(Path.Combine(ocr.TessdataDir, "eng.traineddata"), Path.Combine(ocrSidecar, "tessdata", "eng.traineddata"));
-        // tesseract's "tsv" output mode (used for per-word confidence, see OcrSidecarRunner.ParseTsv)
-        // is itself a named CONFIG FILE it looks up under <tessdata-dir>/configs/tsv — verified
-        // empirically while authoring this test: omitting it makes tesseract silently fall back to
-        // plain-text stdout (still a warning, not a failure) and ParseTsv then finds no TSV rows,
-        // i.e. a false "no confidence" degrade that isn't really tesseract's fault. Real sidecar
-        // provisioning (out of this build's scope per the gateway doc) must bundle this alongside
-        // the language data for the confidence figure to actually come through.
-        var configsSrc = Path.Combine(ocr.TessdataDir, "configs");
-        if (Directory.Exists(configsSrc))
-        {
-            var configsDst = Path.Combine(ocrSidecar, "tessdata", "configs");
-            Directory.CreateDirectory(configsDst);
-            foreach (var f in Directory.EnumerateFiles(configsSrc))
-                File.Copy(f, Path.Combine(configsDst, Path.GetFileName(f)));
-        }
+        // DELIBERATELY provision ONLY the language data — no 'configs/' directory. This test used
+        // to copy <tessdata>/configs/* here, and that copy was HIDING A REAL BUG rather than
+        // testing around a quirk: OcrSidecarRunner passed a bare "tsv" argument, which tesseract
+        // resolves as a CONFIG NAME under <tessdata-dir>/configs/tsv. Real sidecar provisioning
+        // ships eng.traineddata and nothing else, so on a real run tesseract printed
+        // "read_params_file: Can't open tsv", fell back to plain-text stdout, and STILL EXITED 0 —
+        // after which ParseTsv found no TSV rows and produced an empty transcription with no error.
+        // Verified on a real macOS arm64 host: every image and every scanned PDF silently yielded
+        // no text. The runner now asks for TSV via '-c tessedit_create_tsv=1', which needs no
+        // config file at all. Copying configs/ here again would re-hide that bug, so: do not.
 
         var context = new CollectionContext
         {
@@ -202,6 +197,16 @@ public sealed class ContentExtractionOcrProvisionedTests
         // the proof it would reach a real report.
         Assert.Equal("true", fact.Fields["probabilistic_transcription"]);
         Assert.Null(fact.Fields["extraction_error"]);
+
+        // THE TRIPWIRE for the bug above. Confidence is only ever populated from parsed TSV rows,
+        // so a non-null ocr_confidence is the one assertion that can tell "tesseract really emitted
+        // TSV and we read it" apart from "tesseract fell back to plain text and we silently kept
+        // nothing". Without this the sidecar can regress to producing empty transcriptions on every
+        // real run while this test still passes — exactly the failure this file exists to catch.
+        Assert.NotNull(fact.Fields["ocr_confidence"]);
+        Assert.True(double.TryParse(fact.Fields["ocr_confidence"], System.Globalization.CultureInfo.InvariantCulture, out var confidence),
+            $"ocr_confidence should parse as a number, was '{fact.Fields["ocr_confidence"]}'");
+        Assert.InRange(confidence, 0d, 100d);
 
         // Gateway #7 M1 discipline: the sidecar binary is hashed + footprint-disclosed BEFORE exec.
         var entries = context.Footprint.Snapshot();

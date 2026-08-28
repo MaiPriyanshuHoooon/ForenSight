@@ -32,7 +32,7 @@ NOT handled here, and not handleable by downloading:
   * keyword lists    - case/jurisdiction specific. Author them into keywords/ and keywords-regex/.
 """
 
-import argparse, csv, datetime, hashlib, heapq, io, json, pathlib, re, struct, subprocess, sys, zipfile
+import argparse, csv, datetime, hashlib, heapq, io, json, pathlib, re, shutil, struct, subprocess, sys, zipfile
 
 OUI_URL = "https://standards-oui.ieee.org/oui/oui.csv"
 BAZAAR_URL = "https://bazaar.abuse.ch/export/csv/full/"
@@ -360,6 +360,162 @@ def self_test():
     print("self-test OK")
 
 
+TESSDATA_URL = "https://github.com/tesseract-ocr/tessdata_fast/raw/65727574dfcd264acbb0c3e07860e4e9e9b22185/{lang}.traineddata"
+
+
+def provision_ocr(out, langs, tesseract_binary):
+    """OCR sidecar for the Document + OCR Content Extraction module (Gateway #9 Tier 2).
+
+    Produces exactly the tree OcrSidecarRunner looks for:
+
+        ocr/tesseract(.exe)        the per-OS CLI binary
+        ocr/tessdata/<lang>.traineddata
+
+    NOTE what is deliberately NOT here: a pdfium rasterizer. The module used to shell out to a
+    "pdfium_test" CLI for scanned PDFs, which meant scanned PDFs silently produced no text on every
+    OS - that binary ships in no pdfium release (the project publishes shared libraries only). The
+    scanned-PDF path is now pure-managed (PdfPig pulls the embedded page image), so tesseract is the
+    ONLY native binary this module needs. Do not re-add a rasterizer to this tree.
+
+    The language data downloads cleanly and identically on every OS. The BINARY does not: there is
+    no single portable tesseract build for all three targets, so it is COPIED from a path you name
+    (--tesseract-binary) or found on PATH. Copying is honest but not automatically redistributable -
+    the run-check below tells you whether the copy actually stands on its own.
+    """
+    ocr = out / "ocr"
+    tessdata = ocr / "tessdata"
+    tessdata.mkdir(parents=True, exist_ok=True)
+    entries = []
+
+    for lang in langs:
+        url = TESSDATA_URL.format(lang=lang)
+        blob = fetch(url, "tessdata " + lang)
+        dest = tessdata / (lang + ".traineddata")
+        dest.write_bytes(blob)
+        digest = hashlib.sha256(blob).hexdigest()
+        print("  wrote %s  (%.1f MB, sha256=%s)" % (dest, len(blob) / 1048576, digest))
+        entries.append({"file": str(dest), "sha256": digest, "entries": 0, "source": url})
+
+    # No 'configs/' directory is provisioned, on purpose: OcrSidecarRunner asks for TSV output with
+    # '-c tessedit_create_tsv=1' rather than the bare 'tsv' CONFIG NAME it used to pass. That old
+    # form made tesseract look for '<tessdata>/configs/tsv', not find it, print
+    # "read_params_file: Can't open tsv", fall back to plain text, and still exit 0 - after which
+    # the TSV parser found no rows and recorded an EMPTY transcription with no error. Setting the
+    # variable directly is identical output with nothing extra to ship.
+
+    src = tesseract_binary or shutil.which("tesseract")
+    if not src:
+        exe = "tesseract.exe" if sys.platform == "win32" else "tesseract"
+        print("  WARNING: no tesseract binary on PATH and --tesseract-binary not given.")
+        print("           tessdata is provisioned; OCR stays disabled until a binary is dropped at")
+        print("           %s" % (ocr / exe))
+        print("           Sources: Windows -> UB-Mannheim installer (copy tesseract.exe + its DLLs);")
+        print("           Linux -> distro package or AppImage; macOS -> brew install tesseract.")
+        return entries
+
+    dest = ocr / ("tesseract.exe" if src.lower().endswith(".exe") else "tesseract")
+    shutil.copy2(src, dest)
+    dest.chmod(0o755)
+    digest = hashlib.sha256(dest.read_bytes()).hexdigest()
+    print("  copied %s -> %s  (sha256=%s)" % (src, dest, digest))
+    entries.append({"file": str(dest), "sha256": digest, "entries": 0, "source": src})
+
+    # Verify it actually runs AND sees the language data, rather than assuming the copy is usable.
+    # This is the point of provisioning at HQ: catch a non-portable binary here, not on-scene where
+    # the only symptom is an empty transcription.
+    r = subprocess.run([str(dest), "--list-langs", "--tessdata-dir", str(tessdata)],
+                       capture_output=True, text=True)
+    listed = set(l.strip() for l in r.stdout.splitlines() if l.strip())
+    missing = [l for l in langs if l not in listed]
+    if r.returncode != 0:
+        print("  WARNING: the copied binary does not run standalone (exit %d)." % r.returncode)
+        print("           %s" % r.stderr.strip()[:300])
+        print("           It likely needs shared libraries outside this tree (otool -L on macOS,")
+        print("           ldd on Linux). Bundle those alongside it or use a static/portable build.")
+        print("           OCR will be SKIPPED and disclosed at scan time, never silently empty.")
+    elif missing:
+        print("  WARNING: binary runs but does not see language(s) %s in %s." % (missing, tessdata))
+    else:
+        print("  verified: binary runs and sees %s in the sidecar tessdata." % sorted(listed & set(langs)))
+
+    return entries
+
+
+# Default LEA regex lists written by the "lea-regex" step. These live HERE, in version control,
+# rather than in sidecar/ (which is .gitignore'd operator media) so the patterns an investigation
+# depends on are reviewable, diffable and reproducible. The step never overwrites a file that
+# already exists - an operator's own edits always win.
+#
+# The FILE NAME is the artefact category: KeywordMatcher compiles each list under its file stem,
+# and the analyzer stamps that stem onto every hit as "listName". A ".high" suffix before ".txt"
+# raises the whole list's severity (HashsetLoader.ParseSeveritySuffix, shared by both loaders), so
+# "credentials-secrets.high.txt" makes every credential hit High while identity/financial hits stay
+# Medium. That is how this codebase already expresses "high-value hit" - no extra field needed.
+LEA_REGEX_LISTS = {
+    "credentials-secrets.high.txt": """\
+# Credentials & secrets in extracted document/OCR text. HIGH severity via the ".high" filename
+# suffix: a private key or cloud access key in a document is a far stronger triage signal than a
+# generic identity-document pattern.
+# Matching is case-INSENSITIVE by default; (?-i:...) forces case-sensitivity where the format is
+# defined as upper-case only, so ordinary lower-case prose cannot false-positive.
+(?-i:-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY(?: BLOCK)?-----)
+(?-i:\\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\\b)
+(?-i:\\bgh[pousr]_[A-Za-z0-9]{36,}\\b)
+(?-i:\\bxox[baprs]-[0-9A-Za-z-]{10,}\\b)
+(?-i:\\bsk-[A-Za-z0-9]{32,}\\b)
+(?-i:\\bAIza[0-9A-Za-z_\\-]{35}\\b)
+\\baws_secret_access_key\\s*[:=]\\s*\\S{20,}
+\\b(?:password|passwd|pwd|passphrase)\\s*[:=]\\s*\\S{6,}
+""",
+    "financial-accounts.txt": """\
+# Bank/payment account identifiers in extracted document/OCR text.
+# NOT here, on purpose: IBAN and BIC/SWIFT already live in identity-documents.txt, and card PANs
+# are handled by the PII engine, which Luhn-VALIDATES them - a bare 16-digit regex here would
+# re-report every card a second time as an unvalidated hit alongside the validated one.
+# IFSC: 4 letters, a literal 0, then 6 alphanumerics (RBI format).
+(?-i:\\b[A-Z]{4}0[A-Z0-9]{6}\\b)
+# Indian bank account shapes that appear next to an explicit label. Unlabelled 9-18 digit runs are
+# deliberately NOT matched - they collide with every invoice, order and serial number in evidence.
+\\b(?:a\\/c|acc(?:t|ount)?)\\s*(?:no\\.?|number|#)?\\s*[:=]?\\s*[0-9]{9,18}\\b
+\\bifsc\\s*[:=]?\\s*(?-i:[A-Z]{4}0[A-Z0-9]{6})\\b
+""",
+    "identity-documents.txt": """\
+# Government / identity document numbers.
+# PAN (India): 5 letters, 4 digits, 1 letter.
+(?-i:\\b[A-Z]{5}[0-9]{4}[A-Z]\\b)
+# Aadhaar (India): 12 digits in 4-4-4 groups, first digit 2-9. The trailing (?!...) stops a longer
+# digit run (a 16-digit card, an order number) from matching its first 12 digits.
+\\b[2-9][0-9]{3}\\s[0-9]{4}\\s[0-9]{4}\\b(?!\\s[0-9]{2})
+# UK National Insurance number.
+(?-i:\\b[A-CEGHJ-PR-TW-Z]{2}\\s?[0-9]{2}\\s?[0-9]{2}\\s?[0-9]{2}\\s?[A-D]\\b)
+# US Social Security number.
+\\b[0-9]{3}-[0-9]{2}-[0-9]{4}\\b
+# IBAN.
+(?-i:\\b[A-Z]{2}[0-9]{2}(?:\\s[A-Z0-9]{4}){3,6}\\b)
+# BIC / SWIFT, label-anchored.
+(?-i:\\b(?:BIC|SWIFT)\\s*[:=]?\\s*[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\\b)
+# Indian vehicle registration plate.
+(?-i:\\b[A-Z]{2}\\s?[0-9]{2}\\s?[A-Z]{1,2}\\s?[0-9]{4}\\b)
+# Indian passport: letter (I, O, Q, X, Z excluded), 2 digits, 4 digits, final non-zero digit.
+(?-i:\\b[A-PR-WY][1-9][0-9]\\s?[0-9]{4}[1-9]\\b)
+""",
+}
+
+
+def provision_lea_regex(out):
+    """Write the default LEA regex lists into keywords-regex/, never clobbering operator edits."""
+    d = out / "keywords-regex"
+    d.mkdir(parents=True, exist_ok=True)
+    entries = []
+    for name, body in sorted(LEA_REGEX_LISTS.items()):
+        dest = d / name
+        if dest.exists():
+            print("  kept %s (already present - operator copy wins)" % dest)
+            continue
+        entries.append(write(dest, body, "ForenSight default LEA regex list"))
+    return entries
+
+
 def write_manifest(out, entries):
     """Persist what was provisioned, when, and from where — the dataset currency stamp.
 
@@ -394,7 +550,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out", default="./sidecar", help="sidecar root to write (default ./sidecar)")
     p.add_argument("--yara-forge-tag", default="20260802", help="YARA Forge release tag")
-    p.add_argument("--skip", default="", help="comma-separated: oui,bazaar,yara")
+    p.add_argument("--skip", default="", help="comma-separated: oui,bazaar,yara,ocr,lea-regex")
+    p.add_argument("--only", default="", help="comma-separated allowlist of steps (inverse of --skip)")
+    p.add_argument("--ocr-langs", default="eng", help="comma-separated tessdata languages (default eng)")
+    p.add_argument("--tesseract-binary", help="tesseract CLI to copy onto the sidecar (default: PATH)")
     p.add_argument("--nsrl-sqlite", nargs="+", metavar="DB",
                    help="RDSv3 SQLite db(s) -> known-good .hashidx; full base set first, then deltas")
     p.add_argument("--self-test", action="store_true", help="verify the .hashidx writer and exit")
@@ -414,19 +573,31 @@ def main():
     skip = {s.strip() for s in args.skip.split(",") if s.strip()}
     print(f"Provisioning sidecar tree at {out}\n")
 
+    only = set(x.strip() for x in args.only.split(",") if x.strip())
+
+    def wanted(step):
+        return step not in skip and (not only or step in only)
+
     manifest = []
-    if "oui" not in skip:
+    if wanted("oui"):
         manifest.append(provision_oui(out))
-    if "bazaar" not in skip:
+    if wanted("bazaar"):
         manifest.append(provision_bazaar(out))
-    if "yara" not in skip:
+    if wanted("yara"):
         manifest.append(provision_yara(out, args.yara_forge_tag))
+    if wanted("lea-regex"):
+        manifest.extend(provision_lea_regex(out))
+    if wanted("ocr"):
+        manifest.extend(provision_ocr(out, [l.strip() for l in args.ocr_langs.split(",") if l.strip()],
+                                      args.tesseract_binary))
     if args.nsrl_sqlite:
         manifest.append(provision_nsrl(out, args.nsrl_sqlite))
 
     write_manifest(out, manifest)
     print("\nProvisioned. Copy this tree next to the ForenSight binary on the USB.")
-    print("STILL MISSING (see module docstring): per-OS yara binary, keyword lists.")
+    print("STILL MISSING (see module docstring): per-OS yara binary, case-specific keyword lists.")
+    print("OCR: run --only ocr on EACH target OS - the tesseract binary is copied, not")
+    print("     cross-built, so one host cannot provision the other platforms.")
 
 
 if __name__ == "__main__":
