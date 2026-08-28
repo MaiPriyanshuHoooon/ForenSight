@@ -60,6 +60,25 @@ your PATH. Add more languages with `--ocr-langs eng,hin,spa`.
 Language data is **never downloaded at runtime** (offline-first). More languages = bigger stick and
 slower OCR, so ship what the casework needs.
 
+### Languages are auto-detected from the sidecar — this matters a lot
+
+The tool builds its `-l` argument from **whatever `.traineddata` files it finds in `ocr/tessdata/`**.
+Drop `hin.traineddata` in and Hindi is used on the next scan; no rebuild, no flag. `osd` is ignored
+(it is a script-detection model, not a language). The set actually used is written to
+`footprint.json` on every scan.
+
+**Ship `hin` for Indian casework.** An Aadhaar or PAN card is bilingual — Devanagari beside Latin —
+and this is not a cosmetic issue. Measured on a real Aadhaar scan:
+
+| Languages | Confidence | English fields |
+|---|---|---|
+| `eng` only | 62.2 | `oF fefel/DOB`, `gea/ MALE`, `S/O: Rex fe, teh` |
+| `eng+hin` | **78.7** | `जन्म तिथि/DOB`, `पुरुष/MALE`, `S/O: Surender Singh, ... Bahadurgarh, Haryana` |
+
+With English alone, tesseract tries to read Devanagari as Latin and the garbage it produces **also
+corrupts the English next to it** — so you lose fields you would otherwise have recovered. Match the
+language set to the evidence's scripts.
+
 > No `tessdata/configs/` directory is needed. The tool asks for TSV output with
 > `-c tessedit_create_tsv=1` rather than the `tsv` config-file name. Do not add one.
 

@@ -40,6 +40,44 @@ internal static class OcrSidecarRunner
     public static string TessdataDir(CollectionContext context) =>
         Path.Combine(context.SidecarBaseDirectory, "ocr", "tessdata");
 
+    /// <summary>The tesseract <c>-l</c> language argument, derived from what is actually on the
+    /// sidecar. This IS the Gateway #9 §6 Q6 override model — "English (eng) default on the sidecar;
+    /// operator-overridable by dropping extra .traineddata on the USB (same override model as
+    /// keyword lists)" — which was specified but never implemented: the language was hardcoded to
+    /// "eng", so dropping hin.traineddata on the stick changed nothing.
+    ///
+    /// That is not cosmetic for LEA casework. An Indian Aadhaar/PAN card is BILINGUAL (Devanagari +
+    /// Latin). Verified on a real bilingual Aadhaar scan: with eng alone, tesseract tries to read
+    /// Devanagari as Latin and emits garbage that also corrupts the English around it
+    /// ("oF fefel/DOB", "gea/ MALE"); with eng+hin the English fields come out clean. Same applies
+    /// to any non-Latin-script evidence.
+    ///
+    /// "osd" is excluded — it is an orientation/script-detection model, not a language, and passing
+    /// it to -l makes tesseract fail. English is placed first when present because tesseract treats
+    /// the first language as primary.</summary>
+    public static string OcrLanguages(CollectionContext context)
+    {
+        var tessdata = TessdataDir(context);
+        List<string> langs;
+        try
+        {
+            langs = Directory.EnumerateFiles(tessdata, "*.traineddata")
+                .Select(Path.GetFileNameWithoutExtension)
+                .Where(n => !string.IsNullOrEmpty(n) && !string.Equals(n, "osd", StringComparison.OrdinalIgnoreCase))
+                .Select(n => n!)
+                .OrderBy(n => n == "eng" ? 0 : 1)
+                .ThenBy(n => n, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "eng";
+        }
+        // No .traineddata at all is already handled by the caller's Directory.Exists/File.Exists
+        // provisioning guard; "eng" is the honest fallback rather than an empty -l argument.
+        return langs.Count == 0 ? "eng" : string.Join('+', langs);
+    }
+
     // Max embedded images pulled per scanned page. A scanned page is ONE full-page image by
     // construction; this small allowance covers a scanner that tiles a page into strips without
     // letting a crafted PDF with thousands of 1x1 images turn one page into an OCR bomb.
@@ -65,6 +103,7 @@ internal static class OcrSidecarRunner
         }
 
         DiscloseBinaryOnce(moduleId, "tesseract", binary, context);
+        DiscloseLanguagesOnce(moduleId, tessdata, context);
 
         // Gateway #4 §6 L2 hardening: a candidate path starting with '-' must never be misread as
         // an option by the child's OWN argument parser (ArgumentList already rules out shell
@@ -88,7 +127,8 @@ internal static class OcrSidecarRunner
         // binary on a macOS arm64 host. '<tessdata>/configs/tsv' contains exactly one line,
         // "tessedit_create_tsv 1", so setting that variable directly with -c gets identical output
         // while removing the configs/ directory from the sidecar's provisioning contract entirely.
-        var args = new List<string> { absoluteImagePath, "stdout", "-l", "eng", "--tessdata-dir", tessdata, "-c", "tessedit_create_tsv=1" };
+        var languages = OcrLanguages(context);
+        var args = new List<string> { absoluteImagePath, "stdout", "-l", languages, "--tessdata-dir", tessdata, "-c", "tessedit_create_tsv=1" };
         try
         {
             var (exit, stdout, stderr) = await ProcessRunner.RunAsync(
@@ -320,6 +360,22 @@ internal static class OcrSidecarRunner
             return (raw, ".j2k");
 
         return (null, "");
+    }
+
+    /// <summary>Disclose which OCR language models this scan actually used — once per scan, keyed
+    /// off the same per-CollectionContext set the binary disclosure uses. An OCR transcription is
+    /// evidence, and its accuracy depends on the language set, so the reader of a footprint log must
+    /// be able to see that a Devanagari document was read with eng-only (and is therefore suspect).</summary>
+    private static void DiscloseLanguagesOnce(string moduleId, string tessdata, CollectionContext context)
+    {
+        if (!context.DisclosedSidecarBinaries.TryAdd("tessdata-langs:" + tessdata, true))
+            return;
+        var languages = OcrLanguages(context);
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Content Extraction: OCR language set = '{languages}' (from the .traineddata files present in " +
+            $"'{tessdata}'). Add languages by dropping more .traineddata there. Text in a script NOT covered " +
+            "by this set is transcribed unreliably or not at all — a bilingual identity document read with " +
+            "eng only yields garbled output, so treat any hit from such a file accordingly.");
     }
 
     // Gateway #7 M1 discipline folded in: hash + footprint-log a sidecar binary's identity BEFORE

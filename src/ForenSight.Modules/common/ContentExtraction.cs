@@ -101,6 +101,13 @@ internal static class ContentExtraction
         [".msg"] = "msg",
         [".png"] = "image", [".jpg"] = "image", [".jpeg"] = "image",
         [".tif"] = "image", [".tiff"] = "image", [".bmp"] = "image",
+        // WebP is the format WhatsApp/modern browsers save to, so it is common in real phone and
+        // messaging evidence (a real macOS corpus checked while fixing this held 17 of them).
+        // leptonica reads it via libwebp, which the sidecar bundle already ships.
+        // NOT added: .heic/.heif. iPhone's default, but leptonica has no decoder for it, so listing
+        // it would produce a failed-extraction fact for every photo rather than useful text. It
+        // needs a decode step this module does not have — tracked, not silently pretended.
+        [".webp"] = "image",
     };
 
     public static string? FormatFor(string path) => FormatByExtension.GetValueOrDefault(Path.GetExtension(path));
