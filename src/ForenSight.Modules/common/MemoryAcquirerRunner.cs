@@ -123,6 +123,29 @@ internal static class MemoryAcquirerRunner
                 "destination free space undeterminable — capture refused pre-flight.");
         }
 
+        // Where the image actually lands (§4). ForenSight's designed deployment is a USB stick carried
+        // by the examiner, so --output is normally external media and the image never touches the
+        // seized disk. But the operator can legitimately point --output at the machine's own storage —
+        // most obviously when someone runs the tool on their OWN system to test it — and in that case
+        // a multi-GB write to the very volume being examined is a real event. So this is DISCLOSED,
+        // not refused: refusing would break the self-test use case, and asserting "never the target
+        // disk" unconditionally is the same false claim ArtifactTierRunner already had to retract.
+        var sameVolume = OnSameVolume(context.OutputDirectory, context.TargetPath);
+        context.Footprint.Record(FootprintKind.Other, moduleId, sameVolume switch
+        {
+            true => $"RAM: WARNING — the --output destination ('{context.OutputDirectory}') is on the SAME VOLUME as " +
+                    $"the scan target ('{context.TargetPath}'). A multi-GB memory image will be written to the volume " +
+                    "under examination: that consumes unallocated space and will overwrite deleted-file evidence on " +
+                    "it. This is correct and expected when testing the tool against your own machine. On a SEIZED " +
+                    "machine it is not — point --output at the ForenSight USB stick or other external media.",
+            false => $"RAM: the --output destination ('{context.OutputDirectory}') is on a DIFFERENT volume from the " +
+                     $"scan target ('{context.TargetPath}') — the image is written to external media, and the target " +
+                     "volume is not written to.",
+            null => $"RAM: could NOT determine whether the --output destination ('{context.OutputDirectory}') is on " +
+                    $"the same volume as the scan target ('{context.TargetPath}'). Treat the image destination as " +
+                    "possibly on-target; this is reported as unknown rather than assumed off-target.",
+        });
+
         var capacity = forcedCapacity ?? RamCapacityCheck.Decide(ramBytes, freeBytes, spec.SupportsCompression, imageOverRamBytes);
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"RAM: pre-flight capacity check — RAM≈{Gib(ramBytes)} (size probe: {ramSource}), " +
@@ -393,6 +416,40 @@ internal static class MemoryAcquirerRunner
         var (exit, stdout, stderr) = await ProcessRunner.RunAsync(
             binaryPath, args, moduleId, "RAM Acquire", context.Footprint, ct, timeout: null, workingDirectory: workDir);
         return (exit, stderr, stdout);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="a"/> and <paramref name="b"/> sit on the same mounted volume.
+    /// null means undeterminable — which is disclosed as uncertainty, never assumed to be "off-target".
+    /// </summary>
+    private static bool? OnSameVolume(string a, string b)
+    {
+        try
+        {
+            var ra = VolumeRootOf(a);
+            var rb = VolumeRootOf(b);
+            if (ra.Length == 0 || rb.Length == 0) return null;
+            return string.Equals(ra, rb,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        }
+        catch { return null; }
+    }
+
+    private static string VolumeRootOf(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (OperatingSystem.IsWindows())
+            return Path.GetPathRoot(full) ?? string.Empty;
+
+        // Unix: the longest mount point that prefixes this path is the volume holding it.
+        var best = string.Empty;
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            var mount = d.RootDirectory.FullName;
+            if (full.StartsWith(mount, StringComparison.Ordinal) && mount.Length > best.Length)
+                best = mount;
+        }
+        return best;
     }
 
     /// <summary>ForenRam's "capture completed but part of RAM was unreadable and is zero-filled in the

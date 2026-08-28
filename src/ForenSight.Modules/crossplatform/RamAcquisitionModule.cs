@@ -13,8 +13,10 @@ namespace ForenSight.Modules.Crossplatform;
 ///
 /// This is the ONE module that cannot be zero-footprint on the target (Windows driver load / LiME
 /// module load), so §4 honest footprint disclosure is its GOVERNING pillar. The deliverable image is
-/// written ONLY to the operator's --output/external destination, NEVER the target disk (LOCKED, §4).
-///
+/// The image is written to the operator's <c>--output</c> destination — normally the ForenSight USB
+/// stick, which is the designed deployment. Whether that is off-target is CHECKED AND DISCLOSED per
+/// run rather than asserted: an operator testing the tool on their own machine legitimately writes to
+/// the same volume they are scanning, so this is a warning, not a refusal (§4).
 /// Opt-in ONLY (Q6): runs solely when <see cref="CollectionContext.CaptureRamOptIn"/> is set
 /// (CLI --capture-ram / GUI scan-config checkbox) — NEVER in the default fast pass. Per-OS (Option C):
 /// Linux = vendored AVML (userspace, no module) → LiME; Windows = ForenRam, ForenSight's OWN driver
