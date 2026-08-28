@@ -53,9 +53,20 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     // Operator-supplied keyword and regex lists still scan these fields: an investigator who
     // deliberately searches for a vendor or an address must still find it. Only the built-in
     // "find the suspect's personal data" engine is held back.
+    //
+    // The hash fields are exempt for a different reason: they are values FORENSIGHT ITSELF computed,
+    // never anything recovered from the target, so they cannot be the suspect's data by construction.
+    // They also false-positive structurally. A legacy Bitcoin address is [13] followed by 25-34 base58
+    // characters, and base58 omits 0/O/I/l — so ANY 32-char lowercase MD5 that starts with '1' or '3'
+    // and happens to contain no '0' matches the address shape exactly. That is ~1.7% of all MD5s.
+    // Measured on a real host: carving a 6 GB memory image produced 426 hashed files and 5 Medium
+    // "pii:BitcoinAddress" findings, every one of them the fact's own md5 field, every one with
+    // checksumValid=False. The rate is independent of the evidence, so it scales with the number of
+    // hashed files in any scan — not just memory images.
     private static readonly HashSet<string> PiiExemptFields = new(StringComparer.OrdinalIgnoreCase)
     {
         "publisher", "vendor", "maintainer", "signer",
+        "md5", "sha256", "sha1", "hash", "imphash", "ssdeep",
     };
 
     public async Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)

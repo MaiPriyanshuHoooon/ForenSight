@@ -391,6 +391,41 @@ public sealed class KeywordHashAnalyzerTests
         Assert.Empty(findings); // absent sidecar dirs -> no lists/sets loaded -> nothing to match, never a throw
     }
 
+    /// <summary>
+    /// A fact's own md5/sha256 is a value ForenSight computed, never anything recovered from the
+    /// target, so the built-in PII engine must not mine it. It also false-positives structurally:
+    /// base58 omits 0/O/I/l, so any 32-char MD5 starting with '1' or '3' with no '0' matches the
+    /// legacy Bitcoin address shape — about 1.7% of all MD5s. Found on a real host: carving a 6 GB
+    /// memory image produced 426 hashed files and 5 Medium "pii:BitcoinAddress" hits, every one the
+    /// fact's own md5. The five hashes below are those exact values.
+    /// </summary>
+    [Theory]
+    [InlineData("323a13c3cdc39fc9351953d311d64948")]
+    [InlineData("3a3576f6bc2d261846acee42f8436f66")]
+    [InlineData("378e597f14e83953de4b73cfe15cce74")]
+    [InlineData("19b88ffb189d6f7dc18cb64b18b76211")]
+    [InlineData("31e953444dca2e5627b89a11a6956243")]
+    public async Task Own_hash_fields_never_produce_a_pii_hit(string md5)
+    {
+        using var emptySidecar = new TempDirectory();
+        var context = new AnalysisContext
+        {
+            Facts = new List<Fact>
+            {
+                new("crossplatform.carving", "Carved File", FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?> { ["md5"] = md5, ["sha256"] = new string('3', 64) }),
+            },
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            SidecarBaseDirectory = emptySidecar.Path,
+        };
+
+        var findings = await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
+
+        Assert.DoesNotContain(findings, f =>
+            f.Fields.TryGetValue("matchKind", out var kind) && kind is not null && kind.StartsWith("pii:"));
+    }
+
     // ---- collector-side hash hook (separable — see FileHashProvider) ------------------------
     [Fact]
     public void FileHashProvider_only_hashes_size_prefiltered_candidates_and_computes_correct_digests()
