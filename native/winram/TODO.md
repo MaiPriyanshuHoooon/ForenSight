@@ -159,18 +159,35 @@ Both agents reviewed `fdbbf04..5ec73b8`. Findings and status.
 
 ### Still open — needs a decision, not just a patch
 
-- [ ] **`--output` is never checked against the target volume.** `triage scan --capture-ram --output C:\case`
+- [x] **`--output` is now checked against the target volume and DISCLOSED, not refused.** ForenSight's
+      designed deployment is a USB stick, so --output is normally external media — but an operator
+      testing the tool on their own machine legitimately writes to the volume being scanned, so
+      refusing would break that. Three states, all disclosed: same volume (warns that unallocated
+      space on the volume under examination is being consumed), different volume, and undeterminable
+      (reported as unknown, never assumed off-target). `12a76c0`.
+- [~] ~~**`--output` is never checked against the target volume.**~~ `triage scan --capture-ram --output C:\case`
       on a live Windows target writes a multi-GB image to the evidence disk while the module's own text
       asserts it never touches the target. Same class as the already-fixed `ArtifactTierRunner` temp-path
       claim, at ~6000x the byte count. Either refuse, or disclose conditionally.
-- [ ] **BYOVD hardening.** The signed driver is a clean arbitrary-physical-**read** primitive if it leaks:
+- [x] **BYOVD hardening DONE — ECDSA P-256 challenge/response.** The driver issues a single-use random
+      nonce per open and refuses every READ until the caller returns a signature over it verifying
+      against a public key embedded in the `.sys`. The driver holds NO secret. ECDSA rather than
+      Ed25519: Ed25519 has no kernel-mode CNG provider, and porting one into ring 0 buys nothing.
+      Keypair minted per build by `genkey.py` (headers gitignored), so a `.sys` from one build cannot
+      be driven by another build's loader.
+      **Proven on the VM:** a well-formed READ issued straight to the device without completing the
+      challenge is refused `ACCESS_DENIED`; PING still works unauthenticated (layout only, no
+      contents); 200-cycle stress clean; full 4.29 GB capture clean with zero failed chunks.
+      *Residual, tracked:* leaking the WHOLE tool leaks the loader's private key too. Binding the
+      signing key to the USB-bound licence would close that — follow-up.
+- [~] ~~**BYOVD hardening.**~~ The signed driver is a clean arbitrary-physical-**read** primitive if it leaks:
       dumps LSASS bypassing PPL, reads BitLocker FVEK from memory. No write primitive, so no direct
       kernel-code-exec. Proposed mitigation: nonce challenge at `IRP_MJ_CREATE` + Ed25519 signature over
       it using the existing licensing key, so a leaked `.sys` is inert without the private key.
-- [ ] **Production signing.** Test-signed only; will not load on any host without testsigning mode.
+- [ ] **Production signing — DEFERRED by decision** (testing phase; stays test-signed on the VM). Test-signed only; will not load on any host without testsigning mode.
       Needs an EV cert + Microsoft attestation signing. Also decide the blocklist risk — an attested
       arbitrary-physical-read driver is a WDAC vulnerable-driver-blocklist candidate.
 - [ ] `setup-testcert.ps1` mints an **exportable** CA into LocalMachine `Root` + `TrustedPublisher` with
       no testsigning guard and no removal instructions.
 - [ ] `forenram_drv.sys` is not recorded (path + SHA-256) in the footprint the way the extracted exe is.
-- [ ] **Gateway #7 amendment 4 filed but NOT approved** — `docs/gateways/ram-acquisition-forenram-amendment.md`.
+- [x] **Gateway #7 amendment 4 APPROVED** 2026-08-28 — — `docs/gateways/ram-acquisition-forenram-amendment.md`.

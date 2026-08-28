@@ -6,6 +6,9 @@
 #include <windows.h>
 #include <winioctl.h>
 #include <sddl.h>
+#include <bcrypt.h>
+
+#include "../include/forenram_priv.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -170,6 +173,49 @@ bool OpenDevice(FileHandle& dev)
     return true;
 }
 
+// Proves to the driver that we hold the private half of its embedded key. Without this the driver
+// refuses every READ -- so a leaked .sys is inert in anyone else's hands, which is the point.
+bool Authenticate(const FileHandle& dev)
+{
+    unsigned char nonce[FORENRAM_NONCE_BYTES]{};
+    DWORD returned = 0;
+    if (!DeviceIoControl(dev.h, IOCTL_FORENRAM_CHALLENGE, nullptr, 0,
+                         nonce, sizeof(nonce), &returned, nullptr) || returned != sizeof(nonce)) {
+        Fail("DeviceIoControl(CHALLENGE)");
+        return false;
+    }
+
+    BCRYPT_ALG_HANDLE hashAlg = nullptr, signAlg = nullptr;
+    BCRYPT_KEY_HANDLE key = nullptr;
+    unsigned char digest[32]{};
+    unsigned char sig[FORENRAM_SIGNATURE_BYTES]{};
+    ULONG sigLen = 0;
+    bool ok = false;
+
+    if (BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&hashAlg, BCRYPT_SHA256_ALGORITHM, nullptr, 0)) &&
+        BCRYPT_SUCCESS(BCryptHash(hashAlg, nullptr, 0, nonce, sizeof(nonce), digest, sizeof(digest))) &&
+        BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&signAlg, BCRYPT_ECDSA_P256_ALGORITHM, nullptr, 0)) &&
+        BCRYPT_SUCCESS(BCryptImportKeyPair(signAlg, nullptr, BCRYPT_ECCPRIVATE_BLOB, &key,
+                                           const_cast<PUCHAR>(kForenRamPrivateKeyBlob),
+                                           sizeof(kForenRamPrivateKeyBlob), 0)) &&
+        BCRYPT_SUCCESS(BCryptSignHash(key, nullptr, digest, sizeof(digest), sig, sizeof(sig), &sigLen, 0)) &&
+        sigLen == sizeof(sig)) {
+        ok = true;
+    }
+
+    if (key) BCryptDestroyKey(key);
+    if (signAlg) BCryptCloseAlgorithmProvider(signAlg, 0);
+    if (hashAlg) BCryptCloseAlgorithmProvider(hashAlg, 0);
+
+    if (!ok) { std::fwprintf(stderr, L"forenram: could not sign the driver's challenge\n"); return false; }
+
+    if (!DeviceIoControl(dev.h, IOCTL_FORENRAM_AUTH, sig, sizeof(sig), nullptr, 0, &returned, nullptr)) {
+        Fail("DeviceIoControl(AUTH)");
+        return false;
+    }
+    return true;
+}
+
 bool Handshake(const FileHandle& dev, FORENRAM_PING& ping)
 {
     DWORD returned = 0;
@@ -229,6 +275,8 @@ int Read(unsigned long long base, unsigned long length)
     FileHandle dev(INVALID_HANDLE_VALUE);
     FORENRAM_PING ping{};
     if (!OpenDevice(dev) || !Handshake(dev, ping)) return 1;
+
+    if (!Authenticate(dev)) return 1;
 
     std::vector<unsigned char> buf(length);
     if (ReadChunk(dev, base, length, buf.data()) < 0) {
@@ -420,7 +468,8 @@ int Dump(const wchar_t* path)
         FileHandle dev(INVALID_HANDLE_VALUE);
         FORENRAM_PING ping{};
         std::vector<FORENRAM_RANGE> ranges;
-        if (!OpenDevice(dev) || !Handshake(dev, ping) || !FetchRanges(dev, ping, ranges)) return 1;
+        if (!OpenDevice(dev) || !Handshake(dev, ping) || !Authenticate(dev) ||
+            !FetchRanges(dev, ping, ranges)) return 1;
         if (ping.TotalBytes == 0) {
             std::fwprintf(stderr, L"forenram: driver reported zero usable bytes\n");
             return 1;

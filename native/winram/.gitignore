@@ -1,1 +1,3 @@
 build/
+include/forenram_pub.h
+include/forenram_priv.h

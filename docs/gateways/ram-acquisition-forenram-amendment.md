@@ -1,6 +1,6 @@
 # Gateway #7 — amendment 4: ForenRam, a first-party Windows kernel acquirer
 
-**Status: FILED RETROACTIVELY. Awaiting explicit approval.**
+**Status: APPROVED by the user on 2026-08-28.** Filed retroactively; Option C adopted.
 
 Amendments 1–3 left Windows on operator-provisioned Magnet DumpIt. This amendment covers replacing
 it with **ForenRam** — ForenSight's own WDM kernel driver plus loader, in `native/winram/`.
@@ -90,10 +90,22 @@ Stated plainly so approval is informed:
 
 1. **No production signing.** The driver is test-signed against a self-signed cert in `LocalMachine\Root`
    + `TrustedPublisher`. It will not load on any host without test-signing mode. Shipping needs an EV
-   cert and Microsoft attestation signing.
+   cert and Microsoft attestation signing. **Deferred by decision: the project is in its testing phase
+   and stays test-signed on the local VM. Revisit before any field deployment.**
 2. **x64 is unverified.** Cross-built and signed on the ARM64 VM; never loaded. x64 is the product target.
-3. **BYOVD exposure is unassessed** — a signed driver that reads arbitrary physical memory is a
-   capability an attacker would want. Under separate security audit.
+3. **BYOVD exposure — ASSESSED AND MITIGATED.** A signed arbitrary-physical-read driver is a
+   capability an attacker wants: it dumps LSASS past PPL, lifts BitLocker keys from RAM, and reads
+   every other user's session, with no driver of their own. Mitigated by a challenge/response:
+   the driver issues a single-use random nonce per open and refuses every `IOCTL_FORENRAM_READ`
+   until the caller returns an **ECDSA P-256** signature over it that verifies against a public key
+   embedded in the `.sys`. The driver holds **no secret** — everything in it is safe to leak.
+   ECDSA rather than the originally-proposed Ed25519 because Ed25519 has no kernel-mode CNG provider
+   and would mean porting an implementation into ring 0 for an identical guarantee.
+   The keypair is minted per build (`genkey.py`), so a `.sys` from one build cannot be driven by any
+   other build's loader. **Proven on the VM:** a well-formed `READ` issued straight to the device
+   without completing the challenge is refused with `ACCESS_DENIED`.
+   *Residual:* an attacker who leaks the **whole tool** gets the loader's private key too. Binding
+   the signing key to the USB-bound licence instead would close that, and is the follow-up.
 4. **HVCI/VBS untested.** The test VM has VBS off. Behaviour under Secured-core is unknown.
 
 ## 7. Verified state (real host, Windows 11 ARM64 10.0.26200)

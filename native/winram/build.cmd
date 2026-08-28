@@ -40,7 +40,7 @@ cl /nologo /c /W4 /WX /O2 /Zi /kernel /GS- %KDEF% /D_WIN64 /DNTDDI_VERSION=0x0A0
 link /nologo /DRIVER /SUBSYSTEM:NATIVE,10.00 /ENTRY:DriverEntry /NODEFAULTLIB /RELEASE /DEBUG ^
    /INCREMENTAL:NO /MANIFEST:NO /OPT:REF /OPT:ICF /MACHINE:%LMACH% ^
    /OUT:"%OUT%\forenram.sys" "%OUT%\forenram.obj" ^
-   ntoskrnl.lib hal.lib wdmsec.lib libcntpr.lib bufferoverflowfastfailk.lib || exit /b 1
+   ntoskrnl.lib hal.lib wdmsec.lib ksecdd.lib libcntpr.lib bufferoverflowfastfailk.lib || exit /b 1
 endlocal
 
 echo === sign driver ===
@@ -55,7 +55,7 @@ rc /nologo /fo "%OUT%\forenram_res.res" /i "%OUT%" "%HERE%loader\forenram.rc" ||
 cl /nologo /c /W4 /WX /O2 /EHsc /std:c++17 /DUNICODE /D_UNICODE ^
    /Fo"%OUT%\loader.obj" "%HERE%loader\forenram.cpp" || exit /b 1
 link /nologo /INCREMENTAL:NO /MACHINE:%LMACH% /OUT:"%OUT%\forenram.exe" ^
-   "%OUT%\loader.obj" "%OUT%\forenram_res.res" advapi32.lib || exit /b 1
+   "%OUT%\loader.obj" "%OUT%\forenram_res.res" advapi32.lib bcrypt.lib || exit /b 1
 
 echo === built %OUT% ===
 dir /b "%OUT%\forenram.sys" "%OUT%\forenram.exe"

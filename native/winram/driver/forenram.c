@@ -4,11 +4,14 @@
 
 #include <ntddk.h>
 #include <wdmsec.h>
+#include <bcrypt.h>
+#include "../include/forenram_pub.h"
 #include "../include/forenram_ioctl.h"
 
 DRIVER_INITIALIZE DriverEntry;
 static DRIVER_UNLOAD ForenRamUnload;
-static DRIVER_DISPATCH ForenRamCreateClose;
+static DRIVER_DISPATCH ForenRamCreate;
+static DRIVER_DISPATCH ForenRamClose;
 static DRIVER_DISPATCH ForenRamDeviceControl;
 
 static PDEVICE_OBJECT g_Device;
@@ -36,6 +39,57 @@ static BOOLEAN RangeCovers(_In_ ULONG64 Base, _In_ ULONG64 Length)
     return FALSE;
 }
 
+// Per-open state. Held on FILE_OBJECT->FsContext so one handle's authentication can never be
+// borrowed by another -- each open must complete its own challenge.
+typedef struct _FORENRAM_SESSION {
+    UCHAR Nonce[FORENRAM_NONCE_BYTES];
+    BOOLEAN NonceIssued;
+    BOOLEAN Authenticated;
+} FORENRAM_SESSION;
+
+#define FORENRAM_POOL_TAG 'mRnF'
+
+// SHA-256 the nonce, then check the caller's signature over it with the embedded PUBLIC key. The
+// driver holds no secret: everything in this binary is safe to leak, which is the entire design.
+static NTSTATUS VerifyNonceSignature(_In_ const UCHAR* Nonce, _In_reads_(SigLen) const UCHAR* Signature,
+                                     _In_ ULONG SigLen)
+{
+    BCRYPT_ALG_HANDLE hashAlg = NULL, signAlg = NULL;
+    BCRYPT_HASH_HANDLE hash = NULL;
+    BCRYPT_KEY_HANDLE key = NULL;
+    UCHAR digest[32];
+    NTSTATUS status;
+
+    status = BCryptOpenAlgorithmProvider(&hashAlg, BCRYPT_SHA256_ALGORITHM, NULL, 0);
+    if (!NT_SUCCESS(status)) goto done;
+
+    // The one-shot BCryptHash is not exported to kernel mode; only the create/hash/finish form is.
+    status = BCryptCreateHash(hashAlg, &hash, NULL, 0, NULL, 0, 0);
+    if (!NT_SUCCESS(status)) goto done;
+
+    status = BCryptHashData(hash, (PUCHAR)Nonce, FORENRAM_NONCE_BYTES, 0);
+    if (!NT_SUCCESS(status)) goto done;
+
+    status = BCryptFinishHash(hash, digest, sizeof(digest), 0);
+    if (!NT_SUCCESS(status)) goto done;
+
+    status = BCryptOpenAlgorithmProvider(&signAlg, BCRYPT_ECDSA_P256_ALGORITHM, NULL, 0);
+    if (!NT_SUCCESS(status)) goto done;
+
+    status = BCryptImportKeyPair(signAlg, NULL, BCRYPT_ECCPUBLIC_BLOB, &key,
+                                 (PUCHAR)kForenRamPublicKeyBlob, sizeof(kForenRamPublicKeyBlob), 0);
+    if (!NT_SUCCESS(status)) goto done;
+
+    status = BCryptVerifySignature(key, NULL, digest, sizeof(digest), (PUCHAR)Signature, SigLen, 0);
+
+done:
+    if (key) BCryptDestroyKey(key);
+    if (hash) BCryptDestroyHash(hash);
+    if (signAlg) BCryptCloseAlgorithmProvider(signAlg, 0);
+    if (hashAlg) BCryptCloseAlgorithmProvider(hashAlg, 0);
+    return status;
+}
+
 static NTSTATUS Complete(_In_ PIRP Irp, _In_ NTSTATUS Status, _In_ ULONG_PTR Information)
 {
     Irp->IoStatus.Status = Status;
@@ -45,9 +99,30 @@ static NTSTATUS Complete(_In_ PIRP Irp, _In_ NTSTATUS Status, _In_ ULONG_PTR Inf
 }
 
 _Use_decl_annotations_
-static NTSTATUS ForenRamCreateClose(PDEVICE_OBJECT DeviceObject, PIRP Irp)
+static NTSTATUS ForenRamCreate(PDEVICE_OBJECT DeviceObject, PIRP Irp)
 {
     UNREFERENCED_PARAMETER(DeviceObject);
+
+    PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
+    FORENRAM_SESSION* session = (FORENRAM_SESSION*)ExAllocatePool2(
+        POOL_FLAG_NON_PAGED, sizeof(FORENRAM_SESSION), FORENRAM_POOL_TAG);
+    if (!session)
+        return Complete(Irp, STATUS_INSUFFICIENT_RESOURCES, 0);
+
+    stack->FileObject->FsContext = session;
+    return Complete(Irp, STATUS_SUCCESS, 0);
+}
+
+_Use_decl_annotations_
+static NTSTATUS ForenRamClose(PDEVICE_OBJECT DeviceObject, PIRP Irp)
+{
+    UNREFERENCED_PARAMETER(DeviceObject);
+
+    PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
+    if (stack->FileObject && stack->FileObject->FsContext) {
+        ExFreePoolWithTag(stack->FileObject->FsContext, FORENRAM_POOL_TAG);
+        stack->FileObject->FsContext = NULL;
+    }
     return Complete(Irp, STATUS_SUCCESS, 0);
 }
 
@@ -59,6 +134,11 @@ static NTSTATUS ForenRamDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
     PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
     const ULONG code = stack->Parameters.DeviceIoControl.IoControlCode;
     const ULONG outLen = stack->Parameters.DeviceIoControl.OutputBufferLength;
+    const ULONG inLen = stack->Parameters.DeviceIoControl.InputBufferLength;
+    FORENRAM_SESSION* session =
+        stack->FileObject ? (FORENRAM_SESSION*)stack->FileObject->FsContext : NULL;
+    if (!session)
+        return Complete(Irp, STATUS_INVALID_DEVICE_STATE, 0);
 
     switch (code) {
     case IOCTL_FORENRAM_PING: {
@@ -84,13 +164,55 @@ static NTSTATUS ForenRamDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
         }
         return Complete(Irp, STATUS_SUCCESS, need);
     }
+    case IOCTL_FORENRAM_CHALLENGE: {
+        if (outLen < FORENRAM_NONCE_BYTES)
+            return Complete(Irp, STATUS_BUFFER_TOO_SMALL, 0);
+
+        // Fresh nonce per request, and issuing a new one drops any authentication already earned on
+        // this handle -- so a caller cannot bank a valid session and then replay an old signature.
+        NTSTATUS status = BCryptGenRandom(NULL, session->Nonce, FORENRAM_NONCE_BYTES,
+                                          BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+        if (!NT_SUCCESS(status))
+            return Complete(Irp, status, 0);
+
+        session->NonceIssued = TRUE;
+        session->Authenticated = FALSE;
+        RtlCopyMemory(Irp->AssociatedIrp.SystemBuffer, session->Nonce, FORENRAM_NONCE_BYTES);
+        return Complete(Irp, STATUS_SUCCESS, FORENRAM_NONCE_BYTES);
+    }
+
+    case IOCTL_FORENRAM_AUTH: {
+        if (!session->NonceIssued)
+            return Complete(Irp, STATUS_INVALID_DEVICE_STATE, 0);
+        if (inLen < FORENRAM_SIGNATURE_BYTES)
+            return Complete(Irp, STATUS_INVALID_PARAMETER, 0);
+
+        NTSTATUS status = VerifyNonceSignature(session->Nonce,
+                                               (const UCHAR*)Irp->AssociatedIrp.SystemBuffer,
+                                               FORENRAM_SIGNATURE_BYTES);
+
+        // Single-use either way: a rejected signature burns the nonce, so a leaked driver cannot be
+        // brute-forced by hammering AUTH against one challenge.
+        session->NonceIssued = FALSE;
+        if (!NT_SUCCESS(status))
+            return Complete(Irp, STATUS_ACCESS_DENIED, 0);
+
+        session->Authenticated = TRUE;
+        return Complete(Irp, STATUS_SUCCESS, 0);
+    }
+
     case IOCTL_FORENRAM_READ: {
+        // The gate. Everything above this point leaks only the memory LAYOUT; this is the one that
+        // hands out contents, so it is the one that requires proof of the private key.
+        if (!session->Authenticated)
+            return Complete(Irp, STATUS_ACCESS_DENIED, 0);
+
         // MmCopyMemory requires <= APC_LEVEL. True for any user-mode DeviceIoControl, but the device
         // ACL cannot exclude a kernel caller, and being wrong here is a bugcheck on a seized host.
         if (KeGetCurrentIrql() > APC_LEVEL)
             return Complete(Irp, STATUS_INVALID_DEVICE_STATE, 0);
 
-        if (stack->Parameters.DeviceIoControl.InputBufferLength < sizeof(FORENRAM_READ))
+        if (inLen < sizeof(FORENRAM_READ))
             return Complete(Irp, STATUS_INVALID_PARAMETER, 0);
 
         // Copied once, before any validation. The I/O manager has already staged this into non-paged
@@ -223,8 +345,8 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
         g_TotalBytes += (ULONGLONG)g_Ranges[i].NumberOfBytes.QuadPart;
     }
 
-    DriverObject->MajorFunction[IRP_MJ_CREATE] = ForenRamCreateClose;
-    DriverObject->MajorFunction[IRP_MJ_CLOSE] = ForenRamCreateClose;
+    DriverObject->MajorFunction[IRP_MJ_CREATE] = ForenRamCreate;
+    DriverObject->MajorFunction[IRP_MJ_CLOSE] = ForenRamClose;
     DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL] = ForenRamDeviceControl;
 
     // Without an unload routine the SCM refuses to stop the service, so the driver would be stuck
