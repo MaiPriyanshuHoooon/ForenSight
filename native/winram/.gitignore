@@ -1,3 +1,4 @@
 build/
 include/forenram_pub.h
 include/forenram_priv.h
+x64-host/forenram.exe
