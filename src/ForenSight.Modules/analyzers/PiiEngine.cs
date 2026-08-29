@@ -361,8 +361,19 @@ internal static class PiiEngine
         // Aadhaar. Verhoeff decides credibility, and a failing checksum is still REPORTED (OCR
         // misreads digits often enough that dropping failures would lose real cards) — it just
         // carries ChecksumValid=false, which keeps it Medium instead of promoting it to High.
+        var aadhaarGuids = SafeMatches(GuidPattern, text);
         foreach (var m in SafeMatches(AadhaarPattern, text))
         {
+            // The SAME GUID-fragment suppression the card and phone passes already apply. A GUID's
+            // inner digit groups ("...54849625-5478...") satisfy any "digit groups with separators"
+            // shape, and Aadhaar's pattern is the loosest of the three, so without this every
+            // GUID-bearing fact in a corpus reports a spurious Aadhaar. Counted into the same
+            // disclosed skip total, never silently discarded.
+            if (IsGuidFragment(m.Index, m.Length, aadhaarGuids))
+            {
+                guidFragmentsSkipped++;
+                continue;
+            }
             // Overlap-checked against what has ALREADY been emitted (cards and phones both run
             // earlier), so one digit run is never reported as two different identifier types.
             if (hits.Any(h => (h.Kind is PiiKind.CreditCard or PiiKind.Phone)
