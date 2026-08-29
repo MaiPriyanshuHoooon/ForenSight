@@ -483,9 +483,10 @@ LEA_REGEX_LISTS = {
 # Government / identity document numbers.
 # PAN (India): 5 letters, 4 digits, 1 letter.
 (?-i:\\b[A-Z]{5}[0-9]{4}[A-Z]\\b)
-# Aadhaar (India): 12 digits in 4-4-4 groups, first digit 2-9. The trailing (?!...) stops a longer
-# digit run (a 16-digit card, an order number) from matching its first 12 digits.
-\\b[2-9][0-9]{3}\\s[0-9]{4}\\s[0-9]{4}\\b(?!\\s[0-9]{2})
+# Aadhaar is NOT here any more. It moved into PiiEngine (PiiKind.IndianAadhaar) so every match is
+# Verhoeff-checksum validated, which a flat regex list cannot do - the check digit is what separates
+# a real Aadhaar from the order numbers, timestamps and serials that a bare 12-digit pattern hits.
+# Re-adding it here would double-report every card AND reintroduce those false positives.
 # UK National Insurance number.
 (?-i:\\b[A-CEGHJ-PR-TW-Z]{2}\\s?[0-9]{2}\\s?[0-9]{2}\\s?[0-9]{2}\\s?[A-D]\\b)
 # US Social Security number.
@@ -498,6 +499,29 @@ LEA_REGEX_LISTS = {
 (?-i:\\b[A-Z]{2}\\s?[0-9]{2}\\s?[A-Z]{1,2}\\s?[0-9]{4}\\b)
 # Indian passport: letter (I, O, Q, X, Z excluded), 2 digits, 4 digits, final non-zero digit.
 (?-i:\\b[A-PR-WY][1-9][0-9]\\s?[0-9]{4}[1-9]\\b)
+# GSTIN: 2-digit state code, the 10-char PAN of the registrant, entity digit, "Z", checksum char.
+# The embedded PAN is what makes this specific enough to match without a checksum pass.
+(?-i:\\b[0-3][0-9][A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\\b)
+# Indian driving licence: 2-letter state code, 2-digit RTO, 4-digit year of issue, 7-digit serial.
+# The embedded 19xx/20xx year is what keeps this from matching arbitrary alphanumeric runs; the
+# separators are optional because the printed form varies by state (DL-0420110149646, HR06 2011...).
+(?-i:\\b[A-Z]{2}[-\\s]?[0-9]{2}[-\\s]?(?:19|20)[0-9]{2}[-\\s]?[0-9]{7}\\b)
+# Voter ID / EPIC: 3 letters then 7 digits. Case-SENSITIVE upper-case only, because the lower-case
+# form of this shape is extremely common in ordinary text and identifiers. Deliberately the loosest
+# pattern in this file - it has no checksum, so it is pattern-only evidence and should be read as a
+# lead to verify, not a confirmed identifier.
+(?-i:\\b[A-Z]{3}[0-9]{7}\\b)
+""",
+    "social-handles.txt": """\\
+# Social-media handles and usernames recovered from screenshots and chat exports.
+# Deliberately NARROW. A bare @word regex is unusable in this corpus: it matches npm scopes
+# (@types/node), Python decorators, email local parts and Obj-C keywords, and would bury the real
+# hits. So a handle only counts when it is either (a) label-anchored, or (b) long enough and
+# adjacent to social-app vocabulary. Precision over recall - a missed handle costs one lead, a
+# flood of false handles costs the investigator's trust in the whole table.
+(?-i:\\b(?:instagram|insta|ig|telegram|snapchat|snap|twitter|x|tiktok|discord|signal|whatsapp)\\s*(?:id|handle|user(?:name)?)?\\s*[:@=]\\s*@?[A-Za-z0-9._]{3,30}\\b)
+\\b(?:liked|followed|shared|messaged|posted|commented)\\s+by\\s+@?[A-Za-z0-9._]{3,30}\\b
+\\buser(?:name)?\\s*[:=]\\s*@?[A-Za-z0-9._]{3,30}\\b
 """,
 }
 

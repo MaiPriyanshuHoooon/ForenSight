@@ -371,6 +371,14 @@ public static class ScanRunner
                 ? allFacts
                 : noiseClassifier(allFacts, context.HostOs, staleBefore, sidecar, footprint).ToList();
 
+            // Content-extraction triage BY OUTCOME (user-locked): drop extracted files that produced
+            // no hit AND live in a dependency/build tree, and shorten the stored body of no-hit
+            // structured/config files. Runs HERE, after the analyzer, because "did this file yield
+            // anything?" is only answerable once matching has happened — and the collector is
+            // forbidden from making that judgement (§0.1). Never an extension filter: see the class
+            // doc for why refusing to open .json/.txt would be the wrong fix twice over.
+            allFacts = ContentSignalStage.Apply(allFacts, footprint).ToList();
+
             var factsPath = Path.Combine(output, "facts.json");
             var footprintPath = Path.Combine(output, "footprint.json");
 

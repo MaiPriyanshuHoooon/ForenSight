@@ -51,6 +51,51 @@ internal static class Checksums
     /// byte + payload + 4-byte double-SHA256 checksum, all base58-encoded). Returns false for
     /// anything that fails to decode or whose checksum doesn't match — never throws on hostile
     /// input.</summary>
+    // Verhoeff multiplication (d), permutation (p) and inverse tables — the standard published
+    // tables for the algorithm, not tuned constants. UIDAI specifies Verhoeff as the Aadhaar check
+    // digit, and unlike Luhn it catches transposition errors, which is exactly the error class OCR
+    // produces when it misreads a digit pair off a scanned card.
+    private static readonly int[,] VerhoeffD =
+    {
+        {0,1,2,3,4,5,6,7,8,9},{1,2,3,4,0,6,7,8,9,5},{2,3,4,0,1,7,8,9,5,6},{3,4,0,1,2,8,9,5,6,7},
+        {4,0,1,2,3,9,5,6,7,8},{5,9,8,7,6,0,4,3,2,1},{6,5,9,8,7,1,0,4,3,2},{7,6,5,9,8,2,1,0,4,3},
+        {8,7,6,5,9,3,2,1,0,4},{9,8,7,6,5,4,3,2,1,0},
+    };
+
+    private static readonly int[,] VerhoeffP =
+    {
+        {0,1,2,3,4,5,6,7,8,9},{1,5,7,6,2,8,3,0,9,4},{5,8,0,3,7,9,6,1,4,2},{8,9,1,6,0,4,3,5,2,7},
+        {9,4,5,3,1,2,6,8,7,0},{4,2,8,6,5,7,3,9,0,1},{2,7,9,3,8,0,6,4,1,5},{7,0,4,6,9,1,3,2,5,8},
+    };
+
+    /// <summary>
+    /// Verhoeff check-digit validation for a 12-digit Aadhaar number (separators ignored).
+    ///
+    /// This is the false-positive filter for the single highest-volume Indian identifier. A bare
+    /// "12 digits starting 2-9" pattern matches an enormous amount of ordinary evidence — order
+    /// numbers, timestamps, serials — and a real scan produced over a thousand mostly-worthless
+    /// Medium PII hits. Verhoeff rejects ~90% of random 12-digit runs, so a validated hit means
+    /// something and an unvalidated one can be scored lower instead of being dropped (never dropped:
+    /// OCR misreads a digit often enough that discarding failures would lose real cards).
+    /// </summary>
+    public static bool Verhoeff(string digitsWithSeparators)
+    {
+        var c = 0;
+        var position = 0;
+        // Verhoeff processes right-to-left, position 0 being the check digit itself.
+        for (var i = digitsWithSeparators.Length - 1; i >= 0; i--)
+        {
+            var ch = digitsWithSeparators[i];
+            if (ch is ' ' or '-')
+                continue;
+            if (ch is < '0' or > '9')
+                return false;
+            c = VerhoeffD[c, VerhoeffP[position % 8, ch - '0']];
+            position++;
+        }
+        return position == 12 && c == 0;
+    }
+
     public static bool Base58CheckBitcoin(string address)
     {
         if (string.IsNullOrEmpty(address) || address.Length is < 25 or > 35)

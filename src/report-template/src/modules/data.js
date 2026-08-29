@@ -67,6 +67,21 @@ export function resolveModules(scanMetadata, factsByModule) {
 // category), and nothing else — facts-table.js has no masking left to share it with.
 export const CREDENTIAL_KEY_PATTERN = /password|passphrase|secret|key\b/i;
 
+// Diagnostic fields describe how the TOOL behaved, not what the evidence is. They made poor filter
+// chips: `extraction_error` has few distinct values so it always qualified as a "category" and took
+// a filter slot, while the field an investigator actually filters by — how the text was obtained —
+// was pushed out. Excluded from categorical picking only; still a table column, still exported,
+// still in facts.json.
+const DIAGNOSTIC_KEY_PATTERN = /^(extraction_error|truncated|body_trimmed_reason|container_depth|probabilistic_transcription|sensitive)$/i;
+
+// Fields worth offering as a filter even when they carry more distinct values than the generic
+// low-cardinality rule allows. `extraction_method` is the clearest case: a real scan produced 11
+// distinct methods (plaintext, ocr-tesseract, pdfpig, ooxml-zip-xml, …), so the 8-value ceiling
+// excluded exactly the field that separates OCR'd text — probabilistic, court-relevant — from text
+// parsed losslessly out of a document. `format` behaves the same way.
+const HIGH_VALUE_FILTER_FIELDS = new Set(["extraction_method", "format", "entityType", "listName", "matchKind"]);
+const HIGH_VALUE_FIELD_MAX_DISTINCT = 24;
+
 /** Every field key that appears on any of `facts`, in first-seen
  * (field-declaration) order — the same walk facts-table.js's column headers
  * and every categorical-field picker below need, so it lives in one place. */
@@ -93,9 +108,16 @@ export function collectColumns(facts) {
  * it": needs up to two). Field-declaration order, first-qualifying-first. */
 export function qualifyingCategoricalFields(facts, max = Infinity) {
   const out = [];
-  for (const col of collectColumns(facts)) {
+  // Named high-value fields are offered first, ahead of whatever generically qualifies, so a scan
+  // whose facts happen to carry some other low-cardinality column cannot crowd out the field the
+  // investigator came to filter by.
+  const ordered = [...collectColumns(facts)].sort(
+    (a, b) => (HIGH_VALUE_FILTER_FIELDS.has(b) ? 1 : 0) - (HIGH_VALUE_FILTER_FIELDS.has(a) ? 1 : 0),
+  );
+  for (const col of ordered) {
     if (out.length >= max) break;
     if (CREDENTIAL_KEY_PATTERN.test(col)) continue;
+    if (DIAGNOSTIC_KEY_PATTERN.test(col)) continue;
     const counts = new Map();
     let nonEmpty = 0;
     for (const fact of facts) {
@@ -104,7 +126,8 @@ export function qualifyingCategoricalFields(facts, max = Infinity) {
       nonEmpty += 1;
       counts.set(value, (counts.get(value) ?? 0) + 1);
     }
-    if (counts.size >= 2 && counts.size <= 8 && counts.size < nonEmpty) {
+    const ceiling = HIGH_VALUE_FILTER_FIELDS.has(col) ? HIGH_VALUE_FIELD_MAX_DISTINCT : 8;
+    if (counts.size >= 2 && counts.size <= ceiling && counts.size < nonEmpty) {
       out.push({ field: col, counts: [...counts.entries()].sort((a, b) => b[1] - a[1]) });
     }
   }

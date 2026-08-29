@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
 using ForenSight.Core;
 
@@ -100,13 +102,13 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 foreach (var list in keywordLists)
                 {
                     foreach (var hit in list.FindMatches(value))
-                        findings.Add(BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, list.Severity));
+                        findings.Add(BuildFinding(fact, fieldName, "keyword", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity));
                 }
 
                 foreach (var list in regexLists)
                 {
                     foreach (var hit in list.FindMatches(value))
-                        findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, list.Severity));
+                        findings.Add(BuildFinding(fact, fieldName, "regex", list.Name, hit.MatchedValue, hit.Offset, value, list.Severity));
                 }
 
                 if (PiiExemptFields.Contains(fieldName))
@@ -120,7 +122,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     foreach (var hit in piiHits)
                     {
                         var severity = hit.ChecksumValid ? Severity.High : Severity.Medium;
-                        findings.Add(BuildPiiFinding(fact, fieldName, hit, severity));
+                        findings.Add(BuildPiiFinding(fact, fieldName, hit, value, severity));
 
                         // A detected wallet address says a wallet exists. Whether it is one we are
                         // looking for is a different question, and only a watchlist answers it.
@@ -366,7 +368,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
               "its column boundaries and identity are reconstructed, so weigh it accordingly"
             : null;
 
-    private Fact BuildFinding(Fact source, string fieldName, string matchKind, string listName, string matchedValue, Severity severity) =>
+    private Fact BuildFinding(Fact source, string fieldName, string matchKind, string listName, string matchedValue, int offset, string sourceText, Severity severity) =>
         new(Id, matchKind == "keyword" ? "Keyword Hit" : "Regex Hit", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
@@ -374,8 +376,11 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["sourceSubArtifact"] = source.SubArtifact,
                 ["matchKind"] = matchKind,
                 ["listName"] = listName,
+                ["path"] = SourcePath(source),
                 ["fieldName"] = fieldName,
                 ["matchedValue"] = Truncate(matchedValue),
+                ["offset"] = offset >= 0 ? offset.ToString(CultureInfo.InvariantCulture) : null,
+                ["contextSnippet"] = ContextSnippet(sourceText, offset, matchedValue.Length),
                 ["sourceRecoveredFrom"] = RecoveredProvenance(source),
             },
             severity);
@@ -401,16 +406,21 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         _ => CryptoWatchlist.ChainOf(hit.Kind, hit.MatchedValue),
     };
 
-    private Fact BuildPiiFinding(Fact source, string fieldName, PiiHit hit, Severity severity) =>
+    private Fact BuildPiiFinding(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity) =>
         new(Id, "PII Hit", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
                 ["sourceModuleId"] = source.ModuleId,
                 ["sourceSubArtifact"] = source.SubArtifact,
                 ["matchKind"] = $"pii:{hit.Kind}",
+                ["entityType"] = PiiEngine.PresidioEntityName(hit.Kind),
+                ["path"] = SourcePath(source),
                 ["fieldName"] = fieldName,
                 ["matchedValue"] = Truncate(hit.MatchedValue),
+                ["offset"] = hit.Offset >= 0 ? hit.Offset.ToString(CultureInfo.InvariantCulture) : null,
+                ["contextSnippet"] = ContextSnippet(sourceText, hit.Offset, hit.MatchedValue.Length),
                 ["checksumValid"] = hit.ChecksumValid.ToString(),
+                ["confidenceTier"] = ConfidenceTier(hit, sourceText),
                 ["sourceRecoveredFrom"] = RecoveredProvenance(source),
             },
             severity);
@@ -443,6 +453,110 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 
         return new Fact(Id, "YARA Hit", FactClassification.ThreatAnomaly, fields, Severity.High);
     }
+
+    // Label words that legitimately sit beside each identifier type in a real document. Presence of
+    // one inside the context window is the third confidence factor, mirroring Microsoft Purview's
+    // published pattern / pattern+checksum / pattern+checksum+keyword model.
+    private static readonly Dictionary<PiiKind, string[]> ProximityKeywords = new()
+    {
+        [PiiKind.IndianAadhaar] = new[] { "aadhaar", "aadhar", "uidai", "uid", "आधार" },
+        [PiiKind.CreditCard] = new[] { "card", "credit", "debit", "visa", "mastercard", "cvv", "expiry" },
+        [PiiKind.UpiId] = new[] { "upi", "vpa", "paytm", "gpay", "phonepe" },
+        [PiiKind.BitcoinAddress] = new[] { "btc", "bitcoin", "wallet", "address" },
+        [PiiKind.EthereumAddress] = new[] { "eth", "ethereum", "wallet", "address" },
+        [PiiKind.Phone] = new[] { "phone", "mobile", "contact", "tel", "whatsapp" },
+        [PiiKind.Email] = new[] { "email", "e-mail", "mail" },
+    };
+
+    /// <summary>
+    /// How much this match is worth believing, as three published factors: the pattern matched, a
+    /// checksum confirmed it, and a label word sits next to it. PURELY INFORMATIONAL (user-locked
+    /// Q3) — it is a badge, never a filter. A low tier NEVER suppresses a finding, because a silent
+    /// confidence-based drop is the forensic-completeness risk Gateway #4 ("counted, never silently
+    /// dropped") and Gateway #19 both already rejected. OCR misreads a digit often enough that a
+    /// failing checksum is frequently a real identifier, not a false one.
+    /// </summary>
+    private static string ConfidenceTier(PiiHit hit, string sourceText)
+    {
+        var nearby = false;
+        if (ProximityKeywords.TryGetValue(hit.Kind, out var words))
+        {
+            var window = ContextSnippet(sourceText, hit.Offset, hit.MatchedValue.Length) ?? "";
+            foreach (var w in words)
+            {
+                if (window.Contains(w, StringComparison.OrdinalIgnoreCase))
+                {
+                    nearby = true;
+                    break;
+                }
+            }
+        }
+        return (hit.ChecksumValid, nearby) switch
+        {
+            (true, true) => "pattern+checksum+context",
+            (true, false) => "pattern+checksum",
+            (false, true) => "pattern+context",
+            (false, false) => "pattern",
+        };
+    }
+
+    // Field names that carry the artifact's own filesystem path, most authoritative first. "path"
+    // alone matches what BuildHashFinding/BuildYaraFinding already emit; the rest let hits from
+    // collectors that name the field differently stay traceable too.
+    private static readonly string[] SourcePathFields =
+    {
+        "path", "file_path", "full_path", "source_file", "original_path", "image_path",
+    };
+
+    /// <summary>
+    /// The path of the artifact a hit came from. Without this a finding is UNTRACEABLE — the report
+    /// could say "justin@ridgewell.name is an email" with nothing to say WHICH file it was in, which
+    /// makes it useless as evidence. <c>BuildHashFinding</c> and <c>BuildYaraFinding</c> in this same
+    /// class already emitted <c>path</c>; the keyword/regex/PII builders simply never did, so this
+    /// closes an inconsistency rather than adding a new concept. It affects EVERY module's hits, not
+    /// just content extraction — content extraction merely raised the hit volume enough to notice.
+    /// </summary>
+    private static string? SourcePath(Fact source)
+    {
+        foreach (var field in SourcePathFields)
+            if (source.Fields.TryGetValue(field, out var value) && !string.IsNullOrWhiteSpace(value))
+                return value;
+        return null;
+    }
+
+    // Characters of surrounding text kept on each side of a match (user-locked at 80). Enough to
+    // show an investigator the label a value sits next to ("Aadhaar: <value>",
+    // "aws_secret_access_key = <value>") without embedding the document body into the report a
+    // second time. Autopsy's own convention is far tighter (~5 chars), which is unusable for
+    // judging whether a match is real evidence or a test fixture.
+    private const int ContextRadius = 80;
+
+    /// <summary>
+    /// The text immediately around a match, so a finding carries its own justification. A bare
+    /// matched value cannot be assessed — "4111 1111 1111 1111" could be a real card or a test
+    /// fixture, and the surrounding words are usually what settles it.
+    ///
+    /// Whitespace is collapsed so a snippet is one readable line rather than a fragment of document
+    /// layout, and the result is bounded on both sides so this can never become a way to smuggle a
+    /// whole document body into the report one hit at a time.
+    /// </summary>
+    internal static string? ContextSnippet(string sourceText, int offset, int matchLength)
+    {
+        if (string.IsNullOrEmpty(sourceText) || offset < 0 || offset > sourceText.Length)
+            return null;
+
+        var start = Math.Max(0, offset - ContextRadius);
+        var end = Math.Min(sourceText.Length, offset + Math.Max(matchLength, 0) + ContextRadius);
+        var slice = sourceText[start..end];
+
+        var collapsed = WhitespaceRun.Replace(slice, " ").Trim();
+        if (collapsed.Length == 0)
+            return null;
+
+        return (start > 0 ? "…" : "") + collapsed + (end < sourceText.Length ? "…" : "");
+    }
+
+    private static readonly Regex WhitespaceRun = new(@"\s+", RegexOptions.Compiled);
 
     private static string Truncate(string value) => value.Length <= MaxExcerptLength ? value : value[..MaxExcerptLength] + "…";
 }

@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace ForenSight.Modules.Analyzers;
 
-internal enum PiiKind { Email, Phone, UpiId, CreditCard, BitcoinAddress, EthereumAddress }
+internal enum PiiKind { Email, Phone, UpiId, CreditCard, BitcoinAddress, EthereumAddress, IndianAadhaar }
 
 /// <summary>One PII hit. <see cref="ChecksumValid"/> drives the Step-2 Medium->High promotion
 /// (Planning.md §10.1, docs/gateways/keyword-hash.md §4) — emails/phones have no checksum step
@@ -230,6 +230,16 @@ internal static class PiiEngine
         @"\b3[47]\d{2}[ -]?\d{6}[ -]?\d{5}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
 
+    // Aadhaar (India), 12 digits, first digit 2-9, conventionally printed in 4-4-4 groups. Accepts
+    // space OR hyphen separators AND the unseparated form, because OCR of a real card frequently
+    // loses the grouping. The wide shape is affordable ONLY because Checksums.Verhoeff runs on every
+    // match and is what actually decides whether a hit is credible — matching the Bitcoin/Ethereum
+    // model in this file, where a loose pattern is paired with a real checksum, rather than the
+    // narrow separator-dependent regex this replaces in the sidecar identity-documents list.
+    private static readonly Regex AadhaarPattern = new(
+        @"\b[2-9][0-9]{3}[ -]?[0-9]{4}[ -]?[0-9]{4}\b",
+        RegexOptions.Compiled, MatchTimeout);
+
     private static readonly Regex BtcLegacyPattern = new(
         @"\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
@@ -346,6 +356,23 @@ internal static class PiiEngine
             }
         }
 
+        // Aadhaar runs BEFORE the wallet passes and AFTER cards/phones so cardClaimed is populated:
+        // a 12-digit run already reported as a card or grouped phone must not also become an
+        // Aadhaar. Verhoeff decides credibility, and a failing checksum is still REPORTED (OCR
+        // misreads digits often enough that dropping failures would lose real cards) — it just
+        // carries ChecksumValid=false, which keeps it Medium instead of promoting it to High.
+        foreach (var m in SafeMatches(AadhaarPattern, text))
+        {
+            // Overlap-checked against what has ALREADY been emitted (cards and phones both run
+            // earlier), so one digit run is never reported as two different identifier types.
+            if (hits.Any(h => (h.Kind is PiiKind.CreditCard or PiiKind.Phone)
+                    && m.Index < h.Offset + h.MatchedValue.Length && h.Offset < m.Index + m.Length))
+                continue;
+            if (IsPlaceholderDigitRun(m.Value))
+                continue;
+            hits.Add(new PiiHit(PiiKind.IndianAadhaar, m.Value, m.Index, Checksums.Verhoeff(m.Value)));
+        }
+
         foreach (var m in SafeMatches(BtcLegacyPattern, text))
             hits.Add(new PiiHit(PiiKind.BitcoinAddress, m.Value, m.Index, Checksums.Base58CheckBitcoin(m.Value)));
 
@@ -357,6 +384,24 @@ internal static class PiiEngine
 
         return hits;
     }
+
+    /// <summary>
+    /// The published Microsoft Presidio entity name for a kind. Presidio is used rather than a
+    /// taxonomy of our own so the vocabulary in a ForenSight report matches what other tooling and
+    /// other analysts already use — including its India-specific IN_AADHAAR name. Reported alongside
+    /// our own <c>matchKind</c>, never instead of it.
+    /// </summary>
+    public static string PresidioEntityName(PiiKind kind) => kind switch
+    {
+        PiiKind.Email => "EMAIL_ADDRESS",
+        PiiKind.Phone => "PHONE_NUMBER",
+        PiiKind.UpiId => "IN_UPI_ID",
+        PiiKind.CreditCard => "CREDIT_CARD",
+        PiiKind.BitcoinAddress => "CRYPTO",
+        PiiKind.EthereumAddress => "CRYPTO",
+        PiiKind.IndianAadhaar => "IN_AADHAAR",
+        _ => kind.ToString().ToUpperInvariant(),
+    };
 
     /// <summary>
     /// Everything that has to be true of a phone-shaped match before it is reported as one. The
