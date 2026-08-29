@@ -136,7 +136,7 @@ public sealed class ContentExtractionModule : ICollectorModule
                     }
                 });
 
-            return facts.ToList();
+            return DropTextlessFacts(facts, context, Id);
         }
         finally
         {
@@ -145,6 +145,69 @@ public sealed class ContentExtractionModule : ICollectorModule
             PurgeScratchDir(scratchDir, context.Footprint, Id);
         }
     }
+
+    /// <summary>
+    /// Drops the extraction facts that carry no text, because a row with an empty
+    /// <c>text_content</c> tells an investigator nothing — the real 2,812-file scan that prompted
+    /// this produced hundreds of them, mostly images that genuinely contain no readable text
+    /// (wallpapers, icons, photos of scenery), and they buried the rows that mattered.
+    ///
+    /// It is NOT a blanket "empty means delete", because two empty shapes are not the same thing:
+    ///   * "I read this file and there was no text in it" — noise, dropped.
+    ///   * "I could not read this file" (encrypted/corrupt, over a size cap, timed out, OCR not
+    ///     provisioned) — a COVERAGE GAP, kept. Those are the rows that tell an examiner where the
+    ///     tool could not see, and a password-protected document is itself a concealment signal.
+    ///     Silently deleting them would let a scan look complete when it was not.
+    ///
+    /// Whatever is dropped is still disclosed in aggregate in the footprint log, so the count is
+    /// auditable and the evidentiary record stays honest — the same "classify/summarise, never
+    /// silently discard" posture Gateway #19 takes with noise.
+    /// </summary>
+    internal static List<Fact> DropTextlessFacts(IEnumerable<Fact> facts, CollectionContext context, string moduleId)
+    {
+        var kept = new List<Fact>();
+        var droppedByFormat = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        foreach (var fact in facts)
+        {
+            var hasText = fact.Fields.TryGetValue("text_content", out var text) && !string.IsNullOrWhiteSpace(text);
+            var hasFailure = fact.Fields.TryGetValue("extraction_error", out var error) && !string.IsNullOrWhiteSpace(error);
+
+            if (hasText || (hasFailure && IsCoverageGap(error!)))
+            {
+                kept.Add(fact);
+                continue;
+            }
+
+            var format = fact.Fields.TryGetValue("format", out var f) && !string.IsNullOrWhiteSpace(f) ? f! : "unknown";
+            droppedByFormat[format] = droppedByFormat.GetValueOrDefault(format) + 1;
+        }
+
+        if (droppedByFormat.Count > 0)
+        {
+            var breakdown = string.Join(", ", droppedByFormat.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"));
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: {droppedByFormat.Values.Sum()} file(s) were opened and yielded NO text, so no " +
+                $"fact was emitted for them ({breakdown}). These were read successfully and simply contain no " +
+                "readable text (e.g. a photo with no writing in it) — files that could NOT be read are kept and " +
+                "reported instead, so this figure never hides a coverage gap.");
+        }
+
+        return kept;
+    }
+
+    /// <summary>True when an <c>extraction_error</c> means "the content exists but this run could not
+    /// read it" — a gap the examiner must see — rather than "there was nothing to extract".</summary>
+    private static bool IsCoverageGap(string error) =>
+        error.Contains("cap", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("not provisioned", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("deadline", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("budget", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("timeout", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("Exception", StringComparison.Ordinal)
+        || error.Contains("incompatible", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("encrypted", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("password", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>LOW-3 hardening (security audit): a failed purge used to be swallowed silently —
     /// decoded attachment bytes and rendered page images can be real evidentiary content, so a
