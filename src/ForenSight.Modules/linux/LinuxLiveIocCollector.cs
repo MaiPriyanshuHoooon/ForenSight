@@ -620,6 +620,10 @@ internal static class LinuxLiveIocCollector
                 facts.Add(new Fact(moduleId, "Firewall", FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
+                        // Two different record shapes share this sub-artifact (a global state row
+                        // and per-chain policy rows); the report splits on record_type so neither
+                        // one's columns sit blank across the other's rows.
+                        ["record_type"] = "State",
                         ["backend"] = "ufw",
                         ["state"] = EncryptionScan.Sanitize(status),
                     }));
@@ -699,6 +703,7 @@ internal static class LinuxLiveIocCollector
             facts.Add(new Fact(moduleId, "Firewall", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
+                    ["record_type"] = "Chain Policy",
                     ["backend"] = "iptables",
                     ["chain"] = EncryptionScan.Sanitize(chain),
                     ["default_policy"] = EncryptionScan.Sanitize(policy),

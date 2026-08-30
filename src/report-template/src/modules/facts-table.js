@@ -320,21 +320,16 @@ function filterBar(container, { controls, timestampField }) {
  * investigator sees every field, cleartext, including extracted document
  * content and PII; only the CSV/JSON exports mask credential-shaped fields
  * (export.js). Search below therefore indexes every column too. */
+/** A record shape a sub-artifact mixes with others in one table. Collectors already stamp it (a
+ * firewall panel holds a global STATE row and a list of ALLOWED APPS; a cloud panel holds an
+ * ACCOUNT row and a FILE CENSUS row), and the result was one table whose columns were populated by
+ * roughly half its rows — every state column blank on every app row and vice versa. Splitting on
+ * this field gives each shape its own table, its own columns and its own filter bar, without
+ * moving anything to a different sub-module. Generic: any collector that stamps `record_type`
+ * gets the split, none of them needed changing for it. */
+const RECORD_TYPE_FIELD = "record_type";
+
 export function renderSubModuleView(container, { moduleName, subArtifact, facts, truncation = null }) {
-  // A column every fact leaves empty is a column of dashes — it costs horizontal room the columns
-  // with evidence in them need. Dropped from the DISPLAY only: exports read `fact.Fields` directly
-  // and facts.json is untouched, so nothing here can hide a value that exists.
-  const populatedColumns = collectColumns(facts).filter((c) => facts.some((f) => {
-    const v = f.Fields?.[c];
-    return v != null && v !== "";
-  }));
-
-  // The noise fields are the classifier's own plumbing — the "show N system-noise facts" checkbox
-  // already surfaces the classification, and `noise_reason` is a paragraph that wrecks the row
-  // rhythm. Kept in the expanded detail row, where the reason is worth reading.
-  const columns = populatedColumns.filter((c) => c !== NOISE_CLASS_FIELD && c !== "noise_reason");
-  const detailColumns = populatedColumns;
-
   // v2.5: order inverted — the sub-artifact title leads (and is enlarged
   // past the standard 24px page-title size, since this is the thing the
   // user actually navigated to), the parent module name drops to a small
@@ -375,6 +370,52 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
     );
   }
 
+
+  // One panel, or one panel per record shape. The header, the fact count and the truncation notice
+  // stay at the top and describe the sub-artifact as a whole — a reader must not have to add up
+  // panels to learn how many facts the sub-artifact holds.
+  const recordTypes = [...new Set(facts.map((f) => f.Fields?.[RECORD_TYPE_FIELD]).filter((v) => v != null && v !== ""))];
+  const splittable = recordTypes.length > 1 && facts.every((f) => {
+    const v = f.Fields?.[RECORD_TYPE_FIELD];
+    return v != null && v !== "";
+  });
+
+  if (!splittable) {
+    renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropColumns: [] });
+    return;
+  }
+
+  for (const recordType of recordTypes) {
+    const panelFacts = facts.filter((f) => f.Fields?.[RECORD_TYPE_FIELD] === recordType);
+    const panel = el("section", { class: "mb-8" }, [
+      el("div", { class: "flex flex-wrap items-baseline gap-2 mb-3" }, [
+        el("h2", { class: "text-[19px] font-semibold text-text-primary" }, recordType),
+        el("span", { class: "text-[12px] text-text-muted" }, `${panelFacts.length.toLocaleString()} record(s)`),
+      ]),
+    ]);
+    container.appendChild(panel);
+    // Inside a split panel the record-type column holds one value on every row and the panel
+    // heading already states it — a column of the same word repeated is spent width.
+    renderFactsPanel(panel, { subArtifact: `${subArtifact} — ${recordType}`, facts: panelFacts, timezoneNote, dropColumns: [RECORD_TYPE_FIELD] });
+  }
+}
+
+/** One table with its own component strip, filter bar, search, pagination and print flusher. Called
+ * once for an ordinary sub-artifact, or once per record shape when the sub-artifact mixes them. */
+function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropColumns = [] }) {
+  // A column every fact leaves empty is a column of dashes — it costs horizontal room the columns
+  // with evidence in them need. Dropped from the DISPLAY only: exports read `fact.Fields` directly
+  // and facts.json is untouched, so nothing here can hide a value that exists.
+  const populatedColumns = collectColumns(facts).filter((c) => !dropColumns.includes(c) && facts.some((f) => {
+    const v = f.Fields?.[c];
+    return v != null && v !== "";
+  }));
+
+  // The noise fields are the classifier's own plumbing — the "show N system-noise facts" checkbox
+  // already surfaces the classification, and `noise_reason` is a paragraph that wrecks the row
+  // rhythm. Kept in the expanded detail row, where the reason is worth reading.
+  const columns = populatedColumns.filter((c) => c !== NOISE_CLASS_FIELD && c !== "noise_reason");
+  const detailColumns = populatedColumns;
   // Gateway #19 layer 2 — noise classification is a VIEW filter, on by default, one click to undo.
   const noiseCount = facts.filter((f) => f.Fields?.[NOISE_CLASS_FIELD]).length;
 
