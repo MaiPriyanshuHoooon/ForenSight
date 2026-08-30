@@ -124,13 +124,23 @@ public static class NoiseClassifier
             // Content noise runs AFTER the path rules, and only ever looks at extracted document
             // bodies so it can never touch another module's facts. A path rule that names the
             // directory ("Android resource value tables — UI theme declarations") tells an examiner
-            // far more than "this file yielded no hits", so where a rule exists it wins; this
-            // catches everything else.
+            // far more than "this OCR was unreadable", so where a rule exists it wins; this catches
+            // everything else.
+            // Every extracted body is stamped with whether anything matched IN it, noise or not, so
+            // the report can offer it as an explicit chip rather than only as a hidden default.
+            var marked = WithEntityHitMarker(fact, pathsWithFindings) ?? fact;
+
             var contentReason = ContentNoiseReason(fact, pathsWithFindings);
             if (contentReason is not null)
             {
                 contentNoiseCounts[contentReason.Value.Code] = contentNoiseCounts.GetValueOrDefault(contentReason.Value.Code) + 1;
-                result.Add(WithNoise(fact, ClassSystemNoise, contentReason.Value.Reason));
+                result.Add(WithNoise(marked, ClassSystemNoise, contentReason.Value.Reason));
+                continue;
+            }
+
+            if (!ReferenceEquals(marked, fact))
+            {
+                result.Add(marked);
                 continue;
             }
 
@@ -155,6 +165,32 @@ public static class NoiseClassifier
     private const string ContentExtractionModuleId = "crossplatform.contentextraction";
 
     /// <summary>
+    /// Stamped on every extracted document body: did any entity/PII/keyword/regex hit come out of
+    /// this file? Two values, so the report offers it as a one-click chip.
+    ///
+    /// It carries the SAME signal the noise rule below acts on, but as an explicit control rather
+    /// than only as a hidden default. The noise toggle answers "show me what was hidden"; this chip
+    /// answers "show me only the files something matched in", which is the cut an investigator makes
+    /// deliberately. Stamped on every extracted body, classified noise included, so the two views
+    /// agree.
+    /// </summary>
+    public const string EntityHitsField = "entity_hits";
+
+    private static Fact? WithEntityHitMarker(Fact fact, HashSet<string> pathsWithFindings)
+    {
+        if (!string.Equals(fact.ModuleId, ContentExtractionModuleId, StringComparison.Ordinal))
+            return null;
+        if (!fact.Fields.TryGetValue("path", out var path) || string.IsNullOrWhiteSpace(path))
+            return null;
+
+        var fields = new Dictionary<string, string?>(fact.Fields, StringComparer.Ordinal)
+        {
+            [EntityHitsField] = pathsWithFindings.Contains(path) ? "yes" : "none",
+        };
+        return fact with { Fields = fields };
+    }
+
+    /// <summary>
     /// Every artifact path that an analyzer finding points at. Built from the POST-analysis fact
     /// set, which is what makes the "did this file yield anything?" question answerable at all —
     /// a finding fact carries both <c>matchKind</c> (it is a hit, not an observation) and
@@ -176,21 +212,30 @@ public static class NoiseClassifier
     /// <summary>
     /// Why an extracted document body is noise, or null if it is not.
     ///
-    /// The rule the operator specified: a file that yielded ZERO entity/PII/keyword/regex hits is
-    /// low-signal by definition — it was read, it contained nothing an investigator is looking for,
-    /// and on a real corpus there are thousands of them burying the handful that matter. Two
-    /// sub-cases get their own wording because they are the ones an examiner most wants named: an
-    /// OCR transcription that is character soup rather than words, and one whose mean confidence is
-    /// below the threshold at which the text means anything.
+    /// The operator's rule, restated in their own terms: KEEP WHAT IS FORENSICALLY RELEVANT. A file
+    /// is relevant when the entity engine matched something in it — one of the identifier types in
+    /// PiiPatterns.cs, an operator keyword, or an operator regex. A file that matched none of them
+    /// is a poem, a lyrics screenshot, a wallpaper caption, and it goes behind the toggle.
+    ///
+    /// This was built, then softened, then restored on the operator's explicit instruction, so the
+    /// tradeoff is recorded rather than rediscovered. Measured on a real 199-document sweep it hides
+    /// 184 of them, and 81 of those carry more than 200 characters of perfectly readable text. That
+    /// is the deliberate cost: a screenshot of a conversation that names no identifier is hidden by
+    /// default. It is ONE CLICK away, the checkbox states its own count, and facts.json is complete —
+    /// which is what makes the tradeoff affordable. If a case ever turns on unaddressed prose, the
+    /// operator unticks the box.
+    ///
+    /// Two sub-cases get their own wording because an examiner most wants those named: OCR that is
+    /// character soup rather than words, and a low-confidence transcription with almost nothing in
+    /// it. Confidence alone is deliberately NOT one of them — measured on the same sweep, a bilingual
+    /// Aadhaar card photographed on a phone came back at 69.9% and 78.7%, inside the range a naive
+    /// threshold discards, carrying the cardholder's name, date of birth, address and a
+    /// Verhoeff-valid number.
     ///
     /// This CLASSIFIES, exactly like every other rule in this file. The fact stays in facts.json in
     /// full, stays in the report behind the one-click toggle that states its own count, and a fact
     /// any analyzer scored Medium or above never reaches this method at all (the caller's severity
     /// guard runs first). A misjudged heuristic therefore costs one click, never an artifact.
-    ///
-    /// Deliberately scoped to content extraction only. "No finding referenced this fact" is true of
-    /// almost every fact in a scan — a registry key, a browser visit, a deleted MFT record — and
-    /// applying it generally would hide the entire report.
     /// </summary>
     private static (string Code, string Reason)? ContentNoiseReason(Fact fact, HashSet<string> pathsWithFindings)
     {
@@ -210,41 +255,48 @@ public static class NoiseClassifier
 
         if (!fact.Fields.TryGetValue("path", out var path) || string.IsNullOrWhiteSpace(path))
             return null;
+        // Anything an analyzer matched is evidence by definition, whatever it looks like.
         if (pathsWithFindings.Contains(path))
             return null;
 
         var text = fact.Fields.GetValueOrDefault("text_content");
         var isOcr = fact.Fields.GetValueOrDefault("extraction_method")?.StartsWith("ocr", StringComparison.OrdinalIgnoreCase) == true;
 
-        if (isOcr)
+        if (isOcr && Common.ContentSanitizer.IsLowSignalOcr(text))
         {
-            if (double.TryParse(fact.Fields.GetValueOrDefault("ocr_confidence"),
-                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var confidence)
-                && confidence < Common.ContentSanitizer.LowOcrConfidenceThreshold)
-            {
-                return ("low-confidence-ocr",
-                    $"OCR transcribed this image at a mean confidence of {confidence:F1}%, below the " +
-                    $"{Common.ContentSanitizer.LowOcrConfidenceThreshold:F0}% threshold, and no entity, PII, keyword or regex " +
-                    "hit came out of the result. Below that confidence the individual characters are not reliable enough " +
-                    "to read as evidence. CLASSIFIED ONLY — the transcription is in facts.json in full and one click away here.");
-            }
+            return ("gibberish-ocr",
+                "OCR produced character fragments rather than words (short, mostly non-alphabetic tokens — " +
+                "the \"te uN,\" shape), and no entity, PII, keyword or regex hit came out of the result. This is what " +
+                "OCR of a photograph, a texture or a logo looks like, not a transcription of a document. " +
+                "CLASSIFIED ONLY — the transcription is in facts.json in full and one click away here.");
+        }
 
-            if (Common.ContentSanitizer.IsLowSignalOcr(text))
-            {
-                return ("gibberish-ocr",
-                    "OCR produced character fragments rather than words (short, mostly non-alphabetic tokens — " +
-                    "the \"te uN,\" shape), and no entity, PII, keyword or regex hit came out of the result. This is what " +
-                    "OCR of a photograph, a texture or a logo looks like, not a transcription of a document. " +
-                    "CLASSIFIED ONLY — the transcription is in facts.json in full and one click away here.");
-            }
+        if (isOcr
+            && double.TryParse(fact.Fields.GetValueOrDefault("ocr_confidence"),
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var confidence)
+            && confidence < Common.ContentSanitizer.LowOcrConfidenceThreshold
+            && (text?.Trim().Length ?? 0) < MinCharsToKeepLowConfidenceOcr)
+        {
+            return ("low-confidence-ocr",
+                $"OCR transcribed this image at a mean confidence of {confidence:F1}%, below the " +
+                $"{Common.ContentSanitizer.LowOcrConfidenceThreshold:F0}% threshold, produced under " +
+                $"{MinCharsToKeepLowConfidenceOcr} characters, and yielded no entity, PII, keyword or regex hit. " +
+                "Too little text, transcribed too unreliably, to read as evidence. CLASSIFIED ONLY — the " +
+                "transcription is in facts.json in full and one click away here.");
         }
 
         return ("no-signal",
-            "This file was read successfully and yielded NO entity, PII, keyword or regex hit of any kind. " +
-            "It is shown here for completeness of the document sweep rather than because anything in it matched. " +
-            "CLASSIFIED ONLY — the extracted text is in facts.json in full, and the toggle above puts every one of " +
-            "these rows back in the table in one click.");
+            "This file was read successfully and yielded NO entity, PII, keyword or regex hit of any kind — " +
+            "none of the identifier types the engine looks for, and none of the operator's own keyword or " +
+            "regex lists. It is a document the sweep read rather than one it found something in. " +
+            "CLASSIFIED ONLY — the extracted text is in facts.json in full, and the toggle above puts every " +
+            "one of these rows back in the table in one click.");
     }
+
+    /// <summary>A low-confidence transcription this long is still worth an investigator's eye — the
+    /// misread characters are spread across enough real text to read past them. Below it there is
+    /// nothing to read AND no reason to trust it.</summary>
+    private const int MinCharsToKeepLowConfidenceOcr = 120;
 
     private static Fact WithNoise(Fact fact, string noiseClass, string reason)
     {
@@ -387,8 +439,8 @@ public static class NoiseClassifier
             $"{churnTotal} of {totalFacts} fact(s) classified '{ClassSystemChurn}' (per rule: {perRule}); " +
             $"{contentNoiseCounts.Values.Sum()} extracted document body/bodies classified '{ClassSystemNoise}' " +
             $"(per reason: {(contentNoiseCounts.Count == 0 ? "none" : string.Join("; ", contentNoiseCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}")))}) " +
-            "— each of those was read successfully and produced no entity/PII/keyword/regex hit, or was an OCR " +
-            "transcription below the confidence threshold or without word structure; " +
+            "— each of those was read successfully and matched NOTHING: no entity, PII, keyword or regex hit " +
+            $"of any kind (they also carry '{EntityHitsField}=none', which the report offers as a filter chip). " +
             $"{staleCount} classified '{ClassStale}'" +
             (staleBefore is null
                 ? " (recency filter OFF — --since was not supplied, so no fact was classified by age)."

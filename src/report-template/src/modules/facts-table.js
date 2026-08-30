@@ -1,7 +1,7 @@
 import { el, fmtInstant, fmtInstantLocal, isInstant, isLocalTimeDisplay, setLocalTimeDisplay, onDisplayTimezoneChange, LOCAL_TZ_NAME } from "./dom.js";
 import { chartCard } from "./kebab.js";
 import { statTile, widgetCard } from "./widgets.js";
-import { collectColumns, pickFilterFields, pickTimestampField } from "./data.js";
+import { collectColumns, pickFilterFields, pickTimestampField, FILTER_FIELD_LABELS } from "./data.js";
 import { renderFactsBar, renderCategoryDonut, renderCategoryTreemap } from "./charts.js";
 import { categoricalColorMap, categoricalColorFor, severityBadge, highestSeverityTier } from "./theme.js";
 import { makeColumnsResizable, estimateColumnWidth } from "./resizable-table.js";
@@ -104,7 +104,34 @@ function detailRow(fact, columns, colspan) {
  * sync). `includeAll` adds a reset chip — the strip's own copy skips it
  * (nothing to reset from inside an at-a-glance summary), the filter bar's
  * copy always has one. */
-function categoricalFilter(fieldLabel, countsDesc, colorMap) {
+/** Chip labels for a set of full filesystem paths, trimmed to the part that actually differs.
+ *
+ * Every document in one sweep shares a long absolute prefix
+ * ("/Users/x/Desktop/me/Stolen memories/Feelings"), so the chips rendered as a row of identical
+ * strings with the distinguishing tail cut off by the chip width — unreadable as a control. This
+ * strips the longest shared leading PATH SEGMENT run and shows the rest.
+ *
+ * DISPLAY ONLY. Each entry keeps its full original value, which is what the filter compares
+ * against, what the table column shows and what every export writes — a report is evidence, and the
+ * path in it is never abbreviated. Values that are not paths, or that share no prefix, are returned
+ * untouched. */
+function shortenSharedPrefix(countsDesc) {
+  const labels = countsDesc.map(([label]) => String(label));
+  if (labels.length < 2 || !labels.every((l) => l.includes("/") || l.includes("\\"))) return countsDesc;
+
+  const split = labels.map((l) => l.split(/[/\\]/));
+  let shared = 0;
+  while (split.every((parts) => parts.length > shared + 1 && parts[shared] === split[0][shared])) shared += 1;
+  if (shared === 0) return countsDesc;
+
+  return countsDesc.map(([label, count]) => {
+    const tail = String(label).split(/[/\\]/).slice(shared).join("/");
+    // `display` is what the chip renders; `label` stays the real value the filter matches on.
+    return Object.assign([label, count], { display: tail.length > 0 ? tail : String(label) });
+  });
+}
+
+function categoricalFilter(fieldLabel, countsDesc, colorMap, omitted = 0) {
   const state = { value: null };
   const buttons = [];
   let onChange = () => {};
@@ -125,7 +152,15 @@ function categoricalFilter(fieldLabel, countsDesc, colorMap) {
       buttons.push({ btn: allBtn, value: null });
       chips.push(allBtn);
     }
-    countsDesc.forEach(([label, count], i) => {
+    // A truncated facet says so on its own face. Silently offering the busiest 15 of 300 folders as
+    // if they were all of them would make "All" and the chips disagree with no explanation.
+    const overflowNote = omitted > 0
+      ? el("span", { class: "text-[11px] text-text-muted self-center" },
+          `+${omitted.toLocaleString()} more not shown — use the search box`)
+      : null;
+    countsDesc.forEach((entry, i) => {
+      const [label, count] = entry;
+      const shown = entry.display ?? label;
       const color = colorMap?.get(label) ?? categoricalColorFor(i);
       const btn = el(
         "button",
@@ -133,13 +168,17 @@ function categoricalFilter(fieldLabel, countsDesc, colorMap) {
           type: "button",
           class: "filter-chip inline-flex items-center gap-1.5",
           "aria-pressed": String(state.value === label),
+          // The full value is the chip's tooltip, so a shortened path label never hides which
+          // directory the chip actually filters on.
+          title: shown === label ? null : label,
           onClick: () => select(state.value === label ? null : label),
         },
-        [el("span", { class: "w-2 h-2 rounded-full shrink-0", style: `background:${color}` }), el("span", {}, label), el("span", { class: "mono text-text-muted" }, count.toLocaleString())]
+        [el("span", { class: "w-2 h-2 rounded-full shrink-0", style: `background:${color}` }), el("span", {}, shown), el("span", { class: "mono text-text-muted" }, count.toLocaleString())]
       );
       buttons.push({ btn, value: label });
       chips.push(btn);
     });
+    if (overflowNote) chips.push(overflowNote);
     return el("div", { class: "flex flex-wrap items-center gap-2" }, chips);
   }
 
@@ -390,7 +429,12 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
 
   const controls = picks.map((pick) => ({
     pick,
-    control: categoricalFilter(pick.field.replace(/_/g, " "), pick.counts, categoricalColorMap(pick.counts.map(([l]) => l))),
+    control: categoricalFilter(
+      FILTER_FIELD_LABELS[pick.field] ?? pick.field.replace(/_/g, " "),
+      shortenSharedPrefix(pick.counts),
+      categoricalColorMap(pick.counts.map(([l]) => l)),
+      pick.omitted ?? 0,
+    ),
   }));
   const primaryPick = picks[0] ?? null;
   const primaryControl = controls[0]?.control ?? null;

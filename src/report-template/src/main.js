@@ -12,7 +12,6 @@ import { renderCriticalHits } from "./modules/critical-hits.js";
 import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
 import { initRouter } from "./modules/router.js";
 import { createLazyViewBuilder } from "./modules/lazy-views.js";
-import { indexFindings } from "./modules/content-viewer.js";
 // Same asset topbar.js renders, so the bundle inlines one copy for both uses.
 import logoUrl from "./assets/forensight-mark.png";
 
@@ -141,6 +140,42 @@ function buildViews(contentPane, lazyViews, { modules, factsByModule, facts, foo
   return viewIds;
 }
 
+const CONTENT_MODULE_ID = "crossplatform.contentextraction";
+
+/**
+ * Registers "Intelligence Summary" as a second sub-artifact of the Document Text module: every
+ * entity/PII/keyword/regex hit that landed IN an extracted document body, in one place.
+ *
+ * Previously this lived only inside a row's click-to-expand panel, which meant an investigator had
+ * to already suspect a file to see what was found in it. As its own view it is the first thing they
+ * can open — and because it is registered as an ordinary sub-artifact, it inherits the whole generic
+ * table for free: full-text search, the filter chips (entity type, confidence tier, match kind are
+ * all high-value facets), the date range, paging, print expansion and CSV/JSON export. A bespoke
+ * stack of summary cards would have looked closer to the in-row panel and been unusable at the 112
+ * hits a single real folder produced.
+ *
+ * Purely a display grouping. The findings keep their own ModuleId, so they still appear under the
+ * analyzer that produced them; nothing is moved, copied out of facts.json, or re-scored.
+ */
+function addIntelligenceSummary(facts, factsByModule) {
+  const contentSubs = factsByModule.get(CONTENT_MODULE_ID);
+  if (!contentSubs) return;
+
+  const contentPaths = new Set();
+  for (const list of contentSubs.values()) {
+    for (const fact of list) {
+      const p = fact.Fields?.path;
+      if (p) contentPaths.add(p);
+    }
+  }
+
+  const hits = facts.filter((f) => {
+    const fields = f.Fields ?? {};
+    return fields.matchKind && fields.path && contentPaths.has(fields.path);
+  });
+  if (hits.length > 0) contentSubs.set("Intelligence Summary", hits);
+}
+
 function renderReport(root, payload) {
   clear(root);
   const facts = Array.isArray(payload.Facts) ? payload.Facts : [];
@@ -150,12 +185,8 @@ function renderReport(root, payload) {
   // small enough not to hit the cap, which is the common case.
   const truncations = Array.isArray(payload.Truncations) ? payload.Truncations : [];
 
-  // Cross-references analyzer findings back to the artifact path they came from, so an expanded
-  // Document Text row can lead with the entities found IN that file. Seeded here, from the whole
-  // fact set, because a sub-module view only ever receives its own sub-artifact's facts.
-  indexFindings(facts);
-
   const factsByModule = groupFacts(facts);
+  addIntelligenceSummary(facts, factsByModule);
   const modules = resolveModules(scanMetadata, factsByModule);
   const subArtifactCount = [...factsByModule.values()].reduce((n, m) => n + m.size, 0);
   const elevationCount = footprintEntries.filter((e) => e.Kind === "Elevation").length;

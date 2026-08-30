@@ -2,9 +2,6 @@
 // generic detail row used to render. What the investigator gets when they expand a Document Text
 // row depends on what the file actually IS:
 //
-//   * anything with entity/PII/keyword/regex hits  -> an Extracted Intelligence Summary FIRST,
-//     before any raw content: what matched, the +/-80 character window around it, and how much the
-//     match is worth believing;
 //   * JSON / XML config                            -> a formatted, syntax-highlighted tree with
 //     credential-shaped keys and their values called out;
 //   * OCR or document text                         -> a sanitized plaintext viewer with a
@@ -36,31 +33,6 @@ export const CONTENT_VIEWER_FIELDS = new Set(["text_content", "hex_preview", "co
  * would light up "monkey", "keyboard" and "keywords" and defeat the point of highlighting at all. */
 const SENSITIVE_KEY_PATTERN = /pass(wd|word|phrase)?|pwd|secret|token|credential|auth|jwt|bearer|(?:^|[^a-z])keys?(?:$|[^a-z])|(?:database|db|conn(?:ection)?)[_-]?(?:url|uri|string|dsn)/i;
 
-// ---- findings index ---------------------------------------------------------------------------
-
-/** path -> findings, built once from the whole fact set. A sub-module view only receives its own
- * sub-artifact's facts, so the analyzer findings that reference those files are not in scope there;
- * main.js seeds this at boot instead. */
-let findingsByPath = new Map();
-
-/** Indexes every analyzer finding (a fact carrying both `matchKind` and `path`) by the artifact path
- * it came from. Called once, from main.js, before any view renders. */
-export function indexFindings(facts) {
-  const index = new Map();
-  for (const fact of facts) {
-    const fields = fact.Fields ?? {};
-    if (!fields.matchKind || !fields.path) continue;
-    const list = index.get(fields.path);
-    if (list) list.push(fact);
-    else index.set(fields.path, [fact]);
-  }
-  findingsByPath = index;
-}
-
-/** Cap on how many hits one row's summary box renders. A file can carry hundreds; the box exists to
- * orient the investigator, and the full set is always in the Critical Hits and Filter Search views. */
-const MAX_SUMMARY_HITS = 40;
-
 // ---- entry point ------------------------------------------------------------------------------
 
 /**
@@ -70,56 +42,11 @@ const MAX_SUMMARY_HITS = 40;
 export function structuredContentView(fact) {
   if (fact.ModuleId !== CONTENT_MODULE_ID) return null;
   const f = fact.Fields ?? {};
-
-  const blocks = [];
-  const summary = intelligenceSummary(f.path);
-  if (summary) blocks.push(summary);
-
+  // The Extracted Intelligence Summary is NOT rendered here — it is its own sub-artifact view under
+  // Document Text (main.js's addIntelligenceSummary), so an investigator sees every hit in the sweep
+  // without having to expand a row they already suspected.
   const body = contentBody(f);
-  if (body) blocks.push(body);
-
-  return blocks.length > 0 ? el("div", { class: "space-y-3 mb-3" }, blocks) : null;
-}
-
-// ---- 1. extracted intelligence summary ---------------------------------------------------------
-
-function intelligenceSummary(path) {
-  const hits = path ? findingsByPath.get(path) : null;
-  if (!hits || hits.length === 0) return null;
-
-  const shown = hits.slice(0, MAX_SUMMARY_HITS);
-  const rows = shown.map((hit) => {
-    const h = hit.Fields ?? {};
-    // entityType is the published (Presidio) name for a PII hit; a keyword/regex/YARA hit has a
-    // list or rule name instead. One of the two is always present.
-    const label = h.entityType ?? h.listName ?? h.ruleName ?? h.matchKind ?? "match";
-    return el("div", { class: "py-1.5 border-b border-border-rest/40 last:border-0" }, [
-      el("div", { class: "flex flex-wrap items-center gap-2" }, [
-        el("span", { class: "text-[10px] font-medium uppercase tracking-[0.5px] px-2 py-0.5 rounded-full bg-bg-tertiary/60 text-accent-cyan" }, label),
-        el("span", { class: "mono text-[13px] text-text-primary break-all" }, h.matchedValue ?? "—"),
-        h.confidenceTier
-          ? el("span", { class: "text-[10px] uppercase tracking-[0.5px] text-text-muted ml-auto" }, h.confidenceTier)
-          : null,
-      ]),
-      h.contextSnippet
-        ? el("div", { class: "mt-1 text-[12px] text-text-secondary/90 break-words" }, h.contextSnippet)
-        : null,
-    ]);
-  });
-
-  if (hits.length > shown.length) {
-    rows.push(el("div", { class: "pt-1.5 text-[11px] text-text-muted" },
-      `${hits.length - shown.length} further hit(s) on this file are not listed here — see Critical Hits or Filter Search for the complete set.`));
-  }
-
-  return el("div", { class: "rounded-md border border-accent-cyan/40 bg-bg-tertiary/20 p-3" }, [
-    el("div", { class: "flex items-center gap-2 mb-2" }, [
-      el("span", { class: "w-1.5 h-1.5 rounded-full bg-accent-cyan" }),
-      el("span", { class: "text-[11px] uppercase tracking-[0.5px] text-accent-cyan font-medium" }, "Extracted Intelligence Summary"),
-      el("span", { class: "text-[11px] text-text-muted ml-auto" }, `${hits.length} hit(s) on this file`),
-    ]),
-    el("div", {}, rows),
-  ]);
+  return body ? el("div", { class: "space-y-3 mb-3" }, [body]) : null;
 }
 
 // ---- 2. body, dispatched by what the file is ----------------------------------------------------

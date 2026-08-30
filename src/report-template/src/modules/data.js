@@ -84,12 +84,26 @@ const DIAGNOSTIC_KEY_PATTERN = /^(extraction_error|truncated|body_trimmed_reason
 // distinct methods (plaintext, ocr-tesseract, pdfpig, ooxml-zip-xml, …), so the 8-value ceiling
 // excluded exactly the field that separates OCR'd text — probabilistic, court-relevant — from text
 // parsed losslessly out of a document. `format` behaves the same way.
-// `directory` is the path facet for the document-extraction view: `path` itself is unique per fact
-// and therefore never qualifies as a category, but "which folder did this come from" is the first
-// cut an investigator makes over a document corpus. `content_class` separates the binary/encrypted
-// bodies from readable text in one click.
-const HIGH_VALUE_FILTER_FIELDS = new Set(["extraction_method", "format", "directory", "content_class", "entityType", "listName", "matchKind"]);
+// `directory` is the PATH facet for the document-extraction view, and the filter bar labels it
+// "path" and shows only the part of each value that differs (see shortenSharedPrefix in
+// facts-table.js). `path` itself cannot be the facet: it is unique per fact, so it never qualifies
+// as a category. `entity_hits` is the "only show files something matched in" cut; `content_class`
+// separates binary/encrypted bodies from readable text.
+const HIGH_VALUE_FILTER_FIELDS = new Set(["directory", "extraction_method", "entity_hits", "format", "content_class", "entityType", "listName", "matchKind", "confidenceTier"]);
+
+/** Filter-bar label for a field whose own name would read wrong as a control. Display only — the
+ * underlying field, the table column and every export are untouched. */
+export const FILTER_FIELD_LABELS = { directory: "path", entity_hits: "entity hits" };
 const HIGH_VALUE_FIELD_MAX_DISTINCT = 24;
+
+// A facet with more distinct values than this is offered as its TOP N BY COUNT rather than dropped.
+// `directory` is the field that forced it: on a fixture it has four values and qualifies outright,
+// but a real sweep of one user's Desktop produced several hundred, so the ceiling above silently
+// removed exactly the facet an investigator asked for. Rendering all of them is not an option — a
+// wall of several hundred chips is not a control — so the busiest folders become chips and the rest
+// stay reachable through search. The chip row states the count it is not showing; a filter that
+// quietly covers part of the data would be worse than no filter.
+const TOP_VALUE_CHIPS = 15;
 
 /** Every field key that appears on any of `facts`, in first-seen
  * (field-declaration) order — the same walk facts-table.js's column headers
@@ -135,9 +149,15 @@ export function qualifyingCategoricalFields(facts, max = Infinity) {
       nonEmpty += 1;
       counts.set(value, (counts.get(value) ?? 0) + 1);
     }
-    const ceiling = HIGH_VALUE_FILTER_FIELDS.has(col) ? HIGH_VALUE_FIELD_MAX_DISTINCT : 8;
-    if (counts.size >= 2 && counts.size <= ceiling && counts.size < nonEmpty) {
-      out.push({ field: col, counts: [...counts.entries()].sort((a, b) => b[1] - a[1]) });
+    const highValue = HIGH_VALUE_FILTER_FIELDS.has(col);
+    const ceiling = highValue ? HIGH_VALUE_FIELD_MAX_DISTINCT : 8;
+    if (counts.size < 2 || counts.size >= nonEmpty) continue;
+
+    const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    if (counts.size <= ceiling) {
+      out.push({ field: col, counts: sorted });
+    } else if (highValue) {
+      out.push({ field: col, counts: sorted.slice(0, TOP_VALUE_CHIPS), omitted: counts.size - TOP_VALUE_CHIPS });
     }
   }
   return out;
