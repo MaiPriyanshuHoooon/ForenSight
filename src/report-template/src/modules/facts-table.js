@@ -104,33 +104,6 @@ function detailRow(fact, columns, colspan) {
  * sync). `includeAll` adds a reset chip — the strip's own copy skips it
  * (nothing to reset from inside an at-a-glance summary), the filter bar's
  * copy always has one. */
-/** Chip labels for a set of full filesystem paths, trimmed to the part that actually differs.
- *
- * Every document in one sweep shares a long absolute prefix
- * ("/Users/x/Desktop/me/Stolen memories/Feelings"), so the chips rendered as a row of identical
- * strings with the distinguishing tail cut off by the chip width — unreadable as a control. This
- * strips the longest shared leading PATH SEGMENT run and shows the rest.
- *
- * DISPLAY ONLY. Each entry keeps its full original value, which is what the filter compares
- * against, what the table column shows and what every export writes — a report is evidence, and the
- * path in it is never abbreviated. Values that are not paths, or that share no prefix, are returned
- * untouched. */
-function shortenSharedPrefix(countsDesc) {
-  const labels = countsDesc.map(([label]) => String(label));
-  if (labels.length < 2 || !labels.every((l) => l.includes("/") || l.includes("\\"))) return countsDesc;
-
-  const split = labels.map((l) => l.split(/[/\\]/));
-  let shared = 0;
-  while (split.every((parts) => parts.length > shared + 1 && parts[shared] === split[0][shared])) shared += 1;
-  if (shared === 0) return countsDesc;
-
-  return countsDesc.map(([label, count]) => {
-    const tail = String(label).split(/[/\\]/).slice(shared).join("/");
-    // `display` is what the chip renders; `label` stays the real value the filter matches on.
-    return Object.assign([label, count], { display: tail.length > 0 ? tail : String(label) });
-  });
-}
-
 function categoricalFilter(fieldLabel, countsDesc, colorMap, omitted = 0) {
   const state = { value: null };
   const buttons = [];
@@ -431,7 +404,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
     pick,
     control: categoricalFilter(
       FILTER_FIELD_LABELS[pick.field] ?? pick.field.replace(/_/g, " "),
-      shortenSharedPrefix(pick.counts),
+      pick.counts,
       categoricalColorMap(pick.counts.map(([l]) => l)),
       pick.omitted ?? 0,
     ),

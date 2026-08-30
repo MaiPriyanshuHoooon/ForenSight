@@ -1,0 +1,148 @@
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Common;
+
+/// <summary>
+/// The high-value document locations Content Extraction sweeps when the operator points
+/// <c>--target</c> at a user's HOME rather than at one specific folder.
+///
+/// Why this exists. Pointing the module at a whole home directory and letting it walk everything is
+/// the wrong shape twice over: it is enormously slow (a real macOS home is mostly
+/// <c>~/Library</c> caches, application support and package trees, none of which hold user
+/// documents), and the handful of files that matter drown in the result. Every tier-one triage tool
+/// solves this the same way — by scoping to where user material actually lives — so this is the
+/// "targeted enumeration, never a full-disk crawl" rule (CLAUDE.md) applied to the document sweep.
+///
+/// Two things keep it honest rather than a silent narrowing:
+///   * it only applies when the target IS a home directory. An operator who points --target at a
+///     specific folder gets exactly that folder walked, unchanged;
+///   * every root swept, and the fact that the rest of the home was NOT swept, is written to the
+///     footprint log, so an examiner reading the report can see the scope that was actually used.
+///
+/// Paths are resolved through <see cref="Environment.SpecialFolder"/> wherever the platform defines
+/// one, never hardcoded (CLAUDE.md §"No hardcoded absolute paths"), so the same list maps correctly
+/// on Windows, macOS and Linux. A root that does not exist on the host is skipped silently — that is
+/// a normal shape, not an error.
+/// </summary>
+internal static class DocumentRoots
+{
+    /// <summary>Folder names under a home that hold user documents but have no SpecialFolder on
+    /// every platform. Resolved as <c>home/&lt;name&gt;</c> and skipped when absent.</summary>
+    private static readonly string[] HomeRelativeRoots =
+    {
+        "Downloads",
+        "Desktop",
+        "Documents",
+        "Pictures",
+        // Cloud-sync roots. These are where a suspect's material increasingly lives, and they are
+        // ordinary directories on disk once the client has synced them. iCloud Drive is under
+        // Library on macOS, which the rest of this list deliberately avoids — it is named
+        // explicitly below rather than by walking Library.
+        "Dropbox",
+        "OneDrive",
+        "Google Drive",
+        "Nextcloud",
+        "Sync",
+    };
+
+    /// <summary>macOS puts iCloud Drive inside Library, which is otherwise excluded wholesale.</summary>
+    private const string MacICloudDriveRelative = "Library/Mobile Documents/com~apple~CloudDocs";
+
+    /// <summary>Roots whose on-disk folder name is not the name anyone calls them. Only the report's
+    /// filter LABEL is affected; the fact's own <c>path</c> keeps the real directory, so nothing an
+    /// examiner has to cite is renamed.</summary>
+    private static readonly Dictionary<string, string> FriendlyNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["com~apple~CloudDocs"] = "iCloud Drive",
+    };
+
+    /// <summary>
+    /// True when <paramref name="targetPath"/> is a user home directory — the signal that the
+    /// operator meant "sweep this user's material", not "walk every byte under this path".
+    /// </summary>
+    public static bool IsHomeDirectory(string targetPath, CollectionContext context)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath) || !Directory.Exists(targetPath))
+            return false;
+
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetPath));
+        foreach (var home in BrowserHomes.ResolveHomeDirectories("crossplatform.contentextraction", context))
+        {
+            if (string.Equals(full, Path.TrimEndingDirectorySeparator(Path.GetFullPath(home)), StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The document roots to sweep under <paramref name="home"/>, in the order an investigator
+    /// cares about them (most recently acquired material first). Only roots that exist are returned.
+    /// </summary>
+    public static IReadOnlyList<string> Resolve(string home)
+    {
+        var roots = new List<string>();
+
+        void Add(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+                return;
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            if (!roots.Any(r => string.Equals(r, full, StringComparison.OrdinalIgnoreCase)))
+                roots.Add(full);
+        }
+
+        // SpecialFolder first where the platform defines one — a redirected Documents folder (a
+        // Windows roaming profile, a relocated home) resolves correctly, which home/"Documents"
+        // would not.
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures));
+
+        foreach (var name in HomeRelativeRoots)
+            Add(Path.Combine(home, name));
+
+        if (OperatingSystem.IsMacOS())
+            Add(Path.Combine(home, MacICloudDriveRelative));
+
+        return roots;
+    }
+
+    /// <summary>
+    /// The label an investigator filters by: which document root a file came from ("Downloads",
+    /// "Desktop"). The report's path facet is built on this rather than on the full directory,
+    /// because a real sweep produces several hundred distinct directories and a chip row of several
+    /// hundred long absolute paths is not a control — see the report's PATH filter.
+    ///
+    /// Falls back to the sweep root's own folder name when the operator targeted one specific
+    /// folder, so the field is always populated and always means the same thing: the top of the
+    /// tree this file was found under.
+    /// </summary>
+    public static string LabelFor(string filePath, IReadOnlyList<string> sweepRoots)
+    {
+        foreach (var root in sweepRoots)
+        {
+            if (filePath.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(filePath, root, StringComparison.OrdinalIgnoreCase))
+            {
+                var name = Path.GetFileName(root);
+                return string.IsNullOrEmpty(name) ? root : FriendlyNames.GetValueOrDefault(name, name);
+            }
+        }
+        return "(other)";
+    }
+
+    /// <summary>Footprint disclosure for a home-scoped sweep — states the scope that was used AND,
+    /// explicitly, that the rest of the home was not walked. A narrowed scope an examiner cannot
+    /// see is the failure mode this exists to prevent.</summary>
+    public static void Disclose(string moduleId, string home, IReadOnlyList<string> roots, CollectionContext context)
+    {
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Content Extraction: --target '{home}' is a user HOME directory, so the sweep was scoped to the " +
+            $"{roots.Count} high-value document root(s) that exist on this host — {string.Join(", ", roots)}. " +
+            "EVERYTHING ELSE UNDER THE HOME WAS NOT CONTENT-EXTRACTED, including ~/Library (caches, application " +
+            "support, containers) and any project/source tree outside those roots. This is a deliberate scope, " +
+            "not a failure: a whole-home walk is dominated by application data that holds no user documents. " +
+            "To content-extract a directory outside this list, point --target at it directly and the whole of " +
+            "that directory is walked instead.");
+    }
+}

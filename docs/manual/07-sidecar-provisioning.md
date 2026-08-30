@@ -286,3 +286,10 @@ compatibility.
 | RAM capture | `acquirers/` + valid signed manifest | Acquirer name and version |
 | MAC vendor lookup | `oui/oui.csv` | Load entry |
 | Custom templates | `templates/triage_profile.json` | Resolved template id |
+| **OCR of images / scanned PDFs** | `ocr/tesseract(.exe)` **per OS+arch** and `ocr/tessdata/*.traineddata` | tesseract binary named with SHA-256, plus the detected language list |
+
+> The OCR row is the one that fails invisibly. With no `ocr/tesseract` the scan still succeeds and
+> still exits 0 — every image simply records *"tesseract/tessdata not provisioned on sidecar"* and
+> produces no text, which reads exactly like "there was nothing in these images". See
+> `docs/manual/11-bundling-tesseract.md`, and `docs/manual/14-release-packaging.md` for the
+> ship-day checklist that covers this and every other per-OS component.

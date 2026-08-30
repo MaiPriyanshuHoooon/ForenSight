@@ -109,7 +109,19 @@ public sealed class ContentExtractionModule : ICollectorModule
 
         try
         {
-            var candidates = EnumerateCandidates(context.TargetPath, context.Footprint, Id);
+            // A home directory means "sweep this user's material" — the curated document roots —
+            // rather than "walk every byte under here", which on a real home is dominated by
+            // ~/Library caches that hold no user documents. Any other target is walked exactly as
+            // given. Both shapes are disclosed.
+            var sweepRoots = DocumentRoots.IsHomeDirectory(context.TargetPath, context)
+                ? DocumentRoots.Resolve(context.TargetPath)
+                : new[] { context.TargetPath };
+            if (sweepRoots.Count != 1 || !ReferenceEquals(sweepRoots[0], context.TargetPath))
+                DocumentRoots.Disclose(Id, context.TargetPath, sweepRoots, context);
+
+            var candidates = new List<string>();
+            foreach (var root in sweepRoots)
+                candidates.AddRange(EnumerateCandidates(root, context.Footprint, Id));
 
             var facts = new ConcurrentBag<Fact>();
             await Parallel.ForEachAsync(candidates,
@@ -124,8 +136,12 @@ public sealed class ContentExtractionModule : ICollectorModule
                     {
                         var fileFacts = await ExtractWithDeadlineAsync(Id, path, PerFileExtractionDeadline, context.Footprint,
                             innerCt => ContentExtraction.ExtractAsync(Id, path, context, scratchDir, depth: 0, containerPath: null, innerCt), ct);
+                        // Which document root this file came from, stamped once here rather than
+                        // threaded through all seventeen BuildFact call sites — the module is the
+                        // only layer that knows the sweep roots, and the label is pure provenance
+                        // that no extractor needs.
                         foreach (var fact in fileFacts)
-                            facts.Add(fact);
+                            facts.Add(WithSourceRoot(fact, sweepRoots));
                         if (fileFacts.Count > 0)
                             context.Progress.ReportItems(1);
                     }
@@ -144,6 +160,21 @@ public sealed class ContentExtractionModule : ICollectorModule
             // materialization must never survive past this module's own run).
             PurgeScratchDir(scratchDir, context.Footprint, Id);
         }
+    }
+
+    /// <summary>The document root a fact's file was found under ("Downloads", "Desktop") — the
+    /// report's PATH filter is built on this, because a real sweep produces several hundred distinct
+    /// directories and a chip row of several hundred long absolute paths is not a control. The full
+    /// path is untouched and stays the fact's own <c>path</c> field.</summary>
+    private static Fact WithSourceRoot(Fact fact, IReadOnlyList<string> sweepRoots)
+    {
+        if (!fact.Fields.TryGetValue("path", out var path) || string.IsNullOrWhiteSpace(path))
+            return fact;
+        var fields = new Dictionary<string, string?>(fact.Fields, StringComparer.Ordinal)
+        {
+            ["source_root"] = DocumentRoots.LabelFor(path, sweepRoots),
+        };
+        return fact with { Fields = fields };
     }
 
     /// <summary>

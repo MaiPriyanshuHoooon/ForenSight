@@ -84,16 +84,24 @@ const DIAGNOSTIC_KEY_PATTERN = /^(extraction_error|truncated|body_trimmed_reason
 // distinct methods (plaintext, ocr-tesseract, pdfpig, ooxml-zip-xml, …), so the 8-value ceiling
 // excluded exactly the field that separates OCR'd text — probabilistic, court-relevant — from text
 // parsed losslessly out of a document. `format` behaves the same way.
-// `directory` is the PATH facet for the document-extraction view, and the filter bar labels it
-// "path" and shows only the part of each value that differs (see shortenSharedPrefix in
-// facts-table.js). `path` itself cannot be the facet: it is unique per fact, so it never qualifies
-// as a category. `entity_hits` is the "only show files something matched in" cut; `content_class`
-// separates binary/encrypted bodies from readable text.
-const HIGH_VALUE_FILTER_FIELDS = new Set(["directory", "extraction_method", "entity_hits", "format", "content_class", "entityType", "listName", "matchKind", "confidenceTier"]);
+// `source_root` is the PATH facet, labelled "path" in the bar: the document root a file was found
+// under ("Downloads", "Desktop"). `path` itself cannot be the facet — it is unique per fact, so it
+// never qualifies as a category — and `directory` is no better in practice: a real sweep of one
+// user produced several hundred distinct directories, and a chip row of several hundred long
+// absolute paths is clutter, not a control. The root is the cut an investigator actually makes.
+// `entity_hits` is the "only show files something matched in" cut; `checksumValid` splits a
+// deterministically-validated identifier (a Verhoeff-valid Aadhaar, a Luhn-valid card) from one
+// matched on shape alone, which is the difference between a lead and a confirmed value.
+const HIGH_VALUE_FILTER_FIELDS = new Set(["source_root", "extraction_method", "entity_hits", "format", "content_class", "entityType", "checksumValid", "listName", "matchKind", "confidenceTier"]);
 
 /** Filter-bar label for a field whose own name would read wrong as a control. Display only — the
  * underlying field, the table column and every export are untouched. */
-export const FILTER_FIELD_LABELS = { directory: "path", entity_hits: "entity hits" };
+export const FILTER_FIELD_LABELS = {
+  source_root: "path",
+  entity_hits: "entity hits",
+  entityType: "entity",
+  checksumValid: "checksum validated",
+};
 const HIGH_VALUE_FIELD_MAX_DISTINCT = 24;
 
 // A facet with more distinct values than this is offered as its TOP N BY COUNT rather than dropped.
