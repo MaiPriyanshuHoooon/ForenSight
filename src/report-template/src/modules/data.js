@@ -377,7 +377,7 @@ export function factsBySubArtifactGrouped(facts, modules, factsByModule) {
  * real `Fact.Severity` 4-tier enum via theme.js's `severityTier` (falling
  * back to its Classification-based heuristic for collector-only facts),
  * instead of the old binary Classification-only mapping that always read
- * Medium/Critical as 0. `CriticalCsam`/`CriticalFde`/`CriticalIoc` all count
+ * Medium/Critical as 0. `CriticalFde`/`CriticalIoc` both count
  * toward the single "Critical" UI tier (Fact.cs's own doc comment — three
  * finding CLASSES on one tier, not a fifth), never split further. */
 /** Per-module breakdown of the real severity tier, for the severity-mix

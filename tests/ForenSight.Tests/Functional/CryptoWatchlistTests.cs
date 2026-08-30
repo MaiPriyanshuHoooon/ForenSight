@@ -85,7 +85,7 @@ public sealed class CryptoWatchlistTests
     [Fact]
     public void Severity_never_reaches_a_reserved_critical_tier()
     {
-        // The Critical severities mean CSAM / FDE / live-IoC specifically and drive report and
+        // The Critical severities mean FDE / live-IoC specifically and drive report and
         // licence behaviour. A watchlist file must not be able to borrow one.
         using var sidecar = new TempDirectory();
         var watchlist = Load(sidecar, "aggressive.critical.txt", GenesisBtc + "\n");

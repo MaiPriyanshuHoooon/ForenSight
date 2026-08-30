@@ -31,8 +31,8 @@ internal static class DevProvisioning
     public const string ManifestSigFile = AcquirerManifest.SignatureResourceName_Bare;  // its Ed25519 signature
 
     /// <summary>The default entitlement table: every shipped collector id, tiered. FULL unlocks all;
-    /// le_only_modules is the latent CSAM (§7) gate authority (Q6) — not built, but the registry gate
-    /// is wired to read it.</summary>
+    /// le_only_modules is the latent LE-only gate authority (Q6) — it currently names nothing, but
+    /// the registry gate is wired to read it.</summary>
     public static EntitlementTable DefaultTable()
     {
         var basic = new List<string> { "crossplatform.osmetrics", "crossplatform.filecategory" };
@@ -92,7 +92,7 @@ internal static class DevProvisioning
                 ["STANDARD"] = standard,
                 ["FULL"] = full,
             },
-            LeOnlyModules: new List<string> { "crossplatform.csam" });
+            LeOnlyModules: new List<string>());
     }
 
     /// <summary>Generate a fresh provisioning bundle + the two embeddable artifacts (public key +

@@ -12,10 +12,9 @@ import { severityBadge, severityTier } from "./theme.js";
 // Qualifying set is Severity ∈ {High, CriticalFde, CriticalIoc}, resolved via
 // theme.js's severityTier (the SAME tier-resolution helper the A1 fix built,
 // reused rather than duplicating the fallback chain a third time): tier
-// "critical" already collapses CriticalCsam/CriticalFde/CriticalIoc onto one
+// "critical" already collapses CriticalFde/CriticalIoc onto one
 // UI bucket (Fact.cs's own doc comment — three finding CLASSES on one tier),
-// and since CriticalCsam is a reserved tier no analyzer ever emits (§0), that
-// bucket IS exactly {CriticalFde, CriticalIoc} in practice. Tier "high" is
+// so that bucket IS exactly {CriticalFde, CriticalIoc}. Tier "high" is
 // real Severity:"High" facts, plus severityTier's own conservative fallback
 // for a legacy ThreatAnomaly fact with no Severity at all — the same
 // "surface it" behavior applied everywhere else that reads severity, not a

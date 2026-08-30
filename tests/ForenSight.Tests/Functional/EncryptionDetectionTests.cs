@@ -252,7 +252,7 @@ public sealed class EncryptionDetectionTests
     // ---- severity layer: state -> tier lookup ------------------------------------------------
 
     [Fact]
-    public async Task SeverityAnalyzer_maps_states_to_tiers_and_never_emits_CriticalCsam()
+    public async Task SeverityAnalyzer_maps_states_to_tiers()
     {
         var facts = new List<Fact>
         {
@@ -273,7 +273,6 @@ public sealed class EncryptionDetectionTests
         Assert.Equal(2, findings.Count(f => f.Severity == Severity.High)); // EFS + encrypted archive
         var container = Assert.Single(findings, f => f.Severity == Severity.Medium);
         Assert.Contains("not confirmable", container.SubArtifact);
-        Assert.All(findings, f => Assert.NotEqual(Severity.CriticalCsam, f.Severity));
     }
 
     // ---- runtime OS gating -------------------------------------------------------------------
@@ -454,7 +453,6 @@ public sealed class EncryptionDetectionTests
         Assert.Equal("\"Low\"", JsonSerializer.Serialize(Severity.Low));
         Assert.Equal("\"Medium\"", JsonSerializer.Serialize(Severity.Medium));
         Assert.Equal("\"High\"", JsonSerializer.Serialize(Severity.High));
-        Assert.Equal("\"CriticalCsam\"", JsonSerializer.Serialize(Severity.CriticalCsam));
         Assert.Equal("\"CriticalFde\"", JsonSerializer.Serialize(Severity.CriticalFde));
     }
 

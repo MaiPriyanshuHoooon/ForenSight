@@ -19,7 +19,7 @@ namespace ForenSight.Modules.Analyzers;
 /// target, never the network). Severity: keyword/regex hit -> Medium; PII -> Medium, promoted to
 /// High only after Step-2 checksum validation; known-bad hash hit -> per-set default (High
 /// unless overridden); YARA rule hit -> High; known-good hash hit -> suppression, no finding.
-/// Critical (CSAM) is never emitted here (§0.3) — reserved for the separately gated CSAM module.
+/// Critical is never emitted here (§0.3) — CriticalFde and CriticalIoc belong to their own analyzers.
 /// </summary>
 public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
 {

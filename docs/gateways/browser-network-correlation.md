@@ -347,7 +347,7 @@ Guardrails, none negotiable:
 3. **Emit only on a covering interval.** No nearest-neighbour, no ±N-minute fallback, no "closest
    match". A timestamp not covered by a recorded session produces **no fact**.
 4. **Severity stays `Low`, or none at all** (open question Q3). This is context, not a threat signal.
-   `CriticalIoc`/`CriticalFde`/`CriticalCsam` are reserved and unreachable from here.
+   `CriticalIoc`/`CriticalFde` are reserved and unreachable from here.
 5. **Every fact carries its confidence band and its source event ids**, so an examiner can go back to
    the 8001/8003 pair or the journald line that produced it.
 6. **The report view is a two-track timeline, not a verdict column.** Network sessions on one track,

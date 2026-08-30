@@ -21,7 +21,7 @@ public static class LiveFactConverters
     public static readonly FuncValueConverter<Severity?, bool> IsHigh = new(s => Tier(s) == "high");
     public static readonly FuncValueConverter<Severity?, bool> IsCritical = new(s => Tier(s) == "critical");
 
-    /// <summary>Badge text — "Low"/"Medium"/"High"/"Critical · CSAM|FDE|IOC", or an em dash for a
+    /// <summary>Badge text — "Low"/"Medium"/"High"/"Critical · FDE|IOC", or an em dash for a
     /// collector-only fact that has no severity yet (Fact.Severity stays null until an analyzer scores it).</summary>
     public static readonly FuncValueConverter<Severity?, string> Label =
         new(s => SeverityTier.Map(s?.ToString()).Label ?? "—");

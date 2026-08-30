@@ -31,8 +31,8 @@ appears automatically — nothing is hardcoded.
 | High | Confirmed — checksum-validated identifier, known-bad hash, YARA hit |
 | Critical | Immediate attention |
 
-Critical carries three separable classes on the same tier: **Critical-CSAM**, **Critical-FDE**,
-**Critical-IoC**. Same colour, distinguishable in the tables and charts.
+Critical carries two separable classes on the same tier: **Critical-FDE** and **Critical-IoC**.
+Same colour, distinguishable in the tables and charts.
 
 **Medium versus High is always a checksum, never a heuristic.** A 16-digit run that looks like a card
 is Medium; the same run passing Luhn *and* carrying a real issuer prefix is High. Bitcoin addresses

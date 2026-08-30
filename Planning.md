@@ -47,7 +47,7 @@ flowchart TD
     G --> H["Collector Layer: Windows / macOS / Linux / Cross-Platform modules"]
     H --> I["Raw read-only access to target system"]
     H --> J["In-memory store (temp SQLite)"]
-    J --> K["Analyzer Layer: correlation, scoring, regex/PII, CSAM hash-match"]
+    J --> K["Analyzer Layer: correlation, scoring, regex/PII, known-hash match"]
     K --> L["Report Generator (Scriban/RazorLight templating)"]
     L --> M["Self-contained static HTML report + linked binary artifacts"]
     M --> N["Investigator opens report in browser"]
@@ -90,7 +90,6 @@ flowchart TB
         subgraph ANALYZE["Analysis Layer"]
             CORR["Correlation / Scoring Rules"]
             REGEXA["Regex / PII Engine"]
-            CSAMA["CSAM Hash-Match (LE-gated, external hash DB)"]
         end
 
         subgraph REPORT["Reporting Layer"]
@@ -111,8 +110,8 @@ flowchart TB
     WINM & MACM & LINM --> T1
     XPM --> T2 & T3
     WINM & MACM & LINM & XPM --> MEM
-    MEM --> CORR & REGEXA & CSAMA
-    CORR & REGEXA & CSAMA --> RGEN
+    MEM --> CORR & REGEXA
+    CORR & REGEXA --> RGEN
     WINM & MACM & LINM & XPM --> PROG --> GUI
     RGEN --> HTMLOUT --> REPORTFOLDER
 ```
@@ -138,7 +137,7 @@ sequenceDiagram
     Tgt-->>Col: Artifact data
     Col->>GUI: Stream progress + live hit counts
     Col->>Ana: Pass structured facts
-    Ana->>Ana: Correlate, score, regex/PII match, CSAM hash-match
+    Ana->>Ana: Correlate, score, regex/PII match, known-hash match
     Ana->>Rep: Flagged findings
     Rep->>Rep: Render static HTML dashboard (Tailwind + Chart.js, vendored)
     Rep-->>GUI: Report ready
@@ -243,14 +242,7 @@ Cryptocurrency wallet files · cloud sync folders (OneDrive/Dropbox/GDrive/iClou
 Text parsing, customized keywords, and user-defined search terms across documents and config files.
 
 ### 📁 Hash Matching (parent)
-Signature logic (MD5/SHA256) matching files against illicit/contraband hash databases. (Outrider uses a proprietary MAG24-class algorithm — ours uses standard MD5/SHA256 + fuzzy block-hashing; see §7.1.)
-
-### 📁 CSAM / Illicit Content Detection (parent) — **LE-only, access-gated**
-- Filename/keyword matching (incl. imported NCMEC CyberTip keywords)
-- **Exact hash-matching against official LE hash DBs** (NCMEC, Project VIC/VICS, CAID) via in-memory `MD5`/`SHA256` compared to a pre-loaded local SQLite hash DB
-- **Fuzzy matching** via block-hashing (PhotoDNA-class or a custom Locality-Sensitive Hashing variant) to catch altered/fragmented files
-- Thumbnail generation for hits via **SixLabors.ImageSharp** (memory buffers only, generated lazily *only* when flagged — no host UI hooks), with show/hide toggle in report
-- **Hard constraint:** only activates for verified LE license tier; integrates only with externally-supplied, pre-vetted hash lists obtained through official channels — never build, scrape, or independently source a CSAM hash DB.
+Signature logic (MD5/SHA256) matching files against operator-supplied known-bad hash sets. (Outrider uses a proprietary MAG24-class algorithm — ours uses standard MD5/SHA256 with a file-size prefilter.)
 
 ### 📁 Live System Artifacts & IoC Radar (parent) — live system only
 - RAM capture → binary file (see §8 per-OS memory strategy — each OS gated separately)
@@ -359,7 +351,7 @@ Database / local storage (shared):  SQLite, in-memory / temp-scoped only —
 - **Rule:** never load Tailwind or Chart.js from a CDN in the shipped report — everything inlined so the report opens fully offline. (Tailwind's standalone CLI compiles the static CSS at build time; no Node needed at runtime on the target.)
 
 ### 12.2 Report Layout
-Left vertical nav listing each parent module with child sub-artifacts nested underneath; main panel leads with summary charts/graphs (hit counts per category, activity timeline, encryption/CSAM flags front-and-center); scrollable per-module detail sections below.
+Left vertical nav listing each parent module with child sub-artifacts nested underneath; main panel leads with summary charts/graphs (hit counts per category, activity timeline, encryption flags front-and-center); scrollable per-module detail sections below.
 
 ---
 
@@ -405,7 +397,7 @@ Post-compile self-hashing (SHA-256): at launch the binary reads its own file, co
 Evaluate whether portable-media fingerprinting + offline asymmetric verification + native self-integrity checks fulfills professional secure-deployment goals; identify edge cases (**system-clock manipulation**, environment spoofing) and how air-gapped enterprise apps mitigate them; propose refinements if a more secure approach exists; then STOP for approval.
 
 ### 15.4 Recommendation Context
-Skip a separate physical dongle (works against the "one USB, plug and go" goal); the USB-bound fingerprint *is* the dongle. Validation must work fully offline in the field; embed the public key, verify signature locally, require network only for periodic re-activation/renewal at the lab. Model renewal on the industry-standard annual term. A dedicated **Licensing tab** in the GUI shows: status (active/expired), unlocked feature tier (e.g. whether CSAM hash-matching is enabled for verified LE), expiry date, bound device fingerprint, and an activation-key entry/renewal field.
+Skip a separate physical dongle (works against the "one USB, plug and go" goal); the USB-bound fingerprint *is* the dongle. Validation must work fully offline in the field; embed the public key, verify signature locally, require network only for periodic re-activation/renewal at the lab. Model renewal on the industry-standard annual term. A dedicated **Licensing tab** in the GUI shows: status (active/expired), unlocked feature tier, expiry date, bound device fingerprint, and an activation-key entry/renewal field.
 
 ---
 
@@ -426,8 +418,6 @@ Track our coverage against Outrider feature-by-feature (fill status as modules a
 
 | Outrider Feature | Our Module | Status |
 |---|---|---|
-| Illicit content / CSAM detection (hash, keyword, known apps) | CSAM / Illicit Content Detection (§7) | ☐ |
-| Fuzzy/altered-image matching | CSAM fuzzy block-hashing (§7) | ☐ |
 | Ultra-fast scan (500 GB in minutes) | Targeted enumeration + parallelism (§7.1) | ☐ |
 | Critical Hits UI + thumbnail previews | Report dashboard + ImageSharp thumbnails | ☐ |
 | Encrypted volume detection (BitLocker/FileVault/VeraCrypt/PGP) | Encryption Detection (§9) | ☐ |

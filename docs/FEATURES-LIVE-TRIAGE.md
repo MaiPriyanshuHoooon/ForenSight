@@ -559,7 +559,7 @@ the report because it extracts a genuine secret.
 
 `analyzers.encryption` is the severity half — the collector emits neutral state, the analyzer maps
 it. `Active Full-Disk Encryption` maps to **Critical-FDE**, a distinct finding class on the same
-fourth UI tier as Critical-CSAM, never a fifth tier.
+fourth UI tier as Critical-IoC, never a fifth tier.
 
 ---
 
@@ -1193,7 +1193,7 @@ classes with their own headings.
   and cannot lower it, so the verdict describes only what was examined.
 - When nothing qualifies, no fact is emitted and the footprint says explicitly that this is not a
   clean bill of health.
-- Severity ceiling is **High** — the Critical tiers mean CSAM / FDE / live-IoC specifically.
+- Severity ceiling is **High** — the Critical tiers mean FDE / live-IoC specifically.
 
 ### Works with
 

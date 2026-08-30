@@ -379,7 +379,7 @@ Four fixed tiers, used identically in badges, chart segments and table flags.
 | **Low** | Contextual | Baseline system facts |
 | **Medium** | Notable, unverified | Keyword hit, regex hit, PII shape match, entropy container heuristic |
 | **High** | Confirmed | Checksum-validated identifier, known-bad hash, YARA hit, EFS/encrypted archive, posture ceiling |
-| **Critical** | Immediate operator attention | Three separable classes on one tier: `CriticalCsam` (reserved, LE-gated), `CriticalFde` (active FDE / running encryptor), `CriticalIoc` (known-bad image running, or an ESTABLISHED socket to a known-bad endpoint) |
+| **Critical** | Immediate operator attention | Two separable classes on one tier: `CriticalFde` (active FDE / running encryptor) and `CriticalIoc` (known-bad image running, or an ESTABLISHED socket to a known-bad endpoint) |
 
 Medium→High promotion is **always** a checksum, never a heuristic. An all-lowercase Ethereum address
 carries no checksum information and correctly stays Medium — that is an accurate statement of what is
@@ -422,4 +422,3 @@ its own limits is not usable as evidence.
 | Rotated logs | Only the current file is read; `.1`/`.gz` siblings are not walked, and that is disclosed |
 | Entropy container promotion | Promoting Medium→High needs a chi-squared discriminator that is not implemented, so the verbatim label says so |
 | `4688` command lines | Audit-policy dependent; a blank column is disclosed as such rather than read as "nothing ran" |
-| CSAM hash matching | Separately gated, LE-verified-licence only; `CriticalCsam` is reserved and no other analyzer may emit it |

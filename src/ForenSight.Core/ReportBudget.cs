@@ -20,7 +20,7 @@ public sealed record FactTruncation(string ModuleId, string SubArtifact, int Car
 /// the report pages through them. What makes this defensible rather than dangerous is the ORDER:
 ///
 ///   1. **The evidentiary floor, absolute** — every fact an analyzer scored Medium or above, and every
-///      Critical class (CSAM/FDE/IoC), is carried REGARDLESS of the cap. The budget can only ever drop
+///      Critical class (FDE/IoC), is carried REGARDLESS of the cap. The budget can only ever drop
 ///      unflagged, Low/unscored facts. A finding can never be trimmed out of the exhibit.
 ///   2. Then unclassified Low/unscored facts.
 ///   3. Then facts the Gateway #19 noise classifier tagged (`noise_class`), last — they are the ones
@@ -280,7 +280,7 @@ public static class ReportBudget
         return $"Report volume budget (Gateway #19): {dropped} fact(s) across {truncations.Count} sub-artifact(s) " +
                $"are NOT inlined in report.html, which carries at most {cap} per sub-artifact ({detail}). " +
                "EVERY omitted fact is in facts.json in this same folder, complete and unmodified. Facts an " +
-               "analyzer scored Medium or above — and every Critical CSAM/FDE/IoC finding — are exempt from the " +
+               "analyzer scored Medium or above — and every Critical FDE/IoC finding — are exempt from the " +
                "cap and are ALL present regardless of it; only unflagged facts can be omitted. Each trimmed " +
                "table states its own carried/total counts on the page. Where a table is fed by several " +
                "sources (e.g. more than one browser), the budget is split fairly across them — every source " +

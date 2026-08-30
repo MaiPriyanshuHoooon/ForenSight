@@ -124,7 +124,7 @@ var reportCapOption = new Option<int?>("--report-fact-cap")
 {
     Description = "Facts per sub-artifact inlined into report.html (default 5000, 0 = unlimited). " +
                   "The cap exists because a full-system scan produced a 177 MB report no browser could " +
-                  "open. Facts scored Medium or above — and every Critical CSAM/FDE/IoC finding — are " +
+                  "open. Facts scored Medium or above — and every Critical FDE/IoC finding — are " +
                   "EXEMPT and always carried. facts.json is never capped.",
 };
 var screenshotOption = new Option<bool>("--screenshot")
@@ -562,7 +562,7 @@ licenseStatusCommand.SetAction(async (parseResult, ct) =>
         Console.WriteLine($"  reason                : {d.FailureReason}");
     Console.WriteLine($"  licensee              : {d.Licensee ?? "—"}");
     Console.WriteLine($"  feature tier          : {d.Tier ?? "—"}");
-    Console.WriteLine($"  LE-verified (CSAM)    : {d.LeVerified}");
+    Console.WriteLine($"  LE-verified           : {d.LeVerified}");
     Console.WriteLine($"  issued / expires      : {d.IssueUtc:u}  /  {d.ExpiryUtc:u}");
     Console.WriteLine($"  bound fingerprint     : {d.BoundFingerprint ?? "—"}");
     Console.WriteLine($"  clock rollback        : {(d.ClockRollbackSuspected ? "SUSPECTED" : "no")}");
@@ -632,7 +632,7 @@ licenseCommand.Subcommands.Add(resealCommand);
 var issueBundleOption = new Option<string>("--provisioning") { Description = "The dev-provisioning.json bundle from keygen-dev.", Required = true };
 var issueOutputOption = new Option<string>("--output") { Description = "Path to write the signed licence file.", Required = true };
 var issueTierOption = new Option<string>("--tier") { Description = "Feature tier (BASIC / STANDARD / FULL). Default FULL.", DefaultValueFactory = _ => "FULL" };
-var issueLeOption = new Option<bool>("--le-verified") { Description = "Set the LE-verified flag (the CSAM authority)." };
+var issueLeOption = new Option<bool>("--le-verified") { Description = "Set the LE-verified flag (unlocks the sealed LE-only module set)." };
 var issueLicenseeOption = new Option<string>("--licensee") { Description = "Licensee id.", DefaultValueFactory = _ => "dev-operator" };
 var issueDaysOption = new Option<int>("--days") { Description = "Validity in days from now. Default 365.", DefaultValueFactory = _ => 365 };
 var issueCommand = new Command("issue-dev", "DEV/LAB: mint a signed licence bound to THIS host's tool-media fingerprint.");

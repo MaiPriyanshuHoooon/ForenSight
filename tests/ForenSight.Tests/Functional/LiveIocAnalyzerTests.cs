@@ -331,7 +331,7 @@ public sealed class LiveIocAnalyzerTests
     }
 
     [Fact]
-    public async Task CriticalCsam_and_CriticalFde_are_never_emitted_by_this_analyzer()
+    public async Task CriticalFde_is_never_emitted_by_this_analyzer()
     {
         using var sidecar = new TempDirectory();
         var badHash = "dd".PadRight(64, 'd');
@@ -346,7 +346,6 @@ public sealed class LiveIocAnalyzerTests
             Analysis(new List<Fact> { runningBad, proc, establishedC2 }, sidecar.Path), CancellationToken.None);
 
         Assert.NotEmpty(findings);
-        Assert.All(findings, f => Assert.NotEqual(Severity.CriticalCsam, f.Severity));
         Assert.All(findings, f => Assert.NotEqual(Severity.CriticalFde, f.Severity));
     }
 

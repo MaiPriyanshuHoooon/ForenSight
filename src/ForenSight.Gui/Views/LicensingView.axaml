@@ -48,7 +48,7 @@
               <TextBlock Text="{Binding ExpiryLabel}" Classes="cardHeading" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
-              <TextBlock Text="LE-VERIFIED (CSAM AUTHORITY)" Classes="microLabel" />
+              <TextBlock Text="LE-VERIFIED" Classes="microLabel" />
               <TextBlock Text="{Binding LeVerified}" Classes="cardHeading" />
             </StackPanel>
             <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">

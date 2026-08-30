@@ -30,7 +30,7 @@ internal readonly record struct C2IpRule(IPNetwork? Cidr, IPAddress? ExactIp, in
 ///    to High (gateway §4) — a known-bad hash match already forces High/Critical on its own, so no
 ///    separate promotion path is needed for the hash case.
 ///  • image hash ∈ known-good → suppressed, counted, never silently dropped.
-/// <see cref="Severity.CriticalCsam"/> and <see cref="Severity.CriticalFde"/> are never emitted
+/// <see cref="Severity.CriticalFde"/> is never emitted
 /// here (§0.3/§6 Q3 boundaries hold).
 /// </summary>
 public sealed class LiveIocAnalyzer : IAnalyzerModule

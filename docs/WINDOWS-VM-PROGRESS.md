@@ -166,7 +166,7 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
 - [x] Issue a VM-bound dev licence, confirm a scan runs with it — `license issue-dev` minted a STANDARD
   licence against the live fingerprint; `scan -m crossplatform.liveioc -t C:` ran to completion
   (1342 facts). Tier gate correct: the STANDARD entitlement set excludes `ramacquisition`, `carving`,
-  `contentextraction`, `csam` and all three `*.lab` modules.
+  `contentextraction` and all three `*.lab` modules.
 - [x] Negative paths, all three exercised on the real host: **no `--license`** → `LICENCE REFUSED
   [Missing]`, nothing runs; **one flipped base64 char in `payload_b64`** → `InvalidSignature`;
   **`--days -1`** → `Expired` with both timestamps printed. Q7 strict rejection confirmed.

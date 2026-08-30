@@ -33,7 +33,7 @@ internal readonly record struct KnownBadSizeIndexResult(IReadOnlySet<long> Sizes
 /// Loads USB-sidecar hashsets (docs/gateways/keyword-hash.md §4/§5 #3): plain hash-per-line,
 /// `hash,size` CSV, an NSRL-RDS-shaped quoted CSV (header carries "SHA-256"/"MD5"/"FileSize"
 /// columns), and a Project VIC-shaped JSON array (crypto-hash fields only — PhotoDNA/perceptual
-/// fields are read never, per the §0.3 CSAM boundary). Kind (known-good vs known-bad) comes from
+/// fields are read never, per the §0.3 scope boundary). Kind (known-good vs known-bad) comes from
 /// which sidecar subfolder a file lives in (<c>hashsets/known-good/</c> vs
 /// <c>hashsets/known-bad/</c>) rather than a separate manifest — one less format to invent, and
 /// mirrors the keyword engine's filename-convention approach.
@@ -317,7 +317,7 @@ internal static class HashsetLoader
                 continue;
 
             // Crypto-hash fields only — PhotoDNA/perceptual fields are never read here (§0.3
-            // CSAM boundary: fuzzy matching belongs solely to the separately gated CSAM module).
+            // scope boundary: perceptual/fuzzy matching is deliberately not implemented).
             var hashText = JsonHelpers.GetString(item, "sha256") ?? JsonHelpers.GetString(item, "SHA256")
                 ?? JsonHelpers.GetString(item, "md5") ?? JsonHelpers.GetString(item, "MD5");
             if (hashText is null || !TryParseHex(hashText, out var hash))

@@ -24,12 +24,11 @@ actual thumbnail for any flagged file that is an image.
 
 | Capability | Status | Relationship to this gateway |
 |---|---|---|
-| `Fact.Severity` (4-tier enum: Low/Medium/High/CriticalCsam/CriticalFde/CriticalIoc, `CriticalCsam` never emitted) | ✅ **exists in the type system** (`ForenSight.Core/Fact.cs`) | The field this view reads. Not new. |
+| `Fact.Severity` (4-tier enum: Low/Medium/High/CriticalFde/CriticalIoc) | ✅ **exists in the type system** (`ForenSight.Core/Fact.cs`) | The field this view reads. Not new. |
 | Analyzers that already emit High/Critical severity (Gateway #4 hash/keyword, #5 encryption/FDE, #6 live IoC) | ✅ built | The **source data**. This gateway adds no new analyzer. |
 | Report severity chart reading `Fact.Severity` correctly | ❌ **NOT true today** — reads `Classification` instead (bug **A1**, see §1.2) | A **hard prerequisite** for this view — see the bundling call below. |
-| Filter Search (Gateway #13) — ad-hoc, user-typed, searches ALL facts by substring/token | ✅ built | A **sibling, not this feature**: Filter Search is opt-in and general; Critical Hits is **automatic, always-on, and severity-scoped only** (High/CriticalFde/CriticalIoc — CriticalCsam is a reserved tier no analyzer emits, see below). The two views can co-exist and even share DOM/badge helpers, but neither replaces the other. |
+| Filter Search (Gateway #13) — ad-hoc, user-typed, searches ALL facts by substring/token | ✅ built | A **sibling, not this feature**: Filter Search is opt-in and general; Critical Hits is **automatic, always-on, and severity-scoped only** (High/CriticalFde/CriticalIoc). The two views can co-exist and even share DOM/badge helpers, but neither replaces the other. |
 | A full "Media Explorer"-style gallery of **every** image on the target, hash-stacked, sortable, EXIF-annotated (AXIOM's actual Media Explorer scope) | ❌ **NOT this gateway** | Explicitly out of scope here — see Option C in §5. This gateway thumbnails only images attached to an **already-flagged High/Critical fact**, not every image the scan ever touched. |
-| CSAM detection / fuzzy image hashing | ➖ **permanent hard boundary**, out of scope (user directive 2026-07-27, `DEFERRED-FEATURES.md`) | `Severity.CriticalCsam` is a tripwire-tested dead tier. This gateway's "Critical" hits are ordinary `CriticalFde`/`CriticalIoc`/`High` facts from encryption/IoC/hash-match analyzers, never CSAM. |
 
 ### 0.1 Which existing facts actually qualify (grounds this in real data, not a hypothetical)
 

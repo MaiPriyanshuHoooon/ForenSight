@@ -10,7 +10,7 @@ Governance: no module is coded until its **Gateway Review** (`Planning.md` §0.1
 | `core-backend` | **sonnet** | Module registry + OS detection, scan template engine, ephemeral SQLite store, progress broadcaster, CLI. | Context7, ponytail |
 | `collector-dev` | sonnet | Per-OS + cross-platform collectors (facts only). Approved gateway required. | Context7, ponytail |
 | `analyzer-dev` | sonnet | Correlation/scoring, regex/PII engine, keyword + hash matching. | Context7, ponytail |
-| `heavy-modules` | **sonnet** | Gated high-risk: RAM acquisition (§8), encryption (§9), CSAM (§7), licensing (§15). Own gateway each. | Context7, WebSearch, security-review |
+| `heavy-modules` | **sonnet** | Gated high-risk: RAM acquisition (§8), encryption (§9), licensing (§15). Own gateway each. | Context7, WebSearch, security-review |
 | `desktop-gui` | sonnet | Avalonia XAML/MVVM screens (UI.md §9). | frontend-design, Context7, Figma |
 | `report-frontend` | sonnet | Static HTML report (Vite single-file, Tailwind, vendored Chart.js). | frontend-design, dataviz, web-design-guidelines, Context7 |
 | `test-engineer` | sonnet | xUnit + forensic-integrity tests (no writes / no timestamp change). | verify, Context7 |
@@ -65,4 +65,4 @@ Mitigation: the dev agent must leave a runnable check behind per tier, and the o
 2. **Core skeleton + OS Metrics module** → `core-backend` + `collector-dev` + tests/review/audit.
 3. **Report pipeline MVP** → `report-frontend` + `core-backend` (JSON injection).
 4. **Desktop GUI shell** → `desktop-gui`.
-5. **Remaining modules, one gateway each** ⛔ — Browser → File Category → Keyword/Hash → Encryption → Live/IoC → per-OS RAM → CSAM → Licensing.
+5. **Remaining modules, one gateway each** ⛔ — Browser → File Category → Keyword/Hash → Encryption → Live/IoC → per-OS RAM → Licensing.

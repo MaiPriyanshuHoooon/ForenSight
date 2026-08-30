@@ -12,7 +12,6 @@ public sealed class SeverityTierTests
     [InlineData("Low", "low", "Low")]
     [InlineData("Medium", "medium", "Medium")]
     [InlineData("High", "high", "High")]
-    [InlineData("CriticalCsam", "critical", "Critical · CSAM")]
     [InlineData("CriticalFde", "critical", "Critical · FDE")]
     [InlineData("CriticalIoc", "critical", "Critical · IOC")]
     public void KnownSeverity_MapsToFixedTierAndLabel(string raw, string expectedTier, string expectedLabel)
@@ -34,17 +33,14 @@ public sealed class SeverityTierTests
     }
 
     [Fact]
-    public void AllThreeCriticalVariants_ShareTheSameTierColor_ButDistinctLabels()
+    public void BothCriticalVariants_ShareTheSameTierColor_ButDistinctLabels()
     {
-        var csam = SeverityTier.Map("CriticalCsam");
         var fde = SeverityTier.Map("CriticalFde");
         var ioc = SeverityTier.Map("CriticalIoc");
 
-        Assert.Equal("critical", csam.Tier);
-        Assert.Equal(csam.Tier, fde.Tier);
-        Assert.Equal(csam.Tier, ioc.Tier);
+        Assert.Equal("critical", fde.Tier);
+        Assert.Equal(fde.Tier, ioc.Tier);
 
-        Assert.NotEqual(csam.Label, fde.Label);
         Assert.NotEqual(fde.Label, ioc.Label);
     }
 }

@@ -149,7 +149,7 @@ Deliberate non-collection, because the evidentiary value does not justify the ri
 | SSH private key material | **Presence only.** `id_*` files without a `.pub` sibling are never opened, encrypted or not. Key type comes from the public sibling |
 | Wallet key material | Addresses and metadata |
 | Archive contents behind a password | The encryption **bit** is read from header bytes. The password is never attempted |
-| CSAM hash-set source fields | Never read — a §0.3 boundary |
+| Perceptual/fuzzy hash fields in an imported hash set | Never read — a §0.3 boundary |
 
 The BitLocker recovery key is the single exception: `--bitlocker-recovery-key` reads a genuine
 secret. It is off by default, requires elevation, and is disclosed in **both** the footprint log and

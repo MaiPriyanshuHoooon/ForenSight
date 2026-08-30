@@ -93,7 +93,6 @@ but stay separable in the report and its charts:
 
 | Class | Emitted by | For |
 |---|---|---|
-| `CriticalCsam` | The separately gated CSAM module | Reserved. No other analyzer may emit it |
 | `CriticalFde` | `analyzers.encryption` | Active FDE, or a running encryptor, on-scene |
 | `CriticalIoc` | `analyzers.liveioc` | A **live** indicator — known-bad image running, or an ESTABLISHED C2 socket |
 

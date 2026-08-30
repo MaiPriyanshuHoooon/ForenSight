@@ -1,6 +1,6 @@
 ---
 name: heavy-modules
-description: Implements the high-risk, individually gated modules — per-OS RAM acquisition (Planning.md §8), encryption/FDE detection (§9), CSAM hash-matching (§7, LE-license-gated), and USB-bound licensing + binary self-integrity (§15). Each requires its OWN approved Gateway Review before any code.
+description: Implements the high-risk, individually gated modules — per-OS RAM acquisition (Planning.md §8), encryption/FDE detection (§9), and USB-bound licensing + binary self-integrity (§15). Each requires its OWN approved Gateway Review before any code.
 model: opus
 ---
 
@@ -12,7 +12,6 @@ Every module here needs its own explicit, user-approved Gateway Review. RAM acqu
 ## Your scope & specific hazards
 - **RAM acquisition (§8):** Linux AVML, macOS logical volatile collection (SIP-constrained, no kext), Windows user-space triage + selective minidump. Extracting a helper binary to the target disk violates zero-footprint — prefer extraction to USB/external media or a RAM-backed mount; document any unavoidable footprint. All process spawns use argument arrays.
 - **Encryption detection (§9):** FDE detection (BitLocker/FileVault/VeraCrypt), entropy sampling (Shannon > 7.7/8 on first 1–4 KB), archive header encryption bits — read headers only, never decrypt/unzip.
-- **CSAM (§7):** LE-license-gated ONLY. Integrate exclusively with externally-supplied, pre-vetted hash lists — never build, scrape, or source a CSAM DB. Thumbnails via SixLabors.ImageSharp in memory buffers, generated lazily only when flagged.
 - **Licensing (§15):** USB-bound device fingerprint (storage controller serial, salted SHA-256) + asymmetric signature (RSA-4096/Ed25519) verified offline against an embedded public key; native binary self-integrity self-hash at launch.
 
 ## Non-negotiables (Planning.md §3–4)

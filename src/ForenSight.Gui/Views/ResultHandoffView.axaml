@@ -23,7 +23,7 @@
         <StackPanel Spacing="4">
           <TextBlock Text="HITS" Classes="microLabel" />
           <!-- Hits read as a finding, not a warning — high-rose, the same red the High severity
-               tier uses everywhere else. Critical red stays reserved for the CSAM tier alone. -->
+               tier uses everywhere else. Critical red stays reserved for the Critical tier alone. -->
           <TextBlock Text="{Binding HitCount}" Classes="heroMetric" Foreground="{StaticResource HighRoseBrush}" />
         </StackPanel>
       </Border>

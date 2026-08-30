@@ -22,7 +22,6 @@ public sealed class LiveFactConvertersTests
     [InlineData(Severity.Low, true, false, false, false)]
     [InlineData(Severity.Medium, false, true, false, false)]
     [InlineData(Severity.High, false, false, true, false)]
-    [InlineData(Severity.CriticalCsam, false, false, false, true)]
     [InlineData(Severity.CriticalFde, false, false, false, true)]
     [InlineData(Severity.CriticalIoc, false, false, false, true)]
     public void SeverityTierBooleans_MatchExactlyOneFixedTier(
@@ -48,7 +47,6 @@ public sealed class LiveFactConvertersTests
     [InlineData(Severity.Low, "Low")]
     [InlineData(Severity.Medium, "Medium")]
     [InlineData(Severity.High, "High")]
-    [InlineData(Severity.CriticalCsam, "Critical · CSAM")]
     [InlineData(Severity.CriticalFde, "Critical · FDE")]
     [InlineData(Severity.CriticalIoc, "Critical · IOC")]
     public void Label_MatchesSeverityTierMapping(Severity severity, string expected)

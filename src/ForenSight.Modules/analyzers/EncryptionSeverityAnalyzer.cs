@@ -10,7 +10,7 @@ namespace ForenSight.Modules.Analyzers;
 ///
 /// Severity defaults (§5 #5):
 ///  • active FDE (fde_active / fde_signature) or a running encryptor → <see cref="Severity.CriticalFde"/>
-///    (the archetypal Critical scene alert — same UI Critical tier as CSAM, a DISTINCT finding class,
+///    (the archetypal Critical scene alert — the same UI Critical tier as CriticalIoc, a DISTINCT finding class,
 ///    never a fifth tier, §6 Q4).
 ///  • EFS-encrypted file / archive with the encryption bit set → <see cref="Severity.High"/>.
 ///  • Potential Encrypted Container (entropy heuristic) → <see cref="Severity.Medium"/>, labelled

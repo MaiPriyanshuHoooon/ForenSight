@@ -38,14 +38,16 @@ public enum LicenseStatus
 }
 
 /// <summary>What the Module Registry consults to decide which modules are enabled (Q6, LOCKED).
-/// The single authority — CSAM (§7) is gated by <see cref="LeVerified"/> here, never a second ad-hoc
-/// check. Implemented by <see cref="LicenseDecision"/>.</summary>
+/// The single authority — an LE-only module set is gated by <see cref="LeVerified"/> here, never a
+/// second ad-hoc check. Implemented by <see cref="LicenseDecision"/>.</summary>
 public interface IModuleEntitlement
 {
     /// <summary>True iff the verified licence entitles this exact module id to run.</summary>
     bool Allows(string moduleId);
 
-    /// <summary>The LE-verified flag from the signed entitlement — the CSAM authority (Q6).</summary>
+    /// <summary>The LE-verified flag from the signed entitlement (Q6). It unlocks the sealed
+    /// le_only_modules set, which currently names nothing — the flag is part of the signed licence
+    /// wire format and stays regardless.</summary>
     bool LeVerified { get; }
 }
 

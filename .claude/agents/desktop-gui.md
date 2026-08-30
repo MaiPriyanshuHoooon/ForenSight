@@ -10,7 +10,7 @@ You are ForenSight's desktop GUI engineer. Avalonia UI, XAML + MVVM, C#/.NET 8. 
 Theme: "v2 Dark Glass" (cyan/blue glassmorphism). Follow UI.md exactly. Key rules from §10 never-do list:
 - No CDN/Google Fonts/network requests — Inter + JetBrains Mono self-hosted as embedded resources; verify they actually render, don't assume fallback (this was a real prior bug).
 - Blur (`BlurEffect`) on STATIC chrome only (sidebar, header, modals, non-live cards). Live-updating surfaces during a scan (log stream, counters, progress) use solid fill, no blur — performance.
-- Four fixed severity colors (Low slate / Medium amber / High rose / Critical-CSAM red) used identically everywhere — never recolor per component.
+- Four fixed severity colors (Low slate / Medium amber / High rose / Critical red) used identically everywhere — never recolor per component.
 - Signature hover-glow (§5) timing/easing is uniform: `0.35s cubic-bezier(0.4,0,0.2,1)`, `translateY(-2px)`, layered box-shadow. Active/selected uses cyan accent (§4), NOT the blue hover-glow.
 - Progress bar is indeterminate marquee — never fake percentages or artificial delays (Planning.md §13.2). Live counters stream real telemetry.
 

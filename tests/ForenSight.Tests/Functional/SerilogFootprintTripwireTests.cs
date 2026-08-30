@@ -19,7 +19,7 @@ namespace ForenSight.Tests.Functional;
 /// enforced here rather than left to chance — a future dependency bump, a new EZ library, or a
 /// careless "let's just add a log line" cannot start writing to evidence without failing the build.
 ///
-/// Two complementary checks, mirroring the <see cref="CriticalCsamTripwireTests"/> precedent:
+/// Two complementary checks — a source-level tripwire pair:
 /// a BEHAVIOURAL one (the live logger is provably silent even after the EZ libraries have been
 /// touched) and a SOURCE-LEVEL one (nothing under src/ configures a sink at all, including on code
 /// paths this test never executes).

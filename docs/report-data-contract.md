@@ -113,7 +113,7 @@ non-null strings.
   "SubArtifact": "Saved Wi-Fi Passwords",
   "Classification": "SystemContextMetric",   // or "ThreatAnomaly"
   "Fields": { "ssid": "CorpGuest", "password": "hunter2-guest-key" },  // ordered, values may be null
-  "Severity": null   // or "Low" | "Medium" | "High" | "CriticalCsam" | "CriticalFde" | "CriticalIoc"
+  "Severity": null   // or "Low" | "Medium" | "High" | "CriticalFde" | "CriticalIoc"
 }
 ```
 
@@ -129,9 +129,9 @@ non-null strings.
   the real 4-UI-tier field -- **this shipped with Gateways #4-6 (keyword/hash matching,
   encryption/FDE, live IoC)**; the "known schema gap" note that used to live here is stale and
   removed. Collectors never set it (it stays `null` on every collector-emitted fact); only an
-  analyzer sets it, always alongside `Classification: "ThreatAnomaly"`. `CriticalCsam` /
-  `CriticalFde` / `CriticalIoc` are three distinct finding CLASSES on the single Critical UI
-  tier, not three more tiers on top of Low/Medium/High (see the enum's own doc comment). The
+  analyzer sets it, always alongside `Classification: "ThreatAnomaly"`. `CriticalFde` /
+  `CriticalIoc` are two distinct finding CLASSES on the single Critical UI
+  tier, not two more tiers on top of Low/Medium/High (see the enum's own doc comment). The
   frontend's tier resolution (`src/report-template/src/modules/theme.js`'s `severityTier`) reads
   `Severity` when present and only falls back to the old Classification-based heuristic
   (`ThreatAnomaly` -> High, `SystemContextMetric` -> Low) for facts where `Severity` is

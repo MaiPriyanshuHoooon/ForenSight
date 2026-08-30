@@ -38,7 +38,7 @@ function renderTemplatePreviewState(root) {
           swatch("Low / informational", "bg-low-slate"),
           swatch("Medium", "bg-warning-amber"),
           swatch("High", "bg-high-rose"),
-          swatch("Critical / CSAM", "bg-critical-red"),
+          swatch("Critical", "bg-critical-red"),
         ]),
         el("div", { class: "pt-3 border-t border-border-rest space-y-1" }, [
           el("p", { class: "font-sans text-[15px] text-text-primary" }, "IBM Plex Sans — the quick brown fox jumps over 0123456789"),

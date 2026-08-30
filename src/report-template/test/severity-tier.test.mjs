@@ -12,10 +12,9 @@ test("severityTier: each of the 6 Fact.Severity enum values resolves to its fixe
   assert.equal(severityTier({ Severity: "Low" }), "low");
   assert.equal(severityTier({ Severity: "Medium" }), "medium");
   assert.equal(severityTier({ Severity: "High" }), "high");
-  // CriticalCsam/CriticalFde/CriticalIoc are three distinct finding classes
+  // CriticalFde/CriticalIoc are two distinct finding classes
   // collapsed onto the ONE "critical" UI tier (Fact.cs's own doc comment) —
   // never split into extra tiers here.
-  assert.equal(severityTier({ Severity: "CriticalCsam" }), "critical");
   assert.equal(severityTier({ Severity: "CriticalFde" }), "critical");
   assert.equal(severityTier({ Severity: "CriticalIoc" }), "critical");
 });

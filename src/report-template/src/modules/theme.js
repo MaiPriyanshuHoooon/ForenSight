@@ -181,9 +181,9 @@ export function severityPalette() {
 /** Resolves one Fact to a lowercase tier key ("low"|"medium"|"high"|
  * "critical") matching the CSS classes in style.css (`severity-<tier>`).
  * `Fact.Severity` (the real 4-tier enum, set only by analyzers — collectors
- * leave it null/absent) wins when present. `CriticalCsam`/`CriticalFde`/
- * `CriticalIoc` are three distinct finding CLASSES on the SAME Critical UI
- * tier (Fact.cs's own doc comment), never split into extra tiers here.
+ * leave it null/absent) wins when present. `CriticalFde`/`CriticalIoc` are
+ * two distinct finding CLASSES on the SAME Critical UI tier (Fact.cs's own
+ * doc comment), never split into extra tiers here.
  * Facts with no `Severity` at all (plain collector facts, or older payloads
  * from before Severity existed) fall back to the same conservative
  * Classification-based heuristic the old badge used, so they still render
@@ -194,7 +194,6 @@ export function severityTier(fact) {
       return "medium";
     case "High":
       return "high";
-    case "CriticalCsam":
     case "CriticalFde":
     case "CriticalIoc":
       return "critical";

@@ -36,7 +36,7 @@ tier-one tools is: **a verdict is shown with the evidence that produced it**, ne
    for an evidential tool. Off-host items are reported in full, under their own heading, unscored.
 4. **Indicators are de-duplicated** so one artifact cannot score twice through a weak and a strong
    form (Tor-with-bridges supersedes Tor-present).
-5. **Severity ceiling is High.** The Critical tiers mean CSAM / FDE / live-IoC specifically and
+5. **Severity ceiling is High.** The Critical tiers mean FDE / live-IoC specifically and
    drive report and licence behaviour; posture is not one of those.
 6. **A low score is never evidence of innocence, and this is stated in the fact itself.** A module
    that did not run contributes nothing and cannot lower the score, so the verdict describes only

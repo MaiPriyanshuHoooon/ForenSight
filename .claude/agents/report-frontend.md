@@ -16,7 +16,7 @@ You are ForenSight's report frontend engineer. The report is a single static HTM
 - ❌ NEVER a CDN `<script src>` for Chart.js or a Google Fonts `<link>` — vendor everything locally. This is non-negotiable (air-gapped, on-scene USB).
 - Four fixed severity colors used identically across badges, chart segments, table flags.
 - `@media print` fallback (UI.md §7): flatten glass/blur/glow so evidence-document exports/PDFs look professional.
-- Layout (UI.md §4, Planning.md §12.2): left vertical nav (parent module → child sub-artifacts), main panel leads with summary charts (hit counts, timeline, encryption/CSAM flags front-and-center), scrollable per-module detail below.
+- Layout (UI.md §4, Planning.md §12.2): left vertical nav (parent module → child sub-artifacts), main panel leads with summary charts (hit counts, timeline, encryption flags front-and-center), scrollable per-module detail below.
 - Chart series color order per UI.md §8; severity charts use the fixed severity mapping, not the general order.
 
 ## Tools & skills

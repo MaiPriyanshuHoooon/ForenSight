@@ -17,7 +17,7 @@ they carry very different risk:
 | Mechanism | What it changes | Worst-case failure |
 |---|---|---|
 | **Path/system-noise exclusion** | Which files are *collected at all* | Evidence deliberately hidden in an excluded directory is never seen. This is a **known anti-forensics technique**, not a hypothetical. |
-| **Recency cutoff** | Which files are collected, by age | The oldest evidence disappears — and in possession cases (CSAM, IP theft, historic fraud) the oldest artifact is frequently the most probative. |
+| **Recency cutoff** | Which files are collected, by age | The oldest evidence disappears — and in possession cases (IP theft, historic fraud) the oldest artifact is frequently the most probative. |
 | **Report volume cap** | Which collected facts reach the HTML exhibit | Presentation only, *provided* `facts.json` stays complete and the omission is stated on the page. |
 
 The third is a rendering decision. The first two are **evidentiary policy**. They must never be
@@ -138,7 +138,7 @@ Three layers, each with a different job:
 3. **Report volume budget.** The HTML exhibit carries at most **N facts per sub-artifact** (proposed
    default 5,000), chosen in this priority order, with **pagination** across whatever is carried:
    - **Floor, absolute:** every fact at severity **Medium or above**, every keyword/hash/PII hit, and
-     every fact from a Critical class (CSAM/FDE/IoC) is carried **regardless of the budget and
+     every fact from a Critical class (FDE/IoC) is carried **regardless of the budget and
      regardless of noise class**. The cap can only ever drop unflagged, Low-severity facts.
    - Then unclassified Low facts, newest first.
    - Then noise-classified facts, if budget remains.

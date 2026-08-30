@@ -12,7 +12,7 @@
 | **Case folder** | `<--output>/<case-number>/` — everything a run writes |
 | **CFB / OLE2** | Compound File Binary — the container for legacy Office files and Outlook `.msg` |
 | **Collector** | A module that reads the target and emits neutral facts. Never assigns severity |
-| **Critical-CSAM / -FDE / -IoC** | Three distinct finding classes on the same fourth severity tier. Not a fifth tier |
+| **Critical-FDE / -IoC** | Two distinct finding classes on the same fourth severity tier. Not a fifth tier |
 | **DLS1 / DLS2** | The page format of macOS FSEvents log files |
 | **Double-gating** | Requiring two explicit flags for the heaviest capabilities |
 | **EFS** | Windows Encrypting File System. Detected from the `FileAttributes.Encrypted` bit — metadata only |

@@ -82,7 +82,7 @@ internal sealed class CryptoWatchlist
             "low" => (stem[..lastDot], Severity.Low),
             "medium" => (stem[..lastDot], Severity.Medium),
             "high" => (stem[..lastDot], Severity.High),
-            // No "critical" tier here on purpose. The Critical severities are reserved for CSAM,
+            // No "critical" tier here on purpose. The Critical severities are reserved for
             // full-disk-encryption and live-IoC findings, each of which drives specific report and
             // licence behaviour; a sanctioned-address hit is serious but is not one of those, and
             // quietly borrowing one of their tiers would misrepresent it. High is the ceiling.

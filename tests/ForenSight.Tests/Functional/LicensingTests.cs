@@ -178,19 +178,25 @@ public sealed class LicensingTests
     }
 
     [Fact]
-    public async Task Tier_gate_resolves_only_the_tier_modules_and_le_flag_gates_csam()
+    public async Task Tier_gate_resolves_only_the_tier_modules_and_le_flag_gates_le_only_modules()
     {
-        var (anchor, seed, contentKey) = NewAnchor();
+        // The shipped table's le_only_modules set is empty — nothing is LE-gated today — so the gate
+        // itself is exercised against a synthetic entry. The MECHANISM is what must keep working;
+        // no particular module id is part of the guarantee.
+        Assert.Empty(DevProvisioning.DefaultTable().LeOnlyModules);
+
+        var table = DevProvisioning.DefaultTable() with { LeOnlyModules = new List<string> { "test.leonly" } };
+        var (anchor, seed, contentKey) = NewAnchor(table);
 
         var basic = await Evaluate(IssueLicenseJson(seed, contentKey, Fingerprint, tier: "BASIC"), anchor, Reads(Serial));
         Assert.True(basic.IsValid);
         Assert.Contains("crossplatform.osmetrics", basic.AllowedModuleIds);
         Assert.DoesNotContain("crossplatform.ramacquisition", basic.AllowedModuleIds);
-        Assert.DoesNotContain("crossplatform.csam", basic.AllowedModuleIds); // le flag not set
+        Assert.DoesNotContain("test.leonly", basic.AllowedModuleIds); // le flag not set
 
         var leFull = await Evaluate(IssueLicenseJson(seed, contentKey, Fingerprint, tier: "FULL", le: true), anchor, Reads(Serial));
         Assert.True(leFull.LeVerified);
-        Assert.Contains("crossplatform.csam", leFull.AllowedModuleIds); // le_only_modules unlocked by the flag (Q6)
+        Assert.Contains("test.leonly", leFull.AllowedModuleIds); // le_only_modules unlocked by the flag (Q6)
     }
 
     [Fact]

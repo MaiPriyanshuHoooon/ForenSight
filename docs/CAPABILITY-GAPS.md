@@ -488,8 +488,8 @@ between pick and check) threw an unhandled exception out of `LicenseGate.CreateA
 resolving to a refusal, dead-ending the operator since the re-pick button lives inside the refusal
 banner. Fixed with a try/catch in the gate resolving to `LicenseStatus.Malformed` — verified on the real
 host with a `chmod 000` licence file, producing a clean structured refusal instead of a crash. **Also
-corrected the severity color:** the banner initially used the Critical/CSAM red token, which UI.md
-reserves for CSAM-tier findings only — switched to `HighRoseBrush`, the same token the Search screen's
+corrected the severity color:** the banner initially used the Critical red token, which UI.md
+reserves for Critical-tier findings only — switched to `HighRoseBrush`, the same token the Search screen's
 "INDEX REFUSED" banner already uses. No divergence observed between the Licensing tab and the Live Scan
 gate after the fix, in any of the three states, including a retry sequence.
 
@@ -613,7 +613,6 @@ binary was provisioned, as required. Nothing outstanding in this section.
 - **Real signing keys** — cannot be done in this repo by design; the private half must be generated
   on an offline signing station. The release guard now makes shipping the dev key impossible, so
   this is a signing-station checklist item, not engineering.
-- **CSAM detection** — permanently out of scope (user directive 2026-07-27).
 - **Decryption / passphrase cracking, FVEK carving from RAM, VeraCrypt hidden-volume confirmation,
   live process-memory scanning** — permanent hard boundaries. Do not build.
 

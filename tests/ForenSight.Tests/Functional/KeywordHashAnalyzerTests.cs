@@ -311,9 +311,10 @@ public sealed class KeywordHashAnalyzerTests
         var findings = await analyzer.AnalyzeAsync(context, CancellationToken.None);
 
         // Every finding is a scored ThreatAnomaly; none ever reaches Critical (§0.3 boundary —
-        // reserved for the separately gated CSAM module).
+        // CriticalFde and CriticalIoc belong to their own analyzers).
         Assert.All(findings, f => Assert.Equal(FactClassification.ThreatAnomaly, f.Classification));
-        Assert.All(findings, f => Assert.NotEqual(Severity.CriticalCsam, f.Severity));
+        Assert.All(findings, f => Assert.NotEqual(Severity.CriticalFde, f.Severity));
+        Assert.All(findings, f => Assert.NotEqual(Severity.CriticalIoc, f.Severity));
 
         Assert.Contains(findings, f => f.SubArtifact == "Keyword Hit" && f.Severity == Severity.Medium);
         Assert.Contains(findings, f => f.SubArtifact == "PII Hit" && f.Fields["matchKind"] == "pii:Email" && f.Severity == Severity.Medium);

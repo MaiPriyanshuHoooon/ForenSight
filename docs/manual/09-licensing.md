@@ -43,7 +43,7 @@ Host device fingerprint : 3169bd4e…  (via macOS ioreg IOBlockStorageDevice, bs
 Licence status          : Valid  (RUNNABLE)
   licensee              : example-lab
   feature tier          : FULL
-  LE-verified (CSAM)    : True
+  LE-verified           : True
   issued / expires      : 2026-08-01Z  /  2027-08-01Z
   bound fingerprint     : 3169bd4e…
   clock rollback        : no
@@ -72,8 +72,9 @@ stick, an external SSD and an internal disk all bind the same way. **One licence
 | STANDARD | Live-tier modules |
 | FULL | Everything, including `*.lab` modules and carving |
 
-Plus an **LE-verified** flag, required for the CSAM module. That module is separately gated and is
-not enabled by tier alone.
+Plus an **LE-verified** flag, which unlocks the sealed `le_only_modules` set. That set is currently
+empty — nothing ships LE-gated — but the flag is part of the signed licence format and the registry
+gate reads it.
 
 A template naming a module the licence does not entitle is **skipped and disclosed** — never a hard
 failure of the whole run.
