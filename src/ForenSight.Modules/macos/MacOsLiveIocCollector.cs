@@ -51,7 +51,7 @@ internal static class MacOsLiveIocCollector
                 context, moduleId, () => CollectArpAsync(moduleId, context, ct), ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "External IP",
             () => CollectExternalIpAsync(moduleId, context, ct), ct);
-        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Persistence",
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Persistence (Live Snapshot)",
             () => Task.FromResult(CollectPersistence(moduleId, context)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Wi-Fi Networks (Visible)",
             () => Task.FromResult(CollectWifiVisibleNetworksUnsupported(moduleId, context)), ct);
@@ -61,7 +61,7 @@ internal static class MacOsLiveIocCollector
         // Binary Integrity Mapping (§0.2): a BOUNDED set — process images + persistence targets
         // that look like real absolute paths — never a disk walk.
         var integrityCandidates = facts
-            .Where(f => f.SubArtifact is "Process Snapshot" or "Persistence")
+            .Where(f => f.SubArtifact is "Process Snapshot" or "Persistence (Live Snapshot)")
             .Select(f => f.Fields.GetValueOrDefault("image") ?? f.Fields.GetValueOrDefault("target"))
             .Where(p => !string.IsNullOrWhiteSpace(p) && p!.StartsWith('/'))
             .Select(p => p!)
@@ -348,7 +348,7 @@ internal static class MacOsLiveIocCollector
         foreach (var file in files)
         {
             var (label, program) = TryReadLaunchdPlist(file);
-            yield return new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
+            yield return new Fact(moduleId, "Persistence (Live Snapshot)", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["type"] = type,
@@ -422,7 +422,10 @@ internal static class MacOsLiveIocCollector
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var buffer = new byte[Math.Min(stream.Length, 4096)];
                 var read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-                snippet = EncryptionScan.Sanitize(System.Text.Encoding.UTF8.GetString(buffer, 0, read));
+                // keepLineBreaks: a shell profile's line structure IS its readability. The project-
+                // wide Sanitize replaces every control character including '\n', which turned this
+                // snippet into one unbroken wall with '\uFFFD' where each line ended.
+                snippet = TextEscapes.Decode(System.Text.Encoding.UTF8.GetString(buffer, 0, read), keepLineBreaks: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -431,7 +434,7 @@ internal static class MacOsLiveIocCollector
                 continue;
             }
 
-            yield return new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
+            yield return new Fact(moduleId, "Persistence (Live Snapshot)", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["type"] = "Shell Profile Hook",
@@ -472,7 +475,7 @@ internal static class MacOsLiveIocCollector
                 var line = raw.Trim();
                 if (line.Length == 0 || line.StartsWith('#'))
                     continue;
-                yield return new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
+                yield return new Fact(moduleId, "Persistence (Live Snapshot)", FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
                         ["type"] = "Cron",

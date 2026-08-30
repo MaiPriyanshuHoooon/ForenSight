@@ -57,7 +57,7 @@ internal static class WindowsLiveIocCollector
                 context, moduleId, () => Task.FromResult(CollectArp(moduleId, context)), ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "External IP",
             () => CollectExternalIpAsync(moduleId, context, ct), ct);
-        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Persistence",
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Persistence (Live Snapshot)",
             () => CollectPersistenceAsync(moduleId, context, ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Wi-Fi Networks (Visible)",
             () => CollectWifiVisibleNetworksAsync(moduleId, context, ct), ct);
@@ -65,7 +65,7 @@ internal static class WindowsLiveIocCollector
             () => CollectFirewallAsync(moduleId, context, ct), ct);
 
         var integrityCandidates = facts
-            .Where(f => f.SubArtifact is "Process Snapshot" or "Persistence")
+            .Where(f => f.SubArtifact is "Process Snapshot" or "Persistence (Live Snapshot)")
             .Select(f => f.Fields.GetValueOrDefault("image") ?? f.Fields.GetValueOrDefault("target"))
             .Where(p => !string.IsNullOrWhiteSpace(p))
             .Select(p => NormalizeCandidatePath(p!))
@@ -254,7 +254,7 @@ internal static class WindowsLiveIocCollector
                 foreach (var valueName in key.GetValueNames())
                 {
                     var data = key.GetValue(valueName)?.ToString();
-                    yield return new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
+                    yield return new Fact(moduleId, "Persistence (Live Snapshot)", FactClassification.SystemContextMetric,
                         new Dictionary<string, string?>
                         {
                             ["type"] = "Registry Run Key",
@@ -299,7 +299,7 @@ internal static class WindowsLiveIocCollector
 
             var exePath = WindowsLiveIocParsers.ExtractServiceExecutablePath(imagePath);
 
-            yield return new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
+            yield return new Fact(moduleId, "Persistence (Live Snapshot)", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["type"] = "Service",
@@ -334,7 +334,7 @@ internal static class WindowsLiveIocCollector
         try
         {
             var (exit, output, _) = await ProcessRunner.RunAsync(
-                schtasks, new[] { "/Query", "/FO", "CSV", "/V" }, moduleId, "Persistence", context.Footprint, ct, DefaultTimeout);
+                schtasks, new[] { "/Query", "/FO", "CSV", "/V" }, moduleId, "Persistence (Live Snapshot)", context.Footprint, ct, DefaultTimeout);
             if (exit != 0)
                 return Array.Empty<Fact>();
             stdOut = output;
@@ -363,7 +363,7 @@ internal static class WindowsLiveIocCollector
             if (taskNameIdx >= fields.Count)
                 continue;
 
-            facts.Add(new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
+            facts.Add(new Fact(moduleId, "Persistence (Live Snapshot)", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["type"] = "Scheduled Task",

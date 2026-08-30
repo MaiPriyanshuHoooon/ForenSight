@@ -40,6 +40,12 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
 
     private const string LiveIocModuleId = "crossplatform.liveioc";
 
+    /// <summary>The Live/IoC module's own persistence pass — a live snapshot deliberately scoped
+    /// away from the OS baseline. The OS Artifacts modules emit a separate, wider on-disk
+    /// persistence catalog under a different sub-artifact name; this analyzer scores only the
+    /// module it is filtered to, but the names must stay distinct in the report.</summary>
+    private const string PersistenceSubArtifact = "Persistence (Live Snapshot)";
+
     // Path-evasion launch-dir/target markers (gateway §4: "/tmp|Public|Temp launchDir"). A small,
     // curated, case-insensitive substring list — same "curated table, not an exhaustive path-shape
     // classifier" philosophy as BinaryIntegrityScan's magic-number table.
@@ -63,6 +69,30 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         ".sh", ".bash", ".command", ".ps1", ".bat", ".cmd",
     };
 
+    /// <summary>
+    /// Extensions that name a KNOWN non-executable file type. An executable header is only a
+    /// disguise when it wears one of these — and this must be an ALLOWLIST, not "anything not in
+    /// <see cref="PlausibleExecutableExtensions"/>", which is the form the rule previously took.
+    ///
+    /// That form over-flagged badly on a real macOS host, because macOS names binaries with
+    /// reverse-DNS identifiers and version suffixes whose last dot-segment is not an extension at
+    /// all: com.apple.dock.<b>extra</b>, com.adobe.acc.installer.<b>v2</b>, versions/2.1.<b>209</b>,
+    /// com.slatedigital.…helper.<b>tool</b>. The existing "extension-shaped" length guard passed
+    /// every one of them, so five ordinary Apple/vendor binaries were flagged as disguised
+    /// executables — noise that trains an investigator to ignore the signal that matters.
+    /// Requiring a known type means an unrecognised trailing segment is read as "not an extension",
+    /// which is what it is.
+    /// </summary>
+    private static readonly HashSet<string> KnownNonExecutableExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".rtf", ".odt", ".ods", ".pages",
+        ".txt", ".csv", ".log", ".md", ".json", ".xml", ".yaml", ".yml", ".ini", ".cfg", ".conf", ".plist",
+        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".svg", ".ico",
+        ".mp3", ".wav", ".flac", ".aac", ".m4a", ".mp4", ".mov", ".avi", ".mkv", ".wmv", ".webm",
+        ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".iso", ".dmg",
+        ".html", ".htm", ".css", ".eml", ".msg", ".vcf", ".ics", ".epub", ".sqlite", ".db",
+    };
+
     // Curated backdoor/malware-associated ports (gateway §4 "listener on non-standard port" /
     // "non-RFC1918 remote on unusual port"). NOT the full IANA registry — a small, high-signal
     // denylist. ponytail: upgrade to a real well-known-ports allowlist (flag anything NOT in it)
@@ -75,6 +105,23 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
     };
 
     private const int MaxExcerptLength = 256;
+
+    /// <summary>Fields on a persistence row that hold a command an attacker chose. `target` is the
+    /// launched program, `hook_snippet_first_4kb` the shell-profile body, `entry` a cron line.</summary>
+    private static readonly string[] PersistenceBehaviourFields =
+        { "target", "hook_snippet_first_4kb", "entry", "program_arguments", "actions" };
+
+    private static readonly string[] ProcessBehaviourFields = { "cmdline" };
+
+    /// <summary>A MAC legitimately holding several addresses: the all-zero/broadcast placeholders an
+    /// ARP cache uses for unresolved and multicast entries, which are shared by construction and
+    /// would otherwise fire the duplicate-MAC rule on every host.</summary>
+    private static readonly HashSet<string> NonUniqueMacs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff", "(incomplete)",
+    };
+
+    private const string ConnectedDevicesSubArtifact = "Connected Devices (ARP)";
 
     public Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {
@@ -119,9 +166,11 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                         suppressedCount++;
                     break;
 
-                case "Persistence":
+                case PersistenceSubArtifact:
                     if (ScorePersistenceEvasion(fact) is { } persistenceFinding)
                         findings.Add(persistenceFinding);
+                    if (ScoreBehaviour(fact, PersistenceBehaviourFields) is { } persistenceBehaviour)
+                        findings.Add(persistenceBehaviour);
                     break;
 
                 case "Network Connections":
@@ -136,6 +185,8 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                     // CriticalFde "Running Encryptor Process" — that stays that module's alone).
                     if (ScoreEncryptorSignature(fact, encryptorNames) is { } encFinding)
                         findings.Add(encFinding);
+                    if (ScoreBehaviour(fact, ProcessBehaviourFields) is { } processBehaviour)
+                        findings.Add(processBehaviour);
                     break;
             }
 
@@ -165,6 +216,10 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
             if (newHits > 0)
                 context.Progress.ReportHits(newHits);
         }
+
+        // Cross-FACT passes: a rule whose subject is a RELATIONSHIP between rows cannot be scored
+        // inside the per-fact loop above, because no single row carries the conflict.
+        findings.AddRange(ScoreDuplicateMacAddresses(liveIocFacts));
 
         if (suppressedCount > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
@@ -196,6 +251,8 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
             signals.Add("running-process/persistence image launched from an evasion path (/tmp, Public, Temp)");
         if (IsMagicExtensionMismatch(fact))
             signals.Add("file header signature does not match its declared extension");
+        if (DescribeExtensionSpoof(fact) is { } spoof)
+            signals.Add(spoof);
         if (path is not null && HasSuspiciousDoubleExtension(path))
             signals.Add("double extension (disguise pattern, e.g. invoice.pdf.exe)");
 
@@ -209,9 +266,16 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         return (BuildHeuristicFinding(fact, "Binary Integrity Heuristic", path, signals, severityLevel), false);
     }
 
-    /// <summary>A dot-separated segment that's short and alphanumeric enough to plausibly BE a
-    /// file extension ("pdf", "exe", "sh") as opposed to a whole word.</summary>
-    private static bool IsExtensionShaped(string segment) => segment.Length is > 0 and <= 5 && segment.All(char.IsLetterOrDigit);
+    /// <summary>A dot-separated segment this tool actually recognises as a file extension — either
+    /// an executable one or a known non-executable type. Deliberately a lookup rather than the old
+    /// "short and alphanumeric" shape test: `extra`, `tool`, `v2` and `209` all pass a shape test
+    /// and none of them is an extension (see <see cref="KnownNonExecutableExtensions"/>).</summary>
+    private static bool IsKnownExtension(string segment)
+    {
+        var dotted = "." + segment;
+        return KnownNonExecutableExtensions.Contains(dotted)
+            || (segment.Length > 0 && PlausibleExecutableExtensions.Contains(dotted));
+    }
 
     /// <summary>
     /// Real false-positive class caught during the end-to-end macOS verification run: macOS
@@ -229,7 +293,47 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
     private static bool HasSuspiciousDoubleExtension(string path)
     {
         var parts = Path.GetFileName(path).Split('.', StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length >= 3 && IsExtensionShaped(parts[^1]) && IsExtensionShaped(parts[^2]);
+        return parts.Length >= 3 && IsKnownExtension(parts[^1]) && IsKnownExtension(parts[^2]);
+    }
+
+    /// <summary>
+    /// Extensions whose format DEFINES a fixed magic number, mapped to the header family a
+    /// non-corrupt file with that extension must have. This is the other half of extension
+    /// spoofing: <see cref="IsMagicExtensionMismatch"/> catches an executable header wearing a
+    /// harmless extension ("invoice.pdf" that is really a PE), this catches the reverse — a file
+    /// DECLARING itself an executable whose header says it is something else, or nothing at all.
+    /// A ".exe" that does not start with MZ cannot be loaded by Windows as an executable, so it is
+    /// either mislabelled, corrupt, or a container disguised as a binary.
+    ///
+    /// Extensions with no fixed magic are deliberately absent: a ".sh"/".bat"/".ps1"/".cmd" is
+    /// plain text and legitimately has no recognized header, so demanding one would flag every
+    /// shell script on the machine.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> ExtensionRequiredHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".exe"] = new[] { "PE (MZ)" },
+        [".dll"] = new[] { "PE (MZ)" },
+        [".sys"] = new[] { "PE (MZ)" },
+        [".scr"] = new[] { "PE (MZ)" },
+        [".so"] = new[] { "ELF" },
+        [".dylib"] = new[] { "Mach-O 32-bit (BE)", "Mach-O 32-bit (LE)", "Mach-O 64-bit (BE)", "Mach-O 64-bit (LE)", "Mach-O Universal (fat)", "Mach-O Universal 64 (fat)" },
+    };
+
+    /// <summary>The extension-spoofing signal, phrased for the report, or null when the declared
+    /// extension and the header agree (or the extension makes no promise about the header).</summary>
+    private static string? DescribeExtensionSpoof(Fact fact)
+    {
+        var ext = fact.Fields.GetValueOrDefault("declared_extension");
+        if (string.IsNullOrEmpty(ext) || !ExtensionRequiredHeaders.TryGetValue(ext, out var expected))
+            return null;
+
+        var signature = fact.Fields.GetValueOrDefault("header_signature");
+        if (string.IsNullOrEmpty(signature) || expected.Contains(signature, StringComparer.Ordinal))
+            return null;
+
+        return signature == "unrecognized"
+            ? $"declared extension '{ext}' requires a {expected[0]} header, but the file's first bytes match no known executable format"
+            : $"declared extension '{ext}' requires a {expected[0]} header, but the file's first bytes are {signature}";
     }
 
     private static bool IsMagicExtensionMismatch(Fact fact)
@@ -240,10 +344,12 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         var ext = fact.Fields.GetValueOrDefault("declared_extension") ?? "";
         if (ext.Length == 0)
             return false; // no extension at all — the common, unremarkable case for Unix/macOS binaries
-        var bare = ext.StartsWith('.') ? ext[1..] : ext;
-        if (!IsExtensionShaped(bare))
-            return false; // a long reverse-DNS bundle-name segment, not a real extension — see HasSuspiciousDoubleExtension's doc
-        return !PlausibleExecutableExtensions.Contains(ext);
+
+        // An executable header is a disguise only when it wears an extension that names a KNOWN
+        // non-executable type. An unrecognised trailing segment is a bundle-identifier or version
+        // fragment, not a claim about the file's type, and asserting a contradiction with it
+        // produced five false positives on a real host — see KnownNonExecutableExtensions.
+        return KnownNonExecutableExtensions.Contains(ext);
     }
 
     // ---- Persistence: evasion-path -> High directly (indicator matches ride the broad field scan) --
@@ -308,6 +414,95 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
         // "Running Encryptor Process" finding for the SAME dictionary so this never duplicates it.
         return BuildHeuristicFinding(fact, "Encryptor Signature Cross-Check", image,
             new[] { $"process image matches a known encryptor-process signature '{baseName}'" }, Severity.Medium);
+    }
+
+    // ---- local behaviour heuristics (hidden exec/download, reverse shell, utility shadowing) --
+
+    /// <summary>Runs the offline <see cref="BehaviourRules"/> over the command-bearing fields of one
+    /// fact and emits at most ONE finding for it, listing every signal — a persistence entry that
+    /// downloads and evals is one suspicious entry, not two findings competing in the report.</summary>
+    private Fact? ScoreBehaviour(Fact fact, IReadOnlyList<string> fields)
+    {
+        var signals = new List<string>();
+        var strong = false;
+        string? subject = null;
+
+        foreach (var field in fields)
+        {
+            var value = fact.Fields.GetValueOrDefault(field);
+            foreach (var rule in BehaviourRules.Match(value))
+            {
+                signals.Add($"{rule.Category}: {rule.Description} (field '{field}')");
+                strong |= rule.StrongOnItsOwn;
+                subject ??= Truncate(value!);
+            }
+        }
+
+        if (signals.Count == 0)
+            return null;
+
+        // Gateway §4's own promotion shape: heuristics are Medium, and two independent signals on
+        // one subject promote to High. A rule marked strong on its own (a /dev/tcp reverse shell,
+        // an encoded PowerShell command) reaches High alone — those patterns have essentially no
+        // benign reading in a persistence entry, unlike a lone `curl -s -o`.
+        var severity = strong || signals.Count >= 2 ? Severity.High : Severity.Medium;
+        return BuildHeuristicFinding(fact, "Suspicious Command Behaviour",
+            subject ?? fact.Fields.GetValueOrDefault("name"), signals, severity);
+    }
+
+    // ---- Connected Devices: one MAC claiming several addresses (ARP-spoofing shape) -----------
+
+    /// <summary>
+    /// Flags a MAC address that the host's neighbour table maps to more than one distinct IP. That
+    /// is the observable shape of ARP cache poisoning — the attacker answers for several addresses
+    /// from one NIC — but it is emphatically not proof of it: a router doing proxy ARP, a gateway
+    /// holding a secondary address, a multi-homed host and a NAT box all produce the same table.
+    /// Medium, and the finding says all of that rather than announcing an attack.
+    /// </summary>
+    private IReadOnlyList<Fact> ScoreDuplicateMacAddresses(IReadOnlyList<Fact> facts)
+    {
+        var byMac = new Dictionary<string, (Fact First, SortedSet<string> Ips)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var fact in facts)
+        {
+            if (fact.SubArtifact != ConnectedDevicesSubArtifact)
+                continue;
+            var mac = fact.Fields.GetValueOrDefault("mac");
+            var ip = fact.Fields.GetValueOrDefault("ip");
+            if (string.IsNullOrWhiteSpace(mac) || string.IsNullOrWhiteSpace(ip) || NonUniqueMacs.Contains(mac))
+                continue;
+
+            if (!byMac.TryGetValue(mac, out var entry))
+                byMac[mac] = entry = (fact, new SortedSet<string>(StringComparer.Ordinal));
+            entry.Ips.Add(ip);
+        }
+
+        var findings = new List<Fact>();
+        foreach (var (mac, (first, ips)) in byMac)
+        {
+            if (ips.Count < 2)
+                continue;
+            findings.Add(new Fact(Id, "Duplicate MAC Address", FactClassification.ThreatAnomaly,
+                new Dictionary<string, string?>
+                {
+                    ["sourceModuleId"] = first.ModuleId,
+                    ["sourceSubArtifact"] = first.SubArtifact,
+                    ["matchKind"] = "heuristic",
+                    ["mac"] = mac,
+                    ["manufacturer"] = first.Fields.GetValueOrDefault("manufacturer"),
+                    ["ip_count"] = ips.Count.ToString(),
+                    ["ip_addresses"] = Truncate(string.Join(", ", ips)),
+                    ["note"] = "This host's neighbour (ARP) table maps ONE hardware address to " +
+                               $"{ips.Count} different IP addresses. That is the shape ARP cache poisoning " +
+                               "takes — one machine answering for several addresses so traffic to them is " +
+                               "routed through it — and it is worth checking. It is NOT proof of an attack: " +
+                               "a router doing proxy ARP, a gateway holding a secondary address, a " +
+                               "multi-homed host, a NAT device and a virtualisation bridge all produce " +
+                               "exactly this table legitimately. Compare against the manufacturer and the " +
+                               "expected network layout before drawing a conclusion.",
+                },
+                Severity.Medium));
+        }
+        return findings;
     }
 
     // ---- sidecar loaders ----------------------------------------------------------------------

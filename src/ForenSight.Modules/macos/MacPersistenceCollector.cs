@@ -23,7 +23,11 @@ namespace ForenSight.Modules.MacOS;
 /// </summary>
 internal static class MacPersistenceCollector
 {
-    private const string Sub = "Persistence";
+    // NOT just "Persistence": the Live/IoC module emits its own persistence sub-artifact from the
+    // same machine at the same time, with a deliberately different scope (see the class doc). Two
+    // panels both labelled "Persistence", holding different row counts because one skips the Apple
+    // baseline and the other does not, reads as a bug or a contradiction. Each says which pass it is.
+    private const string Sub = "Persistence (On-Disk Catalog)";
     private const int MaxFilesPerDir = 20_000; // defensive cap; a real launchd tree runs to low thousands
 
     public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context)

@@ -67,7 +67,7 @@ internal static class LinuxLiveIocCollector
                 context, moduleId, () => Task.FromResult(CollectArp(moduleId, context)), ct), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "External IP",
             () => CollectExternalIpAsync(moduleId, context, ct), ct);
-        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Persistence",
+        await SubArtifactRunner.RunAsync(moduleId, context, facts, "Persistence (Live Snapshot)",
             () => Task.FromResult(CollectPersistence(moduleId, context)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Wi-Fi Networks (Visible)",
             () => CollectVisibleWifiAsync(moduleId, context, ct), ct);
@@ -75,7 +75,7 @@ internal static class LinuxLiveIocCollector
             () => CollectFirewallAsync(moduleId, context, ct), ct);
 
         var integrityCandidates = facts
-            .Where(f => f.SubArtifact is "Process Snapshot" or "Persistence")
+            .Where(f => f.SubArtifact is "Process Snapshot" or "Persistence (Live Snapshot)")
             .Select(f => f.Fields.GetValueOrDefault("image") ?? f.Fields.GetValueOrDefault("target"))
             .Where(p => !string.IsNullOrWhiteSpace(p) && p!.StartsWith('/'))
             .Select(p => p!)
@@ -387,7 +387,7 @@ internal static class LinuxLiveIocCollector
                 .FirstOrDefault(l => l.StartsWith(execPrefix, StringComparison.Ordinal));
             var target = execLine is not null ? execLine[execPrefix.Length..].Trim() : null;
 
-            yield return new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
+            yield return new Fact(moduleId, "Persistence (Live Snapshot)", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["type"] = type,
@@ -432,7 +432,7 @@ internal static class LinuxLiveIocCollector
             var line = raw.Trim();
             if (line.Length == 0 || line.StartsWith('#'))
                 continue;
-            yield return new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
+            yield return new Fact(moduleId, "Persistence (Live Snapshot)", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["type"] = "Cron",
@@ -452,9 +452,12 @@ internal static class LinuxLiveIocCollector
             if (!File.Exists(path))
                 yield break;
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var buffer = new byte[Math.Min(stream.Length, 4096)];
+                var buffer = new byte[Math.Min(stream.Length, 4096)];
             var read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-            snippet = EncryptionScan.Sanitize(System.Text.Encoding.UTF8.GetString(buffer, 0, read));
+            // keepLineBreaks: a shell profile's line structure IS its readability. The project-
+            // wide Sanitize replaces every control character including '\n', which turned this
+            // snippet into one unbroken wall with '\uFFFD' where each line ended.
+            snippet = TextEscapes.Decode(System.Text.Encoding.UTF8.GetString(buffer, 0, read), keepLineBreaks: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -463,7 +466,7 @@ internal static class LinuxLiveIocCollector
             yield break;
         }
 
-        yield return new Fact(moduleId, "Persistence", FactClassification.SystemContextMetric,
+        yield return new Fact(moduleId, "Persistence (Live Snapshot)", FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
                 ["type"] = "Shell Profile Hook",
