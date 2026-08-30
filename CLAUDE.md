@@ -4,14 +4,51 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-This repo is **planning-only** — no source code exists yet. It contains two markdown specs:
+ForenSight is **implemented**. 19 collector modules and 4 analyzers are registered in
+`src/ForenSight.Modules/ModuleRegistration.cs`, behind a CLI, an Avalonia GUI, an xUnit suite and a
+Vite-built single-file HTML report. Two documents remain the governing specs and outrank any code
+you find:
 
-- `Planning.md` — master architecture/design prompt for the whole tool (governance rules, system diagrams, module catalog, tech stack decisions).
-- `UI.md` — design system v2 ("Dark Glass", cyan/blue glassmorphism), the single locked design system for both the Avalonia desktop GUI and the static HTML report.
+- `Planning.md` — master architecture/design prompt (governance rules, system diagrams, module catalog, tech stack decisions). Read it in full before proposing a new module — it encodes hard constraints (forensic integrity, zero-footprint) that are easy to violate by accident.
+- `UI.md` — design system v2 ("Dark Glass", cyan/blue glassmorphism), the single locked design system for both the Avalonia desktop GUI and the static HTML report. An earlier green-glass variant was explored and discarded; the cyan/blue palette is the one to build against.
 
-An earlier green-glass theme variant was explored and then discarded — UI.md's cyan/blue palette is the one to build against.
+### Where things are
 
-Read `Planning.md` in full before proposing or writing any code — it encodes hard constraints (forensic integrity, zero-footprint) that are easy to violate by accident.
+| Path | Contains |
+|---|---|
+| `src/ForenSight.Core` | Fact model, module registry, ephemeral store, `ScanRunner`, report generator, `CaseNumber` rules |
+| `src/ForenSight.Modules` | Every collector and analyzer, plus shared parsers (`common/`), `licensing/` and `search/` |
+| `src/ForenSight.Cli` | The `triage` command surface |
+| `src/ForenSight.Gui` | Avalonia shell — the six screens in UI.md §9 |
+| `src/report-template` | Vite + Tailwind + Chart.js → one inlined `template.html` |
+| `tests/ForenSight.Tests` | xUnit — functional plus the forensic-integrity suite |
+| `docs/gateways/` | Every Gateway Review, approved and declined |
+| `sidecar/` | Operator-supplied inputs: keywords, hashsets, YARA, acquirers, OCR, OUI |
+
+### Reference docs — read these before re-deriving anything
+
+- `docs/FEATURES-LIVE-TRIAGE.md` and `docs/FEATURES-LAB-MODE.md` — the per-module reference: what each one reads, its algorithm, its per-OS behaviour, and its disclosed ceilings.
+- `docs/FEATURE-MATRIX.md` — the formal feature matrix and capability specification.
+- `docs/manual/` — installation, CLI reference, GUI guide, report guide, architecture, forensic soundness, validation, release packaging.
+- `docs/report-data-contract.md` — the JSON shape the report front-end consumes.
+- `docs/WHATS-LEFT.md`, `docs/CAPABILITY-GAPS.md`, `docs/PRIORITY-BUILD.md` — what is not built yet, and in what order.
+
+### Commands
+
+```bash
+dotnet build ForenSight.sln -c Release
+dotnet test tests/ForenSight.Tests -c Release
+dotnet publish src/ForenSight.Cli -c Release -r osx-arm64   # or win-x64 / linux-x64
+```
+
+The .NET build does **not** depend on npm. When the report front-end changes, rebuild
+`template.html` by hand and commit the checked-in copy — `dist/` is gitignored and the copy under
+`Resources/` is the build input:
+
+```bash
+cd src/report-template && npm run build
+cp dist/template.html ../ForenSight.Core/Resources/template.html
+```
 
 ## The Gateway Rule — read this before writing any code
 
@@ -27,6 +64,8 @@ Read `Planning.md` in full before proposing or writing any code — it encodes h
    > "Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch."
 
 Only proceed to code for that module after explicit user approval. This applies per-module — approval for one module does not carry over to the next. High-risk modules (per-OS RAM acquisition in §8, licensing in §15) each get their own separate gateway review.
+
+**Check `docs/gateways/` first.** Every review lives there, including amendments and the ones that were **declined** (browser/network temporal correlation, snapshot creation for QuickLook thumbnails) — so a proposal may already have been settled. A module whose gateway is approved does not need re-approval to be fixed or extended; a genuinely new artifact family does.
 
 ## Non-negotiable technical constraints (Planning.md §3–4)
 
@@ -94,10 +133,19 @@ Single-process modular monolith (no microservices, no localhost API surface). On
 Target System → Collectors → Ephemeral in-memory store → Analyzers → Report Generator → Static HTML
 ```
 
-- **Collectors** (`/modules/windows`, `/modules/macos`, `/modules/linux`, `/modules/crossplatform`) extract structured *facts* only — no scoring or judgment calls.
-- **Analyzers** (`/modules/analyzers`) are OS-agnostic and apply correlation/scoring/regex-PII/CSAM-hash-matching on top of collected facts. Keep this separation — don't let a collector make a severity judgment, and don't let an analyzer touch the target system directly.
-- **Module Registry** does OS detection + filtering; the UI never hardcodes OS checks, it only renders what the registry exposes for the detected host OS + license tier + live-vs-offline target.
-- **CLI-first**: every module must be invocable/verifiable headlessly (`triage scan --module windows.mft --target C: --output ./report`) before GUI wiring. The GUI is a thin shell over the same CLI-callable registry — no divergent code paths.
+- **Collectors** (`src/ForenSight.Modules/{windows,macos,linux,crossplatform}`) extract structured *facts* only — no scoring or judgment calls. Every collector-produced fact carries `Severity = null`, without exception.
+- **Analyzers** (`src/ForenSight.Modules/analyzers`) are OS-agnostic and apply correlation/scoring/regex-PII/known-hash matching on top of collected facts. Keep this separation — don't let a collector make a severity judgment, and don't let an analyzer touch the target system directly.
+- **Shared parsers live in `common/`**, not duplicated per OS. Before writing a plist/SQLite/LNK/bencode/LevelDB reader, look there — the reader you need probably already exists.
+- **Module Registry** does OS detection + filtering; the UI never hardcodes OS checks, it only renders what `ForHost(os, entitlement)` exposes for the detected host OS + license tier + live-vs-offline target.
+- **One composition root.** `ModuleRegistration.RegisterDefaults()` is the single place the shipped module set is registered, called identically by the CLI and the GUI. Register a new module there and nowhere else. `Core` **must not** reference `Modules` — where Core needs module behaviour it takes a delegate (e.g. `NoiseClassifierDelegate`).
+- **CLI-first**: every module must be invocable/verifiable headlessly before GUI wiring. The GUI is a thin shell over the same CLI-callable registry — no divergent code paths.
+
+  ```bash
+  triage scan --module windows.artifacts --target C: --output ./report \
+    --case-number 2026-CF-0042 --license ./license.forensight
+  ```
+
+  `--case-number` and `--license` are required and have no default. **`--target` is not a search root** — most modules ignore it and read fixed OS locations; only `crossplatform.contentextraction` walks it and `crossplatform.carving` reads it as a raw surface.
 - **Live Triage Mode (default) vs. Lab Mode** (`--lab`/`-l` flag): Live Triage does fast hash calc/metadata/high-value-dirs only; Lab Mode unlocks heavy analysis (OCR, document parsers, deep indexing) meant to run later at HQ, not on-scene.
 
 ## Tech stack (settled decisions — see Planning.md §12, §14 for the "why not X" reasoning)
@@ -114,12 +162,23 @@ Single locked theme: **v2 "Dark Glass"** — cyan/blue accent, glassmorphic card
 
 `UI.md` is a locked token source — don't invent new colors, blur values, or hover timings ad hoc. Key rules that are easy to miss:
 
-- Severity has four fixed tiers (Low/Medium/High/Critical-CSAM) with fixed colors, used identically everywhere (badges, chart segments, table flags) — never recolor per component.
+- Severity has four fixed tiers (Low/Medium/High/Critical) with fixed colors, used identically everywhere (badges, chart segments, table flags) — never recolor per component, and never add a fifth. **Critical carries two separable finding classes on that one tier** — `CriticalFde` (active full-disk encryption or a running encryptor) and `CriticalIoc` (a live indicator: a known-bad image running, or an ESTABLISHED socket to a known-bad endpoint) — rendered in the same color but kept distinguishable in tables and charts.
+- Medium→High promotion is **always a checksum, never a heuristic** (Luhn, Base58Check/bech32, EIP-55). A shape match alone stays Medium.
 - `backdrop-filter`/blur is for **static chrome only** (sidebar, header, modals, non-live dashboard cards). Any surface that live-updates during a scan (log stream, running counters, progress panel) uses a solid-ish fill with no backdrop-filter, for performance.
 - Progress UI must stay genuinely indeterminate — no artificial delays, no hardcoded percentages, no implying a known total when item count is unknown up front.
 - Fonts (Inter, JetBrains Mono) must be self-hosted `.woff2`/embedded resources with verified rendering — declaring a font without confirming it loads was a real bug in a prior build.
 - The HTML report needs a `@media print` fallback that flattens glass/blur/glow for clean evidence-document exports.
 
-## Licensing model (Planning.md §15 — gated, do not implement without approval)
+## Licensing model (Planning.md §15 — gateway approved, BUILT)
 
-USB-bound offline licensing: device fingerprint (storage-media controller serial, salted SHA-256) + asymmetric signature verification (RSA-4096/Ed25519) against an offline license file with an embedded public key. Plus native binary self-integrity verification (self-hash check at launch). This is explicitly called out as needing its own Gateway Review (§15.3) before any code — don't treat it as a normal feature request.
+Implemented in `src/ForenSight.Modules/licensing/`. USB-bound offline licensing: device fingerprint
+(storage-media controller serial, salted SHA-256) + **Ed25519** signature verification against a
+licence file checked with an embedded public key, plus binary self-integrity (self-hash at launch)
+and a signed acquirer manifest verified before any RAM acquirer executes.
+
+Treat a change to any of these as a security change, not a refactor:
+
+- **The gate fails closed**, at two independent sites: the CLI at launch, and `ScanRunner` again before it creates `--output`. There is no degraded free tier and no silent default that runs modules. A caller that forgets the argument runs nothing, never everything. Tests opt out through the greppable `UnenforcedLicenseGate.Instance` sentinel — don't add a second way out.
+- **Entitlement filtering belongs in the registry**, composed with OS gating in `ForHost(os, entitlement)` — never as per-fact tier checks scattered through module code. That is why Lab tiers are separate module ids (`windows.artifacts.lab`) rather than flags inside their Live siblings.
+- **`dev-provisioning.json` holds the Ed25519 private seed and content key.** It is gitignored and must stay off-repo. The public artefacts under `Modules/Resources` (public key, sealed entitlements, signed manifest) are safe to commit.
+- **The limitations are stated in the product and must not be softened**: clock rollback is detected, not prevented; a licensed attacker can memory-dump their own valid install; a spoofed known-legitimate serial remains possible. Never describe it as tamper-proof.
