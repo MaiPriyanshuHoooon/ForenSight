@@ -52,7 +52,7 @@ internal static class PiiEngine
     private static readonly HashSet<string> NonPhoneCardFieldNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "foreign_address", "local_address", "remote_address", "ip", "external_ip", "host",
-        "interface", "proto", "socket_inode",
+        "interface", "proto", "protocol", "socket_inode", "remote_host", "remote_asn", "remote_geo",
         "url", "uri", "origin_url", "source_url", "source_uri", "referrer", "referrer_url",
         "user_agent", "query",
         "cmdline", "target_path", "version",

@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 using ForenSight.Modules.Linux;
 using ForenSight.Modules.MacOS;
 using ForenSight.Modules.Windows;
@@ -62,7 +63,12 @@ public sealed class LiveIocModule : ICollectorModule
                 "reported as such. Only this tool's on-disk artifact modules actually read the target.");
         }
 
-        return await CollectSnapshotAsync(context, cancellationToken);
+        var facts = await CollectSnapshotAsync(context, cancellationToken);
+
+        // Socket rows arrive as protocol + endpoints + PID. The owning command, its parent, and any
+        // attribution for the remote address are joins over what this same run already collected
+        // (plus an optional offline GeoIP table) — done once here rather than three times per OS.
+        return await LiveNetworkEnrichment.ApplyAsync(Id, facts, context, cancellationToken);
     }
 
     /// <summary>

@@ -68,6 +68,12 @@ public static class ScanSettings
                     "NOT looked for. No packet was emitted onto the network by this tool. Device discovery was limited to the passive ARP cache the host already held, and then only if a module that reads it was part of this run."),
             },
 
+            context.ReverseDnsOptIn
+                ? On("Reverse DNS (PTR) lookup of remote endpoints",
+                    "Enabled: the remote address of each live network connection was submitted for PTR resolution FROM THIS HOST, using whatever resolver the target machine is configured to use — up to 256 distinct addresses. Every one of those is an outbound DNS query the operator initiated and cannot recall; it is visible to that resolver and may appear in the target's own logs. The exact count is in the footprint log. The raw IP address is retained on every connection: a hostname is an additional column, never a replacement, and a PTR record is asserted by whoever owns the address block rather than verified.")
+                : Off("Reverse DNS (PTR) lookup of remote endpoints",
+                    "NOT looked for. No name-resolution query left this host, so remote endpoints are reported as raw addresses only. A blank hostname means the lookup was deliberately not performed — it is NOT a finding that the address has no reverse record."),
+
             context.ExternalIpOptIn
                 ? On("External IP lookup (outbound internet request)",
                     "Enabled: one HTTPS GET was made from this host to a public IP-echo service (api.ipify.org) to learn the target's public IP. That is an outbound connection originating from the target machine — it is observable by anyone watching that network and may appear in the target's own logs. Whether it returned an address is stated in the footprint log.")

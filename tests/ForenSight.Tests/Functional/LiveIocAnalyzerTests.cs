@@ -411,7 +411,7 @@ public sealed class LiveIocAnalyzerTests
         new(ModuleId, "Network Connections", FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
-                ["proto"] = "TCP",
+                ["protocol"] = "TCP",
                 ["local_address"] = local,
                 ["remote_address"] = remote,
                 ["state"] = state,

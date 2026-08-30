@@ -105,7 +105,9 @@ internal static class MacOsLiveIocCollector
             // spoofed by argv[0]. `ps command=` (argv[0]) is the DISCLOSED fallback for the
             // processes the kernel declines to answer for — every fact says which one it got.
             var cmdline = p.CommandLine is null ? null : TextEscapes.Decode(p.CommandLine);
-            var kernelPath = MacLibProc.TryGetExecutablePath(p.Pid);
+            // The OperatingSystem.IsMacOS() half is the platform-compat analyzer's recognized guard
+            // form for a direct call; the HostOs gate at the top of CollectAsync is the runtime one.
+            var kernelPath = OperatingSystem.IsMacOS() ? MacLibProc.TryGetExecutablePath(p.Pid) : null;
             var image = kernelPath ?? cmdline?.Split(' ', 2)[0];
             if (kernelPath is not null)
                 kernelResolved++;
@@ -177,7 +179,7 @@ internal static class MacOsLiveIocCollector
         new(moduleId, "Network Connections", FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
-                ["proto"] = r.Proto,
+                ["protocol"] = r.Proto,
                 ["local_address"] = r.LocalAddress,
                 ["remote_address"] = r.RemoteAddress,
                 ["state"] = r.State,

@@ -58,6 +58,14 @@ public sealed class CollectionContext
 
     public bool ActiveNetworkSweepOptIn { get; init; }
 
+    /// <summary>Opt-in for Live/IoC reverse-DNS (PTR) resolution of remote socket endpoints. OFF by
+    /// default: a PTR lookup is outbound network traffic ORIGINATING FROM THE TARGET, using the
+    /// target's own resolver — egress the operator cannot recall, visible to that resolver and
+    /// possibly logged by the suspect's own infrastructure. Same posture as
+    /// <see cref="ActiveNetworkSweepOptIn"/>/<see cref="ExternalIpOptIn"/>. When false, the socket
+    /// table discloses that hostnames were deliberately not sought (CLI <c>--reverse-dns</c>).</summary>
+    public bool ReverseDnsOptIn { get; init; }
+
     /// <summary>Opt-in for the Live/IoC External IP lookup (net-1; amends docs/gateways/
     /// os-artifacts-metrics.md §5 decision #2 from attempt-by-default to opt-in). OFF by default —
     /// it is the only outbound request the tool makes, and on a seized machine it is an egress the

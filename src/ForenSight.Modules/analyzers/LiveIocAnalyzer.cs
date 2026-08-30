@@ -531,7 +531,7 @@ public sealed class LiveIocAnalyzer : IAnalyzerModule
                 ["sourceModuleId"] = source.ModuleId,
                 ["sourceSubArtifact"] = source.SubArtifact,
                 ["matchKind"] = "c2-ip",
-                ["proto"] = source.Fields.GetValueOrDefault("proto"),
+                ["protocol"] = source.Fields.GetValueOrDefault("protocol"),
                 ["local_address"] = source.Fields.GetValueOrDefault("local_address"),
                 ["remote_address"] = source.Fields.GetValueOrDefault("remote_address"),
                 ["state"] = source.Fields.GetValueOrDefault("state"),

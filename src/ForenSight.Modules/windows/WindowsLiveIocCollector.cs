@@ -143,7 +143,7 @@ internal static class WindowsLiveIocCollector
                 facts.Add(new Fact(moduleId, "Network Connections", FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
-                        ["proto"] = "TCP",
+                        ["protocol"] = "TCP",
                         ["local_address"] = row.LocalAddress,
                         ["remote_address"] = row.RemoteAddress,
                         ["state"] = row.State,
@@ -164,7 +164,7 @@ internal static class WindowsLiveIocCollector
                 facts.Add(new Fact(moduleId, "Network Connections", FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
-                        ["proto"] = "UDP",
+                        ["protocol"] = "UDP",
                         ["local_address"] = row.LocalAddress,
                         ["remote_address"] = null,
                         ["state"] = null,

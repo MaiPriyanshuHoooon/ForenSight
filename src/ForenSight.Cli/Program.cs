@@ -93,6 +93,15 @@ var activeNetworkSweepOption = new Option<bool>("--active-network-sweep")
                   "onto the LAN, observable by other machines on that segment — fully footprint-" +
                   "disclosed (subnets + datagram count). Skipped in Lab Mode. Off by default.",
 };
+var reverseDnsOption = new Option<bool>("--reverse-dns")
+{
+    Description = "OPT-IN: resolve Live/IoC remote socket endpoints to hostnames (PTR). Each lookup " +
+                  "is a DNS query made FROM the target machine using the target's own resolver — " +
+                  "outbound traffic the operator cannot recall, visible to that resolver and possibly " +
+                  "logged by the suspect's infrastructure. Capped at 256 distinct addresses and fully " +
+                  "footprint-disclosed. The raw IP is always kept; the hostname is an extra column. " +
+                  "Off by default; when off, a blank hostname means 'not looked up'.",
+};
 var externalIpOption = new Option<bool>("--external-ip")
 {
     Description = "OPT-IN: look up the target's public IP for Live/IoC via one HTTPS GET to " +
@@ -232,6 +241,7 @@ scanCommand.Options.Add(bitlockerKeyOption);
 scanCommand.Options.Add(wifiPasswordsOption);
 scanCommand.Options.Add(activeNetworkSweepOption);
 scanCommand.Options.Add(externalIpOption);
+scanCommand.Options.Add(reverseDnsOption);
 scanCommand.Options.Add(sinceOption);
 scanCommand.Options.Add(reportCapOption);
 scanCommand.Options.Add(screenshotOption);
@@ -263,6 +273,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var wifiPasswords = parseResult.GetValue(wifiPasswordsOption);
         var activeNetworkSweep = parseResult.GetValue(activeNetworkSweepOption);
         var externalIp = parseResult.GetValue(externalIpOption);
+        var reverseDns = parseResult.GetValue(reverseDnsOption);
         var sinceDays = parseResult.GetValue(sinceOption);
         var reportFactCap = parseResult.GetValue(reportCapOption) ?? ReportBudget.DefaultPerSubArtifactCap;
         var screenshot = parseResult.GetValue(screenshotOption);
@@ -483,7 +494,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             noiseClassifier: ForenSight.Modules.Analyzers.NoiseClassifier.Classify,
             staleBefore: sinceDays is > 0 ? DateTimeOffset.UtcNow.AddDays(-sinceDays.Value) : null,
             reportFactCap: reportFactCap,
-            hashAll: hashAll);
+            hashAll: hashAll,
+            reverseDns: reverseDns);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

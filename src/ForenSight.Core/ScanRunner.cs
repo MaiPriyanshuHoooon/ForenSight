@@ -68,14 +68,15 @@ public static class ScanRunner
         NoiseClassifierDelegate? noiseClassifier = null,
         DateTimeOffset? staleBefore = null,
         int reportFactCap = ReportBudget.DefaultPerSubArtifactCap,
-        bool hashAll = false)
+        bool hashAll = false,
+        bool reverseDns = false)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, reverseDns);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -112,7 +113,8 @@ public static class ScanRunner
         // every scan reports).
         DateTimeOffset? staleBefore = null,
         int reportFactCap = ReportBudget.DefaultPerSubArtifactCap,
-        bool hashAll = false)
+        bool hashAll = false,
+        bool reverseDns = false)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -199,6 +201,7 @@ public static class ScanRunner
                 BitLockerRecoveryKeyOptIn = bitLockerRecoveryKey,
                 WifiPasswordsOptIn = wifiPasswords,
                 ActiveNetworkSweepOptIn = activeNetworkSweep,
+                ReverseDnsOptIn = reverseDns,
                 ExternalIpOptIn = externalIp,
                 ScreenshotOptIn = screenshot,
                 CaptureRamOptIn = captureRam,

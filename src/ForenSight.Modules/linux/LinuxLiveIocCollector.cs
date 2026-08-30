@@ -236,7 +236,7 @@ internal static class LinuxLiveIocCollector
                 facts.Add(new Fact(moduleId, "Network Connections", FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
-                        ["proto"] = proto,
+                        ["protocol"] = proto,
                         ["local_address"] = r.LocalAddress,
                         ["remote_address"] = r.RemoteAddress,
                         ["state"] = r.State,
