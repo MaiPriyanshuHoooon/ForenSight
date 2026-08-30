@@ -132,8 +132,12 @@ public sealed class MultiCollectorCliIntegrityTests : IClassFixture<MultiCollect
             f.GetProperty("ModuleId").GetString() == "crossplatform.filecategory" &&
             f.GetProperty("SubArtifact").GetString() == "Virtual Machine Disk Files" &&
             // After the sub-artifact merge the disk-header fact shares this category, so scope to
-            // the walk's own rows: a header fact about the same file is not a duplicated run.
-            !f.GetProperty("Fields").TryGetProperty("record_type", out _) &&
+            // the walk's own rows: a header fact about the same file is not a duplicated run. The
+            // walk's rows are labelled "installed item" where the intelligence stage mixed into
+            // their sub-artifact — an explicit discriminator, where this used to key off the mere
+            // ABSENCE of record_type and so silently changed meaning when that label was added.
+            f.GetProperty("Fields").TryGetProperty("record_type", out var rt) &&
+            rt.GetString() == "installed item" &&
             f.GetProperty("Fields").TryGetProperty("path", out var p) &&
             p.GetString() == _f.SeededVmdk);
 

@@ -1,7 +1,7 @@
 import { el, fmtInstant, fmtInstantLocal, isInstant, isLocalTimeDisplay, setLocalTimeDisplay, onDisplayTimezoneChange, LOCAL_TZ_NAME } from "./dom.js";
 import { chartCard } from "./kebab.js";
 import { statTile, widgetCard } from "./widgets.js";
-import { collectColumns, pickFilterFields, pickTimestampField, FILTER_FIELD_LABELS } from "./data.js";
+import { collectColumns, pickFilterFields, pickTimestampField, pickValueOf, pickLabel, fallbackChartPick } from "./data.js";
 import { renderFactsBar, renderCategoryDonut, renderCategoryTreemap } from "./charts.js";
 import { categoricalColorMap, categoricalColorFor, severityBadge, highestSeverityTier } from "./theme.js";
 import { makeColumnsResizable, estimateColumnWidth } from "./resizable-table.js";
@@ -218,7 +218,7 @@ function timezoneToggle() {
  * chart card get a wide flexible basis so they either share a row with
  * whatever fits or wrap to their own full-width row when the row is already
  * full — no per-sub-artifact layout logic, same code path for every module. */
-function componentStrip(container, facts, controls, picks) {
+function componentStrip(container, facts, controls, picks, fallbackPick) {
   const primaryControl = controls[0] ?? null;
   const anomalyCount = facts.filter((f) => f.Classification === "ThreatAnomaly").length;
 
@@ -256,8 +256,16 @@ function componentStrip(container, facts, controls, picks) {
   // fields never even showed a kebab button — chartCard hides it below 2
   // structures). `colorMap` keeps a category's color identical across all
   // three structures (§8 v2.3 categorical color rule).
-  picks.forEach((picked, i) => {
-    const fieldLabel = controls[i].fieldLabel;
+  // A panel whose data is uniform (every firewall-allowed app carries the same permission) or that
+  // holds a single settings record has no field qualifying as a FACET, and so rendered no chart at
+  // all. It still has something worth showing — see fallbackChartPick — so the strip falls back to
+  // that. Chart only: it gets no filter chips, because a chip matching every row filters nothing.
+  const charted = picks.length > 0
+    ? picks.map((pick, i) => ({ label: controls[i].fieldLabel, counts: pick.counts }))
+    : (fallbackPick ? [fallbackPick] : []);
+
+  charted.forEach((picked) => {
+    const fieldLabel = picked.label;
     const colorMap = categoricalColorMap(picked.counts.map(([label]) => label));
     const chart = chartCard({
       title: `${fieldLabel} breakdown`,
@@ -448,14 +456,17 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
 
   const controls = picks.map((pick) => ({
     pick,
+    // A derived facet (a path column faceted by its parent directory) reads its value through the
+    // pick rather than straight off the field, so the filter and its chip counts agree.
+    valueOf: pickValueOf(pick),
     control: categoricalFilter(
-      FILTER_FIELD_LABELS[pick.field] ?? pick.field.replace(/_/g, " "),
+      pickLabel(pick),
       pick.counts,
       categoricalColorMap(pick.counts.map(([l]) => l)),
       pick.omitted ?? 0,
     ),
   }));
-  componentStrip(container, facts, controls.map((c) => c.control), picks);
+  componentStrip(container, facts, controls.map((c) => c.control), picks, fallbackChartPick(facts, dropColumns));
 
   const { dateFromInput, dateToInput } = filterBar(container, {
     controls: controls.map((c) => c.control),
@@ -635,9 +646,9 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
       // Noise is a filter like any other, and it is the FIRST thing search overrides: typing a query
       // searches everything, so a hidden system-churn row can always still be found by name.
       if (matches && !showNoise && !q && fact.Fields?.[NOISE_CLASS_FIELD]) matches = false;
-      for (const { pick, control } of controls) {
+      for (const { valueOf, control } of controls) {
         if (!matches) break;
-        if (control.state.value != null) matches = fact.Fields?.[pick.field] === control.state.value;
+        if (control.state.value != null) matches = valueOf(fact) === control.state.value;
       }
       if (matches && (dFrom || dTo)) {
         if (entry.ts == null) matches = false;

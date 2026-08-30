@@ -181,7 +181,13 @@ public sealed class FileCategoryModule : ICollectorModule
 
         var intelligenceFacts = await CategoryIntelligence.RunAsync(Id, facts, context, cancellationToken);
 
-        var result = facts.Concat(encryptionFacts).Concat(hashFacts).Concat(intelligenceFacts).ToList();
+        // Where the intelligence stage wrote into a sub-artifact the walk also populated, the walk's
+        // own rows are labelled so the report can split that sub-artifact into one panel per record
+        // shape instead of one table whose columns are blank on most of its rows.
+        var labelledWalkFacts = CategoryIntelligence.LabelWalkFactsInMixedSubArtifacts(
+            facts, encryptionFacts, hashFacts, intelligenceFacts);
+
+        var result = labelledWalkFacts.Concat(encryptionFacts).Concat(hashFacts).Concat(intelligenceFacts).ToList();
         var walletDeepParseFacts = await RunWalletDeepParseAsync(facts, context, cancellationToken);
         return walletDeepParseFacts.Count == 0 ? result : result.Concat(walletDeepParseFacts).ToList();
     }

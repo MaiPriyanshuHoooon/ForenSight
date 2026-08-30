@@ -52,4 +52,32 @@ internal static class CategoryIntelligence
 
         return facts;
     }
+
+    /// <summary>
+    /// The catalog walk and this stage both write into some of the SAME sub-artifact names — the
+    /// walk records the Dropbox folder and the iCloud Drive container it found on disk, and this
+    /// stage adds the account configured in each client plus a cloud-only file census, all under
+    /// "Cloud-Sync". Three genuinely different record shapes in one table means most columns sit
+    /// blank on most rows, which is the same complaint the firewall's state-vs-allowed-app table
+    /// produced.
+    ///
+    /// The report splits a sub-artifact into per-shape panels on <c>record_type</c>, and every fact
+    /// this stage emits already carries one; the walk's do not, because the walk is generic across
+    /// all ~14 categories. So they are stamped here — the one place that knows a sub-artifact ended
+    /// up mixed — and ONLY where a mix actually happened. A category this stage never touched keeps
+    /// its facts exactly as the walk emitted them and gains no constant column.
+    /// </summary>
+    public static IReadOnlyList<Fact> LabelWalkFactsInMixedSubArtifacts(
+        IReadOnlyList<Fact> walkFacts, params IReadOnlyList<Fact>[] appendedFactSets)
+    {
+        var mixed = appendedFactSets.SelectMany(set => set).Select(f => f.SubArtifact).ToHashSet(StringComparer.Ordinal);
+        if (mixed.Count == 0)
+            return walkFacts;
+
+        return walkFacts
+            .Select(f => !mixed.Contains(f.SubArtifact) || f.Fields.ContainsKey("record_type")
+                ? f
+                : f with { Fields = new Dictionary<string, string?>(f.Fields) { ["record_type"] = "installed item" } })
+            .ToList();
+    }
 }

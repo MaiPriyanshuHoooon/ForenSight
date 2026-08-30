@@ -109,8 +109,6 @@ export const FILTER_FIELD_LABELS = {
   entity_hits: "entity hits",
   entityType: "entity",
   checksumValid: "checksum validated",
-  is_path_verified: "image path",
-  owner_command: "owning command",
 };
 const HIGH_VALUE_FIELD_MAX_DISTINCT = 24;
 
@@ -147,6 +145,33 @@ export function collectColumns(facts) {
  * match) and the sub-module filter bar (UI.md §4 v2.4 item 7 — "if the
  * module exposes a profile-like second categorical field cheaply, include
  * it": needs up to three). Field-declaration order, first-qualifying-first. */
+/** A value that looks like a filesystem path, and its parent directory. Used to rescue a column
+ * that can never be a facet because every row's value is unique — a full path always is — by
+ * faceting on the folder instead. Same idea the document sweep already uses via the collector-
+ * stamped `source_root`, done generically here so a view whose collector never stamped one still
+ * gets the cut: for the firewall's allowed-app list, "which directories hold binaries allowed
+ * through the firewall" is the question, and /usr/libexec vs. a user's Downloads folder is the
+ * answer worth seeing. */
+function parentDirectoryOf(value) {
+  if (typeof value !== "string" || value.length < 2) return null;
+  const cut = Math.max(value.lastIndexOf("/"), value.lastIndexOf("\\"));
+  if (cut < 1) return null;
+  return value.slice(0, cut);
+}
+
+/** Tallies one accessor over `facts`, returning null unless the result is a usable facet. */
+function tally(facts, valueOf, ceiling) {
+  const counts = new Map();
+  let nonEmpty = 0;
+  for (const fact of facts) {
+    const value = valueOf(fact);
+    if (value == null || value === "") continue;
+    nonEmpty += 1;
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return { counts, nonEmpty, ceiling };
+}
+
 export function qualifyingCategoricalFields(facts, max = Infinity) {
   const out = [];
   // Named high-value fields are offered first, ahead of whatever generically qualifies, so a scan
@@ -169,7 +194,22 @@ export function qualifyingCategoricalFields(facts, max = Infinity) {
     }
     const highValue = HIGH_VALUE_FILTER_FIELDS.has(col);
     const ceiling = highValue ? HIGH_VALUE_FIELD_MAX_DISTINCT : 8;
-    if (counts.size < 2 || counts.size >= nonEmpty) continue;
+
+    // Unique-per-fact and path-shaped: the column itself can never be a facet, but its parent
+    // directory can be. Offered under a derived label so the reader knows what is being cut on.
+    if (counts.size >= nonEmpty && nonEmpty > 1) {
+      const derived = tally(facts, (f) => parentDirectoryOf(f.Fields?.[col]), ceiling);
+      if (derived.counts.size >= 2 && derived.counts.size <= ceiling && derived.counts.size < derived.nonEmpty) {
+        out.push({
+          field: col,
+          label: `${col.replace(/_/g, " ")} (directory)`,
+          valueOf: (f) => parentDirectoryOf(f.Fields?.[col]),
+          counts: [...derived.counts.entries()].sort((a, b) => b[1] - a[1]),
+        });
+      }
+      continue;
+    }
+    if (counts.size < 2) continue;
 
     const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]);
     if (counts.size <= ceiling) {
@@ -179,6 +219,60 @@ export function qualifyingCategoricalFields(facts, max = Infinity) {
     }
   }
   return out;
+}
+
+/** How a pick reads a value off a fact — a plain field lookup unless the pick is a derived one. */
+export function pickValueOf(pick) {
+  return pick.valueOf ?? ((fact) => fact.Fields?.[pick.field]);
+}
+
+/** The pick's filter-bar/chart label. */
+export function pickLabel(pick) {
+  return pick.label ?? FILTER_FIELD_LABELS[pick.field] ?? pick.field.replace(/_/g, " ");
+}
+
+// A value short enough to be a setting rather than a path, an identifier or a body of text — the
+// single-record posture chart below is only meaningful over words like enabled/disabled/off.
+const MAX_SETTING_VALUE_LENGTH = 24;
+
+/** A chart for a panel where no field qualifies as a facet — so that a view is never chart-less
+ * merely because its data is uniform or holds one record. Chart ONLY: it deliberately produces no
+ * filter chips, because a chip that selects every row filters nothing.
+ *
+ *  * One record (a settings row — the firewall's global state, an encryption posture) → the
+ *    frequency of its own short values ACROSS its fields: "3 protections off, 2 on".
+ *  * Several records that all share one value in a column (every firewall-allowed app carries the
+ *    same permission) → that column, stating what they agree on and how many agree.
+ */
+export function fallbackChartPick(facts, dropColumns = []) {
+  if (facts.length === 0) return null;
+
+  if (facts.length === 1) {
+    const counts = new Map();
+    for (const [key, value] of Object.entries(facts[0].Fields ?? {})) {
+      if (value == null || value === "" || value.length > MAX_SETTING_VALUE_LENGTH) continue;
+      if (dropColumns.includes(key)) continue;
+      if (CREDENTIAL_KEY_PATTERN.test(key) || DIAGNOSTIC_KEY_PATTERN.test(key)) continue;
+      if (TIMESTAMP_KEY_PATTERN.test(key) || value.includes("/") || value.includes("\\")) continue;
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+    if (counts.size < 2) return null;
+    return { label: "settings", counts: [...counts.entries()].sort((a, b) => b[1] - a[1]) };
+  }
+
+  for (const col of collectColumns(facts)) {
+    // A column the panel does not display cannot be its chart either — inside a record-type split
+    // panel that column holds one value on every row and the panel heading already states it.
+    if (dropColumns.includes(col)) continue;
+    if (CREDENTIAL_KEY_PATTERN.test(col) || DIAGNOSTIC_KEY_PATTERN.test(col)) continue;
+    const { counts, nonEmpty } = tally(facts, (f) => f.Fields?.[col], 0);
+    if (counts.size === 1 && nonEmpty === facts.length) {
+      const [value, n] = [...counts.entries()][0];
+      if (value.length <= MAX_SETTING_VALUE_LENGTH * 3)
+        return { label: col.replace(/_/g, " "), counts: [[value, n]] };
+    }
+  }
+  return null;
 }
 
 /** Up to three qualifying categorical fields for the sub-module filter bar
