@@ -218,7 +218,8 @@ function timezoneToggle() {
  * chart card get a wide flexible basis so they either share a row with
  * whatever fits or wrap to their own full-width row when the row is already
  * full — no per-sub-artifact layout logic, same code path for every module. */
-function componentStrip(container, facts, primaryControl, primaryPick) {
+function componentStrip(container, facts, controls, picks) {
+  const primaryControl = controls[0] ?? null;
   const anomalyCount = facts.filter((f) => f.Classification === "ThreatAnomaly").length;
 
   // v2.5.1: back to the flex default `stretch` (not `items-start`) — user
@@ -245,33 +246,37 @@ function componentStrip(container, facts, primaryControl, primaryPick) {
 
   container.appendChild(strip);
 
-  if (!primaryPick) return;
-  const picked = primaryPick;
-  const fieldLabel = primaryControl.fieldLabel;
+  // One chart per FILTER-BAR field, not just the first. The strip used to chart the primary pick
+  // only, so on a view whose interesting cut was the second or third field (a process table's image-
+  // path verification, a socket table's connection state) the filter bar offered the cut and nothing
+  // visualised it. The strip is flex-wrap, so extra cards wrap to their own row.
   // UI.md §8 v2.3: every chart gets the ⋮ switcher, and the component-strip
   // pairing is doughnut (default) ↔ bar ↔ treemap regardless of category
   // count (v2.2 only offered a single fixed structure here, so small/large
   // fields never even showed a kebab button — chartCard hides it below 2
   // structures). `colorMap` keeps a category's color identical across all
   // three structures (§8 v2.3 categorical color rule).
-  const colorMap = categoricalColorMap(picked.counts.map(([label]) => label));
-  const chart = chartCard({
-    title: `${fieldLabel} breakdown`,
-    heightPx: Math.min(280, Math.max(200, picked.counts.length * 26)),
-    structures: [
-      { id: "donut", label: "Donut" },
-      { id: "bar", label: "Bar" },
-      { id: "treemap", label: "Treemap" },
-    ],
-    render: (id, canvas) => {
-      if (id === "bar") return renderFactsBar(canvas, picked.counts, colorMap);
-      if (id === "treemap") return renderCategoryTreemap(canvas, picked.counts, colorMap);
-      return renderCategoryDonut(canvas, picked.counts, colorMap);
-    },
+  picks.forEach((picked, i) => {
+    const fieldLabel = controls[i].fieldLabel;
+    const colorMap = categoricalColorMap(picked.counts.map(([label]) => label));
+    const chart = chartCard({
+      title: `${fieldLabel} breakdown`,
+      heightPx: Math.min(280, Math.max(200, picked.counts.length * 26)),
+      structures: [
+        { id: "donut", label: "Donut" },
+        { id: "bar", label: "Bar" },
+        { id: "treemap", label: "Treemap" },
+      ],
+      render: (id, canvas) => {
+        if (id === "bar") return renderFactsBar(canvas, picked.counts, colorMap);
+        if (id === "treemap") return renderCategoryTreemap(canvas, picked.counts, colorMap);
+        return renderCategoryDonut(canvas, picked.counts, colorMap);
+      },
+    });
+    chart.el.classList.add(...wideClass.split(" "));
+    strip.appendChild(chart.el);
+    chart.mount();
   });
-  chart.el.classList.add(...wideClass.split(" "));
-  strip.appendChild(chart.el);
-  chart.mount();
 }
 
 /** Above-the-table filter bar (UI.md §4 v2.4 item 7): one chip row per
@@ -409,10 +414,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
       pick.omitted ?? 0,
     ),
   }));
-  const primaryPick = picks[0] ?? null;
-  const primaryControl = controls[0]?.control ?? null;
-
-  componentStrip(container, facts, primaryControl, primaryPick);
+  componentStrip(container, facts, controls.map((c) => c.control), picks);
 
   const { dateFromInput, dateToInput } = filterBar(container, {
     controls: controls.map((c) => c.control),

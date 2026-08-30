@@ -118,7 +118,11 @@ internal static class LinuxLiveIocCollector
             var cmdlineBytes = TryReadSmallFileBytes(System.IO.Path.Combine(pidDir, "cmdline"));
             var cmdline = cmdlineBytes is not null ? LinuxLiveIocParsers.ParseCmdline(cmdlineBytes) : null;
 
+            // /proc/<pid>/exe is the kernel's own link to the running binary — authoritative. When
+            // it is unreadable (another user's process, unprivileged) fall back to argv[0] out of
+            // cmdline and say so, rather than reporting no image at all.
             var exePath = TryReadLinkTarget(System.IO.Path.Combine(pidDir, "exe"));
+            var image = exePath ?? cmdline?.Split(' ', 2)[0];
 
             string? startUtc = null;
             if (bootTimeUtc is { } boot)
@@ -129,8 +133,9 @@ internal static class LinuxLiveIocCollector
                 {
                     ["pid"] = pidStr,
                     ["ppid"] = s.Ppid.ToString(),
-                    ["image"] = exePath,
-                    ["cmdline"] = cmdline is null ? null : EncryptionScan.Sanitize(cmdline),
+                    ["image"] = image,
+                    ["is_path_verified"] = string.IsNullOrEmpty(image) ? null : (exePath is not null ? "verified" : "unverified"),
+                    ["cmdline"] = cmdline is null ? null : TextEscapes.Decode(cmdline),
                     ["user"] = user is null ? uid : EncryptionScan.Sanitize(user),
                     ["start_time_utc"] = startUtc,
                     ["start_time_source"] = startUtc is null ? null : $"assumes USER_HZ={AssumedClockTicksPerSecond:0} — see class doc",
@@ -140,6 +145,14 @@ internal static class LinuxLiveIocCollector
         if (bootTimeUtc is null)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "Live/IoC: could not read boot time from /proc/stat — process start_time_utc omitted for all processes.");
+
+        var verified = facts.Count(f => f.Fields.GetValueOrDefault("is_path_verified") == "verified");
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Live/IoC: process image paths — {verified} of {facts.Count} read from the kernel's own " +
+            "/proc/<pid>/exe link (marked 'verified'); the remainder fell back to argv[0] out of " +
+            "/proc/<pid>/cmdline and are marked 'unverified' (typically another user's process under an " +
+            "unprivileged run). argv[0] is chosen by whatever launched the process, so an unverified path " +
+            "is a claim about the binary, not a confirmation of it.");
 
         return facts;
     }

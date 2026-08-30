@@ -49,7 +49,7 @@ internal static class WindowsLiveIocCollector
         var facts = new List<Fact>();
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Process Snapshot",
-            () => Task.FromResult(CollectProcessSnapshot(moduleId)), ct);
+            () => Task.FromResult(CollectProcessSnapshot(moduleId, context)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Network Connections",
             () => Task.FromResult(CollectNetworkConnections(moduleId, context)), ct);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Connected Devices (ARP)",
@@ -100,7 +100,7 @@ internal static class WindowsLiveIocCollector
 
     // ---- Process Snapshot (Toolhelp32 + QueryFullProcessImageName) --------------------------
 
-    private static IReadOnlyList<Fact> CollectProcessSnapshot(string moduleId)
+    private static IReadOnlyList<Fact> CollectProcessSnapshot(string moduleId, CollectionContext context)
     {
         var facts = new List<Fact>();
         foreach (var p in WindowsLiveIocInterop.SnapshotProcesses())
@@ -112,12 +112,21 @@ internal static class WindowsLiveIocCollector
                     ["pid"] = p.Pid.ToString(),
                     ["ppid"] = p.Ppid.ToString(),
                     ["image"] = fullPath ?? p.ExeFile,
-                    ["image_path_source"] = fullPath is not null ? "QueryFullProcessImageNameW" : "Toolhelp32 short name (full path unavailable — likely a protected process)",
+                    // Kernel-resolved full path vs. the Toolhelp32 short name — one status tag, same
+                    // vocabulary as the macOS/Linux collectors; the mechanism is in the footprint log.
+                    ["is_path_verified"] = fullPath is not null ? "verified" : "unverified",
                     ["cmdline"] = null,
                     ["user"] = null,
                     ["ceiling"] = "cmdline/user not populated in v1 — see class doc",
                 }));
         }
+
+        var verified = facts.Count(f => f.Fields.GetValueOrDefault("is_path_verified") == "verified");
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Live/IoC: process image paths — {verified} of {facts.Count} resolved by the kernel " +
+            "(QueryFullProcessImageNameW, marked 'verified'); the remainder fell back to the Toolhelp32 " +
+            "short executable name and are marked 'unverified' (typically a protected process whose full " +
+            "path this run may not read). An unverified entry names an executable, not a location.");
         return facts;
     }
 

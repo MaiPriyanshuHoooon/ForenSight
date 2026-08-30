@@ -94,18 +94,21 @@ internal static class MacOsLiveIocCollector
                     startTimes[row.Pid] = row.StartUtc;
 
         var facts = new List<Fact>();
+        var kernelResolved = 0;
         foreach (var line in identityOut.Split('\n'))
         {
             var row = MacOsLiveIocParsers.ParsePsProcessLine(line);
             if (row is not { } p)
                 continue;
 
-            // Best-effort image path: `command=` shows the invoked argv0, which on macOS is
-            // typically the real absolute executable path for daemons/apps but is NOT guaranteed
-            // canonical for a relative-path/shell-builtin invocation — libproc's proc_pidpath would
-            // resolve it authoritatively; deferred here per the class doc's ponytail note.
-            var cmdline = p.CommandLine is null ? null : EncryptionScan.Sanitize(p.CommandLine);
-            var image = cmdline?.Split(' ', 2)[0];
+            // Kernel-first image path: proc_pidpath is the kernel's own answer and cannot be
+            // spoofed by argv[0]. `ps command=` (argv[0]) is the DISCLOSED fallback for the
+            // processes the kernel declines to answer for — every fact says which one it got.
+            var cmdline = p.CommandLine is null ? null : TextEscapes.Decode(p.CommandLine);
+            var kernelPath = MacLibProc.TryGetExecutablePath(p.Pid);
+            var image = kernelPath ?? cmdline?.Split(' ', 2)[0];
+            if (kernelPath is not null)
+                kernelResolved++;
 
             facts.Add(new Fact(moduleId, "Process Snapshot", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
@@ -116,9 +119,15 @@ internal static class MacOsLiveIocCollector
                     ["image"] = image,
                     ["cmdline"] = cmdline,
                     ["start_time_utc"] = startTimes.GetValueOrDefault(p.Pid)?.ToString("O"),
-                    ["image_path_source"] = "argv0 (best-effort — not libproc-verified, see class doc)",
+                    ["is_path_verified"] = kernelPath is not null ? "verified" : "unverified",
                 }));
         }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Live/IoC: process image paths — {kernelResolved} of {facts.Count} resolved by the kernel " +
+            "(libproc proc_pidpath, marked 'verified'); the remainder fell back to the argv[0] string " +
+            "`ps` reported and are marked 'unverified'. argv[0] is chosen by whatever launched the " +
+            "process, so an unverified path is a claim about the binary, not a confirmation of it.");
         return facts;
     }
 

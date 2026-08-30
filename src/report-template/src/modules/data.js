@@ -92,7 +92,15 @@ const DIAGNOSTIC_KEY_PATTERN = /^(extraction_error|truncated|body_trimmed_reason
 // `entity_hits` is the "only show files something matched in" cut; `checksumValid` splits a
 // deterministically-validated identifier (a Verhoeff-valid Aadhaar, a Luhn-valid card) from one
 // matched on shape alone, which is the difference between a lead and a confirmed value.
-const HIGH_VALUE_FILTER_FIELDS = new Set(["source_root", "extraction_method", "entity_hits", "format", "content_class", "entityType", "checksumValid", "listName", "matchKind", "confidenceTier"]);
+// The Live System block: a process table's real cuts are who owns the process and whether its image
+// path came from the kernel or from a spoofable argv[0]; a socket table's are the protocol, the
+// owning command and the connection state. All of them have enough distinct values on a real host
+// (a Mac showed ~40 distinct owning commands) that the generic 8-value ceiling dropped every one of
+// them and left those two views with an empty filter bar.
+// `record_type` is the field collectors already use to mark two different record shapes sharing one
+// sub-artifact (firewall state vs. allowed app, cloud account vs. file census) — see the sub-panel
+// split in facts-table.js, which reads the same field.
+const HIGH_VALUE_FILTER_FIELDS = new Set(["source_root", "extraction_method", "entity_hits", "format", "content_class", "entityType", "checksumValid", "listName", "matchKind", "confidenceTier", "user", "is_path_verified", "protocol", "owner_command", "state", "type", "record_type", "manufacturer", "discovery_method"]);
 
 /** Filter-bar label for a field whose own name would read wrong as a control. Display only — the
  * underlying field, the table column and every export are untouched. */
@@ -101,6 +109,8 @@ export const FILTER_FIELD_LABELS = {
   entity_hits: "entity hits",
   entityType: "entity",
   checksumValid: "checksum validated",
+  is_path_verified: "image path",
+  owner_command: "owning command",
 };
 const HIGH_VALUE_FIELD_MAX_DISTINCT = 24;
 
@@ -178,11 +188,12 @@ export function qualifyingCategoricalFields(facts, max = Infinity) {
  * a browser sub-artifact's "profile" alongside "browser"). Never hardcoded
  * to a field name.
  *
- * Three, not two: the document-extraction view has exactly three fields an
- * investigator cuts by — which folder the file came from, how its text was
- * obtained, and what kind of file it is — and the third was silently dropped. */
+ * Four, not two: the document-extraction view has three fields an investigator cuts by — which
+ * folder the file came from, how its text was obtained, and what kind of file it is — and the
+ * network-connection view has four (protocol, owning command, state, owner status). Each one that
+ * does not fit is a cut the investigator cannot make. */
 export function pickFilterFields(facts) {
-  return qualifyingCategoricalFields(facts, 3);
+  return qualifyingCategoricalFields(facts, 4);
 }
 
 // A column counts as "the primary timestamp column" when its key ends in
