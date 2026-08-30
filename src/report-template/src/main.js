@@ -12,6 +12,7 @@ import { renderCriticalHits } from "./modules/critical-hits.js";
 import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
 import { initRouter } from "./modules/router.js";
 import { createLazyViewBuilder } from "./modules/lazy-views.js";
+import { indexFindings } from "./modules/content-viewer.js";
 // Same asset topbar.js renders, so the bundle inlines one copy for both uses.
 import logoUrl from "./assets/forensight-mark.png";
 
@@ -148,6 +149,11 @@ function renderReport(root, payload) {
   // Gateway #19: one entry per sub-artifact the report's volume budget trimmed. Absent on any scan
   // small enough not to hit the cap, which is the common case.
   const truncations = Array.isArray(payload.Truncations) ? payload.Truncations : [];
+
+  // Cross-references analyzer findings back to the artifact path they came from, so an expanded
+  // Document Text row can lead with the entities found IN that file. Seeded here, from the whole
+  // fact set, because a sub-module view only ever receives its own sub-artifact's facts.
+  indexFindings(facts);
 
   const factsByModule = groupFacts(facts);
   const modules = resolveModules(scanMetadata, factsByModule);

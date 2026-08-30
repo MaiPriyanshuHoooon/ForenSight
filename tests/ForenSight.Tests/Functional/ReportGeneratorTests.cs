@@ -196,7 +196,8 @@ public sealed class ReportGeneratorTests
     /// SENSITIVE_KEY_PATTERN gate on the table cell AND the click-to-expand detail row). Masking
     /// is now an EXPORT-time-only concern (export.js's CSV + JSON builders), scoped to a
     /// CREDENTIAL-only pattern (password/passphrase/secret/key) that deliberately does NOT match
-    /// PII or text_content. This pins the shipped bundle's shape: the credential regex appears
+    /// PII or text_content — which the bundle now RENDERS through content-viewer.js's structured
+    /// document viewers, and still never masks. This pins the shipped bundle's shape: the credential regex appears
     /// exactly once (shared by data.js's categorical-field picker and export.js's two maskers),
     /// and exactly two mask sites exist — both in the export path, none in on-screen rendering.
     /// If a future change reintroduced on-screen masking or a duplicate/looser export pattern,
@@ -213,9 +214,13 @@ public sealed class ReportGeneratorTests
 
         // Exactly one canonical credential-pattern regex in the whole bundle.
         Assert.Equal(1, CountOccurrences(template, "password|passphrase|secret|key\\b"));
-        // text_content is never referenced by any masking mechanism — it doesn't appear anywhere
-        // in the shipped bundle at all (no JS source string mentions it after this fix).
-        Assert.DoesNotContain("text_content", template);
+        // `text_content` IS referenced by the bundle now — content-viewer.js reads it to choose and
+        // render a structured document viewer (hex dump / JSON-XML tree / sanitized plaintext). The
+        // invariant that matters is unchanged and is asserted directly: it is never MASKED. Both
+        // mask sites are keyed on the credential pattern above, and that pattern does not match
+        // "text_content".
+        Assert.Contains("text_content", template);
+        Assert.False(System.Text.RegularExpressions.Regex.IsMatch("text_content", @"password|passphrase|secret|key\b"));
         // Exactly two mask sites, BOTH in export.js (CSV + JSON) — zero in facts-table.js, since
         // on-screen rendering no longer masks anything.
         Assert.Equal(2, CountOccurrences(template, "repeat(8)"));

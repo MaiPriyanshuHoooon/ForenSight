@@ -101,14 +101,31 @@ internal static class Checksums
         if (string.IsNullOrEmpty(address) || address.Length is < 25 or > 35)
             return false;
 
-        // Decode base58 into a big-endian byte buffer.
-        var bytes = new byte[address.Length]; // upper bound; base58 never expands beyond input length in bytes
+        var decoded = Base58Decode(address);
+        if (decoded is null || decoded.Length < 5) // version(1) + payload + checksum(4), minimum sane size
+            return false;
+
+        var payloadAndVersion = decoded.AsSpan(0, decoded.Length - 4);
+        var checksum = decoded.AsSpan(decoded.Length - 4, 4);
+
+        var hash1 = SHA256.HashData(payloadAndVersion);
+        var hash2 = SHA256.HashData(hash1);
+        return hash2.AsSpan(0, 4).SequenceEqual(checksum);
+    }
+
+    /// <summary>Raw base58 decode (no checksum step). Returns null on any character outside the
+    /// alphabet — fails closed, never throws, same posture as every other validator here.</summary>
+    private static byte[]? Base58Decode(string value)
+    {
+        // Decode base58 into a little-endian byte buffer, then reverse. Base58 never expands
+        // beyond the input length in bytes, so the input length is a safe upper bound.
+        var bytes = new byte[value.Length];
         var length = 0;
-        foreach (var c in address)
+        foreach (var c in value)
         {
             var digit = Base58Alphabet.IndexOf(c);
             if (digit < 0)
-                return false; // not valid base58 — fails closed, no exception
+                return null;
 
             var carry = digit;
             for (var i = 0; i < length; i++)
@@ -120,7 +137,7 @@ internal static class Checksums
             while (carry > 0)
             {
                 if (length >= bytes.Length)
-                    return false;
+                    return null;
                 bytes[length++] = (byte)(carry & 0xFF);
                 carry >>= 8;
             }
@@ -128,7 +145,7 @@ internal static class Checksums
 
         // Leading '1' characters encode leading zero bytes.
         var leadingZeros = 0;
-        foreach (var c in address)
+        foreach (var c in value)
         {
             if (c != '1')
                 break;
@@ -138,16 +155,73 @@ internal static class Checksums
         var decoded = new byte[leadingZeros + length];
         for (var i = 0; i < length; i++)
             decoded[leadingZeros + i] = bytes[length - 1 - i];
+        return decoded;
+    }
 
-        if (decoded.Length < 5) // version(1) + payload + checksum(4), minimum sane size
+    /// <summary>A Solana account address is a raw ed25519 public key in base58 — no version byte
+    /// and no checksum, so the ONLY deterministic test available is that it decodes to exactly 32
+    /// bytes. That is what separates a real address from the base58-shaped tokens (cache keys,
+    /// content hashes, session ids) a 32-44 character base58 regex otherwise matches by the
+    /// thousand.</summary>
+    public static bool Base58Is32Bytes(string address) =>
+        Base58Decode(address) is { Length: 32 };
+
+    /// <summary>ISO 13616 IBAN mod-97 check: move the first four characters to the end, map every
+    /// letter to its two-digit ordinal (A=10 … Z=35), and the resulting integer mod 97 must be 1.
+    /// Computed digit-by-digit so a 34-character IBAN never needs a big-integer type.</summary>
+    public static bool IbanMod97(string ibanWithSeparators)
+    {
+        Span<char> compact = stackalloc char[34];
+        var n = 0;
+        foreach (var c in ibanWithSeparators)
+        {
+            if (c is ' ' or '-')
+                continue;
+            if (n >= compact.Length || !char.IsAsciiLetterOrDigit(c))
+                return false;
+            compact[n++] = char.ToUpperInvariant(c);
+        }
+        if (n is < 15 or > 34)
             return false;
 
-        var payloadAndVersion = decoded.AsSpan(0, decoded.Length - 4);
-        var checksum = decoded.AsSpan(decoded.Length - 4, 4);
+        var remainder = 0;
+        for (var i = 0; i < n; i++)
+        {
+            var c = compact[(i + 4) % n]; // the first four characters rotate to the end
+            if (char.IsAsciiDigit(c))
+            {
+                remainder = (remainder * 10 + (c - '0')) % 97;
+            }
+            else
+            {
+                var ordinal = c - 'A' + 10;
+                remainder = (remainder * 100 + ordinal) % 97;
+            }
+        }
+        return remainder == 1;
+    }
 
-        var hash1 = SHA256.HashData(payloadAndVersion);
-        var hash2 = SHA256.HashData(hash1);
-        return hash2.AsSpan(0, 4).SequenceEqual(checksum);
+    /// <summary>GSTIN (India, GST Network specification) 15th-character check: base-36 value of
+    /// each of the first 14 characters, alternately weighted 1 and 2, each product folded
+    /// (quotient + remainder over 36), summed, and the check character is the base-36 digit that
+    /// brings the total to a multiple of 36.</summary>
+    public static bool Gstin(string value)
+    {
+        const string Base36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        if (value.Length != 15)
+            return false;
+
+        var sum = 0;
+        for (var i = 0; i < 14; i++)
+        {
+            var digit = Base36.IndexOf(char.ToUpperInvariant(value[i]));
+            if (digit < 0)
+                return false;
+            var product = digit * (i % 2 == 0 ? 1 : 2);
+            sum += (product / 36) + (product % 36);
+        }
+        var expected = Base36[(36 - (sum % 36)) % 36];
+        return char.ToUpperInvariant(value[14]) == expected;
     }
 
     private const string Bech32Alphabet = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";

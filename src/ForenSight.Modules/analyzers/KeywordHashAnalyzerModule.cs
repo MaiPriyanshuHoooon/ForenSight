@@ -71,6 +71,21 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         "md5", "sha256", "sha1", "hash", "imphash", "ssdeep",
     };
 
+    // Identifier types that are High the moment they are found, checksum or not. The two-step
+    // "Medium until a checksum confirms it" rule exists because a card/Aadhaar/phone SHAPE is
+    // ambiguous — plenty of digit runs look like one. A private key block, a live cloud access key,
+    // a database connection string with the password in it, a payment-gateway live key, a JWT or a
+    // BIP-39 mnemonic is not ambiguous: the prefix or the wordlist IS the confirmation, and none of
+    // these formats defines a checksum for a second step to run. These shapes previously reached
+    // High through the sidecar credentials-secrets.high.txt list; that list's duplicate patterns
+    // were removed once the engine typed them, so the severity has to be carried here or a private
+    // key on the disk would have quietly dropped from High to Medium.
+    private static readonly HashSet<PiiKind> CredentialKinds = new()
+    {
+        PiiKind.PrivateKeyBlock, PiiKind.CloudAccessKey, PiiKind.ApiKeySecret,
+        PiiKind.DatabaseCredential, PiiKind.Jwt, PiiKind.SeedPhrase, PiiKind.PaymentGatewayKey,
+    };
+
     public async Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {
         var findings = new List<Fact>();
@@ -121,7 +136,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     guidFragmentsSkipped += skippedHere;
                     foreach (var hit in piiHits)
                     {
-                        var severity = hit.ChecksumValid ? Severity.High : Severity.Medium;
+                        var severity = hit.ChecksumValid || CredentialKinds.Contains(hit.Kind) ? Severity.High : Severity.Medium;
                         findings.Add(BuildPiiFinding(fact, fieldName, hit, value, severity));
 
                         // A detected wallet address says a wallet exists. Whether it is one we are
@@ -466,6 +481,23 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         [PiiKind.EthereumAddress] = new[] { "eth", "ethereum", "wallet", "address" },
         [PiiKind.Phone] = new[] { "phone", "mobile", "contact", "tel", "whatsapp" },
         [PiiKind.Email] = new[] { "email", "e-mail", "mail" },
+        [PiiKind.IndianPan] = new[] { "pan", "income tax", "permanent account" },
+        [PiiKind.Ifsc] = new[] { "ifsc", "branch", "bank", "neft", "rtgs" },
+        [PiiKind.BankAccount] = new[] { "account", "a/c", "bank", "beneficiary" },
+        [PiiKind.Iban] = new[] { "iban", "beneficiary", "wire", "bank" },
+        [PiiKind.SwiftBic] = new[] { "swift", "bic", "wire", "correspondent" },
+        [PiiKind.Cvv] = new[] { "cvv", "card", "expiry", "security code" },
+        [PiiKind.Passport] = new[] { "passport", "issued", "expiry", "nationality" },
+        [PiiKind.SolanaAddress] = new[] { "sol", "solana", "wallet", "address", "phantom" },
+        [PiiKind.TronAddress] = new[] { "trx", "tron", "wallet", "address", "usdt" },
+        [PiiKind.MoneroAddress] = new[] { "xmr", "monero", "wallet", "address" },
+        [PiiKind.SeedPhrase] = new[] { "seed", "mnemonic", "recovery", "backup", "phrase" },
+        [PiiKind.Imei] = new[] { "imei", "device", "handset", "meid" },
+        [PiiKind.SimIccid] = new[] { "iccid", "sim", "operator", "msisdn" },
+        [PiiKind.Gstin] = new[] { "gst", "gstin", "invoice", "tax" },
+        [PiiKind.GpsCoordinates] = new[] { "lat", "lon", "coordinates", "location", "gps" },
+        [PiiKind.OnionAddress] = new[] { "tor", "onion", "hidden service", "darknet" },
+        [PiiKind.TelegramHandle] = new[] { "telegram", "channel", "group", "join" },
     };
 
     /// <summary>

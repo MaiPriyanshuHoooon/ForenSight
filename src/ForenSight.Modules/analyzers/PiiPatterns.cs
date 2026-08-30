@@ -1,0 +1,506 @@
+using System.Text.RegularExpressions;
+using ForenSight.Modules.Common;
+
+namespace ForenSight.Modules.Analyzers;
+
+/// <summary>
+/// The table-driven half of the PII engine: every identifier type whose detection is
+/// "one regex, optionally one deterministic validator". <see cref="PiiEngine"/> keeps the five
+/// detectors that need bespoke cross-pattern logic (email/UPI dedup, the three-pattern phone
+/// claim race, card IIN plausibility, Aadhaar overlap suppression); everything else lives here as
+/// data, because thirty hand-written copies of the same match/validate/emit block is thirty places
+/// for the FP guards to drift apart.
+///
+/// Two rules carry almost all of the precision in this file:
+///
+///  * <see cref="PiiPattern.HumanTextOnly"/> — a shape made only of digits and separators (IMEI,
+///    ICCID, IP, MAC, GPS, PAN, GSTIN) cannot be told apart from a machine identifier by looking at
+///    it, so those patterns are refused on the machine-metadata fields <see cref="PiiEngine"/>
+///    already enumerates for phone/card. URL- and prefix-anchored shapes (.onion, t.me, JWT, PEM,
+///    AKIA…) are NOT gated: they are specific on their own, and half of them legitimately live in a
+///    <c>url</c> field that the gate list excludes.
+///  * <see cref="PiiPattern.Prefilter"/> — an ordinal substring test run before the regex. This
+///    engine visits every string field of every fact (200,000+ on a full-system scan), so a pattern
+///    that can only match text containing "-----BEGIN" or "rzp_" or ".onion" says so and is skipped
+///    with one IndexOf instead of a full scan.
+///
+/// A pattern with no <see cref="PiiPattern.Checksum"/> reports <c>ChecksumValid=false</c> and stays
+/// Medium — same two-step rule the rest of the engine follows (Planning.md §10.1). A failing
+/// checksum is still REPORTED, never dropped: OCR misreads digits often enough that discarding
+/// them would lose real evidence.
+/// </summary>
+internal sealed record PiiPattern(
+    PiiKind Kind,
+    Regex Rx,
+    string? Prefilter = null,
+    Func<string, bool>? Checksum = null,
+    Func<string, bool>? Accept = null,
+    bool HumanTextOnly = false,
+    Func<string, string, bool>? AcceptInContext = null);
+
+internal static class PiiPatterns
+{
+    private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
+    private const RegexOptions Opts = RegexOptions.Compiled | RegexOptions.CultureInvariant;
+    private const RegexOptions IOpts = Opts | RegexOptions.IgnoreCase;
+
+    private static Regex Rx(string pattern, bool ignoreCase = false) =>
+        new(pattern, ignoreCase ? IOpts : Opts, MatchTimeout);
+
+    // ---- shared reject helpers -----------------------------------------------------------------
+
+    /// <summary>All-one-digit filler ("000000000000000", "11:11:11:11:11:11"). Correctly shaped and
+    /// correctly lengthed, never issued to anybody — the same class <see cref="PiiEngine"/> already
+    /// rejects for phones and cards, applied to the numeric shapes added here.</summary>
+    private static bool NotRepeatedDigits(string value)
+    {
+        char? first = null;
+        foreach (var c in value)
+        {
+            if (!char.IsAsciiLetterOrDigit(c))
+                continue;
+            first ??= c;
+            if (c != first)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Broadcast/unset MAC values: all-zero and all-FF are placeholders every OS writes for
+    /// "no address", not a device that was ever on a network.</summary>
+    private static bool IsRealMac(string value)
+    {
+        var hex = new string(value.Where(char.IsAsciiLetterOrDigit).ToArray());
+        return NotRepeatedDigits(value) && !hex.Equals("000000000000", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// An IPv4 literal that could be a HOST — something a machine actually talked to.
+    ///
+    /// Three exclusions, each a fact about IPv4 rather than a heuristic:
+    ///   * the unspecified/loopback/broadcast placeholders, which sit in every configuration file on
+    ///     every machine and identify nobody;
+    ///   * a first octet of 0 — 0.0.0.0/8 is "this network", never a destination;
+    ///   * a last octet of 0 — that is the network address of the subnet, not an endpoint.
+    /// The last two are also the shape of a software version's trailing components ("0.7.0.0",
+    /// "11.3.18.0"), which is what put them on this list.
+    /// </summary>
+    private static bool IsRoutableLookingIpv4(string value)
+    {
+        if (value is "0.0.0.0" or "127.0.0.1" or "255.255.255.255")
+            return false;
+        var parts = value.Split('.');
+        return parts[0] != "0" && parts[3] != "0";
+    }
+
+    // Words that appear beside a real address and never beside a version number. Used only to
+    // corroborate a small-octet dotted quad — see IsCredibleIpv4.
+    private static readonly string[] NetworkContextWords =
+    {
+        "ip", "addr", "host", "server", "gateway", "dns", "subnet", "netmask", "router", "proxy",
+        "connect", "ssh", "ping", "http", "port", "lan", "vpn", "peer", "endpoint", "socket",
+    };
+
+    /// <summary>
+    /// A dotted quad is reported as an IP address only when something distinguishes it from a
+    /// SOFTWARE VERSION, which has exactly the same shape.
+    ///
+    /// Measured, not guessed: a Lab-Mode content sweep of this repository's own source tree produced
+    /// 443 "IP_ADDRESS" findings and every single one was a version quad out of a dependency
+    /// manifest — "2.0.0.0", "4.0.1.0", "1.4.2.13", "8.3.1.1". A shape-only IPv4 matcher reports
+    /// every assembly version and every npm version range on the disk, which is a flood that buries
+    /// the one address that mattered.
+    ///
+    /// Two ways to clear it, either sufficient:
+    ///   * an octet of 100 or more — version components are conventionally small, and a component
+    ///     large enough to be a build number (26100) is over 255 and never matched the regex at all;
+    ///   * a network word inside the ±80 character window — which is how a small private address
+    ///     ("connect to 10.0.0.5", "dns 8.8.8.8") appears in real document text.
+    /// </summary>
+    private static bool IsCredibleIpv4(string value, string context)
+    {
+        if (!IsRoutableLookingIpv4(value))
+            return false;
+
+        foreach (var part in value.Split('.'))
+        {
+            if (part.Length == 3)
+                return true; // an octet >= 100
+        }
+
+        foreach (var word in NetworkContextWords)
+        {
+            if (context.Contains(word, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Characters of surrounding text a context-aware accept sees on each side. Matches the
+    /// ±80 window the analyzer already publishes with every finding, so what a rule judged on is
+    /// exactly what the report shows.</summary>
+    private const int ContextRadius = 80;
+
+    // ---- the table -----------------------------------------------------------------------------
+
+    public static readonly IReadOnlyList<PiiPattern> All = new PiiPattern[]
+    {
+        // ===== Financial & payment identity ====================================================
+
+        // PAN (India). The 4th character is the holder-type code and the 5th the surname initial —
+        // pinning the type code to the letters the Income Tax Department actually issues is what
+        // stops this from matching every 10-character uppercase token in a document.
+        new(PiiKind.IndianPan, Rx(@"\b[A-Z]{3}[ABCFGHLJPTKE][A-Z][0-9]{4}[A-Z]\b"),
+            Accept: NotRepeatedDigits, HumanTextOnly: true),
+
+        // IFSC (RBI): 4 bank letters, a reserved literal '0', 6 branch alphanumerics.
+        new(PiiKind.Ifsc, Rx(@"\b[A-Z]{4}0[A-Z0-9]{6}\b"), HumanTextOnly: true),
+
+        // A bare 9-18 digit run is an invoice number, an order id or a serial as often as it is a
+        // bank account, and nothing about the digits themselves separates the two. The label is the
+        // evidence, so the label is required.
+        new(PiiKind.BankAccount, Rx(@"\b(?:a/c|acc(?:t|ount)?)\s*(?:no\.?|number|#)?\s*[:=]?\s*[0-9]{9,18}\b", ignoreCase: true),
+            Accept: NotRepeatedDigits),
+
+        // IBAN — mod-97 is a genuine 1-in-97 filter, so the shape can afford to be broad.
+        new(PiiKind.Iban, Rx(@"\b[A-Z]{2}[0-9]{2}(?:[ ]?[A-Z0-9]{2,4}){3,8}\b"),
+            Checksum: Checksums.IbanMod97, Accept: Checksums.IbanMod97),
+
+        // SWIFT/BIC is eight or eleven uppercase characters — a shape that ordinary uppercase prose
+        // satisfies constantly, so like the bank account it is only reported when labelled.
+        new(PiiKind.SwiftBic, Rx(@"\b(?:BIC|SWIFT)(?:\s*code)?\s*[:=]?\s*(?-i:[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b", ignoreCase: true),
+            Prefilter: "swift"),
+        new(PiiKind.SwiftBic, Rx(@"\bBIC(?:\s*code)?\s*[:=]?\s*(?-i:[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b", ignoreCase: true),
+            Prefilter: "bic"),
+
+        // A CVV is three digits. It is only ever findable next to its own label.
+        new(PiiKind.Cvv, Rx(@"\bcvv2?\s*(?:code)?\s*[:=]?\s*[0-9]{3,4}\b", ignoreCase: true), Prefilter: "cvv"),
+
+        // Indian passport: a letter (I/O/Q/X/Z are not issued), then 7 digits with a non-zero last.
+        new(PiiKind.Passport, Rx(@"\b[A-PR-WY][1-9][0-9]\s?[0-9]{4}[1-9]\b"), HumanTextOnly: true),
+        new(PiiKind.Passport, Rx(@"\bpassport\s*(?:no\.?|number|#)?\s*[:=]?\s*(?-i:[A-Z0-9]{6,9})\b", ignoreCase: true),
+            Prefilter: "passport"),
+
+        // ===== Payment gateways =================================================================
+
+        // Payment links are self-identifying: the host IS the finding. Deliberately host-anchored
+        // rather than "any URL containing 'pay'", which matches half the web.
+        new(PiiKind.PaymentGatewayLink,
+            Rx(@"\b(?:https?://)?(?:www\.)?(?:paypal\.me|paypal\.com/paypalme|rzp\.io|pages\.razorpay\.com|checkout\.stripe\.com|buy\.stripe\.com|donate\.stripe\.com|p\.paytm\.me|paytm\.me|phon\.pe|pay\.google\.com|gpay\.app\.goo\.gl|cash\.app)/[^\s""'<>]{1,120}", ignoreCase: true)),
+
+        // The UPI deep link a QR code encodes — carries the payee VPA and often the amount.
+        new(PiiKind.PaymentGatewayLink, Rx(@"\bupi://pay\?[^\s""'<>]{1,200}", ignoreCase: true), Prefilter: "upi://"),
+
+        // Live/test API key ids for the gateways above. 'rk_' is Stripe's restricted key.
+        new(PiiKind.PaymentGatewayKey, Rx(@"\brzp_(?:live|test)_[A-Za-z0-9]{10,40}\b"), Prefilter: "rzp_"),
+        new(PiiKind.PaymentGatewayKey, Rx(@"\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,120}\b"), Prefilter: "_live_"),
+        new(PiiKind.PaymentGatewayKey, Rx(@"\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,120}\b"), Prefilter: "_test_"),
+
+        // ===== Crypto & web3 ====================================================================
+
+        // Solana: a raw ed25519 public key in base58 with no version byte and no checksum, so the
+        // 32-byte decode length is the only deterministic test there is — and it is what keeps this
+        // from matching every base58-shaped cache key and content hash on the disk.
+        new(PiiKind.SolanaAddress, Rx(@"\b[1-9A-HJ-NP-Za-km-z]{32,44}\b"),
+            Checksum: Checksums.Base58Is32Bytes, Accept: Checksums.Base58Is32Bytes),
+
+        // Tron uses Bitcoin's base58check with a 0x41 version byte, so the existing validator
+        // applies unchanged; the leading 'T' is that version byte's base58 rendering.
+        new(PiiKind.TronAddress, Rx(@"\bT[1-9A-HJ-NP-Za-km-z]{33}\b"),
+            Checksum: Checksums.Base58CheckBitcoin, Accept: Checksums.Base58CheckBitcoin),
+
+        // Monero standard (95 chars, '4' prefix), subaddress ('8') and integrated (106). The prefix
+        // plus the exact length is specific enough on its own that no checksum step is needed to
+        // keep the false-positive rate at zero in practice.
+        new(PiiKind.MoneroAddress, Rx(@"\b[48][0-9AB][1-9A-HJ-NP-Za-km-z]{93}(?:[1-9A-HJ-NP-Za-km-z]{11})?\b")),
+
+        // ===== Identity & credentials ===========================================================
+
+        new(PiiKind.PrivateKeyBlock,
+            Rx(@"-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----"),
+            Prefilter: "-----BEGIN"),
+
+        // Cloud/service access keys, each anchored on its issuer's published prefix.
+        new(PiiKind.CloudAccessKey, Rx(@"\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b"), Prefilter: "A"),
+        new(PiiKind.ApiKeySecret, Rx(@"\bgh[pousr]_[A-Za-z0-9]{36,255}\b"), Prefilter: "gh"),
+        new(PiiKind.ApiKeySecret, Rx(@"\bxox[baprse]-[0-9A-Za-z-]{10,255}\b"), Prefilter: "xox"),
+        new(PiiKind.ApiKeySecret, Rx(@"\bAIza[0-9A-Za-z_\-]{35}\b"), Prefilter: "AIza"),
+        new(PiiKind.ApiKeySecret, Rx(@"\bsk-(?:proj-|ant-)?[A-Za-z0-9_\-]{20,255}\b"), Prefilter: "sk-"),
+
+        // The generic labelled form, for every issuer not enumerated above. The assignment operator
+        // is mandatory: "api_key" in prose is documentation, "api_key = <32 chars>" is a credential.
+        new(PiiKind.ApiKeySecret,
+            Rx(@"\b(?:api[_-]?key|api[_-]?secret|secret[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?token)\s*[:=]\s*[""']?[A-Za-z0-9/+_\-\.]{16,255}", ignoreCase: true)),
+
+        // A connection string with an inline password — user:pass@host over a database scheme.
+        new(PiiKind.DatabaseCredential,
+            Rx(@"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqps?|mssql|sqlserver|clickhouse|jdbc:[a-z0-9]{2,16})://[^\s:@/""']{1,64}:[^\s@/""']{1,128}@[^\s/""'<>]{1,255}", ignoreCase: true),
+            Prefilter: "://"),
+
+        // JWT — "eyJ" is base64 for '{"', so a three-segment token starting that way is a JSON
+        // header by construction, not a coincidence.
+        new(PiiKind.Jwt, Rx(@"\beyJ[A-Za-z0-9_\-]{8,4000}\.[A-Za-z0-9_\-]{8,4000}\.[A-Za-z0-9_\-]{10,4000}\b"),
+            Prefilter: "eyJ"),
+
+        // US SSN, with the invalid area/group/serial blocks the SSA never issues excluded.
+        new(PiiKind.UsSsn, Rx(@"(?<!\d)(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?!\d)"), HumanTextOnly: true),
+
+        // UK National Insurance number.
+        new(PiiKind.UkNino, Rx(@"\b[A-CEGHJ-PR-TW-Z]{2}\s?[0-9]{2}\s?[0-9]{2}\s?[0-9]{2}\s?[A-D]\b"), HumanTextOnly: true),
+
+        // ===== Communication networks ===========================================================
+
+        new(PiiKind.IpAddress,
+            Rx(@"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])"),
+            HumanTextOnly: true, AcceptInContext: IsCredibleIpv4),
+
+        // IPv6 in full form, and the '::'-compressed forms. Restricted to human-text fields for the
+        // same reason as IPv4 — a network collector's own address fields are the machine's data,
+        // not the suspect's, and flooding the PII tab with them is the exact harm the gate exists for.
+        new(PiiKind.IpAddress,
+            Rx(@"(?<![0-9A-Fa-f:.])(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}(?![0-9A-Fa-f:.])"),
+            Prefilter: ":", HumanTextOnly: true),
+        new(PiiKind.IpAddress,
+            Rx(@"(?<![0-9A-Fa-f:.])(?:[0-9A-Fa-f]{1,4}:){1,6}:(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,5})?(?![0-9A-Fa-f:.])"),
+            Prefilter: "::", HumanTextOnly: true),
+
+        new(PiiKind.MacAddress, Rx(@"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b"),
+            Accept: IsRealMac, HumanTextOnly: true),
+
+        // ===== Digital identity & mobile ecosystem ==============================================
+
+        // Social handles are only reported in their platform-URL form. A bare "@name" is
+        // indistinguishable from an email fragment, a mention in prose, or a shell variable.
+        new(PiiKind.SocialHandle,
+            Rx(@"\b(?:https?://)?(?:www\.)?(?:instagram\.com|facebook\.com|fb\.com|twitter\.com|x\.com|linkedin\.com/in|tiktok\.com/@|snapchat\.com/add|reddit\.com/u(?:ser)?|youtube\.com/@|discord\.gg|threads\.net/@)/[A-Za-z0-9._\-]{2,64}\b", ignoreCase: true)),
+
+        // IMEI: 15 digits, Luhn-checked. The bare form is admitted (that is how it appears in a
+        // device dump) but gated to human-text fields, since 15 digits is also the shape of a
+        // counter; the labelled form is admitted anywhere.
+        new(PiiKind.Imei, Rx(@"(?<!\d)\d{15}(?!\d)"),
+            Checksum: Checksums.Luhn, Accept: v => NotRepeatedDigits(v) && Checksums.Luhn(v), HumanTextOnly: true),
+        new(PiiKind.Imei, Rx(@"\bimei\s*(?:no\.?|number)?\s*[:=]?\s*\d{15}\b", ignoreCase: true),
+            Prefilter: "imei", Checksum: Checksums.Luhn),
+
+        // SIM ICCID: ITU-T E.118 assigns '89' to telecoms, then 17-18 more digits, Luhn-checked.
+        new(PiiKind.SimIccid, Rx(@"(?<!\d)89\d{17,18}(?!\d)"),
+            Checksum: Checksums.Luhn, Accept: v => NotRepeatedDigits(v) && Checksums.Luhn(v), HumanTextOnly: true),
+
+        // Telegram: invite links, channel links and the deep-link form.
+        new(PiiKind.TelegramHandle,
+            Rx(@"\b(?:https?://)?(?:t\.me|telegram\.me|telegram\.dog)/(?:joinchat/|\+)?[A-Za-z0-9_\-]{4,64}\b", ignoreCase: true),
+            Prefilter: ".me/"),
+        new(PiiKind.TelegramHandle, Rx(@"\btg://(?:resolve|join)\?[^\s""'<>]{1,200}", ignoreCase: true), Prefilter: "tg://"),
+
+        // Tor v3 (56 base32 characters) and the legacy v2 (16).
+        new(PiiKind.OnionAddress, Rx(@"\b[a-z2-7]{56}\.onion\b", ignoreCase: true), Prefilter: ".onion"),
+        new(PiiKind.OnionAddress, Rx(@"\b[a-z2-7]{16}\.onion\b", ignoreCase: true), Prefilter: ".onion"),
+
+        // A decimal lat/long pair. Four decimal places on BOTH halves is the rule that separates a
+        // coordinate (~11 m precision, what a device actually records) from a version string, a
+        // comma-separated number list or a spreadsheet cell pair.
+        new(PiiKind.GpsCoordinates,
+            Rx(@"(?<![\d.\-])[-+]?(?:[0-8]?\d|90)\.\d{4,10}\s*[,;]\s*[-+]?(?:1[0-7]\d|[0-9]?\d)\.\d{4,10}(?![\d.])"),
+            HumanTextOnly: true),
+
+        // ===== Government documents, KYC & tax ==================================================
+
+        // GSTIN: 2-digit state code, the holder's PAN, entity number, a literal 'Z', check char.
+        new(PiiKind.Gstin, Rx(@"\b[0-3][0-9][A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b"),
+            Checksum: Checksums.Gstin, HumanTextOnly: true),
+
+        // "NN-NNNNNNN" is also a phone fragment, a part number and a date range, so the EIN label is
+        // required — the IRS format carries no checksum to lean on instead.
+        new(PiiKind.Ein, Rx(@"\b(?:ein|fein|employer\s+identification\s+(?:no\.?|number))\s*[:=]?\s*\d{2}-?\d{7}\b", ignoreCase: true),
+            Prefilter: "ein"),
+
+        // EU VAT identification number. Labelled for the same reason: "DE123456789" unlabelled is
+        // any two-letter prefix followed by a serial.
+        new(PiiKind.VatId,
+            Rx(@"\bvat\s*(?:reg(?:istration)?)?\s*(?:no\.?|number|id)?\s*[:=]?\s*(?-i:(?:AT|BE|BG|CY|CZ|DE|DK|EE|EL|ES|FI|FR|GB|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK)\s?[A-Z0-9]{8,12})\b", ignoreCase: true),
+            Prefilter: "vat"),
+
+        // Indian TIN (11 digits, state VAT era) — label-anchored, no checksum defined.
+        new(PiiKind.Tin, Rx(@"\btin\s*(?:no\.?|number)?\s*[:=]?\s*\d{11}\b", ignoreCase: true), Prefilter: "tin"),
+    };
+
+    /// <summary>
+    /// Runs the table over one field's text. <paramref name="humanTextField"/> is
+    /// <see cref="PiiEngine"/>'s own machine-metadata gate, threaded in rather than recomputed so
+    /// there is exactly one field-eligibility rule in the engine.
+    ///
+    /// Overlaps are claimed per KIND, not globally: a JWT legitimately sits inside a
+    /// <c>Authorization: Bearer …</c> span an api-key pattern also matches, and reporting both is
+    /// correct — but the same JWT must not be reported twice because two patterns of the same kind
+    /// found it. Cross-kind overlap with the bespoke detectors is handled by the caller.
+    /// </summary>
+    public static void Append(string fieldName, string text, bool humanTextField, List<PiiHit> hits)
+    {
+        var claimed = new Dictionary<PiiKind, List<(int Start, int End)>>();
+
+        foreach (var pattern in All)
+        {
+            if (pattern.HumanTextOnly && !humanTextField)
+                continue;
+            if (pattern.Prefilter is not null && text.IndexOf(pattern.Prefilter, StringComparison.OrdinalIgnoreCase) < 0)
+                continue;
+
+            foreach (var m in PiiEngine.SafeMatches(pattern.Rx, text))
+            {
+                var spans = claimed.TryGetValue(pattern.Kind, out var existing) ? existing : claimed[pattern.Kind] = new List<(int, int)>();
+                if (spans.Any(c => m.Index < c.End && m.Index + m.Length > c.Start))
+                    continue;
+                if (pattern.Accept is not null && !pattern.Accept(m.Value))
+                    continue;
+                if (pattern.AcceptInContext is not null
+                    && !pattern.AcceptInContext(m.Value, text[Math.Max(0, m.Index - ContextRadius)..Math.Min(text.Length, m.Index + m.Length + ContextRadius)]))
+                    continue;
+                spans.Add((m.Index, m.Index + m.Length));
+                hits.Add(new PiiHit(pattern.Kind, m.Value, m.Index, pattern.Checksum?.Invoke(m.Value) ?? false));
+            }
+        }
+
+        AppendSeedPhrases(text, hits);
+    }
+
+    // A BIP-39 mnemonic is a run of words, not a token, so no regex expresses it. The wordlist walk
+    // lives in JsonHelpers already (it is what redacts a seed out of a wallet file); this reuses the
+    // same embedded wordlist rather than shipping a second copy, and adds the two things a detector
+    // needs that a redactor does not — the offset and extent of the run, and BIP-39's own checksum.
+    private static readonly char[] MnemonicSeparators = { ' ', '\t', '\r', '\n' };
+
+    /// <summary>The five mnemonic lengths BIP-39 defines, longest first so the longest valid reading
+    /// of a run wins.</summary>
+    private static readonly int[] MnemonicWordCounts = { 24, 21, 18, 15, 12 };
+
+    /// <summary>
+    /// Longest run of consecutive wordlist words that can still BE a mnemonic with prose either
+    /// side of it. A run longer than this is a word LIST, not a phrase, and is rejected outright.
+    ///
+    /// Measured, not guessed: without this ceiling a sweep of this repository reported 21 seed
+    /// phrases, every one of them a slice of the embedded BIP-39 wordlist file itself (2,048 words,
+    /// one per line). The checksum cannot save you there — over hundreds of candidate windows a
+    /// 4-bit check passes by chance roughly one window in sixteen. Length is what separates the two:
+    /// the longest legal mnemonic is 24 words, and 32 leaves room for a few wordlist words of
+    /// ordinary prose butting up against it on either side.
+    /// </summary>
+    private const int MaxMnemonicRunWords = 32;
+
+    private static void AppendSeedPhrases(string text, List<PiiHit> hits)
+    {
+        if (text.Length < 40)
+            return;
+
+        // Collect maximal runs of consecutive wordlist words first, then search inside each one.
+        // The naive "the whole run must be exactly 12/15/18/21/24 words" rule looked right and was
+        // wrong on real evidence: BIP-39 words are ordinary English nouns, so a document that writes
+        // "…thank yellow\n\nMirror at …" makes the run 13 words long and the mnemonic disappears.
+        // ("mirror" is word 1124 of the list.) The window search below is what makes the detector
+        // survive a mnemonic that has prose either side of it — which is every real document.
+        var run = new List<(int Start, int End, int Index)>();
+        var overflowed = false;
+        var i = 0;
+        while (i <= text.Length)
+        {
+            while (i < text.Length && MnemonicSeparators.Contains(text[i]))
+                i++;
+            var start = i;
+            while (i < text.Length && !MnemonicSeparators.Contains(text[i]))
+                i++;
+
+            var index = start == i ? -1 : Common.JsonHelpers.Bip39Index(text[start..i].Trim(',', ';', '.', '"', '\''));
+            if (index >= 0)
+            {
+                // Past the ceiling this is a word LIST, not a phrase. The run is poisoned for its
+                // whole remaining length — searching windows inside a dictionary finds a
+                // checksum-valid one by chance — but it still has to be consumed to the end so the
+                // next run starts where the dictionary really stops.
+                if (run.Count >= MaxMnemonicRunWords)
+                    overflowed = true;
+                else
+                    run.Add((start, i, index));
+                if (i < text.Length)
+                    continue;
+            }
+
+            if (!overflowed)
+                EmitFromRun(text, run, hits);
+            run.Clear();
+            overflowed = false;
+            if (start == i)
+                break;
+        }
+    }
+
+    private static void EmitFromRun(string text, List<(int Start, int End, int Index)> run, List<PiiHit> hits)
+    {
+        if (run.Count < MnemonicWordCounts[^1])
+            return;
+
+        foreach (var length in MnemonicWordCounts)
+        {
+            if (length > run.Count)
+                continue;
+            for (var offset = 0; offset + length <= run.Count; offset++)
+            {
+                var window = run.GetRange(offset, length);
+                if (!MnemonicChecksumValid(window))
+                    continue;
+                hits.Add(new PiiHit(PiiKind.SeedPhrase, text[window[0].Start..window[^1].End], window[0].Start, ChecksumValid: true));
+                return; // one mnemonic per run — a valid window is the reading, not one of several
+            }
+        }
+
+        // Nothing checksummed. A mnemonic with one word misread (OCR of a handwritten backup card is
+        // the common case) fails the checksum but is still exactly what an investigator is hunting,
+        // so it is reported UNVALIDATED rather than dropped — the same posture the card and Aadhaar
+        // detectors take with a failing Luhn/Verhoeff.
+        //
+        // But ONLY when the run is EXACTLY a legal mnemonic length. Without the checksum there is
+        // nothing else separating a mnemonic from a stretch of prose that happens to use common
+        // nouns, and the sliding window would then fire on any twelve consecutive wordlist words
+        // anywhere in a document. A run that is exactly 12/15/18/21/24 words long, with non-wordlist
+        // text on both sides, is somebody having written a phrase down; a 40-word run is prose.
+        if (Array.IndexOf(MnemonicWordCounts, run.Count) >= 0)
+            hits.Add(new PiiHit(PiiKind.SeedPhrase, text[run[0].Start..run[^1].End], run[0].Start, ChecksumValid: false));
+    }
+
+    /// <summary>
+    /// BIP-39 §"Generating the mnemonic", run backwards. The words are 11 bits each; the last
+    /// ENT/32 bits are a checksum over the entropy that precedes them, taken from its SHA-256. For a
+    /// 12-word mnemonic that is 128 bits of entropy and a 4-bit check — a 1-in-16 filter, which is
+    /// what lets the detector report a window out of a longer run of wordlist words with confidence
+    /// rather than guessing where the phrase started.
+    /// </summary>
+    private static bool MnemonicChecksumValid(List<(int Start, int End, int Index)> words)
+    {
+        var totalBits = words.Count * 11;
+        var checksumBits = totalBits / 33;
+        var entropyBits = totalBits - checksumBits;
+
+        var entropy = new byte[entropyBits / 8];
+        var bit = 0;
+        foreach (var (_, _, index) in words)
+        {
+            for (var b = 10; b >= 0; b--, bit++)
+            {
+                if (bit >= entropyBits)
+                    break;
+                if ((index & (1 << b)) != 0)
+                    entropy[bit / 8] |= (byte)(0x80 >> (bit % 8));
+            }
+        }
+
+        // The trailing checksumBits of the mnemonic, read out of the same word indices.
+        var actual = 0;
+        for (var k = entropyBits; k < totalBits; k++)
+        {
+            var index = words[k / 11].Index;
+            var value = (index >> (10 - (k % 11))) & 1;
+            actual = (actual << 1) | value;
+        }
+
+        var expected = System.Security.Cryptography.SHA256.HashData(entropy)[0] >> (8 - checksumBits);
+        return actual == expected;
+    }
+}

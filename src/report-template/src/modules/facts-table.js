@@ -5,6 +5,7 @@ import { collectColumns, pickFilterFields, pickTimestampField } from "./data.js"
 import { renderFactsBar, renderCategoryDonut, renderCategoryTreemap } from "./charts.js";
 import { categoricalColorMap, categoricalColorFor, severityBadge, highestSeverityTier } from "./theme.js";
 import { makeColumnsResizable, estimateColumnWidth } from "./resizable-table.js";
+import { structuredContentView, CONTENT_VIEWER_FIELDS } from "./content-viewer.js";
 
 // Gateway #19 — the field NoiseClassifier stamps on a fact it classed as OS churn or stale.
 const NOISE_CLASS_FIELD = "noise_class";
@@ -65,7 +66,15 @@ function fieldCell(key, value) {
  * `fieldCell`. Hidden by default; toggled by the data row's own click
  * handler in `renderSubModuleView`. */
 function detailRow(fact, columns, colspan) {
-  const rows = columns.map((col) => {
+  // An extracted document body gets a schema-driven view instead of a raw text dump: the entity
+  // summary first, then a hex viewer / JSON-XML tree / sanitized plaintext viewer depending on what
+  // the file is (content-viewer.js). Every other module's facts fall straight through to the
+  // generic grid below, unchanged. The fields the viewer renders itself are dropped from that grid
+  // so the same body never appears twice in one expanded row.
+  const structured = structuredContentView(fact);
+  const gridColumns = structured ? columns.filter((c) => !CONTENT_VIEWER_FIELDS.has(c)) : columns;
+
+  const rows = gridColumns.map((col) => {
     const value = fact.Fields?.[col];
     const valueNode = value == null || value === ""
       ? el("span", { class: "text-text-muted" }, "—")
@@ -80,7 +89,10 @@ function detailRow(fact, columns, colspan) {
     ]);
   });
   return el("tr", { class: "fact-detail-row hidden border-b border-border-rest/60" }, [
-    el("td", { class: "px-4 py-3", colspan: String(colspan) }, [el("div", { class: "space-y-0.5" }, rows)]),
+    el("td", { class: "px-4 py-3", colspan: String(colspan) }, [
+      structured,
+      el("div", { class: "space-y-0.5" }, rows),
+    ]),
   ]);
 }
 
@@ -250,18 +262,17 @@ function componentStrip(container, facts, primaryControl, primaryPick) {
   chart.mount();
 }
 
-/** Above-the-table filter bar (UI.md §4 v2.4 item 7, NEW): categorical chips
- * for the strip's field (sharing state with componentStrip's chips, item
- * 7a), a second categorical field when the facts cheaply have one (7b), and
- * a native date-range pair on the primary timestamp column when the view
- * has one (7c) — all client-side, generic, resets whenever the view is
- * navigated away from (see the MutationObserver in renderSubModuleView). */
-function filterBar(container, { primaryControl, secondaryControl, timestampField }) {
-  if (!primaryControl && !secondaryControl && !timestampField) return { dateFromInput: null, dateToInput: null };
+/** Above-the-table filter bar (UI.md §4 v2.4 item 7): one chip row per
+ * qualifying categorical field — the first sharing state with
+ * componentStrip's chips (item 7a), the rest whatever else the facts
+ * cheaply have (7b) — plus a native date-range pair on the primary
+ * timestamp column when the view has one (7c). All client-side, generic,
+ * and reset whenever the view is navigated away from (see the
+ * MutationObserver in renderSubModuleView). */
+function filterBar(container, { controls, timestampField }) {
+  if (controls.length === 0 && !timestampField) return { dateFromInput: null, dateToInput: null };
 
-  const rows = [];
-  if (primaryControl) rows.push(labeledFilterRow(primaryControl, { includeAll: true }));
-  if (secondaryControl) rows.push(labeledFilterRow(secondaryControl, { includeAll: true }));
+  const rows = controls.map((control) => labeledFilterRow(control, { includeAll: true }));
 
   let dateFromInput = null;
   let dateToInput = null;
@@ -354,7 +365,11 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
   // qualifying categorical fields and, separately, the primary timestamp
   // column if the sub-artifact has one. Built once so the component strip
   // and the filter bar reference the exact same fields/state.
-  const [primaryPick, secondaryPick] = pickFilterFields(facts);
+  // Up to THREE qualifying categorical fields. Two was one short for the document-extraction view,
+  // where the three an investigator actually cuts by — which folder it came from, how the text was
+  // obtained, and what kind of file it is — all qualify and the third was silently dropped. Generic,
+  // not a special case: any view with three cheap categorical fields now offers all three.
+  const picks = pickFilterFields(facts);
   const timestampField = pickTimestampField(facts);
 
   // Recency is resolved per FACT — its own first parseable `*_utc` value, the same rule ReportBudget
@@ -373,14 +388,17 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
 
   const anyDated = facts.some((f) => recencyOf(f) != null);
 
-  const primaryControl = primaryPick ? categoricalFilter(primaryPick.field.replace(/_/g, " "), primaryPick.counts, categoricalColorMap(primaryPick.counts.map(([l]) => l))) : null;
-  const secondaryControl = secondaryPick ? categoricalFilter(secondaryPick.field.replace(/_/g, " "), secondaryPick.counts, categoricalColorMap(secondaryPick.counts.map(([l]) => l))) : null;
+  const controls = picks.map((pick) => ({
+    pick,
+    control: categoricalFilter(pick.field.replace(/_/g, " "), pick.counts, categoricalColorMap(pick.counts.map(([l]) => l))),
+  }));
+  const primaryPick = picks[0] ?? null;
+  const primaryControl = controls[0]?.control ?? null;
 
   componentStrip(container, facts, primaryControl, primaryPick);
 
   const { dateFromInput, dateToInput } = filterBar(container, {
-    primaryControl,
-    secondaryControl,
+    controls: controls.map((c) => c.control),
     // Labelled with the picked column when there is a single obvious one, otherwise generically —
     // the filter itself always runs on each fact's own timestamp.
     timestampField: anyDated ? (timestampField ?? "timestamp") : null,
@@ -557,8 +575,10 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
       // Noise is a filter like any other, and it is the FIRST thing search overrides: typing a query
       // searches everything, so a hidden system-churn row can always still be found by name.
       if (matches && !showNoise && !q && fact.Fields?.[NOISE_CLASS_FIELD]) matches = false;
-      if (matches && primaryControl?.state.value != null) matches = fact.Fields?.[primaryPick.field] === primaryControl.state.value;
-      if (matches && secondaryControl?.state.value != null) matches = fact.Fields?.[secondaryPick.field] === secondaryControl.state.value;
+      for (const { pick, control } of controls) {
+        if (!matches) break;
+        if (control.state.value != null) matches = fact.Fields?.[pick.field] === control.state.value;
+      }
       if (matches && (dFrom || dTo)) {
         if (entry.ts == null) matches = false;
         else {
@@ -581,8 +601,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
   searchInput.addEventListener("input", applyFilters);
   dateFromInput?.addEventListener("change", applyFilters);
   dateToInput?.addEventListener("change", applyFilters);
-  primaryControl?.onChange(applyFilters);
-  secondaryControl?.onChange(applyFilters);
+  for (const { control } of controls) control.onChange(applyFilters);
 
   // UI.md §4 v2.4 item 7 — filters reset on view change. Views are built
   // once and toggled visible/hidden (never rebuilt per navigation), so
@@ -595,8 +614,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
       searchInput.value = "";
       if (dateFromInput) dateFromInput.value = "";
       if (dateToInput) dateToInput.value = "";
-      primaryControl?.reset();
-      secondaryControl?.reset();
+      for (const { control } of controls) control.reset();
       if (noiseCheckbox) noiseCheckbox.checked = false;
       // Expanded detail rows need no explicit reset any more — applyFilters re-renders page 1
       // from scratch and a freshly-built detail row starts hidden.

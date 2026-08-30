@@ -172,8 +172,13 @@ public sealed class ContentExtractionModule : ICollectorModule
         {
             var hasText = fact.Fields.TryGetValue("text_content", out var text) && !string.IsNullOrWhiteSpace(text);
             var hasFailure = fact.Fields.TryGetValue("extraction_error", out var error) && !string.IsNullOrWhiteSpace(error);
+            // A binary/ciphertext body carries no text BY DESIGN — ContentSanitizer replaced it with
+            // a SHA-256 and a hex preview rather than printing control bytes as a string. That is a
+            // finding in its own right (the `passphrase.json` that started this was a key blob), so
+            // it must survive the textless drop the same way a coverage gap does.
+            var hasBinaryBody = fact.Fields.TryGetValue("content_class", out var cls) && !string.IsNullOrWhiteSpace(cls);
 
-            if (hasText || (hasFailure && IsCoverageGap(error!)))
+            if (hasText || hasBinaryBody || (hasFailure && IsCoverageGap(error!)))
             {
                 kept.Add(fact);
                 continue;

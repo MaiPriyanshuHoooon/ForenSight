@@ -34,20 +34,32 @@ internal static class JsonHelpers
     private static readonly Regex Hex64Re = new(@"(?<![0-9a-zA-Z])(?:0[xX])?[0-9a-fA-F]{62,}(?![0-9a-zA-Z])", RegexOptions.Compiled);
     private static readonly char[] MnemonicSeparators = { ' ', '\t', '-', '_', ',', '\r', '\n' };
     private const int MinMnemonicWordRun = 8;
-    private static readonly Lazy<HashSet<string>> Bip39Words = new(LoadBip39Wordlist);
+    // Word -> its position in the wordlist. A set would answer "is this a BIP-39 word", which is all
+    // the redactor below needs, but the PII engine's seed-phrase detector has to VALIDATE a mnemonic
+    // and that means knowing each word's 11-bit index. One dictionary serves both.
+    private static readonly Lazy<Dictionary<string, int>> Bip39Words = new(LoadBip39Wordlist);
 
-    private static HashSet<string> LoadBip39Wordlist()
+    private static Dictionary<string, int> LoadBip39Wordlist()
     {
         using var stream = typeof(JsonHelpers).Assembly.GetManifestResourceStream("ForenSight.Modules.Resources.bip39-english.txt")
             ?? throw new InvalidOperationException("Embedded BIP-39 wordlist not found.");
         using var reader = new StreamReader(stream);
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, int>(2048, StringComparer.OrdinalIgnoreCase);
         string? line;
         while ((line = reader.ReadLine()) is not null)
             if (line.Trim() is { Length: > 0 } w)
-                set.Add(w);
-        return set;
+                map.TryAdd(w, map.Count);
+        return map;
     }
+
+    /// <summary>True if <paramref name="word"/> is on the embedded BIP-39 English wordlist. Exposed
+    /// so the PII engine's seed-phrase detector reuses this one loaded copy instead of shipping a
+    /// second wordlist of its own.</summary>
+    public static bool IsBip39Word(string word) => word.Length > 0 && Bip39Words.Value.ContainsKey(word);
+
+    /// <summary>The word's 0-2047 index in the embedded BIP-39 English wordlist, or -1. The index is
+    /// the word's 11 bits of the mnemonic, so this is what makes checksum validation possible.</summary>
+    public static int Bip39Index(string word) => Bip39Words.Value.TryGetValue(word, out var i) ? i : -1;
 
     // A contiguous run of >= MinMnemonicWordRun words that are ALL real BIP-39 wordlist entries
     // (case/separator-insensitive) — deliberately excludes "the/a/of/to/and/for/from/with" etc.,
@@ -58,7 +70,7 @@ internal static class JsonHelpers
         var run = 0;
         foreach (var w in value.Split(MnemonicSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            run = Bip39Words.Value.Contains(w) ? run + 1 : 0;
+            run = Bip39Words.Value.ContainsKey(w) ? run + 1 : 0;
             if (run >= MinMnemonicWordRun)
                 return true;
         }

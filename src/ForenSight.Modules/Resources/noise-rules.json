@@ -1,6 +1,6 @@
 {
   "_comment": "Gateway #19 \u00a75 Q2. High-churn OS directories where the operating system itself creates and deletes files constantly, so their presence in a triage exhibit is volume without signal. These rules CLASSIFY ONLY: a matched fact is still collected, still written to facts.json in full, and still shown in the report behind a one-click toggle. Nothing here excludes anything from collection. Every rule carries a 'reason' that is printed next to the fact \u2014 never a bare boolean. Override this file by placing your own 'noise-rules.json' in the tool's sidecar directory; the sidecar copy REPLACES this one wholesale and its use is disclosed in the footprint log.",
-  "version": 1,
+  "version": 2,
   "rules": [
     {
       "id": "win-winsxs",
@@ -163,6 +163,78 @@
       "os": null,
       "glob": "**/System/Library/Frameworks/**",
       "reason": "macOS system frameworks \u2014 OS-shipped code and resources. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+    },
+    {
+      "id": "app-android-res-values",
+      "os": null,
+      "glob": "**/res/values*/**",
+      "reason": "Android resource value tables (colors.xml, strings.xml, dimens.xml, styles.xml). These are UI theme declarations shipped inside an APK or app source tree \u2014 colour hex codes and layout constants, never user-authored content. Extracting them fills a document-content exhibit with markup an investigator cannot use. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+    },
+    {
+      "id": "app-android-res-drawable",
+      "os": null,
+      "glob": "**/res/drawable*/**",
+      "reason": "Android vector/bitmap drawable assets. XML path data for icons and shapes \u2014 UI artwork, not user material. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+    },
+    {
+      "id": "app-android-res-layout",
+      "os": null,
+      "glob": "**/res/layout*/**",
+      "reason": "Android layout XML \u2014 view hierarchy declarations for the application's own screens. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+    },
+    {
+      "id": "app-android-res-mipmap",
+      "os": null,
+      "glob": "**/res/mipmap*/**",
+      "reason": "Android launcher-icon assets. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+    },
+    {
+      "id": "ooxml-content-types",
+      "os": null,
+      "glob": "**/[Content_Types].xml",
+      "reason": "The OPC part-type manifest every OOXML container (docx/xlsx/pptx) carries. It lists MIME types for the package's own parts and contains no document text whatsoever. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+    },
+    {
+      "id": "ooxml-rels",
+      "os": null,
+      "glob": "**/_rels/**",
+      "reason": "OPC relationship parts inside an OOXML container \u2014 internal part-to-part wiring, never document text. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+    },
+    {
+      "id": "py-matplotlib",
+      "os": null,
+      "glob": "**/matplotlib/**",
+      "reason": "The matplotlib package tree. Its bundled font metrics, style sheets and sample data are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+    },
+    {
+      "id": "app-locale-catalogs",
+      "os": null,
+      "glob": "**/locale/*/LC_MESSAGES/**",
+      "reason": "gettext translation catalogues \u2014 an application's own UI strings in every language it ships. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+    },
+    {
+      "id": "app-icon-themes",
+      "os": null,
+      "glob": "**/icons/hicolor/**",
+      "reason": "Freedesktop icon theme tree \u2014 application artwork. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+    },
+    {
+      "id": "dev-build-bin-debug",
+      "os": null,
+      "glob": "**/bin/Debug/**",
+      "reason": "Debug build output \u2014 compiled binaries and the dependency/asset manifests a build wrote beside them, not user-authored material. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+    },
+    {
+      "id": "dev-build-bin-release",
+      "os": null,
+      "glob": "**/bin/Release/**",
+      "reason": "Release build output \u2014 compiled binaries and the dependency/asset manifests a build wrote beside them, not user-authored material. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+    },
+    {
+      "id": "dev-build-obj",
+      "os": null,
+      "glob": "**/obj/**",
+      "reason": "Intermediate build output \u2014 generated sources, asset manifests and dependency files a compiler wrote. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
     }
   ]
 }

@@ -72,14 +72,23 @@ export const CREDENTIAL_KEY_PATTERN = /password|passphrase|secret|key\b/i;
 // a filter slot, while the field an investigator actually filters by — how the text was obtained —
 // was pushed out. Excluded from categorical picking only; still a table column, still exported,
 // still in facts.json.
-const DIAGNOSTIC_KEY_PATTERN = /^(extraction_error|truncated|body_trimmed_reason|container_depth|probabilistic_transcription|sensitive)$/i;
+// `noise_class`/`noise_reason` join the list for a different reason than the rest: they are not
+// diagnostics but classifier plumbing, and the table already has a DEDICATED control for them (the
+// "Show N system-noise fact(s)" checkbox). Offering them as chips as well spent a filter slot
+// duplicating that checkbox and pushed out `extraction_method` — the field that separates OCR'd,
+// probabilistic text from text parsed losslessly out of a document.
+const DIAGNOSTIC_KEY_PATTERN = /^(extraction_error|truncated|body_trimmed_reason|container_depth|probabilistic_transcription|sensitive|noise_class|noise_reason)$/i;
 
 // Fields worth offering as a filter even when they carry more distinct values than the generic
 // low-cardinality rule allows. `extraction_method` is the clearest case: a real scan produced 11
 // distinct methods (plaintext, ocr-tesseract, pdfpig, ooxml-zip-xml, …), so the 8-value ceiling
 // excluded exactly the field that separates OCR'd text — probabilistic, court-relevant — from text
 // parsed losslessly out of a document. `format` behaves the same way.
-const HIGH_VALUE_FILTER_FIELDS = new Set(["extraction_method", "format", "entityType", "listName", "matchKind"]);
+// `directory` is the path facet for the document-extraction view: `path` itself is unique per fact
+// and therefore never qualifies as a category, but "which folder did this come from" is the first
+// cut an investigator makes over a document corpus. `content_class` separates the binary/encrypted
+// bodies from readable text in one click.
+const HIGH_VALUE_FILTER_FIELDS = new Set(["extraction_method", "format", "directory", "content_class", "entityType", "listName", "matchKind"]);
 const HIGH_VALUE_FIELD_MAX_DISTINCT = 24;
 
 /** Every field key that appears on any of `facts`, in first-seen
@@ -105,7 +114,7 @@ export function collectColumns(facts) {
  * Shared by the component-strip mini-chart picker (needs exactly the first
  * match) and the sub-module filter bar (UI.md §4 v2.4 item 7 — "if the
  * module exposes a profile-like second categorical field cheaply, include
- * it": needs up to two). Field-declaration order, first-qualifying-first. */
+ * it": needs up to three). Field-declaration order, first-qualifying-first. */
 export function qualifyingCategoricalFields(facts, max = Infinity) {
   const out = [];
   // Named high-value fields are offered first, ahead of whatever generically qualifies, so a scan
@@ -134,14 +143,18 @@ export function qualifyingCategoricalFields(facts, max = Infinity) {
   return out;
 }
 
-/** Up to two qualifying categorical fields for the sub-module filter bar
+/** Up to three qualifying categorical fields for the sub-module filter bar
  * (UI.md §4 v2.4 item 7): the first is always the component strip's own
- * field (chip clicks from item 6 apply this same filter), the second — when
- * one exists — is whatever OTHER low-cardinality field the real facts
- * happen to have (e.g. a browser sub-artifact's "profile" alongside
- * "browser"). Never hardcoded to a field name. */
+ * field (chip clicks from item 6 apply this same filter), the rest are
+ * whatever OTHER low-cardinality fields the real facts happen to have (e.g.
+ * a browser sub-artifact's "profile" alongside "browser"). Never hardcoded
+ * to a field name.
+ *
+ * Three, not two: the document-extraction view has exactly three fields an
+ * investigator cuts by — which folder the file came from, how its text was
+ * obtained, and what kind of file it is — and the third was silently dropped. */
 export function pickFilterFields(facts) {
-  return qualifyingCategoricalFields(facts, 2);
+  return qualifyingCategoricalFields(facts, 3);
 }
 
 // A column counts as "the primary timestamp column" when its key ends in

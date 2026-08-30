@@ -453,55 +453,51 @@ def provision_ocr(out, langs, tesseract_binary):
 # Medium. That is how this codebase already expresses "high-value hit" - no extra field needed.
 LEA_REGEX_LISTS = {
     "credentials-secrets.high.txt": """\
-# Credentials & secrets in extracted document/OCR text. HIGH severity via the ".high" filename
-# suffix: a private key or cloud access key in a document is a far stronger triage signal than a
-# generic identity-document pattern.
+# Credentials & secrets NOT covered by the built-in PII engine. HIGH severity via the ".high"
+# filename suffix: a credential in a document is a far stronger triage signal than a generic
+# identity-document pattern.
+#
+# The PEM private-key header, AWS access key ids (AKIA/ASIA/ABIA/ACCA), GitHub ghp_ tokens, Slack
+# xox tokens, OpenAI sk- keys and Google AIza keys USED to live here. They moved into the PII engine
+# (PiiPatterns.cs, kinds PrivateKeyBlock / CloudAccessKey / ApiKeySecret / DatabaseCredential / Jwt),
+# which types them, names the entity, and reports them at High. Leaving them here as well made every
+# one of them report TWICE - once as an untyped "Regex Hit" and once as a typed "PII Hit" - which is
+# exactly the report noise these lists exist to help an investigator cut through.
+#
 # Matching is case-INSENSITIVE by default; (?-i:...) forces case-sensitivity where the format is
 # defined as upper-case only, so ordinary lower-case prose cannot false-positive.
-(?-i:-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY(?: BLOCK)?-----)
-(?-i:\\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\\b)
-(?-i:\\bgh[pousr]_[A-Za-z0-9]{36,}\\b)
-(?-i:\\bxox[baprs]-[0-9A-Za-z-]{10,}\\b)
-(?-i:\\bsk-[A-Za-z0-9]{32,}\\b)
-(?-i:\\bAIza[0-9A-Za-z_\\-]{35}\\b)
+# AWS SECRET access key by its own variable name - "secret_access_key" is not the "secret_key"
+# spelling the engine's generic labelled-credential pattern matches.
 \\baws_secret_access_key\\s*[:=]\\s*\\S{20,}
+# A password assigned in a config file or a note. No engine equivalent, and there cannot be one:
+# the value has no shape at all, so only the label makes it findable.
 \\b(?:password|passwd|pwd|passphrase)\\s*[:=]\\s*\\S{6,}
 """,
     "financial-accounts.txt": """\
-# Bank/payment account identifiers in extracted document/OCR text.
-# NOT here, on purpose: IBAN and BIC/SWIFT already live in identity-documents.txt, and card PANs
-# are handled by the PII engine, which Luhn-VALIDATES them - a bare 16-digit regex here would
-# re-report every card a second time as an unvalidated hit alongside the validated one.
-# IFSC: 4 letters, a literal 0, then 6 alphanumerics (RBI format).
-(?-i:\\b[A-Z]{4}0[A-Z0-9]{6}\\b)
-# Indian bank account shapes that appear next to an explicit label. Unlabelled 9-18 digit runs are
-# deliberately NOT matched - they collide with every invoice, order and serial number in evidence.
-\\b(?:a\\/c|acc(?:t|ount)?)\\s*(?:no\\.?|number|#)?\\s*[:=]?\\s*[0-9]{9,18}\\b
-\\bifsc\\s*[:=]?\\s*(?-i:[A-Z]{4}0[A-Z0-9]{6})\\b
+# Bank/payment account identifiers NOT covered by the built-in PII engine.
+#
+# IFSC codes and labelled account numbers used to live here; card PANs, IBAN and BIC/SWIFT were
+# always deliberately excluded because the engine already handled them. All of them are now typed
+# by the engine (PiiPatterns.cs), and IBAN is mod-97 validated there, so a pattern here would only
+# duplicate the finding.
+#
+# This file intentionally ships with no patterns: it is the place for operator-added, case-specific
+# account shapes. Add them below.
 """,
     "identity-documents.txt": """\
-# Government / identity document numbers.
-# PAN (India): 5 letters, 4 digits, 1 letter.
-(?-i:\\b[A-Z]{5}[0-9]{4}[A-Z]\\b)
-# Aadhaar is NOT here any more. It moved into PiiEngine (PiiKind.IndianAadhaar) so every match is
-# Verhoeff-checksum validated, which a flat regex list cannot do - the check digit is what separates
-# a real Aadhaar from the order numbers, timestamps and serials that a bare 12-digit pattern hits.
-# Re-adding it here would double-report every card AND reintroduce those false positives.
-# UK National Insurance number.
-(?-i:\\b[A-CEGHJ-PR-TW-Z]{2}\\s?[0-9]{2}\\s?[0-9]{2}\\s?[0-9]{2}\\s?[A-D]\\b)
-# US Social Security number.
-\\b[0-9]{3}-[0-9]{2}-[0-9]{4}\\b
-# IBAN.
-(?-i:\\b[A-Z]{2}[0-9]{2}(?:\\s[A-Z0-9]{4}){3,6}\\b)
-# BIC / SWIFT, label-anchored.
-(?-i:\\b(?:BIC|SWIFT)\\s*[:=]?\\s*[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\\b)
+# Government / identity document numbers NOT covered by the built-in PII engine.
+#
+# PAN, Aadhaar, UK NINO, US SSN, IBAN, BIC/SWIFT, Indian passport and GSTIN have all moved into the
+# engine (PiiPatterns.cs), where each is typed with a published entity name and - where the format
+# defines one - validated by a real checksum (Verhoeff for Aadhaar, mod-97 for IBAN, mod-36 for
+# GSTIN). A checksum is what separates a real identifier from the order numbers, timestamps and
+# serials a bare digit pattern hits, and a flat regex list cannot do it. Re-adding any of them here
+# would double-report every match AND reintroduce those false positives.
+#
+# What remains are the Indian documents with no checksum and no engine detector, kept as
+# pattern-only leads to verify rather than confirmed identifiers.
 # Indian vehicle registration plate.
 (?-i:\\b[A-Z]{2}\\s?[0-9]{2}\\s?[A-Z]{1,2}\\s?[0-9]{4}\\b)
-# Indian passport: letter (I, O, Q, X, Z excluded), 2 digits, 4 digits, final non-zero digit.
-(?-i:\\b[A-PR-WY][1-9][0-9]\\s?[0-9]{4}[1-9]\\b)
-# GSTIN: 2-digit state code, the 10-char PAN of the registrant, entity digit, "Z", checksum char.
-# The embedded PAN is what makes this specific enough to match without a checksum pass.
-(?-i:\\b[0-3][0-9][A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\\b)
 # Indian driving licence: 2-letter state code, 2-digit RTO, 4-digit year of issue, 7-digit serial.
 # The embedded 19xx/20xx year is what keeps this from matching arbitrary alphanumeric runs; the
 # separators are optional because the printed form varies by state (DL-0420110149646, HR06 2011...).
@@ -519,10 +515,15 @@ LEA_REGEX_LISTS = {
 # hits. So a handle only counts when it is either (a) label-anchored, or (b) long enough and
 # adjacent to social-app vocabulary. Precision over recall - a missed handle costs one lead, a
 # flood of false handles costs the investigator's trust in the whole table.
+#
+# The engine's own SocialHandle detector covers the PLATFORM-URL form (instagram.com/<name>,
+# t.me/<name>); these cover the label-anchored prose form, which it deliberately does not, so the
+# two do not overlap.
 (?-i:\\b(?:instagram|insta|ig|telegram|snapchat|snap|twitter|x|tiktok|discord|signal|whatsapp)\\s*(?:id|handle|user(?:name)?)?\\s*[:@=]\\s*@?[A-Za-z0-9._]{3,30}\\b)
 \\b(?:liked|followed|shared|messaged|posted|commented)\\s+by\\s+@?[A-Za-z0-9._]{3,30}\\b
 \\buser(?:name)?\\s*[:=]\\s*@?[A-Za-z0-9._]{3,30}\\b
 """,
+
 }
 
 
@@ -535,6 +536,12 @@ def provision_lea_regex(out):
         dest = d / name
         if dest.exists():
             print("  kept %s (already present - operator copy wins)" % dest)
+            # A sidecar provisioned before the PII engine took over PAN/Aadhaar/IBAN/SWIFT/passport/
+            # GSTIN/IFSC/private-key/cloud-key detection still holds those patterns, so every one of
+            # them will report twice - a typed "PII Hit" and an untyped "Regex Hit". Say so rather
+            # than leaving the operator to work it out from a duplicated report.
+            print("     NOTE: if this file predates the typed PII engine, delete it and re-run this")
+            print("     step - a stale copy double-reports PAN/Aadhaar/IBAN/SWIFT/GSTIN/keys.")
             continue
         entries.append(write(dest, body, "ForenSight default LEA regex list"))
     return entries

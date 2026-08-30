@@ -867,12 +867,44 @@ internal static class ContentExtraction
         string moduleId, string path, string format, string method, string? text, bool truncated,
         int? pageCount, double? ocrConfidence, string? containerPath, int depth, string? extractionError, bool probabilistic, bool heuristic = false)
     {
+        // Gateway #9 fix round: a body that is not readable text must never be rendered as a string.
+        // The case that forced this was a `passphrase.json` whose content is a raw key blob — the
+        // report printed it as "\0\0007~…", which is unreadable, misleading (it looks like an
+        // extraction bug, not a key), and wastes a row. A binary or ciphertext body is replaced by
+        // the two things that ARE meaningful about it: its SHA-256, and a hex view of its head.
+        var contentClass = ContentSanitizer.Classify(text, out var contentReason);
+        string? sha256 = null;
+        string? hexPreview = null;
+        if (contentClass != ContentClass.Text)
+        {
+            (sha256, hexPreview) = ContentSanitizer.HashAndPreview(path);
+            text = null;
+        }
+        else if (text is not null)
+        {
+            text = ContentSanitizer.Sanitize(text);
+        }
+
         var fields = new Dictionary<string, string?>
         {
             ["path"] = path,
+            // The parent directory as its own field. `path` is unique per fact and therefore useless
+            // as a filter facet, but "which folder did this come from" is the first cut an
+            // investigator makes over a document corpus — and being low-cardinality, it qualifies as
+            // one automatically in the report's filter bar.
+            ["directory"] = Path.GetDirectoryName(path),
             ["format"] = format,
             ["extraction_method"] = method,
             ["text_content"] = text,
+            ["content_class"] = contentClass switch
+            {
+                ContentClass.Binary => "BINARY / ENCRYPTED_BLOB",
+                ContentClass.EncryptedBlob => "BINARY / ENCRYPTED_BLOB",
+                _ => null,
+            },
+            ["content_class_reason"] = contentReason,
+            ["sha256"] = sha256,
+            ["hex_preview"] = hexPreview,
             ["truncated"] = truncated.ToString(),
             ["page_count"] = pageCount?.ToString(),
             ["ocr_confidence"] = ocrConfidence?.ToString("F1", CultureInfo.InvariantCulture),

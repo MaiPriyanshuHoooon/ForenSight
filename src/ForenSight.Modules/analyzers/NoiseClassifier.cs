@@ -45,6 +45,10 @@ public static class NoiseClassifier
     /// <summary>Value of <c>noise_class</c> for a fact older than the <c>--since</c> window.</summary>
     public const string ClassStale = "stale";
 
+    /// <summary>Value of <c>noise_class</c> for an extracted document body that carried no
+    /// entity/PII/keyword/regex hit at all — see <see cref="ContentNoiseReason"/>.</summary>
+    public const string ClassSystemNoise = "system-noise";
+
     public const string RuleFileName = "noise-rules.json";
     private const string ResourceName = "ForenSight.Modules.Resources.noise-rules.json";
 
@@ -91,8 +95,11 @@ public static class NoiseClassifier
             .Where(r => string.IsNullOrWhiteSpace(r.Os) || string.Equals(r.Os, hostOs.ToString(), StringComparison.OrdinalIgnoreCase))
             .ToList();
 
+        var pathsWithFindings = PathsWithFindings(facts);
+
         var result = new List<Fact>(facts.Count);
         var churnCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var contentNoiseCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var staleCount = 0;
 
         foreach (var fact in facts)
@@ -114,6 +121,19 @@ public static class NoiseClassifier
                 continue;
             }
 
+            // Content noise runs AFTER the path rules, and only ever looks at extracted document
+            // bodies so it can never touch another module's facts. A path rule that names the
+            // directory ("Android resource value tables — UI theme declarations") tells an examiner
+            // far more than "this file yielded no hits", so where a rule exists it wins; this
+            // catches everything else.
+            var contentReason = ContentNoiseReason(fact, pathsWithFindings);
+            if (contentReason is not null)
+            {
+                contentNoiseCounts[contentReason.Value.Code] = contentNoiseCounts.GetValueOrDefault(contentReason.Value.Code) + 1;
+                result.Add(WithNoise(fact, ClassSystemNoise, contentReason.Value.Reason));
+                continue;
+            }
+
             if (staleBefore is not null && IsOlderThan(fact, staleBefore.Value))
             {
                 staleCount++;
@@ -126,8 +146,104 @@ public static class NoiseClassifier
             result.Add(fact);
         }
 
-        Disclose(footprint, source, applicable.Count, churnCounts, staleCount, staleBefore, facts.Count);
+        Disclose(footprint, source, applicable.Count, churnCounts, contentNoiseCounts, staleCount, staleBefore, facts.Count);
         return result;
+    }
+
+    /// <summary>The <c>crossplatform.contentextraction</c> module id, matched rather than imported
+    /// so this analyzer keeps no compile-time dependency on a collector.</summary>
+    private const string ContentExtractionModuleId = "crossplatform.contentextraction";
+
+    /// <summary>
+    /// Every artifact path that an analyzer finding points at. Built from the POST-analysis fact
+    /// set, which is what makes the "did this file yield anything?" question answerable at all —
+    /// a finding fact carries both <c>matchKind</c> (it is a hit, not an observation) and
+    /// <c>path</c> (which artifact it came from).
+    /// </summary>
+    private static HashSet<string> PathsWithFindings(IReadOnlyList<Fact> facts)
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var fact in facts)
+        {
+            if (!fact.Fields.ContainsKey("matchKind"))
+                continue;
+            if (fact.Fields.TryGetValue("path", out var path) && !string.IsNullOrWhiteSpace(path))
+                paths.Add(path);
+        }
+        return paths;
+    }
+
+    /// <summary>
+    /// Why an extracted document body is noise, or null if it is not.
+    ///
+    /// The rule the operator specified: a file that yielded ZERO entity/PII/keyword/regex hits is
+    /// low-signal by definition — it was read, it contained nothing an investigator is looking for,
+    /// and on a real corpus there are thousands of them burying the handful that matter. Two
+    /// sub-cases get their own wording because they are the ones an examiner most wants named: an
+    /// OCR transcription that is character soup rather than words, and one whose mean confidence is
+    /// below the threshold at which the text means anything.
+    ///
+    /// This CLASSIFIES, exactly like every other rule in this file. The fact stays in facts.json in
+    /// full, stays in the report behind the one-click toggle that states its own count, and a fact
+    /// any analyzer scored Medium or above never reaches this method at all (the caller's severity
+    /// guard runs first). A misjudged heuristic therefore costs one click, never an artifact.
+    ///
+    /// Deliberately scoped to content extraction only. "No finding referenced this fact" is true of
+    /// almost every fact in a scan — a registry key, a browser visit, a deleted MFT record — and
+    /// applying it generally would hide the entire report.
+    /// </summary>
+    private static (string Code, string Reason)? ContentNoiseReason(Fact fact, HashSet<string> pathsWithFindings)
+    {
+        if (!string.Equals(fact.ModuleId, ContentExtractionModuleId, StringComparison.Ordinal))
+            return null;
+
+        // A body that could NOT be read is a coverage gap, not noise — the examiner must see where
+        // the tool could not look, and a password-protected document is itself a concealment signal.
+        if (fact.Fields.TryGetValue("extraction_error", out var error) && !string.IsNullOrWhiteSpace(error))
+            return null;
+
+        // A binary/ciphertext blob is a finding in its own right (the key blob in a file named
+        // passphrase.json is the whole point), so it is never classified as noise even though it
+        // carries no text for a matcher to hit.
+        if (fact.Fields.TryGetValue("content_class", out var contentClass) && !string.IsNullOrWhiteSpace(contentClass))
+            return null;
+
+        if (!fact.Fields.TryGetValue("path", out var path) || string.IsNullOrWhiteSpace(path))
+            return null;
+        if (pathsWithFindings.Contains(path))
+            return null;
+
+        var text = fact.Fields.GetValueOrDefault("text_content");
+        var isOcr = fact.Fields.GetValueOrDefault("extraction_method")?.StartsWith("ocr", StringComparison.OrdinalIgnoreCase) == true;
+
+        if (isOcr)
+        {
+            if (double.TryParse(fact.Fields.GetValueOrDefault("ocr_confidence"),
+                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var confidence)
+                && confidence < Common.ContentSanitizer.LowOcrConfidenceThreshold)
+            {
+                return ("low-confidence-ocr",
+                    $"OCR transcribed this image at a mean confidence of {confidence:F1}%, below the " +
+                    $"{Common.ContentSanitizer.LowOcrConfidenceThreshold:F0}% threshold, and no entity, PII, keyword or regex " +
+                    "hit came out of the result. Below that confidence the individual characters are not reliable enough " +
+                    "to read as evidence. CLASSIFIED ONLY — the transcription is in facts.json in full and one click away here.");
+            }
+
+            if (Common.ContentSanitizer.IsLowSignalOcr(text))
+            {
+                return ("gibberish-ocr",
+                    "OCR produced character fragments rather than words (short, mostly non-alphabetic tokens — " +
+                    "the \"te uN,\" shape), and no entity, PII, keyword or regex hit came out of the result. This is what " +
+                    "OCR of a photograph, a texture or a logo looks like, not a transcription of a document. " +
+                    "CLASSIFIED ONLY — the transcription is in facts.json in full and one click away here.");
+            }
+        }
+
+        return ("no-signal",
+            "This file was read successfully and yielded NO entity, PII, keyword or regex hit of any kind. " +
+            "It is shown here for completeness of the document sweep rather than because anything in it matched. " +
+            "CLASSIFIED ONLY — the extracted text is in facts.json in full, and the toggle above puts every one of " +
+            "these rows back in the table in one click.");
     }
 
     private static Fact WithNoise(Fact fact, string noiseClass, string reason)
@@ -258,7 +374,8 @@ public static class NoiseClassifier
 
     private static void Disclose(
         FootprintLog footprint, string source, int ruleCount,
-        Dictionary<string, int> churnCounts, int staleCount, DateTimeOffset? staleBefore, int totalFacts)
+        Dictionary<string, int> churnCounts, Dictionary<string, int> contentNoiseCounts,
+        int staleCount, DateTimeOffset? staleBefore, int totalFacts)
     {
         var churnTotal = churnCounts.Values.Sum();
         var perRule = churnCounts.Count == 0
@@ -268,6 +385,10 @@ public static class NoiseClassifier
         footprint.Record(FootprintKind.Other, "analyzers",
             $"Noise classification (Gateway #19): {ruleCount} path rule(s) active from {source}. " +
             $"{churnTotal} of {totalFacts} fact(s) classified '{ClassSystemChurn}' (per rule: {perRule}); " +
+            $"{contentNoiseCounts.Values.Sum()} extracted document body/bodies classified '{ClassSystemNoise}' " +
+            $"(per reason: {(contentNoiseCounts.Count == 0 ? "none" : string.Join("; ", contentNoiseCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}")))}) " +
+            "— each of those was read successfully and produced no entity/PII/keyword/regex hit, or was an OCR " +
+            "transcription below the confidence threshold or without word structure; " +
             $"{staleCount} classified '{ClassStale}'" +
             (staleBefore is null
                 ? " (recency filter OFF — --since was not supplied, so no fact was classified by age)."

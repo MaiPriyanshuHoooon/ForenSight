@@ -2,7 +2,20 @@ using System.Text.RegularExpressions;
 
 namespace ForenSight.Modules.Analyzers;
 
-internal enum PiiKind { Email, Phone, UpiId, CreditCard, BitcoinAddress, EthereumAddress, IndianAadhaar }
+internal enum PiiKind
+{
+    // The bespoke detectors in PiiEngine itself.
+    Email, Phone, UpiId, CreditCard, BitcoinAddress, EthereumAddress, IndianAadhaar,
+
+    // The table-driven detectors in PiiPatterns.
+    IndianPan, Ifsc, BankAccount, Iban, SwiftBic, Cvv, Passport,
+    PaymentGatewayLink, PaymentGatewayKey,
+    SolanaAddress, TronAddress, MoneroAddress, SeedPhrase,
+    PrivateKeyBlock, CloudAccessKey, ApiKeySecret, DatabaseCredential, Jwt, UsSsn, UkNino,
+    IpAddress, MacAddress,
+    SocialHandle, Imei, SimIccid, TelegramHandle, OnionAddress, GpsCoordinates,
+    Gstin, Ein, VatId, Tin,
+}
 
 /// <summary>One PII hit. <see cref="ChecksumValid"/> drives the Step-2 Medium->High promotion
 /// (Planning.md §10.1, docs/gateways/keyword-hash.md §4) — emails/phones have no checksum step
@@ -393,6 +406,31 @@ internal static class PiiEngine
         foreach (var m in SafeMatches(EthPattern, text))
             hits.Add(new PiiHit(PiiKind.EthereumAddress, m.Value, m.Index, Checksums.Eip55(m.Value)));
 
+        // Everything whose detection is one regex plus (optionally) one deterministic validator —
+        // financial, payment-gateway, crypto, credential, network, mobile and tax identifiers. Runs
+        // LAST so it can be suppressed against the spans the bespoke detectors above already
+        // claimed: a Bitcoin address is valid base58 of the right length, so the Solana pattern
+        // would otherwise re-report every one of them under a second chain.
+        // Longest match wins where two kinds land on the same span. A table hit CONTAINED in one
+        // already emitted is the same string read through a narrower pattern, and is dropped. A
+        // table hit that CONTAINS one is the fuller reading of it — the payment deep link around a
+        // UPI VPA, the database connection string around the "user@host" the email pattern saw
+        // inside it, the labelled account number around the bare digit run Aadhaar's loose shape
+        // claimed — and replaces it. Nothing is lost from view either way: the surviving hit's
+        // matchedValue carries the narrower one verbatim.
+        var tableHits = new List<PiiHit>();
+        PiiPatterns.Append(fieldName, text, phoneCardEligible, tableHits);
+        foreach (var hit in tableHits)
+        {
+            var hitEnd = hit.Offset + hit.MatchedValue.Length;
+            var overlapping = hits.Where(h => hit.Offset < h.Offset + h.MatchedValue.Length && h.Offset < hitEnd).ToList();
+            if (overlapping.Any(h => h.Offset <= hit.Offset && h.Offset + h.MatchedValue.Length >= hitEnd))
+                continue;
+            foreach (var covered in overlapping)
+                hits.Remove(covered);
+            hits.Add(hit);
+        }
+
         return hits;
     }
 
@@ -411,6 +449,36 @@ internal static class PiiEngine
         PiiKind.BitcoinAddress => "CRYPTO",
         PiiKind.EthereumAddress => "CRYPTO",
         PiiKind.IndianAadhaar => "IN_AADHAAR",
+        PiiKind.IndianPan => "IN_PAN",
+        PiiKind.Ifsc => "IN_IFSC",
+        PiiKind.BankAccount => "BANK_ACCOUNT_NUMBER",
+        PiiKind.Iban => "IBAN_CODE",
+        PiiKind.SwiftBic => "SWIFT_CODE",
+        PiiKind.Cvv => "CARD_SECURITY_CODE",
+        PiiKind.Passport => "PASSPORT_NUMBER",
+        PiiKind.PaymentGatewayLink => "PAYMENT_GATEWAY_LINK",
+        PiiKind.PaymentGatewayKey => "PAYMENT_GATEWAY_KEY",
+        PiiKind.SolanaAddress or PiiKind.TronAddress or PiiKind.MoneroAddress => "CRYPTO",
+        PiiKind.SeedPhrase => "CRYPTO_SEED_PHRASE",
+        PiiKind.PrivateKeyBlock => "PRIVATE_KEY",
+        PiiKind.CloudAccessKey => "CLOUD_ACCESS_KEY",
+        PiiKind.ApiKeySecret => "API_KEY",
+        PiiKind.DatabaseCredential => "DB_CONNECTION_STRING",
+        PiiKind.Jwt => "JWT",
+        PiiKind.UsSsn => "US_SSN",
+        PiiKind.UkNino => "UK_NINO",
+        PiiKind.IpAddress => "IP_ADDRESS",
+        PiiKind.MacAddress => "MAC_ADDRESS",
+        PiiKind.SocialHandle => "SOCIAL_MEDIA_HANDLE",
+        PiiKind.Imei => "IMEI",
+        PiiKind.SimIccid => "SIM_ICCID",
+        PiiKind.TelegramHandle => "TELEGRAM_HANDLE",
+        PiiKind.OnionAddress => "TOR_ONION_ADDRESS",
+        PiiKind.GpsCoordinates => "GPS_COORDINATES",
+        PiiKind.Gstin => "IN_GSTIN",
+        PiiKind.Ein => "US_EIN",
+        PiiKind.VatId => "EU_VAT_ID",
+        PiiKind.Tin => "IN_TIN",
         _ => kind.ToString().ToUpperInvariant(),
     };
 
@@ -631,7 +699,7 @@ internal static class PiiEngine
     // Not an iterator (C# disallows `yield return` inside a try/catch) — a plain bounded list
     // build so a RegexMatchTimeoutException on hostile target-derived text degrades to "no
     // matches from this pattern" rather than propagating out of the engine.
-    private static List<Match> SafeMatches(Regex pattern, string text)
+    internal static List<Match> SafeMatches(Regex pattern, string text)
     {
         var result = new List<Match>();
         try
