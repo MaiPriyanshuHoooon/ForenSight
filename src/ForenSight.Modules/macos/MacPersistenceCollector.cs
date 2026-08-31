@@ -168,20 +168,24 @@ internal static class MacPersistenceCollector
                     if (target is null || !seen.Add(target.Path))
                         continue;
 
+                    // Same field shape as the LaunchAgent/LaunchDaemon rows above: a login item's
+                    // decoded target IS "the thing that runs", so it belongs in `program` rather
+                    // than in a `path` column that every launchd row would leave empty. The
+                    // reduced-fidelity note lives in the footprint, not in a per-row column
+                    // repeating one identical paragraph on every row.
                     facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
                         new Dictionary<string, string?>
                         {
                             ["type"] = "LoginItem",
                             ["scope"] = "user",
-                            ["path"] = target.Path,
                             ["name"] = Path.GetFileName(target.Path.TrimEnd('/')),
+                            ["program"] = target.Path,
+                            ["program_arguments"] = null,
+                            ["run_at_load"] = "True", // a login item is by definition run at login
+                            ["keep_alive"] = null,
+                            ["disabled"] = null,
+                            ["start_interval_or_calendar"] = null,
                             ["source_file"] = btmPath,
-                            ["fidelity"] = "Target path decoded from the login item's own Apple bookmark blob. The " +
-                                            "path is exact. What the archive does NOT expose without a full " +
-                                            "NSKeyedArchiver decode is which named entry this bookmark belongs to " +
-                                            "and whether that entry is currently enabled or disabled — so read this " +
-                                            "as \"this item is registered to launch at login\", not as proof it " +
-                                            "is presently active.",
                         }));
                 }
 
@@ -198,22 +202,26 @@ internal static class MacPersistenceCollector
                             {
                                 ["type"] = "LoginItem",
                                 ["scope"] = "user",
-                                ["path"] = s,
                                 ["name"] = null,
+                                ["program"] = s,
+                                ["program_arguments"] = null,
+                                ["run_at_load"] = "True",
+                                ["keep_alive"] = null,
+                                ["disabled"] = null,
+                                ["start_interval_or_calendar"] = null,
                                 ["source_file"] = btmPath,
-                                ["fidelity"] = "REDUCED — no bookmark blob in this store decoded, so this value was " +
-                                                "recovered from the archive's string table instead. It cannot be tied " +
-                                                "back to a specific login item. Treat it as \"this value exists " +
-                                                "somewhere in the login-items store\", not as a record of one item.",
                             }));
                     }
                 }
 
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"{Sub}: login items read from '{btmPath}' — {recoveredCount} item target(s) recovered by " +
-                    "decoding the Apple bookmark blob embedded in each entry. The NSKeyedArchiver wrapper itself is " +
-                    "not unpacked, so per-item name/enabled-state association is not available (ponytail: add a " +
-                    "keyed-archiver unpacker if that association becomes evidentially load-bearing).");
+                    "decoding the Apple bookmark blob embedded in each entry; the decoded target paths are exact. " +
+                    "The NSKeyedArchiver wrapper itself is not unpacked, so what is NOT available is which named " +
+                    "entry each bookmark belongs to and whether that entry is currently enabled or disabled. Read a " +
+                    "LoginItem row as \"this item is registered to launch at login\", not as proof it is presently " +
+                    "active (ponytail: add a keyed-archiver unpacker if that association becomes evidentially " +
+                    "load-bearing).");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {

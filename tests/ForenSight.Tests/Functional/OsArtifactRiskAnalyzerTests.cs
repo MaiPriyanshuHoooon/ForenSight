@@ -45,6 +45,26 @@ public sealed class OsArtifactRiskAnalyzerTests
     }
 
     [Fact]
+    public async Task A_data_or_device_grant_scores_one_tier_below_the_same_client_machine_wide()
+    {
+        // Broadening past the machine-wide set is what took this view from 16 scored grants to 234;
+        // the tier separation is what stops that breadth from flattening everything into one colour.
+        var findings = await Run(new[]
+        {
+            Grant("com.apple.Terminal", "kTCCServiceSystemPolicyAllFiles", "Allowed"), // machine-wide
+            Grant("com.apple.Terminal", "kTCCServiceCamera", "Allowed"),               // device only
+            Grant("com.zoom.xos", "kTCCServiceCamera", "Allowed"),                     // ordinary app
+        });
+
+        Assert.Equal(Severity.High, findings.Single(f => f.Fields["service"] == "kTCCServiceSystemPolicyAllFiles").Severity);
+        var camera = findings.Where(f => f.Fields["service"] == "kTCCServiceCamera").ToList();
+        Assert.Equal(Severity.Medium, camera.Single(f => f.Fields["client"] == "com.apple.Terminal").Severity);
+        Assert.Equal(Severity.Low, camera.Single(f => f.Fields["client"] == "com.zoom.xos").Severity);
+        // The tier is a plain column, readable without decoding a badge colour.
+        Assert.All(findings, f => Assert.Equal(f.Severity.ToString(), f.Fields["risk"]));
+    }
+
+    [Fact]
     public async Task An_ordinary_third_party_app_scores_Medium_and_an_Apple_component_scores_Low()
     {
         var findings = await Run(new[]
@@ -65,7 +85,7 @@ public sealed class OsArtifactRiskAnalyzerTests
             Grant("com.apple.Terminal", "kTCCServiceSystemPolicyAllFiles", "Denied"),
             Grant("com.apple.Terminal", "kTCCServiceSystemPolicyAllFiles",
                   "Unrecognised value (4) — not in Apple's documented TCC enum"),
-            Grant("com.apple.Terminal", "kTCCServiceMicrophone", "Allowed"), // not a machine-wide service
+            Grant("com.apple.Terminal", "kTCCServiceNotAServiceWeScore", "Allowed"), // unknown service
         });
 
         Assert.Empty(findings);

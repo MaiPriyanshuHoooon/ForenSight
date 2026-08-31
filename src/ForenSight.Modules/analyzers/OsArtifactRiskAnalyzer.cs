@@ -20,6 +20,8 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
     // TCC services that grant reach over the whole machine rather than one device or folder.
     // Full Disk Access and Accessibility are the two that matter most: the first reads every user
     // file including other apps' databases, the second can drive the UI and synthesise input.
+    /// <summary>Grants that reach the whole machine. These set the ceiling: held by a command
+    /// interpreter or a loose binary they score High.</summary>
     private static readonly Dictionary<string, string> SensitiveServices = new(StringComparer.Ordinal)
     {
         ["kTCCServiceSystemPolicyAllFiles"] = "Full Disk Access — read every file on the system, including other applications' private databases",
@@ -29,6 +31,41 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
         ["kTCCServicePostEvent"] = "Input synthesis — inject keystrokes and clicks into other applications",
         ["kTCCServiceDeveloperTool"] = "Developer Tool — run without the usual execution restrictions",
         ["kTCCServiceSystemPolicySysAdminFiles"] = "System administration files — modify system-level configuration",
+        ["kTCCServiceEndpointSecurityClient"] = "Endpoint Security client — observe system-wide process and file events",
+        ["kTCCServiceAppleEvents"] = "Apple Events — drive other applications programmatically, inheriting what they can reach",
+    };
+
+    /// <summary>
+    /// Grants that reach real user data but not the whole machine. Scored one tier below the
+    /// machine-wide set, because an investigator still needs to see that an application could read
+    /// the address book or watch the camera — and because leaving them out was why this view showed
+    /// 16 rows out of 307 collected grants, which reads as "almost nothing was granted" when the
+    /// truth is "almost nothing was assessed".
+    /// </summary>
+    private static readonly Dictionary<string, string> DataServices = new(StringComparer.Ordinal)
+    {
+        ["kTCCServiceCamera"] = "Camera",
+        ["kTCCServiceMicrophone"] = "Microphone",
+        ["kTCCServiceAddressBook"] = "Contacts",
+        ["kTCCServicePhotos"] = "Photo library",
+        ["kTCCServicePhotosAdd"] = "Photo library (add)",
+        ["kTCCServiceCalendar"] = "Calendar",
+        ["kTCCServiceReminders"] = "Reminders",
+        ["kTCCServiceMediaLibrary"] = "Media library",
+        ["kTCCServiceSystemPolicyDesktopFolder"] = "Desktop folder",
+        ["kTCCServiceSystemPolicyDocumentsFolder"] = "Documents folder",
+        ["kTCCServiceSystemPolicyDownloadsFolder"] = "Downloads folder",
+        ["kTCCServiceSystemPolicyRemovableVolumes"] = "Removable volumes — read files on attached external media",
+        ["kTCCServiceSystemPolicyNetworkVolumes"] = "Network volumes",
+        ["kTCCServiceSystemPolicyAppData"] = "Other applications' data directories",
+        ["kTCCServiceSystemPolicyAppBundles"] = "Other applications' bundles — modify installed applications",
+        ["kTCCServiceFileProviderDomain"] = "File provider domain — access a cloud provider's synced files",
+        ["kTCCServiceUbiquity"] = "iCloud data",
+        ["kTCCServiceLiverpool"] = "Location services",
+        ["kTCCServiceMotion"] = "Motion sensors",
+        ["kTCCServiceBluetoothAlways"] = "Bluetooth — discover and connect to nearby devices",
+        ["kTCCServiceWillow"] = "Home data",
+        ["kTCCServiceSpeechRecognition"] = "Speech recognition",
     };
 
     /// <summary>Clients whose whole purpose is running whatever they are told to. A grant to one of
@@ -47,6 +84,7 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
 
         var findings = new List<Fact>();
         findings.AddRange(ScorePrivacyGrants(context, cancellationToken));
+        findings.AddRange(ScoreExecutableDownloads(context, cancellationToken));
         findings.AddRange(ScoreOffHoursUsage(context, cancellationToken));
 
         foreach (var _ in findings)
@@ -72,7 +110,10 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
                 continue;
 
             var service = fact.Fields.GetValueOrDefault("service");
-            if (service is null || !SensitiveServices.TryGetValue(service, out var capability))
+            if (service is null)
+                continue;
+            var machineWide = SensitiveServices.TryGetValue(service, out var capability);
+            if (!machineWide && !DataServices.TryGetValue(service, out capability))
                 continue;
 
             var client = fact.Fields.GetValueOrDefault("client") ?? "unknown client";
@@ -82,9 +123,10 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
             var isLooseBinary = client.StartsWith('/');
             var isApple = client.StartsWith("com.apple.", StringComparison.Ordinal) && !isInterpreter;
 
-            var severity = isInterpreter || isLooseBinary ? Severity.High
-                : isApple ? Severity.Low
-                : Severity.Medium;
+            var severity = machineWide
+                ? (isInterpreter || isLooseBinary ? Severity.High : isApple ? Severity.Low : Severity.Medium)
+                // A device/data grant is one tier down: notable on a third party, expected on Apple's own.
+                : (isInterpreter || isLooseBinary ? Severity.Medium : Severity.Low);
 
             var why = isInterpreter
                 ? "This client runs arbitrary commands on request, so this grant extends to anything run through it."
@@ -100,6 +142,10 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
                 {
                     ["client"] = client,
                     ["client_app"] = Common.BundleIdNames.FriendlyName(client),
+                    // The tier, as a plain column beside the application, so the table can be read
+                    // and sorted without decoding a badge colour.
+                    ["risk"] = severity.ToString(),
+                    ["reach"] = machineWide ? "machine-wide" : "specific data or device",
                     ["service"] = service,
                     ["capability_granted"] = capability,
                     ["scope"] = fact.Fields.GetValueOrDefault("scope"),
@@ -116,11 +162,75 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
 
         if (scored > 0)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Privacy Grant Risk: scored {scored} ALLOWED grant(s) over {SensitiveServices.Count} machine-wide " +
-                "TCC services. Denied and unrecognised grants are deliberately not scored — they record a request, " +
+                $"Privacy Grant Risk: scored {scored} ALLOWED grant(s) over {SensitiveServices.Count} machine-wide and " +
+                $"{DataServices.Count} data/device TCC services. Denied and unrecognised grants are deliberately not scored — they record a request, " +
                 "not access. High is reserved for a grant held by a command interpreter or a bare executable path; " +
                 "Apple's own components scored Low. Nothing here reaches Critical: a recorded grant is a capability, " +
                 "not a live indicator.");
+    }
+
+    // ---- Executable downloads -------------------------------------------------------------------
+
+    /// <summary>What a downloaded file of this kind could do once opened. Anything that can execute
+    /// or install is worth a reviewer's eye; a PDF or a JPEG is not, and is deliberately absent so
+    /// this does not just re-list every download.</summary>
+    private static readonly Dictionary<string, string> ExecutableKinds = new(StringComparer.Ordinal)
+    {
+        ["Executable"] = "runs code directly once opened",
+        ["Installer"] = "installs software, typically with elevated privileges",
+        ["Script"] = "runs whatever commands it contains, in plain text that can be read before running it",
+        ["Disk Image"] = "mounts a volume that can carry an application bundle",
+        ["Browser Extension"] = "adds code to the browser, with access to the pages the user visits",
+    };
+
+    /// <summary>
+    /// Flags downloads that could execute. A quarantine event proves a file ARRIVED — it never
+    /// proves it was opened or run, so this stays Medium and says so: it is a list of what to look
+    /// at on disk next, not a finding about what happened.
+    /// </summary>
+    private IEnumerable<Fact> ScoreExecutableDownloads(AnalysisContext context, CancellationToken ct)
+    {
+        var scored = 0;
+        foreach (var fact in context.Facts)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            if (fact.SubArtifact != "Download Provenance (Quarantine)")
+                continue;
+            var kind = fact.Fields.GetValueOrDefault("file_type");
+            if (kind is null || !ExecutableKinds.TryGetValue(kind, out var whatItDoes))
+                continue;
+
+            scored++;
+            yield return new Fact(Id, "Executable Download", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["file_name"] = fact.Fields.GetValueOrDefault("file_name"),
+                    ["risk"] = Severity.Medium.ToString(),
+                    ["file_type"] = kind,
+                    ["file_extension"] = fact.Fields.GetValueOrDefault("file_extension"),
+                    ["why_it_matters"] = whatItDoes,
+                    ["domain"] = fact.Fields.GetValueOrDefault("domain"),
+                    ["downloaded_from_url"] = fact.Fields.GetValueOrDefault("downloaded_from_url"),
+                    ["downloaded_by"] = fact.Fields.GetValueOrDefault("responsible_app")
+                                        ?? fact.Fields.GetValueOrDefault("responsible_app_name"),
+                    ["quarantined_utc"] = fact.Fields.GetValueOrDefault("quarantined_utc"),
+                    ["scoring_note"] = "A quarantine event records that a file ARRIVED on this machine. It is not " +
+                                       "evidence that the file was opened, installed or run, and most downloads of " +
+                                       "these kinds are ordinary software. Treat this as a list of files to locate " +
+                                       "and examine on disk, and corroborate execution against App Usage and " +
+                                       "persistence evidence before concluding anything.",
+                },
+                Severity.Medium);
+        }
+
+        if (scored > 0)
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Executable Download: flagged {scored} download(s) whose file type can execute or install " +
+                $"({string.Join(", ", ExecutableKinds.Keys)}). Documents, images and media are deliberately not " +
+                "flagged. Capped at Medium — arrival is not execution. Downloads whose source URL the browser never " +
+                "recorded carry no file name or extension and therefore cannot be classified here at all; their " +
+                "count is disclosed by the collector.");
     }
 
     // ---- Off-hours activity ---------------------------------------------------------------------
@@ -202,6 +312,7 @@ public sealed class OsArtifactRiskAnalyzer : IAnalyzerModule
                 new Dictionary<string, string?>
                 {
                     ["app"] = group.Key.App,
+                    ["risk"] = Severity.Medium.ToString(),
                     ["local_hour"] = $"{group.Key.Hour:00}:00",
                     ["session_count"] = group.Count().ToString(),
                     ["total_seconds"] = total.ToString(),

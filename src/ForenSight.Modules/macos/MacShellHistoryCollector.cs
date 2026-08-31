@@ -69,14 +69,47 @@ internal static class MacShellHistoryCollector
     private static IReadOnlyList<Fact> ReadZshHistory(string moduleId, CollectionContext context, string path)
     {
         var lines = TryReadLines(moduleId, context, path);
-        return lines is null ? Array.Empty<Fact>() : ParseZshHistoryLines(moduleId, lines, path);
+        if (lines is null)
+            return Array.Empty<Fact>();
+
+        var facts = ParseZshHistoryLines(moduleId, lines, path);
+        DiscloseTimestampAvailability(moduleId, context, facts, path);
+        return facts;
+    }
+
+    /// <summary>States why a history view has no clock, so an absent timestamp column is read as
+    /// the shell's setting rather than as a parser that failed.</summary>
+    private static void DiscloseTimestampAvailability(
+        string moduleId, CollectionContext context, IReadOnlyList<Fact> facts, string path)
+    {
+        if (facts.Count == 0)
+            return;
+        if (facts.Any(f => f.Fields.ContainsKey("timestamp_utc")))
+            return;
+
+        var lastWritten = TryGetLastWriteUtc(path);
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: '{path}' records NO per-command timestamps — zsh only writes them when the shell has " +
+            "EXTENDED_HISTORY set, and it is off by default and was not set here. This is the shell's " +
+            "configuration, not a parsing failure, and the times cannot be recovered from this file by any tool. " +
+            $"What IS temporally sound: the commands are in the order they were run ('sequence'), and all " +
+            $"{facts.Count} of them were written on or before the file's last-write time" +
+            (lastWritten is null ? "." : $" of {lastWritten:O}.") +
+            " Corroborate individual command times against artifacts that do carry clocks (App Usage sessions, " +
+            "OS Install Log, browser history).");
+    }
+
+    private static DateTimeOffset? TryGetLastWriteUtc(string path)
+    {
+        try { return File.Exists(path) ? new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero) : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>Pure line-parsing logic (no I/O) — unit-testable against synthetic zsh history
     /// text covering both the EXTENDED_HISTORY and plain-text shapes.</summary>
     internal static IReadOnlyList<Fact> ParseZshHistoryLines(string moduleId, IEnumerable<string> lines, string sourcePath)
     {
-        var facts = new List<Fact>();
+        var parsed = new List<(string Command, string? TimestampUtc)>();
         foreach (var raw in JoinContinuations(lines).Take(MaxLinesPerFile))
         {
             if (raw.Length == 0)
@@ -100,15 +133,46 @@ internal static class MacShellHistoryCollector
             {
                 command = raw; // plain-text fallback (no EXTENDED_HISTORY) — the common case
             }
+            parsed.Add((command, tsUtc));
+        }
 
-            facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
-                new Dictionary<string, string?>
-                {
-                    ["shell"] = "zsh",
-                    ["command"] = EncryptionScan.Sanitize(command, keepLineBreaks: true),
-                    ["timestamp_utc"] = tsUtc,
-                    ["source_file"] = sourcePath,
-                }));
+        return BuildHistoryFacts(moduleId, parsed, sourcePath, "zsh");
+    }
+
+    /// <summary>
+    /// Turns parsed history entries into facts, adding the one temporal fact a history file always
+    /// carries even when it carries no clock: ORDER.
+    ///
+    /// A shell appends each command as it is accepted, so a line's position in the file is its
+    /// position in time. That is genuine sequence evidence — "this ran after that" — and it is the
+    /// only such evidence available when <c>EXTENDED_HISTORY</c> is off, which is zsh's default and
+    /// the case on most machines (verified: the dev host's 1,118 zsh commands carry no timestamp at
+    /// all, because the option was never set). It is emitted as <c>sequence</c> rather than dressed
+    /// up as a clock time, because inventing timestamps for commands the file never dated would put
+    /// fabricated times into an evidence report.
+    ///
+    /// When no entry in the file carries a timestamp, the timestamp column is OMITTED rather than
+    /// emitted null on every row — an always-empty column reads as a failed extraction.
+    /// </summary>
+    private static IReadOnlyList<Fact> BuildHistoryFacts(
+        string moduleId, List<(string Command, string? TimestampUtc)> parsed, string sourcePath, string shell)
+    {
+        var anyTimestamp = parsed.Any(p => p.TimestampUtc is not null);
+        var facts = new List<Fact>(parsed.Count);
+
+        for (var i = 0; i < parsed.Count; i++)
+        {
+            var fields = new Dictionary<string, string?>
+            {
+                ["shell"] = shell,
+                ["sequence"] = (i + 1).ToString(),
+                ["command"] = EncryptionScan.Sanitize(parsed[i].Command, keepLineBreaks: true),
+            };
+            if (anyTimestamp)
+                fields["timestamp_utc"] = parsed[i].TimestampUtc;
+            fields["source_file"] = sourcePath;
+
+            facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric, fields));
         }
         return facts;
     }
@@ -157,7 +221,7 @@ internal static class MacShellHistoryCollector
     /// history text, including the optional bash HISTTIMEFORMAT <c>#&lt;epoch&gt;</c> comment shape.</summary>
     internal static IReadOnlyList<Fact> ParseGenericHistoryLines(string moduleId, IEnumerable<string> lines, string sourcePath, string shell)
     {
-        var facts = new List<Fact>();
+        var parsed = new List<(string Command, string? TimestampUtc)>();
         string? pendingTimestampUtc = null;
         foreach (var raw in lines.Take(MaxLinesPerFile))
         {
@@ -177,17 +241,10 @@ internal static class MacShellHistoryCollector
                 continue; // the comment line itself is not a command
             }
 
-            facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
-                new Dictionary<string, string?>
-                {
-                    ["shell"] = shell,
-                    ["command"] = EncryptionScan.Sanitize(raw),
-                    ["timestamp_utc"] = pendingTimestampUtc,
-                    ["source_file"] = sourcePath,
-                }));
+            parsed.Add((raw, pendingTimestampUtc));
             pendingTimestampUtc = null;
         }
-        return facts;
+        return BuildHistoryFacts(moduleId, parsed, sourcePath, shell);
     }
 
     // O3: shared with LinuxShellHistoryCollector via ShellHistoryFileReader — previously a

@@ -328,7 +328,11 @@ public sealed class MacArtifactsTests
 
         var f = Assert.Single(facts);
         Assert.Equal("python3 forensics_tool.py", f.Fields["command"]);
-        Assert.Null(f.Fields["timestamp_utc"]);
+        // No entry in the file carried a clock, so the column is OMITTED rather than emitted null
+        // on every row — an always-empty timestamp column reads as a failed extraction.
+        Assert.False(f.Fields.ContainsKey("timestamp_utc"));
+        // Order is still real evidence: the shell appends commands as they are accepted.
+        Assert.Equal("1", f.Fields["sequence"]);
     }
 
     [Fact]
@@ -404,8 +408,22 @@ public sealed class MacArtifactsTests
         var facts = MacShellHistoryCollector.ParseGenericHistoryLines("test.mac", lines, "/home/u/.python_history", "python");
 
         Assert.Equal(2, facts.Count);
-        Assert.All(facts, f => Assert.Null(f.Fields["timestamp_utc"]));
+        Assert.All(facts, f => Assert.False(f.Fields.ContainsKey("timestamp_utc")));
         Assert.All(facts, f => Assert.Equal("python", f.Fields["shell"]));
+        Assert.Equal(new[] { "1", "2" }, facts.Select(f => f.Fields["sequence"]));
+    }
+
+    [Fact]
+    public void A_history_file_that_does_carry_timestamps_keeps_the_column_on_every_row()
+    {
+        // Mixed file: only the first command is dated. The column must stay for BOTH rows, so the
+        // undated one is visibly undated rather than quietly missing.
+        var facts = MacShellHistoryCollector.ParseGenericHistoryLines(
+            "test.mac", new[] { "#1700000000", "rm -rf /tmp/x", "ls" }, "/home/u/.bash_history", "bash");
+
+        Assert.All(facts, f => Assert.True(f.Fields.ContainsKey("timestamp_utc")));
+        Assert.NotNull(facts[0].Fields["timestamp_utc"]);
+        Assert.Null(facts[1].Fields["timestamp_utc"]);
     }
 
     // ---- MacInstallLogCollector.ParseInstallLogText -------------------------------------------

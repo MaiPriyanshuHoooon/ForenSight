@@ -458,7 +458,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     pick,
     // A derived facet (a path column faceted by its parent directory) reads its value through the
     // pick rather than straight off the field, so the filter and its chip counts agree.
-    valueOf: pickValueOf(pick),
+    readValue: pickValueOf(pick),
     control: categoricalFilter(
       pickLabel(pick),
       pick.counts,
@@ -646,9 +646,9 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
       // Noise is a filter like any other, and it is the FIRST thing search overrides: typing a query
       // searches everything, so a hidden system-churn row can always still be found by name.
       if (matches && !showNoise && !q && fact.Fields?.[NOISE_CLASS_FIELD]) matches = false;
-      for (const { valueOf, control } of controls) {
+      for (const { readValue, control } of controls) {
         if (!matches) break;
-        if (control.state.value != null) matches = valueOf(fact) === control.state.value;
+        if (control.state.value != null) matches = readValue(fact) === control.state.value;
       }
       if (matches && (dFrom || dTo)) {
         if (entry.ts == null) matches = false;

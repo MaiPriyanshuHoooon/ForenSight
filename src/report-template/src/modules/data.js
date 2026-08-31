@@ -100,7 +100,12 @@ const DIAGNOSTIC_KEY_PATTERN = /^(extraction_error|truncated|body_trimmed_reason
 // `record_type` is the field collectors already use to mark two different record shapes sharing one
 // sub-artifact (firewall state vs. allowed app, cloud account vs. file census) — see the sub-panel
 // split in facts-table.js, which reads the same field.
-const HIGH_VALUE_FILTER_FIELDS = new Set(["source_root", "extraction_method", "entity_hits", "format", "content_class", "entityType", "checksumValid", "listName", "matchKind", "confidenceTier", "user", "is_path_verified", "protocol", "owner_command", "state", "type", "record_type", "manufacturer", "discovery_method"]);
+// A field listed here is offered as a facet up to HIGH_VALUE_FIELD_MAX_DISTINCT values (and as its
+// top N beyond that) instead of the tight generic ceiling. Without it a genuinely useful facet is
+// silently dropped and the view renders with NO filter bar at all: the OS Install Log has exactly
+// one natural cut — which process wrote the line — and its 16 distinct processes sat just over the
+// generic ceiling of 8, so the busiest log in the report had nothing to filter by.
+const HIGH_VALUE_FILTER_FIELDS = new Set(["source_root", "extraction_method", "entity_hits", "format", "content_class", "entityType", "checksumValid", "listName", "matchKind", "confidenceTier", "user", "is_path_verified", "protocol", "owner_command", "state", "type", "record_type", "manufacturer", "discovery_method", "process", "shell", "file_type", "domain", "generation", "service", "auth_value", "stream", "app", "risk", "interaction", "scope"]);
 
 /** Filter-bar label for a field whose own name would read wrong as a control. Display only — the
  * underlying field, the table column and every export are untouched. */
@@ -203,7 +208,7 @@ export function qualifyingCategoricalFields(facts, max = Infinity) {
         out.push({
           field: col,
           label: `${col.replace(/_/g, " ")} (directory)`,
-          valueOf: (f) => parentDirectoryOf(f.Fields?.[col]),
+          readValue: (f) => parentDirectoryOf(f.Fields?.[col]),
           counts: [...derived.counts.entries()].sort((a, b) => b[1] - a[1]),
         });
       }
@@ -221,9 +226,16 @@ export function qualifyingCategoricalFields(facts, max = Infinity) {
   return out;
 }
 
-/** How a pick reads a value off a fact — a plain field lookup unless the pick is a derived one. */
+/** How a pick reads a value off a fact — a plain field lookup unless the pick is a derived one.
+ *
+ * The derived accessor is deliberately NOT called `valueOf`. Every plain object inherits
+ * `Object.prototype.valueOf`, so `pick.valueOf ?? fallback` never reaches the fallback: it returns
+ * the inherited method, which then throws "Cannot convert undefined or null to object" the moment
+ * it is called detached from its receiver. That took out `applyFilters` for every non-derived
+ * facet, which is to say almost every filter chip in the report — the chip's `aria-pressed` flipped
+ * and the table silently never re-rendered, because the exception aborted the handler. */
 export function pickValueOf(pick) {
-  return pick.valueOf ?? ((fact) => fact.Fields?.[pick.field]);
+  return pick.readValue ?? ((fact) => fact.Fields?.[pick.field]);
 }
 
 /** The pick's filter-bar/chart label. */
@@ -296,7 +308,11 @@ export function pickFilterFields(facts) {
 // ChromiumBrowserCollector's visit_time_utc/created_utc) and at least one of
 // its values actually parses as a date. Generic and data-driven rather than
 // a hardcoded per-sub-artifact column name.
-const TIMESTAMP_KEY_PATTERN = /_utc$/i;
+// `timestamp_raw` is included because a log line's own recorded time is that view's only temporal
+// column and is a fully-offset ISO instant ("2026-07-04 10:38:48+05:30") — without it the OS Install
+// Log gets no date-range filter. Deliberately anchored to the whole suffix rather than a bare
+// `_raw`: `auth_value_raw` holds "2", which Date() would happily parse as the year 2001.
+const TIMESTAMP_KEY_PATTERN = /(_utc|timestamp_raw)$/i;
 
 /** The sub-module table's primary timestamp column, if it has one (UI.md §4
  * v2.4 item 7c — the date-range filter "shown only when the view has one").

@@ -23,10 +23,18 @@ internal static class MacExecutionUsageCollector
 {
     private const string SubUsage = "App Usage";
     private const string SubQuarantine = "Download Provenance (Quarantine)";
+    // Split panel, not a split artifact: the same LSQuarantineEvent table, separated by whether the
+    // downloading application recorded a source URL. Kept apart because the URL-derived columns
+    // (file name, extension, type, domain) are meaningful for one group and structurally empty for
+    // the other — merged, the panel is mostly blank cells and the reader cannot tell "no data" from
+    // "not applicable". The counts and the reason are stated in the footprint.
+    private const string SubQuarantineNoUrl = "Downloads Without Source URL";
     private const int RowCap = 100_000;
     // Focus intervals closer together than this are the same continuous use of one app, not
     // separate sessions. Deliberately conservative — segment_count discloses every merge.
     private const int SessionGapSeconds = 60;
+    // Under this, a focus interval is a notification or background activation rather than use.
+    private const int BriefInteractionSeconds = 10;
 
     public static async Task<IReadOnlyList<Fact>> CollectAsync(
         string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
@@ -169,6 +177,14 @@ internal static class MacExecutionUsageCollector
                 ? TimeZoneInfo.ConvertTime(lh, TimeZoneInfo.Local).Hour.ToString("00")
                 : null,
             ["segment_count"] = s.Segments.ToString(),
+            // A merged session can still be genuinely brief. macOS opens an interval whenever an app
+            // takes focus at all, including for a notification or a background activation, so a
+            // few-second session that is minutes away from any other use of the same app is real
+            // data but is not a person working. Labelled rather than dropped, so the report can
+            // filter it out while the underlying event stays in the evidence.
+            ["interaction"] = duration is { } i
+                ? (i.TotalSeconds < BriefInteractionSeconds ? "brief" : "sustained")
+                : null,
         };
     }
 
@@ -220,19 +236,21 @@ internal static class MacExecutionUsageCollector
         if (facts.Count == 0)
             return;
 
-        var missing = facts.Count(f => f.Fields.GetValueOrDefault("url_recorded") == "False");
+        var missing = facts.Count(f => f.SubArtifact == SubQuarantineNoUrl);
         if (missing == 0)
             return;
 
         var topAgents = facts
-            .Where(f => f.Fields.GetValueOrDefault("url_recorded") == "False")
+            .Where(f => f.SubArtifact == SubQuarantineNoUrl)
             .GroupBy(f => f.Fields.GetValueOrDefault("responsible_app_name") ?? "unknown application")
             .OrderByDescending(g => g.Count())
             .Take(5)
             .Select(g => $"{EncryptionScan.Sanitize(g.Key)} ({g.Count()})");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"{SubQuarantine}: {missing} of {facts.Count} quarantine event(s) carry no source URL. macOS records " +
+            $"{SubQuarantine}: {missing} of {facts.Count} quarantine event(s) carry no source URL, and are reported " +
+            $"in a separate '{SubQuarantineNoUrl}' panel WITHOUT the URL-derived columns, so an empty cell is never " +
+            "mistaken for a value this tool failed to read. macOS records " +
             "the event, but the URL fields are populated by the downloading application and many never write " +
             "them — AirDrop transfers (sharingd) have no URL by nature, and several browsers and messaging " +
             "clients log the event without the source. No sibling column holds it either (OriginTitle, " +
@@ -263,28 +281,47 @@ internal static class MacExecutionUsageCollector
             var dataUrl = reader.IsDBNull(3) ? null : reader.GetString(3);
             var originUrl = reader.IsDBNull(4) ? null : reader.GetString(4);
             var bundleId = reader.IsDBNull(1) ? null : reader.GetString(1);
+            var quarantinedUtc = reader.IsDBNull(0) ? null : BrowserSqliteAcquisition.FromMacAbsoluteTime(reader.GetDouble(0))?.ToString("O");
+            var appName = reader.IsDBNull(2) ? null : reader.GetString(2);
+            var senderName = reader.IsDBNull(5) ? null : reader.GetString(5);
+
+            if (string.IsNullOrEmpty(dataUrl) && string.IsNullOrEmpty(originUrl))
+            {
+                // No URL was ever written, so the URL-derived columns are omitted entirely rather
+                // than emitted empty. The event itself — a file arrived, at this time, brought in
+                // by this application — is still sound evidence and is reported in full.
+                facts.Add(new Fact(moduleId, SubQuarantineNoUrl, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?>
+                    {
+                        ["quarantined_utc"] = quarantinedUtc,
+                        ["responsible_app_bundle_id"] = bundleId,
+                        ["responsible_app_name"] = appName,
+                        ["responsible_app"] = BundleIdNames.FriendlyName(bundleId),
+                        ["sender_name"] = senderName,
+                    }));
+                continue;
+            }
+
             var fileName = FileNameFromUrl(dataUrl);
             var extension = fileName is null ? null : Path.GetExtension(fileName).ToLowerInvariant();
 
             facts.Add(new Fact(moduleId, SubQuarantine, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
-                    ["quarantined_utc"] = reader.IsDBNull(0) ? null : BrowserSqliteAcquisition.FromMacAbsoluteTime(reader.GetDouble(0))?.ToString("O"),
+                    ["quarantined_utc"] = quarantinedUtc,
                     ["responsible_app_bundle_id"] = bundleId,
-                    ["responsible_app_name"] = reader.IsDBNull(2) ? null : reader.GetString(2),
+                    ["responsible_app_name"] = appName,
                     ["responsible_app"] = BundleIdNames.FriendlyName(bundleId),
                     ["downloaded_from_url"] = dataUrl,
                     ["origin_url"] = originUrl,
-                    ["sender_name"] = reader.IsDBNull(5) ? null : reader.GetString(5),
-                    // Derived from the URLs above purely so the report can group and count. Every
-                    // one of these is null when the agent never wrote a URL — never inferred from
-                    // some other column, and never filled in with a guess.
+                    ["sender_name"] = senderName,
+                    // Derived from the URLs above purely so the report can group and count. Never
+                    // inferred from another column, and never filled in with a guess.
                     ["file_name"] = fileName,
                     ["file_extension"] = string.IsNullOrEmpty(extension) ? null : extension,
                     ["file_type"] = DownloadCategory(extension),
                     ["domain"] = DomainOf(dataUrl),
                     ["origin_domain"] = DomainOf(originUrl),
-                    ["url_recorded"] = string.IsNullOrEmpty(dataUrl) ? "False" : "True",
                 }));
         }
         return facts;
