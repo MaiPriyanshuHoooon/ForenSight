@@ -583,3 +583,98 @@ not by reading the code. The earlier "verified" claim for print was **wrong** an
       tmpfs and **hard-refused before writing anything** — "need ≈3.37 GiB raw / ≈1.68 GiB compressed,
       have 1.58 GiB … never start-and-fail. No kernel code was loaded" — emitting a `degraded: true`
       manifest with a reason rather than a truncated image.
+
+---
+
+## Session 2026-08-31 → 09-01 — reseed, full sweep, and seven follow-up defects
+
+Re-seeded the VM for every collector added since 2026-08-17, ran a full Lab-Mode sweep, and worked
+the defects it exposed. Host: same Ubuntu 26.04 / aarch64 VM.
+
+### Seeding
+
+- [x] `tools/vm-seed/seed-linux-extra.sh` — additive second script covering the typed entity engine,
+      whole-home document sweep, torrent resume stores, deep browser artifacts and live-IoC
+      enrichment. Identifiers are checksum-VALID (Verhoeff Aadhaar, base-36 GSTIN, Luhn cards/IMEI/
+      ICCID, mod-97 IBAN), because a shape match alone stays Medium — seeding invalid ones would
+      never exercise the Medium→High promotion path at all.
+- [x] Base + extra + containers + fs-recovery + ext4-path all ran with **nothing skipped**.
+- [x] **auditd installed** — it was absent on every prior run, so `LinuxAuditCollector` had never had
+      anything to read. Now 1,349 real records.
+- Ground truth captured for reconciliation: journald 181,624 entries / 8 files; auth.log 28 accepted
+  + 7 failed; Chromium 14 URLs / 22 visits / 7 top sites **plus real SNSS `Session_*`/`Tabs_*`**;
+  Firefox `places.sqlite` under the **snap** profile (collector covers snap + Flatpak — checked);
+  3 qBittorrent + 2 Transmission resume records; duplicate MAC on two dummy interfaces.
+
+### The full sweep, and the defect it exposed
+
+- [!] **First sweep produced a 261 MB `report.html`** — past the size the `--report-fact-cap` comment
+      already records as "no browser could open". Root cause was NOT the report generator: the PII
+      engine read machine identifiers as personal data.
+
+      | Source | Count |
+      |---|---|
+      | `Email` ← journald `source_file` (journal filenames, `system@…​.journal`) | 113,778 |
+      | `Email` ← journald `systemd_unit` (`user@1000.service`) | 72,929 |
+      | `Phone` ← journald `monotonic_usec` (a bare 10-digit counter) | 76,686 |
+      | `Phone` ← auditd `4294967295` (UINT32_MAX "unset" sentinel) | 1,496 |
+
+      The genuine document-corpus findings were a three-figure tail underneath: 35 cards, 29 PAN,
+      29 Aadhaar, 27 UPI, 19 Bitcoin, 17 IFSC. **That is the real harm** — an examiner cannot find
+      29 Aadhaar numbers inside a quarter of a million machine identifiers. The cap could not help:
+      it exempts Medium-and-above, and every one of these was Medium.
+
+- [x] **Fixed and re-measured on the host** (`4bdc62c`). On a *larger* fact set:
+
+      | | Before | After |
+      |---|---|---|
+      | Facts | 443,092 | 466,019 |
+      | Analyzer hits | 279,415 | **12,328** |
+      | `report.html` | 261 MB | **41.6 MB** |
+
+      41.6 MB is better, not good — the remaining bulk is legitimate journald volume. An explicit
+      `--report-fact-cap` is the lever if a lighter report is wanted; `facts.json` is never capped.
+
+- [x] RAM capture re-verified: 3,700,153,369 bytes, SHA-256 recomputed on the Mac after transfer and
+      **byte-identical** to the VM-recorded hash.
+
+### Follow-up defects, all fixed
+
+- [x] **Full Forensic Sweep template was not full** (`009f222`) — listed 15 of 19 modules, silently
+      omitting `windows.eventlogs{,.lab}` and `linux.containers{,.lab}`. On this VM, with Docker and
+      Podman seeded and running, the most thorough template collected **no container evidence at all
+      and said nothing about it**. Verified on the host after the fix: the template scan now reaches
+      `[Collecting: Containers]` and `[Collecting: Containers Lab]`, 13/13 modules for a Linux host
+      (the 6 Windows/macOS ones correctly filtered by `ForHost`). The guard test was itself verified
+      by removing a module and confirming it named that exact id.
+- [x] **GUI refused a valid licence** (`f45f122`) — not a gate bug. Default lookup was one hardcoded
+      filename, `license.forensight`, while every licence this project issues is `*.lic`. **Verified
+      on the host** with only `forensight.lic` present — the exact case that failed.
+- [x] **GUI never showed which reference data loaded** (`fce5f74`) — a stick missing its keyword
+      lists or hash sets scanned happily and disclosed it only in `footprint.json`. Hit for real:
+      the GUI ran from `~/gui` while the sidecar sat in `~/sidecar`. **Verified on the host.**
+- [x] **Two local opt-ins unreachable from the GUI** (`bf36aec`) — `hashAll` and `wifiPasswords`.
+      The network opt-ins are withheld deliberately; that reasoning had been quietly covering these
+      two, which emit nothing. **Verified on the host.**
+- [x] **`entitlements.bin` still sealed the removed CSAM module** (`4b5a3a0`) — re-sealed with the
+      existing content key. Verified on the host: zero `csam`, licence still `Valid`, 19 entitled.
+- [x] **Stale acquirer-manifest trust-anchor pins** (`ac7747d`) — `f251a44` regenerated the manifest
+      and `.sig` without updating either `DevSha256`, failing `ReleaseAnchorGuardPinTests` since.
+- [x] **Spotlight real-host test asserted one day's block count** (`d3b2999`) — 87/86 hand-counted
+      against a LIVE CoreSpotlight index that now reports 63/62. Now asserts format invariants
+      (`BlocksDecoded == BlocksTotal - 1`, zero decompress failures) instead.
+
+### OCR sidecar — one stick, three platforms
+
+- [!] **The sidecar carried a macOS Mach-O `tesseract` while running on Linux.** OCR was silently
+      dead: a wrong-ABI binary fails to spawn, which `OcrSidecarRunner` records as a disclosed skip —
+      indistinguishable on the report from an image that genuinely held no text.
+- [x] Per-platform slots `ocr/<os>-<arch>/` with the legacy flat path still honoured (`590d4fe`).
+- [x] `tools/bundle-tesseract-linux.py` — ldd closure minus the glibc core, `RPATH=$ORIGIN`.
+      **Verified: runs from a relocated copy with an empty environment**, sees eng+hin.
+- [x] `tools/bundle-tesseract-windows.py` — assembles from conda-forge and runs on ANY host, so no
+      Windows machine is needed. Honours declared version ranges (taking "newest" pairs libssh2 with
+      OpenSSL 4 and drops `libcrypto-3-x64.dll`) and prunes to the real PE import graph.
+- [ ] ⚠️ **The Windows bundle has never been executed.** A structural PE check proves its imports
+      resolve, not that the process starts. Run `tesseract.exe --version` on the Windows VM before
+      any stick ships.
