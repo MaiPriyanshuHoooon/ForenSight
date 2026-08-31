@@ -32,7 +32,7 @@ NOT handled here, and not handleable by downloading:
   * keyword lists    - case/jurisdiction specific. Author them into keywords/ and keywords-regex/.
 """
 
-import argparse, csv, datetime, hashlib, heapq, io, json, pathlib, re, shutil, struct, subprocess, sys, zipfile
+import argparse, csv, datetime, hashlib, heapq, io, json, pathlib, platform, re, shutil, struct, subprocess, sys, zipfile
 
 OUI_URL = "https://standards-oui.ieee.org/oui/oui.csv"
 BAZAAR_URL = "https://bazaar.abuse.ch/export/csv/full/"
@@ -368,8 +368,13 @@ def provision_ocr(out, langs, tesseract_binary):
 
     Produces exactly the tree OcrSidecarRunner looks for:
 
-        ocr/tesseract(.exe)        the per-OS CLI binary
-        ocr/tessdata/<lang>.traineddata
+        ocr/<os>-<arch>/tesseract(.exe)   the per-platform CLI binary + its dependency closure
+        ocr/tessdata/<lang>.traineddata   SHARED - language models are pure data, ABI-free
+
+    The binary is per-platform because ONE stick gets carried between a Windows, a macOS and a Linux
+    target in the same job. A flat ocr/tesseract cannot hold a Mach-O and an ELF at once, and the
+    loser is invisible: a wrong-ABI binary fails to spawn, which the module reports as a disclosed
+    skip - identical on the report to an image that genuinely held no text.
 
     NOTE what is deliberately NOT here: a pdfium rasterizer. The module used to shell out to a
     "pdfium_test" CLI for scanned PDFs, which meant scanned PDFs silently produced no text on every
@@ -403,17 +408,35 @@ def provision_ocr(out, langs, tesseract_binary):
     # the TSV parser found no rows and recorded an EMPTY transcription with no error. Setting the
     # variable directly is identical output with nothing extra to ship.
 
+    # This host's slot in the per-platform tree, matching
+    # OcrSidecarRunner.PlatformSidecarDirectories().
+    host_os = "windows" if sys.platform == "win32" else "macos" if sys.platform == "darwin" else "linux"
+    host_arch = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "x64", "AMD64": "x64"}.get(
+        platform.machine(), platform.machine())
+    slot = ocr / ("%s-%s" % (host_os, host_arch))
+
     src = tesseract_binary or shutil.which("tesseract")
     if not src:
         exe = "tesseract.exe" if sys.platform == "win32" else "tesseract"
         print("  WARNING: no tesseract binary on PATH and --tesseract-binary not given.")
         print("           tessdata is provisioned; OCR stays disabled until a binary is dropped at")
-        print("           %s" % (ocr / exe))
-        print("           Sources: Windows -> UB-Mannheim installer (copy tesseract.exe + its DLLs);")
-        print("           Linux -> distro package or AppImage; macOS -> brew install tesseract.")
+        print("           %s" % (slot / exe))
+        print("           Prefer the bundlers - they ship the dependency closure, which a bare copy")
+        print("           does not, and each VERIFIES the result actually stands alone:")
+        print("             macOS   -> python3 tools/bundle-tesseract-macos.py   --out %s" % ocr)
+        print("             Linux   -> python3 tools/bundle-tesseract-linux.py   --out %s" % ocr)
+        print("             Windows -> python3 tools/bundle-tesseract-windows.py --out %s" % ocr)
+        print("           The Windows one fetches prebuilt binaries and runs on ANY host; the other")
+        print("           two re-link local libraries and must run on that OS.")
         return entries
 
-    dest = ocr / ("tesseract.exe" if src.lower().endswith(".exe") else "tesseract")
+    print("  NOTE: copying a bare binary. It carries no dependency closure, so it will only run on")
+    print("        a target that already has the same shared libraries. tools/bundle-tesseract-%s.py"
+          % host_os)
+    print("        produces a self-contained tree instead - prefer it for a stick that leaves HQ.")
+
+    slot.mkdir(parents=True, exist_ok=True)
+    dest = slot / ("tesseract.exe" if src.lower().endswith(".exe") else "tesseract")
     shutil.copy2(src, dest)
     dest.chmod(0o755)
     digest = hashlib.sha256(dest.read_bytes()).hexdigest()

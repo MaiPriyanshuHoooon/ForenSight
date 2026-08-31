@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using UglyToad.PdfPig.Content;
 using System.Text;
@@ -34,8 +35,59 @@ internal static class OcrSidecarRunner
     // huge scanned PDF; pages beyond this are disclosed as not-scanned, never silently dropped.
     public const int MaxOcrPagesPerPdf = 20;
 
-    public static string TesseractBinaryPath(CollectionContext context) =>
-        Path.Combine(context.SidecarBaseDirectory, "ocr", OperatingSystem.IsWindows() ? "tesseract.exe" : "tesseract");
+    /// <summary>
+    /// The tesseract CLI for THIS host, resolved out of the sidecar's per-platform OCR tree.
+    ///
+    /// One sidecar (one USB stick) is carried between a Windows, a macOS and a Linux target in the
+    /// same job, so the OCR payload cannot be a single file called <c>ocr/tesseract</c>: a macOS
+    /// Mach-O and a Linux ELF collide on that one name, and whichever was provisioned last silently
+    /// wins. The symptom is invisible by construction — <see cref="OcrImageAsync"/> treats a binary
+    /// that will not exec as a disclosed skip, so a wrong-ABI tesseract looks exactly like an
+    /// unprovisioned one: no OCR text, no error. That is the CLAUDE.md broken-vs-legitimately-empty
+    /// trap, so the layout separates the platforms instead:
+    ///
+    ///   ocr/&lt;os&gt;-&lt;arch&gt;/tesseract(.exe)   the per-platform binary + its dependency closure
+    ///   ocr/tessdata/&lt;lang&gt;.traineddata      SHARED — language models are pure data, ABI-free
+    ///
+    /// An arch-agnostic <c>ocr/&lt;os&gt;/</c> directory is accepted next (a distro-static build that
+    /// genuinely covers both arches), and the historical flat <c>ocr/tesseract</c> is still honoured
+    /// last so an already-provisioned single-OS stick keeps working unchanged.
+    /// </summary>
+    public static string TesseractBinaryPath(CollectionContext context)
+    {
+        var ocr = Path.Combine(context.SidecarBaseDirectory, "ocr");
+        var exe = OperatingSystem.IsWindows() ? "tesseract.exe" : "tesseract";
+
+        foreach (var dir in PlatformSidecarDirectories())
+        {
+            var candidate = Path.Combine(ocr, dir, exe);
+            if (File.Exists(candidate))
+                return candidate;
+        }
+
+        // Nothing provisioned for this platform: return the per-platform path rather than the legacy
+        // one, so the caller's "not provisioned" disclosure names the directory an operator should
+        // actually populate.
+        var flat = Path.Combine(ocr, exe);
+        return File.Exists(flat) ? flat : Path.Combine(ocr, PlatformSidecarDirectories()[0], exe);
+    }
+
+    /// <summary>Sidecar OCR directory names for this host, most specific first.</summary>
+    internal static string[] PlatformSidecarDirectories()
+    {
+        var os = OperatingSystem.IsWindows() ? "windows"
+               : OperatingSystem.IsMacOS() ? "macos"
+               : "linux";
+        var arch = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.Arm64 => "arm64",
+            Architecture.X64 => "x64",
+            Architecture.X86 => "x86",
+            Architecture.Arm => "arm",
+            _ => RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
+        };
+        return new[] { $"{os}-{arch}", os };
+    }
 
     public static string TessdataDir(CollectionContext context) =>
         Path.Combine(context.SidecarBaseDirectory, "ocr", "tessdata");

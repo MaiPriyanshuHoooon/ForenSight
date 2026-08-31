@@ -17,13 +17,18 @@ So the failure mode of skipping this page is **silently getting no text out of i
 
 ## 1. What goes where
 
-The tool resolves exactly two paths, and it builds both with `Path.Combine`, so they are correct on
-every OS (`src/ForenSight.Modules/common/OcrSidecarRunner.cs`):
+**One stick serves every platform.** The binary lives in a per-OS/arch slot; the language data is
+shared, because a `.traineddata` file is pure data with no ABI
+(`src/ForenSight.Modules/common/OcrSidecarRunner.cs`):
 
 ```
-<sidecar>/ocr/tesseract          (tesseract.exe on Windows)
-<sidecar>/ocr/tessdata/eng.traineddata
+<sidecar>/ocr/<os>-<arch>/tesseract      (tesseract.exe on Windows)
+<sidecar>/ocr/tessdata/eng.traineddata   shared by all platforms
 ```
+
+`<os>` is `windows` / `macos` / `linux`; `<arch>` is `x64` / `arm64`. At scan time the tool tries
+`ocr/<os>-<arch>/`, then an arch-agnostic `ocr/<os>/`, then the historical flat `ocr/tesseract` — so
+a stick prepared before this layout existed keeps working unchanged.
 
 `<sidecar>` is whatever you pass to `--sidecar`; it defaults to the directory the binary itself is
 in. On a prepared USB stick that means:
@@ -34,16 +39,29 @@ E:\ForenSight\                 <- the USB root, --sidecar points here
 ├─ keywords-regex/             (regex lists)
 ├─ hashsets/  yara/  oui/      (other sidecar data)
 └─ ocr/
-   ├─ tesseract.exe            <- the binary the tool spawns
    ├─ tessdata/
-   │  └─ eng.traineddata       <- language data (~4 MB)
-   └─ (its dependent libraries — see the per-OS section)
+   │  └─ eng.traineddata       <- language data (~4 MB), shared
+   ├─ windows-x64/
+   │  ├─ tesseract.exe         <- the binary the tool spawns on Windows
+   │  └─ *.dll                 <- its dependency closure, beside the exe
+   ├─ macos-arm64/
+   │  ├─ tesseract
+   │  └─ lib/*.dylib
+   └─ linux-arm64/
+      ├─ tesseract
+      └─ lib/*.so*
 ```
 
+**Why per-platform slots and not one file.** A single `ocr/tesseract` cannot hold a Mach-O and an ELF
+at once — whichever was provisioned last silently wins. And the loser is *invisible*: a wrong-ABI
+binary fails to spawn, which `OcrSidecarRunner` records as a disclosed skip, so the report looks
+exactly the same as an image that genuinely contained no text. That is the CLAUDE.md
+broken-vs-legitimately-empty trap, which is why the layout separates them by construction.
+
 **In the project vs. on the USB.** `sidecar/` **is in `.gitignore`** — it is operator media, never
-committed. Do not commit binaries into this repo. Build the tree with the scripts below and copy it
-onto the stick. Keep one directory per platform at HQ (`sidecar-win-x64/`, `sidecar-osx-arm64/`,
-`sidecar-linux-x64/`), because a Windows `tesseract.exe` is useless on a Mac and vice versa.
+committed, and these bundles are 8–60 MB of third-party binaries. What *is* in the repo is the
+reproducible way to build them: the three `tools/bundle-tesseract-*.py` scripts below, each of which
+verifies its own output. Build the tree at HQ and copy it onto the stick.
 
 ---
 
@@ -86,36 +104,56 @@ language set to the evidence's scripts.
 
 ## 3. The binary — this is the part that differs per OS
 
-The `--only ocr` step above *copies* your local tesseract and then **tries to run it**. If it prints
-a warning, the copy depends on libraries that live outside the USB and **will not run on a target
-machine**. That is the normal result on macOS and Linux, and the sections below fix it.
+The `--only ocr` step above *copies* your local tesseract and then **tries to run it**. A bare copy
+carries no dependency closure, so it only runs on a machine that already has the same shared
+libraries — i.e. not a target. Use the bundlers instead; each one ships the closure and then
+**verifies its own output**:
 
-The C# side is identical on all three platforms — it only ever launches `ocr/tesseract[.exe]`. How
-that binary finds its own libraries is an OS-loader concern, handled entirely by the layout below.
+| Target | Script | Runs on | How it verifies |
+|---|---|---|---|
+| Windows x64 | `tools/bundle-tesseract-windows.py` | **any** host | parses the PE import table across the whole tree |
+| macOS arm64/x64 | `tools/bundle-tesseract-macos.py` | that Mac | runs it from a relocated copy, empty environment |
+| Linux arm64/x64 | `tools/bundle-tesseract-linux.py` | that Linux box | runs it from a relocated copy, empty environment |
+
+The C# side is identical on all three platforms — it only ever launches the binary in this host's
+slot. How that binary finds its own libraries is an OS-loader concern, handled by the layout below.
 
 ### 3.1 Windows (x64)
 
-**Download:** the UB-Mannheim installer — <https://github.com/UB-Mannheim/tesseract/wiki>. It is the
-de-facto Windows build. Install it on the HQ machine (not the target).
+**This one needs no Windows machine.** The script fetches prebuilt MSVC binaries and assembles them,
+so you can prepare the Windows slot from the Mac or Linux box you are already on:
 
-**Then:** copy the contents of the install directory (default
-`C:\Program Files\Tesseract-OCR\`) into `ocr\`:
-
-```
-ocr\tesseract.exe
-ocr\*.dll               <- ALL of them, beside the exe
-ocr\tessdata\eng.traineddata
+```bash
+python3 tools/bundle-tesseract-windows.py --out ./sidecar/ocr
 ```
 
-**Why this is the easy one:** the Windows loader searches the executable's own directory first, so
-DLLs sitting next to `tesseract.exe` are found with no rewriting and no environment variables. Copy
-every `.dll` from the install root — leaving one out fails at runtime, not at copy time.
+**Source: conda-forge**, not the UB-Mannheim installer. The installer is an NSIS blob that has to be
+scraped, carries a GUI, and pins whatever tessdata it likes; conda-forge publishes tesseract and each
+dependency as its own versioned package over TLS, and the script prints the **SHA-256 of every
+package it downloaded** so the bundle is auditable.
 
-**Verify** (from a machine without Tesseract installed, ideally):
+**Why Windows is the easy one:** the loader searches the executable's own directory first, so DLLs
+sitting beside `tesseract.exe` are found with no rewriting and no environment variables.
 
-```
-E:\ForenSight\ocr\tesseract.exe --list-langs --tessdata-dir E:\ForenSight\ocr\tessdata
-```
+What the script does beyond downloading:
+
+1. resolves the dependency closure **honouring conda's declared version ranges**. Taking the newest
+   build of each package instead is not a theoretical problem — it pairs libssh2 (built against
+   OpenSSL 3, wanting `libcrypto-3-x64.dll`) with OpenSSL 4, and the DLL is then simply absent;
+2. **prunes** to what the PE import graph actually reaches. Conda's `depends` is a build-time
+   closure and pulls ICU, krb5 and a CA bundle that nothing in this tree imports — roughly a third
+   of the payload;
+3. checks `tesseract.exe`'s PE machine type is x64, then walks **every** bundled DLL's imports and
+   fails if any is neither bundled nor a known Windows-provided system DLL. The MSVC runtime
+   (`vc14_runtime`) **is** included — a seized box may not have the VC++ redistributable, and a
+   missing `vcruntime140.dll` reads on the report as "no text in this image". The UCRT is not; it
+   ships with Windows 10 and later.
+
+Result: `ocr/windows-x64/tesseract.exe` plus ~30 DLLs (~58 MB).
+
+> **The one check the script cannot do:** it never executes the binary, because it does not run on
+> Windows. A structural PE check proves the imports resolve, not that the process starts. Run
+> `tesseract.exe --version` on a real Windows host once before the stick goes out.
 
 ### 3.2 macOS (arm64 and x86_64 — bundle each separately)
 
@@ -140,39 +178,40 @@ with "Library not loaded" on any machine without Homebrew. The script:
 5. **runs the result from a temp copy with an empty environment**, which is the only check that
    actually proves it stands alone.
 
-Result: `ocr/tesseract` plus `ocr/lib/` with ~15 dylibs. Expect
+Result: `ocr/macos-arm64/tesseract` plus `ocr/macos-arm64/lib/` with ~15 dylibs. Expect
 `VERIFIED: runs from a copied path with an empty environment`. Anything else means do not ship it.
 
-### 3.3 Linux (x64)
+### 3.3 Linux (arm64 and x86_64 — bundle each separately)
 
-**Download:** `sudo apt install tesseract-ocr` (or your distro's equivalent) on the HQ box. Build on
-the **oldest** distro you intend to support — glibc is backward compatible, not forward compatible.
-
-**Then** mirror what the macOS script does, using `patchelf`:
-
-```bash
-mkdir -p sidecar/ocr/lib
-cp "$(which tesseract)" sidecar/ocr/tesseract
-ldd sidecar/ocr/tesseract | awk '/=> \//{print $3}' \
-  | grep -Ev '/(ld-linux|libc|libm|libdl|libpthread|librt)\.so' \
-  | xargs -I{} cp -Lv {} sidecar/ocr/lib/
-patchelf --set-rpath '$ORIGIN/lib' sidecar/ocr/tesseract
-```
-
-`$ORIGIN` is the ELF equivalent of `@loader_path` — it makes the binary look in its own `lib/`
-directory. **Prefer it over `LD_LIBRARY_PATH`:** ForenSight spawns tesseract without setting any
-environment variables, so an env-var-based fix would not apply. Keep the single quotes so the shell
-does not expand `$ORIGIN`. Leave the core C runtime out of the bundle (the `grep -Ev` above); those
-must come from the host or the binary will not load at all.
-
-**Verify with the environment stripped**, which is the real test:
+**Download:** `sudo apt install tesseract-ocr patchelf` on an HQ box **of that architecture**. Build
+on the **oldest** distro you intend to support — glibc is backward compatible, not forward
+compatible.
 
 ```bash
-env -i ./sidecar/ocr/tesseract --list-langs --tessdata-dir ./sidecar/ocr/tessdata
+python3 tools/bundle-tesseract-linux.py --out ./sidecar/ocr
 ```
+
+The direct Linux analog of the macOS script. A distro tesseract is dynamically linked against ~50
+shared objects under `/usr/lib/<triplet>`, so a bare copy dies with "error while loading shared
+libraries" the moment it leaves that machine. The script:
+
+1. walks the full `ldd` closure;
+2. **leaves the glibc core out** (`libc`, `libm`, `libdl`, `libpthread`, `librt`, the loader). Those
+   are ABI-locked to the kernel and loader of the machine that will *run* the binary; shipping our
+   own and forcing it via RPATH is how you get a segfault on a target with a different glibc. Every
+   Linux target has them, so the host's copies are the correct ones to bind against;
+3. sets `RPATH` to `$ORIGIN/lib` on the binary **and on every copied library**, so the tree is
+   position-independent — it works from `/media/usb`, from `/tmp`, from anywhere. `$ORIGIN` is the
+   ELF equivalent of `@loader_path`. Prefer it over `LD_LIBRARY_PATH`: ForenSight spawns tesseract
+   without setting any environment variables, so an env-var fix would never apply;
+4. **runs the result from a relocated copy with an empty environment** — the only check that proves
+   it stands alone — and confirms it sees the sidecar's languages.
+
+Result: `ocr/linux-<arch>/tesseract` plus `ocr/linux-<arch>/lib/` (~52 objects, ~39 MB). Verified on
+Ubuntu 26.04 / aarch64 / tesseract 5.5.0.
 
 An AppImage is a reasonable alternative, but it mounts a FUSE filesystem to run — extra moving parts
-on a seized machine, so the flat `$ORIGIN` layout above is preferred.
+on a seized machine, so the flat `$ORIGIN` layout is preferred.
 
 ---
 
@@ -195,7 +234,7 @@ and `footprint.json`, which name the exact path that was missing.
 | What you see | What it means |
 |---|---|
 | `ocr_confidence: 38.7`, text present | Working. |
-| `extraction_error: "tesseract/tessdata not provisioned on sidecar"` | Wrong `--sidecar`, or `ocr/` is not laid out as in §1. |
+| `extraction_error: "tesseract/tessdata not provisioned on sidecar"` | Wrong `--sidecar`, or `ocr/` is not laid out as in §1. The footprint names the exact slot it looked in — check the `<os>-<arch>` directory matches the host. |
 | `extraction_error: "tesseract did not emit TSV output…"` | The binary ran but is not a compatible build. Replace it. |
 | Empty text, no error, no confidence | Should be impossible now — that was the bug fixed in `9510b0d`. Report it. |
 
