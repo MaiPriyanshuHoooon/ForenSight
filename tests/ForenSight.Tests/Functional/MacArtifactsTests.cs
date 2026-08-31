@@ -177,6 +177,48 @@ public sealed class MacArtifactsTests
         Assert.Equal(10, strings.Count);
     }
 
+    // ---- NSKeyedArchiver string-table filtering + real-host shape tripwires -------------------
+
+    [Fact]
+    public void IsEvidenceShaped_rejects_the_archiver_vocabulary_that_used_to_fill_the_report()
+    {
+        // Every one of these was emitted as a "recovered login item" on a real host before the
+        // bookmark decode landed — they are NSKeyedArchiver format vocabulary, not evidence.
+        foreach (var plumbing in new[]
+                 { "NSKeyedArchiver", "$null", "version", "backgroundItems", "NSUUID", "NSObject",
+                   "Bookmark", "BackgroundLoginItem", "com.apple.LSSharedFileList.MaxAmount" })
+            Assert.False(MacPersistenceCollector.IsEvidenceShaped(plumbing), plumbing);
+
+        Assert.True(MacPersistenceCollector.IsEvidenceShaped("/Applications/Brave Browser.app"));
+        Assert.True(MacPersistenceCollector.IsEvidenceShaped("com.brave.Browser"));
+    }
+
+    /// <summary>macOS-only tripwire (CLAUDE.md's Real-Host Verification Gate). The Recent Items
+    /// collector originally globbed only "*.sfl2" and so skipped nearly the whole store on any
+    /// modern macOS, returning a small non-empty result that looked legitimate. This fails if the
+    /// shared-file-list store exists but holds no newer generation — i.e. if the assumption that
+    /// made the original bug invisible ever becomes true again.</summary>
+    [Fact]
+    public void Shared_file_list_store_on_a_real_mac_carries_generations_beyond_sfl2()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return;
+
+        var sflDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            "Library", "Application Support", "com.apple.sharedfilelist");
+        if (!Directory.Exists(sflDir))
+            return; // legitimately absent (fresh account) — not a broken collector
+
+        var byGeneration = Directory.EnumerateFiles(sflDir, "*.sfl*", SearchOption.AllDirectories)
+            .Select(f => Path.GetExtension(f))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        Assert.True(byGeneration.Count > 0, $"'{sflDir}' exists but the '*.sfl*' glob matched nothing.");
+        Assert.Contains(byGeneration, e => !e.Equals(".sfl2", StringComparison.OrdinalIgnoreCase));
+    }
+
     // ---- MacShellHistoryCollector.ParseZshHistoryLines ----------------------------------------
 
     [Fact]

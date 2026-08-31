@@ -127,15 +127,25 @@ internal static class MacPersistenceCollector
     /// <summary>
     /// Modern macOS (10.13+) stores login items in
     /// <c>~/Library/Application Support/com.apple.backgroundtaskmanagementagent/backgrounditems.btm</c>
-    /// — an <c>NSKeyedArchiver</c>-wrapped binary plist, NOT a plain plist (the same ceiling
-    /// <c>MacOsLiveIocCollector</c> already documents for the Live/IoC persistence pass). A full
-    /// keyed-archiver unpacker (resolving <c>$class</c>/UID cross-references into real objects) is a
-    /// genuinely bigger lift than this Live-tier pass justifies — but the container is STILL a valid
-    /// bplist, and <see cref="BinaryPlist"/> already parses its <c>$objects</c> array structurally: it
-    /// just can't resolve the UID class references. The plain STRING objects inside that array
-    /// (bundle identifiers, paths) are still directly recoverable without any archiver-aware
-    /// resolution — cheap, real signal, reduced fidelity (no association back to which entry each
-    /// string belongs to), disclosed exactly like the LNK <c>LinkTargetIDList</c> scope-note.
+    /// — an <c>NSKeyedArchiver</c>-wrapped binary plist, NOT a plain plist.
+    ///
+    /// The archive's <c>$objects</c> string table does NOT contain the login item paths. Verified on
+    /// a real host: recovering every plain string from it yields only archiver plumbing —
+    /// <c>NSKeyedArchiver</c>, <c>$null</c>, <c>NSUUID</c>, <c>NSObject</c>, <c>backgroundItems</c>,
+    /// <c>BackgroundLoginItem</c>, <c>Bookmark</c> — 14 rows of pure format vocabulary and zero
+    /// evidence, which is exactly what "a value was recovered" looked like before this was fixed.
+    ///
+    /// What each item actually points at lives in an Apple binary BOOKMARK blob stored as opaque
+    /// NSData inside the archive, and that blob has its own self-describing table of contents that
+    /// carries the target path. <see cref="AppleBookmark"/> (built for the FavoriteVolumes
+    /// shared-file-list) already reads exactly that, so login items are decoded through it: real
+    /// target paths, no keyed-archiver unpacker needed. The archiver still hides WHICH item each
+    /// bookmark belongs to and whether it is currently enabled — that association is the remaining
+    /// disclosed ceiling, not the path itself.
+    ///
+    /// The string-table recovery is kept only as a fallback for a file whose bookmarks do not
+    /// decode, and is filtered to path/bundle-id-shaped values so it can never again fill the
+    /// report with format vocabulary.
     /// </summary>
     private static IReadOnlyList<Fact> CollectLoginItems(string moduleId, CollectionContext context, string? home)
     {
@@ -150,28 +160,60 @@ internal static class MacPersistenceCollector
             {
                 using var stream = new FileStream(btmPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var bytes = BoundedFileReader.ReadAllBytesCapped(stream);
-                var recovered = ExtractCandidateStrings(PlistReader.ParseAny(bytes));
-                foreach (var s in recovered)
+
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var blob in AppleBookmark.EnumerateBlobs(bytes))
                 {
+                    var target = AppleBookmark.TryReadTarget(blob);
+                    if (target is null || !seen.Add(target.Path))
+                        continue;
+
                     facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
                         new Dictionary<string, string?>
                         {
                             ["type"] = "LoginItem",
                             ["scope"] = "user",
-                            ["recovered_value"] = s,
+                            ["path"] = target.Path,
+                            ["name"] = Path.GetFileName(target.Path.TrimEnd('/')),
                             ["source_file"] = btmPath,
-                            ["fidelity"] = "REDUCED — this value was recovered from the login-items store, but the " +
-                                            "store's format does not allow it to be tied back to a specific login " +
-                                            "item, because the identifier, path and display name of every item are " +
-                                            "held together in one list. Treat this as \"this value exists somewhere " +
-                                            "in the login-items store\", not as a record of one specific item. " +
-                                            "Recorded rather than omitted from the report.",
+                            ["fidelity"] = "Target path decoded from the login item's own Apple bookmark blob. The " +
+                                            "path is exact. What the archive does NOT expose without a full " +
+                                            "NSKeyedArchiver decode is which named entry this bookmark belongs to " +
+                                            "and whether that entry is currently enabled or disabled — so read this " +
+                                            "as \"this item is registered to launch at login\", not as proof it " +
+                                            "is presently active.",
                         }));
                 }
+
+                var recoveredCount = seen.Count;
+                if (recoveredCount == 0)
+                {
+                    // No bookmark decoded — fall back to the string table, filtered so archiver
+                    // vocabulary ("$null", "NSObject") can never be reported as a finding.
+                    foreach (var s in ExtractCandidateStrings(PlistReader.ParseAny(bytes)).Where(IsEvidenceShaped))
+                    {
+                        recoveredCount++;
+                        facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
+                            new Dictionary<string, string?>
+                            {
+                                ["type"] = "LoginItem",
+                                ["scope"] = "user",
+                                ["path"] = s,
+                                ["name"] = null,
+                                ["source_file"] = btmPath,
+                                ["fidelity"] = "REDUCED — no bookmark blob in this store decoded, so this value was " +
+                                                "recovered from the archive's string table instead. It cannot be tied " +
+                                                "back to a specific login item. Treat it as \"this value exists " +
+                                                "somewhere in the login-items store\", not as a record of one item.",
+                            }));
+                    }
+                }
+
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: login items read via a reduced-fidelity $objects string recovery ({recovered.Count} " +
-                    "candidate string(s)) — full NSKeyedArchiver decode not attempted this round (ponytail: " +
-                    "upgrade to a full keyed-archiver unpacker if per-item association becomes evidentially load-bearing).");
+                    $"{Sub}: login items read from '{btmPath}' — {recoveredCount} item target(s) recovered by " +
+                    "decoding the Apple bookmark blob embedded in each entry. The NSKeyedArchiver wrapper itself is " +
+                    "not unpacked, so per-item name/enabled-state association is not available (ponytail: add a " +
+                    "keyed-archiver unpacker if that association becomes evidentially load-bearing).");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
@@ -188,6 +230,16 @@ internal static class MacPersistenceCollector
         }
         return facts;
     }
+
+
+    /// <summary>Whether a string recovered from an NSKeyedArchiver string table could be evidence
+    /// rather than the archive's own format vocabulary. Path-shaped or bundle-id-shaped only:
+    /// without this, "$null", "NSObject" and "backgroundItems" get reported as login items.</summary>
+    internal static bool IsEvidenceShaped(string s) =>
+        !s.StartsWith('$') &&
+        !s.StartsWith("NS", StringComparison.Ordinal) &&
+        !s.StartsWith("com.apple.LSSharedFileList.", StringComparison.Ordinal) &&
+        (s.Contains('/') || s.Count(c => c == '.') >= 2);
 
     /// <summary>Walks a parsed plist object graph collecting every plain string value — used for the
     /// reduced-fidelity NSKeyedArchiver string recovery (login items, and SFL2 in
