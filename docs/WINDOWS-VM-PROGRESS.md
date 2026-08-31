@@ -308,6 +308,171 @@ on the VM is correct behaviour, not a bug.
   `Start-Process -Wait`. `--host-resolver-rules="MAP * ~NOTFOUND"` also makes it exit silently with a
   0-byte dump; the static reference count above is the offline check that actually works.
 
+## 2026-09-01 — the VM was rebuilt from scratch; everything below this line is the NEW host
+
+The old VM is gone. This is a **fresh Windows 11 Pro ARM64 10.0.26100 install** at the same IP, so
+every path, fixture and fingerprint recorded in the older sections above describes a machine that no
+longer exists. Treat them as history, not as the current state.
+
+| | |
+|---|---|
+| OS | **Windows 11 Pro ARM64 10.0.26100**, 4 logical CPUs, **4 GB RAM**, 84 GB free on `C:` |
+| Access | `Priyanshu@172.16.247.128`, key-based SSH, member of Administrators (full token) |
+| .NET | **none, and none is needed** — the VM runs the published self-contained binary only |
+| Binary | `C:\forensight\triage.exe`, **`win-arm64`**, cross-published from the Mac (PE32+ Aarch64, 120 MB) |
+| Licence | `C:\forensight\vm.lic`, FULL tier, LE-verified, all 19 modules entitled |
+| Sidecar | `C:\forensight\sidecar\` — the full repo sidecar including all four OCR slots |
+| Volumes | `C:` NTFS 109 GB · `D:` 4.9 GB (the VMware tools CD, filesystem reads `Unknown`) |
+
+### Setup notes that cost real time, so they are written down
+
+- **`sshd` running is not the same as port 22 being reachable.** `Get-Service sshd` reported Running
+  while every connection from the Mac timed out — Windows Firewall had no inbound allow rule. Also
+  note **ICMP is blocked throughout**, so `ping` failing proves nothing about this host; use
+  `nc -z <ip> 22`.
+- **The host key changes when the VM is rebuilt.** `ssh-keygen -R 172.16.247.128` first, or every
+  command dies on REMOTE HOST IDENTIFICATION HAS CHANGED.
+- **An admin account's key goes in `%ProgramData%\ssh\administrators_authorized_keys`**, not
+  `~/.ssh/authorized_keys`, and that file needs its inheritance stripped.
+- **Send PowerShell as base64/UTF-16LE `-EncodedCommand`.** Anything else loses the fight with the
+  ssh + cmd + PowerShell quoting layers; `tools/vm-seed/` has no helper for this, the session used a
+  scratch `winps.sh`. Two separate probes in this session failed with `IfStatementMissingCondition`
+  purely from quoting, and one of them was misreported as "VM unreachable".
+- **`powershell -Command -` reading a script from ssh stdin silently runs nothing** — it exits 0 with
+  no output, which looks exactly like a scan that produced no facts. Use `-EncodedCommand` or `-File`.
+- **Do NOT run `license keygen-dev` on the VM.** It mints a NEW keypair that will not match the public
+  key embedded in the binary. Ship `tests/ForenSight.Tests/Resources/dev-provisioning.json` to the VM
+  and run `license issue-dev` against it — `issue-dev` binds to the host's live media fingerprint, so
+  it must run on the VM, but the SIGNING key has to be the committed dev one.
+- **Cross-publishing `win-arm64` from the Mac stalls ~15 min in `SYN_SENT` to NuGet over IPv6.** Only
+  the `win-x64` runtime packs were cached, so `win-arm64` has to download. `DOTNET_SYSTEM_NET_DISABLEIPV6=1`
+  takes the restore to **10.5 s**. Nothing about this is arm64-specific — it hits any uncached RID.
+
+### ocr-1 — ARM64 Windows could never find its own tesseract bundle (FIXED, `046f9ae`)
+
+`PlatformSidecarDirectories()` searched `windows-arm64` then `windows`, and the bundler
+(`tools/bundle-tesseract-windows.py`) only ever produces `windows-x64`. So on ARM64 Windows OCR
+degraded to "not provisioned" — which is indistinguishable from an image containing no text, the
+exact broken-vs-legitimately-empty trap `OcrSidecarRunner`'s own remarks warn about.
+
+There is nothing else to ship. Checked against the live channel rather than assumed: conda-forge's
+`win-arm64` subdir carries **2,676 packages and neither `tesseract` nor `leptonica`**, against 500k
+packages with both on `win-64`. No native ARM64 Windows tesseract is published by anyone.
+
+Windows on ARM runs x64 **processes** under the OS's own emulation, and this module only ever spawns
+tesseract as a child process, so the x64 build is the Windows build on both architectures. **Verified
+on this host:** `tesseract 5.5.3`, `Found SSE4.1`, exit 0, and a `System.Drawing`-rendered probe image
+transcribed **exactly** ("FORENSIGHT OCR 12345") at **94.6% mean confidence**. Search order is now
+`windows-arm64` → `windows-x64` → `windows`, so a native bundle still wins if one ever exists.
+
+### seed-1 — the Windows seed predated six months of collectors (FIXED, `4f8965d`)
+
+`seed-windows.ps1` was last substantively changed before the typed-entity engine, the whole-home
+document sweep, torrent resume stores, the deep browser artifacts and the live-IoC enrichment columns
+— the same gap `seed-linux-extra.sh` closed on Linux. `tools/vm-seed/seed-windows-extra.ps1` is the
+Windows mirror.
+
+**It is pure PowerShell 5.1 on purpose:** the VM's `python.exe` is the 0-byte Microsoft Store stub and
+exits 9009, so the Linux script's `python3` heredocs cannot be reused. OOXML is built through
+`System.IO.Compression`, PDFs are written as raw latin-1 bytes, the OCR target is rendered with
+`System.Drawing`. ⚠️ **Both compression assemblies must be loaded** — `ZipFile` lives in
+`.FileSystem` but `ZipArchiveMode` does not, and PS 5.1 will not load it implicitly. Missing that
+cost the entire document corpus on the first real run, and the only reason it was caught is that the
+step reports its skips.
+
+Results on this host: base script **nothing skipped**; supplement **one skip, and it is legitimate**
+(`evidence2` has never run a browser, so there is no profile to seed).
+
+Verified rather than assumed, because "the script exited 0" is not evidence: the docx unzips and its
+`word/document.xml` carries `AAPFU0939F`, the xlsx `sharedStrings.xml` carries `4111111111111111`,
+both PDFs open `%PDF-1.4` and close `%%EOF`, and the OCR-only phrase `SCANNED KYC RECORD` appears in
+**zero** plaintext files on the host — so an OCR hit proves tesseract actually ran rather than some
+other collector reading the same string off disk.
+
+`sqlite3.exe` (3.53.4, from sqlite.org, x64 running emulated) is an optional `-Sqlite3` argument used
+only for the browser DBs no headless run produces. Absent, those are skipped and said so.
+
+⚠️ **A reboot is required for Shimcache, and it destroys part of the seed.** The ESTABLISHED loopback
+sockets and the duplicate-MAC static ARP entries do not survive it. Re-run
+`seed-windows-extra.ps1 -Yes` after the reboot and before the scan; it is idempotent.
+
+### tgt-1 — `-t C:` walked the tool's working directory, not the volume (FIXED, `b7be6f6`)
+
+**The single worst defect this VM has produced, and the full Lab sweep is what exposed it.**
+
+A bare drive letter is **drive-RELATIVE** on Windows, not the volume root — Windows keeps a separate
+current directory *per drive*. Measured on this host:
+
+```
+Path.GetFullPath("C:")        = C:\Users\Priyanshu     <- depends on how the tool was launched
+Path.GetFullPath("C:\")       = C:\
+Directory.EnumerateFiles("C:") -> C:NTUSER.DAT, ...   <- unrooted results
+```
+
+`--target` is only ever *walked* by `crossplatform.contentextraction` (and read as a raw surface by
+`crossplatform.carving`), so that module scoped its entire sweep to the tool's own working directory.
+**The first full Lab sweep produced 683,569 facts and content extraction emitted ZERO** — no document
+text, no OCR, no error, nothing in the footprint beyond "opening bodies under 'C:'". No exception, no
+failed test, because "no candidates found" is a legitimate forensic result. This is precisely the
+broken-vs-legitimately-empty trap, and **`-t C:` is the invocation printed in `CLAUDE.md`, the README
+and every progress doc including this one.**
+
+Fixed in `ScanRunner.RunAsync` — the one composition point the CLI and GUI both route through, so it
+cannot be fixed for one and left broken in the other. Safe for the volume-addressed consumers, which
+read the drive from the first two characters (`RawVolume.DriveLetter`, `WindowsHiveAccess.DriveLetterOf`)
+and ignore a trailing separator. Deliberately narrow: only the exact two-character `"X:"` shape is
+rewritten — `"C:foo"` is left alone, since rooting it would invent a path the operator never named.
+
+### ocr-2 — OCR proven end to end on the real host
+
+Re-run of `crossplatform.contentextraction` after `tgt-1`: **470 facts, up from 0**, in 81 s.
+
+The proof is not the fact count, it is the phrase. `SCANNED KYC RECORD` is rendered into the seeded
+image and appears in **zero** plaintext files on the host (asserted before the scan), so a hit can
+only have come from OCR:
+
+- `C:\Users\Priyanshu\Pictures\scanned-kyc-card.png` → `Document Content`, `format=image`,
+  **`ocr_confidence 87.8`**, `extraction_error None`, the whole card transcribed including
+  `Aadhaar : 2345 6789 0124`, `Card : 4111 1111 1111 1111`, `IBAN : GB82WEST12345698765432`.
+- Footprint shows the Gateway #7 M1 discipline holding: `sidecar tesseract binary
+  'C:\forensight\sidecar\ocr\windows-x64\tesseract.exe' sha256=dbb075af… — hashed and logged
+  BEFORE it was run`, then four real spawns with pids.
+- **Language set resolved to `eng+hin`** from the two `.traineddata` files on the sidecar — the
+  Gateway #9 §6 Q6 operator-override model working, not the old hardcoded `eng`.
+- The `windows-x64` slot was used **on an ARM64 host**, confirming `ocr-1`'s fallback in a real scan.
+
+⚠️ **Honest limit, visible in the output:** OCR misreads survive into the text —
+`AAPFUQ939F` (0→Q), `HDFC@001234` (0→@), a garbled colon on the Wallet line. That is inherent to OCR,
+not a defect, but it means **checksum-validated Medium→High promotion cannot fire on an OCR'd PAN,
+wallet or card** — a misread identifier fails its checksum by construction. Read any OCR-sourced hit
+with that in mind.
+
+### Sweep 1 — full `-m all --lab`, before the `tgt-1` fix
+
+`exit 0`, **1507 s (25 min)**, 683,569 facts, 24 MB report, 600 footprint entries across 21 module
+ids. Kept as the pre-fix baseline; **its content-extraction result is void.**
+
+| module | facts |  | module | facts |
+|---|---|---|---|---|
+| `windows.artifacts.lab` | 476,509 | | `analyzers.keywordhash` | 826 |
+| `crossplatform.deletedfiles` | 200,000 | | `crossplatform.filecategory` | 81 |
+| `windows.eventlogs.lab` | 3,542 | | `crossplatform.browser` | 42 |
+| `crossplatform.liveioc` | 1,321 | | `crossplatform.osmetrics` | 16 |
+| `windows.artifacts` | 1,222 | | **`crossplatform.contentextraction`** | **0 — the bug** |
+
+**4 GB is genuinely tight for this workload.** At 15 min `triage.exe` held 3.8 GB private with 190 MB
+free and the pagefile in use; the box got slow enough that an 8-second SSH probe timed out and was
+briefly misread as the VM being unreachable. It did complete. Note `Get-Content | ConvertFrom-Json`
+on the 592 MB `facts.json` cannot complete on this VM — pull it to the Mac and analyse it there.
+
+### Still open on this host
+
+- [ ] RAM acquisition (`--capture-ram`) — never attempted on this host.
+- [ ] `--carve-unallocated` — held back from both sweeps; on NTFS it falls back to a full-surface
+      scan of a 109 GB volume.
+- [ ] USB stick, real Wi-Fi adapter, real camera photo — the manual steps no script can fake.
+- [ ] Test suite has NOT been run on this VM (no .NET SDK installed, and none is needed for scanning).
+
 ## What is currently on the VM (so a re-run reproduces)
 
 - Binary: `C:\Users\Priyanshu\bin\triage.exe` (`dotnet publish -c Debug -r win-x64`, built on the VM).
