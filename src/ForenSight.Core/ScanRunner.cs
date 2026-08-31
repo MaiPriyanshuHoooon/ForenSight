@@ -119,6 +119,10 @@ public static class ScanRunner
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
 
+        // A bare drive letter is DRIVE-RELATIVE on Windows, not the volume root, and every document
+        // in this repo tells the operator to type exactly that ("-t C:").
+        target = RootBareDriveSpec(target);
+
         // Q7 FAIL-CLOSED (docs/gateways/licensing.md §7 M2): a missing gate is NOT "no enforcement" —
         // it is a refusal. A field caller that forgets the argument must run NOTHING, never everything
         // unlicensed. The in-process legacy test harness opts out EXPLICITLY with the greppable
@@ -434,6 +438,41 @@ public static class ScanRunner
     // Planning.md §4 honest-footprint disclosure: merely RUNNING the tool marks the machine it runs
     // on, and that cannot be avoided without writing to the target. Recorded on every scan from the
     // one path both the CLI and GUI share, so no entry point can omit it.
+
+    /// <summary>
+    /// Turns a bare Windows drive specifier ("C:") into the volume root ("C:\\").
+    ///
+    /// REAL-HOST BUG, found by a full Lab sweep on Windows 11 ARM64: "C:" is a DRIVE-RELATIVE path,
+    /// not the volume root. Windows keeps a separate current directory PER DRIVE, so
+    /// <c>Path.GetFullPath("C:")</c> returns whatever that is for this process — measured as
+    /// <c>C:\Users\Priyanshu</c> on the host, i.e. a value that depends on how the tool was
+    /// launched — and <c>Directory.EnumerateFiles("C:")</c> walks that directory while returning
+    /// unrooted results like <c>C:NTUSER.DAT</c>.
+    ///
+    /// The damage was silent, which is why it survived: <see cref="ForenSight"/>'s only walking
+    /// collector (crossplatform.contentextraction) scoped its entire sweep to the tool's own working
+    /// directory and emitted ZERO facts — no exception, no failed test, just "nothing found", which
+    /// is a legitimate forensic result. A 25-minute Lab sweep produced 683,569 facts and not one of
+    /// them was extracted document text or OCR.
+    ///
+    /// Normalising here rather than in the CLI covers the GUI too: <see cref="RunAsync"/> is the one
+    /// composition point every caller routes through. It is safe for the volume-addressed consumers,
+    /// which derive the drive from the first two characters (<c>RawVolume.DriveLetter</c>,
+    /// <c>WindowsHiveAccess.DriveLetterOf</c>) and are unaffected by the trailing separator.
+    ///
+    /// Deliberately narrow: ONLY the exact two-character "X:" shape is rewritten. "C:foo" is left
+    /// alone — it is still drive-relative, but rooting it would invent a path the operator never
+    /// named, and a Unix path can never match this shape.
+    /// </summary>
+    internal static string RootBareDriveSpec(string target)
+    {
+        if (target is not { Length: 2 })
+            return target;
+        return char.IsLetter(target[0]) && target[1] == ':'
+            ? target + Path.DirectorySeparatorChar
+            : target;
+    }
+
     internal static void RecordSelfExecutionFootprint(FootprintLog footprint, string target)
     {
         var detail = HostOsDetector.Current == HostOs.Windows
