@@ -336,6 +336,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     store: _factStore,
                     caseNumber: caseNumber,
                     recoverFileVaultSnapshots: recoverFileVaultSnapshots,
+                    hashAll: _session.HashAll,
+                    wifiPasswords: _session.WifiPasswords,
                     templateId: _session.TemplateId),
                 token);
             _session.Result = result;

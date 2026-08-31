@@ -31,6 +31,8 @@ public partial class ModuleSelectionView : UserControl
             case "carve": vm.CarveUnallocated = !vm.CarveUnallocated; break;
             case "encryption": vm.EncryptionFileTriage = !vm.EncryptionFileTriage; break;
             case "bitlocker": vm.BitlockerRecoveryKey = !vm.BitlockerRecoveryKey; break;
+            case "wifi": vm.WifiPasswords = !vm.WifiPasswords; break;
+            case "hashall": vm.HashAll = !vm.HashAll; break;
             case "index": vm.SaveSearchIndex = !vm.SaveSearchIndex; break;
         }
     }

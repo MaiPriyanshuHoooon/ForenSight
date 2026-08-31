@@ -92,12 +92,24 @@ public sealed class ScanSession
 
     /// <summary>Opt-in Gateway #18 template flags (§6.1) mirroring the CLI's own opt-in flags,
     /// threaded to <see cref="ScanRunner.RunAsync"/>. <c>activeNetworkSweep</c>/<c>screenshot</c>/
-    /// <c>externalIp</c> are deliberately not carried here — no GUI toggle exists for them, and
-    /// ScanRunner's defaults (all false) handle it, so a GUI scan emits nothing onto the network.</summary>
+    /// <c>externalIp</c>/<c>reverseDns</c> are deliberately not carried here — ScanRunner's defaults
+    /// (all false) handle it, so a GUI scan emits nothing onto the network and takes no picture of
+    /// the operator's screen. That reasoning covers only the flags that REACH OUT; it was also
+    /// suppressing <c>hashAll</c> and <c>wifiPasswords</c>, which are local-only and are now carried
+    /// (see below) — a GUI operator could not widen hashing at all, with nothing said about why.</summary>
     public bool ContentExtraction { get; set; }
     public bool CarveUnallocated { get; set; }
     public bool EncryptionFileTriage { get; set; }
     public bool BitlockerRecoveryKey { get; set; }
+
+    /// <summary>GUI mirror of <c>--hash-all</c>. Purely local compute - it lifts the 500MB per-file
+    /// hashing cap and hands the Downloads/Desktop/removable sweep to size-less known-bad sets -
+    /// so unlike the network opt-ins above there was never a reason for the GUI to withhold it.</summary>
+    public bool HashAll { get; set; }
+
+    /// <summary>GUI mirror of <c>--wifi-passwords</c>. Reads stored wireless credentials from local
+    /// OS state; it sends nothing, so it sits with the local opt-ins rather than the network ones.</summary>
+    public bool WifiPasswords { get; set; }
 
     /// <summary>GUI mirror of <c>--recover-filevault-snapshots</c> (Gateway #11 amendment).</summary>
     public bool RecoverFileVaultSnapshots { get; set; }
@@ -135,6 +147,8 @@ public sealed class ScanSession
         CarveUnallocated = false;
         EncryptionFileTriage = false;
         BitlockerRecoveryKey = false;
+        HashAll = false;
+        WifiPasswords = false;
         RecoverFileVaultSnapshots = false;
         IndexPassphrase = null;
         IndexLicenceBound = false;

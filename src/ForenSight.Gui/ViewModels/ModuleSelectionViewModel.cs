@@ -87,11 +87,26 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     [ObservableProperty]
     private bool _recoverFileVaultSnapshots;
 
+    /// <summary>GUI mirror of <c>--wifi-passwords</c>. Not Lab-only (same posture as
+    /// <see cref="CaptureRam"/>): it decrypts a credential store, which is a disclosure decision
+    /// rather than a heavy-analysis one. Network names, security type and connection times are
+    /// collected without it; this adds the cleartext PSKs.</summary>
+    [ObservableProperty]
+    private bool _wifiPasswords;
+
     /// <summary>Opt-in Lab-mode flags mirroring the Gateway #18 template flag bag (§6.1) / the CLI's
-    /// own opt-in flags — GUI checkboxes for the same four, <c>activeNetworkSweep</c>/<c>screenshot</c>/
-    /// <c>externalIp</c> deliberately excluded (no toggle exists for them; ScanRunner's defaults handle it).</summary>
+    /// own opt-in flags. <c>activeNetworkSweep</c>/<c>screenshot</c>/<c>externalIp</c>/<c>reverseDns</c>
+    /// remain deliberately excluded — a GUI scan emits nothing onto the network and takes no picture
+    /// of the operator's screen. That reasoning only ever applied to flags that REACH OUT, but it had
+    /// also been suppressing <c>hashAll</c>, which is local compute; it is a checkbox now.</summary>
     [ObservableProperty]
     private bool _contentExtraction;
+
+    /// <summary>GUI mirror of <c>--hash-all</c>. Lab-only, matching the CLI contract: it lifts the
+    /// 500MB per-file cap and hands the Downloads/Desktop/removable sweep to size-less known-bad
+    /// sets, which is exactly the heavy work Live Triage exists to avoid.</summary>
+    [ObservableProperty]
+    private bool _hashAll;
 
     [ObservableProperty]
     private bool _carveUnallocated;
@@ -224,7 +239,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             foreach (var m in Modules.Where(m => m.LabOnly))
                 m.IsEnabled = false;
 
-            ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
+            ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = HashAll = false;
             // Same reasoning as the Lab-only flags above: the index is Lab-Mode-only, so its state
             // must not survive a flip back to Live just because its controls got hidden.
             SaveSearchIndex = IndexLicenceBound = false;
@@ -258,6 +273,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         CarveUnallocated = IsLabMode && template.Flag("carveUnallocated");
         EncryptionFileTriage = IsLabMode && template.Flag("encryptionFileTriage");
         BitlockerRecoveryKey = IsLabMode && template.Flag("bitlockerRecoveryKey");
+        HashAll = IsLabMode && template.Flag("hashAll");
+        WifiPasswords = template.Flag("wifiPasswords");
     }
 
     /// <summary>Clears every toggle plus the "already applied" guard, so a fresh scan re-applies
@@ -269,6 +286,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         foreach (var m in Modules)
             m.IsEnabled = false;
         CaptureRam = ContentExtraction = CarveUnallocated = EncryptionFileTriage = BitlockerRecoveryKey = false;
+        HashAll = WifiPasswords = false;
         RecoverFileVaultSnapshots = false;
         SaveSearchIndex = IndexLicenceBound = false;
         IndexPassphrase = "";

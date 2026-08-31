@@ -221,6 +221,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.CarveUnallocated = ModuleStep.CarveUnallocated;
             _session.EncryptionFileTriage = ModuleStep.EncryptionFileTriage;
             _session.BitlockerRecoveryKey = ModuleStep.BitlockerRecoveryKey;
+            _session.HashAll = ModuleStep.HashAll;
+            _session.WifiPasswords = ModuleStep.WifiPasswords;
             _session.IndexPassphrase = ModuleStep.EffectiveIndexPassphrase;
             _session.IndexLicenceBound = ModuleStep.WantsLicenceBoundIndex;
             _session.Analyzers = _registry.Analyzers;

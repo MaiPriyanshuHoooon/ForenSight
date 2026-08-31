@@ -88,6 +88,16 @@
         </StackPanel>
       </Border>
 
+      <!-- Not Lab-gated, same posture as the RAM card above: a disclosure decision, not heavy analysis. -->
+      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding WifiPasswords}"
+              Padding="18,14" Cursor="Hand" Tag="wifi" Tapped="OnOptionCardTapped">
+        <StackPanel Spacing="6">
+          <CheckBox Content="Read saved Wi-Fi passwords" IsChecked="{Binding WifiPasswords}" Tapped="OnCheckBoxTapped" />
+          <TextBlock Classes="caption" TextWrapping="Wrap"
+                     Text="Reads the wireless passwords this computer has stored, in readable form, and puts them in the report. Network names, security type and when each was last joined are always collected — this adds the passwords themselves. Needs administrator rights. Off unless you tick it." />
+        </StackPanel>
+      </Border>
+
       <!-- Not Lab-gated, same posture as the RAM card above. -->
       <Border Classes="glassCard hoverGlow" Classes.selected="{Binding RecoverFileVaultSnapshots}"
               Padding="18,14" Cursor="Hand" Tag="filevault" Tapped="OnOptionCardTapped">
@@ -130,6 +140,16 @@
           <CheckBox Content="Find encrypted files and drives" IsChecked="{Binding EncryptionFileTriage}" Tapped="OnCheckBoxTapped" />
           <TextBlock Classes="caption" TextWrapping="Wrap"
                      Text="Flags locked drives, encrypted containers and password-protected files so you know what will need a key before you seize it." />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding HashAll}"
+              IsVisible="{Binding IsLabMode}"
+              Padding="18,14" Cursor="Hand" Tag="hashall" Tapped="OnOptionCardTapped">
+        <StackPanel Spacing="6">
+          <CheckBox Content="Fingerprint every file, whatever its size" IsChecked="{Binding HashAll}" Tapped="OnCheckBoxTapped" />
+          <TextBlock Classes="caption" TextWrapping="Wrap"
+                     Text="Normally files above 500 MB are too big to fingerprint quickly and are skipped, and the Downloads/Desktop/removable-media sweep is only checked against lists that record file sizes. This removes both limits, so large files and every known-bad list are included. Noticeably slower. Off unless you tick it." />
         </StackPanel>
       </Border>
 
