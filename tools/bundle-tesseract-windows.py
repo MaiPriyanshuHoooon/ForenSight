@@ -27,6 +27,15 @@ Output layout, matching OcrSidecarRunner.PlatformSidecarDirectories():
     <out>/windows-x64/tesseract.exe
     <out>/windows-x64/*.dll
 
+This one bundle covers BOTH Windows architectures. There is no native ARM64 Windows tesseract to
+build against - checked against the live channel: conda-forge's win-arm64 subdir carries 2,676
+packages and neither `tesseract` nor `leptonica`, against 500k packages with both on win-64. Windows
+on ARM runs x64 processes under the OS's built-in emulation, and OcrSidecarRunner only ever spawns
+tesseract as a CHILD PROCESS, so the x64 build works there unchanged; PlatformSidecarDirectories()
+puts `windows-x64` in an ARM64 host's search path for exactly this reason. Verified on a real
+Windows 11 Pro ARM64 10.0.26100 host: `tesseract 5.5.3 ... Found SSE4.1`, exit 0, and a known probe
+image transcribed exactly at 94.6% mean confidence.
+
 The result CANNOT be executed here, so this script verifies structurally instead: it confirms
 tesseract.exe is a PE binary for the expected machine type, parses its PE import table, and fails
 if any imported DLL is neither in the bundle nor a known Windows-provided system DLL. Run

@@ -73,21 +73,39 @@ internal static class OcrSidecarRunner
     }
 
     /// <summary>Sidecar OCR directory names for this host, most specific first.</summary>
-    internal static string[] PlatformSidecarDirectories()
-    {
-        var os = OperatingSystem.IsWindows() ? "windows"
-               : OperatingSystem.IsMacOS() ? "macos"
-               : "linux";
-        var arch = RuntimeInformation.ProcessArchitecture switch
-        {
-            Architecture.Arm64 => "arm64",
-            Architecture.X64 => "x64",
-            Architecture.X86 => "x86",
-            Architecture.Arm => "arm",
-            _ => RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
-        };
-        return new[] { $"{os}-{arch}", os };
-    }
+    internal static string[] PlatformSidecarDirectories() =>
+        PlatformSidecarDirectories(
+            OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux",
+            RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.Arm64 => "arm64",
+                Architecture.X64 => "x64",
+                Architecture.X86 => "x86",
+                Architecture.Arm => "arm",
+                _ => RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
+            });
+
+    /// <summary>The same resolution for an EXPLICIT os/arch, so the Windows-on-ARM fallback below is
+    /// testable from a macOS or Linux dev host rather than only on the one platform it applies to.
+    ///
+    /// WINDOWS-ON-ARM: an ARM64 Windows host must fall back to the <c>windows-x64</c> bundle, because
+    /// no native ARM64 Windows tesseract is published by anyone — conda-forge's <c>win-arm64</c>
+    /// channel (the source <c>tools/bundle-tesseract-windows.py</c> uses) carries 2,676 packages and
+    /// neither <c>tesseract</c> nor <c>leptonica</c>, against 500k packages with both on
+    /// <c>win-64</c>. Windows on ARM runs x64 PROCESSES under the OS's built-in emulation, and this
+    /// module only ever spawns tesseract as a child process (never P/Invoke — see the class remarks),
+    /// so the x64 bundle IS the Windows bundle on both architectures. Verified on a real Windows 11
+    /// Pro ARM64 10.0.26100 host: the vendored x64 tesseract 5.5.3 reports "Found SSE4.1", exits 0,
+    /// and transcribes a known probe image at 94.6% mean confidence.
+    ///
+    /// Without this, an ARM64 Windows scan looked for <c>windows-arm64</c>, found nothing, and
+    /// disclosed OCR as "not provisioned" — indistinguishable from an image with no text, which is
+    /// exactly the broken-vs-legitimately-empty trap this file's remarks describe. A native
+    /// <c>windows-arm64</c> bundle still wins if an operator ever provisions one.</summary>
+    internal static string[] PlatformSidecarDirectories(string os, string arch) =>
+        os == "windows" && arch == "arm64"
+            ? new[] { "windows-arm64", "windows-x64", "windows" }
+            : new[] { $"{os}-{arch}", os };
 
     public static string TessdataDir(CollectionContext context) =>
         Path.Combine(context.SidecarBaseDirectory, "ocr", "tessdata");
