@@ -375,11 +375,26 @@ public sealed class SpotlightStoreParserTests
         var store = File.ReadAllBytes(Path.Combine(dir, "store.db"));
         var records = SpotlightStoreParser.ParseStore(store, attrTable, catTable, out var stats);
 
-        // 86 real '2pbd' data blocks + 1 non-data ('1mbd') block, hand-counted against these exact bytes.
-        Assert.Equal(87, stats.BlocksTotal);
-        Assert.Equal(86, stats.BlocksDecoded);
+        // These are INVARIANTS of the format, not a snapshot of one store. The assertions here used
+        // to be absolute hand-counts (87 blocks / 86 decoded) taken against this Mac on the day they
+        // were written; CoreSpotlight is a LIVE index that grows and is compacted as the machine is
+        // used, so the store legitimately reported 63/62 later and the test failed on a parser that
+        // was working perfectly. A real-host test has to assert what cannot change without the
+        // parser being wrong, or it reports the machine's activity as a defect.
+        //
+        // What genuinely cannot change: the store carries exactly one non-data ('1mbd') block ahead
+        // of its '2pbd' data blocks, and every data block must decompress. A block that fails to
+        // decompress is the actual regression this test exists to catch.
+        Assert.True(stats.BlocksTotal > 1,
+            $"the real store should hold a non-data block plus at least one data block, got {stats.BlocksTotal}");
+        Assert.Equal(stats.BlocksTotal - 1, stats.BlocksDecoded);
         Assert.Equal(0, stats.BlocksFailedDecompress);
-        Assert.True(records.Count > 500, $"expected the byte-exact record set, got {records.Count}");
+
+        // A floor, not an equality: proves the walk reached real records rather than bailing out
+        // early. Empty here would be the broken-vs-legitimately-empty trap (CLAUDE.md) - this store
+        // is never empty on an account that has used Spotlight at all.
+        Assert.True(records.Count > 500,
+            $"expected the byte-exact record set from {stats.BlocksDecoded} decoded block(s), got {records.Count}");
     }
 
     [Fact]
