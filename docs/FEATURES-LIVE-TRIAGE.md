@@ -908,7 +908,7 @@ differ between the two tiers. Feeds the analyzers like every other collector.
 | `App Usage` | The app-usage and focus event store |
 | `Download Provenance (Quarantine)` | `QuarantineEventsV2` — where a downloaded file came from |
 | `Privacy Grants (TCC)` | Per-user and system `TCC.db` |
-| `Recent Items (MRU)` | Per-app `*.sfl2` |
+| `Recent Items (MRU)` | Per-app Shared File List (`*.sfl2`/`*.sfl3`/`*.sfl4`) |
 | `Shell Command History` | `.zsh_history`, `.bash_history`, `.python_history` |
 | `OS Install Log` | `/var/log/install.log` |
 | `Gatekeeper Configuration` | `SystemPolicyConfiguration` |
@@ -930,12 +930,34 @@ both as evidence and as a check on what the machine could observe.
 - **Epoch care.** `TCC.db`'s `last_modified` is a plain Unix epoch, **not** the Mac-absolute epoch
   the other macOS SQLite artefacts use. Getting this wrong shifts timestamps by 31 years.
 - **zsh history** has two on-disk shapes depending on `EXTENDED_HISTORY`
-  (`: <epoch>:<duration>;<command>` vs. plain lines). Both are handled. zsh also "metafies" certain
-  bytes with an XOR quirk, which is real and distinct from `EXTENDED_HISTORY`.
-- **`*.sfl2`** are NSKeyedArchiver-wrapped, bookmark-encoded plists. A full Apple-bookmark decode is
-  out of Live-tier scope; what *is* cheaply and safely recoverable — every plain string object
-  inside the valid bplist container, including paths — is extracted, and the reduced fidelity is
-  **disclosed rather than silently skipped**.
+  (`: <epoch>:<duration>;<command>` vs. plain lines). Both are handled. Two further encoding layers
+  are also reversed, because without them an intact history reads as corruption: zsh **metafies**
+  the file (every high-bit byte is stored as a `0x83` marker plus `byte XOR 0x20`), and it escapes
+  a command's embedded newlines as a trailing `\` before the line break. The first is undone at the
+  byte level before UTF-8 decoding; the second rejoins the physical lines into the one logical
+  command that was typed, so a heredoc is reported as the script it is rather than as orphan lines.
+- **Shared File Lists** are NSKeyedArchiver-wrapped, bookmark-encoded plists. The archive's string
+  table does **not** hold the recent-file paths — it holds only format vocabulary
+  (`com.apple.LSSharedFileList.DesignatedRequirement`, `MaxAmount`). The target of each entry lives
+  in an embedded Apple bookmark blob, which is decoded to recover the real path. Every generation
+  (`.sfl2`/`.sfl3`/`.sfl4`) is read: macOS keeps older generations, and on a modern host the live
+  lists are `.sfl3`/`.sfl4`, so reading only `.sfl2` skips nearly the whole store. Per-entry access
+  **timestamps** still require a full keyed-archiver unpack and remain a disclosed ceiling.
+- **Login items** (`backgrounditems.btm`) are decoded the same way, for the same reason.
+- **`auth_value`** in `TCC.db` is reported both raw and named (0 Denied / 1 Unknown / 2 Allowed /
+  3 Limited). Values outside Apple's documented enum are labelled unrecognised **carrying their
+  number** rather than guessed at — macOS 26.2 stores values 4 and 5 that are in no published enum.
+- **App usage is sessionised.** `/app/usage` is a focus-interval stream: macOS closes and reopens an
+  interval on every focus change, so alt-tabbing produces a row every few seconds (on a real host,
+  4,062 of 9,978 rows were under five seconds). Consecutive intervals of the same app less than 60s
+  apart are merged into one session carrying its duration and a `segment_count` stating exactly how
+  many intervals were merged.
+- **Quarantine URL fields are frequently empty, and that is the artifact's limit, not a failure.**
+  macOS logs the event; the URL is written by the downloading application, and many never write it
+  (AirDrop via `sharingd` has no URL by nature). On the verification host 1,212 of 1,238 events had
+  no data URL, with `OriginTitle`/`SenderName`/`SenderAddress`/`OriginAlias` empty throughout — so
+  there is no fallback column. The count and the worst-affected agents are disclosed in the
+  footprint, and the origin of those downloads must be corroborated from Browser Artifacts instead.
 - **Persistence here is a different artefact class** from the `crossplatform.liveioc` persistence
   scan. That one skips `/System/Library` as Apple-baseline noise for an on-scene quick look; this
   one deliberately includes it, because the catalog asks for the full launchd surface.
