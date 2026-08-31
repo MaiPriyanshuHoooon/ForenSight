@@ -177,6 +177,91 @@ public sealed class MacArtifactsTests
         Assert.Equal(10, strings.Count);
     }
 
+    // ---- App Usage sessionisation / download provenance / TCC decode --------------------------
+
+    private static MacExecutionUsageCollector.UsageRow Row(string value, string start, int seconds) =>
+        new("/app/usage", value, DateTimeOffset.Parse(start), DateTimeOffset.Parse(start).AddSeconds(seconds));
+
+    [Fact]
+    public void Sessionise_merges_the_rapid_focus_flips_that_flooded_the_report()
+    {
+        // The real shape: macOS closes and reopens an interval on every focus change, so a user
+        // alt-tabbing produces a new row every few seconds.
+        var rows = new[]
+        {
+            Row("com.microsoft.VSCode", "2026-08-30T23:36:53Z", 3),
+            Row("com.microsoft.VSCode", "2026-08-30T23:36:59Z", 5),
+            Row("com.microsoft.VSCode", "2026-08-30T23:37:10Z", 20),
+        };
+
+        var session = Assert.Single(MacExecutionUsageCollector.Sessionise(rows));
+
+        Assert.Equal(3, session.Segments);
+        Assert.Equal(DateTimeOffset.Parse("2026-08-30T23:36:53Z"), session.Start);
+        Assert.Equal(DateTimeOffset.Parse("2026-08-30T23:37:30Z"), session.End);
+    }
+
+    [Fact]
+    public void Sessionise_keeps_a_real_gap_and_a_different_app_apart()
+    {
+        var rows = new[]
+        {
+            Row("com.microsoft.VSCode", "2026-08-30T10:00:00Z", 10),
+            Row("com.microsoft.VSCode", "2026-08-30T14:00:00Z", 10), // hours later — a separate session
+            Row("com.brave.Browser", "2026-08-30T10:00:05Z", 10),    // overlapping, but another app
+        };
+
+        Assert.Equal(3, MacExecutionUsageCollector.Sessionise(rows).Count);
+    }
+
+    [Fact]
+    public void FileNameFromUrl_takes_the_path_and_ignores_a_dotted_query_string()
+    {
+        // Real host URL: the query string carries its own dots and must not become the extension.
+        Assert.Equal("pdf2doc.zip", MacExecutionUsageCollector.FileNameFromUrl(
+            "https://pdf2doc.com/all/oabp8tj1sq7412io/pdf2doc.zip?order=file_oci16rp7b61p9q1&rnd=0.188"));
+        // Percent-escaped spaces are real in download URLs.
+        Assert.Equal("Mayank 8.2.pdf", MacExecutionUsageCollector.FileNameFromUrl(
+            "https://downloads3.sejda.com/api/tasks/GUD00CG4/download/Mayank%208.2.pdf?s=web&d=true"));
+        // A path naming no file yields nothing rather than a fabricated name.
+        Assert.Null(MacExecutionUsageCollector.FileNameFromUrl(
+            "https://optimizationguide-pa.googleapis.com/downloads?name=2202232304"));
+        Assert.Null(MacExecutionUsageCollector.FileNameFromUrl(""));
+        Assert.Null(MacExecutionUsageCollector.FileNameFromUrl("not a url"));
+    }
+
+    [Fact]
+    public void DomainOf_reduces_a_url_to_its_host_and_declines_anything_else()
+    {
+        Assert.Equal("splitcam.com", MacExecutionUsageCollector.DomainOf("https://splitcam.com/d/SplitCam.dmg"));
+        Assert.Null(MacExecutionUsageCollector.DomainOf(null));
+        Assert.Null(MacExecutionUsageCollector.DomainOf("file:///Users/x/a.dmg"));
+    }
+
+    [Fact]
+    public void DownloadCategory_groups_by_kind_and_leaves_the_unknown_unclassified()
+    {
+        Assert.Equal("Disk Image", MacExecutionUsageCollector.DownloadCategory(".dmg"));
+        Assert.Equal("Installer", MacExecutionUsageCollector.DownloadCategory(".pkg"));
+        Assert.Equal("Script", MacExecutionUsageCollector.DownloadCategory(".sh"));
+        Assert.Equal("Executable", MacExecutionUsageCollector.DownloadCategory(".app"));
+        // Unknown stays null — an "Other" bucket would read as "classified and unremarkable".
+        Assert.Null(MacExecutionUsageCollector.DownloadCategory(".qqq"));
+        Assert.Null(MacExecutionUsageCollector.DownloadCategory(null));
+    }
+
+    [Fact]
+    public void DecodeAuthValue_names_the_documented_enum_and_refuses_to_guess_past_it()
+    {
+        Assert.Equal("Denied", MacTccCollector.DecodeAuthValue(0));
+        Assert.Equal("Allowed", MacTccCollector.DecodeAuthValue(2));
+        Assert.Equal("Limited", MacTccCollector.DecodeAuthValue(3));
+        // Values 4 and 5 are stored by the macOS 26.2 verification host and are in no published
+        // enum — they must surface as unrecognised, carrying the number, never as a guess.
+        Assert.Contains("Unrecognised value (4)", MacTccCollector.DecodeAuthValue(4));
+        Assert.Contains("5", MacTccCollector.DecodeAuthValue(5));
+    }
+
     // ---- NSKeyedArchiver string-table filtering + real-host shape tripwires -------------------
 
     [Fact]
