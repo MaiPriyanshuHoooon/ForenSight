@@ -17,6 +17,10 @@
                 Command="{Binding ToggleSelectAllCommand}" VerticalAlignment="Top" />
       </Grid>
 
+      <!-- Reference-data readout. A stick missing its keyword lists or hash sets scans perfectly
+           happily and says so only in footprint.json, which nobody reads before starting. -->
+      <TextBlock Text="{Binding SidecarSummary}" Classes="caption" TextWrapping="Wrap" />
+
       <!-- LAB MODULES FIRST in Lab Mode — the operator picked Lab Mode, so the deep-analysis
            modules lead. Hidden entirely in Live Triage, where they collect nothing. -->
       <StackPanel Spacing="8" IsVisible="{Binding ShowLabSection}">

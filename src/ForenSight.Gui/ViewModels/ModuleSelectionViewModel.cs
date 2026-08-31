@@ -2,6 +2,8 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using ForenSight.Core;
 
+using ForenSight.Gui.Models;
+
 namespace ForenSight.Gui.ViewModels;
 
 /// <summary>One module toggle (UI.md §9.3 — cyan = on). The list itself comes straight from
@@ -81,6 +83,11 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// volatile state instead.</summary>
     [ObservableProperty]
     private bool _captureRam;
+
+    /// <summary>What operator-supplied reference data actually resolved beside the program, shown on
+    /// this screen so a stick missing its keyword lists or hash sets is caught BEFORE the scan
+    /// rather than inferred afterwards from a report with no hits.</summary>
+    public string SidecarSummary { get; } = SidecarStatus.Describe(AppContext.BaseDirectory);
 
     /// <summary>GUI mirror of <c>--recover-filevault-snapshots</c> (Gateway #11 amendment). Same
     /// posture as <see cref="CaptureRam"/> — not Lab-only.</summary>

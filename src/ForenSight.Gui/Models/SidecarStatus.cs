@@ -1,0 +1,69 @@
+namespace ForenSight.Gui.Models;
+
+/// <summary>
+/// A one-line readout of the operator-supplied reference data sitting beside the program.
+///
+/// The GUI has no --sidecar equivalent: ScanRunner falls back to AppContext.BaseDirectory, which is
+/// correct for the shipping layout (one USB stick, binary and data together). What was missing is
+/// any way to SEE that. A stick assembled without the reference folders still scans perfectly
+/// happily and reports nothing about keywords, known-bad hashes, YARA or OCR — the omission is
+/// recorded only in footprint.json, which nobody reads before starting a scan. An operator would
+/// find out by presenting a report with no keyword hits and no idea the lists were never loaded.
+///
+/// This is deliberately a status line and not a folder picker. Pointing the GUI at reference data
+/// somewhere else would invite exactly the split layout that causes the problem; the fix an
+/// operator needs is "your stick is missing its hashsets", before the scan, not after.
+/// </summary>
+public static class SidecarStatus
+{
+    /// <summary>Directory name → what an operator calls it.</summary>
+    private static readonly (string Dir, string Label)[] Datasets =
+    {
+        ("keywords", "keyword lists"),
+        ("keywords-regex", "regex lists"),
+        ("hashsets", "hash sets"),
+        ("yara-rules", "YARA rules"),
+        ("ocr", "OCR"),
+        ("oui", "MAC vendors"),
+        ("crypto-addresses", "crypto watchlists"),
+    };
+
+    /// <summary>Human-readable summary of what resolved under <paramref name="baseDirectory"/>.</summary>
+    public static string Describe(string baseDirectory)
+    {
+        var present = new List<string>();
+        var missing = new List<string>();
+
+        foreach (var (dir, label) in Datasets)
+        {
+            var path = Path.Combine(baseDirectory, dir);
+            int count;
+            try
+            {
+                // Recursive: OCR keeps its binary in a per-platform subdirectory and its language
+                // data in tessdata, so a top-level-only count reports a provisioned OCR tree as empty.
+                count = Directory.Exists(path)
+                    ? Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).Take(1).Count()
+                    : 0;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Unreadable is indistinguishable from absent to the scan that follows, so report it
+                // the same way rather than claiming data is there.
+                count = 0;
+            }
+
+            (count > 0 ? present : missing).Add(label);
+        }
+
+        if (missing.Count == 0)
+            return $"Reference data loaded from {baseDirectory} — all sets present.";
+
+        if (present.Count == 0)
+            return $"No reference data found in {baseDirectory}. This scan will run without " +
+                   $"{string.Join(", ", missing)}. Copy those folders next to the program to use them.";
+
+        return $"Reference data from {baseDirectory} — using {string.Join(", ", present)}. " +
+               $"MISSING: {string.Join(", ", missing)} — this scan will run without them.";
+    }
+}
