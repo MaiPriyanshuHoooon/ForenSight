@@ -69,6 +69,14 @@ internal static class PiiEngine
         "hardware_uuid", "mac_address", "container_id", "inode", "bundle_id",
         "pid", "ppid", "port", "local_port", "remote_port", "size", "size_bytes", "bytes",
         "offset", "build", "os_build", "kernel", "revision",
+
+        // PRECISION ROUND 3, same sweep. journald stamps every entry with a monotonic microsecond
+        // counter, which is a bare 10-digit run and therefore a "national phone number" under the
+        // rule above - 76,686 hits here. auditd writes 4294967295 (UINT32_MAX, its "unset"
+        // sentinel) into auid/session_id, which is also exactly 10 digits, and raw_line is the
+        // whole machine-generated audit record.
+        "monotonic_usec", "realtime_usec_raw", "seqnum", "boot_id",
+        "auid", "session_id", "raw_line", "uid", "gid",
     };
 
     // PRECISION ROUND 2, verification pass against a real Lab-Mode sweep of this Mac. The exact-name
@@ -85,6 +93,8 @@ internal static class PiiEngine
     [
         "_bytes", "_size", "_count", "_offset", "_port", "_ms",
         "_url", "_uri", "_path", "_hash", "_digest",
+        // Timestamp counters, in every unit a log format uses.
+        "_usec", "_nsec", "_msec", "_seqnum",
     ];
 
     private static bool IsPhoneCardEligibleField(string fieldName)
@@ -164,7 +174,55 @@ internal static class PiiEngine
         "woff", "woff2", "ttf", "otf", "eot",
         "mp3", "mp4", "mov", "wav", "avi", "mkv", "flac", "aac", "webm",
         "docx", "xlsx", "pptx", "odt", "ods",
+
+        // PRECISION ROUND 3, from a real -m all --lab sweep of an Ubuntu 26.04 host: these two
+        // families alone produced 186,707 of the run's 273,717 Medium "email" hits, which is what
+        // turned report.html into 261 MB.
+        //
+        // systemd names a templated unit "<template>@<instance>.<type>", which IS the email shape:
+        // "user@1000.service", "org.gnome.Shell@gdm.service", "modprobe@configfs.service". They
+        // arrive in the journald collector's systemd_unit field on essentially every entry, so the
+        // count scales with journal size — 72,929 here.
+        //
+        // journald names its own files "system@<machine-id>-<seqnum>-<realtime>.journal", same
+        // shape again, carried in every fact's source_file field — 113,778 here.
+        //
+        // NOT listed, deliberately: "network" and "link". Both are systemd-networkd unit suffixes
+        // AND real TLDs, and a real address at a .network domain is worth more than the handful of
+        // .network unit names a journal holds.
+        "service", "target", "scope", "slice", "socket", "mount", "automount",
+        "timer", "device", "swap", "journal",
     };
+
+    // Fields whose value is a machine identifier that can carry the email SHAPE but never a human's
+    // address. The email counterpart of NonPhoneCardFieldNames, and added for the same reason: for
+    // these the shape carries no signal at all, so only the field name can separate them.
+    //
+    // The suffix list above already removes the systemd/journald flood by value. This catches the
+    // residue that has a genuine TLD and therefore cannot be judged from the value: browser and
+    // GNOME extension IDs are written exactly like addresses ("ubuntu-dock@ubuntu.com",
+    // "langpack-en-US@firefox.mozilla.org", "ding@rastersoft.com") and are not contactable people.
+    private static readonly HashSet<string> NonEmailFieldNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "source_file", "systemd_unit", "unit", "exe", "comm", "transport",
+        "extension_id", "bundle_id", "container_id", "image", "image_id",
+        "path", "file_path", "full_path", "source_path", "dest_path", "parent_path", "directory",
+        "hash", "sha256", "sha1", "md5", "digest", "signature", "fingerprint",
+    };
+
+    private static readonly string[] NonEmailFieldSuffixes = ["_file", "_path", "_unit", "_hash", "_digest"];
+
+    private static bool IsEmailEligibleField(string fieldName)
+    {
+        if (NonEmailFieldNames.Contains(fieldName))
+            return false;
+        foreach (var suffix in NonEmailFieldSuffixes)
+        {
+            if (fieldName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return true;
+    }
 
     // Every pattern below is a single bounded pass with no nested/ambiguous quantifiers — the
     // MatchTimeout is defense in depth, not a crutch for a known-bad shape.
@@ -293,7 +351,9 @@ internal static class PiiEngine
         // Filtered, not raw: a match whose final label is a file extension ("icon@2x.png") is a
         // file name, not an address. Filtered BEFORE the UPI pass below so those same file names
         // cannot fall through and be re-reported as a payment address either.
-        var emailMatches = SafeMatches(EmailPattern, text).Where(m => !EndsInFileExtension(m.Value)).ToList();
+        var emailMatches = IsEmailEligibleField(fieldName)
+            ? SafeMatches(EmailPattern, text).Where(m => !EndsInFileExtension(m.Value)).ToList()
+            : new List<Match>();
         foreach (var m in emailMatches)
             hits.Add(new PiiHit(PiiKind.Email, m.Value, m.Index, ChecksumValid: false));
 
