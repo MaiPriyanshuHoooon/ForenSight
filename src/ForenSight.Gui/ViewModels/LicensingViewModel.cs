@@ -61,7 +61,12 @@ public sealed partial class LicensingViewModel : ViewModelBase
 
             if (!System.IO.File.Exists(licensePath))
             {
-                statusLabel = "Unlicensed — no licence file found";
+                // Name the directory and the accepted names. "No licence file found" on its own sent
+                // an operator hunting for a fault in a licence that was valid and present, just not
+                // under the one name this screen used to look for.
+                statusLabel = "Unlicensed — no licence file found in " + AppContext.BaseDirectory +
+                              " (expected 'license.forensight', or a single '*.lic' beside the program). " +
+                              "Use Browse… to pick one from anywhere on this computer.";
             }
             else
             {

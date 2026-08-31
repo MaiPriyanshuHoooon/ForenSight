@@ -11,7 +11,56 @@ namespace ForenSight.Gui.Models;
 /// </summary>
 public sealed class ScanSession
 {
-    public static readonly string DefaultLicensePath = System.IO.Path.Combine(AppContext.BaseDirectory, "license.forensight");
+    /// <summary>The canonical licence name beside the tool binary — what the operator manual and
+    /// the Licensing tab's own notice tell people to use.</summary>
+    public static readonly string CanonicalLicensePath = System.IO.Path.Combine(AppContext.BaseDirectory, "license.forensight");
+
+    /// <summary>
+    /// The licence file to check when the operator has not browsed to one: the canonical name if it
+    /// is there, otherwise the single signed licence sitting beside the binary.
+    ///
+    /// Discovery used to be the canonical name and nothing else, which reads as "licence refused" on
+    /// a stick that plainly has a licence on it — every licence this project issues is named
+    /// "&lt;something&gt;.lic" (the CLI takes an explicit --license path, so it never had to care),
+    /// and the GUI silently looked past all of them.
+    ///
+    /// Widening WHICH FILE is read is not a weakening of the gate: LicenseGate still verifies the
+    /// Ed25519 signature against the embedded public key and matches the bound fingerprint against
+    /// this host's tool media, so an unsigned or foreign licence fails exactly as before. Only the
+    /// canonical name is auto-selected when several candidates exist — an ambiguous stick should
+    /// make the operator choose rather than have one picked for them.
+    /// </summary>
+    public static string DefaultLicensePath => ResolveDefaultLicensePath(AppContext.BaseDirectory);
+
+    /// <summary>The directory-scanning half of <see cref="DefaultLicensePath"/>, taking the folder
+    /// as an argument so it is testable without depending on what happens to sit beside the test
+    /// binary.</summary>
+    public static string ResolveDefaultLicensePath(string baseDirectory)
+    {
+        var canonical = System.IO.Path.Combine(baseDirectory, "license.forensight");
+        if (System.IO.File.Exists(canonical))
+            return canonical;
+
+        try
+        {
+            var candidates = System.IO.Directory
+                .EnumerateFiles(baseDirectory)
+                .Where(f => f.EndsWith(".lic", StringComparison.OrdinalIgnoreCase)
+                         || f.EndsWith(".forensight", StringComparison.OrdinalIgnoreCase))
+                .Order(StringComparer.Ordinal)
+                .Take(2)
+                .ToList();
+            if (candidates.Count == 1)
+                return candidates[0];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // An unreadable tool directory surfaces as a missing licence, which is the same outcome
+            // the gate already discloses — never a throw out of a property.
+        }
+
+        return canonical;
+    }
 
     public string? LicensePath { get; private set; }
 
