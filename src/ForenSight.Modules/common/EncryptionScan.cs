@@ -45,13 +45,16 @@ internal static class EncryptionScan
     /// (paths, device names, stderr snippets) BEFORE it is interpolated into a footprint Detail
     /// line, so a hostile filename cannot inject visual/structural spoofing into the evidence log.
     /// The structural newline mitigation is separate; this is the in-cell visual hardening.</summary>
-    public static string Sanitize(string? s)
+    /// <param name="keepLineBreaks">Keep newline/tab instead of replacing them. Only for fields
+    /// whose value is legitimately multi-line (a joined zsh multi-line command); every other caller
+    /// keeps the default, where any control character is a corruption or an injection attempt.</param>
+    public static string Sanitize(string? s, bool keepLineBreaks = false)
     {
         if (string.IsNullOrEmpty(s))
             return s ?? "";
         var sb = new StringBuilder(s.Length);
         foreach (var c in s)
-            sb.Append(char.IsControl(c) ? '�' : c);
+            sb.Append(char.IsControl(c) && !(keepLineBreaks && c is '\n' or '\t') ? '�' : c);
         return sb.ToString();
     }
 }

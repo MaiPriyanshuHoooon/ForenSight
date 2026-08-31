@@ -211,6 +211,48 @@ public sealed class MacArtifactsTests
         Assert.Single(facts);
     }
 
+    [Fact]
+    public void Unmetafy_reverses_zsh_high_bit_encoding()
+    {
+        // Real bytes observed in a live .zsh_history: E2 83 B5 83 B0 -> E2 95 90 = U+2550 "═".
+        var raw = new byte[] { 0xE2, 0x83, 0xB5, 0x83, 0xB0 };
+
+        var decoded = Encoding.UTF8.GetString(ShellHistoryFileReader.Unmetafy(raw));
+
+        Assert.Equal("═", decoded);
+    }
+
+    [Fact]
+    public void Unmetafy_leaves_plain_ascii_untouched_and_tolerates_a_trailing_marker()
+    {
+        Assert.Equal("ls -la"u8.ToArray(), ShellHistoryFileReader.Unmetafy("ls -la"u8.ToArray()));
+        // Truncated file ending on a lone marker: emitted as-is, never dropped or read past the end.
+        Assert.Equal(new byte[] { 0x61, 0x83 }, ShellHistoryFileReader.Unmetafy(new byte[] { 0x61, 0x83 }));
+    }
+
+    [Fact]
+    public void ParseZshHistoryLines_rejoins_an_escaped_multi_line_command()
+    {
+        // zsh escapes a real newline inside a command as a trailing backslash before it.
+        var lines = new[] { "cat << 'EOF'\\", "line one", "EOF", "ls" };
+
+        var facts = MacShellHistoryCollector.ParseZshHistoryLines("test.mac", lines, "/home/u/.zsh_history");
+
+        Assert.Equal(3, facts.Count);
+        Assert.Equal("cat << 'EOF'\nline one", facts[0].Fields["command"]); // newline survives sanitization
+        Assert.Equal("EOF", facts[1].Fields["command"]);
+        Assert.Equal("ls", facts[2].Fields["command"]);
+    }
+
+    [Fact]
+    public void ParseZshHistoryLines_treats_an_even_backslash_run_as_a_literal_not_a_continuation()
+    {
+        var facts = MacShellHistoryCollector.ParseZshHistoryLines(
+            "test.mac", new[] { "echo a\\\\", "echo b" }, "/x");
+
+        Assert.Equal(2, facts.Count); // not joined
+    }
+
     // ---- MacShellHistoryCollector.ParseGenericHistoryLines (bash/python) -----------------------
 
     [Fact]

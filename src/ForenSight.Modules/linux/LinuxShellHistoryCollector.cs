@@ -54,6 +54,9 @@ internal static class LinuxShellHistoryCollector
     // the shared parse methods below (both already do `.Take(MaxLinesPerFile)`), which this
     // collector already reuses directly — no behavior change, just one fewer place the cap could
     // drift out of sync.
+    // zsh metafies its history file identically on Linux — the unmetafy pass is keyed off the
+    // file name, not the OS, so both collectors get it from this one call site.
     private static List<string>? TryReadLines(string moduleId, CollectionContext context, string path) =>
-        ShellHistoryFileReader.TryReadLines(context, moduleId, Sub, path);
+        ShellHistoryFileReader.TryReadLines(context, moduleId, Sub, path,
+            unmetafy: path.EndsWith(".zsh_history", StringComparison.Ordinal));
 }

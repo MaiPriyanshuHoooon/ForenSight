@@ -14,17 +14,22 @@ namespace ForenSight.Modules.MacOS;
 /// (parsed here via a plain regex); the plain form (the default, confirmed on this dev host —
 /// no timestamp) is just the raw command text, one per line. Both are handled.
 ///
-/// The XOR quirk the gateway brief flags is real and distinct from EXTENDED_HISTORY: zsh
-/// "metafies" any byte that is NUL, a newline, or has the high bit set — inside the history FILE
-/// itself it writes a literal <c>0x83</c> marker byte followed by <c>(originalByte XOR 0x20)</c>.
-/// A plain-ASCII command (the overwhelming majority of shell history) is entirely unaffected; a
-/// command containing pasted non-ASCII/binary bytes decodes as a garbled-but-harmless run rather
-/// than a clean recovery. Full meta-decoding is not implemented this round (<c>ponytail:</c> add
-/// an un-metafy pass over the raw bytes before UTF-8 decoding if binary/non-ASCII command
-/// recovery becomes evidentially load-bearing) — this fails closed to "garbled", never to a crash
-/// or a silently wrong value. Multi-line continuation (a command containing a literal newline,
-/// marked by a trailing <c>\</c> in extended mode) is likewise NOT joined back into one entry —
-/// each physical line stands alone, a known bounded-scope tradeoff for a first Live-tier pass.
+/// Two further encoding layers, both handled here, because without them a perfectly intact history
+/// reads as corruption:
+///
+///  * <b>Metafication.</b> zsh does not store the file as plain text — every byte with the high bit
+///    set is written as a <c>0x83</c> marker plus <c>(originalByte XOR 0x20)</c>. Reversed by
+///    <see cref="ShellHistoryFileReader.Unmetafy"/> before UTF-8 decoding; without it every
+///    non-ASCII character in a command becomes replacement boxes and stray marker bytes.
+///  * <b>Multi-line commands.</b> A command containing a literal newline is written escaped, as a
+///    trailing <c>\</c> followed by the newline. Those physical lines are joined back into the one
+///    logical command the operator actually typed (see <see cref="JoinContinuations"/>) — otherwise
+///    a heredoc lands in the report as an orphan <c>cat &lt;&lt; 'EOF'\</c> line with its body
+///    scattered across unrelated rows. Verified against a real host history: 1,495 escaped
+///    newlines across 2,497 physical lines.
+///
+/// A joined command therefore legitimately CONTAINS newlines, so it is sanitized with line breaks
+/// preserved rather than replaced.
 ///
 /// Every line is attacker/operator-controlled free text — sanitized via
 /// <see cref="EncryptionScan.Sanitize"/> (strips control characters) before it reaches a Fact
@@ -35,6 +40,7 @@ internal static class MacShellHistoryCollector
 {
     private const string Sub = "Shell Command History";
     private const int MaxLinesPerFile = 50_000;
+    private const int MaxJoinedCommandChars = 64_000; // bounds a file that is one runaway continuation
 
     // S5 hardening: matchTimeout bounds worst-case regex time on an attacker/operator-crafted line
     // (defense in depth alongside ShellHistoryFileReader's read-size cap). Matches the existing
@@ -71,7 +77,7 @@ internal static class MacShellHistoryCollector
     internal static IReadOnlyList<Fact> ParseZshHistoryLines(string moduleId, IEnumerable<string> lines, string sourcePath)
     {
         var facts = new List<Fact>();
-        foreach (var raw in lines.Take(MaxLinesPerFile))
+        foreach (var raw in JoinContinuations(lines).Take(MaxLinesPerFile))
         {
             if (raw.Length == 0)
                 continue;
@@ -99,12 +105,46 @@ internal static class MacShellHistoryCollector
                 new Dictionary<string, string?>
                 {
                     ["shell"] = "zsh",
-                    ["command"] = EncryptionScan.Sanitize(command),
+                    ["command"] = EncryptionScan.Sanitize(command, keepLineBreaks: true),
                     ["timestamp_utc"] = tsUtc,
                     ["source_file"] = sourcePath,
                 }));
         }
         return facts;
+    }
+
+
+    /// <summary>Rejoins zsh's escaped newlines: a physical line ending in an ODD number of
+    /// backslashes had a real newline escaped away at write time, so it continues into the next
+    /// physical line. An even count is a genuine literal backslash pair and ends the command. The
+    /// join is capped so a file that is one unterminated continuation cannot build an unbounded
+    /// string.</summary>
+    internal static IEnumerable<string> JoinContinuations(IEnumerable<string> lines)
+    {
+        var pending = new System.Text.StringBuilder();
+        foreach (var line in lines)
+        {
+            var trailing = 0;
+            for (var i = line.Length - 1; i >= 0 && line[i] == '\\'; i--)
+                trailing++;
+
+            if (trailing % 2 == 1 && pending.Length < MaxJoinedCommandChars)
+            {
+                pending.Append(line, 0, line.Length - 1).Append('\n');
+                continue;
+            }
+
+            if (pending.Length == 0)
+            {
+                yield return line;
+                continue;
+            }
+            pending.Append(line);
+            yield return pending.ToString();
+            pending.Clear();
+        }
+        if (pending.Length > 0)
+            yield return pending.ToString();
     }
 
     private static IReadOnlyList<Fact> ReadBashOrPlainHistory(string moduleId, CollectionContext context, string path, string shell)
@@ -153,5 +193,5 @@ internal static class MacShellHistoryCollector
     // O3: shared with LinuxShellHistoryCollector via ShellHistoryFileReader — previously a
     // near-verbatim copy of the same read-with-cap logic.
     private static List<string>? TryReadLines(string moduleId, CollectionContext context, string path) =>
-        ShellHistoryFileReader.TryReadLines(context, moduleId, Sub, path);
+        ShellHistoryFileReader.TryReadLines(context, moduleId, Sub, path, unmetafy: path.EndsWith(".zsh_history", StringComparison.Ordinal));
 }

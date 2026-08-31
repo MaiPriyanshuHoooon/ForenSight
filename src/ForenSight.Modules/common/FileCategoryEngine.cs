@@ -142,7 +142,7 @@ internal static class FileCategoryEngine
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"File Categories scope: {scopedRoots.Count} root(s) resolved from the catalog for this host, " +
             $"{presentRoots.Count} of which exist and were searched" +
-            (presentRoots.Count == 0 ? "" : " — " + string.Join(", ", presentRoots.Select(EncryptionScan.Sanitize))) +
+            (presentRoots.Count == 0 ? "" : " — " + string.Join(", ", presentRoots.Select(r => EncryptionScan.Sanitize(r)))) +
             $". Removable/external intake contributed {removableRoots.Count} mounted volume(s). " +
             $"The --target path ('{EncryptionScan.Sanitize(context.TargetPath)}') is NOT itself walked by this " +
             "module: scope comes from the catalog's OS/home locations plus mounted removable volumes, so a " +
