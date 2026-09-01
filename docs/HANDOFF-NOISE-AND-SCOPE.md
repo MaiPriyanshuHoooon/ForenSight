@@ -1,229 +1,224 @@
 # Handoff — forensic noise, collection scope, and the report bottleneck
 
-**Opened:** 2026-09-01 · **Base commit:** `274aeca` · **Target:** Windows 11 ARM64 VM,
-`Priyanshu@172.16.247.128`, `C:\forensight\` (triage.exe, vm.lic FULL, sidecar, seeded).
+**Updated:** 2026-09-02 · **Base commit:** `9baabd6` · **Suite:** 1934/1934 green
 
-Read `CLAUDE.md` first, especially the **Real-Host Verification Gate** — three findings below were
-invisible to a green test suite and only appeared in real output.
+**Targets.** Windows 11 ARM64 VM `Priyanshu@172.16.247.128`, `C:\forensight\` (triage.exe, vm.lic,
+sidecar, seeded). Ubuntu 26.04 ARM64 VM `priyanshu@172.16.247.129`, `~/triage-new`,
+`~/forensight.lic`, sidecar at `~/sidecar` (**copy it from the repo — the VM has no `sidecar/` of its
+own, and a scan with no keyword lists silently reports zero regex hits**). Both VMs live under
+`/Volumes/APFS`; the Ubuntu one is usually powered off.
+
+Read `CLAUDE.md` first, especially the **Real-Host Verification Gate**. Six defects this round were
+invisible to a green suite and only appeared in real output.
 
 ---
 
-## 1. The governing decision (already made — do not re-litigate)
+## 1. The governing principle (decided by the operator — do not re-litigate)
 
-Gateway #19 (`docs/gateways/triage-noise-reduction.md`) originally locked **Q1: never exclude at
-collection; `facts.json` is always complete.** That is **REVERSED**, recorded as **§6** of that file:
+**Collect what evidences what a PERSON did.** The tool exists so an investigator or LEA can act on a
+seized victim-or-suspect machine, so a fact earns its place by recording an actor's action —
+authentication, execution, account change, install, mount, remote access, exfiltration — not by
+recording an OS default.
 
-- Collection is now **targeted artifact collection**.
-- **Forensic noise is dismissed at collection and never written to `facts.json`.**
-- The report cap stays **5,000 facts per sub-artifact**; facts over the cap still go to `facts.json`,
-  which now means *the complete record of the targeted collection*, not *everything walked*.
+Three consequences, all now locked:
 
-**Any dismissal rule must meet all four constraints (§6.3)** — these are binding, not advice:
-1. Keys on what an artifact **provably is**, never where it sits (the KFF/NSRL posture §1 endorsed).
-2. Counted and disclosed per sub-artifact in the footprint log; silence means nothing was dismissed.
+1. **Gateway #19 Q1 is REVERSED** (`triage-noise-reduction.md` §6). Forensic noise is dismissed **at
+   collection** and never written to `facts.json`.
+2. **Gateway #24 is DECIDED** (`triage-collection-scope.md` §7). Option C rejected — no sidecar
+   CSV/NDJSON, Q4 withdrawn. Report cap stays **5,000 per sub-artifact**; over-cap facts still go to
+   `facts.json`. **No whole-volume search** — targeted artifact collection only.
+3. **Severity is not the axis.** The obvious journald rule is "keep priority ≤ warning" and it is
+   wrong: priority is system *health*. A kernel DMA warning is high priority and evidence of nothing;
+   `session opened for user root` is priority 6 (info) and is the line an investigation is looking
+   for. Windows made the same call by keeping 4624/4688/4720/7045 rather than "all errors".
+
+**Every dismissal rule must meet all four §6.3 constraints** — binding, not advice:
+1. Keys on what an artifact **provably is**, never where it sits.
+2. Counted and disclosed per sub-artifact in the footprint; silence means nothing was dismissed.
 3. Reversible from the CLI, so no artifact is permanently unreachable.
 4. Never outranks a severity floor.
 
+**§7.2's added condition**, which makes a location-based *scope* compatible with constraint 1: a
+declared collection scope must be **enumerated in the report as the actual roots walked**. A summarised
+scope is indistinguishable from a hidden denylist.
+
 ---
 
-## 2. What is already built
+## 2. What is done (all real-host verified)
+
+### Windows
+
+| Measure | Before | After |
+|---|---:|---:|
+| `windows.eventlogs.lab` total facts | 3,493 | **9,822** |
+| — Security records | **0** | 11,377 |
+| — Windows PowerShell / PowerShell-Operational | **0** | 4,938 / 2,174 |
+| — System | **0** | 1,477 |
+| — Logon Events / Process Execution | **0** / **0** | 7,953 / 510 |
+| — generic "Event Record" chatter | 3,493 | 623 |
+| `.evtx` readable by the raw route | 45 of 180 | **180 of 180** |
+| `$MFT` timeline facts carrying a path | **0** | **96,907 / 96,907** |
+| Noise rules firing | **0 of 683,569** | **54,495 of 99,861** |
+| `crossplatform.deletedfiles` facts | 200,000 (99.99% servicing) | 691 |
+
+### Linux
+
+| Measure | Before | After |
+|---|---:|---:|
+| Total facts (`linux.artifacts` + `.lab`) | 267,983 | **57,221** |
+| System Journal (journald) | 197,384 | 17,388 |
+| System Log (syslog) | 19,999 | 330 |
+| Package History (dpkg/apt) | 14,956 | 4,264 |
+| `pii:Phone` hits | 141 | **0** |
+| `Regex Hit` | 5,596 | **2** |
+| syslog lines that actually parse | **0%** | **100%** |
+
+Kept on Linux is actor evidence: sshd-session 6,705, systemd-logind 4,184, sudo 3,923, containerd
+709, CRON 515, snapd 294, podman 274, dockerd 197, pkexec 56, plus the tamper trail
+(systemd-journald, auditd, rsyslogd, logrotate) kept unconditionally — the floor equivalent of
+Windows 1102/104.
+
+### Commits this round
 
 | Commit | What |
 |---|---|
-| `8cb839b` | Scan-pipeline perf **and** `ServicingArtifactFilter` |
-| `99ca607` | Gateway #24 — collection scope (PROPOSED, awaiting decision) |
-| `05b3bcd` | Gateway #19 §6 — the Q1 reversal above |
-| `274aeca` | `Lznt1.cs` — NTFS decompression, **decoder + tests only, NOT wired** |
+| `cd9e294` | LZNT1 + `$ATTRIBUTE_LIST` wired into `WindowsRawVolumeReader`; `triage verify-raw-dev` |
+| `798503a` | Windows Lab event-ID target list; Gateway #24 §7 decision recorded |
+| `7abbbd5` | `$MFT` parent chain → full paths, both walks |
+| `d17f7f0` | PII/regex precision: phone strictness, vendor addresses, `PWD=` credential bug |
+| `9baabd6` | Linux log target sets + rsyslog RFC3339 parser fix |
 
-`ServicingArtifactFilter` (`Modules/Common/`) dismisses Windows component-store artifacts
-(`.cat`/`.manifest`/`.mum`/`.mui`/`.cdf-ms`, vendor identities like `~31bf3856ad364e35~arm64~~10.0.…`)
-and this tool's own `forensight-content-scratch-*`. Wired into all three whole-volume NTFS walks, on by
-default in **CLI and GUI** (one `ScanRunner`), opt-out `--keep-servicing-artifacts`.
+### Six defects a green suite could not see
 
-**Test suite: 1830/1830 green at `8cb839b`; +7 LZNT1 tests at `274aeca`.**
+All six looked like success. Every one was found by reading real output.
 
----
+1. **`InitializedSize` ignored** (`WindowsRawVolumeReader`). Allocated-but-never-written clusters were
+   served as file content — another file's data spliced into an unrelated artifact (measured: ARM64
+   machine code inside an `.evtx` where the OS returns zeros). Evidence contamination, affecting
+   **every** raw read, not just compressed ones.
+2. **`PWD=/home/...` reported as a discovered credential at HIGH severity**, 2,792 times. High is
+   exempt from the report cap, so it could never be trimmed out.
+3. **`LinuxSyslogCollector` knew only RFC3164/RFC5424.** rsyslog's current default writes RFC3339 with
+   no `<PRI>`, so every `/var/log/syslog` fact on every modern Debian/Ubuntu came back with all fields
+   null and only `raw_line` set. A raw_line-only fact is still a fact, so it looked like it worked.
+4. **`ActualSize` read from the last `$DATA` fragment**; NTFS records it only on the VCN-0 one, so
+   multi-fragment streams declared 0 bytes and PowerShell's logs were unreadable.
+5. **A partially allocated compression unit treated as stored**, putting an LZNT1 chunk header into
+   the file body as content.
+6. **112 of 187 phone hits were `4294967295`** — UINT32_MAX, auditd's "unset" sentinel — inside
+   journald message text, which no field-name rule can gate.
 
-## 3. Measured noise (2026-09-01 sweep, 683,569 facts, `/Volumes/exFAT/windows-test-2026-09-01/facts.json`)
+### The standing verification tool
 
-| Sub-artifact | Facts | Servicing churn | Note |
-|---|---:|---|---|
-| File Activity Timeline | 310,672 | 62.4% | |
-| **NTFS `$MFT` (Deleted)** | 200,000 | **99.99%** | **correctness bug** — see below |
-| NTFS `$UsnJrnl` | 165,837 | 54.2% (+13.8% `.tmp`) | |
-| Event Record | 3,493 | 58.6% one channel | see §4 — different root cause |
+```bash
+triage verify-raw-dev --dir "C:\Windows\System32\winevt\Logs" --pattern *.evtx --footprint
+```
 
-The deleted-files finding is not volume, it is **correctness**: the module exists to recover deleted
-*user* content, and its 200,000 cap was fully consumed by WinSxS servicing deletions before the walk
-reached a single user document.
-
----
-
-## 4. NEXT TASK — finish the event-log fix (in this order, the order matters)
-
-**Do not filter Event Records first.** The footprint proves the collector is reading the wrong half:
-
-- **180** `*.evtx` refused by the raw reader — `$DATA is Compressed`
-  (`WindowsRawVolumeReader.cs:383` refuses `Compressed` outright).
-- **135** of those then failed the API fallback — *"being used by another process"* (EventLog service).
-- Among them **`Security.evtx`, `System.evtx`, `Application.evtx`** — where every high-value event ID
-  lives. All 3,493 records collected came from the ~45 channels that were neither compressed nor locked.
-
-Filtering first would dismiss the diagnostic channels, read nothing from the good ones, and report a
-clean **empty** result — the exact indistinguishable-failure mode the Verification Gate exists to catch.
-
-### 4a. Wire `Lznt1` into `WindowsRawVolumeReader` (decoder is done and unit-tested)
-
-Refusal sites: **line ~262** (unnamed `$DATA`) and **line ~383** (named streams, `Disallowed`).
-Keep refusing `Encrypted`; allow `Compressed` through a decompressing path.
-
-NTFS layout: the VCN space is divided into **compression units** of `2^CompressionUnitSize` clusters
-(**16 clusters / 64 KB with 4 K clusters — universal on shipping NTFS**). Per unit, from
-`AccumulateRuns` output (`(LengthClusters, StartLcn)`, `StartLcn == -1` means sparse):
-- fully allocated → copy raw;
-- partially allocated (allocated clusters first, sparse padding to 16) → read the allocated clusters,
-  `Lznt1.Decompress(bytes, cuClusters * clusterSize)`;
-- fully sparse → zeros.
-
-⚠️ **EZ's MFT library does not expose `CompressionUnitSize`** (confirmed: no such getter in
-`MFT.dll` 2026.5.1). Either hand-parse it from the non-resident attribute header or assume 16 clusters
-**and disclose the assumption**. Do not silently guess.
-
-**Real-host verification (mandatory, and there is a perfect oracle):** the ~45 compressed-but-*unlocked*
-`.evtx` can be read BOTH ways. Read each via raw+decompress and via the file API and assert
-**byte-identical**. Then confirm `Security.evtx` yields records at all.
-
-### 4b. Then the Event Record target list
-
-Only after 4a, or you will be tuning a collector that cannot see its own evidence.
-Codified high-value set: **4624, 4625, 4634, 4647, 4648, 4672, 4688, 4698, 4702, 4720, 4728, 4732,
-4768, 4776, 5140, 5145, 1102, 4104**, plus Sysmon, plus `7045`/`7034`/`7036` in System.
-Live tier already curates 8 channels (`EventLogChannels.Live`) — leave it alone. The Lab tier takes
-every `*.evtx`; that is where the target list goes, under the §6.3 constraints.
+Reads every file by BOTH the raw-volume and file-API routes, compares SHA-256, **re-reads the API on
+both sides** so a live write cannot be mistaken for a bad decode, and prints the cluster-run layout
+for any mismatch. Use this — not the test suite — to accept any change to the raw reader.
 
 ---
 
-## 5. Then — the other heavy-module work
+## 3. Next, in order
 
-- **`$MFT` timeline and deleted walks emit NO PATH.** Fields are `file_name` + `parent_record_number`
-  only. Two consequences: an examiner **cannot locate any file** the timeline reports, and
-  **the entire Gateway #19 noise classifier is inert on 98.96% of facts** — every rule in
-  `noise-rules.json` matches on `path`/`file_path`/… which these modules never emit, so not one rule
-  fired on the real sweep. Resolving the `$MFT` parent chain to a full path fixes both, and is probably
-  the highest-value item left. (The reader already resolves paths: its own footprint says
-  "311,272 allocated FILE records, **399,322 path-resolvable files**".)
-- **Gateway #24 decision needed** (`docs/gateways/triage-collection-scope.md`): CSV vs NDJSON for the
-  sidecar, Lab-Mode default on/opt-in, and whether to adopt AXIOM's Quick/Full/Sector-level/Custom
-  naming. Note #24 was argued while Q1 still held, so it carries a superseded-in-part banner.
+### 3.1 Gateway #24 §7 implementation — the biggest remaining item
 
----
+The decision is recorded; the code is not written. The three bulk walks (`$MFT` timeline, `$MFT`
+deleted, `$UsnJrnl`) still enumerate the whole volume. Make them **targeted**, and **enumerate the
+walked roots in the report** per §7.2. Path resolution (`7abbbd5`) was the prerequisite and is done —
+before it, a location-scoped walk could not even be expressed.
 
-## 6. Then — the front-end rendering bottleneck (was "phase 2")
+### 3.2 Linux `containers.lab` and Linux live
 
-⚠️ **Its premise needs re-measuring before you start.** The "report is 23.3 MB of injected JSON" figure
-came from the pre-`b7be6f6` run, which is invalid (see §8). The servicing filter should also cut ~63%
-of facts on its own, so measure the report AFTER §4 and §5 land.
+Not yet examined. From the 2026-08-31 sweep: `Docker Container Log` was 21,359 facts (5,001 carried),
+`Podman Layer Content` 1,473, `File Hash` 1,344. Container stdout/stderr is application output with no
+inherent structure, so the actor-action test does not transfer cleanly — decide the axis before
+coding. `linux.containers` (live) had `Docker Container Log` 1,000 and `Podman Upper Layer` 144.
 
-The structural finding from Gateway #24 §2.2, which this work should inherit: **AXIOM never renders a
-full case in a browser.** Processing output is a database (`case.mfdb`); review is a native virtualized
-client; the report is an analyst-curated **export** scoped to tagged/filtered items (All evidence /
-Items in current view / Tagged / Selected). FTK, EnCase, X-Ways and Autopsy have the same shape. A
-single static HTML file — which `Planning.md` §12 and `UI.md` lock in for good offline-evidence reasons
-— **can never be the review surface for a full-volume dataset**, at any size or render budget. Keep the
-exhibit to findings; that is what makes the locked format viable.
+### 3.3 macOS
 
----
+Never examined for noise. Same treatment as Windows and Linux, on the same actor-action axis.
 
-## 7. Deferred — phase 1 scan-pipeline perf (`docs/HANDOFF-SCAN-PIPELINE-PERF.md`)
+### 3.4 Remaining PII precision
 
-Code is complete and green but **NOT real-host verified**. Items 1, 2 and 4 are done (batched inserts,
-async-state-machine-field retention fix, streaming `facts.json`, noise-classifier glob fast path). Item
-3 is **blocked**: `ForenSightJsonContext` sets `WriteIndented = true`, so the stored `fields_json`
-(indented at depth 0) cannot pass through byte-identically into `facts.json` (depth 2). Unblocking it
-means un-indenting `facts.json` — a deliberate format/hash change, the user's call. Item 5 not started.
+`pii:IpAddress` is now the dominant hit kind on Linux (5,857 of 5,857 PII hits). Most come from
+`Auth / Logons` and `sshd-session` journald records, where a source IP **is** the evidence — so this
+may be correct rather than noise. Measure before changing anything. Also still reported by design:
+GNOME/snap extension ids logged as `<name>@ubuntu.com` inside journald message text (256 on the
+measured host) — neither the value nor the field can prove what they are, and widening the rule would
+become a vendor-domain denylist that suppresses real people.
 
-Sampled peak on the pre-phase-1 build: **4,167 MB on a 4,091 MB machine** (paging), with OCR excluded.
-The A/B was deliberately stopped: §4 and §5 change the workload, so re-measure after they land.
+### 3.5 The report cap — resolved, no action needed
 
----
+Investigated and **it is not a bug**. `PII Hit`/`Regex Hit` exceed 5,000 because they carry
+Medium/High severity and `ThreatAnomaly` classification, which makes them exempt from the cap by
+design (Gateway #19 §4 Option C layer 3 item 1: *a finding can never be trimmed out of the exhibit*).
+Sub-artifacts showing exactly **5,001** are the cap working plus one floor-exempt finding. The fix for
+"too many findings" is upstream precision, which is what `d17f7f0` and `9baabd6` did.
 
-## 8. Environment traps (all cost hours already)
+### 3.6 Front-end rendering
 
-- **The 1507 s / 683,569-fact / 620 MB / 23.3 MB-report baseline is INVALID.** Those artefacts were
-  written 04:18; `b7be6f6` (*"`-t C:` walked the tool's working directory, not the volume"*) landed at
-  04:39. Content extraction contributed **zero facts** to that run. Do not compare against it.
-- **PowerShell over ssh must be base64 UTF-16LE `-EncodedCommand`.** `powershell -File` fails —
-  execution policy blocks scripts, and `-Command -` from stdin silently runs nothing and exits 0.
-- **A stalled scan looks ALIVE.** Sample `Win32_Process` Read/WriteOperationCount; 0 ops over 15 s is
-  stalled. Private bytes plateau and CPU crawls while the process stays up.
-- **CLI output goes to `<output>\<CASE-NUMBER>\`**, not `<output>\` — a harness sizing
-  `<output>\facts.json` finds nothing.
-- **`dotnet publish -r win-arm64` leaves a Windows binary in `bin/Debug/net8.0/win-arm64/`**, which the
-  CLI integrity fixtures then execute on macOS (58 failures, `libhostpolicy.dylib`, exit 131).
-  Delete that directory after publishing.
-- **Windows Update (`TiWorker`/`TrustedInstaller`) and Defender (`MsMpEng`, ~800 MB) skew every timing
-  run** on a 4 GB box. Gate on quiescence and record what was still resident.
-- **`Get-Content | ConvertFrom-Json` cannot complete on a 620 MB `facts.json`** — pull it to the Mac.
-- The VM lives on external SSD `/Volumes/APFS`; results on `/Volumes/exFAT`. If ssh dies, check
-  `diskutil list` before assuming a crash.
-- **VM seed:** `C:\Users\evidence2`'s duplicated seed data was deleted 2026-09-01 (27 files, 13.62 MB);
-  profile skeleton, `AppData` and `NTUSER.DAT` kept. `C:\Users\Priyanshu` is the seeded user.
+⚠️ **Re-measure before starting.** The "23.3 MB injected JSON" premise came from the invalid
+pre-`b7be6f6` run. Windows and Linux fact counts have since fallen by 79–91%.
 
----
-
-## 9. Session log — 2026-09-02
-
-### Landed and real-host verified
-
-| Task | Result |
-|---|---|
-| §4a LZNT1 wired into `WindowsRawVolumeReader` | 180/180 `*.evtx` readable; 36 byte-identical both routes, 144 raw-only (locked). Zero mismatches. |
-| §4b Event Record target list | `windows.eventlogs.lab` 72,239 → 9,822 facts (−86%); Logon Events 7,829 → 7,953, all finding buckets intact |
-| §5 `$MFT` parent chain → full paths | Timeline **100%** resolved (96,907/96,907). Noise rules went from **0** fires to **54,495 of 99,861 (54.6%)**. |
-| Gateway #24 | DECIDED by operator — see `triage-collection-scope.md` §7 |
-
-Event-log collection before the fix was 3,493 records, none from a channel an investigator reads.
-Security now yields 11,377, Windows PowerShell 4,938, PowerShell/Operational 2,174, System 1,477.
-
-**New standing tool: `triage verify-raw-dev --dir <dir> [--pattern] [--footprint]`.** Reads every file
-by BOTH the raw-volume and file-API routes, compares SHA-256, re-reads the API on both sides so a live
-write cannot be mistaken for a bad decode, and prints the cluster-run layout for any mismatch. This is
-the Real-Host Verification Gate's oracle for anything the raw reader serves — use it, not the test
-suite, to accept a change to that reader.
-
-Four bugs it caught that 1,844 green tests could not — all four looked like success:
-
-1. **`InitializedSize` was ignored.** Allocated-but-never-written clusters were served as file content,
-   i.e. a previous file's data spliced into an unrelated artifact (measured: ARM64 machine code inside
-   an `.evtx` where the OS returns zeros). Evidence contamination, and it affected EVERY raw read.
-2. A partially allocated compression unit was treated as stored, putting an LZNT1 chunk header into
-   the body as content.
-3. Decompression asked for the file's remaining bytes; NTFS compresses the whole 64 KiB window.
-4. `ActualSize` was read from the last `$DATA` fragment; NTFS records it only on the VCN-0 one.
-
-### §6 front-end rendering — QUEUED TECHNIQUES (operator, via Gemini, 2026-09-02)
-
-Apply these when the front-end phase starts, for instant tab / module / sub-module switching:
-
+Operator-supplied techniques to apply (via Gemini, 2026-09-02):
 - **Virtual scrolling** (render only visible rows)
 - **Pre-chunk the index data on the backend** so the front-end never slices a large blob at runtime
-- **Offload heavy work to Web Workers** (asynchronous processing off the main thread)
-- **Pagination or chunked incremental rendering**
-- **Pre-render module HTML / keep rendered state** so a revisited tab is not rebuilt
+- **Offload heavy work to Web Workers**
+- **Pagination / chunked incremental rendering**
+- **Pre-render module HTML, keep rendered state** so a revisited tab is not rebuilt
 
-Still true, and still governs the phase: **re-measure first.** The "23.3 MB injected JSON" premise came
-from the invalid pre-`b7be6f6` run (§8). After the servicing filter, the event target list and Gateway
-#24's targeted collection, the real number is much smaller and must be measured before any of the above
-is justified. Gateway #24 §7.4 is the constraint these techniques serve: the exhibit carries findings
-from a targeted collection, which the locked single-file HTML format can actually render.
+Governing constraint (Gateway #24 §2.2, §7.4): **a static HTML document can never be the review
+surface for a full-volume dataset.** Targeted collection is what makes the locked single-file format
+viable — the exhibit carries findings, not an inventory.
 
-### Next, in order
+### 3.7 Deferred — phase-1 scan perf
 
-1. **Report cap is being exceeded** (operator-reported): `Regex Hit` and `PII Hit` show more than 5,000
-   facts per sub-artifact in the report. Gateway #19 fixed the cap at 5,000. This is a cap DEFECT, not
-   a noise problem, and it is the most urgent item.
-2. **Linux Lab Mode noise filtering** — its own paths and sources, same §6.3 constraints.
-3. **Linux `containers.lab` and Linux live** — sub-artifacts over the cap / carrying clutter.
-4. **Gateway #24 §7 implementation** — make the three bulk walks targeted rather than whole-volume, and
-   enumerate the walked roots in the report (§7.2's condition).
-5. Front-end rendering, per the queue above.
+`docs/HANDOFF-SCAN-PIPELINE-PERF.md`. Code complete and green, **not real-host verified**. Item 3 is
+blocked: `ForenSightJsonContext` sets `WriteIndented = true`, so stored `fields_json` cannot pass
+byte-identically into `facts.json`. Unblocking means un-indenting `facts.json` — a deliberate
+format/hash change, the operator's call. Item 5 not started.
+
+---
+
+## 4. Environment traps (all cost hours already)
+
+- **The Linux VM has no `sidecar/`.** Copy `sidecar/keywords`, `keywords-regex`, `crypto-addresses` to
+  `~/sidecar` and pass `--sidecar ~/sidecar`. Without it every regex list silently loads empty and
+  reports zero hits — which looks exactly like a successful noise fix. This nearly shipped as one.
+- **The 1507 s / 683,569-fact / 620 MB baseline is INVALID** — predates `b7be6f6`; content extraction
+  contributed zero facts to it.
+- **PowerShell over ssh must be base64 UTF-16LE `-EncodedCommand`.** `powershell -File` fails
+  (execution policy) and `-Command -` from stdin silently runs nothing and exits 0.
+- **A stalled scan looks ALIVE.** Sample `Win32_Process` Read/WriteOperationCount; 0 ops over 15 s is
+  stalled.
+- **CLI output goes to `<output>\<CASE-NUMBER>\`**, not `<output>\`.
+- **`dotnet publish` for a foreign RID leaves a binary in `bin/Debug/net8.0/<rid>/`**, which the CLI
+  integrity fixtures then execute on macOS (58 failures). Delete that directory after publishing.
+- **Release publish is blocked by the `FSG8001` trust-anchor guard** (the committed dev placeholder
+  key). Publish `-c Debug` for VM testing.
+- **`Get-Content | ConvertFrom-Json` cannot complete on a large `facts.json`** — pull it to the Mac, or
+  run `python3` over it on the VM itself.
+- Windows Update (`TiWorker`) and Defender (`MsMpEng`, ~800 MB) skew every timing run on a 4 GB box.
+- **VM seed:** `C:\Users\Priyanshu` is the seeded Windows user. The Ubuntu journal carries ~125,000
+  synthetic `fs-bigLog`/`fs-running` load-test entries — **do not tune rules against those**; real
+  journald on that host is ~72,000 records.
+
+---
+
+## 5. Method note — the lesson worth carrying
+
+Every high-value finding this round came from **reading real output, not from tests**. The suite went
+1830 → 1934 green and never once failed on any of the six defects above, because this codebase's
+correct-for-forensics rule — *degrade to empty and disclose, never throw* — makes a broken collector
+and a correct-but-empty one indistinguishable.
+
+Two habits that paid:
+
+- **Parse the data island, don't regex-scrape it.** An early scrape of `report.html` mis-attributed
+  values across fact boundaries and produced a confident, wrong diagnosis (an IP "reported as a
+  phone", a "1,570-package" claim). Both were corrected only by decoding the JSON properly. One of
+  those wrong numbers had already reached a footprint disclosure before it was caught.
+- **Distrust a result that is too good.** `Regex Hit: 5,596 → 0` was not a fix; it was the sidecar
+  failing to load.
