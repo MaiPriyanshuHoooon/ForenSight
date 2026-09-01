@@ -113,11 +113,7 @@ internal static class MftTimelineCollector
         foreach (var record in mft.FileRecords.Values)
         {
             ct.ThrowIfCancellationRequested();
-            var servicingDisclosure = tally.Describe(Sub, facts.Count);
-        if (servicingDisclosure is not null)
-            context.Footprint.Record(FootprintKind.Other, moduleId, servicingDisclosure);
-
-        if (facts.Count >= FactCap)
+            if (facts.Count >= FactCap)
                 break;
 
             if (tally.ShouldSuppress(FileNameOf(record), filterServicing))
@@ -143,6 +139,15 @@ internal static class MftTimelineCollector
                 skipped++;
             }
         }
+
+        // ONE disclosure for the whole walk. This call sat INSIDE the record loop, so once the first
+        // servicing artifact was suppressed every subsequent record appended another copy of the same
+        // sentence: a real Windows sweep wrote a 123 MB footprint.json — a disclosure log larger than
+        // most evidence files, carrying 184,174 near-identical entries. The deleted-record walk
+        // already had it in the right place; this matches it.
+        var servicingDisclosure = tally.Describe(Sub, facts.Count);
+        if (servicingDisclosure is not null)
+            context.Footprint.Record(FootprintKind.Other, moduleId, servicingDisclosure);
 
         if (facts.Count >= FactCap)
             context.Footprint.Record(FootprintKind.Other, moduleId,
