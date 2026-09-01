@@ -95,23 +95,42 @@ internal static class MacInstallLogCollector
             return Array.Empty<Fact>();
         }
 
-        return ParseInstallLogText(moduleId, text, path, skipFirstLine: true);
+        var facts = ParseInstallLogText(moduleId, text, path, skipFirstLine: true, out var droppedOldest);
+        if (droppedOldest > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{SubInstallLog}: the read window held {facts.Count + droppedOldest:N0} parseable entries and the " +
+                $"cap is {MaxInstallLogFacts:N0} — the OLDEST {droppedOldest:N0} were dropped, so this timeline is " +
+                "truncated at its START, not its end. The most recent entries are always the ones kept.");
+        return facts;
     }
 
     /// <summary>Pure line-parsing logic (no I/O) — unit-testable against synthetic/malformed
     /// install.log text. <paramref name="skipFirstLine"/> mirrors the caller's real usage: a
     /// byte-offset tail read's first line is very likely a truncated mid-line fragment.</summary>
-    internal static IReadOnlyList<Fact> ParseInstallLogText(string moduleId, string text, string sourcePath, bool skipFirstLine)
+    internal static IReadOnlyList<Fact> ParseInstallLogText(string moduleId, string text, string sourcePath, bool skipFirstLine) =>
+        ParseInstallLogText(moduleId, text, sourcePath, skipFirstLine, out _);
+
+    /// <param name="droppedOldest">How many parsed entries fell off the START of the window at the
+    /// fact cap, so the caller can disclose the truncation rather than let it pass silently.</param>
+    internal static IReadOnlyList<Fact> ParseInstallLogText(
+        string moduleId, string text, string sourcePath, bool skipFirstLine, out int droppedOldest)
     {
-        var facts = new List<Fact>();
+        // Keeps the LAST MaxInstallLogFacts, not the first. Stopping at the cap read the OLDEST end
+        // of an already-tail-bounded window and dropped everything newer: measured on a real Mac the
+        // collector reported install history to 2026-07-17 while /var/log/install.log ran to
+        // 2026-09-02 — the most recent six and a half weeks of installs, silently absent, which on an
+        // on-scene triage is precisely the part that matters. A log grows at the end, so a cap has to
+        // bite at the START; same rule UsnJrnlCollector.ReadCapped already states for the change
+        // journal ("the tail is read, not the head"). A queue rather than List.RemoveAt(0), which
+        // would shift the whole buffer once per surplus line.
+        var kept = new Queue<Fact>(MaxInstallLogFacts);
+        droppedOldest = 0;
         var lines = text.Split('\n').AsEnumerable();
         if (skipFirstLine)
             lines = lines.Skip(1);
 
         foreach (var raw in lines)
         {
-            if (facts.Count >= MaxInstallLogFacts)
-                break;
             var line = raw.TrimEnd('\r');
             if (line.Length == 0)
                 continue;
@@ -122,7 +141,12 @@ internal static class MacInstallLogCollector
             if (!m.Success)
                 continue; // wrapped continuation of a prior entry — not itself a structured fact (documented scope)
 
-            facts.Add(new Fact(moduleId, SubInstallLog, FactClassification.SystemContextMetric,
+            if (kept.Count >= MaxInstallLogFacts)
+            {
+                kept.Dequeue();
+                droppedOldest++;
+            }
+            kept.Enqueue(new Fact(moduleId, SubInstallLog, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["timestamp_raw"] = m.Groups["ts"].Value,
@@ -133,7 +157,7 @@ internal static class MacInstallLogCollector
                     ["source_file"] = sourcePath,
                 }));
         }
-        return facts;
+        return kept.ToList();
     }
 
     // ---- SystemPolicyConfiguration (Gatekeeper) — reduced scope, see class doc ----------------------

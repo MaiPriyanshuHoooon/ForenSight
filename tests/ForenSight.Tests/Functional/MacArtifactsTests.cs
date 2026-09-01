@@ -428,6 +428,26 @@ public sealed class MacArtifactsTests
 
     // ---- MacInstallLogCollector.ParseInstallLogText -------------------------------------------
 
+    /// <summary>A log grows at the end, so its cap has to bite at the START. Measured on a real Mac:
+    /// the collector reported install history to 2026-07-17 while /var/log/install.log ran to
+    /// 2026-09-02 — the most recent six and a half weeks of installs silently absent, because the
+    /// walk stopped at the cap instead of keeping the newest entries.</summary>
+    [Fact]
+    public void ParseInstallLogText_keeps_the_newest_entries_when_it_hits_the_cap()
+    {
+        var lines = new System.Text.StringBuilder();
+        for (var i = 0; i < 5_200; i++)
+            lines.Append($"2026-07-{(i % 28) + 1:00} 10:00:00+05:30 Mac installd[1]: entry {i}\n");
+
+        var facts = MacInstallLogCollector.ParseInstallLogText(
+            "test.mac", lines.ToString(), "/var/log/install.log", skipFirstLine: false, out var droppedOldest);
+
+        Assert.Equal(5_000, facts.Count);
+        Assert.Equal(200, droppedOldest);
+        Assert.Equal("entry 5199", facts[^1].Fields["message"]);  // the newest survives
+        Assert.Equal("entry 200", facts[0].Fields["message"]);    // the oldest 200 are what fell off
+    }
+
     [Fact]
     public void ParseInstallLogText_parses_real_format_line()
     {
