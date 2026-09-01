@@ -1,6 +1,8 @@
 # Gateway Review #24 — Triage collection scope on large volumes
 
-**Status:** PROPOSED — awaiting user approval. No code written.
+**Status:** §7 DECIDED by the operator 2026-09-02 and **IMPLEMENTED** 2026-09-02 (`NtfsCollectionScope`,
+commit `782a50c`). Suite green; **not yet real-host verified** — the Windows VM was down when it was
+written, so the measured before/after in §7.5 is still outstanding.
 **Prompted by:** the phase-3 scope question in `docs/HANDOFF-SCAN-PIPELINE-PERF.md`, and the
 explicitly deferred **Q5 of Gateway #19** (`triage-noise-reduction.md`):
 
@@ -333,3 +335,53 @@ Unchanged and still the governing constraint on the report: **a static HTML docu
 review surface for a full-volume dataset.** This decision makes that a non-issue rather than a
 tension — the exhibit carries findings from a targeted collection, which is a size the locked format
 can actually render.
+
+
+---
+
+## 7.5 Implementation, 2026-09-02 — Option A of the §3.1 fork
+
+`docs/HANDOFF-NOISE-AND-SCOPE.md` §3.1 put the fork as: **A** filter by resolved path before emitting
+facts, or **B** traverse `$INDEX_ROOT`/`$INDEX_ALLOCATION` from the root down to the targeted paths
+only. **A was built.** B remains a performance optimisation to reach for against a measurement, not on
+principle — A already satisfies the decision (no clutter, targeted collection, roots enumerated), and
+the walks still have to parse `$MFT` to resolve a parent chain at all.
+
+**What the scope is.** `ForenSight.Modules.Common.NtfsCollectionScope`, applied by all three walks:
+
+- The target volume is probed for `\Windows\System32`. **No such directory → DATA volume → walked in
+  full**, because there is no OS layout to narrow against and narrowing one would drop exactly the
+  evidence such a volume exists to hold. Same outcome when the volume cannot be probed at all: the
+  check failing widens the scope, never narrows it.
+- **On an OS volume the one narrowed tree is `\Windows`**, kept only at the subtrees that record an
+  actor's action — `Prefetch`, `Tasks`, `System32\Tasks`, `Temp`, `INF`, `appcompat`, `Panther`,
+  `debug`, `security`, `ServiceProfiles`, `System32\config`, `SysWOW64\config`, `System32\winevt`,
+  `System32\drivers`, `System32\LogFiles`, `System32\sru`, `System32\spool`,
+  `System32\wbem\Repository`, `System32\GroupPolicy`. Everything else beneath `\Windows` is vendor
+  payload: component store, driver store, servicing and update caches, the assembly cache.
+- **Everything else on the volume is in scope** — user profiles, program installs, `$Recycle.Bin`,
+  files dropped straight at the volume root, and any other top-level directory whatever it is called,
+  including one that has itself been deleted and survives only as an `$MFT` record.
+
+**Why the scope is not a fixed list of blessed folder names.** That was the first shape written and it
+was wrong: a case's evidence sits in `C:\Work` as readily as in `C:\Users`, and a name allowlist
+drops it silently. Naming the one vendor tree instead is both the larger cut (the component store is
+where the record count actually is) and the safer one.
+
+**§7.2's condition is met by `NtfsCollectionScope.Describe`**, which every walk emits unconditionally:
+it lists the volume root, each top-level directory present when the walk ran, and every `\Windows`
+subtree, verbatim — then states the excluded count, that the exclusion is a declared scope rather than
+a suppression rule, and how to reverse it. A whole-volume run says so in the same place, so the absence
+of narrowing is disclosed too.
+
+**Reversibility (§6.3 constraint 3):** `--all-filesystem-records`.
+
+**Unlocated records are kept**, never dropped, and counted apart — a record whose parent chain does not
+resolve cannot be shown to be out of scope, and dropping it would turn a resolver failure into missing
+evidence.
+
+**Side effect worth naming:** `$UsnJrnl` facts now carry a resolved `path`. They previously carried a
+parent MFT entry number and nothing else, so an examiner could not locate a journal record and no
+path-keyed rule could match one — the same gap `7abbbd5` closed for the two `$MFT` walks. The parent
+chain is resolved through the raw reader's existing entry index (new `WindowsRawVolumeReader.EntryIndex`),
+which comes from the `$MFT` parse that route already did for this volume, so it costs no second parse.

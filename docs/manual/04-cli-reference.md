@@ -71,6 +71,19 @@ Each is **off by default**. Each is disclosed in the footprint whether used or n
 | `--carve-free-space-only` | Restrict carving to free extents via the allocation map | **Requires `--carve-unallocated`.** Scans *less* — file slack, volume slack and partially-overwritten allocated regions are skipped. Falls back to the full surface (and says so) on GPT/NTFS/ext4/APFS |
 | `--recover-filevault-snapshots` | Mount a local Time Machine snapshot **read-only** and diff it | macOS. Runs **only** when the zero-footprint raw tier — which always runs first — recovered nothing. A reversible, non-disk-persistent mount-table mutation, fully disclosed. **Not** implied by `--lab` |
 
+### Opt-outs — collection scope and noise
+
+Each of these **widens** what is collected. The default in every case narrows to what evidences an
+actor's action, and every narrowing states its exact counts in the footprint log, so nothing is ever
+hidden silently.
+
+| Option | Effect | Default behaviour it turns off |
+|---|---|---|
+| `--all-filesystem-records` | Enumerate every record on the volume in the three NTFS walks (`$MFT` timeline, `$MFT` deleted-record walk, `$UsnJrnl`) | Gateway #24 §7 collection scope. On an **operating-system volume** (one carrying `\Windows\System32`) the walks collect everything except the `\Windows` vendor payload — component store, driver store, servicing and update caches — keeping the `\Windows` subtrees that record actions (`Prefetch`, `System32\config`, `System32\winevt`, `System32\Tasks`, `INF`, `appcompat`, `System32\sru`, `System32\spool`, `System32\wbem\Repository`, and the rest). A volume with **no** `\Windows\System32` is a data volume and is walked in full either way. The roots actually walked are listed verbatim in the footprint; a record whose path could not be resolved is always kept |
+| `--keep-servicing-artifacts` | Report Windows component-store artifacts (`.cat`/`.manifest`/`.mum`/`.mui`/`.cdf-ms`, and vendor component identities) in the three NTFS walks | Suppression by what the file provably **is**. Measured: 99.97% of the deleted-record walk, consuming its whole cap before it reached a user document |
+| `--all-event-ids` | Collect every record from every Windows event channel in the Lab tier | The high-value event-ID target set. Log-clearing (1102/104) and every finding-mapped ID are collected either way |
+| `--all-log-records` | Collect every line from the Linux journald, syslog and package-history walks | The actor-action target set, keyed on what **produced** the record — never on severity, because a kernel warning is high priority and evidence of nothing while `session opened for user root` is info-level and is what an investigation reads. The journal/audit tamper trail is kept unconditionally |
+
 ### Report volume
 
 | Option | Description |

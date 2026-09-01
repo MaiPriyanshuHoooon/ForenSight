@@ -122,9 +122,27 @@ for any mismatch. Use this — not the test suite — to accept any change to th
 
 ## 3. Next, in order
 
-### 3.1 Gateway #24 §7 implementation — the biggest remaining item
+### 3.1 Gateway #24 §7 implementation — BUILT 2026-09-02 (`782a50c`), NOT YET REAL-HOST VERIFIED
 
-The decision is recorded; **the code is not written.** Confirmed against the source, 2026-09-02:
+**Option A was built** — `ForenSight.Modules.Common.NtfsCollectionScope`, applied by all three walks.
+Details in `docs/gateways/triage-collection-scope.md` §7.5. Suite 1963/1963 green, which per §5 proves
+nothing: **the Windows VM was down when this was written, so no before/after has been measured.**
+
+**What still has to happen on the Windows VM**, and it is the whole verification:
+
+1. Re-run `-m all --lab` and read the footprint's `collection scope —` lines. They must name the volume
+   root, the actual top-level directories of `C:`, and every `\Windows` subtree, verbatim.
+2. Record the new fact counts for `File Activity Timeline`, `NTFS $MFT (Deleted)` and `NTFS $UsnJrnl`
+   against the 96,907 / 691 / (post-`9baabd6`) baseline, and the excluded count each walk reports.
+3. **Confirm the scope did not eat evidence.** Grep the new `facts.json` for the seeded artifacts under
+   `C:\Users\Priyanshu` — they must all still be there. A large drop that also loses a seeded file is
+   the failure mode, not a success.
+4. **Confirm `$UsnJrnl` facts now carry a resolved `path`.** They are newly path-resolved; a run where
+   every `path` is null means `EntryIndex` came back null and the walk silently widened to unlocated —
+   which the footprint does say, so read it.
+5. Sanity-check `--all-filesystem-records` restores the old counts.
+
+Confirmed against the source before the change, 2026-09-02:
 
 | Walk | What it iterates today | Measured on the Windows VM |
 |---|---|---|
@@ -145,7 +163,7 @@ parent chains, which currently means parsing the whole `$MFT` regardless. So "ta
 - **B — traverse `$INDEX_ROOT`/`$INDEX_ALLOCATION` from the root down to the targeted paths only.**
   Also cuts parse time and I/O. Large change: a new NTFS B-tree walker; EZ's library does not do this.
 
-**Do A first.** It satisfies the operator's requirement (no clutter, targeted collection, roots
+**A was done** (see above). It satisfies the operator's requirement (no clutter, targeted collection, roots
 enumerated in the report per §7.2). B is a performance optimisation — reach for it against a
 measurement, not on principle.
 
