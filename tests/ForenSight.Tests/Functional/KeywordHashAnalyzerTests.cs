@@ -371,6 +371,51 @@ public sealed class KeywordHashAnalyzerTests
         Assert.Null(liveFinding.Fields["sourceRecoveredFrom"]);
     }
 
+    /// <summary>Measured on a real Ubuntu host 2026-09-02: 5,889 of the scan's 5,905
+    /// <c>pii:IpAddress</c> findings were the SAME address, recurring once per journald
+    /// authentication record. PII findings are cap-exempt (Medium/High + ThreatAnomaly), so those
+    /// rows could not be trimmed by any downstream control — they bury the genuine hit. Repeats of
+    /// one value in one place collapse to one finding carrying the count; a value seen somewhere
+    /// ELSE still gets its own finding, because that is a different fact about the evidence.</summary>
+    [Fact]
+    public async Task AnalyzeAsync_collapses_repeats_of_one_value_in_one_place_but_never_across_places()
+    {
+        using var emptySidecar = new TempDirectory();
+        var repeated = new List<Fact>();
+        for (var i = 0; i < 50; i++)
+            repeated.Add(new("linux.artifacts", "Auth / Logons (journald)", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["source_file"] = "/var/log/journal/x",
+                    ["message"] = $"seq {i}: Accepted publickey for root from 203.0.113.44 port 22",
+                }));
+        // Same value, a different artifact and path — a separate finding, never folded in.
+        repeated.Add(new("linux.artifacts", "Auth/Sudo Log", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["source_file"] = "/var/log/auth.log",
+                ["message"] = "sudo: session opened from 203.0.113.44",
+            }));
+
+        var context = new AnalysisContext
+        {
+            Facts = repeated,
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            SidecarBaseDirectory = emptySidecar.Path,
+        };
+
+        var findings = await new KeywordHashAnalyzerModule().AnalyzeAsync(context, CancellationToken.None);
+        var ipHits = findings.Where(f => f.Fields.GetValueOrDefault("matchKind") == "pii:IpAddress").ToList();
+
+        Assert.Equal(2, ipHits.Count);
+        var journal = Assert.Single(ipHits, f => f.Fields["sourceSubArtifact"] == "Auth / Logons (journald)");
+        Assert.Equal("50", journal.Fields["occurrenceCount"]);
+        var sudo = Assert.Single(ipHits, f => f.Fields["sourceSubArtifact"] == "Auth/Sudo Log");
+        // Seen once, so no count at all — its presence must always mean "this repeated".
+        Assert.False(sudo.Fields.ContainsKey("occurrenceCount"));
+    }
+
     [Fact]
     public async Task AnalyzeAsync_returns_empty_and_never_throws_when_no_sidecar_data_is_provisioned()
     {

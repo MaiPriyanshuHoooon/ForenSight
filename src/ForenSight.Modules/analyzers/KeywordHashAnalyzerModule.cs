@@ -103,6 +103,10 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         var piiExemptFieldsSkipped = 0;
         var guidFragmentsSkipped = 0;
         var vendorAddressesSkipped = 0;
+        // One PII finding per distinct VALUE per place it was found, carrying how many times it
+        // occurred there — see CoalescePiiFindings for why. index into `findings`, plus the count.
+        var piiFirstIndex = new Dictionary<PiiOccurrence, int>();
+        var piiOccurrences = new Dictionary<PiiOccurrence, int>();
 
         foreach (var fact in context.Facts)
         {
@@ -140,7 +144,21 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     foreach (var hit in piiHits)
                     {
                         var severity = hit.ChecksumValid || CredentialKinds.Contains(hit.Kind) ? Severity.High : Severity.Medium;
-                        findings.Add(BuildPiiFinding(fact, fieldName, hit, value, severity));
+                        var occurrence = new PiiOccurrence(
+                            $"pii:{hit.Kind}", hit.MatchedValue, fact.ModuleId, fact.SubArtifact,
+                            SourcePath(fact), fieldName);
+                        if (piiFirstIndex.TryGetValue(occurrence, out var already))
+                        {
+                            piiOccurrences[occurrence]++;
+                            // Not a finding of its own: the same value, in the same field of the same
+                            // artifact at the same path. The count on the first one carries it.
+                        }
+                        else
+                        {
+                            piiFirstIndex[occurrence] = findings.Count;
+                            piiOccurrences[occurrence] = 1;
+                            findings.Add(BuildPiiFinding(fact, fieldName, hit, value, severity));
+                        }
 
                         // A detected wallet address says a wallet exists. Whether it is one we are
                         // looking for is a different question, and only a watchlist answers it.
@@ -195,6 +213,8 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             if (newHits > 0)
                 context.Progress.ReportHits(newHits);
         }
+
+        CoalescePiiFindings(findings, piiFirstIndex, piiOccurrences, context);
 
         // ---- crypto address chain labelling + sanctioned/known-bad watchlist ------------------
         // Runs whether or not a watchlist is loaded: the CHAIN label is useful on its own (an
@@ -440,6 +460,62 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         },
         _ => CryptoWatchlist.ChainOf(hit.Kind, hit.MatchedValue),
     };
+
+    /// <summary>One PII value in one place: the same value, kind, field, artifact and path. Two hits
+    /// sharing this are the same finding seen twice, not two findings.</summary>
+    private readonly record struct PiiOccurrence(
+        string MatchKind, string MatchedValue, string ModuleId, string SubArtifact, string? Path, string FieldName);
+
+    /// <summary>Stamp each PII finding with how many times its value actually occurred where it was
+    /// found, and disclose the collapse.
+    ///
+    /// WHY THIS EXISTS, measured on a real Ubuntu host 2026-09-02: 5,905 of the scan's 5,914 PII
+    /// findings were <c>pii:IpAddress</c>, and 5,889 of those were the SAME address —
+    /// 172.16.247.1, the examiner's own SSH client — recurring once per sshd/sudo/logind journal
+    /// record. Five distinct IP values produced 5,905 Medium-severity findings. PII findings carry
+    /// Medium/High severity and ThreatAnomaly classification, which makes them EXEMPT from the
+    /// report cap by design (Gateway #19 §4 Option C layer 3: a finding can never be trimmed out of
+    /// the exhibit) — so those 5,905 rows could not be trimmed by any downstream control, and they
+    /// bury the genuine hit, the exact harm the gateway's false-positive discipline exists to prevent.
+    ///
+    /// This is NOT a dismissal rule and meets no §6.3 test, because nothing is dismissed: every
+    /// distinct value, in every field of every artifact at every path where it was seen, still
+    /// produces its own finding. Only the repetitions of an identical value in an identical place
+    /// collapse, and the collapse is stated on the finding itself as <c>occurrenceCount</c>. An
+    /// examiner reading "172.16.247.1, 4,057 occurrences in System Journal (journald)" learns
+    /// strictly more than one reading 4,057 identical rows.
+    ///
+    /// The count is left OFF a finding that occurred once, so its presence always means "this
+    /// repeated" rather than being read as a tally that happens to be 1.</summary>
+    private void CoalescePiiFindings(
+        List<Fact> findings, Dictionary<PiiOccurrence, int> firstIndex,
+        Dictionary<PiiOccurrence, int> occurrences, AnalysisContext context)
+    {
+        var collapsed = 0;
+        foreach (var (occurrence, index) in firstIndex)
+        {
+            var count = occurrences[occurrence];
+            if (count <= 1)
+                continue;
+            collapsed += count - 1;
+            var fields = new Dictionary<string, string?>(findings[index].Fields)
+            {
+                ["occurrenceCount"] = count.ToString(CultureInfo.InvariantCulture),
+            };
+            findings[index] = findings[index] with { Fields = fields };
+        }
+
+        if (collapsed > 0)
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"PII Hit: {firstIndex.Count:N0} finding(s) reported for {firstIndex.Count + collapsed:N0} " +
+                $"total match(es) — {collapsed:N0} were REPEAT occurrences of a value already reported for the " +
+                "same field, artifact and path, and are carried as an 'occurrenceCount' on that one finding " +
+                "rather than as rows of their own. Nothing is dismissed: every distinct value, and every " +
+                "distinct place it was found, still has its own finding. Measured cause on a real host: a " +
+                "single source IP recurring once per journald authentication record produced thousands of " +
+                "identical Medium-severity findings, which are cap-exempt and so could not be trimmed " +
+                "downstream.");
+    }
 
     private Fact BuildPiiFinding(Fact source, string fieldName, PiiHit hit, string sourceText, Severity severity) =>
         new(Id, "PII Hit", FactClassification.ThreatAnomaly,
