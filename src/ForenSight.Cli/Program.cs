@@ -32,6 +32,45 @@ listCommand.SetAction(_ =>
 });
 root.Subcommands.Add(listCommand);
 
+// ---- triage verify-raw-dev -------------------------------------------------------------
+// DEV/LAB verification, not a collection surface: the Real-Host Verification Gate's oracle for the
+// raw NTFS route. Reads every file in a directory BOTH ways (raw volume + standard file API) and
+// compares SHA-256, so LZNT1 decompression of compressed $DATA is proven against the OS's own bytes
+// on the files where both routes work, rather than merely "returning something". Writes nothing.
+var verifyDirOption = new Option<string>("--dir") { Description = "Directory whose files to read both ways (e.g. C:\\Windows\\System32\\winevt\\Logs).", Required = true };
+var verifyPatternOption = new Option<string>("--pattern") { Description = "Filename pattern.", DefaultValueFactory = _ => "*" };
+var verifyFootprintOption = new Option<bool>("--footprint") { Description = "Also print the raw reader's footprint disclosures, which name the reason for every refusal." };
+var verifyCommand = new Command("verify-raw-dev", "DEV/LAB: read a directory's files by BOTH the raw-volume and file-API routes and compare SHA-256.");
+foreach (var o in new Option[] { verifyDirOption, verifyPatternOption, verifyFootprintOption })
+    verifyCommand.Options.Add(o);
+verifyCommand.SetAction(parseResult =>
+{
+    var dir = parseResult.GetValue(verifyDirOption)!;
+    if (!Directory.Exists(dir))
+    {
+        Console.Error.WriteLine($"No such directory: {dir}");
+        return 1;
+    }
+
+    var (files, footprint) = ForenSight.Modules.Windows.RawRouteVerification.Run(dir, parseResult.GetValue(verifyPatternOption)!);
+    foreach (var f in files)
+    {
+        Console.WriteLine($"{Path.GetFileName(f.Path),-52} {f.Bytes,12:N0}  raw={f.RawSha256?[..16] ?? "-",-16} api={f.ApiSha256?[..16] ?? "-",-16} {f.Verdict}");
+        if (f.Layout is not null && parseResult.GetValue(verifyFootprintOption))
+            Console.WriteLine($"      layout: {f.Layout}");
+    }
+
+    if (parseResult.GetValue(verifyFootprintOption))
+        foreach (var e in footprint)
+            Console.WriteLine($"  [footprint] {e.Detail}");
+
+    var counts = files.GroupBy(f => f.Verdict.Split(new[] { ' ' }, 2)[0]).OrderBy(g => g.Key);
+    Console.WriteLine($"\n{files.Count} file(s): {string.Join(", ", counts.Select(g => $"{g.Key}={g.Count()}"))}");
+    // A DIFFER is the one outcome that means the raw route produced WRONG bytes — fail loudly.
+    return files.Any(f => f.Verdict.StartsWith("DIFFER", StringComparison.Ordinal)) ? 1 : 0;
+});
+root.Subcommands.Add(verifyCommand);
+
 // ---- triage scan ----------------------------------------------------------------------
 var moduleOption = new Option<string?>("--module", "-m")
 {

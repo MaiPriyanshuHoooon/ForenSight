@@ -74,6 +74,9 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     // their own — only the base record does).
     private Dictionary<uint, FileRecord>? _entryIndex;
 
+    // The 16-cluster compression-unit assumption is disclosed once per scan, not once per artifact.
+    private bool _compressionUnitDisclosed;
+
     private WindowsRawVolumeReader(FileStream volume, NtfsBootSector geometry, string volumePath)
     {
         _volume = volume;
@@ -188,7 +191,8 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             return null;
         // $MFT's own length isn't known independently of its record; the run total IS its allocated
         // size, which is what a record walker wants.
-        return OpenRunStream(runs, length: long.MaxValue);
+        // $MFT is fully initialized by definition — every record it covers has been written.
+        return OpenRunStream(runs, length: long.MaxValue, initializedLength: long.MaxValue);
     }
 
     /// <summary>
@@ -219,19 +223,17 @@ internal sealed class WindowsRawVolumeReader : IDisposable
 
         // $ATTRIBUTE_LIST means this file's attributes are spread over MULTIPLE FILE records, and
         // MFT.Mft does NOT merge extension records into the base record — it exposes only
-        // GetDirectoryContents/GetFullParentPath. So the $DATA visible here would hold just the
-        // FIRST fragment's cluster runs while its ActualSize reports the WHOLE file. Reassembling
-        // that yields a silently TRUNCATED body presented as complete, which is worse than falling
-        // back — and it is exactly the shape of a large fragmented SOFTWARE/SYSTEM hive, i.e. the
-        // primary phase-1a target. Refuse before we can be fooled.
+        // GetDirectoryContents/GetFullParentPath. So the $DATA visible HERE would hold just the FIRST
+        // fragment's cluster runs while its ActualSize reports the WHOLE file, and reassembling that
+        // yields a silently TRUNCATED body presented as complete. This used to refuse outright rather
+        // than be fooled; it now takes the multi-fragment route instead, which is the same machinery
+        // $UsnJrnl:$J already needed — it follows the list, merges the fragments, and still refuses on
+        // a VCN gap. Refusing cost more than it protected: on a real host (2026-09-02) it was why
+        // Security.evtx, Windows PowerShell.evtx and Microsoft-Windows-PowerShell%4Operational.evtx
+        // had NO raw route at all, and being OS-locked they had no file-API route either — the three
+        // highest-value channels in the event log, empty by both routes.
         if (record.Attributes.Any(a => a.AttributeType == AttributeType.AttributeList))
-        {
-            RecordFallback(moduleId, context, windowsAbsolutePath,
-                "its $MFT record uses an $ATTRIBUTE_LIST (its attributes span multiple FILE records). " +
-                "The parser exposes only the base record, so the raw route could reassemble at most the " +
-                "first fragment and would report it as the whole file");
-            return null;
-        }
+            return TryReadViaAttributeList(moduleId, context, windowsAbsolutePath);
 
         // The unnamed $DATA stream is the file body; named streams are ADS and not what was asked for.
         var data = record.Attributes.OfType<Data>().FirstOrDefault(a => string.IsNullOrEmpty(a.Name));
@@ -254,16 +256,20 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             return null;
         }
 
-        // Compressed/sparse/encrypted $DATA needs NTFS decompression or EFS keys that raw cluster
-        // reassembly does not do. Refusing is mandatory: reassembling the runs anyway would hand the
-        // caller plausible-looking WRONG bytes, which is worse than falling back. (EZ's DataRun drops
-        // the sparse marker — a sparse run arrives as offset 0 — so the attribute flag is the only
+        // Compressed $DATA is DECODED below (see ReadCompressed) rather than refused — that refusal is
+        // what left 135 OS-locked *.evtx, Security/System/Application among them, with no route at all.
+        // Everything else still refuses: EFS needs keys, and a Sparse-without-Compressed shape has not
+        // been verified here. Exact equality, so a mixed flag set (Compressed|Encrypted) falls out to
+        // the refusal. Reassembling the runs of any of these anyway would hand the caller
+        // plausible-looking WRONG bytes, which is worse than falling back. (EZ's DataRun drops the
+        // sparse marker — a sparse run arrives as offset 0 — so the attribute flag is the only
         // reliable signal, and it is checked BEFORE the runs are accumulated.)
-        if (data.AttributeDataFlag != 0)
+        var isCompressed = data.AttributeDataFlag == AttributeDataFlag.Compressed;
+        if (data.AttributeDataFlag != 0 && !isCompressed)
         {
             RecordFallback(moduleId, context, windowsAbsolutePath,
-                $"its $DATA is {data.AttributeDataFlag} — raw cluster reassembly does not decompress, " +
-                "de-sparse or decrypt, and returning the raw clusters would be silently wrong");
+                $"its $DATA is {data.AttributeDataFlag} — raw cluster reassembly does not de-sparse or " +
+                "decrypt, and returning the raw clusters would be silently wrong");
             return null;
         }
 
@@ -288,8 +294,8 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         }
 
         // Accumulate to absolute LCNs before handing them to the run stream (see AccumulateRuns).
-        // Inert here: the AttributeDataFlag check above already refused Sparse, so a zero-delta run
-        // — AccumulateRuns' sparse signal — cannot legitimately occur in this non-sparse attribute.
+        // For an uncompressed attribute a zero-delta run — AccumulateRuns' sparse signal — cannot
+        // legitimately occur; for a compressed one it is exactly how a unit's tail padding arrives.
         var runs = AccumulateRuns(nonResident.DataRuns);
         if (runs.Count == 0)
         {
@@ -299,7 +305,10 @@ internal sealed class WindowsRawVolumeReader : IDisposable
 
         try
         {
-            using var stream = OpenRunStream(runs, actualSize);
+            if (isCompressed)
+                return ReadCompressed(moduleId, context, windowsAbsolutePath, runs, actualSize, (long)nonResident.InitializedSize);
+
+            using var stream = OpenRunStream(runs, actualSize, (long)nonResident.InitializedSize);
 
             // COVERAGE CHECK — the contract's load-bearing assertion. RunStream.Length is
             // min(actualSize, bytes the runs actually cover), and the ctor drops runs that fail its
@@ -330,6 +339,48 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         {
             RecordFallback(moduleId, context, windowsAbsolutePath,
                 $"reading its clusters off the raw volume failed ({ex.GetType().Name}: {ex.Message})");
+            return null;
+        }
+    }
+
+    /// <summary>Read the body of a file whose attributes span extension FILE records. The unnamed
+    /// $DATA is simply the stream whose name is empty, so this delegates to
+    /// <see cref="OpenNamedStream"/> — the $ATTRIBUTE_LIST-following resolver already built and
+    /// real-host-verified for <c>$UsnJrnl:$J</c> — rather than growing a second copy of it.</summary>
+    private byte[]? TryReadViaAttributeList(string moduleId, CollectionContext context, string windowsAbsolutePath)
+    {
+        var handle = OpenNamedStream(moduleId, context, windowsAbsolutePath, streamName: string.Empty);
+        if (handle is null)
+            return null; // already disclosed by OpenNamedStream
+
+        using var stream = handle.Value.Stream;
+        if (stream.Length > MaxFileBytes)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                $"its multi-record $DATA reassembles to {stream.Length:N0} bytes, over the " +
+                $"{MaxFileBytes / (1024 * 1024)}MB raw-read cap");
+            return null;
+        }
+
+        try
+        {
+            var body = BoundedFileReader.ReadAllBytesCapped(stream, MaxFileBytes);
+            // Same backstop as the single-record path: a short volume read must not masquerade as a
+            // complete file. OpenNamedStream already checked the runs against the declared size.
+            if (body.LongLength != stream.Length)
+            {
+                RecordFallback(moduleId, context, windowsAbsolutePath,
+                    $"the raw read of its multi-record $DATA returned {body.Length:N0} bytes where its " +
+                    $"cluster runs cover {stream.Length:N0}");
+                return null;
+            }
+            return body;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                $"reading its multi-record $DATA off the raw volume failed ({ex.GetType().Name}: {ex.Message})");
             return null;
         }
     }
@@ -380,32 +431,46 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         if (fragments.Count == 1 && fragments[0].ResidentData is { Data: { } resident })
             return new NamedStreamHandle(new MemoryStream(resident, writable: false), FirstNonSparseOffset: 0);
 
-        const AttributeDataFlag Disallowed = AttributeDataFlag.Compressed | AttributeDataFlag.Encrypted;
         var tuples = new List<(ulong StartVcn, ulong EndVcn, IReadOnlyList<DataRun> DataRuns)>(fragments.Count);
         long actualSize = 0;
+        long initializedSize = 0;
+        var anyCompressed = false;
         foreach (var frag in fragments.OrderBy(f => f.NonResidentData?.StartingVirtualClusterNumber ?? 0))
         {
-            // Compressed/Encrypted still refused outright — raw cluster math cannot undo either.
-            // Sparse is now allowed: AccumulateRuns marks it and RunStream zero-fills it below.
-            if ((frag.AttributeDataFlag & Disallowed) != 0)
+            // Encrypted still refused outright — raw cluster math cannot undo EFS. Sparse is allowed
+            // (AccumulateRuns marks it and RunStream zero-fills it below) and so is Compressed, which
+            // is decoded in full below rather than streamed.
+            if ((frag.AttributeDataFlag & AttributeDataFlag.Encrypted) != 0)
             {
                 RecordFallback(moduleId, context, windowsAbsolutePath,
-                    $"its '{streamName}' stream is {frag.AttributeDataFlag} — raw cluster reassembly does " +
-                    "not decompress or decrypt, and returning the raw clusters would be silently wrong");
+                    $"its {StreamLabel(streamName)} stream is {frag.AttributeDataFlag} — raw cluster reassembly does " +
+                    "not decrypt, and returning the raw clusters would be silently wrong");
                 return null;
             }
+            anyCompressed |= (frag.AttributeDataFlag & AttributeDataFlag.Compressed) != 0;
 
             var nonResident = frag.NonResidentData;
             if (nonResident is null)
             {
                 RecordFallback(moduleId, context, windowsAbsolutePath,
-                    $"its '{streamName}' stream mixes a resident fragment with non-resident ones — raw " +
+                    $"its {StreamLabel(streamName)} stream mixes a resident fragment with non-resident ones — raw " +
                     "reassembly across extension records does not handle that");
                 return null;
             }
 
             tuples.Add((nonResident.StartingVirtualClusterNumber, nonResident.EndingVirtualClusterNumber, nonResident.DataRuns));
-            actualSize = (long)nonResident.ActualSize;
+
+            // NTFS records ActualSize/AllocatedSize/InitializedSize ONLY in the attribute instance
+            // that starts at VCN 0; every extension fragment carries zero there. Taking the last
+            // fragment's value therefore declared a 0-byte stream for any genuinely multi-fragment
+            // $DATA — on a real host (2026-09-02) that was Windows PowerShell.evtx (492 cluster runs)
+            // and Microsoft-Windows-PowerShell%4Operational.evtx (485), both refused as unreadable.
+            // Fragments are ordered by StartVcn and MergeOrderedFragments requires the first at 0.
+            if (nonResident.StartingVirtualClusterNumber == 0)
+            {
+                actualSize = (long)nonResident.ActualSize;
+                initializedSize = (long)nonResident.InitializedSize;
+            }
         }
 
         var merged = MergeOrderedFragments(tuples, out var gapAtExpectedVcn);
@@ -416,23 +481,51 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             // $ATTRIBUTE_LIST simply doesn't list), and splicing across it would fabricate a spliced-
             // together stream that never existed on disk. Refuse rather than guess.
             RecordFallback(moduleId, context, windowsAbsolutePath,
-                $"its '{streamName}' stream's fragments are not contiguous in VCN space (expected the " +
+                $"its {StreamLabel(streamName)} stream's fragments are not contiguous in VCN space (expected the " +
                 $"next fragment to start at VCN {gapAtExpectedVcn}) — refusing rather than splice a gap");
             return null;
         }
 
         if (actualSize < 0)
         {
-            RecordFallback(moduleId, context, windowsAbsolutePath, $"its '{streamName}' stream declares a negative size");
+            RecordFallback(moduleId, context, windowsAbsolutePath, $"its {StreamLabel(streamName)} stream declares a negative size");
             return null;
         }
         if (merged.Count == 0)
         {
-            RecordFallback(moduleId, context, windowsAbsolutePath, $"its '{streamName}' stream's cluster-run list is empty or corrupt");
+            RecordFallback(moduleId, context, windowsAbsolutePath, $"its {StreamLabel(streamName)} stream's cluster-run list is empty or corrupt");
             return null;
         }
 
-        var stream = OpenRunStream(merged, actualSize);
+        // A compressed named stream is decoded whole into memory instead of streamed: LZNT1 is a
+        // unit-at-a-time codec, and the only named stream this suite reads ($UsnJrnl:$J) is sparse,
+        // never compressed — so the bounded in-memory decode is all this shape has to carry.
+        if (anyCompressed)
+        {
+            if (actualSize > MaxFileBytes)
+            {
+                RecordFallback(moduleId, context, windowsAbsolutePath,
+                    $"its {StreamLabel(streamName)} stream is Compressed and declares {actualSize:N0} bytes, over the " +
+                    $"{MaxFileBytes / (1024 * 1024)}MB raw-read cap — decompression needs the whole stream " +
+                    "in memory, so it is refused rather than allocated");
+                return null;
+            }
+            try
+            {
+                var plain = ReadCompressed(moduleId, context, windowsAbsolutePath, merged, actualSize, initializedSize);
+                return plain is null ? null : new NamedStreamHandle(new MemoryStream(plain, writable: false), 0);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                RecordFallback(moduleId, context, windowsAbsolutePath,
+                    $"reading its compressed {StreamLabel(streamName)} clusters off the raw volume failed " +
+                    $"({ex.GetType().Name}: {ex.Message})");
+                return null;
+            }
+        }
+
+        var stream = OpenRunStream(merged, actualSize, initializedSize);
         // Same coverage-check contract as TryReadFile, adapted to the MERGED list: the runs must cover
         // the WHOLE declared size across every fragment, or this would silently hand back a truncated
         // stream indistinguishable from a complete one.
@@ -440,7 +533,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         {
             stream.Dispose();
             RecordFallback(moduleId, context, windowsAbsolutePath,
-                $"its '{streamName}' stream's cluster runs cover only {stream.Length:N0} of the {actualSize:N0} " +
+                $"its {StreamLabel(streamName)} stream's cluster runs cover only {stream.Length:N0} of the {actualSize:N0} " +
                 "declared bytes — the raw route can only produce a TRUNCATED body");
             return null;
         }
@@ -469,10 +562,10 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         var attributeList = record.Attributes.OfType<AttributeList>().FirstOrDefault();
         if (attributeList is null)
         {
-            var data = record.Attributes.OfType<Data>().FirstOrDefault(a => string.Equals(a.Name, streamName, StringComparison.Ordinal));
+            var data = record.Attributes.OfType<Data>().FirstOrDefault(a => string.Equals(a.Name ?? string.Empty, streamName, StringComparison.Ordinal));
             if (data is null)
             {
-                RecordFallback(moduleId, context, windowsAbsolutePath, $"its $MFT record carries no named '{streamName}' data stream");
+                RecordFallback(moduleId, context, windowsAbsolutePath, $"its $MFT record carries no {StreamLabel(streamName)} data stream");
                 return null;
             }
             return new List<Data> { data };
@@ -517,7 +610,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         {
             var namesSeen = entries.Select(e => string.IsNullOrEmpty(e.Name) ? "(unnamed)" : e.Name).Distinct().ToList();
             RecordFallback(moduleId, context, windowsAbsolutePath,
-                $"its $ATTRIBUTE_LIST carries no '{streamName}' stream entries — the HAND-PARSED list " +
+                $"its $ATTRIBUTE_LIST carries no {StreamLabel(streamName)} stream entries — the HAND-PARSED list " +
                 $"parsed to {entries.Count} entr{(entries.Count == 1 ? "y" : "ies")} naming " +
                 $"[{string.Join(", ", namesSeen)}], and the list attribute itself is " +
                 $"{(resident ? "RESIDENT" : "NON-RESIDENT")} (declared content length {declaredContentLength:N0} bytes)");
@@ -541,7 +634,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             if (info.EntryInfo is not { } entryInfo)
             {
                 RecordFallback(moduleId, context, windowsAbsolutePath,
-                    $"its $ATTRIBUTE_LIST names a '{streamName}' entry with no entry-info to resolve it by");
+                    $"its $ATTRIBUTE_LIST names a {StreamLabel(streamName)} entry with no entry-info to resolve it by");
                 return null;
             }
             entryNumbers.Add(entryInfo.MftEntryNumber);
@@ -554,7 +647,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             var seen = attributeList.AttributeInformations
                 .Select(i => string.IsNullOrEmpty(i.Name) ? "(unnamed)" : i.Name).Distinct().ToList();
             RecordFallback(moduleId, context, windowsAbsolutePath,
-                $"its $ATTRIBUTE_LIST carries no '{streamName}' stream entries — the EZ-decoded list " +
+                $"its $ATTRIBUTE_LIST carries no {StreamLabel(streamName)} stream entries — the EZ-decoded list " +
                 $"parsed to {attributeList.AttributeInformations.Count} entr(ies) naming [{string.Join(", ", seen)}], " +
                 $"and the list attribute itself is {(attributeList.IsResident ? "RESIDENT" : "NON-RESIDENT")} " +
                 $"(declared content length {attributeList.AttributeContentLength:N0} bytes). A hand-parse of the " +
@@ -590,15 +683,15 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             if (!_entryIndex.TryGetValue(entryNumber, out var extRecord))
             {
                 RecordFallback(moduleId, context, windowsAbsolutePath,
-                    $"its $ATTRIBUTE_LIST references FILE record {entryNumber} for the '{streamName}' " +
+                    $"its $ATTRIBUTE_LIST references FILE record {entryNumber} for the {StreamLabel(streamName)} " +
                     "stream, which was not found in this volume's $MFT");
                 return null;
             }
-            var extData = extRecord.Attributes.OfType<Data>().FirstOrDefault(a => string.Equals(a.Name, streamName, StringComparison.Ordinal));
+            var extData = extRecord.Attributes.OfType<Data>().FirstOrDefault(a => string.Equals(a.Name ?? string.Empty, streamName, StringComparison.Ordinal));
             if (extData is null)
             {
                 RecordFallback(moduleId, context, windowsAbsolutePath,
-                    $"its $ATTRIBUTE_LIST references FILE record {entryNumber} for the '{streamName}' " +
+                    $"its $ATTRIBUTE_LIST references FILE record {entryNumber} for the {StreamLabel(streamName)} " +
                     "stream, but that record carries no such data attribute");
                 return null;
             }
@@ -973,6 +1066,11 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// <summary>Disclose that one specific artifact could NOT be read by the raw route, naming it, so
     /// the report shows exactly which evidence came via the disclosed standard-API fallback. A null
     /// return is a fallback signal, never a silent skip.</summary>
+    /// <summary>How a stream names itself in a disclosure: a named ADS by its own name, the unnamed
+    /// $DATA (the file body) by what an examiner would call it rather than as an empty quote.</summary>
+    private static string StreamLabel(string streamName) =>
+        streamName.Length == 0 ? "unnamed $DATA" : $"'{streamName}'";
+
     private static void RecordFallback(string moduleId, CollectionContext context, string path, string reason) =>
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Raw-volume reader: '{path}' was NOT read by the raw route — {reason}. The caller reads " +
@@ -993,13 +1091,205 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         return parsed?.DataRuns is { Count: > 0 } runs ? runs : null;
     }
 
+    // ---- compressed $DATA ------------------------------------------------------------------------
+
+    /// <summary>
+    /// Clusters per NTFS compression unit. The real value is <c>2^CompressionUnitSize</c> from the
+    /// non-resident attribute header, which EZ's <c>MFT</c> package does not expose (confirmed against
+    /// 2026.5.1 — no such getter), and whose raw bytes it does not retain either. 16 is ASSUMED, and
+    /// that assumption is disclosed in the footprint on every scan that decodes a compressed file:
+    /// NTFS refuses to enable compression on a volume with clusters larger than 4 KiB and writes
+    /// <c>CompressionUnitSize == 4</c> on every volume where it does, so 16 clusters / 64 KiB is the
+    /// only value shipping NTFS produces. It is also STRUCTURALLY CHECKED rather than trusted:
+    /// <see cref="PlanCompressionUnits"/> refuses a layout whose holes are not unit tails, and
+    /// <see cref="Lznt1.Decompress"/> refuses a malformed chunk stream, so a wrong window fails loudly
+    /// instead of yielding plausible-looking wrong bytes.
+    /// </summary>
+    private const int CompressionUnitClusters = 16;
+
+    /// <summary>One compression unit's decode instructions, in the file's own byte coordinates.</summary>
+    /// <param name="Offset">Where the unit starts — the same value in VCN space and in plaintext.</param>
+    /// <param name="PresentBytes">Allocated bytes at <paramref name="Offset"/>; 0 means the whole unit
+    /// is a hole and its plaintext is zeros.</param>
+    /// <param name="PlainBytes">The unit's plaintext length, clipped to the file's real size.</param>
+    /// <param name="Stored">True when the unit is fully allocated, i.e. NTFS found it incompressible
+    /// and stored it verbatim; false when its allocated prefix is an LZNT1 stream.</param>
+    internal readonly record struct CompressionUnit(long Offset, int PresentBytes, int PlainBytes, bool Stored);
+
+    /// <summary>
+    /// Turn a compressed $DATA's cluster runs into a per-unit decode plan, or null if the runs do not
+    /// describe a file this route can decode. Pure function over plain tuples — no volume handle and
+    /// no EZ types — so the geometry math, which is where this gets silently wrong, is unit-testable.
+    /// </summary>
+    /// <remarks>
+    /// NTFS compresses in fixed <see cref="CompressionUnitClusters"/>-cluster windows of the VCN
+    /// space. Within one window the allocated clusters come FIRST and the saved space is left as a
+    /// hole at the tail, so the shape of a unit is readable off the run list alone: all clusters
+    /// allocated means stored verbatim, none means a hole, a prefix means LZNT1. An allocated cluster
+    /// AFTER a hole inside a unit cannot happen at the right window size, so it is the tripwire that
+    /// the assumed geometry does not describe this file — refuse rather than decode at the wrong
+    /// alignment.
+    /// </remarks>
+    internal static List<CompressionUnit>? PlanCompressionUnits(
+        IReadOnlyList<(long LengthClusters, long StartLcn)> runs, int clusterSize, long actualSize,
+        long initializedSize = long.MaxValue)
+    {
+        if (clusterSize <= 0 || clusterSize > 4096 || actualSize <= 0)
+            return null;
+
+        // One flag per VCN. Bounded by the same cap TryReadFile already applied to actualSize, plus
+        // one unit of unit-alignment padding, so a corrupt run list cannot balloon this.
+        var maxClusters = MaxFileBytes / clusterSize + CompressionUnitClusters;
+        var allocated = new List<bool>();
+        foreach (var (lengthClusters, startLcn) in runs)
+        {
+            if (lengthClusters <= 0 || allocated.Count + lengthClusters > maxClusters)
+                return null;
+            for (long i = 0; i < lengthClusters; i++)
+                allocated.Add(startLcn >= 0);
+        }
+
+        // Same coverage contract as the uncompressed path: runs that do not span the declared size can
+        // only produce a truncated body indistinguishable from a complete one.
+        if ((long)allocated.Count * clusterSize < actualSize)
+            return null;
+
+        var plan = new List<CompressionUnit>();
+        for (var first = 0; first < allocated.Count; first += CompressionUnitClusters)
+        {
+            var offset = (long)first * clusterSize;
+            if (offset >= actualSize || offset >= initializedSize)
+                break; // padded past the file's real data, or past what was ever written (reads as zeros)
+
+            var unitClusters = Math.Min(CompressionUnitClusters, allocated.Count - first);
+            var present = 0;
+            while (present < unitClusters && allocated[first + present])
+                present++;
+            for (var i = present; i < unitClusters; i++)
+                if (allocated[first + i])
+                    return null; // allocated cluster after a hole — the assumed unit geometry is wrong
+
+            // A unit is stored VERBATIM only when ALL of its clusters are allocated — NTFS writes the
+            // compressed form whenever it fits in fewer than the unit's clusters, which includes a
+            // final one-cluster tail that saves nothing. Real-host bytes settled this (2026-09-02):
+            // the tail cluster of Microsoft-Windows-MF-MediaFoundation%4MF_DeviceProxy.evtx begins
+            // 0x36 0xB5 — an LZNT1 chunk header (compressed, body 1,335 bytes) whose first literals
+            // are exactly the plaintext the file API returns. Treating a partial unit as stored
+            // because its clusters could hold the plaintext returns that header AS content.
+            plan.Add(new CompressionUnit(offset, present * clusterSize,
+                (int)Math.Min((long)CompressionUnitClusters * clusterSize, actualSize - offset),
+                Stored: present == unitClusters));
+        }
+        return plan;
+    }
+
+    /// <summary>DIAGNOSTIC ONLY: the cluster runs and decode plan this reader derives for a file's
+    /// unnamed $DATA, as text. Reads nothing off the volume beyond the $MFT parse the path index
+    /// already did — it exists so a byte mismatch found by the verification oracle can be traced to
+    /// the compression unit that produced it instead of guessed at.</summary>
+    internal string ExplainCompression(string moduleId, CollectionContext context, string windowsAbsolutePath)
+    {
+        var index = PathIndex(moduleId, context);
+        var key = NormalizePath(windowsAbsolutePath);
+        if (index is null || key is null || !index.TryGetValue(key, out var record))
+            return "no $MFT record resolves to that path";
+
+        var data = record.Attributes.OfType<Data>().FirstOrDefault(a => string.IsNullOrEmpty(a.Name));
+        if (data?.NonResidentData is not { } nonResident)
+            return "no non-resident unnamed $DATA";
+
+        var runs = AccumulateRuns(nonResident.DataRuns);
+        var actualSize = (long)nonResident.ActualSize;
+        var plan = PlanCompressionUnits(runs, (int)_geometry.BytesPerCluster, actualSize, (long)nonResident.InitializedSize);
+        var runText = string.Join(" ", runs.Select(r => r.StartLcn < 0 ? $"{r.LengthClusters}@sparse" : $"{r.LengthClusters}@{r.StartLcn}"));
+        var planText = plan is null
+            ? "PLAN=REFUSED"
+            : string.Join(" ", plan.Select(u => $"[{u.Offset}:{(u.PresentBytes == 0 ? "hole" : u.Stored ? "stored" : "lznt1")}:{u.PresentBytes}->{u.PlainBytes}]"));
+        return $"flag={data.AttributeDataFlag} actualSize={actualSize:N0} init={nonResident.InitializedSize:N0} vcn={nonResident.StartingVirtualClusterNumber}-" +
+               $"{nonResident.EndingVirtualClusterNumber} runs=[{runText}] {planText}";
+    }
+
+    /// <summary>Reassemble a compressed $DATA into its plaintext, decompressing each unit that needs
+    /// it. Returns null (footprint-disclosed) if the layout or any unit's LZNT1 stream will not
+    /// decode — never a partially-decoded buffer the caller could mistake for the file.</summary>
+    private byte[]? ReadCompressed(string moduleId, CollectionContext context, string path,
+        IReadOnlyList<(long LengthClusters, long StartLcn)> runs, long actualSize, long initializedSize)
+    {
+        var clusterSize = (int)_geometry.BytesPerCluster;
+        var plan = PlanCompressionUnits(runs, clusterSize, actualSize, initializedSize);
+        if (plan is null)
+        {
+            RecordFallback(moduleId, context, path,
+                $"its $DATA is Compressed but its {runs.Count} cluster runs do not describe a " +
+                $"{CompressionUnitClusters}-cluster-unit layout over {clusterSize}-byte clusters covering " +
+                $"the declared {actualSize:N0} bytes — decoding it would be a guess at the wrong alignment");
+            return null;
+        }
+
+        if (!_compressionUnitDisclosed)
+        {
+            _compressionUnitDisclosed = true;
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Raw-volume reader: NTFS-compressed $DATA on '{_volumePath}' was decompressed in-memory " +
+                $"(LZNT1) so that OS-locked compressed artifacts — Security.evtx, System.evtx and " +
+                "Application.evtx among them — could be read by the raw route instead of falling back to " +
+                "a file API that cannot open them. DISCLOSED ASSUMPTION: the compression unit is taken to " +
+                $"be {CompressionUnitClusters} clusters " +
+                $"({CompressionUnitClusters * clusterSize / 1024} KiB), because the $MFT parser in use " +
+                "does not expose the attribute header's CompressionUnitSize field. That is the only value " +
+                "shipping NTFS writes (compression is refused on volumes with clusters over 4 KiB), and " +
+                "any file whose run layout or LZNT1 stream contradicts it is refused and disclosed " +
+                "individually rather than decoded. Nothing was written to the volume.");
+        }
+
+        var output = new byte[actualSize];
+        byte[]? unit = null;
+        using var stream = OpenRunStream(runs, long.MaxValue, initializedSize);
+        foreach (var (offset, presentBytes, plainBytes, stored) in plan)
+        {
+            if (presentBytes == 0)
+                continue; // whole unit is a hole; `output` is already zero there
+
+            stream.Position = offset;
+            if (stored)
+            {
+                stream.ReadExactly(output, (int)offset, plainBytes);
+                continue;
+            }
+
+            unit ??= new byte[CompressionUnitClusters * clusterSize];
+            stream.ReadExactly(unit, 0, presentBytes);
+
+            // Decompress to the WHOLE unit, then copy only the part that belongs to the file. NTFS
+            // compresses the full 64 KiB window even when the file ends inside it, so the FINAL unit's
+            // stream routinely decodes to more than the file's remaining bytes — asking for only those
+            // bytes made every such stream look malformed. Real-host measurement (2026-09-02): that
+            // refused 21 of 180 *.evtx, Windows PowerShell.evtx and
+            // Microsoft-Windows-PowerShell%4Operational.evtx among them.
+            var plain = Lznt1.Decompress(unit.AsSpan(0, presentBytes), unit.Length);
+            if (plain is null)
+            {
+                RecordFallback(moduleId, context, path,
+                    $"its compressed $DATA unit at byte {offset:N0} is not a well-formed LZNT1 stream — " +
+                    "returning a partly-decoded body would be silently wrong");
+                return null;
+            }
+            plain.AsSpan(0, plainBytes).CopyTo(output.AsSpan((int)offset));
+        }
+        return output;
+    }
+
     // ---- cluster runs → bytes --------------------------------------------------------------------
 
     /// <summary>A read-only seekable stream over a $DATA cluster-run list. Sparse runs read as zeros.
     /// Shares this reader's volume handle, so it is single-threaded and only valid until
     /// <see cref="Dispose"/>.</summary>
-    private RunStream OpenRunStream(IReadOnlyList<(long LengthClusters, long StartLcn)> runs, long length) =>
-        new RunStream(_volume, runs, _geometry.BytesPerCluster, _geometry.BytesPerSector, length);
+    /// <param name="initializedLength">The attribute's INITIALIZED size. Bytes at or after it read as
+    /// zeros: those clusters are allocated but were never written, so they still hold whatever the
+    /// volume's previous tenant left there. Pass <see cref="long.MaxValue"/> when every byte covered by
+    /// the runs is initialized.</param>
+    private RunStream OpenRunStream(IReadOnlyList<(long LengthClusters, long StartLcn)> runs, long length, long initializedLength) =>
+        new RunStream(_volume, runs, _geometry.BytesPerCluster, _geometry.BytesPerSector, length, initializedLength);
 
     private sealed class RunStream : Stream
     {
@@ -1013,6 +1303,14 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         // no volume read and no disclosure. Separate concepts, separate storage.
         private readonly bool[] _runSparse;
         private readonly long _length;
+
+        // NTFS tracks an INITIALIZED size separately from the file size: clusters between the two are
+        // allocated but never written, and the OS returns zeros for them. A raw reader that skips this
+        // does not merely return wrong bytes — it returns the DELETED CONTENT OF WHATEVER FILE HELD
+        // THOSE CLUSTERS BEFORE, spliced into the middle of an unrelated artifact. Measured on a real
+        // host (2026-09-02): Microsoft-Windows-AppXDeployment%4Operational.evtx read back with ARM64
+        // machine code at byte 131,072 where the file API returns zeros.
+        private readonly long _initialized;
         // A handle on \\.\C: rejects any read whose byte offset or length is not sector-aligned with
         // ERROR_INVALID_PARAMETER ("The parameter is incorrect"). Every read is therefore widened to
         // sector bounds through _scratch and the requested slice copied out. Without this the raw
@@ -1024,9 +1322,10 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         private long _position;
 
         public RunStream(Stream volume, IReadOnlyList<(long LengthClusters, long StartLcn)> runs,
-            long bytesPerCluster, int bytesPerSector, long length)
+            long bytesPerCluster, int bytesPerSector, long length, long initializedLength)
         {
             _volume = volume;
+            _initialized = initializedLength;
             _bytesPerSector = bytesPerSector > 0 ? bytesPerSector : 512;
             var offsets = new List<long>(runs.Count);
             var lengths = new List<long>(runs.Count);
@@ -1129,6 +1428,15 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                             $"raw volume read returned no data at offset {_runVolumeOffset[i] + intra} — " +
                             "the cluster run addresses past the end of the volume");
                 }
+                // Zero anything at or past the initialized size — see _initialized.
+                if (_position >= _initialized)
+                    buffer.AsSpan(offset, n).Clear();
+                else if (_position + n > _initialized)
+                {
+                    var keep = (int)(_initialized - _position);
+                    buffer.AsSpan(offset + keep, n - keep).Clear();
+                }
+
                 _position += n;
                 return n;
             }

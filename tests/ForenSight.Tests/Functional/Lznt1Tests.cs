@@ -75,3 +75,91 @@ public sealed class Lznt1Tests
     public void Malformed_input_returns_null_rather_than_partial_bytes(byte[] input) =>
         Assert.Null(Lznt1.Decompress(input, 4096));
 }
+
+/// <summary>
+/// The compression-unit PLAN — the half of the compressed-$DATA route that LZNT1 vectors cannot
+/// cover. Every silent-wrongness mode lives here: reading a hole as data, decoding a stored unit as
+/// compressed, or decoding at all when the assumed 16-cluster window does not describe the file.
+/// </summary>
+public sealed class CompressionUnitPlanTests
+{
+    private const int Cluster = 4096;
+    private const int Unit = 16 * Cluster;
+
+    [Fact]
+    public void Compressed_stored_and_hole_units_are_told_apart_by_their_allocated_prefix()
+    {
+        // 12 allocated + 4 hole (compressed), 16 allocated (stored verbatim), 16 hole — 3 units.
+        var runs = new List<(long, long)> { (12, 100), (4, -1), (16, 200), (16, -1) };
+
+        var plan = WindowsRawVolumeReader.PlanCompressionUnits(runs, Cluster, actualSize: 3L * Unit);
+
+        Assert.Equal(3, plan!.Count);
+        Assert.Equal(new WindowsRawVolumeReader.CompressionUnit(0, 12 * Cluster, Unit, Stored: false), plan[0]);
+        Assert.Equal(new WindowsRawVolumeReader.CompressionUnit(Unit, Unit, Unit, Stored: true), plan[1]);
+        Assert.Equal(new WindowsRawVolumeReader.CompressionUnit(2L * Unit, 0, Unit, Stored: false), plan[2]);
+    }
+
+    [Fact]
+    public void Final_unit_plaintext_is_clipped_to_the_files_real_size()
+    {
+        var runs = new List<(long, long)> { (2, 100), (14, -1) };
+
+        var plan = WindowsRawVolumeReader.PlanCompressionUnits(runs, Cluster, actualSize: 5000);
+
+        Assert.Equal(5000, Assert.Single(plan!).PlainBytes);
+    }
+
+    [Fact]
+    public void A_one_cluster_tail_unit_is_compressed_even_though_it_saves_nothing()
+    {
+        // 69,632 bytes = 16 clusters + a 1-cluster tail padded to the unit boundary with holes. NTFS
+        // writes the COMPRESSED form whenever it fits in fewer than the unit's 16 clusters, so a tail
+        // that saves nothing is still LZNT1. Real-host bytes (2026-09-02): that cluster starts 0x36
+        // 0xB5 — a chunk header — and reading it as plaintext puts the header into the artifact.
+        var runs = new List<(long, long)> { (16, 100), (1, 200), (15, -1) };
+
+        var plan = WindowsRawVolumeReader.PlanCompressionUnits(runs, Cluster, actualSize: 69632);
+
+        Assert.Equal(new WindowsRawVolumeReader.CompressionUnit(Unit, Cluster, Cluster, Stored: false), plan![1]);
+    }
+
+    [Fact]
+    public void Units_beyond_the_initialized_size_are_not_planned_at_all()
+    {
+        // Allocated but never written: the OS reads zeros there, and those clusters still hold the
+        // previous file's data. Decoding them would splice unrelated evidence into this artifact.
+        var runs = new List<(long, long)> { (16, 100), (16, 200) };
+
+        var plan = WindowsRawVolumeReader.PlanCompressionUnits(runs, Cluster, actualSize: 2 * Unit, initializedSize: Unit);
+
+        Assert.Equal(0, Assert.Single(plan!).Offset);
+    }
+
+    [Fact]
+    public void An_allocated_cluster_after_a_hole_inside_a_unit_is_refused()
+    {
+        // Not a shape a 16-cluster unit can produce — so the assumed window is wrong for this file
+        // and decoding it would silently misalign every unit after it.
+        var runs = new List<(long, long)> { (4, 100), (4, -1), (8, 200) };
+
+        Assert.Null(WindowsRawVolumeReader.PlanCompressionUnits(runs, Cluster, actualSize: Unit));
+    }
+
+    [Fact]
+    public void Runs_that_do_not_cover_the_declared_size_are_refused()
+    {
+        var runs = new List<(long, long)> { (16, 100) };
+
+        Assert.Null(WindowsRawVolumeReader.PlanCompressionUnits(runs, Cluster, actualSize: Unit + 1));
+    }
+
+    [Fact]
+    public void Compression_is_refused_on_a_volume_whose_clusters_exceed_4KiB()
+    {
+        // NTFS never enables compression there, so the unit geometry would be a pure guess.
+        var runs = new List<(long, long)> { (16, 100) };
+
+        Assert.Null(WindowsRawVolumeReader.PlanCompressionUnits(runs, clusterSize: 8192, actualSize: 8192));
+    }
+}
