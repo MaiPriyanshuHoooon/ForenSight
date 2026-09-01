@@ -91,8 +91,20 @@ internal static class MftTimelineCollector
             "raw sector reads — no file was opened through the Windows file API, so no artifact's atime was " +
             "touched. The parse is in-memory and ephemeral; nothing was written to the target or anywhere else.");
 
+        // Entry -> record, so a record's parent chain can be walked to a full path. Before this the
+        // timeline emitted file_name + parent_record_number and nothing else, which meant an examiner
+        // could not LOCATE any file it reported, and every rule in noise-rules.json — all of which
+        // match on path — was inert against 98.96% of the facts a real sweep produced. The resolver is
+        // WindowsRawVolumeReader's own, already hardened against the cyclic-parent-chain shape this
+        // collector previously cited as its reason not to resolve at all.
+        var byEntry = new Dictionary<uint, FileRecord>(mft.FileRecords.Count);
+        foreach (var r in mft.FileRecords.Values)
+            byEntry[r.EntryNumber] = r;
+        var directoryPaths = new Dictionary<uint, string?> { [WindowsRawVolumeReader.RootDirectory] = string.Empty };
+
         var facts = new List<Fact>();
         var skipped = 0;
+        var unresolvedPaths = 0;
         // 62.4% of this timeline was Windows component-store churn on the measured 2026-09-01 sweep
         // (.cat/.manifest/.mum). Suppressed by vendor-artifact identity, disclosed below, opted out
         // with --keep-servicing-artifacts. See ServicingArtifactFilter.
@@ -116,9 +128,14 @@ internal static class MftTimelineCollector
             // $FILE_NAME/$STANDARD_INFORMATION attribute must not discard every record already added.
             try
             {
-                var fact = ToFact(moduleId, record);
+                var fact = ToFact(moduleId, record,
+                    parent => WindowsRawVolumeReader.ResolveDirectory(parent, byEntry, directoryPaths));
                 if (fact is not null)
+                {
+                    if (fact.Fields["path"] is null)
+                        unresolvedPaths++;
                     facts.Add(fact);
+                }
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception)
@@ -131,6 +148,12 @@ internal static class MftTimelineCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: hit the {FactCap:N0}-record cap — the timeline was TRUNCATED. This volume carries " +
                 $"{mft.FileRecords.Count:N0} allocated FILE records in total.");
+        if (unresolvedPaths > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: {unresolvedPaths:N0} of {facts.Count:N0} entries carry NO resolved path — their " +
+                "parent chain does not reach the volume root (an unallocated or unreachable parent " +
+                "directory, or a chain longer/more cyclic than the walk's bound). Those entries still " +
+                "report file_name and parent_record_number; they are not omitted, only unlocated.");
         if (skipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: {skipped:N0} FILE record(s) could not be converted to a timeline entry (a malformed/" +
@@ -158,7 +181,10 @@ internal static class MftTimelineCollector
         catch { return null; } // a hostile $FILE_NAME must not kill the walk (§4.3, same posture as ToFact's caller)
     }
 
-    internal static Fact? ToFact(string moduleId, FileRecord record)
+    /// <param name="resolveParentPath">Parent entry number → that directory's full path, or null when
+    /// the chain does not reach the volume root. Null resolver (tests, and any caller that has no entry
+    /// map) simply leaves <c>path</c> null — the fact is still emitted, just unlocated.</param>
+    internal static Fact? ToFact(string moduleId, FileRecord record, Func<uint, string?>? resolveParentPath = null)
     {
         var fn = record.GetFileNameAttributeFromFileRecord();
         if (fn?.FileInfo is null)
@@ -167,12 +193,20 @@ internal static class MftTimelineCollector
         var info = fn.FileInfo;
         var si = record.Attributes.OfType<StandardInfo>().FirstOrDefault();
 
+        string? path = null;
+        if (resolveParentPath is not null && info.ParentMftRecord is { } parentRef
+            && resolveParentPath(parentRef.MftEntryNumber) is { } parentPath && !string.IsNullOrEmpty(info.FileName))
+            path = parentPath.Length == 0 ? info.FileName : parentPath + "\\" + info.FileName;
+
         return new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
                 ["record_number"] = record.EntryNumber.ToString(),
                 ["sequence_number"] = record.SequenceNumber.ToString(),
                 ["file_name"] = info.FileName,
+                // The whole point of the parent-chain walk: an examiner can locate the file, and every
+                // path-keyed noise/keyword/PII rule can finally match against these facts.
+                ["path"] = path,
                 ["is_directory"] = record.IsDirectory() ? "true" : "false",
                 ["parent_record_number"] = info.ParentMftRecord?.MftEntryNumber.ToString(),
                 ["parent_sequence_number"] = info.ParentMftRecord?.MftSequenceNumber.ToString(),

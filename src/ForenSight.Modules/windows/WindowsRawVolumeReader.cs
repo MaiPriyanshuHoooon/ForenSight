@@ -1011,6 +1011,18 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         return fallback;
     }
 
+    /// <summary>Resolve one directory FILE record's full path from its parent chain, memoizing every
+    /// level it walks. Internal so the two whole-volume walks can resolve their own records' paths
+    /// against this same hardened implementation — a cyclic parent chain is bounded by the visited set
+    /// and <see cref="MaxParentDepth"/>, which is the hostile-$MFT shape that made those walks emit a
+    /// bare parent record number in the first place. Seed <paramref name="memo"/> with
+    /// <c>{ 5, string.Empty }</c> (entry 5 is the volume root).</summary>
+    internal static string? ResolveDirectory(uint entry, Dictionary<uint, FileRecord> byEntry, Dictionary<uint, string?> memo) =>
+        ResolveDirectoryPath(entry, byEntry, memo);
+
+    /// <summary>Entry number of the NTFS volume root directory.</summary>
+    internal const uint RootDirectory = RootDirectoryEntry;
+
     private static string? ResolveDirectoryPath(
         uint entry, Dictionary<uint, FileRecord> byEntry, Dictionary<uint, string?> memo)
     {

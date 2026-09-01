@@ -122,6 +122,17 @@ internal static class MftDeletedCollector
         IReadOnlyList<(long LengthClusters, long StartLcn)> runs =
             parsed0?.DataRuns is { Count: > 0 } r ? r : new[] { (long.MaxValue / bytesPerCluster, mftLcn) };
 
+        // Directory entry -> (its own name, its parent's entry), collected DURING the walk for every
+        // directory record whether allocated or deleted, so a deleted file's parent chain can be
+        // resolved to a full path afterwards. Before this the walk emitted file_name +
+        // parent_record and nothing else: an examiner could not locate a single recovered file, and
+        // every path-keyed rule in noise-rules.json was inert against these facts.
+        //
+        // Resolution runs AFTER the walk, not inline: a parent directory's FILE record can sit
+        // anywhere in the table, so a chain resolved mid-walk would fail purely on record ordering.
+        var directories = new Dictionary<long, (string Name, long? Parent)>();
+        var firstFact = facts.Count;
+
         long scanned = 0;
         foreach (var (lengthClusters, startLcn) in runs)
         {
@@ -139,8 +150,17 @@ internal static class MftDeletedCollector
                 if (raw is null)
                     break; // read past end of volume for this run
                 var rec = ParseRecord(raw, scanned - 1);
-                if (rec is null || rec.InUse || rec.FileName is null)
-                    continue; // only DELETED records with a name are of interest here
+                if (rec is null)
+                    continue;
+
+                // Directories are indexed BEFORE the in-use filter: a deleted file's parent is
+                // usually a live directory, so filtering first would discard exactly the records the
+                // parent chain needs.
+                if (rec.IsDirectory && rec.FileName is not null)
+                    directories.TryAdd(rec.RecordNumber, (rec.FileName, rec.ParentRecord));
+
+                if (rec.InUse || rec.FileName is null)
+                    continue; // only DELETED records with a name are reported here
 
                 // This module exists to recover deleted USER content. Measured on the 2026-09-01
                 // Windows sweep, 199,945 of the 200,000 records it reported were Windows
@@ -156,10 +176,107 @@ internal static class MftDeletedCollector
             }
         }
 
+        ResolvePaths(moduleId, context, facts, firstFact, directories);
+
         var disclosure = tally.Describe(Sub, facts.Count);
         if (disclosure is not null)
             context.Footprint.Record(FootprintKind.Other, moduleId, disclosure);
     }
+
+    /// <summary>Fill each recovered record's <c>path</c> from the directory index built during the
+    /// walk. Rewrites only the facts this walk added (<paramref name="firstFact"/> onward), never the
+    /// trash tier's.</summary>
+    private static void ResolvePaths(string moduleId, CollectionContext context, List<Fact> facts,
+        int firstFact, Dictionary<long, (string Name, long? Parent)> directories)
+    {
+        var memo = new Dictionary<long, string?> { [RootDirectoryEntry] = string.Empty };
+        // The two causes are counted apart because they mean different things, and because a walk that
+        // simply MISSED directory records would otherwise look identical to a volume whose deleted
+        // files genuinely have no surviving parent — the indistinguishable-failure shape this
+        // codebase's verification gate exists to catch.
+        var parentGone = 0;     // the parent's record is no longer a directory: deleted and reused
+        var ancestryBroken = 0; // the parent is a live directory, but ITS chain does not reach the root
+
+        for (var i = firstFact; i < facts.Count; i++)
+        {
+            var fields = new Dictionary<string, string?>(facts[i].Fields);
+            string? path = null;
+            var hasParent = long.TryParse(fields.GetValueOrDefault("parent_record"), out var parent);
+            if (hasParent && ResolveDirectory(parent, directories, memo) is { } parentPath
+                && fields.GetValueOrDefault("file_name") is { Length: > 0 } name)
+                path = parentPath.Length == 0 ? name : parentPath + "\\" + name;
+
+            if (path is null)
+            {
+                if (hasParent && directories.ContainsKey(parent))
+                    ancestryBroken++;
+                else
+                    parentGone++;
+            }
+            fields["path"] = path;
+            facts[i] = facts[i] with { Fields = fields };
+        }
+
+        var total = facts.Count - firstFact;
+        if (parentGone + ancestryBroken > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: {parentGone + ancestryBroken:N0} of {total:N0} recovered record(s) carry NO resolved " +
+                $"path. {parentGone:N0} because the record their $FILE_NAME names as parent is no longer a " +
+                $"directory — deleted and its record reused, the normal state when a whole tree was removed " +
+                $"together; {ancestryBroken:N0} because a directory further up that chain is itself gone. No " +
+                "partial path is ever emitted: naming a surviving ancestor alone would place the recovered " +
+                "file somewhere it never was. Those records still report file_name and parent_record — they " +
+                $"are not omitted, only unlocated. {total - parentGone - ancestryBroken:N0} resolved fully. " +
+                $"The directory index built from this walk holds {directories.Count:N0} directories.");
+    }
+
+    /// <summary>Entry number of the NTFS volume root directory.</summary>
+    private const long RootDirectoryEntry = 5;
+
+    /// <summary>Walk a directory's parent chain to a full path, memoizing every level. Bounded by a
+    /// visited set AND a depth cap because the chain is attacker-controlled data off a seized volume:
+    /// a crafted $MFT can point a directory at itself, or build a chain with no root. Returns null
+    /// when the chain does not reach the volume root — never a partial path, which would place a
+    /// recovered file somewhere it never was.</summary>
+    internal static string? ResolveDirectory(long entry, Dictionary<long, (string Name, long? Parent)> directories,
+        Dictionary<long, string?> memo)
+    {
+        if (memo.TryGetValue(entry, out var cached))
+            return cached;
+
+        var chain = new List<long>();
+        var seen = new HashSet<long>();
+        string? basePath = null;
+        for (var current = entry; ;)
+        {
+            if (memo.TryGetValue(current, out var hit)) { basePath = hit; break; }
+            if (!seen.Add(current) || chain.Count >= MaxParentDepth) break; // cyclic or absurdly deep
+            if (!directories.TryGetValue(current, out var dir)) break;      // parent not in the table
+            chain.Add(current);
+            if (dir.Parent is not { } next || next == current) break;
+            current = next;
+        }
+
+        // Walk back down, naming and memoizing each level. Once basePath is null everything below it
+        // stays null: a directory whose own ancestry is unresolved has no resolved path either.
+        for (var i = chain.Count - 1; i >= 0; i--)
+        {
+            if (basePath is not null)
+            {
+                var name = directories[chain[i]].Name;
+                basePath = string.IsNullOrEmpty(name) ? null
+                    : basePath.Length == 0 ? name : basePath + "\\" + name;
+            }
+            memo[chain[i]] = basePath;
+        }
+        if (chain.Count == 0)
+            memo[entry] = basePath;
+        return memo[entry];
+    }
+
+    /// <summary>Depth bound for the parent-chain walk — a real path is nowhere near this deep, so any
+    /// chain that reaches it is malformed or hostile.</summary>
+    private const int MaxParentDepth = 256;
 
     private static Fact ToFact(string moduleId, MftRecord rec) =>
         new(moduleId, Sub, FactClassification.SystemContextMetric,
@@ -167,6 +284,8 @@ internal static class MftDeletedCollector
             {
                 ["record_number"] = rec.RecordNumber.ToString(),
                 ["file_name"] = rec.FileName,
+                // Filled by ResolvePaths after the walk — the directory index is only complete then.
+                ["path"] = null,
                 ["is_directory"] = rec.IsDirectory ? "true" : "false",
                 ["parent_record"] = rec.ParentRecord?.ToString(),
                 ["size_bytes"] = rec.RealSize?.ToString(),

@@ -168,3 +168,62 @@ The A/B was deliberately stopped: §4 and §5 change the workload, so re-measure
   `diskutil list` before assuming a crash.
 - **VM seed:** `C:\Users\evidence2`'s duplicated seed data was deleted 2026-09-01 (27 files, 13.62 MB);
   profile skeleton, `AppData` and `NTUSER.DAT` kept. `C:\Users\Priyanshu` is the seeded user.
+
+---
+
+## 9. Session log — 2026-09-02
+
+### Landed and real-host verified
+
+| Task | Result |
+|---|---|
+| §4a LZNT1 wired into `WindowsRawVolumeReader` | 180/180 `*.evtx` readable; 36 byte-identical both routes, 144 raw-only (locked). Zero mismatches. |
+| §4b Event Record target list | `windows.eventlogs.lab` 72,239 → 9,822 facts (−86%); Logon Events 7,829 → 7,953, all finding buckets intact |
+| §5 `$MFT` parent chain → full paths | Timeline **100%** resolved (96,907/96,907). Noise rules went from **0** fires to **54,495 of 99,861 (54.6%)**. |
+| Gateway #24 | DECIDED by operator — see `triage-collection-scope.md` §7 |
+
+Event-log collection before the fix was 3,493 records, none from a channel an investigator reads.
+Security now yields 11,377, Windows PowerShell 4,938, PowerShell/Operational 2,174, System 1,477.
+
+**New standing tool: `triage verify-raw-dev --dir <dir> [--pattern] [--footprint]`.** Reads every file
+by BOTH the raw-volume and file-API routes, compares SHA-256, re-reads the API on both sides so a live
+write cannot be mistaken for a bad decode, and prints the cluster-run layout for any mismatch. This is
+the Real-Host Verification Gate's oracle for anything the raw reader serves — use it, not the test
+suite, to accept a change to that reader.
+
+Four bugs it caught that 1,844 green tests could not — all four looked like success:
+
+1. **`InitializedSize` was ignored.** Allocated-but-never-written clusters were served as file content,
+   i.e. a previous file's data spliced into an unrelated artifact (measured: ARM64 machine code inside
+   an `.evtx` where the OS returns zeros). Evidence contamination, and it affected EVERY raw read.
+2. A partially allocated compression unit was treated as stored, putting an LZNT1 chunk header into
+   the body as content.
+3. Decompression asked for the file's remaining bytes; NTFS compresses the whole 64 KiB window.
+4. `ActualSize` was read from the last `$DATA` fragment; NTFS records it only on the VCN-0 one.
+
+### §6 front-end rendering — QUEUED TECHNIQUES (operator, via Gemini, 2026-09-02)
+
+Apply these when the front-end phase starts, for instant tab / module / sub-module switching:
+
+- **Virtual scrolling** (render only visible rows)
+- **Pre-chunk the index data on the backend** so the front-end never slices a large blob at runtime
+- **Offload heavy work to Web Workers** (asynchronous processing off the main thread)
+- **Pagination or chunked incremental rendering**
+- **Pre-render module HTML / keep rendered state** so a revisited tab is not rebuilt
+
+Still true, and still governs the phase: **re-measure first.** The "23.3 MB injected JSON" premise came
+from the invalid pre-`b7be6f6` run (§8). After the servicing filter, the event target list and Gateway
+#24's targeted collection, the real number is much smaller and must be measured before any of the above
+is justified. Gateway #24 §7.4 is the constraint these techniques serve: the exhibit carries findings
+from a targeted collection, which the locked single-file HTML format can actually render.
+
+### Next, in order
+
+1. **Report cap is being exceeded** (operator-reported): `Regex Hit` and `PII Hit` show more than 5,000
+   facts per sub-artifact in the report. Gateway #19 fixed the cap at 5,000. This is a cap DEFECT, not
+   a noise problem, and it is the most urgent item.
+2. **Linux Lab Mode noise filtering** — its own paths and sources, same §6.3 constraints.
+3. **Linux `containers.lab` and Linux live** — sub-artifacts over the cap / carrying clutter.
+4. **Gateway #24 §7 implementation** — make the three bulk walks targeted rather than whole-volume, and
+   enumerate the walked roots in the report (§7.2's condition).
+5. Front-end rendering, per the queue above.

@@ -492,14 +492,18 @@ public static class NoiseClassifier
                 ? " (recency filter OFF — --since was not supplied, so no fact was classified by age)."
                 : $" against a --since cutoff of {staleBefore:u}.") +
             " CLASSIFIED IS NOT REMOVED: every one of these facts is present in this report behind the " +
-            "noise toggle, and present in facts.json in full. No fact was excluded from collection, and a " +
-            "fact an analyzer scored Medium or above is never classified as noise at all. " +
-            "KNOWN LIMIT, stated so a low churn count is not misread as a clean machine: path rules can " +
-            "only match a fact that carries a FULL PATH. The $MFT deleted-entry walk emits 'file_name' " +
-            "alone — a deleted record's parent chain is often unrecoverable — so those records are not " +
-            "reachable by any path rule, whatever their real location was. On a full-system scan that is " +
-            "the largest single group of facts, and the recency filter (--since), which reads their " +
-            "STANDARD_INFORMATION timestamps, is the control that does apply to them.");
+            "noise toggle, and present in facts.json in full. A fact an analyzer scored Medium or above " +
+            "is never classified as noise at all. " +
+            "WHAT THIS COUNT DOES NOT COVER, stated so a low churn count is not misread as a clean " +
+            "machine. First, classification is not the only noise control: under Gateway #19 §6 some " +
+            "artifacts are now DISMISSED AT COLLECTION and never become facts at all, so they cannot " +
+            "appear here — each of those collectors discloses its own dismissed count separately in this " +
+            "same log, and each is reversible from the CLI. Second, a path rule can only match a fact " +
+            "that carries a FULL PATH: the $MFT timeline and deleted-entry walks now resolve their " +
+            "records' parent chains and do emit one, but a deleted record whose parent directory was " +
+            "itself deleted has no recoverable path and stays unreachable by any path rule, whatever its " +
+            "real location was. The recency filter (--since), which reads their $STANDARD_INFORMATION " +
+            "timestamps, is the control that still applies to those.");
     }
 }
 
