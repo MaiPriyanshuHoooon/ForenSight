@@ -137,6 +137,16 @@ public sealed class CollectionContext
     /// stack itself is the subject of the examination.</summary>
     public bool KeepServicingArtifactsOptIn { get; init; }
 
+    /// <summary>Opt-OUT for the Gateway #24 §7 collection scope the three NTFS record walks apply
+    /// (<c>ForenSight.Modules.Common.NtfsCollectionScope</c>). FALSE by default, i.e. an operating-system
+    /// volume is walked only under the roots that record an actor's actions — user profiles, the volume
+    /// root, program installs, and the specific Windows subtrees that hold execution, persistence,
+    /// registry, event-log and device evidence. Everything else under \Windows is vendor payload.
+    /// A volume with no \Windows\System32 is a data volume and is walked in FULL regardless. Set true
+    /// (CLI <c>--all-filesystem-records</c>) to enumerate every record on the volume. The roots actually
+    /// walked are always listed verbatim in the footprint log (§7.2).</summary>
+    public bool AllFilesystemRecordsOptIn { get; init; }
+
     /// <summary>Opt-OUT for the Lab-tier event-log target set
     /// (<c>ForenSight.Modules.Windows.EventLogChannels.IsHighValueRecord</c>). FALSE by default, i.e.
     /// the Lab tier collects only records whose event ID an investigation actually reads: measured on

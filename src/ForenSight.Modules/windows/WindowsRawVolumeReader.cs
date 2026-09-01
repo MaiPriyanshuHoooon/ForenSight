@@ -948,6 +948,17 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         return _pathIndex;
     }
 
+    /// <summary>Entry number → FILE record for this volume, from the SAME single $MFT parse
+    /// <see cref="PathIndex"/> builds — so a caller that needs to resolve a bare MFT entry number to a
+    /// path (the $UsnJrnl walk, whose records carry a parent entry number and no path of their own)
+    /// gets it without a second full-table parse. Null, disclosed once, when the $MFT will not parse.
+    /// Feed it to <see cref="ResolveDirectory"/>.</summary>
+    public Dictionary<uint, FileRecord>? EntryIndex(string moduleId, CollectionContext context)
+    {
+        PathIndex(moduleId, context);
+        return _entryIndex;
+    }
+
     /// <summary>NTFS reserves FILE record 5 for the volume root directory — the anchor every parent
     /// chain must terminate at for a path to be considered resolved.</summary>
     private const uint RootDirectoryEntry = 5;

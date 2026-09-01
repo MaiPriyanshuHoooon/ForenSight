@@ -164,16 +164,35 @@ internal static class UsnJrnlCollector
             // opted out with --keep-servicing-artifacts. See ServicingArtifactFilter.
             var tally = new ServicingArtifactFilter.Tally();
             var filterServicing = !context.KeepServicingArtifactsOptIn;
+            // A USN record names its parent by MFT entry number and carries no path of its own, so the
+            // Gateway #24 §7 scope — and every path-keyed noise/keyword rule — needs the parent chain
+            // resolved. The entry index comes from the SAME $MFT parse the raw route already did for
+            // this volume, so this costs no second full-table parse.
+            var byEntry = raw.EntryIndex(moduleId, context);
+            var directoryPaths = new Dictionary<uint, string?> { [WindowsRawVolumeReader.RootDirectory] = string.Empty };
+            var scope = NtfsCollectionScope.For(context, drive + ":\\");
+            if (byEntry is null)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{Sub}: the $MFT of this volume did not parse, so no journal record could be resolved to a " +
+                    "path. Every record is therefore reported UNLOCATED and none was excluded by collection " +
+                    "scope — the walk is wider than the declared scope, not narrower, so nothing is missing.");
+
             foreach (var e in entries)
             {
                 if (tally.ShouldSuppress(e.FileName, filterServicing))
                     continue;
-                facts.Add(ToFact(moduleId, e));
+                var path = ResolvePath(e, byEntry, directoryPaths);
+                if (!scope.Contains(path))
+                    continue;
+                facts.Add(ToFact(moduleId, e, path));
             }
 
             var servicingDisclosure = tally.Describe(Sub, facts.Count);
             if (servicingDisclosure is not null)
                 context.Footprint.Record(FootprintKind.Other, moduleId, servicingDisclosure);
+
+            // §7.2: the roots walked are listed verbatim, always.
+            context.Footprint.Record(FootprintKind.Other, moduleId, scope.Describe(Sub, facts.Count));
 
             if (entries.Count > 0)
             {
@@ -399,7 +418,23 @@ internal static class UsnJrnlCollector
 
     // ---- Fact mapping ------------------------------------------------------------------------------
 
-    private static Fact ToFact(string moduleId, UsnEntry e)
+    /// <summary>A journal record's full path, or null when the parent entry is not a resolvable
+    /// directory on this volume. Best-effort by nature: the journal outlives the records it names, so a
+    /// parent entry can since have been deleted and its slot reused — which is why an unresolved path
+    /// keeps the record rather than dropping it.</summary>
+    private static string? ResolvePath(
+        UsnEntry e, Dictionary<uint, MFT.FileRecord>? byEntry, Dictionary<uint, string?> memo)
+    {
+        if (byEntry is null || string.IsNullOrEmpty(e.FileName))
+            return null;
+        var parent = e.ParentFileReferenceNumber & 0x0000_FFFF_FFFF_FFFF;
+        if (parent > uint.MaxValue)
+            return null;
+        var dir = WindowsRawVolumeReader.ResolveDirectory((uint)parent, byEntry, memo);
+        return dir is null ? null : dir.Length == 0 ? e.FileName : dir + "\\" + e.FileName;
+    }
+
+    private static Fact ToFact(string moduleId, UsnEntry e, string? path)
     {
         // O5: shared generic decoder (ForenSight.Modules.Common.FlagsDecoder) — previously an
         // inline LINQ flag-decode here that had drifted from FsEventsParser's own divergent
@@ -414,6 +449,9 @@ internal static class UsnJrnlCollector
                 ["usn"] = e.Usn.ToString(),
                 ["major_version"] = e.MajorVersion.ToString(),
                 ["file_name"] = e.FileName,
+                // Resolved through the parent chain so an examiner can LOCATE the change, and so every
+                // path-keyed rule can match these facts at all.
+                ["path"] = path,
                 // Low 48 bits = MFT record number, high 16 bits = sequence number — same convention
                 // $FILE_NAME's own parent reference already uses elsewhere in this suite
                 // (MftDeletedCollector.ReadFileName), so these join against MftTimelineCollector's

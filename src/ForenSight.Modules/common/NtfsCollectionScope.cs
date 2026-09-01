@@ -1,0 +1,191 @@
+using ForenSight.Core;
+
+namespace ForenSight.Modules.Common;
+
+/// <summary>
+/// The declared collection scope for the three NTFS record walks — $MFT timeline, $MFT deleted-record
+/// walk, and $UsnJrnl (Gateway #24 §7, operator decision 2026-09-02: "the tool no longer searches the
+/// whole volume").
+///
+/// WHY THIS IS NOT THE PATH DENYLIST GATEWAY #19 §6.3 CONSTRAINT 1 FORBIDS. Gateway #24 §7.2 answers
+/// this directly: a DISMISSAL rule inspects a collected artifact and drops it for where it sits, which
+/// does not survive cross-examination; a COLLECTION SCOPE is declared before anything is read and is a
+/// stated methodology — what KAPE targets and AXIOM's Quick search already are. The condition §7.2
+/// attaches is binding, and is why <see cref="Describe"/> prints every root verbatim: "the scope must be
+/// enumerated in the report, as the actual list of roots walked, not merely described as 'high-value
+/// locations'. A scope that is summarised rather than listed is indistinguishable from a hidden
+/// denylist."
+///
+/// WHAT IS SCOPED OUT, on an operating-system volume: <c>\Windows</c>, apart from the subtrees in
+/// <see cref="WindowsSubtrees"/>. That is the vendor payload — the component store, the driver store,
+/// servicing and update caches, the assembly cache — and it records what Microsoft shipped, not what a
+/// person did. Everything else on the volume is in scope: user profiles, program installs, the recycle
+/// bin, files dropped straight at the volume root, and any other top-level directory whatever it is
+/// called, INCLUDING one that has itself been deleted and survives only as an $MFT record. The scope is
+/// deliberately a statement about the one vendor tree rather than a fixed list of blessed folder names:
+/// a case's evidence sits in <c>C:\Work</c> as readily as in <c>C:\Users</c>, and a name-based allowlist
+/// would drop it.
+///
+/// A volume with no <c>\Windows\System32</c> is DATA, and is walked in full: there is no OS layout to
+/// narrow against, and narrowing one would drop the evidence such a volume exists to hold.
+///
+/// Records whose path could not be resolved are KEPT, never dropped: an unlocated record cannot be
+/// proven out of scope, and dropping it would turn a resolver failure into missing evidence.
+/// <c>--all-filesystem-records</c> turns the scope off entirely (§6.3 constraint 3).
+/// </summary>
+public sealed class NtfsCollectionScope
+{
+    /// <summary>The one top-level tree an OS volume is narrowed inside.</summary>
+    private const string OsPayloadTree = "Windows";
+
+    /// <summary>The <c>\Windows</c> subtrees that DO record an actor's actions, so are collected.
+    /// Volume-relative and backslash-separated, because a parent chain resolves to the volume root and
+    /// these walks' paths carry no drive letter (<c>Users\a\b.txt</c>).</summary>
+    public static readonly IReadOnlyList<string> WindowsSubtrees = new[]
+    {
+        "Windows\\Prefetch",                    // execution evidence
+        "Windows\\Tasks",
+        "Windows\\System32\\Tasks",             // scheduled-task persistence
+        "Windows\\Temp",                        // staging
+        "Windows\\INF",                         // setupapi.dev.log — USB device first-insert
+        "Windows\\appcompat",                   // Amcache
+        "Windows\\Panther",                     // install / upgrade history
+        "Windows\\debug",
+        "Windows\\security",                    // local security policy history
+        "Windows\\ServiceProfiles",             // LocalService/NetworkService NTUSER hives
+        "Windows\\System32\\config",            // registry hives
+        "Windows\\SysWOW64\\config",
+        "Windows\\System32\\winevt",            // event logs
+        "Windows\\System32\\drivers",           // driver drops, and drivers\etc\hosts tampering
+        "Windows\\System32\\LogFiles",
+        "Windows\\System32\\sru",               // SRUM — per-application network and resource usage
+        "Windows\\System32\\spool",             // print spool — printed documents
+        "Windows\\System32\\wbem\\Repository",  // WMI event-consumer persistence
+        "Windows\\System32\\GroupPolicy",
+    };
+
+    private readonly string[] _topLevelDirectories;
+
+    private NtfsCollectionScope(bool wholeVolume, string reason, IReadOnlyList<string> topLevelDirectories)
+    {
+        WholeVolume = wholeVolume;
+        Reason = reason;
+        _topLevelDirectories = topLevelDirectories.ToArray();
+    }
+
+    /// <summary>True when the scope is the entire volume — a data volume, an unknown one, or the
+    /// CLI opt-out.</summary>
+    public bool WholeVolume { get; }
+
+    /// <summary>Why this shape was chosen, in the words the footprint prints.</summary>
+    public string Reason { get; }
+
+    public int OutOfScope { get; private set; }
+    public int Unlocated { get; private set; }
+
+    /// <summary>Decide the scope for this run's target volume from the volume itself.
+    /// <paramref name="volumeRoot"/> null (no resolvable drive letter) yields the WIDER scope — the
+    /// whole volume — because narrowing on the strength of a check that could not run would drop
+    /// evidence. The two probes here are directory-existence and directory-listing calls: they open no
+    /// file and touch no artifact's atime.</summary>
+    public static NtfsCollectionScope For(CollectionContext context, string? volumeRoot)
+    {
+        if (context.AllFilesystemRecordsOptIn)
+            return Whole("--all-filesystem-records was passed, so the Gateway #24 §7 collection scope is OFF");
+
+        if (string.IsNullOrEmpty(volumeRoot))
+            return Whole("the target had no resolvable drive letter, so the volume could not be checked for an " +
+                         "operating-system layout and was walked in full rather than narrowed on a failed check");
+
+        if (!Directory.Exists(Path.Combine(volumeRoot, OsPayloadTree, "System32")))
+            return Whole($@"the target volume carries no \{OsPayloadTree}\System32 directory, so it is a DATA " +
+                         "volume: it has no operating-system layout to narrow against");
+
+        string[] topLevel;
+        try
+        {
+            topLevel = Directory.GetDirectories(volumeRoot)
+                .Select(Path.GetFileName)
+                .Where(n => !string.IsNullOrEmpty(n) &&
+                            !string.Equals(n, OsPayloadTree, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToArray()!;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Whole($"the target volume's top-level directories could not be listed ({ex.GetType().Name}) — " +
+                         "walked in full rather than narrowed against a list that could not be read");
+        }
+
+        return new NtfsCollectionScope(wholeVolume: false,
+            $@"the target volume carries \{OsPayloadTree}\System32, so it was walked as an OPERATING-SYSTEM volume",
+            topLevel);
+    }
+
+    private static NtfsCollectionScope Whole(string reason) =>
+        new(wholeVolume: true, reason, Array.Empty<string>());
+
+    /// <summary>Whether a walked record belongs in the fact set. A null/empty path is UNLOCATED — kept,
+    /// and counted apart, because it cannot be proven out of scope.</summary>
+    public bool Contains(string? path)
+    {
+        if (WholeVolume)
+            return true;
+
+        if (string.IsNullOrEmpty(path))
+        {
+            Unlocated++;
+            return true;
+        }
+
+        var firstSeparator = path.IndexOf('\\');
+        var topSegment = firstSeparator < 0 ? path : path[..firstSeparator];
+        if (!string.Equals(topSegment, OsPayloadTree, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // Inside \Windows: only the enumerated subtrees. The \Windows directory record itself has no
+        // separator and matches no subtree, so it falls out here along with the payload beneath it.
+        foreach (var subtree in WindowsSubtrees)
+        {
+            if (!path.StartsWith(subtree, StringComparison.OrdinalIgnoreCase))
+                continue;
+            // Boundary check: 'Windows\System32\config' must not match 'Windows\System32\configuration\x'.
+            // Equal length is the subtree's own directory record, the anchor of everything beneath it.
+            if (path.Length == subtree.Length || path[subtree.Length] == '\\')
+                return true;
+        }
+
+        OutOfScope++;
+        return false;
+    }
+
+    /// <summary>The §7.2 disclosure: the roots walked, listed rather than summarised, plus what the
+    /// scope excluded. Always emitted — an undisclosed scope is exactly what §7.2 forbids.</summary>
+    public string Describe(string subArtifact, int kept)
+    {
+        if (WholeVolume)
+            return $"{subArtifact}: collection scope — {Reason}. This walk enumerated THE ENTIRE VOLUME; " +
+                   $"nothing was excluded by scope. {kept:N0} record(s) collected.";
+
+        var roots = new List<string> { "\\ (files sitting directly at the volume root)" };
+        roots.AddRange(_topLevelDirectories.Select(d => "\\" + d));
+        roots.AddRange(WindowsSubtrees.Select(s => "\\" + s));
+
+        return $"{subArtifact}: collection scope — {Reason}. This walk enumerated the following roots, and " +
+               $"nothing else: {string.Join(", ", roots)}. The top-level directories in that list are the ones " +
+               $@"present on the volume when the walk ran; any OTHER top-level directory is in scope too, " +
+               $@"including one that has itself been deleted and survives only as an $MFT record — the only tree " +
+               $@"narrowed is \{OsPayloadTree}, and only to the subtrees listed above. {kept:N0} record(s) " +
+               $"collected. {OutOfScope:N0} record(s) resolved to a path inside the excluded " +
+               $@"\{OsPayloadTree} payload — the component store, driver store, servicing and update caches — " +
+               "and were NOT collected: they are not in facts.json and not in the report. That is a DECLARED " +
+               "COLLECTION SCOPE, not a suppression rule: it was fixed before the volume was read, it is " +
+               "reproducible, and it is listed above in full so an examiner can state exactly what was and was " +
+               "not looked at. Re-run with --all-filesystem-records to enumerate the whole volume." +
+               (Unlocated > 0
+                   ? $" A further {Unlocated:N0} record(s) carry NO resolved path; they were KEPT, because an " +
+                     "unlocated record cannot be shown to be outside the scope and dropping it would turn a " +
+                     "path-resolution failure into missing evidence."
+                   : string.Empty);
+    }
+}

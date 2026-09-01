@@ -226,6 +226,22 @@ var keepServicingOption = new Option<bool>("--keep-servicing-artifacts")
                   "the footprint log. Use this when the servicing stack itself is the subject of the exam.",
 };
 
+var allFilesystemRecordsOption = new Option<bool>("--all-filesystem-records")
+{
+    Description = "OPT-OUT: enumerate EVERY record on the target volume in the three NTFS walks ($MFT " +
+                  "timeline, $MFT deleted-record walk, $UsnJrnl), instead of the declared Gateway #24 §7 " +
+                  "collection scope. By default an OPERATING-SYSTEM volume (one carrying \\Windows\\System32) " +
+                  "is walked only under the roots that record an actor's actions — the volume root itself, " +
+                  "Users, ProgramData, Program Files, $Recycle.Bin, and the specific Windows subtrees holding " +
+                  "execution, persistence, registry, event-log, print, SRUM and device evidence. Everything " +
+                  "else under \\Windows is vendor payload (the component store, driver store, servicing and " +
+                  "update caches), which records what Microsoft shipped rather than what a person did. A " +
+                  "volume with no \\Windows\\System32 is a data volume and is walked in FULL either way. The " +
+                  "roots actually walked are always listed verbatim in the footprint log, and a record whose " +
+                  "path could not be resolved is always kept. Use this when the OS payload itself is the " +
+                  "subject of the exam.",
+};
+
 var hashAllOption = new Option<bool>("--hash-all")
 {
     Description = "OPT-IN: widen collection-time hashing. Requires --lab too. Does two things: (1) lifts " +
@@ -326,6 +342,7 @@ scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(hashAllOption);
 scanCommand.Options.Add(keepServicingOption);
+scanCommand.Options.Add(allFilesystemRecordsOption);
 scanCommand.Options.Add(allEventIdsOption);
 scanCommand.Options.Add(allLogRecordsOption);
 scanCommand.Options.Add(carveUnallocatedOption);
@@ -361,6 +378,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var hashAll = parseResult.GetValue(hashAllOption);
         var keepServicing = parseResult.GetValue(keepServicingOption);
+        var allFilesystemRecords = parseResult.GetValue(allFilesystemRecordsOption);
         var allEventIds = parseResult.GetValue(allEventIdsOption);
         var allLogRecords = parseResult.GetValue(allLogRecordsOption);
         var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
@@ -579,6 +597,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             reportFactCap: reportFactCap,
             hashAll: hashAll,
             keepServicingArtifacts: keepServicing,
+            allFilesystemRecords: allFilesystemRecords,
             allEventIds: allEventIds,
             allLogRecords: allLogRecords,
             reverseDns: reverseDns);

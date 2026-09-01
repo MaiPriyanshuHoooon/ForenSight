@@ -176,7 +176,11 @@ internal static class MftDeletedCollector
             }
         }
 
-        ResolvePaths(moduleId, context, facts, firstFact, directories);
+        // Gateway #24 §7: the walk still scans every FILE-record slot — a deleted record's parent
+        // chain needs the directory index the scan itself builds — but only records resolving INSIDE
+        // the declared scope survive into the fact set.
+        var scope = NtfsCollectionScope.For(context, RawVolume.DriveLetter(context.TargetPath) is { } d ? d + ":\\" : null);
+        ResolvePaths(moduleId, context, facts, firstFact, directories, scope);
 
         var disclosure = tally.Describe(Sub, facts.Count);
         if (disclosure is not null)
@@ -187,7 +191,7 @@ internal static class MftDeletedCollector
     /// walk. Rewrites only the facts this walk added (<paramref name="firstFact"/> onward), never the
     /// trash tier's.</summary>
     private static void ResolvePaths(string moduleId, CollectionContext context, List<Fact> facts,
-        int firstFact, Dictionary<long, (string Name, long? Parent)> directories)
+        int firstFact, Dictionary<long, (string Name, long? Parent)> directories, NtfsCollectionScope scope)
     {
         var memo = new Dictionary<long, string?> { [RootDirectoryEntry] = string.Empty };
         // The two causes are counted apart because they mean different things, and because a walk that
@@ -197,6 +201,8 @@ internal static class MftDeletedCollector
         var parentGone = 0;     // the parent's record is no longer a directory: deleted and reused
         var ancestryBroken = 0; // the parent is a live directory, but ITS chain does not reach the root
 
+        var total = facts.Count - firstFact;
+        var kept = new List<Fact>(total);
         for (var i = firstFact; i < facts.Count; i++)
         {
             var fields = new Dictionary<string, string?>(facts[i].Fields);
@@ -206,6 +212,9 @@ internal static class MftDeletedCollector
                 && fields.GetValueOrDefault("file_name") is { Length: > 0 } name)
                 path = parentPath.Length == 0 ? name : parentPath + "\\" + name;
 
+            if (!scope.Contains(path))
+                continue;
+
             if (path is null)
             {
                 if (hasParent && directories.ContainsKey(parent))
@@ -214,20 +223,23 @@ internal static class MftDeletedCollector
                     parentGone++;
             }
             fields["path"] = path;
-            facts[i] = facts[i] with { Fields = fields };
+            kept.Add(facts[i] with { Fields = fields });
         }
-
-        var total = facts.Count - firstFact;
+        facts.RemoveRange(firstFact, facts.Count - firstFact);
+        facts.AddRange(kept);
         if (parentGone + ancestryBroken > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {parentGone + ancestryBroken:N0} of {total:N0} recovered record(s) carry NO resolved " +
+                $"{Sub}: {parentGone + ancestryBroken:N0} of {kept.Count:N0} collected record(s) carry NO resolved " +
                 $"path. {parentGone:N0} because the record their $FILE_NAME names as parent is no longer a " +
                 $"directory — deleted and its record reused, the normal state when a whole tree was removed " +
                 $"together; {ancestryBroken:N0} because a directory further up that chain is itself gone. No " +
                 "partial path is ever emitted: naming a surviving ancestor alone would place the recovered " +
                 "file somewhere it never was. Those records still report file_name and parent_record — they " +
-                $"are not omitted, only unlocated. {total - parentGone - ancestryBroken:N0} resolved fully. " +
+                $"are not omitted, only unlocated. {kept.Count - parentGone - ancestryBroken:N0} resolved fully. " +
                 $"The directory index built from this walk holds {directories.Count:N0} directories.");
+
+        // §7.2: the roots walked are listed verbatim, always.
+        context.Footprint.Record(FootprintKind.Other, moduleId, scope.Describe(Sub, kept.Count));
     }
 
     /// <summary>Entry number of the NTFS volume root directory.</summary>

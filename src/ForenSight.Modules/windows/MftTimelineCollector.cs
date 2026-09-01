@@ -110,6 +110,9 @@ internal static class MftTimelineCollector
         // with --keep-servicing-artifacts. See ServicingArtifactFilter.
         var tally = new ServicingArtifactFilter.Tally();
         var filterServicing = !context.KeepServicingArtifactsOptIn;
+        // Gateway #24 §7: the walk still parses every FILE record — a parent chain cannot be resolved
+        // without the table — but only records resolving INSIDE the declared scope become facts.
+        var scope = NtfsCollectionScope.For(context, RawVolume.DriveLetter(context.TargetPath) is { } d ? d + ":\\" : null);
         foreach (var record in mft.FileRecords.Values)
         {
             ct.ThrowIfCancellationRequested();
@@ -128,6 +131,8 @@ internal static class MftTimelineCollector
                     parent => WindowsRawVolumeReader.ResolveDirectory(parent, byEntry, directoryPaths));
                 if (fact is not null)
                 {
+                    if (!scope.Contains(fact.Fields["path"]))
+                        continue;
                     if (fact.Fields["path"] is null)
                         unresolvedPaths++;
                     facts.Add(fact);
@@ -148,6 +153,10 @@ internal static class MftTimelineCollector
         var servicingDisclosure = tally.Describe(Sub, facts.Count);
         if (servicingDisclosure is not null)
             context.Footprint.Record(FootprintKind.Other, moduleId, servicingDisclosure);
+
+        // §7.2: the roots walked are listed verbatim, always — a summarised scope is indistinguishable
+        // from a hidden denylist.
+        context.Footprint.Record(FootprintKind.Other, moduleId, scope.Describe(Sub, facts.Count));
 
         if (facts.Count >= FactCap)
             context.Footprint.Record(FootprintKind.Other, moduleId,
