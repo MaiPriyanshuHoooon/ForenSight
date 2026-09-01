@@ -71,6 +71,7 @@ public static class ScanRunner
         bool hashAll = false,
         bool keepServicingArtifacts = false,
         bool allEventIds = false,
+        bool allLogRecords = false,
         bool reverseDns = false)
     {
         ArgumentNullException.ThrowIfNull(module);
@@ -78,7 +79,7 @@ public static class ScanRunner
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allEventIds, reverseDns);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allEventIds, allLogRecords, reverseDns);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -118,6 +119,7 @@ public static class ScanRunner
         bool hashAll = false,
         bool keepServicingArtifacts = false,
         bool allEventIds = false,
+        bool allLogRecords = false,
         bool reverseDns = false)
     {
         ArgumentNullException.ThrowIfNull(modules);
@@ -219,6 +221,7 @@ public static class ScanRunner
                 HashAllOptIn = hashAll,
                 KeepServicingArtifactsOptIn = keepServicingArtifacts,
                 AllEventIdsOptIn = allEventIds,
+                AllLogRecordsOptIn = allLogRecords,
                 RecoverFileVaultSnapshotsOptIn = recoverFileVaultSnapshots,
             };
 

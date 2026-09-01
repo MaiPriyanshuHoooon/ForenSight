@@ -54,11 +54,11 @@ internal static class LinuxPackageHistoryCollector
         if (lines is null)
             return Array.Empty<Fact>();
 
-        var facts = new List<Fact>();
+        var all = new List<Fact>();
         foreach (var raw in lines)
         {
             if (raw.Length == 0) continue;
-            facts.Add(new Fact(moduleId, sub, FactClassification.SystemContextMetric,
+            all.Add(new Fact(moduleId, sub, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["tool"] = tool,
@@ -66,7 +66,19 @@ internal static class LinuxPackageHistoryCollector
                     ["source_file"] = path,
                 }));
         }
-        return facts;
+        if (context.AllLogRecordsOptIn)
+            return all;
+
+        // Gateway #19 §6: dpkg's own state-machine lines record no action a person took — see
+        // LinuxLogTargets.IsHighValuePackageLine. What was installed, upgraded, removed or purged is
+        // fully preserved; only the "status <state> <pkg>" lines bracketing each one are dropped.
+        var kept = all.Where(f => LinuxLogTargets.IsHighValuePackageLine(f.Fields.GetValueOrDefault("raw_line"))).ToList();
+        JournaldCollector.DiscloseDismissed(moduleId, context, sub, all, kept, "tool",
+            "The test is the ACTION THE LINE RECORDS — its own action verb. dpkg writes several " +
+            "'status <state> <pkg>' lines and a 'trigproc' line around every real operation, and each is " +
+            "implied by the install/upgrade/remove/purge line it brackets, so what was installed, " +
+            "upgraded, removed or purged is preserved in full");
+        return kept;
     }
 
     private static async Task<IReadOnlyList<Fact>> CollectRpmDbAsync(

@@ -35,12 +35,56 @@ internal static class JournaldCollector
         if (context.HostOs != HostOs.Linux)
             return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
 
-        var facts = ReadEntries(moduleId, context, Sub)
+        var all = ReadEntries(moduleId, context, Sub)
             .Select(e => ToFact(moduleId, e.SourceFile, e.Entry))
             .ToList();
 
+        // Gateway #19 §6 targeted collection — see LinuxLogTargets for why the test is "who produced
+        // this record", not "how bad does the record say things are".
+        var facts = all;
+        if (!context.AllLogRecordsOptIn)
+        {
+            facts = all.Where(f => LinuxLogTargets.IsHighValueJournalRecord(
+                f.Fields.GetValueOrDefault("syslog_identifier"), f.Fields.GetValueOrDefault("comm"))).ToList();
+            DiscloseDismissed(moduleId, context, Sub, all, facts, "syslog_identifier",
+                "The test is WHAT PRODUCED the record — its own SYSLOG_IDENTIFIER, or its process name " +
+                "when it carries none. It is deliberately NOT a severity filter: a kernel warning is high " +
+                "priority and evidence of nothing, while 'session opened for user root' is priority 6 " +
+                "(info) and is the line an investigation is looking for");
+        }
+
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
+    }
+
+    /// <summary>Gateway #19 §6.3 constraint 2: the dismissal is counted and disclosed for the
+    /// sub-artifact it applies to, naming the producers that contributed most. Silence means nothing
+    /// was dismissed. Shared by the journald, syslog and package-history walks.</summary>
+    /// <param name="basis">What the test actually keyed on, in the collector's own terms. Passed in
+    /// rather than derived from <paramref name="groupField"/> because the two differ: the package
+    /// walk groups its report by tool but DECIDES on the line's action verb, and a disclosure that
+    /// named the wrong basis would be a false statement about method in an evidence document.</param>
+    internal static void DiscloseDismissed(string moduleId, CollectionContext context, string sub,
+        IReadOnlyList<Fact> all, IReadOnlyList<Fact> kept, string groupField, string basis)
+    {
+        var dismissed = all.Count - kept.Count;
+        if (dismissed <= 0)
+            return;
+
+        var keptSet = new HashSet<Fact>(kept);
+        var top = all.Where(f => !keptSet.Contains(f))
+            .GroupBy(f => f.Fields.GetValueOrDefault(groupField) ?? "(unattributed)")
+            .OrderByDescending(g => g.Count()).Take(8)
+            .Select(g => $"{g.Key} ({g.Count():N0})");
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{sub}: {dismissed:N0} of {all.Count:N0} record(s) were DISMISSED AT COLLECTION and are not in " +
+            $"facts.json — they record no actor action. {basis} — never on which file or directory the " +
+            "record came from. This tool collects what evidences what a PERSON did: authentication and " +
+            "sessions, account and group changes, scheduled execution, package installation, container " +
+            "runtimes, remote access and mounts, plus the journal/audit tamper trail, which is kept " +
+            $"unconditionally. Largest dismissed groups: {string.Join(", ", top)}. Re-run with " +
+            "--all-log-records to collect every record.");
     }
 
     internal readonly record struct SourcedEntry(string SourceFile, JournaldParser.JournalEntry Entry);

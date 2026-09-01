@@ -147,6 +147,15 @@ public sealed class CollectionContext
     /// way.</summary>
     public bool AllEventIdsOptIn { get; init; }
 
+    /// <summary>Opt-OUT for the Linux log target sets
+    /// (<c>ForenSight.Modules.Linux.LinuxLogTargets</c>). FALSE by default, i.e. the journald,
+    /// syslog and package-history walks collect only records that evidence an ACTOR ACTION —
+    /// authentication and sessions, account and group changes, scheduled execution, package
+    /// installation, container runtimes, remote access, mounts, plus the journal/audit tamper trail.
+    /// Set true (CLI <c>--all-log-records</c>) to collect every line, when the system's own behaviour
+    /// is the subject of the examination.</summary>
+    public bool AllLogRecordsOptIn { get; init; }
+
     /// <summary>Per-RUN "already footprint-disclosed this run" set for the §9 OCR sidecar tier's
     /// Gateway #7 M1 binary-hash disclosure (<c>OcrSidecarRunner</c>). Deliberately scoped to ONE
     /// <see cref="CollectionContext"/> (one scan), not a process-static field — a GUI/test harness

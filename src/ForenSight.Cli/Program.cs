@@ -200,6 +200,20 @@ var allEventIdsOption = new Option<bool>("--all-event-ids")
                   "per-channel breakdown are always disclosed in the footprint log; and any record that " +
                   "maps to a finding bucket — 1102/104 log clearing included — is collected either way.",
 };
+var allLogRecordsOption = new Option<bool>("--all-log-records")
+{
+    Description = "OPT-OUT: collect EVERY line from the Linux journald, syslog and package-history " +
+                  "walks, not just records that evidence an actor action. The target set is applied by " +
+                  "default: measured on a real Ubuntu host the Lab tier collected 197,312 journald facts, " +
+                  "96.7% of them routine info-level output from producers no investigation reads (systemd " +
+                  "unit lifecycle, kernel boot enumeration, dbus, cups, NetworkManager). Selection is by " +
+                  "WHAT PRODUCED the record, never by where it sits, and it is deliberately not a severity " +
+                  "filter — a kernel warning is high priority and evidence of nothing, while 'session " +
+                  "opened for user root' is info-level and is what an investigation is looking for. " +
+                  "Authentication, account/group changes, scheduled execution, package installs, container " +
+                  "runtimes, remote access and mounts are collected, and the journal/audit tamper trail is " +
+                  "kept unconditionally. Dismissed counts are always disclosed in the footprint log.",
+};
 var keepServicingOption = new Option<bool>("--keep-servicing-artifacts")
 {
     Description = "OPT-OUT: report Windows component-store/servicing artifacts (.cat/.manifest/.mum/" +
@@ -313,6 +327,7 @@ scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(hashAllOption);
 scanCommand.Options.Add(keepServicingOption);
 scanCommand.Options.Add(allEventIdsOption);
+scanCommand.Options.Add(allLogRecordsOption);
 scanCommand.Options.Add(carveUnallocatedOption);
 scanCommand.Options.Add(carveFreeSpaceOnlyOption);
 scanCommand.Options.Add(recoverFileVaultSnapshotsOption);
@@ -347,6 +362,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var hashAll = parseResult.GetValue(hashAllOption);
         var keepServicing = parseResult.GetValue(keepServicingOption);
         var allEventIds = parseResult.GetValue(allEventIdsOption);
+        var allLogRecords = parseResult.GetValue(allLogRecordsOption);
         var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
         var carveFreeSpaceOnly = parseResult.GetValue(carveFreeSpaceOnlyOption);
         var recoverFileVaultSnapshots = parseResult.GetValue(recoverFileVaultSnapshotsOption);
@@ -564,6 +580,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             hashAll: hashAll,
             keepServicingArtifacts: keepServicing,
             allEventIds: allEventIds,
+            allLogRecords: allLogRecords,
             reverseDns: reverseDns);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");

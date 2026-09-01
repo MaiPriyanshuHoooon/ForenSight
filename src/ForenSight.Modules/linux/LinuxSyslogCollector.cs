@@ -34,15 +34,40 @@ internal static class LinuxSyslogCollector
         @"^([A-Za-z]{3}\s+\d{1,2}\s\d{2}:\d{2}:\d{2})\s+(\S+)\s+([^:\[\s]+)(?:\[(\d+)\])?:\s*(.*)$",
         RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
+    // rsyslog's CURRENT default template, RSYSLOG_FileFormat: an RFC3339 timestamp with sub-second
+    // precision and a numeric offset, then the same "hostname process[pid]: message" tail as RFC3164
+    // — and NO <PRI> prefix, so the RFC5424 pattern above cannot match it either.
+    //
+    // This is a correctness gap, not a tuning one, found by reading real output (Ubuntu 26.04,
+    // 2026-08-31): every one of 19,999 /var/log/syslog facts came back with format, timestamp_utc,
+    // hostname, process, pid and message ALL NULL and only raw_line populated. The lines parsed to
+    // nothing on any host whose rsyslog uses the modern default, which is every current Debian and
+    // Ubuntu — and because a raw_line-only fact is still a fact, the collector looked like it was
+    // working. Traditional-format hosts kept working throughout, which is why nothing failed.
+    private static readonly Regex Rfc3339 = new(
+        @"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))\s+(\S+)\s+([^:\[\s]+)(?:\[(\d+)\])?:\s*(.*)$",
+        RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+
     public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context)
     {
         if (context.HostOs != HostOs.Linux)
             return Array.Empty<Fact>();
 
-        var facts = new List<Fact>();
-        facts.AddRange(ReadOne(moduleId, context, "/var/log/syslog"));
-        facts.AddRange(ReadOne(moduleId, context, "/var/log/messages"));
-        return facts;
+        var all = new List<Fact>();
+        all.AddRange(ReadOne(moduleId, context, "/var/log/syslog"));
+        all.AddRange(ReadOne(moduleId, context, "/var/log/messages"));
+        if (context.AllLogRecordsOptIn)
+            return all;
+
+        // Same actor-action test as the journal (see LinuxLogTargets). An UNPARSED line is kept: with
+        // no producer name the collector cannot show it is noise, and refusing to judge is the honest
+        // outcome rather than dismissing what it failed to read.
+        var kept = all.Where(f => LinuxLogTargets.IsHighValueSyslogLine(f.Fields.GetValueOrDefault("process"))).ToList();
+        JournaldCollector.DiscloseDismissed(moduleId, context, Sub, all, kept, "process",
+            "The test is WHAT PRODUCED the line — the process name the line itself carries. A line this " +
+            "collector could not parse is KEPT rather than dismissed: with no producer name it cannot be " +
+            "shown to be noise, and refusing to judge is the honest outcome");
+        return kept;
     }
 
     private static IReadOnlyList<Fact> ReadOne(string moduleId, CollectionContext context, string path)
@@ -77,6 +102,18 @@ internal static class LinuxSyslogCollector
                     process = Norm(m.Groups[5].Value);
                     pid = Norm(m.Groups[6].Value);
                     message = m.Groups[8].Value;
+                }
+                else if ((m = Rfc3339.Match(line)).Success)
+                {
+                    format = "rfc3339";
+                    timestamp = DateTimeOffset.TryParse(m.Groups[1].Value,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                        out var ts3339) ? ts3339.ToString("O") : null;
+                    hostname = m.Groups[2].Value;
+                    process = m.Groups[3].Value;
+                    pid = m.Groups[4].Success ? m.Groups[4].Value : null;
+                    message = m.Groups[5].Value;
                 }
                 else if ((m = Rfc3164.Match(line)).Success)
                 {
