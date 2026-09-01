@@ -124,10 +124,33 @@ for any mismatch. Use this — not the test suite — to accept any change to th
 
 ### 3.1 Gateway #24 §7 implementation — the biggest remaining item
 
-The decision is recorded; the code is not written. The three bulk walks (`$MFT` timeline, `$MFT`
-deleted, `$UsnJrnl`) still enumerate the whole volume. Make them **targeted**, and **enumerate the
-walked roots in the report** per §7.2. Path resolution (`7abbbd5`) was the prerequisite and is done —
-before it, a location-scoped walk could not even be expressed.
+The decision is recorded; **the code is not written.** Confirmed against the source, 2026-09-02:
+
+| Walk | What it iterates today | Measured on the Windows VM |
+|---|---|---|
+| `MftTimelineCollector` | `foreach (mft.FileRecords.Values)` — every allocated record | **184,174 records** → 96,907 facts |
+| `MftDeletedCollector` | every FILE-record slot, `RecordScanCap` 4,000,000 | ~373,000 scanned → 691 facts |
+| `UsnJrnlCollector` | last 1 GB of `:$J`, `MaxRecords` 1,000,000 | bounded, but not targeted |
+
+They do NOT crawl the filesystem reading file bodies — they parse `$MFT` and `$UsnJrnl:$J`, which are
+single files. But they DO enumerate every record on the volume, and the servicing filter and noise
+classifier are **post-enumeration** filters: they cut what is reported, not what is walked.
+
+**The fork to decide before coding.** Finding records under `\Users\X\Downloads` requires resolving
+parent chains, which currently means parsing the whole `$MFT` regardless. So "targeted" can mean:
+
+- **A — filter by resolved path before emitting facts.** Cuts `facts.json`, memory and report size.
+  Small change: path resolution (`7abbbd5`) was the prerequisite and is done, which is what made a
+  location-scoped walk expressible at all.
+- **B — traverse `$INDEX_ROOT`/`$INDEX_ALLOCATION` from the root down to the targeted paths only.**
+  Also cuts parse time and I/O. Large change: a new NTFS B-tree walker; EZ's library does not do this.
+
+**Do A first.** It satisfies the operator's requirement (no clutter, targeted collection, roots
+enumerated in the report per §7.2). B is a performance optimisation — reach for it against a
+measurement, not on principle.
+
+Whichever is chosen, §7.2's condition is binding: **enumerate the walked roots in the report**, as the
+actual list, not a summary.
 
 ### 3.2 Linux `containers.lab` and Linux live
 
