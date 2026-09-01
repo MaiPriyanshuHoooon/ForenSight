@@ -69,6 +69,10 @@ internal static class PiiEngine
         "hardware_uuid", "mac_address", "container_id", "inode", "bundle_id",
         "pid", "ppid", "port", "local_port", "remote_port", "size", "size_bytes", "bytes",
         "offset", "build", "os_build", "kernel", "revision",
+        // Same disease as the "_bytes" SUFFIX below, spelled the other way round: the P2P collector
+        // names its transfer totals "bytes_downloaded"/"bytes_uploaded", so the suffix rule never
+        // fired and six BitTorrent totals per client were reported as telephone numbers.
+        "bytes_downloaded", "bytes_uploaded", "bytes_sent", "bytes_received", "bytes_total",
 
         // PRECISION ROUND 3, same sweep. journald stamps every entry with a monotonic microsecond
         // counter, which is a bare 10-digit run and therefore a "national phone number" under the
@@ -212,9 +216,24 @@ internal static class PiiEngine
 
     private static readonly string[] NonEmailFieldSuffixes = ["_file", "_path", "_unit", "_hash", "_digest"];
 
-    private static bool IsEmailEligibleField(string fieldName)
+    /// <summary>Sub-artifacts whose identifier fields hold a value the FORMAT SPEC defines as
+    /// email-shaped. A WebExtension's id is specified as either a GUID or "extension@domain", so
+    /// 'newtab@mozilla.org' and 'formautofill@mozilla.org' are extension IDs by definition, not
+    /// mailboxes — this is a statement about the field's documented format, not about where the
+    /// artifact sits. The generic field-name list above cannot catch these: the browser collector
+    /// carries them in 'name', and a 'name' field elsewhere legitimately holds a person's address.</summary>
+    private static readonly HashSet<string> ExtensionIdentifierSubArtifacts =
+        new(StringComparer.OrdinalIgnoreCase) { "Extensions" };
+
+    private static readonly HashSet<string> ExtensionIdentifierFields =
+        new(StringComparer.OrdinalIgnoreCase) { "name", "id", "extension_id", "addon_id" };
+
+    private static bool IsEmailEligibleField(string fieldName, string? subArtifact)
     {
         if (NonEmailFieldNames.Contains(fieldName))
+            return false;
+        if (subArtifact is not null && ExtensionIdentifierSubArtifacts.Contains(subArtifact)
+            && ExtensionIdentifierFields.Contains(fieldName))
             return false;
         foreach (var suffix in NonEmailFieldSuffixes)
         {
@@ -222,6 +241,47 @@ internal static class PiiEngine
                 return false;
         }
         return true;
+    }
+
+    /// <summary>Local parts that name a ROLE rather than a person — nobody's identity, on any host.</summary>
+    private static readonly HashSet<string> RoleAddressLocalParts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "noreply", "no-reply", "donotreply", "do-not-reply", "mailer-daemon", "postmaster", "abuse",
+    };
+
+    /// <summary>
+    /// True when an email-shaped value is provably VENDOR METADATA rather than a person's address:
+    /// a distribution mailing list, or a role mailbox.
+    ///
+    /// This is the KFF/NSRL known-good posture Gateway #19 §1 endorsed, applied to a value instead of
+    /// a file: it suppresses because of what the string PROVABLY IS, never where it was found.
+    ///
+    /// Measured on the 2026-08-31 Linux sweep, which reported 356 email hits: 50 were
+    /// 'ubuntu-devel-discuss@lists.ubuntu.com' and 11 'dm-devel@lists.linux.dev', repeated verbatim
+    /// out of package and kernel metadata. Each is Medium, and Medium is exempt from the report's
+    /// volume cap, so they sit permanently alongside the ~100 checksum-validated Aadhaar/card/IBAN
+    /// findings that were the actual result.
+    ///
+    /// A 'lists.' label is decisive: a mailing list is a distribution mechanism, not a person, so no
+    /// genuine personal address is lost. Deliberately NOT a vendor-DOMAIN list — suppressing
+    /// '@mozilla.org' or '@canonical.com' outright would drop a real person who works there. That
+    /// leaves the larger group untouched by design: 256 of those 356 were GNOME/snap extension ids
+    /// ('ubuntu-dock@ubuntu.com', 'ding@rastersoft.com') logged inside journald MESSAGE text, where
+    /// neither the value nor the field can prove what they are. Those are removed upstream by
+    /// collecting fewer journald records, not by widening this rule into a vendor-domain denylist.
+    /// </summary>
+    internal static bool IsVendorMetadataAddress(string email)
+    {
+        var at = email.IndexOf('@');
+        if (at <= 0 || at == email.Length - 1)
+            return false;
+
+        if (RoleAddressLocalParts.Contains(email[..at]))
+            return true;
+
+        var domain = email[(at + 1)..];
+        return domain.StartsWith("lists.", StringComparison.OrdinalIgnoreCase)
+               || domain.Contains(".lists.", StringComparison.OrdinalIgnoreCase);
     }
 
     // Every pattern below is a single bounded pass with no nested/ambiguous quantifiers — the
@@ -337,11 +397,22 @@ internal static class PiiEngine
     /// <summary>2-arg convenience overload for every caller that doesn't need the GUID-fragment
     /// suppression count disclosed (tests, and any future caller with nowhere to disclose it).</summary>
     public static IReadOnlyList<PiiHit> FindMatches(string fieldName, string text) =>
-        FindMatches(fieldName, text, out _);
+        FindMatches(fieldName, text, null, out _, out _);
 
-    public static IReadOnlyList<PiiHit> FindMatches(string fieldName, string text, out int guidFragmentsSkipped)
+    public static IReadOnlyList<PiiHit> FindMatches(string fieldName, string text, out int guidFragmentsSkipped) =>
+        FindMatches(fieldName, text, null, out guidFragmentsSkipped, out _);
+
+    /// <param name="subArtifact">The sub-artifact the field belongs to, when the caller knows it —
+    /// used only where a field's format is DEFINED to be email-shaped (see
+    /// <see cref="ExtensionIdentifierSubArtifacts"/>). Null simply skips that test.</param>
+    /// <param name="vendorAddressesSkipped">Email-shaped values suppressed as provable vendor
+    /// metadata (see <see cref="IsVendorMetadataAddress"/>) — counted so the caller can disclose them
+    /// rather than drop them silently.</param>
+    public static IReadOnlyList<PiiHit> FindMatches(string fieldName, string text, string? subArtifact,
+        out int guidFragmentsSkipped, out int vendorAddressesSkipped)
     {
         guidFragmentsSkipped = 0;
+        vendorAddressesSkipped = 0;
         if (string.IsNullOrEmpty(text))
             return Array.Empty<PiiHit>();
 
@@ -351,11 +422,21 @@ internal static class PiiEngine
         // Filtered, not raw: a match whose final label is a file extension ("icon@2x.png") is a
         // file name, not an address. Filtered BEFORE the UPI pass below so those same file names
         // cannot fall through and be re-reported as a payment address either.
-        var emailMatches = IsEmailEligibleField(fieldName)
+        var emailMatches = IsEmailEligibleField(fieldName, subArtifact)
             ? SafeMatches(EmailPattern, text).Where(m => !EndsInFileExtension(m.Value)).ToList()
             : new List<Match>();
         foreach (var m in emailMatches)
+        {
+            // Still counted as an email match for the UPI dedup below — it IS an address, just not
+            // one that belongs to a person, so removing it from the hit list must not let the same
+            // string reappear under another kind.
+            if (IsVendorMetadataAddress(m.Value))
+            {
+                vendorAddressesSkipped++;
+                continue;
+            }
             hits.Add(new PiiHit(PiiKind.Email, m.Value, m.Index, ChecksumValid: false));
+        }
 
         // A UPI-shaped candidate whose start coincides with an already-counted email (the same
         // "handle@domain" prefix, just without consuming the email's ".tld" suffix) is the same
@@ -580,10 +661,78 @@ internal static class PiiEngine
             return false;
         if (IsVersionShaped(value))    // "26100.8972"-style build number, not a phone
             return false;
+        if (IsDecimalFraction(value))  // "+4.127956462"-style elapsed-time reading, not a phone
+            return false;
+        if (IsBinaryMagnitude(value))  // 2147483648 / 4294967295 — a byte count or sentinel
+            return false;
         if (IsPlaceholderDigitRun(value)) // "0000000000" / "1234567890" — a filler, not a contact
             return false;
 
         return true;
+    }
+
+    /// <summary>
+    /// A signed decimal NUMBER, not a phone number: an optional sign, digits, exactly one dot, then a
+    /// fractional part too long to be a phone group.
+    ///
+    /// Measured on the 2026-08-31 Linux sweep: Go writes an elapsed monotonic time into container log
+    /// lines as "m=+4.127956462", and every one of those was reported as an international phone
+    /// number — the leading '+' satisfied the E.164 form, and 10 digits satisfied the length rule.
+    /// <see cref="IsVersionShaped"/> could not catch them: it rejects any group containing a non-digit,
+    /// so the "+4" group made it bail out before judging anything.
+    ///
+    /// A real dotted phone number ("555.123.4567", "+1.415.555.0142") has two or more dots, and its
+    /// groups are 3-4 digits. One dot followed by four or more digits is arithmetic.
+    /// </summary>
+    private static bool IsDecimalFraction(string value)
+    {
+        var body = value.Length > 0 && (value[0] == '+' || value[0] == '-') ? value[1..] : value;
+        var dot = body.IndexOf('.');
+        if (dot <= 0 || dot == body.Length - 1)
+            return false;
+        if (body.IndexOf('.', dot + 1) >= 0)
+            return false; // two or more dots — a dotted phone format, judged elsewhere
+        if (body.Length - dot - 1 < 4)
+            return false; // a short fractional part could still be a phone group
+        return body.All(c => char.IsAsciiDigit(c) || c == '.');
+    }
+
+    /// <summary>1 MiB — the granularity every byte counter in this corpus is reported at.</summary>
+    private const long BinaryMagnitudeUnit = 1024L * 1024L;
+
+    /// <summary>
+    /// A machine MAGNITUDE that happens to be phone-length: a byte count, or a fixed-width integer
+    /// sentinel. Both are provable arithmetic properties of the value, not guesses about its origin.
+    ///
+    /// Measured on the same sweep. 112 of 187 phone "hits" — 60% — were the single value 4294967295,
+    /// which is UINT32_MAX, the "unset" sentinel auditd writes into auid/session_id and which then
+    /// reaches the PII engine inside a journald message field that no field-name rule can gate,
+    /// because a message field genuinely can carry a phone number. Another 12 were BitTorrent
+    /// transfer totals: 2147483648, 6442450944, 4823449600, 9646899200, 3435973836, 2952790016 —
+    /// every one an exact multiple of 1 MiB.
+    ///
+    /// The recall cost is real but negligible and stated rather than hidden: a genuine 10-digit
+    /// number that happens to be an exact multiple of 1,048,576 is rejected. Roughly 3,800 of the
+    /// four billion 10-digit numbers are, i.e. about one in a million.
+    /// </summary>
+    private static bool IsBinaryMagnitude(string value)
+    {
+        if (value.Any(c => !char.IsAsciiDigit(c)))
+            return false; // a separated/formatted number is human-written; a magnitude is not
+        if (!long.TryParse(value, out var n) || n <= 0)
+            return false;
+
+        if (n % BinaryMagnitudeUnit == 0)
+            return true;
+
+        // 2^k and 2^k-1 for every fixed integer width a program actually uses.
+        for (var k = 16; k < 63; k++)
+        {
+            var p = 1L << k;
+            if (n == p || n == p - 1)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
