@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 using MFT;
 using MFT.Attributes;
 using MFT.Other;
@@ -92,11 +93,23 @@ internal static class MftTimelineCollector
 
         var facts = new List<Fact>();
         var skipped = 0;
+        // 62.4% of this timeline was Windows component-store churn on the measured 2026-09-01 sweep
+        // (.cat/.manifest/.mum). Suppressed by vendor-artifact identity, disclosed below, opted out
+        // with --keep-servicing-artifacts. See ServicingArtifactFilter.
+        var tally = new ServicingArtifactFilter.Tally();
+        var filterServicing = !context.KeepServicingArtifactsOptIn;
         foreach (var record in mft.FileRecords.Values)
         {
             ct.ThrowIfCancellationRequested();
-            if (facts.Count >= FactCap)
+            var servicingDisclosure = tally.Describe(Sub, facts.Count);
+        if (servicingDisclosure is not null)
+            context.Footprint.Record(FootprintKind.Other, moduleId, servicingDisclosure);
+
+        if (facts.Count >= FactCap)
                 break;
+
+            if (tally.ShouldSuppress(FileNameOf(record), filterServicing))
+                continue;
 
             // Per-record isolation — doubly important here (§4.3): a full walk touches orders of
             // magnitude more records than the bounded phase-1a/1b artifacts, so one hostile
@@ -136,6 +149,15 @@ internal static class MftTimelineCollector
     /// joinable against this same walk's other facts by an analyzer/report step if needed.</summary>
     /// <summary>internal (not private) so the pairing logic — the actual point of this collector —
     /// is unit-testable against a synthetic FILE record without a live Windows host.</summary>
+    /// <summary>The record's $FILE_NAME, or null when it has none — the same attribute
+    /// <see cref="ToFact"/> keys on, so the suppression check and the emitted fact never disagree
+    /// about which name a record has.</summary>
+    private static string? FileNameOf(FileRecord record)
+    {
+        try { return record.GetFileNameAttributeFromFileRecord()?.FileInfo?.FileName; }
+        catch { return null; } // a hostile $FILE_NAME must not kill the walk (§4.3, same posture as ToFact's caller)
+    }
+
     internal static Fact? ToFact(string moduleId, FileRecord record)
     {
         var fn = record.GetFileNameAttributeFromFileRecord();

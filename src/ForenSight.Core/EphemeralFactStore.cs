@@ -55,6 +55,11 @@ public sealed class EphemeralFactStore : IDisposable
         create.ExecuteNonQuery();
     }
 
+    /// <summary>Rows per explicit transaction in <see cref="AddRange"/>. The gate is released
+    /// between chunks so a Gateway #17 live poll (~300-500ms) can interleave instead of waiting on a
+    /// 310k-row collector batch; big enough that the per-commit fsync-equivalent cost is amortised away.</summary>
+    private const int InsertBatchSize = 2_000;
+
     /// <summary>Persist one fact for the current run.</summary>
     public void Add(Fact fact)
     {
@@ -62,25 +67,75 @@ public sealed class EphemeralFactStore : IDisposable
 
         lock (_gate)
         {
-            using var cmd = _connection.CreateCommand();
-            cmd.CommandText =
-                """
-                INSERT INTO facts (module_id, sub_artifact, classification, fields_json, severity)
-                VALUES ($module, $sub, $class, $fields, $severity);
-                """;
-            cmd.Parameters.AddWithValue("$module", fact.ModuleId);
-            cmd.Parameters.AddWithValue("$sub", fact.SubArtifact);
-            cmd.Parameters.AddWithValue("$class", fact.Classification.ToString());
-            // NativeAOT constraint: string? and string are the identical runtime type and STJ's
-            // source generator only emits a non-nullable DictionaryStringString typeinfo, so we
-            // bridge the nullable-valued dictionary to it via (object). Same reason at All().
-            var fields = (Dictionary<string, string>)(object)new Dictionary<string, string?>(fact.Fields);
-            cmd.Parameters.AddWithValue(
-                "$fields",
-                JsonSerializer.Serialize(fields, ForenSightJsonContext.Default.DictionaryStringString));
-            cmd.Parameters.AddWithValue("$severity", (object?)fact.Severity?.ToString() ?? DBNull.Value);
+            using var cmd = CreateInsertCommand();
+            Bind(cmd, fact);
             cmd.ExecuteNonQuery();
         }
+    }
+
+    /// <summary>
+    /// Persist a whole collector/analyzer batch. One prepared INSERT reused inside an explicit
+    /// transaction per <see cref="InsertBatchSize"/> rows, instead of a fresh command and an implicit
+    /// per-row commit — the same rows, an order of magnitude cheaper at 683k facts. Chunked rather
+    /// than one transaction for the whole batch so the live-scan poll is never starved (see the gate
+    /// note above and docs/gateways/gui-live-scan-facts-grid.md §5.2).
+    /// </summary>
+    public void AddRange(IEnumerable<Fact> facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+
+        using var source = facts.GetEnumerator();
+        var more = source.MoveNext();
+        while (more)
+        {
+            lock (_gate)
+            {
+                using var tx = _connection.BeginTransaction();
+                using var cmd = CreateInsertCommand();
+                cmd.Transaction = tx;
+                cmd.Prepare();
+                for (var i = 0; i < InsertBatchSize && more; i++, more = source.MoveNext())
+                {
+                    Bind(cmd, source.Current);
+                    cmd.ExecuteNonQuery();
+                }
+                tx.Commit();
+            }
+        }
+    }
+
+    /// <summary>The INSERT with its five parameters declared once, so <see cref="Bind"/> only ever
+    /// assigns values and the statement is parsed once per batch rather than once per fact.</summary>
+    private SqliteCommand CreateInsertCommand()
+    {
+        var cmd = _connection.CreateCommand();
+        cmd.CommandText =
+            """
+            INSERT INTO facts (module_id, sub_artifact, classification, fields_json, severity)
+            VALUES ($module, $sub, $class, $fields, $severity);
+            """;
+        cmd.Parameters.Add("$module", SqliteType.Text);
+        cmd.Parameters.Add("$sub", SqliteType.Text);
+        cmd.Parameters.Add("$class", SqliteType.Text);
+        cmd.Parameters.Add("$fields", SqliteType.Text);
+        cmd.Parameters.Add("$severity", SqliteType.Text);
+        return cmd;
+    }
+
+    private static void Bind(SqliteCommand cmd, Fact fact)
+    {
+        ArgumentNullException.ThrowIfNull(fact);
+
+        cmd.Parameters[0].Value = fact.ModuleId;
+        cmd.Parameters[1].Value = fact.SubArtifact;
+        cmd.Parameters[2].Value = fact.Classification.ToString();
+        // NativeAOT constraint: string? and string are the identical runtime type and STJ's
+        // source generator only emits a non-nullable DictionaryStringString typeinfo, so we
+        // bridge the nullable-valued dictionary to it via (object). Same reason at All().
+        var fields = (Dictionary<string, string>)(object)new Dictionary<string, string?>(fact.Fields);
+        cmd.Parameters[3].Value =
+            JsonSerializer.Serialize(fields, ForenSightJsonContext.Default.DictionaryStringString);
+        cmd.Parameters[4].Value = (object?)fact.Severity?.ToString() ?? DBNull.Value;
     }
 
     /// <summary>

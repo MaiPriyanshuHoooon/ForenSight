@@ -93,6 +93,7 @@ public static class NoiseClassifier
         var (ruleSet, source) = LoadRules(sidecarBaseDirectory);
         var applicable = ruleSet.Rules
             .Where(r => string.IsNullOrWhiteSpace(r.Os) || string.Equals(r.Os, hostOs.ToString(), StringComparison.OrdinalIgnoreCase))
+            .Select(CompiledRule.Compile)
             .ToList();
 
         var pathsWithFindings = PathsWithFindings(facts);
@@ -116,8 +117,8 @@ public static class NoiseClassifier
             var matched = MatchPathRule(fact, applicable);
             if (matched is not null)
             {
-                churnCounts[matched.Id] = churnCounts.GetValueOrDefault(matched.Id) + 1;
-                result.Add(WithNoise(fact, ClassSystemChurn, $"[{matched.Id}] {matched.Reason}"));
+                churnCounts[matched.Rule.Id] = churnCounts.GetValueOrDefault(matched.Rule.Id) + 1;
+                result.Add(WithNoise(fact, ClassSystemChurn, matched.Reason));
                 continue;
             }
 
@@ -308,7 +309,52 @@ public static class NoiseClassifier
         return fact with { Fields = fields };
     }
 
-    private static NoiseRule? MatchPathRule(Fact fact, IReadOnlyList<NoiseRule> rules)
+    /// <summary>
+    /// A rule plus, when its glob has the <c>**/literal/segments/**</c> shape every shipped rule
+    /// uses, the two ordinal-ignore-case substring tests that are exactly equivalent to it. Compiled
+    /// once per run rather than per fact: <see cref="GlobMatches"/> backtracks character by character
+    /// through <c>char.ToLowerInvariant</c>, and at 39 rules x 10 path fields x 683k facts that
+    /// measured 15-36 s of a full Windows Lab sweep on its own. Any other shape (a <c>*</c> or
+    /// <c>?</c> in the middle, a suffix rule) keeps the general matcher — this is a fast path, not a
+    /// replacement, and <c>NoiseGlobFastPathTests</c> holds the two to the same answers.
+    /// </summary>
+    /// <param name="Rule">The rule as loaded.</param>
+    /// <param name="Contains">"/a/b/" — the glob's literal middle with its separators, or null when
+    /// the glob is not of the fast-path shape.</param>
+    /// <param name="Prefix">"a/b/" — the same without the leading separator, for a path that starts
+    /// with the segment rather than containing it (the leading <c>**/</c> matches empty).</param>
+    internal sealed record CompiledRule(NoiseRule Rule, string? Contains, string? Prefix)
+    {
+        /// <summary>The noise_reason this rule stamps. Constant per rule, so it is built once here
+        /// rather than interpolated per matched fact — on a sweep where most facts match a churn
+        /// rule that was 683k identical strings allocated for nothing.</summary>
+        public string Reason { get; } = $"[{Rule.Id}] {Rule.Reason}";
+
+        public static CompiledRule Compile(NoiseRule rule)
+        {
+            var glob = rule.Glob;
+            // "**/x/**" is the shortest shape with a non-empty middle.
+            // ASCII-only on purpose: the general matcher folds case with char.ToLowerInvariant and
+            // the fast path with OrdinalIgnoreCase, and those two disagree on a few non-ASCII pairs.
+            // Every shipped rule is an ASCII directory name; an operator rule that is not simply
+            // keeps the general matcher rather than quietly classifying differently.
+            if (glob.Length >= 7
+                && glob.StartsWith("**/", StringComparison.Ordinal)
+                && glob.EndsWith("/**", StringComparison.Ordinal)
+                && glob.AsSpan(3, glob.Length - 6).IndexOfAny('*', '?') < 0
+                && System.Text.Ascii.IsValid(glob.AsSpan(3, glob.Length - 6)))
+                return new CompiledRule(rule, glob[2..^2], glob[3..^2]);
+            return new CompiledRule(rule, null, null);
+        }
+
+        public bool Matches(string normalizedPath) =>
+            Contains is null
+                ? GlobMatches(Rule.Glob, normalizedPath)
+                : normalizedPath.StartsWith(Prefix!, StringComparison.OrdinalIgnoreCase)
+                  || normalizedPath.Contains(Contains, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static CompiledRule? MatchPathRule(Fact fact, IReadOnlyList<CompiledRule> rules)
     {
         foreach (var field in PathFields)
         {
@@ -316,7 +362,7 @@ public static class NoiseClassifier
                 continue;
             var normalized = value.Replace('\\', '/');
             foreach (var rule in rules)
-                if (GlobMatches(rule.Glob, normalized))
+                if (rule.Matches(normalized))
                     return rule;
         }
         return null;
@@ -388,7 +434,7 @@ public static class NoiseClassifier
         return false;
     }
 
-    private static (NoiseRuleSet Set, string Source) LoadRules(string sidecarBaseDirectory)
+    internal static (NoiseRuleSet Set, string Source) LoadRules(string sidecarBaseDirectory)
     {
         var sidecar = Path.Combine(sidecarBaseDirectory, RuleFileName);
         try

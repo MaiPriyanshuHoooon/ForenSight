@@ -82,6 +82,8 @@ internal static class MftDeletedCollector
 
     private static void ReadMft(string moduleId, Stream vol, CollectionContext context, List<Fact> facts, CancellationToken ct)
     {
+        var tally = new ServicingArtifactFilter.Tally();
+        var filterServicing = !context.KeepServicingArtifactsOptIn;
         // $Boot geometry is shared with WindowsRawVolumeReader — one parse, one set of range checks
         // (NtfsBootSector). This ALSO closes a real gap: the OEM-ID check inside TryParse means a
         // FAT32/exFAT/ReFS volume is now rejected instead of having its BPB misread as an MFT
@@ -140,9 +142,23 @@ internal static class MftDeletedCollector
                 if (rec is null || rec.InUse || rec.FileName is null)
                     continue; // only DELETED records with a name are of interest here
 
+                // This module exists to recover deleted USER content. Measured on the 2026-09-01
+                // Windows sweep, 199,945 of the 200,000 records it reported were Windows
+                // component-store churn (.cat/.manifest/.mum), which consumed the entire FactCap
+                // before the walk reached a single user document — so suppressing them here is what
+                // makes the cap reach real evidence at all. See ServicingArtifactFilter for why this
+                // is a known-good/vendor-artifact judgement rather than the path denylist Gateway #19
+                // rejected. Suppressed counts are disclosed below; --keep-servicing-artifacts opts out.
+                if (tally.ShouldSuppress(rec.FileName, filterServicing))
+                    continue;
+
                 facts.Add(ToFact(moduleId, rec));
             }
         }
+
+        var disclosure = tally.Describe(Sub, facts.Count);
+        if (disclosure is not null)
+            context.Footprint.Record(FootprintKind.Other, moduleId, disclosure);
     }
 
     private static Fact ToFact(string moduleId, MftRecord rec) =>

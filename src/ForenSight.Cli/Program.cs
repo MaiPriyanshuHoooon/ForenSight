@@ -149,6 +149,18 @@ var contentExtractionOption = new Option<bool>("--content-extraction")
                   "for images/scanned PDFs, OCRs via a vendored sidecar tesseract/pdfium CLI. Off by " +
                   "default (no extra file-body reads without it).",
 };
+var keepServicingOption = new Option<bool>("--keep-servicing-artifacts")
+{
+    Description = "OPT-OUT: report Windows component-store/servicing artifacts (.cat/.manifest/.mum/" +
+                  ".mui/.cdf-ms, and vendor component identities like '~31bf3856ad364e35~arm64~~10.0.26100') " +
+                  "in the three whole-volume NTFS walks. They are suppressed by default: measured on a real " +
+                  "Windows sweep they were 99.97% of the deleted-record walk, consuming its entire 200,000 " +
+                  "cap before it reached a single user document, plus 62% of the $MFT timeline and 54% of " +
+                  "the $UsnJrnl. Suppression is by what the file provably IS (a vendor-signed servicing " +
+                  "artifact), never by where it sits, and the exact suppressed count is always disclosed in " +
+                  "the footprint log. Use this when the servicing stack itself is the subject of the exam.",
+};
+
 var hashAllOption = new Option<bool>("--hash-all")
 {
     Description = "OPT-IN: widen collection-time hashing. Requires --lab too. Does two things: (1) lifts " +
@@ -248,6 +260,7 @@ scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(hashAllOption);
+scanCommand.Options.Add(keepServicingOption);
 scanCommand.Options.Add(carveUnallocatedOption);
 scanCommand.Options.Add(carveFreeSpaceOnlyOption);
 scanCommand.Options.Add(recoverFileVaultSnapshotsOption);
@@ -280,6 +293,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var captureRam = parseResult.GetValue(captureRamOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var hashAll = parseResult.GetValue(hashAllOption);
+        var keepServicing = parseResult.GetValue(keepServicingOption);
         var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
         var carveFreeSpaceOnly = parseResult.GetValue(carveFreeSpaceOnlyOption);
         var recoverFileVaultSnapshots = parseResult.GetValue(recoverFileVaultSnapshotsOption);
@@ -495,6 +509,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             staleBefore: sinceDays is > 0 ? DateTimeOffset.UtcNow.AddDays(-sinceDays.Value) : null,
             reportFactCap: reportFactCap,
             hashAll: hashAll,
+            keepServicingArtifacts: keepServicing,
             reverseDns: reverseDns);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");

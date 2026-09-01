@@ -69,6 +69,7 @@ public static class ScanRunner
         DateTimeOffset? staleBefore = null,
         int reportFactCap = ReportBudget.DefaultPerSubArtifactCap,
         bool hashAll = false,
+        bool keepServicingArtifacts = false,
         bool reverseDns = false)
     {
         ArgumentNullException.ThrowIfNull(module);
@@ -76,7 +77,7 @@ public static class ScanRunner
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, reverseDns);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, reverseDns);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -114,6 +115,7 @@ public static class ScanRunner
         DateTimeOffset? staleBefore = null,
         int reportFactCap = ReportBudget.DefaultPerSubArtifactCap,
         bool hashAll = false,
+        bool keepServicingArtifacts = false,
         bool reverseDns = false)
     {
         ArgumentNullException.ThrowIfNull(modules);
@@ -213,6 +215,7 @@ public static class ScanRunner
                 CarveUnallocatedOptIn = carveUnallocated,
                 CarveFreeSpaceOnly = carveFreeSpaceOnly,
                 HashAllOptIn = hashAll,
+                KeepServicingArtifactsOptIn = keepServicingArtifacts,
                 RecoverFileVaultSnapshotsOptIn = recoverFileVaultSnapshots,
             };
 
@@ -247,9 +250,14 @@ public static class ScanRunner
                 progress.SetPhase($"Collecting: {module.DisplayName}");
                 try
                 {
-                    var facts = await module.CollectAsync(context, cancellationToken);
-                    foreach (var fact in facts)
-                        factStore.Add(fact);
+                    IReadOnlyList<Fact>? facts = await module.CollectAsync(context, cancellationToken);
+                    factStore.AddRange(facts);
+                    // Drop the collector's own list the moment it is stored. RunAsync is async, so
+                    // every local that lives across an await is hoisted into the state machine as a
+                    // FIELD — and fields are not liveness-tracked, so without this the previous
+                    // collector's output stays rooted while the NEXT collector runs (the $MFT timeline
+                    // walk alone is 310k facts, ~760 MB) and again through report generation.
+                    facts = null;
                     modulesRun.Add(new(module.Id, module.DisplayName));
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -281,9 +289,10 @@ public static class ScanRunner
                     $"Analysis phase: sidecar base directory = '{sidecar}' (keywords/, keywords-regex/, " +
                     "hashsets/, yara/, yara-rules/ resolve relative to this — never the target, never the network).");
 
-                var analysisContext = new AnalysisContext
+                AnalysisContext? analysisContext = new()
                 {
-                    Facts = factStore.All().ToList(),
+                    // All() already returns a freshly built List; .ToList() only bought a second one.
+                    Facts = factStore.All(),
                     LabMode = labMode,
                     Progress = progress,
                     Footprint = footprint,
@@ -298,9 +307,9 @@ public static class ScanRunner
                     // a genuine cancellation still propagates (never swallowed).
                     try
                     {
-                        var findings = await analyzer.AnalyzeAsync(analysisContext, cancellationToken);
-                        foreach (var finding in findings)
-                            factStore.Add(finding);
+                        IReadOnlyList<Fact>? findings = await analyzer.AnalyzeAsync(analysisContext!, cancellationToken);
+                        factStore.AddRange(findings);
+                        findings = null; // hoisted across the await, same as the collector list above
                         modulesRun.Add(new ModuleRun(analyzer.Id, analyzer.DisplayName));
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -315,6 +324,14 @@ public static class ScanRunner
                             "the report still generates.");
                     }
                 }
+
+                // Release the PRE-analysis snapshot before the post-analysis one is materialised
+                // below. The two differ by only the analyzers' few thousand findings, but each is a
+                // full set of Fact objects (683k on a real Windows Lab sweep, ~2.4 KB each) and
+                // holding both at once was roughly half the measured 4.8 GB peak. Scope exit does
+                // not do it: this local lives across an await, so it is a state-machine field that
+                // stays rooted until RunAsync itself completes.
+                analysisContext = null;
             }
             var scanEnd = DateTimeOffset.UtcNow;
 
@@ -336,7 +353,7 @@ public static class ScanRunner
                 Hits: telemetry.Hits,
                 Settings: ScanSettings.Describe(context));
 
-            var allFacts = factStore.All().ToList();
+            var allFacts = factStore.All();
 
             // Gateway #10 content-index export (docs/gateways/content-search-index.md §6). Runs BEFORE
             // footprint.json/report.html are written so its footprint disclosures (index path, size, its
@@ -376,7 +393,7 @@ public static class ScanRunner
             // facts.json below is still written from this same complete list.
             allFacts = noiseClassifier is null
                 ? allFacts
-                : noiseClassifier(allFacts, context.HostOs, staleBefore, sidecar, footprint).ToList();
+                : noiseClassifier(allFacts, context.HostOs, staleBefore, sidecar, footprint);
 
             // Content-extraction triage BY OUTCOME (user-locked): drop extracted files that produced
             // no hit AND live in a dependency/build tree, and shorten the stored body of no-hit
@@ -384,7 +401,7 @@ public static class ScanRunner
             // anything?" is only answerable once matching has happened — and the collector is
             // forbidden from making that judgement (§0.1). Never an extension filter: see the class
             // doc for why refusing to open .json/.txt would be the wrong fix twice over.
-            allFacts = ContentSignalStage.Apply(allFacts, footprint).ToList();
+            allFacts = ContentSignalStage.Apply(allFacts, footprint);
 
             var factsPath = Path.Combine(output, "facts.json");
             var footprintPath = Path.Combine(output, "footprint.json");
@@ -396,15 +413,9 @@ public static class ScanRunner
             // one allocation, plus the UTF-8 conversion buffer WriteAllTextAsync then makes from it —
             // roughly 1.9 GB of transient peak to write a 620 MB file, on top of the fact list itself.
             // Measured cause of the 4 GB ceiling: a sweep whose facts occupy ~4.1 GB private bytes has
-            // nothing left to spend on a second full copy of its own output. SerializeAsync writes
-            // straight through to the file in bounded chunks, so peak is independent of output size.
-            await using (var factsStream = new FileStream(
-                             factsPath, FileMode.Create, FileAccess.Write, FileShare.None,
-                             bufferSize: 64 * 1024, useAsync: true))
-            {
-                await JsonSerializer.SerializeAsync(
-                    factsStream, allFacts, ForenSightJsonContext.Default.ListFact, cancellationToken);
-            }
+            // nothing left to spend on a second full copy of its own output. WriteFactsJsonAsync
+            // writes fact by fact into the file, so peak is independent of output size.
+            await WriteFactsJsonAsync(factsPath, allFacts, cancellationToken);
 
             // The exhibit prints as a summary by default, so it must be able to point at the complete
             // record and prove it is the one on disk. Hashed AFTER the write, from the bytes actually
@@ -560,6 +571,43 @@ public static class ScanRunner
         footprint.Record(FootprintKind.Other, "scan",
             detail + $" Target for this run: '{target}'.");
     }
+
+    /// <summary>
+    /// Write facts.json one fact at a time. Byte-for-byte what the List&lt;Fact&gt; converter emits —
+    /// same indented options, same element converter — but it takes an IEnumerable, so the write path
+    /// never needs the whole set as a List, and the writer is flushed every
+    /// <see cref="FactsFlushThresholdBytes"/> bytes instead of accumulating the entire 620 MB output
+    /// in the Utf8JsonWriter's internal buffer. Typed on the element, so a stage returning something other
+    /// than a List can no longer bind silently to the object-typed SerializeAsync overload.
+    /// </summary>
+    private static async Task WriteFactsJsonAsync(string path, IEnumerable<Fact> facts, CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(
+            path, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 64 * 1024, useAsync: true);
+        await using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions
+        {
+            Indented = true,
+            Encoder = ForenSightJsonContext.Default.Options.Encoder,
+        });
+
+        writer.WriteStartArray();
+        foreach (var fact in facts)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            JsonSerializer.Serialize(writer, fact, ForenSightJsonContext.Default.Fact);
+            // On bytes, not on a fact count: an extracted document body or a Gateway #16 base64
+            // thumbnail makes one fact orders of magnitude larger than an $MFT row, so "every N facts"
+            // would still let the buffer run to hundreds of MB on exactly the runs that can least
+            // afford it.
+            if (writer.BytesPending >= FactsFlushThresholdBytes)
+                await writer.FlushAsync(cancellationToken);
+        }
+        writer.WriteEndArray();
+        await writer.FlushAsync(cancellationToken);
+    }
+
+    /// <summary>Bytes allowed to accumulate in the JSON writer before it is pushed to the file.</summary>
+    private const int FactsFlushThresholdBytes = 256 * 1024;
 
     /// <summary>SHA-256 of a file just written, lowercase hex. Streams rather than reading the whole
     /// file — facts.json on a full scan runs to tens of MB. Returns null (disclosed) on any read

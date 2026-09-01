@@ -158,8 +158,22 @@ internal static class UsnJrnlCollector
                         : string.Empty));
 
             var entries = WalkBuffer(buffer, MaxRecords, out var skipped, out var unsupportedVersion);
+
+            // 54.2% of this journal was Windows component-store churn on the measured 2026-09-01
+            // sweep (.cat/.mum/.manifest). Suppressed by vendor-artifact identity, disclosed below,
+            // opted out with --keep-servicing-artifacts. See ServicingArtifactFilter.
+            var tally = new ServicingArtifactFilter.Tally();
+            var filterServicing = !context.KeepServicingArtifactsOptIn;
             foreach (var e in entries)
+            {
+                if (tally.ShouldSuppress(e.FileName, filterServicing))
+                    continue;
                 facts.Add(ToFact(moduleId, e));
+            }
+
+            var servicingDisclosure = tally.Describe(Sub, facts.Count);
+            if (servicingDisclosure is not null)
+                context.Footprint.Record(FootprintKind.Other, moduleId, servicingDisclosure);
 
             if (entries.Count > 0)
             {

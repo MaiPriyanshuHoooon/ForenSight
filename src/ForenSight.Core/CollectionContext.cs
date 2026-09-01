@@ -129,6 +129,14 @@ public sealed class CollectionContext
     /// (CLI <c>--hash-all</c>, requires <see cref="LabMode"/>).</summary>
     public bool HashAllOptIn { get; init; }
 
+    /// <summary>Opt-OUT for the Windows component-store/servicing suppression the three whole-volume
+    /// NTFS walks apply (<c>ForenSight.Modules.Common.ServicingArtifactFilter</c>). FALSE by default,
+    /// i.e. servicing artifacts are suppressed: measured on a real sweep they were 99.97% of the
+    /// deleted-record walk, consuming its entire 200,000 cap before it reached a single user
+    /// document. Set true (CLI <c>--keep-servicing-artifacts</c>) to report them, when the servicing
+    /// stack itself is the subject of the examination.</summary>
+    public bool KeepServicingArtifactsOptIn { get; init; }
+
     /// <summary>Per-RUN "already footprint-disclosed this run" set for the §9 OCR sidecar tier's
     /// Gateway #7 M1 binary-hash disclosure (<c>OcrSidecarRunner</c>). Deliberately scoped to ONE
     /// <see cref="CollectionContext"/> (one scan), not a process-static field — a GUI/test harness
