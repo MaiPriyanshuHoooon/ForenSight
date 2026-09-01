@@ -48,7 +48,7 @@ internal static class EventLogsCollector
         {
             ct.ThrowIfCancellationRequested();
             facts.AddRange(CollectChannel(moduleId, context, raw, logsDir, channel, includeRawXml: false,
-                curatedOnly: true, disclosedCap: LiveRecordCapPerChannel, ct));
+                curatedOnly: true, disclosedCap: LiveRecordCapPerChannel, dismissedByChannel: null, ct));
             context.Progress.ReportItems(facts.Count); // per channel, so the live view actually moves
         }
         return facts;
@@ -90,15 +90,40 @@ internal static class EventLogsCollector
         }
 
         var facts = new List<Fact>();
+        var dismissedByChannel = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var file in files)
         {
             ct.ThrowIfCancellationRequested();
             var channel = EventLogChannels.FileNameToChannel(Path.GetFileNameWithoutExtension(file));
             facts.AddRange(CollectChannel(moduleId, context, raw, logsDir, channel, includeRawXml: true,
-                curatedOnly: false, disclosedCap: 0, ct));
+                curatedOnly: false, disclosedCap: 0, dismissedByChannel, ct));
             context.Progress.ReportItems(facts.Count); // 213 channels and minutes long — report as we go
         }
+
+        DiscloseDismissed(moduleId, context, dismissedByChannel);
         return facts;
+    }
+
+    /// <summary>Gateway #19 §6.3 constraint 2 — the dismissal is counted and disclosed for the
+    /// sub-artifact it applies to, with the per-channel breakdown inside one entry rather than ~180
+    /// separate lines. Silence here means nothing was dismissed.</summary>
+    private static void DiscloseDismissed(string moduleId, CollectionContext context, Dictionary<string, int> dismissedByChannel)
+    {
+        var total = dismissedByChannel.Values.Sum();
+        if (total == 0)
+            return;
+
+        var top = dismissedByChannel.OrderByDescending(kv => kv.Value).Take(8)
+            .Select(kv => $"{kv.Key} ({kv.Value:N0})");
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Event Logs Lab / 'Event Record': {total:N0} record(s) across {dismissedByChannel.Count:N0} " +
+            "channel(s) were DISMISSED AT COLLECTION and are not in facts.json — their event IDs are not " +
+            "in the investigative target set (see EventLogChannels.IsHighValueRecord). This keys on what " +
+            "each record IS — its own event ID — never on which channel it came from, and every record " +
+            "that maps to a finding bucket (logon, process execution, account change, service install, " +
+            "RDP, task, and 1102/104 log clearing) was kept regardless of the set. Largest contributors: " +
+            $"{string.Join(", ", top)}. Re-run with --all-event-ids to collect every record from every " +
+            "channel instead.");
     }
 
     private static string LogsDirectory() => Path.Combine(
@@ -109,9 +134,13 @@ internal static class EventLogsCollector
     /// never caps). The RAW parse itself always uses the separate, generous
     /// <see cref="MaxRawRecordsPerFile"/> hostile-input backstop — never this value; see that
     /// constant's doc for why conflating the two was a real bug.</param>
+    /// <param name="dismissedByChannel">Lab-tier only: receives this channel's count of records
+    /// dismissed by the §6.3 target set, for the single roll-up disclosure. Null on the Live tier,
+    /// which curates by <see cref="Bucket"/> under its own gateway-locked channel list instead.</param>
     private static IReadOnlyList<Fact> CollectChannel(
         string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, string logsDir, string channel,
-        bool includeRawXml, bool curatedOnly, int disclosedCap, CancellationToken ct)
+        bool includeRawXml, bool curatedOnly, int disclosedCap, Dictionary<string, int>? dismissedByChannel,
+        CancellationToken ct)
     {
         var sub = curatedOnly ? "Event Logs" : "Event Logs Lab";
         var path = Path.Combine(logsDir, EventLogChannels.ChannelToFileName(channel));
@@ -167,6 +196,21 @@ internal static class EventLogsCollector
         // report the oldest N while the disclosure below says "newest N": a false statement about
         // evidence. RecordId is monotonic for the log's lifetime and survives the wrap.
         var materialized = records.ToList();
+
+        // Gateway #19 §6 targeted collection, Lab tier. A record survives if it maps to a finding
+        // bucket OR its event ID is in the investigative target set; everything else is dismissed here
+        // and never becomes a Fact. Keeping the Bucket test first is what makes constraint 4 hold —
+        // 1102/104 log clearing is bucketed, so it can never be dismissed by the target set.
+        if (!curatedOnly && dismissedByChannel is not null && !context.AllEventIdsOptIn)
+        {
+            var before = materialized.Count;
+            materialized = materialized
+                .Where(r => Bucket(channel, r.EventId) is not null || EventLogChannels.IsHighValueRecord(channel, r.EventId))
+                .ToList();
+            if (before > materialized.Count)
+                dismissedByChannel[channel] = before - materialized.Count;
+        }
+
         var capped = curatedOnly && materialized.Count > disclosedCap;
         var selected = capped ? SelectNewest(materialized, disclosedCap) : materialized;
         if (capped)

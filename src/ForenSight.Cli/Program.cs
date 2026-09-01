@@ -188,6 +188,18 @@ var contentExtractionOption = new Option<bool>("--content-extraction")
                   "for images/scanned PDFs, OCRs via a vendored sidecar tesseract/pdfium CLI. Off by " +
                   "default (no extra file-body reads without it).",
 };
+var allEventIdsOption = new Option<bool>("--all-event-ids")
+{
+    Description = "OPT-OUT: collect EVERY event record from every channel in Lab Mode, not just the " +
+                  "investigative target set (logon, process creation, scheduled task, account and group " +
+                  "change, Kerberos/NTLM, share access, service install, PowerShell script block, Sysmon, " +
+                  "log clearing). The target set is applied by default: measured on a real Windows host " +
+                  "the generic 'Event Record' bucket was dominated by app-install, notification and " +
+                  "state-repository plumbing no investigation reads. Dismissal is by what the record IS " +
+                  "(its own event ID), never by which channel it came from; the exact dismissed count and " +
+                  "per-channel breakdown are always disclosed in the footprint log; and any record that " +
+                  "maps to a finding bucket — 1102/104 log clearing included — is collected either way.",
+};
 var keepServicingOption = new Option<bool>("--keep-servicing-artifacts")
 {
     Description = "OPT-OUT: report Windows component-store/servicing artifacts (.cat/.manifest/.mum/" +
@@ -300,6 +312,7 @@ scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(hashAllOption);
 scanCommand.Options.Add(keepServicingOption);
+scanCommand.Options.Add(allEventIdsOption);
 scanCommand.Options.Add(carveUnallocatedOption);
 scanCommand.Options.Add(carveFreeSpaceOnlyOption);
 scanCommand.Options.Add(recoverFileVaultSnapshotsOption);
@@ -333,6 +346,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var hashAll = parseResult.GetValue(hashAllOption);
         var keepServicing = parseResult.GetValue(keepServicingOption);
+        var allEventIds = parseResult.GetValue(allEventIdsOption);
         var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
         var carveFreeSpaceOnly = parseResult.GetValue(carveFreeSpaceOnlyOption);
         var recoverFileVaultSnapshots = parseResult.GetValue(recoverFileVaultSnapshotsOption);
@@ -549,6 +563,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             reportFactCap: reportFactCap,
             hashAll: hashAll,
             keepServicingArtifacts: keepServicing,
+            allEventIds: allEventIds,
             reverseDns: reverseDns);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");

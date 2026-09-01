@@ -137,6 +137,16 @@ public sealed class CollectionContext
     /// stack itself is the subject of the examination.</summary>
     public bool KeepServicingArtifactsOptIn { get; init; }
 
+    /// <summary>Opt-OUT for the Lab-tier event-log target set
+    /// (<c>ForenSight.Modules.Windows.EventLogChannels.IsHighValueRecord</c>). FALSE by default, i.e.
+    /// the Lab tier collects only records whose event ID an investigation actually reads: measured on
+    /// a real host, platform chatter (app-install, notification and state-repository plumbing) was the
+    /// bulk of the generic "Event Record" bucket. Set true (CLI <c>--all-event-ids</c>) to collect
+    /// every record from every channel, when the platform's own behaviour is the subject of the exam.
+    /// Records that map to a finding bucket — including 1102/104 log clearing — are collected either
+    /// way.</summary>
+    public bool AllEventIdsOptIn { get; init; }
+
     /// <summary>Per-RUN "already footprint-disclosed this run" set for the §9 OCR sidecar tier's
     /// Gateway #7 M1 binary-hash disclosure (<c>OcrSidecarRunner</c>). Deliberately scoped to ONE
     /// <see cref="CollectionContext"/> (one scan), not a process-static field — a GUI/test harness

@@ -592,3 +592,51 @@ internal sealed class BinXmlWriter
         BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan((int)pos, 4), value);
     }
 }
+
+/// <summary>
+/// The Lab tier's Gateway #19 §6 target set. These assert the two things that make the dismissal
+/// defensible rather than merely smaller: it never drops a record that carries a finding, and it keys
+/// on the record's own event ID rather than on which channel produced it.
+/// </summary>
+public sealed class EventLogTargetSetTests
+{
+    [Theory]
+    [InlineData("Security", 5145)]   // detailed file-share access — a finding, but no Bucket entry
+    [InlineData("Security", 4768)]   // Kerberos TGT request
+    [InlineData("Security", 4698)]   // scheduled task created
+    [InlineData("System", 7045)]     // service installed
+    [InlineData("Windows PowerShell", 800)] // classic channel's pipeline command text
+    [InlineData("Microsoft-Windows-Sysmon/Operational", 3)]
+    public void Investigative_records_are_in_the_target_set(string channel, int eventId) =>
+        Assert.True(EventLogChannels.IsHighValueRecord(channel, eventId));
+
+    [Theory]
+    [InlineData("Microsoft-Windows-Store/Operational", 8001)]
+    [InlineData("Microsoft-Windows-AppXDeploymentServer/Operational", 400)]
+    [InlineData("Microsoft-Windows-PushNotification-Platform/Operational", 1)]
+    [InlineData("Windows PowerShell", 600)] // provider lifecycle — the classic channel's own noise
+    public void Platform_chatter_is_not(string channel, int eventId) =>
+        Assert.False(EventLogChannels.IsHighValueRecord(channel, eventId));
+
+    [Fact]
+    public void Sysmon_is_matched_by_channel_because_its_presence_is_itself_the_signal()
+    {
+        // Sysmon does not ship with Windows: someone installed it to audit execution, so there is no
+        // such thing as a Sysmon record the target set should drop. This is the one channel-keyed rule
+        // and it is a statement about what the artifact IS, not where it sits.
+        Assert.True(EventLogChannels.IsHighValueRecord("Microsoft-Windows-Sysmon/Operational", 99999));
+        Assert.False(EventLogChannels.IsHighValueRecord("Microsoft-Windows-Sysmon-Lookalike/Operational", 99999));
+    }
+
+    [Theory]
+    [InlineData("Security", 1102)]
+    [InlineData("System", 104)]
+    public void Log_clearing_survives_both_gates(string channel, int eventId)
+    {
+        // §6.3 constraint 4 — a dismissal rule may never outrank a severity floor. Log clearing is the
+        // record class that floor exists for, so it must be kept by BOTH tests the collector applies,
+        // not just by whichever happens to run first.
+        Assert.NotNull(EventLogsCollector.Bucket(channel, eventId));
+        Assert.True(EventLogChannels.IsHighValueRecord(channel, eventId));
+    }
+}

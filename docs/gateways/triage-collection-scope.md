@@ -269,3 +269,67 @@ Everything else follows from the tier-one read-across in §2.
 ---
 
 Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch.
+
+---
+
+## 7. DECISION — operator, 2026-09-02. This supersedes §5's recommendation and §6's proposals.
+
+Option C is **REJECTED**. Option B is **ACCEPTED and widened**: collection scope is not merely a
+recorded operator choice, it is the default shape of the tool.
+
+### 7.1 What was decided
+
+1. **The report cap stays at 5,000 facts per sub-artifact.** Unchanged from Gateway #19.
+2. **Facts over the cap still go to `facts.json`.** No sidecar relocation, no `timeline.csv`,
+   no `usnjrnl.csv`, no `deleted.csv`. **Q4 (CSV vs NDJSON) is therefore moot and is withdrawn.**
+3. **The tool no longer searches the whole volume.** The three bulk enumerations — `$MFT` timeline,
+   `$MFT` deleted-record walk, `$UsnJrnl` — stop enumerating every record on the volume and collect
+   from targeted high-value locations instead.
+4. **Noise is not collected at all.** Gateway #19 §6 already dismissed forensic noise at collection;
+   this extends the same posture from *what a record is* to *what the tool enumerates in the first
+   place*. Nothing noisy is written anywhere — not to the report, and not to `facts.json`.
+
+`facts.json` therefore means, and must be described as, **the complete record of the targeted
+collection** — not "everything on the volume". That wording is already required by #19 §6 and now
+carries more weight, because the narrowing is larger.
+
+### 7.2 The §6.3 constraint-1 question, answered rather than skirted
+
+Gateway #19 §6.3 constraint 1 forbids a rule that keys on **where an artifact sits**, and this
+decision is explicitly location-based. The two are compatible, but only because they are different
+kinds of act, and the distinction is the whole defensibility of this decision:
+
+- A **dismissal rule** inspects a collected artifact and drops it. Dropping it for its directory is
+  what §1 rejected: it does not survive cross-examination, because the examiner cannot say what was
+  dropped or why that location was uninteresting *for this artifact*.
+- A **collection scope** is declared before anything is read. "These roots were enumerated" is a
+  stated methodology, testable and reproducible, and it is what every tier-one tool does — KAPE
+  targets are literally path globs, and AXIOM's Quick search is precisely a curated location set
+  (§2.1).
+
+**The condition this imposes:** the scope must be **enumerated in the report, as the actual list of
+roots walked**, not merely described as "high-value locations". An examiner must be able to read the
+exhibit and say exactly what was and was not looked at. A scope that is summarised rather than listed
+is indistinguishable from a hidden denylist, and would fail the same cross-examination §1 was written
+to survive.
+
+### 7.3 The remaining §6 questions
+
+- **Q4 — format.** Withdrawn; no sidecar file exists.
+- **Q5 — Lab-Mode default.** Still open in one respect: the bulk parses are now targeted rather than
+  whole-volume in both tiers, so the Live/Lab split is no longer about volume. The `crossplatform
+  .deletedfiles` Live-tier 200,000-record whole-volume walk noted in §6 Q5 is removed by decision 3
+  regardless of tier.
+- **Q6 — existing caps.** `MftTimelineCollector`'s 1,000,000 and `MftDeletedCollector`'s 200,000 stay
+  as hostile-input backstops. With targeted collection they should no longer be reached; any run that
+  does reach one must name what it dropped, as today.
+- **AXIOM's Quick / Full / Sector-level / Custom naming.** Not adopted. It implies a feature parity
+  this tool does not have, and with collection now targeted by default the four-way distinction has
+  no behaviour behind it.
+
+### 7.4 What §2.2's finding still means
+
+Unchanged and still the governing constraint on the report: **a static HTML document can never be the
+review surface for a full-volume dataset.** This decision makes that a non-issue rather than a
+tension — the exhibit carries findings from a targeted collection, which is a size the locked format
+can actually render.
