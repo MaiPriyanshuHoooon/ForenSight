@@ -176,6 +176,11 @@ internal static class MftDeletedCollector
             }
         }
 
+        // ponytail: the FactCap above is spent on PRE-scope records — a parent chain cannot be resolved
+        // until the directory index is complete, so the scope can only be applied here, after the walk.
+        // Gateway #24 §7.3 Q6 accepts that ("the caps stay as hostile-input backstops ... any run that
+        // does reach one must name what it dropped"). Upgrade path if a real volume ever hits it: index
+        // directories in a first pass, then walk and filter inline in a second.
         // Gateway #24 §7: the walk still scans every FILE-record slot — a deleted record's parent
         // chain needs the directory index the scan itself builds — but only records resolving INSIDE
         // the declared scope survive into the fact set.
