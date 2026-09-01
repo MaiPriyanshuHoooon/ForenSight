@@ -391,10 +391,20 @@ public static class ScanRunner
 
             // facts.json is THE RECORD and is always complete — written before the report budget is
             // applied, so nothing the exhibit trims can ever be missing from disk.
-            await File.WriteAllTextAsync(
-                factsPath,
-                JsonSerializer.Serialize(allFacts, ForenSightJsonContext.Default.ListFact),
-                cancellationToken);
+            // STREAMED, never Serialize()-to-string. facts.json is 620 MB on a real Windows Lab sweep,
+            // and JsonSerializer.Serialize returns a string: 620M chars is ~1.24 GB of UTF-16 held in
+            // one allocation, plus the UTF-8 conversion buffer WriteAllTextAsync then makes from it —
+            // roughly 1.9 GB of transient peak to write a 620 MB file, on top of the fact list itself.
+            // Measured cause of the 4 GB ceiling: a sweep whose facts occupy ~4.1 GB private bytes has
+            // nothing left to spend on a second full copy of its own output. SerializeAsync writes
+            // straight through to the file in bounded chunks, so peak is independent of output size.
+            await using (var factsStream = new FileStream(
+                             factsPath, FileMode.Create, FileAccess.Write, FileShare.None,
+                             bufferSize: 64 * 1024, useAsync: true))
+            {
+                await JsonSerializer.SerializeAsync(
+                    factsStream, allFacts, ForenSightJsonContext.Default.ListFact, cancellationToken);
+            }
 
             // The exhibit prints as a summary by default, so it must be able to point at the complete
             // record and prove it is the one on disk. Hashed AFTER the write, from the bytes actually

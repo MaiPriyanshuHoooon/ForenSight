@@ -465,6 +465,57 @@ free and the pagefile in use; the box got slow enough that an 8-second SSH probe
 briefly misread as the VM being unreachable. It did complete. Note `Get-Content | ConvertFrom-Json`
 on the 592 MB `facts.json` cannot complete on this VM — pull it to the Mac and analyse it there.
 
+### mem-1 — the full Lab sweep does not fit in 4 GB once content extraction actually runs
+
+Not a VM annoyance — a real, measured capability ceiling, and it only became visible after `tgt-1`
+was fixed, because before that content extraction did no work at all.
+
+| run | opt-ins | result |
+|---|---|---|
+| Sweep 1 (`-t C:`, pre-fix) | `--content-extraction` (no-op), `--hash-all`, `--export-index` | **completed**, 1507 s, peak ~4.8 GB private |
+| Sweep 2 (`-t C:\`, post-fix) | same | killed at 40 min — walking the WHOLE volume, OCR'ing Windows' own icon PNGs |
+| Sweep 3 (`-t C:\Users`, post-fix) | same | **STALLED at ~54 min** and never recovered |
+
+The stall is unambiguous, and worth knowing how to recognise: the process stays ALIVE and its private
+bytes plateau (4,149 MB), but **CPU advanced 10 s in 7 minutes and process I/O was measured at exactly
+0 read ops / 0 write ops over 15 s**, with the pagefile at 1,140 MB and 163 MB of RAM free. An
+alive-but-zero-I/O process is indistinguishable from a slow one unless you sample I/O — a liveness
+probe alone will happily report "ALIVE" forever.
+
+Root cause is additive, not any one flag: ~683k facts are held in the ephemeral store for the whole
+run, content extraction adds its extracted text on top (207 MB in the sweep-1 index), and
+`--export-index` then builds a 377 MB encrypted index out of all of it before the report is written.
+
+**More RAM is not available here** — the host Mac has 8 GB total and the VM already has 4 GB. So the
+supported shape on this hardware is a SPLIT run, and that is the documented workaround rather than a
+fallback.
+
+⚠️ **When killing a stalled run, kill the PowerShell host too.** Killing `triage.exe` and `tesseract`
+alone leaves the PowerShell that buffered the scan's stdout holding **2.6 GB of the VM's 4 GB**, which
+then makes the *next* run fail in a completely unrelated-looking way — see `lic-1`.
+
+### lic-1 — the licence gate is flaky on slow hardware (fails CLOSED, correctly)
+
+Three consecutive runs died before starting with:
+
+```
+LICENCE REFUSED [SerialUnreadable]: The storage-media controller serial could not be read
+(VM / cheap flash / USB bridge / wrong OS).
+  - Serial read: Win32_DiskDrive query could not run (TimeoutException)
+```
+
+`SerialReaderWindows` spawns `powershell.exe` to query `Win32_DiskDrive` with a **30-second** budget.
+On a loaded 4 GB box that spawn — including PowerShell's own first-use module loading — exceeds it.
+Proven environmental, not a code fault: at the same moment `Get-CimInstance Win32_DiskDrive` answered
+in **192 ms**, a nested `powershell.exe` returned the serial in **2 s**, and
+`triage license status` reported **Valid** in 11 s. A later matrix confirmed the gate passes for
+`-t C:` and `-t C:\` alike, so it was never target-dependent.
+
+Failing closed is the correct posture and must not change. Two things are still worth weighing:
+the 30 s budget is tight for a process spawn on constrained hardware, and the message names hardware
+causes ("VM / cheap flash / USB bridge") when the actual cause here was **transient load** — which
+sends the reader looking in the wrong place.
+
 ### Still open on this host
 
 - [ ] RAM acquisition (`--capture-ram`) — never attempted on this host.
