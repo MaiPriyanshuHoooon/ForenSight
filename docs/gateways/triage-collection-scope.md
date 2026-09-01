@@ -15,6 +15,13 @@ deliberately did not touch.
 
 ## 0. Framing — this is a collection-shape decision, not a suppression one
 
+> **SUPERSEDED IN PART, 2026-09-01.** This gateway was written while Gateway #19's Q1 still held.
+> Q1 has since been **reversed by operator decision** (`triage-noise-reduction.md` §6): noise is now
+> dismissed at COLLECTION and never reaches `facts.json`. The §0 argument below — "relocate the
+> record, do not exclude it" — is therefore *stronger than it now needs to be*. Option C remains
+> recommended, but on throughput and usability grounds rather than on the completeness grounds it was
+> originally argued from. Read §0 as history; read #19 §6 for the current rule.
+
 Gateway #19 locked one principle that this gateway may not undo:
 
 > **Q1 — Suppression point.** Classify at analysis, suppress at presentation. **Never exclude at

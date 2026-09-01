@@ -1,6 +1,9 @@
 # Gateway Review #19 — Triage Noise Reduction (path exclusion, recency cutoff, report volume)
 
-**Status:** PROPOSED — awaiting user approval. No code written.
+**Status:** **APPROVED and BUILT** (`analyzers/NoiseClassifier.cs`, `ReportBudget.cs`,
+`Modules/Resources/noise-rules.json`). The original "PROPOSED — no code written" line was left
+stale for weeks; corrected 2026-09-01.
+**AMENDED 2026-09-01 — Q1 is REVERSED by operator decision. See §6 before relying on §5.**
 **Prompted by:** `rpt-7`, measured on the Windows VM 2026-08-16. `scan -m all -t C:` produced
 **203,411 facts in 3m 52s** and a **177 MB `report.html`** that the browser offers to kill, and that
 headless Edge could not render in 10 minutes. **200,000** of those facts came from one sub-artifact:
@@ -158,8 +161,9 @@ Three layers, each with a different job:
 
 ## 5. Proposed decisions (pending approval — nothing is locked)
 
-- **Q1 — Suppression point.** Classify at analysis, suppress at presentation. **Never exclude at
-  collection.** `facts.json` is always complete.
+- **Q1 — Suppression point.** ~~Classify at analysis, suppress at presentation. **Never exclude at
+  collection.** `facts.json` is always complete.~~ **SUPERSEDED 2026-09-01 — see §6.** Noise is now
+  dismissed at COLLECTION and never reaches `facts.json`.
 - **Q2 — Path rules.** Embedded JSON, sidecar-overridable, every rule carrying a printed `reason`. The
   full active rule list is rendered in the report's scan-settings table (A11), so "what we did not show"
   is as visible as "what we did not look for".
@@ -185,3 +189,84 @@ want the on-scene exhibit smaller still, say the number and I will size it to th
 ---
 
 Please review this structural gap analysis and blueprint comparison. Once you approve or modify these requirements, I will provide the step-by-step C# architecture plan and execution blocks to build this module from scratch.
+
+---
+
+## 6. Amendment, 2026-09-01 — targeted collection; noise is dismissed, not recorded
+
+**Operator decision, recorded verbatim in effect:** collection becomes *targeted artifact collection*.
+Forensic noise and clutter are **dismissed at collection** and are never written to `facts.json`,
+because carrying them makes the scan long and the record unusable. The report's per-sub-artifact cap
+stays at 5,000; facts beyond that cap still go to `facts.json`, which remains the fuller record **of
+the targeted collection**.
+
+### 6.1 What this changes
+
+| | Before (§5 Q1) | After (this amendment) |
+|---|---|---|
+| Where noise is suppressed | At presentation, by the analyzer's `noise_class` toggle | **At collection** |
+| Does noise reach `facts.json`? | Yes — it was the complete record of everything walked | **No** |
+| What `facts.json` means | Everything the collectors saw | Everything the **targeted collection** kept |
+| Report cap | 5,000 per sub-artifact, severity floor above it | Unchanged |
+| Facts over the cap | In `facts.json` | Unchanged — still in `facts.json` |
+
+### 6.2 What it costs, stated plainly
+
+§0 of this gateway judged every option on whether "a defence expert reading the report can reconstruct
+exactly what was excluded and why". Under §5 Q1 they could reconstruct it *from the file* — the rows
+were there, merely hidden. **They no longer can.** A dismissed record exists nowhere in the output.
+
+The concrete exposure §0 named is real and is now accepted: **a file deliberately placed in a
+dismissed class is not recorded.** That is a known anti-forensics technique, not a hypothetical. The
+decision is that the cost of an unusable 620 MB record dominated by Windows servicing churn is higher
+than that exposure — which is a legitimate call, but it is a **trade**, not a free win, and this
+section exists so nobody later mistakes it for one.
+
+### 6.3 The four constraints that make it defensible
+
+Because the record no longer holds the evidence of its own filtering, the disclosure has to do that job
+instead. A dismissal rule is only permitted if it meets **all four**:
+
+1. **It keys on what an artifact provably IS, never on where it sits.** A vendor component identity
+   (`~31bf3856ad364e35~arm64~~10.0.26100.1742`) or an extension only Windows servicing emits is a
+   statement about the artifact. `\Windows\Temp` is a statement about a location, and §1 already
+   established why that does not survive cross-examination. This is the KFF/NSRL posture from §1,
+   applied without a hash set.
+2. **Every dismissal is counted and disclosed in the footprint log**, per sub-artifact, naming the rule
+   and the exact number. Silence means nothing was dismissed, so the absence of a notice stays
+   meaningful (§5 Q6 survives unchanged).
+3. **Every dismissal is reversible from the command line** — a documented opt-out re-runs the scan with
+   the class included, so no artifact is ever permanently unreachable by the tool.
+4. **A severity floor still wins.** Nothing an analyzer would flag may be dismissed. Where a rule cannot
+   be evaluated before analysis, the rule does not run.
+
+### 6.4 Already built under this amendment
+
+`Modules/Common/ServicingArtifactFilter.cs` (commit `8cb839b`), wired into the three whole-volume NTFS
+walks and on by default in **both CLI and GUI**:
+
+- **NTFS `$MFT` (Deleted)** — 99.97% of its 200,000 reported records were `.cat`/`.manifest`/`.mum`
+  component-store churn, which consumed the module's entire cap before the walk reached a single user
+  document. This was a **correctness failure**, not a volume one: the module exists to recover deleted
+  *user* content and could not.
+- **File Activity Timeline** — 62.4% of 310,672. **NTFS `$UsnJrnl`** — 54.2% of 165,837.
+- It also dismisses `forensight-content-scratch-*`, this tool's own scratch directories, which the
+  deleted walk had been reporting as recovered evidence. That one is dismissed even under the opt-out.
+
+Disclosure per constraint 2, opt-out `--keep-servicing-artifacts` per constraint 3.
+
+### 6.5 Still to do under this amendment
+
+- **Event Record** — 58.6% of the 3,493 collected came from
+  `Microsoft-Windows-Security-LessPrivilegedAppContainer/Operational`, a diagnostic channel of no
+  investigative value. Needs a channel/event-ID target list built from the codified high-value set
+  (4624, 4625, 4672, 4688, 4720, 4728, 4732, 4698, 4702, 4768, 4776, 5140, 5145, 1102, 4104, Sysmon).
+- **The noise classifier is inert on 98.96% of facts.** Its rules match on path fields
+  (`path`, `file_path`, …) that the three NTFS walks never emit — they carry `file_name` plus
+  `parent_record_number` only. Every rule in `noise-rules.json` therefore matched nothing on the
+  measured sweep. Resolving the `$MFT` parent chain to a full path would fix that *and* make the facts
+  usable to an examiner, who currently cannot locate any file the timeline reports.
+- **Gateway #24** (`triage-collection-scope.md`) was written while §5 Q1 still held, so its Option C is
+  argued as "relocate the record, do not exclude it". That argument is now weaker than it needs to be —
+  under this amendment, dismissal is permitted outright. #24 should be re-read in that light.
+
