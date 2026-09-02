@@ -261,8 +261,6 @@ internal static class WindowsLiveIocCollector
                             ["name"] = valueName,
                             ["target"] = data,
                             ["launch_dir"] = $"{hive}\\{path}",
-                            ["reconcile_with"] = "OS Artifacts: none in this build — no Run-key catalog is " +
-                                                  "enumerated there; safe to keep here without double-count risk.",
                         });
                 }
             }
@@ -311,10 +309,6 @@ internal static class WindowsLiveIocCollector
                     ["run_as_account"] = Clean(svc?.GetValue("ObjectName")?.ToString()),
                     ["binary_path_unquoted_with_spaces"] = WindowsLiveIocParsers.IsUnquotedServicePathWithSpaces(imagePath).ToString(),
                     ["binary_path_outside_system_dirs"] = WindowsLiveIocParsers.IsOutsideSystemDirs(exePath)?.ToString(),
-                    ["reconcile_with"] = "OS Artifacts: 'scheduled tasks/services (Win)' is textually listed " +
-                                          "there per but not yet enumerated by that module in this build" +
-                                          "tag exists so a future OS-Artifacts service list reconciles against " +
-                                          "this one instead of double-counting.",
                 });
         }
     }
@@ -357,11 +351,23 @@ internal static class WindowsLiveIocCollector
             return Array.Empty<Fact>();
 
         var facts = new List<Fact>();
+        var headerRows = 0;
         foreach (var line in lines.Skip(1))
         {
             var fields = WindowsLiveIocParsers.ParseCsvLine(line);
             if (taskNameIdx >= fields.Count)
                 continue;
+
+            // schtasks writes a fresh CSV HEADER for every task FOLDER, not just once at the top, so
+            // skipping only lines[0] let every subsequent header through as a task. Measured on the real
+            // Windows 11 host: 115 of 447 scheduled-task rows — 26% — were the header, reported as a
+            // persistence entry named "TaskName" that runs "Task To Run". Fabricated persistence in an
+            // evidence table is worse than missing persistence, so they are dropped and counted.
+            if (string.Equals(fields[taskNameIdx], "TaskName", StringComparison.OrdinalIgnoreCase))
+            {
+                headerRows++;
+                continue;
+            }
 
             facts.Add(new Fact(moduleId, "Persistence (Live Snapshot)", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
@@ -370,11 +376,14 @@ internal static class WindowsLiveIocCollector
                     ["name"] = fields[taskNameIdx],
                     ["target"] = taskToRunIdx >= 0 && taskToRunIdx < fields.Count ? fields[taskToRunIdx] : null,
                     ["launch_dir"] = "Task Scheduler",
-                    ["reconcile_with"] = "OS Artifacts: 'scheduled tasks/services (Win)' textually listed there " +
-                                          "per but not yet enumerated by that module in this build — tagged " +
-                                          "for future reconciliation, no current double-count.",
                 }));
         }
+
+        if (headerRows > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: {headerRows:N0} repeated CSV header row(s) in schtasks output were skipped. " +
+                "schtasks emits a header per task folder, not once per run; each one previously became a " +
+                $"scheduled-task fact named \"TaskName\". {facts.Count:N0} real task(s) reported.");
         return facts;
     }
 

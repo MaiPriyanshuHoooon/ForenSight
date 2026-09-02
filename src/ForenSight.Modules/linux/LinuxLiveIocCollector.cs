@@ -395,7 +395,6 @@ internal static class LinuxLiveIocCollector
                     ["target"] = target is null ? null : EncryptionScan.Sanitize(target),
                     ["launch_dir"] = dir,
                     ["source_file"] = file,
-                    ["reconcile_with"] = "OS Artifacts: none — no systemd/autostart enumeration exists there.",
                 });
         }
     }
@@ -439,7 +438,6 @@ internal static class LinuxLiveIocCollector
                     ["name"] = System.IO.Path.GetFileName(path),
                     ["target"] = EncryptionScan.Sanitize(line),
                     ["launch_dir"] = System.IO.Path.GetDirectoryName(path),
-                    ["reconcile_with"] = "OS Artifacts: none — no cron enumeration exists there.",
                 });
         }
     }
@@ -474,7 +472,6 @@ internal static class LinuxLiveIocCollector
                 ["target"] = path,
                 ["launch_dir"] = home,
                 ["hook_snippet_first_4kb"] = snippet,
-                ["reconcile_with"] = "OS Artifacts: none — no shell-profile enumeration exists there.",
             });
     }
 

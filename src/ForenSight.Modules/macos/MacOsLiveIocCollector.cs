@@ -356,8 +356,6 @@ internal static class MacOsLiveIocCollector
                     ["target"] = program,
                     ["launch_dir"] = dir,
                     ["source_file"] = file,
-                    ["reconcile_with"] = "OS Artifacts: none — macOS has no scheduled-task/service " +
-                                          "catalog enumerated there (Windows-only per); no double-count risk.",
                 });
         }
     }
@@ -442,7 +440,6 @@ internal static class MacOsLiveIocCollector
                     ["target"] = path,
                     ["launch_dir"] = home,
                     ["hook_snippet_first_4kb"] = snippet,
-                    ["reconcile_with"] = "OS Artifacts: none — no shell-profile enumeration exists there.",
                 });
         }
     }
@@ -482,7 +479,6 @@ internal static class MacOsLiveIocCollector
                         ["name"] = Path.GetFileName(file),
                         ["target"] = EncryptionScan.Sanitize(line),
                         ["launch_dir"] = tabsDir,
-                        ["reconcile_with"] = "OS Artifacts: none — no cron enumeration exists there.",
                     });
             }
         }
