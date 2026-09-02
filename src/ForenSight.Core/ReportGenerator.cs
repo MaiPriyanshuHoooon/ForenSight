@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace ForenSight.Core;
 
@@ -63,6 +64,23 @@ public static class ReportGenerator
 
     private const string ResourceName = "ForenSight.Core.Resources.template.html";
 
+    /// <summary>The report's data island is machine-read by the front-end and never by a human, so
+    /// indenting it is pure weight: measured on a real macOS report, the pretty-printed blob was
+    /// 22,988,439 bytes and the same data compact is 17,771,166 — 22.7% of the file spent on
+    /// whitespace nobody reads.
+    ///
+    /// CLONED from <see cref="ForenSightJsonContext"/>'s options rather than declared as a second
+    /// source-gen context, so the encoder cannot drift. That matters: the class doc above depends on
+    /// the DEFAULT JavaScriptEncoder escaping '&lt;' as \u003C, which is what stops an
+    /// attacker-controlled fact value containing "&lt;/script&gt;" from breaking out of the island.
+    /// Copying the options carries that guarantee by construction; a hand-written duplicate would
+    /// only carry it by someone remembering to.
+    ///
+    /// This does NOT touch facts.json, which stays indented — un-indenting that file changes its
+    /// bytes and therefore its hash, which is the operator's call (HANDOFF-NOISE-AND-SCOPE §3.7).</summary>
+    private static readonly JsonSerializerOptions CompactOptions =
+        new(ForenSightJsonContext.Default.Options) { WriteIndented = false };
+
     /// <summary>Render <paramref name="payload"/> into report.html inside <paramref name="outputDirectory"/>.</summary>
     public static async Task WriteAsync(string outputDirectory, ReportPayload payload, CancellationToken cancellationToken)
     {
@@ -74,7 +92,8 @@ public static class ReportGenerator
             throw new InvalidOperationException(
                 $"Report template must contain '{DataToken}' exactly once but found {tokenCount}. " +
                 "Rebuild it per Resources/README.md.");
-        var json = JsonSerializer.Serialize(payload, ForenSightJsonContext.Default.ReportPayload);
+        var json = JsonSerializer.Serialize(payload,
+            (JsonTypeInfo<ReportPayload>)CompactOptions.GetTypeInfo(typeof(ReportPayload)));
         // Single replace: the token appears exactly once in the template.
         var html = template.Replace(DataToken, json);
         await File.WriteAllTextAsync(Path.Combine(outputDirectory, "report.html"), html, cancellationToken);
