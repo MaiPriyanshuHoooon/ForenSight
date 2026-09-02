@@ -54,7 +54,15 @@ export function initRouter({ viewIds, defaultViewId, onChange, ensureBuilt }) {
       // entirely. `aria-hidden` keeps the same accessibility outcome the
       // native attribute would have given screen readers.
       section.classList.toggle("view-hidden", !isActive);
-      section.setAttribute("aria-hidden", String(!isActive));
+      // Written ONLY when it actually changes. `setAttribute` queues a MutationObserver record even
+      // when the value is identical, and this loop touches EVERY view on EVERY navigation — so an
+      // unconditional write fired the "view was navigated away from" observers of all the other
+      // views on every single click. Those observers (facts-table.js, filter-search.js) reset their
+      // filters and call applyFilters(), which re-filters that view's whole fact list and rebuilds a
+      // 250-row page of DOM. On a 67-view report that was ~16,000 rows rebuilt in views nobody was
+      // looking at, synchronously, before the clicked view could paint.
+      const nextHidden = String(!isActive);
+      if (section.getAttribute("aria-hidden") !== nextHidden) section.setAttribute("aria-hidden", nextHidden);
     }
     // A newly-shown view starts in normal document flow at its own top — but
     // the scroll container's scrollTop carries over from whatever view was
