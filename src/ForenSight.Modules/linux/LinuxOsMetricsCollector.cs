@@ -151,12 +151,27 @@ internal static class LinuxOsMetricsCollector
     /// put on the machine, plus what the suspect could actually have USED — never the distribution's
     /// own plumbing.
     /// </summary>
-    internal static bool IsInvestigatorRelevantPackage(string? name, IReadOnlySet<string> autoInstalled, IReadOnlySet<string> withDesktopEntry)
+    internal static bool IsInvestigatorRelevantPackage(
+        string? name, bool isBaseSystem, IReadOnlySet<string> autoInstalled, IReadOnlySet<string> withDesktopEntry)
     {
         if (string.IsNullOrEmpty(name)) return false;
-        if (!autoInstalled.Contains(name)) return true;      // a person asked for it
-        return withDesktopEntry.Contains(name);              // shipped with the OS, but launchable
+        // Launchable wins outright: a stock browser or calculator the suspect could have used is
+        // evidence however it arrived on the machine.
+        if (withDesktopEntry.Contains(name)) return true;
+        // Debian's base system is NOT recorded in extended_states -- these packages are nothing's
+        // dependency, they ARE the substrate -- so "absent from extended_states" reads them as
+        // hand-picked. Measured on the real host: grep, dash, init, util-linux, ubuntu-minimal and
+        // six more surfaced as "User-installed" until this test was added. Nobody installs grep.
+        if (isBaseSystem) return false;
+        return !autoInstalled.Contains(name);                // a person actually asked for it
     }
+
+    /// <summary>Debian's own marking for the packages that constitute the base system:
+    /// <c>Essential: yes</c>, or <c>Priority: required</c>/<c>important</c>. Another signal the OS
+    /// already maintains, read from the same stanza rather than guessed from package names.</summary>
+    private static bool IsBaseSystemStanza(IReadOnlyDictionary<string, string> fields) =>
+        string.Equals(fields.GetValueOrDefault("Essential"), "yes", StringComparison.OrdinalIgnoreCase)
+        || fields.GetValueOrDefault("Priority") is "required" or "important";
 
     /// <summary>
     /// Package -> the date it was first installed, from dpkg's own action log. dpkg's status
@@ -260,10 +275,14 @@ internal static class LinuxOsMetricsCollector
             "collection and are NOT in facts.json. The test: apt's own '/var/lib/apt/extended_states' marks the " +
             "package 'Auto-Installed: 1' (pulled in as a dependency, not requested by a person) AND the package " +
             "owns no desktop entry under /usr/share/applications or /usr/local/share/applications (nothing a " +
-            "person can launch) — libraries, fonts, icon themes, kernel modules. A package a person installed is " +
-            "always kept, and so is a PRE-INSTALLED application that ships a desktop entry, because a stock " +
-            "browser the suspect actually used is evidence. If extended_states is absent, nothing is excluded on " +
-            "this basis. Re-run with the full package list by reading the dpkg status database directly.");
+            "person can launch) — libraries, fonts, icon themes, kernel modules. Debian's OWN base system is " +
+            "excluded on the same terms: a stanza marked 'Essential: yes' or 'Priority: required/important' is " +
+            "the substrate the machine is built from, and it is absent from extended_states only because it is " +
+            "nothing's dependency — without this test grep, dash, init and util-linux read as hand-picked. A " +
+            "package a person installed is always kept, and so is ANY package that ships a desktop entry, " +
+            "because a stock browser the suspect actually used is evidence. If extended_states is absent, " +
+            "nothing is excluded on the auto-installed basis. Read /var/lib/dpkg/status directly for the full " +
+            "package list.");
         return facts;
     }
 
@@ -312,10 +331,11 @@ internal static class LinuxOsMetricsCollector
             }
 
             var package = Clean(fields.GetValueOrDefault("Package"));
+            var isBaseSystem = IsBaseSystemStanza(fields);
 
             // CLAUDE.md §2b: distribution plumbing never reaches facts.json. Dropped here rather
             // than classified, because no suspect can hide anything in apt's dependency closure.
-            if (!IsInvestigatorRelevantPackage(package, autoInstalled, withDesktopEntry))
+            if (!IsInvestigatorRelevantPackage(package, isBaseSystem, autoInstalled, withDesktopEntry))
             {
                 plumbing++;
                 fields.Clear();
@@ -329,7 +349,9 @@ internal static class LinuxOsMetricsCollector
                     ["version"] = Clean(fields.GetValueOrDefault("Version")),
                     // The triage question this artifact exists to answer: did a person choose to put
                     // this here, or did it ship with the machine and get used?
-                    ["install_type"] = autoInstalled.Contains(package!) ? "Pre-installed (launchable)" : "User-installed",
+                    ["install_type"] = autoInstalled.Contains(package!) || isBaseSystem
+                        ? "Pre-installed (launchable)"
+                        : "User-installed",
                     ["installed_on"] = installDates.GetValueOrDefault(package!),
                     ["publisher"] = Clean(fields.GetValueOrDefault("Maintainer")),
                     ["architecture"] = Clean(fields.GetValueOrDefault("Architecture")),

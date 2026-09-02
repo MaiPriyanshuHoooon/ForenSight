@@ -292,6 +292,67 @@ public sealed class OsMetricsCollectorTests
         Assert.Equal(0, plumbing);
     }
 
+    /// <summary>Debian's base system is absent from extended_states because it is nothing's
+    /// dependency -- so without an explicit test it reads as hand-picked. Measured on the real host:
+    /// grep, dash, init, util-linux and seven more surfaced as "User-installed".</summary>
+    [Fact]
+    public void Debian_base_system_packages_are_not_reported_as_user_installed()
+    {
+        const string status = """
+            Package: grep
+            Status: install ok installed
+            Priority: required
+            Version: 3.12-1
+
+            Package: util-linux
+            Status: install ok installed
+            Essential: yes
+            Version: 2.41-4
+
+            Package: nano
+            Status: install ok installed
+            Priority: important
+            Version: 8.3-1
+
+            Package: cmatrix
+            Status: install ok installed
+            Priority: optional
+            Version: 2.0-6build1
+            """;
+
+        // None of them is auto-installed -- that is precisely why the old rule let them through.
+        var facts = LinuxOsMetricsCollector.ParseDpkgStatus(
+            status.Split('\n'), "crossplatform.osmetrics", "/var/lib/dpkg/status",
+            new HashSet<string>(), new HashSet<string>(), new Dictionary<string, string>(),
+            out _, out var plumbing, CancellationToken.None);
+
+        Assert.Equal(new[] { "cmatrix" }, facts.Select(f => f.Fields["application"]));
+        Assert.Equal("User-installed", facts[0].Fields["install_type"]);
+        Assert.Equal(3, plumbing);
+    }
+
+    /// <summary>Launchable beats every exclusion: a stock browser the suspect used is evidence
+    /// however it arrived, base-system marking included.</summary>
+    [Fact]
+    public void A_base_system_package_that_ships_a_desktop_entry_is_still_reported()
+    {
+        const string status = """
+            Package: xterm
+            Status: install ok installed
+            Priority: required
+            Version: 401-1
+            """;
+
+        var facts = LinuxOsMetricsCollector.ParseDpkgStatus(
+            status.Split('\n'), "crossplatform.osmetrics", "/var/lib/dpkg/status",
+            new HashSet<string> { "xterm" }, new HashSet<string> { "xterm" },
+            new Dictionary<string, string>(), out _, out var plumbing, CancellationToken.None);
+
+        Assert.Single(facts);
+        Assert.Equal("Pre-installed (launchable)", facts[0].Fields["install_type"]);
+        Assert.Equal(0, plumbing);
+    }
+
     [Fact]
     public void Auto_installed_marker_is_read_per_stanza_not_per_file()
     {

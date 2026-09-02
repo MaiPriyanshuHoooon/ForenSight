@@ -15,7 +15,7 @@ shift || true
 
 VM="${LINUX_VM_HOST:-priyanshu@172.16.247.129}"
 REMOTE="${LINUX_VM_PATH:-/home/priyanshu/ForenSight}"
-LICENSE="${LINUX_VM_LICENSE:-/home/priyanshu/linux-vm.forensight}"
+LICENSE="${LINUX_VM_LICENSE:-/home/priyanshu/ForenSight/dev-license/license.forensight}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -46,7 +46,9 @@ ssh "$VM" "cd '$REMOTE' && sudo dotnet run --project src/ForenSight.Cli -c Relea
 
 echo "==> pulling results"
 mkdir -p "$LOCAL_OUT"
-rsync -az "$VM:${REMOTE_OUT}/" "$LOCAL_OUT/"
+# The CLI writes into <output>/<case-number>/, not <output>/ -- pull that level so facts.json and
+# report.html land directly in $LOCAL_OUT.
+rsync -az "$VM:${REMOTE_OUT}/${CASE}/" "$LOCAL_OUT/"
 ssh "$VM" "sudo rm -rf '${REMOTE_OUT}'"
 
 # Fact counts per sub-artifact, so a silently-empty collector is visible in the terminal before

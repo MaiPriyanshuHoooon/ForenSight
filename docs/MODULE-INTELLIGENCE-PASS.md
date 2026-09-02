@@ -118,7 +118,7 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 | ☐ | Deleted-file recovery | `LinuxDeletedCollector`, `BtrfsDeletedCollector`, `XfsDeletedCollector` | audited — **CORRECTNESS BUG: ~62% are erased inode slots decoded as deleted files.** Do this first |
 | ☐ | Trash | `RecycleTrashCollector` | Linux branch only |
 | ☐ | Live IOC | `LinuxLiveIocCollector` | |
-| ◐ | OS metrics — Installed Applications | `LinuxOsMetricsCollector` | **DONE, awaiting real-host verification.** Hard-excludes distro plumbing; adds `install_type` + `installed_on`; drops 2 constant columns |
+| ☑ | OS metrics — Installed Applications | `LinuxOsMetricsCollector` | **DONE and verified on the real host (1,573 → 88).** Hard-excludes distro plumbing and Debian base system; adds `install_type` + `installed_on`; drops 2 constant columns |
 | ☐ | OS metrics — remaining sub-artifacts | `LinuxOsMetricsCollector` | OS Install Info, Hardware Footprint, USB Device History, Saved Wi-Fi |
 
 ---
@@ -264,20 +264,11 @@ Two of these are already handled since this report was captured: `publisher` was
 - `checksumValid` is `False` on 10,308 of 10,312 — correct per the UI.md rule that promotion needs a
   checksum, but it confirms almost everything here is an unvalidated shape match.
 
-## Blocked — real-host verification
+## Real-host verification
 
-The `CLAUDE.md` Real-Host Verification Gate requires every OS-specific collector to be run on the
-real OS before it is reported as done. **Development is happening on macOS, so no Linux change in
-this pass has been run on a Linux host.** Each is marked ◐ until it has been.
-
-What must be checked on a real Linux box, per change:
-
-- `crossplatform.osmetrics` :: Installed Applications — run `triage scan --module
-  crossplatform.osmetrics`, confirm the package count drops from ~1,500 to ~100-200 **and that the
-  survivors are the right ones**: every app in the desktop launcher present, no bare libraries.
-  Specifically assert `/var/lib/apt/extended_states` and `/var/lib/dpkg/info/*.list` both resolve —
-  if they do not, the filter silently excludes nothing and the bug is invisible. Confirm
-  `installed_on` is populated for recently-installed packages.
+`tools/vm-seed/verify-linux-module.sh <module-id>` pushes, rebuilds on the Ubuntu 26.04 arm64 VM,
+runs that one module elevated against the real host, prints per-sub-artifact fact counts and opens
+the report. Run it for every change before marking a row ☑.
 
 ## Completed
 
