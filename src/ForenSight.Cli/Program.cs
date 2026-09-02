@@ -242,6 +242,24 @@ var allFilesystemRecordsOption = new Option<bool>("--all-filesystem-records")
                   "subject of the exam.",
 };
 
+var allContainerLogsOption = new Option<bool>("--all-container-logs")
+{
+    Description = "OPT-OUT: collect EVERY line of every container's stdout/stderr, uncapped, instead of " +
+                  "the enumerated security-indicator ruleset. By default a container log line is collected " +
+                  "only when it matches one of nine rules — credential/private-key exposure, authentication " +
+                  "failure, privilege escalation, container escape, shell or interpreter execution, web " +
+                  "attack and administrative endpoints, persistence, exfiltration channels, and errors/faults " +
+                  "— and the rule that matched is recorded on the fact as 'matched_rule'. Matching lines are " +
+                  "then capped at 5,000 per container, OLDEST dropped first. Every log also gets a " +
+                  "'Container Log Summary' fact naming the file's absolute path on the target, its size, its " +
+                  "total line count and exactly what was dropped. THE LIMITATION: the keyword/PII/hash " +
+                  "analyzers run over collected facts, so an unmatched line is never offered to them and " +
+                  "nothing else reads the container storage root — use this flag when the log body itself is " +
+                  "the subject of the exam. Container identity, lifecycle, image, bind mounts, privilege and " +
+                  "network posture, volumes, the writable upper layer and its whiteouts are collected in full " +
+                  "either way and are unaffected by this flag.",
+};
+
 var hashAllOption = new Option<bool>("--hash-all")
 {
     Description = "OPT-IN: widen collection-time hashing. Requires --lab too. Does two things: (1) lifts " +
@@ -343,6 +361,7 @@ scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(hashAllOption);
 scanCommand.Options.Add(keepServicingOption);
 scanCommand.Options.Add(allFilesystemRecordsOption);
+scanCommand.Options.Add(allContainerLogsOption);
 scanCommand.Options.Add(allEventIdsOption);
 scanCommand.Options.Add(allLogRecordsOption);
 scanCommand.Options.Add(carveUnallocatedOption);
@@ -379,6 +398,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var hashAll = parseResult.GetValue(hashAllOption);
         var keepServicing = parseResult.GetValue(keepServicingOption);
         var allFilesystemRecords = parseResult.GetValue(allFilesystemRecordsOption);
+        var allContainerLogs = parseResult.GetValue(allContainerLogsOption);
         var allEventIds = parseResult.GetValue(allEventIdsOption);
         var allLogRecords = parseResult.GetValue(allLogRecordsOption);
         var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
@@ -598,6 +618,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             hashAll: hashAll,
             keepServicingArtifacts: keepServicing,
             allFilesystemRecords: allFilesystemRecords,
+            allContainerLogs: allContainerLogs,
             allEventIds: allEventIds,
             allLogRecords: allLogRecords,
             reverseDns: reverseDns);

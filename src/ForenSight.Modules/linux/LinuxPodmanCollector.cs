@@ -20,7 +20,9 @@ internal static class LinuxPodmanCollector
     internal const string SubUpperLayer = "Podman Upper Layer";
     internal const string SubVolume = "Podman Volume";
     private const int MaxContainers = 5_000;
-    private const int LiveLogTailLines = 500;
+    // Same posture as Docker's: the read window is a work bound, ContainerLogRules is what decides
+    // what gets collected (Gateway #21 amendment, 2026-09-02).
+    internal const int LiveLogScanLines = 50_000;
     private const int MaxUpperLayerEntries = 100_000;
 
     public static bool RootExists(string storageRoot) => Directory.Exists(storageRoot);
@@ -37,7 +39,7 @@ internal static class LinuxPodmanCollector
             facts.Add(BuildContainerFact(moduleId, rec, storageRoot, rootless, state, context));
 
             var logPath = Path.Combine(storageRoot, "overlay-containers", rec.Id, "userdata", "ctr.log");
-            facts.AddRange(ReadCriLog(moduleId, context, logPath, rec.Id, LiveLogTailLines));
+            facts.AddRange(ReadCriLog(moduleId, context, logPath, rec.Id, LiveLogScanLines));
 
             var diffDir = Path.Combine(storageRoot, "overlay", rec.Layer, "diff");
             facts.AddRange(InventoryUpperLayer(moduleId, context, diffDir, rec.Id, rec.Layer));
@@ -186,16 +188,31 @@ internal static class LinuxPodmanCollector
         }
     }
 
+    /// <summary>The message inside one CRI <c>k8s-file</c> line
+    /// ("&lt;RFC3339Nano&gt; stdout|stderr F|P &lt;message&gt;"), so the rules see what the container
+    /// printed rather than the timestamp/stream envelope. A line that does not split into the expected
+    /// four parts is handed over whole — the safe direction, since it can only make a line more likely
+    /// to match a rule, never less.</summary>
+    private static string? CriMessageOf(string raw)
+    {
+        var parts = raw.Split(' ', 4);
+        return parts.Length > 3 ? parts[3] : raw;
+    }
+
     internal static IReadOnlyList<Fact> ReadCriLog(string moduleId, CollectionContext context, string logPath, string containerId, int maxLines)
     {
-        var lines = LinuxTextLogReader.ReadLinesCapped(moduleId, context, logPath, SubLog, maxLines);
+        var lines = LinuxTextLogReader.ReadLinesCapped(
+            moduleId, context, logPath, SubLog, maxLines, out var fileBytes, out var totalLines);
         if (lines is null)
             return Array.Empty<Fact>();
 
+        var rulesApplied = !context.AllContainerLogsOptIn;
+        var tally = new ContainerLogRules.Tally();
+        var kept = ContainerLogRules.Apply(lines, CriMessageOf, rulesApplied, tally);
+
         var facts = new List<Fact>();
-        foreach (var raw in lines)
+        foreach (var (raw, matchedRule) in kept)
         {
-            if (raw.Length == 0) continue;
             // CRI k8s-file format: "<RFC3339Nano> stdout|stderr F|P <message>"
             var parts = raw.Split(' ', 4);
             facts.Add(new Fact(moduleId, SubLog, FactClassification.SystemContextMetric, new Dictionary<string, string?>
@@ -204,9 +221,17 @@ internal static class LinuxPodmanCollector
                 ["time"] = parts.Length > 0 ? parts[0] : null,
                 ["stream"] = parts.Length > 1 ? parts[1] : null,
                 ["log"] = EncryptionScan.Sanitize(parts.Length > 3 ? parts[3] : raw),
+                ["matched_rule"] = matchedRule,
                 ["source_file"] = logPath,
             }));
         }
+
+        var readTruncated = totalLines > maxLines;
+        facts.Add(ContainerLogRules.BuildSummaryFact(
+            moduleId, "podman", containerId, logPath, fileBytes, totalLines, readTruncated, tally, rulesApplied));
+        if (rulesApplied && tally.Scanned > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                tally.DescribeFile(SubLog, containerId, logPath, fileBytes, readTruncated));
         return facts;
     }
 

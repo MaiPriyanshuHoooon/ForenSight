@@ -10,13 +10,14 @@ namespace ForenSight.Tests.Functional;
 /// </summary>
 public sealed class LinuxContainersTests
 {
-    private static CollectionContext Ctx(FootprintLog? footprint = null) => new()
+    private static CollectionContext Ctx(FootprintLog? footprint = null, bool allContainerLogs = false) => new()
     {
         TargetPath = "/tmp",
         OutputDirectory = Path.GetTempPath(),
         Progress = new ProgressBroadcaster(),
         Footprint = footprint ?? new FootprintLog(),
         HostOs = HostOs.Linux,
+        AllContainerLogsOptIn = allContainerLogs,
     };
 
     // ---- containers.json container->layer join (§10.2) ---------------------------------------------
@@ -75,15 +76,68 @@ public sealed class LinuxContainersTests
     {
         using var dir = new TempDirectory();
         var logPath = Path.Combine(dir.Path, "ctr.log");
-        var lines = Enumerable.Range(0, 100).Select(i => $"2026-08-22T00:00:{i:D2}Z stdout F line-{i}")
-            .Append("2026-08-22T00:01:40Z stdout F FORENSIGHT-LOG-TAIL-MARKER");
+        // Every line carries an indicator, so the read cap is what is under test here rather than the
+        // ruleset (Gateway #21 amendment: an unmatched line is not collected at all — see below).
+        var lines = Enumerable.Range(0, 100).Select(i => $"2026-08-22T00:00:{i:D2}Z stdout F ERROR line-{i}")
+            .Append("2026-08-22T00:01:40Z stdout F ERROR FORENSIGHT-LOG-TAIL-MARKER");
         File.WriteAllText(logPath, string.Join('\n', lines)); // no trailing newline — avoids a spurious empty final "line"
 
         var facts = LinuxPodmanCollector.ReadCriLog("linux.containers", Ctx(), logPath, "c1", maxLines: 5);
+        var logs = facts.Where(f => f.SubArtifact == LinuxPodmanCollector.SubLog).ToList();
 
-        Assert.Equal(5, facts.Count);
-        Assert.Contains(facts, f => f.Fields["log"]!.Contains("FORENSIGHT-LOG-TAIL-MARKER"));
-        Assert.DoesNotContain(facts, f => f.Fields["log"]!.Contains("line-0 "));
+        Assert.Equal(5, logs.Count);
+        Assert.Contains(logs, f => f.Fields["log"]!.Contains("FORENSIGHT-LOG-TAIL-MARKER"));
+        Assert.DoesNotContain(logs, f => f.Fields["log"]!.Contains("line-0 "));
+    }
+
+    /// <summary>Gateway #21 amendment (operator decision 2026-09-02), which formally supersedes §7
+    /// Q1's "Lab = full logs": a container log line is collected only when an enumerated security
+    /// indicator matches it. Ordinary application output contributes nothing but the summary fact
+    /// that says so and names where the full log lives on the target.</summary>
+    [Fact]
+    public void ReadCriLog_collects_only_lines_matching_a_security_indicator()
+    {
+        using var dir = new TempDirectory();
+        var logPath = Path.Combine(dir.Path, "ctr.log");
+        File.WriteAllText(logPath, string.Join('\n', new[]
+        {
+            "2026-08-22T00:00:00Z stdout F heartbeat",
+            "2026-08-22T00:00:01Z stdout F Listening on port 8080",
+            "2026-08-22T00:00:02Z stderr F sudo: appuser : COMMAND=/bin/sh",
+        }));
+
+        var facts = LinuxPodmanCollector.ReadCriLog("linux.containers", Ctx(), logPath, "c1", maxLines: 500);
+
+        var log = Assert.Single(facts, f => f.SubArtifact == LinuxPodmanCollector.SubLog);
+        Assert.Equal("sudo: appuser : COMMAND=/bin/sh", log.Fields["log"]);
+        Assert.Equal("privilege-escalation", log.Fields["matched_rule"]);
+
+        var summary = Assert.Single(facts, f => f.SubArtifact == ContainerLogRules.SummarySub);
+        Assert.Equal(logPath, summary.Fields["source_file"]);   // where the FULL log still is
+        Assert.Equal("3", summary.Fields["total_lines"]);
+        Assert.Equal("1", summary.Fields["lines_collected"]);
+        Assert.Equal("1", summary.Fields["dropped_operational_noise"]); // heartbeat
+        Assert.Equal("1", summary.Fields["dropped_no_indicator"]);      // the port line
+        Assert.Equal("true", summary.Fields["truncated"]);
+    }
+
+    [Fact]
+    public void The_opt_out_collects_every_container_log_line()
+    {
+        using var dir = new TempDirectory();
+        var logPath = Path.Combine(dir.Path, "ctr.log");
+        File.WriteAllText(logPath, string.Join('\n', new[]
+        {
+            "2026-08-22T00:00:00Z stdout F heartbeat",
+            "2026-08-22T00:00:01Z stdout F Listening on port 8080",
+        }));
+
+        var facts = LinuxPodmanCollector.ReadCriLog(
+            "linux.containers", Ctx(allContainerLogs: true), logPath, "c1", maxLines: 500);
+
+        Assert.Equal(2, facts.Count(f => f.SubArtifact == LinuxPodmanCollector.SubLog));
+        Assert.All(facts.Where(f => f.SubArtifact == LinuxPodmanCollector.SubLog),
+            f => Assert.Null(f.Fields["matched_rule"]));
     }
 
     [Fact]
@@ -91,14 +145,15 @@ public sealed class LinuxContainersTests
     {
         using var dir = new TempDirectory();
         var logPath = Path.Combine(dir.Path, "ctr.log");
-        File.WriteAllText(logPath, "2026-08-22T00:00:00.000000000Z stdout F hello world\n");
+        // Carries an indicator so the ruleset admits it — this test is about the CRI field split.
+        File.WriteAllText(logPath, "2026-08-22T00:00:00.000000000Z stdout F ERROR hello world\n");
 
         var facts = LinuxPodmanCollector.ReadCriLog("linux.containers", Ctx(), logPath, "c1", maxLines: 500);
 
-        var f = Assert.Single(facts);
+        var f = Assert.Single(facts, x => x.SubArtifact == LinuxPodmanCollector.SubLog);
         Assert.Equal("2026-08-22T00:00:00.000000000Z", f.Fields["time"]);
         Assert.Equal("stdout", f.Fields["stream"]);
-        Assert.Equal("hello world", f.Fields["log"]);
+        Assert.Equal("ERROR hello world", f.Fields["log"]);
     }
 
     // ---- Q3 whiteout heuristic — the negative space we CAN prove without root/mknod ----------------

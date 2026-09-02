@@ -55,8 +55,23 @@ internal static class LinuxTextLogReader
     /// </summary>
     public static List<string>? ReadLinesCapped(
         string moduleId, CollectionContext context, string path, string sub, int maxLines,
+        long maxFileBytes = DefaultMaxBytes, string? accessNote = null) =>
+        ReadLinesCapped(moduleId, context, path, sub, maxLines, out _, out _, maxFileBytes, accessNote);
+
+    /// <summary>Same read, additionally reporting the file's size on the target and how many lines it
+    /// held before the cap — so a caller that must DISCLOSE what it did not collect (the container log
+    /// rules) can state the original file's shape without stat-ing it a second time.</summary>
+    /// <param name="fileBytes">Size on the target in bytes, read from the open handle, or -1 when the
+    /// file could not be opened at all.</param>
+    /// <param name="totalLines">Lines present in the readable portion before <paramref name="maxLines"/>
+    /// was applied.</param>
+    public static List<string>? ReadLinesCapped(
+        string moduleId, CollectionContext context, string path, string sub, int maxLines,
+        out long fileBytes, out int totalLines,
         long maxFileBytes = DefaultMaxBytes, string? accessNote = null)
     {
+        fileBytes = -1;
+        totalLines = 0;
         if (!File.Exists(path))
             return null;
 
@@ -64,8 +79,10 @@ internal static class LinuxTextLogReader
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            fileBytes = stream.Length; // BEFORE the bounded read: the size ON THE TARGET, not the size read
             var bytes = BoundedFileReader.ReadAllBytesCapped(stream, maxFileBytes);
             lines = Encoding.UTF8.GetString(bytes).Split('\n').ToList();
+            totalLines = lines.Count;
         }
         catch (InvalidDataException ex)
         {

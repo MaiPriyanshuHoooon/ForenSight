@@ -147,6 +147,17 @@ public sealed class CollectionContext
     /// walked are always listed verbatim in the footprint log (§7.2).</summary>
     public bool AllFilesystemRecordsOptIn { get; init; }
 
+    /// <summary>Opt-OUT for the container-log security-indicator ruleset
+    /// (<c>ForenSight.Modules.Linux.ContainerLogRules</c>), which formally supersedes Gateway #21 §7
+    /// Q1's "Lab = full logs" by operator decision 2026-09-02. FALSE by default, i.e. a container's
+    /// stdout/stderr line is collected only when it matches an enumerated security indicator
+    /// (credential exposure, auth failure, privilege escalation, container escape, shell execution,
+    /// web attack, persistence, exfiltration, error/fault), and matching lines are then capped at
+    /// 5,000 per container, oldest first. Set true (CLI <c>--all-container-logs</c>) to collect every
+    /// line uncapped. Container identity, lifecycle, image, bind mounts, privilege/network posture,
+    /// volumes, the writable upper layer and its whiteouts are collected in FULL either way.</summary>
+    public bool AllContainerLogsOptIn { get; init; }
+
     /// <summary>Opt-OUT for the Lab-tier event-log target set
     /// (<c>ForenSight.Modules.Windows.EventLogChannels.IsHighValueRecord</c>). FALSE by default, i.e.
     /// the Lab tier collects only records whose event ID an investigation actually reads: measured on

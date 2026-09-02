@@ -13,31 +13,40 @@ internal static class LinuxDockerCollector
     private const string SubVolume = "Docker Volume";
     private const string SubSocket = "Docker Daemon Socket";
     private const int MaxContainers = 5_000;
-    private const int LiveLogTailLines = 500;
-    private const int LabLogMaxLines = 500_000; // "full" within LinuxTextLogReader's byte cap
+    // Both tiers now READ the same window and let ContainerLogRules decide what is collected: the
+    // Gateway #21 amendment removed the Live-tail/Lab-full split, because with an indicator ruleset
+    // the tier no longer changes what a log CAN yield, only how much work the rest of the scan does.
+    // Live keeps a smaller read window so an on-scene pass stays fast; Lab reads the whole file.
+    private const int LiveLogScanLines = 50_000;
+    private const int LabLogScanLines = ContainerLogRules.MaxLinesScannedPerContainer;
 
     public static bool RootExists(string dockerRoot) => Directory.Exists(dockerRoot);
 
     public static IReadOnlyList<Fact> CollectLive(string moduleId, string dockerRoot, CollectionContext context)
     {
         var facts = new List<Fact>();
-        facts.AddRange(CollectContainers(moduleId, dockerRoot, context, LiveLogTailLines));
+        if (!context.AllContainerLogsOptIn)
+            ContainerLogRules.DiscloseRuleset(moduleId, SubLog, context);
+        facts.AddRange(CollectContainers(moduleId, dockerRoot, context, LiveLogScanLines));
         facts.AddRange(CollectVolumesInventory(moduleId, dockerRoot, context));
         facts.Add(CollectSocketPresence(moduleId, context));
         DiscloseLayerCeiling(moduleId, dockerRoot, context);
         return facts;
     }
 
-    // Lab adds only the full log parse — container identity/config was already emitted by Live;
+    // Lab adds only the deeper log read — container identity/config was already emitted by Live;
     // re-emitting it here would just double the fact count for no new information.
     public static IReadOnlyList<Fact> CollectLabLogs(string moduleId, string dockerRoot, CollectionContext context)
     {
         var facts = new List<Fact>();
-        foreach (var containerDir in EnumerateContainerDirs(moduleId, dockerRoot, context))
+        var containerDirs = EnumerateContainerDirs(moduleId, dockerRoot, context).ToList();
+        if (containerDirs.Count > 0 && !context.AllContainerLogsOptIn)
+            ContainerLogRules.DiscloseRuleset(moduleId, SubLog, context);
+        foreach (var containerDir in containerDirs)
         {
             var id = Path.GetFileName(containerDir);
             var logPath = Path.Combine(containerDir, $"{id}-json.log");
-            facts.AddRange(ReadJsonLog(moduleId, context, logPath, id, LabLogMaxLines));
+            facts.AddRange(ReadJsonLog(moduleId, context, logPath, id, LabLogScanLines));
         }
         return facts;
     }
@@ -76,6 +85,21 @@ internal static class LinuxDockerCollector
             facts.AddRange(ReadJsonLog(moduleId, context, logPath, id, logTailLines));
         }
         return facts;
+    }
+
+    /// <summary>The message inside one Docker json-file line. The rules must see what the container
+    /// actually printed, not the JSON envelope around it — otherwise every line would carry the
+    /// literal words "log", "stream" and "time" and the ruleset would be matching our own wrapper.
+    /// A line that will not parse is handed over whole, which is the safe direction: it can only make
+    /// a line MORE likely to match a rule, never less.</summary>
+    private static string? MessageOf(string rawJsonLine)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(rawJsonLine);
+            return JsonHelpers.GetString(doc.RootElement, "log") ?? rawJsonLine;
+        }
+        catch (JsonException) { return rawJsonLine; }
     }
 
     private static Fact? TryParseContainer(string moduleId, string id, string configPath, string hostconfigPath, CollectionContext context)
@@ -159,14 +183,18 @@ internal static class LinuxDockerCollector
 
     private static IReadOnlyList<Fact> ReadJsonLog(string moduleId, CollectionContext context, string logPath, string containerId, int maxLines)
     {
-        var lines = LinuxTextLogReader.ReadLinesCapped(moduleId, context, logPath, SubLog, maxLines);
+        var lines = LinuxTextLogReader.ReadLinesCapped(
+            moduleId, context, logPath, SubLog, maxLines, out var fileBytes, out var totalLines);
         if (lines is null)
             return Array.Empty<Fact>();
 
+        var rulesApplied = !context.AllContainerLogsOptIn;
+        var tally = new ContainerLogRules.Tally();
+        var kept = ContainerLogRules.Apply(lines, MessageOf, rulesApplied, tally);
+
         var facts = new List<Fact>();
-        foreach (var raw in lines)
+        foreach (var (raw, matchedRule) in kept)
         {
-            if (raw.Length == 0) continue;
             string? logMsg = null, stream = null, time = null;
             try
             {
@@ -183,9 +211,19 @@ internal static class LinuxDockerCollector
                 ["stream"] = stream,
                 ["time"] = time,
                 ["log"] = EncryptionScan.Sanitize(logMsg),
+                // Which enumerated rule admitted this line. An examiner can re-run that one rule
+                // against the original file and reproduce this exact fact.
+                ["matched_rule"] = matchedRule,
                 ["source_file"] = logPath,
             }));
         }
+
+        var readTruncated = totalLines > maxLines;
+        facts.Add(ContainerLogRules.BuildSummaryFact(
+            moduleId, "docker", containerId, logPath, fileBytes, totalLines, readTruncated, tally, rulesApplied));
+        if (rulesApplied && tally.Scanned > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                tally.DescribeFile(SubLog, containerId, logPath, fileBytes, readTruncated));
         return facts;
     }
 

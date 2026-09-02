@@ -15,7 +15,7 @@ internal static class LinuxPodmanLabCollector
     private const string SubVolumeContent = "Podman Volume Content";
     private const int MaxLayers = 20_000;
     private const int MaxEntriesPerLayer = 500_000;
-    private const int LabLogMaxLines = 500_000;
+    private const int LabLogScanLines = ContainerLogRules.MaxLinesScannedPerContainer;
     private const int MaxVolumeFiles = 200_000;
 
     public static async Task<IReadOnlyList<Fact>> CollectAsync(
@@ -25,10 +25,12 @@ internal static class LinuxPodmanLabCollector
         var containers = LinuxPodmanCollector.ListContainers(moduleId, storageRoot, context);
         var upperLayerIds = containers.Select(c => c.Layer).ToHashSet(StringComparer.Ordinal);
 
+        if (containers.Count > 0 && !context.AllContainerLogsOptIn)
+            ContainerLogRules.DiscloseRuleset(moduleId, LinuxPodmanCollector.SubLog, context);
         foreach (var c in containers)
         {
             var logPath = Path.Combine(storageRoot, "overlay-containers", c.Id, "userdata", "ctr.log");
-            facts.AddRange(LinuxPodmanCollector.ReadCriLog(moduleId, context, logPath, c.Id, LabLogMaxLines));
+            facts.AddRange(LinuxPodmanCollector.ReadCriLog(moduleId, context, logPath, c.Id, LabLogScanLines));
         }
 
         var candidates = new List<(string Path, long? SizeBytes)>();
