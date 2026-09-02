@@ -34,6 +34,8 @@ you find:
 - `docs/WHATS-LEFT.md`, `docs/CAPABILITY-GAPS.md`, `docs/PRIORITY-BUILD.md` — what is not built yet, and in what order.
 - `docs/MODULE-INTELLIGENCE-PASS.md` — **the live checklist for the Forensic Relevance Standard pass
   (see that section below). Read it before touching any collector; update it as modules are done.**
+- `docs/PHASE-2-WINDOWS-HANDOFF.md` — **start here for the Windows phase of that pass**: the measured
+  baseline, the suggested order, what Phase 1 learned, and the verification gate.
 
 ### Commands
 
