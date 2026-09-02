@@ -1,6 +1,6 @@
 import { el, fmtInstant, fmtInstantLocal, isInstant, isLocalTimeDisplay, setLocalTimeDisplay, onDisplayTimezoneChange, LOCAL_TZ_NAME } from "./dom.js";
 import { chartCard } from "./kebab.js";
-import { statTile, widgetCard } from "./widgets.js";
+import { statTile } from "./widgets.js";
 import { collectColumns, pickFilterFields, pickTimestampField, pickValueOf, pickLabel, fallbackChartPick } from "./data.js";
 import { renderFactsBar, renderCategoryDonut, renderCategoryTreemap } from "./charts.js";
 import { categoricalColorMap, categoricalColorFor, severityBadge, highestSeverityTier } from "./theme.js";
@@ -239,12 +239,9 @@ function componentStrip(container, facts, controls, picks, fallbackPick) {
   anomalyTile.classList.add(...tileClass.split(" "));
   strip.append(totalTile, anomalyTile);
 
-  if (primaryControl) {
-    const chipsCard = widgetCard(primaryControl.fieldLabel, primaryControl.render({ includeAll: false }));
-    chipsCard.classList.add(...wideClass.split(" "));
-    strip.appendChild(chipsCard);
-  }
-
+  // No chips card here. The filter bar directly below renders the SAME chips for the same primary
+  // field, sharing the same state, so the strip's copy was the identical control twice on one screen
+  // -- and it pushed the chart that actually explains the field onto its own row.
   container.appendChild(strip);
 
   // One chart per FILTER-BAR field, not just the first. The strip used to chart the primary pick
@@ -268,14 +265,20 @@ function componentStrip(container, facts, controls, picks, fallbackPick) {
   charted.forEach((picked) => {
     const fieldLabel = picked.label;
     const colorMap = categoricalColorMap(picked.counts.map(([label]) => label));
+    // A doughnut puts every category name in a bottom legend, which wraps and then clips inside a
+    // 200px card -- with six matchKind values ("pii:Email", "pii:CreditCard", …) the labels were
+    // unreadable. A horizontal bar puts them on the axis, where they always fit and stay legible, so
+    // it leads once there are more than a few categories. The ⋮ menu still offers all three.
+    const manyCategories = picked.counts.length > 4;
+    const structures = manyCategories
+      ? [{ id: "bar", label: "Bar" }, { id: "donut", label: "Donut" }, { id: "treemap", label: "Treemap" }]
+      : [{ id: "donut", label: "Donut" }, { id: "bar", label: "Bar" }, { id: "treemap", label: "Treemap" }];
+
     const chart = chartCard({
       title: `${fieldLabel} breakdown`,
-      heightPx: Math.min(280, Math.max(200, picked.counts.length * 26)),
-      structures: [
-        { id: "donut", label: "Donut" },
-        { id: "bar", label: "Bar" },
-        { id: "treemap", label: "Treemap" },
-      ],
+      // Room for one bar per category plus the axis, so no label is squeezed out.
+      heightPx: Math.min(360, Math.max(200, picked.counts.length * 30 + 40)),
+      structures,
       render: (id, canvas) => {
         if (id === "bar") return renderFactsBar(canvas, picked.counts, colorMap);
         if (id === "treemap") return renderCategoryTreemap(canvas, picked.counts, colorMap);
@@ -390,7 +393,7 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
   });
 
   if (!splittable) {
-    renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropColumns: [] });
+    renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropColumns: redundantProvenanceIn(facts) });
     return;
   }
 
@@ -411,6 +414,26 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
 
 /** One table with its own component strip, filter bar, search, pagination and print flusher. Called
  * once for an ordinary sub-artifact, or once per record shape when the sub-artifact mixes them. */
+/** Provenance fields an analyzer finding carries to say WHERE it was found. They earn their place in
+ * the analyzer's own view, which mixes findings from every module — but in a view already scoped to
+ * one source (Document Extraction is, by construction, every hit found inside an extracted document)
+ * they repeat the same value on every row and answer a question the view's own name already answered.
+ * Dropped only when they are in fact constant here; a view carrying a mix keeps them. */
+const PROVENANCE_FIELDS = ["sourceModuleId", "sourceSubArtifact"];
+
+function redundantProvenanceIn(facts) {
+  return PROVENANCE_FIELDS.filter((field) => {
+    const seen = new Set();
+    for (const fact of facts) {
+      const value = fact.Fields?.[field];
+      if (value == null || value === "") continue;
+      seen.add(value);
+      if (seen.size > 1) return false;
+    }
+    return seen.size === 1;
+  });
+}
+
 function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropColumns = [] }) {
   // A column every fact leaves empty is a column of dashes — it costs horizontal room the columns
   // with evidence in them need. Dropped from the DISPLAY only: exports read `fact.Fields` directly

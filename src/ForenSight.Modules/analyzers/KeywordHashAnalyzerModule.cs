@@ -521,13 +521,16 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         new(Id, "PII Hit", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
             {
+                // Column order is what an examiner reads: WHERE it was found, WHAT kind of identifier
+                // it is, and the value itself right beside its type — reading "Email" and then
+                // hunting five columns right for the address is a needless eye-jump.
+                ["path"] = SourcePath(source),
+                ["entityType"] = PiiEngine.PresidioEntityName(hit.Kind),
+                ["matchedValue"] = Truncate(hit.MatchedValue),
+                ["matchKind"] = $"pii:{hit.Kind}",
+                ["fieldName"] = fieldName,
                 ["sourceModuleId"] = source.ModuleId,
                 ["sourceSubArtifact"] = source.SubArtifact,
-                ["matchKind"] = $"pii:{hit.Kind}",
-                ["entityType"] = PiiEngine.PresidioEntityName(hit.Kind),
-                ["path"] = SourcePath(source),
-                ["fieldName"] = fieldName,
-                ["matchedValue"] = Truncate(hit.MatchedValue),
                 ["offset"] = hit.Offset >= 0 ? hit.Offset.ToString(CultureInfo.InvariantCulture) : null,
                 ["contextSnippet"] = ContextSnippet(sourceText, hit.Offset, hit.MatchedValue.Length),
                 ["checksumValid"] = hit.ChecksumValid.ToString(),
