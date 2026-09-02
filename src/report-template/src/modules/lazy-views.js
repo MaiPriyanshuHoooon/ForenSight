@@ -22,25 +22,39 @@
  * and on-demand builds (router.js) already cover whatever the user reaches first. */
 const BUILDS_PER_IDLE_SLOT = 1;
 
+/** How long the background filler stands down after a navigation. Long enough to cover a burst of
+ * rapid sidebar clicks — every one of those resets the clock — so background building never lands
+ * in the middle of a click the operator is waiting on. `requestIdleCallback` alone is not enough
+ * protection: the browser considers a frame idle the instant the click's own work is done, so the
+ * next view's build would start between two clicks and the second click would queue behind it. */
+const NAVIGATION_QUIET_MS = 400;
+
 export function createLazyViewBuilder() {
   const pending = new Map();
+  let lastNavigationAt = 0;
 
   function register(viewId, build) {
     pending.set(viewId, build);
   }
 
-  /** Builds one view now if it hasn't been built yet. Idempotent — safe to call on every
-   * navigation, including one that lands on an already-built view. */
-  function ensureBuilt(viewId) {
+  function buildNow(viewId) {
     const build = pending.get(viewId);
     if (!build) return;
     pending.delete(viewId);
     build();
   }
 
+  /** Builds one view now if it hasn't been built yet. Idempotent — safe to call on every
+   * navigation, including one that lands on an already-built view. Stamps the navigation clock,
+   * so the background filler backs off while the operator is actively clicking. */
+  function ensureBuilt(viewId) {
+    lastNavigationAt = Date.now();
+    buildNow(viewId);
+  }
+
   /** Builds everything still outstanding, synchronously. The print-completeness escape hatch. */
   function flushAll() {
-    for (const viewId of [...pending.keys()]) ensureBuilt(viewId);
+    for (const viewId of [...pending.keys()]) buildNow(viewId);
   }
 
   /** requestIdleCallback isn't in Safari — the setTimeout fallback still yields to the event
@@ -54,9 +68,14 @@ export function createLazyViewBuilder() {
   function idleFill() {
     if (pending.size === 0) return;
     scheduleIdle((deadline) => {
+      const sinceNav = Date.now() - lastNavigationAt;
+      if (sinceNav < NAVIGATION_QUIET_MS) {
+        setTimeout(idleFill, NAVIGATION_QUIET_MS - sinceNav);
+        return;
+      }
       let budget = BUILDS_PER_IDLE_SLOT;
       while (pending.size > 0 && budget > 0 && (deadline.didTimeout || deadline.timeRemaining() > 0)) {
-        ensureBuilt(pending.keys().next().value);
+        buildNow(pending.keys().next().value);
         budget--;
       }
       idleFill();

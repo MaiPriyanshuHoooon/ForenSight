@@ -1,6 +1,7 @@
 import { el } from "./dom.js";
 import { toggleMenu, closeMenu } from "./menu.js";
 import { withPrintPalette } from "./theme.js";
+import { onViewLifecycle } from "./view-lifecycle.js";
 
 /**
  * A glass chart card with a ⋮ (kebab) structure-switcher menu (UI.md §8
@@ -42,17 +43,33 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
   const defaultId = structures[0].id;
   const staticTitle = titleFor(defaultId); // used for aria labels/menu id — those don't need to track the active structure
   let screenChart = null;
+  /** The structure the ⋮ menu last picked. Remembered across view exits so leaving a view and
+   * coming back redraws what the operator chose, not the default. */
+  let activeStructureId = defaultId;
+  let visibilityObserver = null;
 
   const screenCanvas = el("canvas", { class: "chart-screen-only" });
   const printCanvas = el("canvas", { class: "chart-print-only" });
   const canvasWrap = el("div", { class: "relative", style: `height:${heightPx}px` }, [screenCanvas, printCanvas]);
 
   function draw(structureId) {
-    if (screenChart) {
-      screenChart.destroy();
-      screenChart = null;
-    }
+    activeStructureId = structureId;
+    releaseScreenChart();
     screenChart = render(structureId, screenCanvas) ?? null;
+  }
+
+  /** Gives the screen chart's memory back. Chart.js's `destroy()` drops the instance, its parsed
+   * datasets and the per-chart ResizeObserver — but it leaves the <canvas> at whatever device-pixel
+   * size it was last painted at, and THAT is the allocation that matters: a 1200x680 backing store
+   * is ~3 MB of ArrayBuffer, times several cards per view, times every view visited in a session.
+   * Zeroing the canvas is what actually releases it, and it is why a heap snapshot of a
+   * long-browsed report was dominated by array buffers. */
+  function releaseScreenChart() {
+    if (!screenChart) return;
+    screenChart.destroy();
+    screenChart = null;
+    screenCanvas.width = 0;
+    screenCanvas.height = 0;
   }
 
   const menuButtons = new Map();
@@ -138,48 +155,44 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
     withPrintPalette(() => render(defaultId, printCanvas));
   }
 
-  function drawScreenAndRegisterPrint() {
-    draw(defaultId);
-    pendingPrintDraws.add(drawPrintOnce);
+  /** Arms the screen draw for the CURRENT visit. Charts still wait to be scrolled into view — a
+   * modules-overview stacks every module's charts, and drawing the ones below the fold on arrival
+   * is the same main-thread stall as drawing them all eagerly ever was. The observer is owned by
+   * the visit, not by the card, so it is disconnected again on exit rather than left watching a
+   * hidden node forever (hundreds of live IntersectionObserver targets made every layout change
+   * cost O(all cards ever built), which is the gradual slowdown). */
+  function armScreenDraw() {
+    if (screenChart || visibilityObserver) return;
+    if (typeof IntersectionObserver !== "function") {
+      draw(activeStructureId); // very old engine, or a test stub: draw now — degraded, never broken
+      return;
+    }
+    visibilityObserver = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      visibilityObserver.disconnect();
+      visibilityObserver = null;
+      draw(activeStructureId);
+    });
+    visibilityObserver.observe(canvasWrap);
+  }
+
+  function disarmScreenDraw() {
+    visibilityObserver?.disconnect();
+    visibilityObserver = null;
+    releaseScreenChart();
   }
 
   return {
     el: card,
     /** Arm the card's drawing. Call once it is attached to the DOM.
      *
-     * Neither canvas is drawn here any more. The screen chart waits until the card is genuinely
-     * VISIBLE (a chart measured inside a `display:none` view comes out 0x0 and is then re-rendered
-     * by Chart.js's own ResizeObserver the instant the view is unhidden), and the print chart waits
-     * for `beforeprint` (it is `display:none` on screen, so drawing it eagerly was work for paper
-     * nobody had asked for). Both are registered, never dropped. */
+     * Neither canvas is drawn here. The screen chart is drawn when its view is on screen AND the
+     * card has been scrolled to; it is destroyed again when the view is navigated away from. The
+     * print chart waits for `beforeprint` (it is `display:none` on screen, so drawing it eagerly
+     * was work for paper nobody had asked for) and is registered unconditionally, because printing
+     * must not depend on a view ever having been opened (UI.md §7). */
     mount() {
-      // Screen chart is drawn WHEN THE CARD IS ACTUALLY VISIBLE, not when it is attached.
-      //
-      // `lazyViews.idleFill()` builds every view the user has not opened yet, in the background,
-      // while that view is still `display:none`. A Chart.js chart in `responsive` mode measures its
-      // container as it constructs — so a background-built card measured a ZERO-SIZE box, produced a
-      // 0x0 chart, and then Chart.js's own ResizeObserver fired the moment the view was unhidden and
-      // re-rendered every chart in it. That is a main-thread re-render storm landing exactly on the
-      // click that opened the view, which is what a tab switch felt like. Waiting for visibility
-      // means each chart is built once, at its real size, and never re-rendered by the observer.
-      //
-      // It also stops charts far below the fold from being drawn until scrolled to.
-      //
-      // No IntersectionObserver (very old engine, or a test stub): draw immediately, which is the
-      // previous behaviour — degraded, never broken.
-      if (typeof IntersectionObserver !== "function") {
-        drawScreenAndRegisterPrint();
-        return;
-      }
-      const observer = new IntersectionObserver((entries) => {
-        if (!entries.some((e) => e.isIntersecting)) return;
-        observer.disconnect();
-        drawScreenAndRegisterPrint();
-      });
-      observer.observe(canvasWrap);
-      // Print must not depend on anything ever becoming visible: a report printed without opening a
-      // view still has to carry that view's charts (UI.md §7). So the print draw is registered here,
-      // unconditionally, rather than inside the visibility callback.
+      onViewLifecycle(canvasWrap, { enter: armScreenDraw, exit: disarmScreenDraw });
       pendingPrintDraws.add(drawPrintOnce);
     },
   };

@@ -1,4 +1,5 @@
 import { el, clear } from "./dom.js";
+import { onViewLifecycle } from "./view-lifecycle.js";
 import { expand, boundaryIncludes, CONCEPTS, HIGH_VALUE } from "./smart-match.js";
 import { severityBadge, severityTier } from "./theme.js";
 
@@ -259,14 +260,19 @@ export function renderFilterSearch(container, { facts }) {
 
   searchInput.addEventListener("input", apply);
   smartCheckbox.addEventListener("change", apply);
-  apply();
 
-  // Reset when navigated away from, same pattern as facts-table.js — views are built once and toggled.
-  new MutationObserver(() => {
-    if (container.getAttribute("aria-hidden") === "true") {
+  // Reset when navigated away from, same pattern as facts-table.js — views are built once and
+  // toggled. Leaving also drops whatever was rendered: a broad term matches up to MAX_RENDERED
+  // match cards, and holding that DOM for a view nobody is looking at costs every later style
+  // recalculation. `apply()` on the way back in rebuilds the empty state or the suggestion chips,
+  // whichever is right, so nothing is rendered here at build time either.
+  onViewLifecycle(container, {
+    enter: apply,
+    exit: () => {
       searchInput.value = "";
       smartCheckbox.checked = true;
-      apply();
-    }
-  }).observe(container, { attributes: true, attributeFilter: ["aria-hidden"] });
+      clear(results);
+      clear(disclosure);
+    },
+  });
 }

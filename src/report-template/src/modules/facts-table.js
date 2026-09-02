@@ -6,6 +6,7 @@ import { renderFactsBar, renderCategoryDonut, renderCategoryTreemap } from "./ch
 import { categoricalColorMap, categoricalColorFor, severityBadge, highestSeverityTier } from "./theme.js";
 import { makeColumnsResizable, estimateColumnWidth } from "./resizable-table.js";
 import { structuredContentView, CONTENT_VIEWER_FIELDS } from "./content-viewer.js";
+import { onViewLifecycle, isViewVisible } from "./view-lifecycle.js";
 
 // Gateway #19 — the field NoiseClassifier stamps on a fact it classed as OS churn or stale.
 const NOISE_CLASS_FIELD = "noise_class";
@@ -293,7 +294,7 @@ function componentStrip(container, facts, controls, picks, fallbackPick) {
  * cheaply have (7b) — plus a native date-range pair on the primary
  * timestamp column when the view has one (7c). All client-side, generic,
  * and reset whenever the view is navigated away from (see the
- * MutationObserver in renderSubModuleView). */
+ * lifecycle exit hook in renderSubModuleView). */
 function filterBar(container, { controls, timestampField }) {
   if (controls.length === 0 && !timestampField) return { dateFromInput: null, dateToInput: null };
 
@@ -599,6 +600,12 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   let page = 0;
   let matchedEntries = rowEntries;
 
+  /** True while this view is on screen and its page of rows is in the DOM. A hidden view holds no
+   * rows at all — only `rowEntries`, the lightweight descriptors it rebuilds them from. Filtering
+   * still RUNS while hidden (it is a cheap array pass, and print needs the correct matched set);
+   * only the DOM build is skipped. */
+  let rowsLive = isViewVisible(container);
+
   const pageLabel = el("span", { class: "text-[12px] text-text-muted" }, "");
   const prevBtn = pageButton("‹ Prev", () => setPage(page - 1));
   const nextBtn = pageButton("Next ›", () => setPage(page + 1));
@@ -624,7 +631,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     page = Math.min(Math.max(0, next), pageCount - 1);
     const start = page * PAGE_SIZE;
     const end = start + PAGE_SIZE;
-    renderRows(matchedEntries.slice(start, end));
+    if (rowsLive) renderRows(matchedEntries.slice(start, end));
     const shown = Math.min(end, matchedEntries.length);
     pageLabel.textContent = matchedEntries.length === 0
       ? "No rows"
@@ -674,25 +681,6 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   dateToInput?.addEventListener("change", applyFilters);
   for (const { control } of controls) control.onChange(applyFilters);
 
-  // UI.md §4 v2.4 item 7 — filters reset on view change. Views are built
-  // once and toggled visible/hidden (never rebuilt per navigation), so
-  // "reset" is wired to the moment THIS view is navigated away from (its
-  // section's aria-hidden flips to "true", set by router.js) rather than to
-  // a re-render that doesn't happen — the next time the user arrives here,
-  // it's already back to a clean slate.
-  new MutationObserver(() => {
-    if (container.getAttribute("aria-hidden") === "true") {
-      searchInput.value = "";
-      if (dateFromInput) dateFromInput.value = "";
-      if (dateToInput) dateToInput.value = "";
-      for (const { control } of controls) control.reset();
-      if (noiseCheckbox) noiseCheckbox.checked = false;
-      // Expanded detail rows need no explicit reset any more — applyFilters re-renders page 1
-      // from scratch and a freshly-built detail row starts hidden.
-      applyFilters();
-    }
-  }).observe(container, { attributes: true, attributeFilter: ["aria-hidden"] });
-
   // Print completeness (UI.md §7): the printed exhibit must carry every row, not just the page on
   // screen. Rows are no longer all resident in the DOM for `@media print` to un-hide, so this
   // rebuilds the full matched set on `beforeprint` and returns to the current page afterwards.
@@ -702,7 +690,11 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   printFlushers.add({
     container,
     expand: () => renderRows(matchedEntries),
-    restore: () => setPage(page),
+    // Back to the on-screen page — or to nothing at all, if this view was never on screen. Printing
+    // builds and expands every view; without this check `afterprint` would leave all 60-odd of them
+    // holding a full page of rows, which is precisely the resident-DOM growth the exit hook exists
+    // to prevent.
+    restore: () => (rowsLive ? setPage(page) : tbody.replaceChildren()),
   });
 
   // Timestamps are re-rendered, not re-fetched: flipping the header toggle just rebuilds the
@@ -718,10 +710,56 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   }
   onDisplayTimezoneChange(() => {
     syncTimezoneNote();
-    setPage(page);
+    if (rowsLive) setPage(page); // a hidden table has no rows to re-render; entering rebuilds them
   });
   syncTimezoneNote();
 
-  // Initial pass: applies the default noise filter and renders page 1.
+  // Initial pass. On a visible view this renders page 1; on one the idle filler built ahead of time
+  // it computes the matched set and the counts WITHOUT building any DOM (see `rowsLive` in setPage).
+  // It still has to run either way: the default noise filter is applied here, and a view the
+  // operator never opens must print the same filtered set as one they did.
   applyFilters();
+
+  // UI.md §4 v2.4 item 7 — filters reset on view change. Views are built once and toggled
+  // visible/hidden (never rebuilt per navigation), so "reset" is wired to the moment THIS view is
+  // navigated away from rather than to a re-render that doesn't happen.
+  //
+  // Leaving also DROPS the page's DOM. 250 visible rows plus 250 detail rows is ~500 elements per
+  // table, and a session that browses 60-odd sub-artifacts used to leave every one of them resident
+  // for good. Rebuilding a page on arrival costs one fragment append; keeping 60 of them costs every
+  // subsequent style recalculation on the document. Expanded detail rows need no separate reset —
+  // the rows are gone, and freshly-built ones start hidden.
+  //
+  // Reset is skipped entirely when no filter was touched, which is the common case: it used to
+  // re-filter the whole fact list and rebuild a full page of rows on EVERY navigation away, to
+  // arrive at the state the table was already in.
+  onViewLifecycle(container, {
+    enter: () => {
+      if (rowsLive) return; // built while already on screen — the initial pass above rendered it
+      rowsLive = true;
+      applyFilters();
+    },
+    exit: () => {
+      rowsLive = false;
+      page = 0;
+      tbody.replaceChildren();
+      const wasFiltered =
+        searchInput.value !== "" ||
+        !!dateFromInput?.value ||
+        !!dateToInput?.value ||
+        !!noiseCheckbox?.checked ||
+        controls.some(({ control }) => control.state.value != null);
+      if (!wasFiltered) return;
+      searchInput.value = "";
+      if (dateFromInput) dateFromInput.value = "";
+      if (dateToInput) dateToInput.value = "";
+      for (const { control } of controls) control.reset();
+      if (noiseCheckbox) noiseCheckbox.checked = false;
+      // Recomputes the DEFAULT matched set rather than assigning `rowEntries` wholesale — the
+      // default is noise-FILTERED, and print reads `matchedEntries`, so a view that had been
+      // visited and left would otherwise print system-noise rows that a never-visited one omits.
+      // Builds no DOM: `rowsLive` is already false, so setPage skips the render (see setPage).
+      applyFilters();
+    },
+  });
 }

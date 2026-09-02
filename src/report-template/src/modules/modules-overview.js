@@ -42,13 +42,18 @@ export function renderModulesOverview(container, { modules, factsByModule }) {
   });
   container.appendChild(el("div", { class: "grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8" }, tiles));
 
+  // Attached BEFORE the charts are built, not after. A chart card resolves the view it belongs to
+  // by walking up from its own canvas (view-lifecycle.js), so a card mounted while still detached
+  // finds no view, never learns when this one is left, and keeps its Chart.js instance and canvas
+  // backing store alive for the rest of the session. This view alone carries a chart pair per
+  // module, so it was the single biggest offender.
   const chartSections = el("div", { class: "no-print" });
+  container.appendChild(chartSections);
   present.forEach((mod) => {
     const subArtifacts = factsByModule.get(mod.Id);
     const section = el("div", { class: "mb-8" });
+    chartSections.appendChild(section);
     section.appendChild(el("h2", { class: "text-[16px] font-semibold text-text-primary mb-1" }, mod.DisplayName));
     renderModuleSummaryCharts(section, { module: mod, subArtifacts });
-    chartSections.appendChild(section);
   });
-  container.appendChild(chartSections);
 }

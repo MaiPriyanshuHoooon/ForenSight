@@ -29,6 +29,15 @@ export function initRouter({ viewIds, defaultViewId, onChange, ensureBuilt }) {
     return viewIds.has(raw) ? raw : defaultViewId;
   }
 
+  // The build scheduled by the PREVIOUS navigation, if it has not run yet. A burst of sidebar
+  // clicks used to queue one deferred build per click, and every one of them ran: clicking through
+  // ten views in a second built all ten, back to back, synchronously, on the main thread — so the
+  // tenth view (the only one the operator was waiting for) painted last, after nine full DOM builds
+  // for views already navigated away from. Only the view actually landed on needs building; the
+  // superseded ones stay pending and the idle filler picks them up later, or never.
+  let pendingFrame = 0;
+  let pendingTimer = 0;
+
   function apply() {
     const activeId = resolveId();
 
@@ -77,7 +86,13 @@ export function initRouter({ viewIds, defaultViewId, onChange, ensureBuilt }) {
     // inside it — that lands after the paint, which is the whole point. An unbuilt view is briefly
     // empty (one frame plus its build), which is far better than the click appearing to do nothing.
     // `ensureBuilt` is idempotent, so an already-built view just no-ops here.
-    if (ensureBuilt) requestAnimationFrame(() => setTimeout(() => ensureBuilt(activeId), 0));
+    if (ensureBuilt) {
+      cancelAnimationFrame(pendingFrame);
+      clearTimeout(pendingTimer);
+      pendingFrame = requestAnimationFrame(() => {
+        pendingTimer = setTimeout(() => ensureBuilt(activeId), 0);
+      });
+    }
   }
 
   window.addEventListener("hashchange", apply);
