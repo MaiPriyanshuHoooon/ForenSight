@@ -411,6 +411,12 @@ report, by name.
 
 ## 7. Open questions for approval
 
+> ### ⛔ Q1 AMENDED 2026-09-02 — "Lab = full logs" is SUPERSEDED. See §8 below.
+> The rest of the 2026-08-22 approval stands unchanged. Only the **log-body** half of Q1 changed:
+> container stdout/stderr is no longer collected in full in either tier. Everything else Q1 approved —
+> two modules, Live metadata + upper-layer inventory, Lab full layers + whiteouts + hashing — is
+> untouched, as are Q2–Q7.
+
 > ### ✅ APPROVED BY USER 2026-08-22 — build the Recommended Option (B).
 > Every question below is answered by that approval, taking each recommendation as written:
 > **Q1 yes** — two modules, Live = metadata + upper-layer inventory + log tail, Lab = full layers,
@@ -656,3 +662,108 @@ running. The dropped payload surfaced in the upper-layer inventory of all 3 podm
 carry `FORENSIGHT-LOG-TAIL-MARKER`, proving **tail**, not head, with the cap disclosed per file.
 `rootfs/overlayfs` appears in **zero** facts — §5.4 proven, not merely claimed. `/var/run/docker.sock`
 presence is recorded by `stat()` only, never opened (§5.3).
+
+
+---
+
+## 8. AMENDMENT — container log volume, operator decision 2026-09-02 (IMPLEMENTED)
+
+**This formally overrides §7 Q1's "Lab = full logs".** Unbounded container log reads are no longer the
+default in either tier. Full analysis and options in
+`docs/gateways/linux-container-log-volume-amendment.md`; the operator selected **Option B and extended
+it with a security-indicator allowlist**. Implemented in `ForenSight.Modules.Linux.ContainerLogRules`.
+
+### 8.1 What was measured
+
+`linux.containers.lab` produced **21,414 `Docker Container Log` facts** — the largest single bucket left
+on Linux. Re-measured on the live VM, **all of it synthetic**: `LOGLINE-<n> padding…` ×20,001 and
+`heartbeat` ×1,411. Docker's default `json-file` driver applies no rotation limit unless configured, so
+that is a floor, not a ceiling.
+
+### 8.2 Why the log body needs a content rule when nothing else here does
+
+Every other dismissal rule in this codebase keys on a field the record carries — a Windows event ID,
+journald's `_COMM`, a syslog producer, a vendor file identity. A container log line is
+`{"log":"<arbitrary string>",…}`: no producer, no meaningful severity, so `heartbeat` and
+`POST /admin/upload.php 200` are structurally identical. The rule therefore keys on CONTENT, which is
+why it is an explicit enumerated allowlist rather than an inferred heuristic.
+
+### 8.3 The rule
+
+A line is collected only if it matches one of nine enumerated indicators, and the rule that matched is
+written onto the fact as `matched_rule`:
+
+| Rule | Recognises |
+|---|---|
+| `secret-exposure` | private keys, AWS/GitHub/Slack tokens, `*password*`/`*secret*`/`*api_key*` assignments, `Authorization:` headers |
+| `auth-failure` | authentication/authorization refusal, `pam_unix`, failed password, HTTP 401/403 **in status context** |
+| `privilege-escalation` | `sudo`/`su`/`pkexec`/`doas`, setuid/setcap, user administration, `uid=0`, `CAP_*`, `--privileged`, `/etc/{sudoers,shadow,passwd}` |
+| `container-escape` | runtime sockets, `release_agent`, `nsenter`/`unshare`/`chroot`/`pivot_root`, `/proc/{self,1}/*`, host mounts, `CVE-` |
+| `shell-execution` | shells and `-c`/`-i` invocations, `/dev/tcp/`, `mkfifo`/`socat`/`ncat`, interpreter one-liners, `base64 -d`, `curl`/`wget` |
+| `web-attack` | requests to admin/upload/login/manager endpoints, dot-file probes, traversal, SQLi/XSS shapes, scanner user-agents, webshell names |
+| `persistence` | crontabs, `authorized_keys`, `rc.local`, systemd unit writes, `LD_PRELOAD`/`ld.so.preload` |
+| `exfiltration` | `scp`/`rsync`/`tftp`, `.onion`/`torsocks`/`ngrok`, paste and collaborator services, archive-and-send |
+| `error-fault` | error/failed/denied/refused/fatal/panic/exception/OOM/crash — **the broad sweep, deliberately LAST** so specific rules name the fact first |
+
+Matching lines are then capped at **5,000 per container, oldest dropped first**. The rules run over the
+WHOLE readable file and the cap is applied to what MATCHED — so an indicator 200,000 lines back is still
+found, and the budget is spent on security-relevant output rather than on whatever sat at the end.
+
+### 8.4 The metadata record
+
+Every log file yields a `Container Log Summary` fact (one per container, bounded): `runtime`,
+`container_id`, absolute `source_file` **on the target**, `total_lines`, `size_bytes`, `lines_scanned`,
+`lines_collected`, `dropped_no_indicator`, `dropped_operational_noise`, `dropped_over_cap`,
+`truncated`, `read_truncated`, `rules_applied`, `matched_rules`, `max_lines_per_container`. The
+footprint additionally prints the whole ruleset, once per scan, so the exhibit states the rules it was
+produced under.
+
+### 8.5 Reversal, and the limitation that is stated rather than implied
+
+`--all-container-logs` restores the unfiltered, uncapped read. The limitation is disclosed in the
+footprint, the CLI help and the class doc: **the keyword/PII/known-hash analyzers run over collected
+facts**, so an unmatched line is not merely absent from the report — it is never offered to the matching
+engine, and nothing else in this tool reads the container storage root.
+
+### 8.6 What is explicitly NOT affected
+
+Container identity, creation/start/finish/exit state, image digest and reference, bind mounts,
+privilege and network posture, capabilities, volumes, the writable upper layer and its whiteouts are
+collected in FULL, unchanged. Verified by running the same host with and without the opt-out: `Docker
+Container` 5/5, `Podman Container` 15/15, `Podman Upper Layer` 144/144, whiteouts 6/6, volumes and layer
+content identical in both modes.
+
+### 8.7 One structural consequence
+
+The Lab tier no longer re-reads container logs. Its only remaining log differentiator WAS Q1's "full
+logs"; with one ruleset and a byte-bounded reader that reads the whole file either way, a second pass
+only re-classified the same bytes and emitted a **second identical `Container Log Summary` per
+container** — measured on the real host as 10 summaries for 5 logs. Logs are now collected once, by the
+Live `linux.containers` module, and the Lab tier discloses that by name.
+
+### 8.8 Real-host verification
+
+Ubuntu 26.04 ARM64 VM, 2026-09-02, elevated:
+
+| | ruled (default) | `--all-container-logs` |
+|---|---:|---:|
+| `Docker Container Log` facts | **0** | 21,414 |
+| `Container Log Summary` facts | 5 | 5 |
+| total scan facts | 55,554 | 76,978 |
+
+Zero collected lines is *verifiably* legitimate on that host — the raw logs were read directly and hold
+only `LOGLINE-*` padding, `heartbeat`, `stopping` and `bind-data`. Because "correct-but-empty" and
+"broken" look identical (CLAUDE.md's verification gate), the ruleset was ALSO proved positively: a
+disposable fixture container log carrying one line per category was placed in the real docker root,
+scanned, and removed. All nine categories fired, each line carrying the right `matched_rule`, with
+`heartbeat` dropped as noise, `Listening on port 8080` dropped as no-indicator, and **`healthcheck
+failed` KEPT** — confirming indicators are evaluated before the noise patterns on real data.
+
+Two defects were found by that run and by probing the ruleset against 200,000 synthetic lines, neither
+of which any unit test had caught:
+
+1. **A bare `\b401\b`/`\b403\b` matched `LOGLINE-401`** and reported it as an authentication failure.
+   HTTP status context is now required.
+2. **`AWS_SECRET_ACCESS_KEY=…` was missed.** `\bsecret\b` cannot match inside that name because `_` is a
+   word character, so there is no boundary. The unit test used `DB_PASSWORD=` and passed. Credential
+   keywords now allow a sub-token on both sides.

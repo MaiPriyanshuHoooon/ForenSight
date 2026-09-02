@@ -26,6 +26,10 @@ public sealed class ContainerLogRulesTests
     [InlineData("-----BEGIN OPENSSH PRIVATE KEY-----", "secret-exposure")]
     [InlineData("env: AWS_KEY=AKIAIOSFODNN7EXAMPLE", "secret-exposure")]
     [InlineData("DB_PASSWORD=hunter2 loaded from env", "secret-exposure")]
+    // Missed on a real host by a rule anchored as \bsecret\b: '_' is a word character, so there is no
+    // boundary inside AWS_SECRET_ACCESS_KEY. Real credential variables carry the keyword in the middle.
+    [InlineData("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG loaded", "secret-exposure")]
+    [InlineData("GITHUB_ACCESS_TOKEN_2: ghp_abcdefghijklmnopqrst", "secret-exposure")]
     [InlineData("Authorization: Bearer eyJhbGciOi", "secret-exposure")]
     // authentication / authorization refusal
     [InlineData("pam_unix(sshd:auth): authentication failure; rhost=10.0.0.9", "auth-failure")]

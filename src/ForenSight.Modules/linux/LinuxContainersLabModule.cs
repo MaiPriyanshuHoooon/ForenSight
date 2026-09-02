@@ -36,7 +36,7 @@ public sealed class LinuxContainersLabModule : ICollectorModule
 
         var dockerRoot = LinuxContainerPaths.ResolveDockerRoot(Id, context);
         if (LinuxDockerCollector.RootExists(dockerRoot))
-            await RunTier("Docker (full logs)", () => Task.FromResult(LinuxDockerCollector.CollectLabLogs(Id, dockerRoot, context)));
+            LinuxDockerCollector.DiscloseLabLogsCoveredByLiveTier(Id, dockerRoot, context);
 
         var podmanRootfulRoot = LinuxContainerPaths.ResolvePodmanRootfulRoot(Id, context);
         if (LinuxPodmanCollector.RootExists(podmanRootfulRoot))

@@ -13,12 +13,12 @@ internal static class LinuxDockerCollector
     private const string SubVolume = "Docker Volume";
     private const string SubSocket = "Docker Daemon Socket";
     private const int MaxContainers = 5_000;
-    // Both tiers now READ the same window and let ContainerLogRules decide what is collected: the
-    // Gateway #21 amendment removed the Live-tail/Lab-full split, because with an indicator ruleset
-    // the tier no longer changes what a log CAN yield, only how much work the rest of the scan does.
-    // Live keeps a smaller read window so an on-scene pass stays fast; Lab reads the whole file.
-    private const int LiveLogScanLines = 50_000;
-    private const int LabLogScanLines = ContainerLogRules.MaxLinesScannedPerContainer;
+    // ONE log pass, in the Live tier. The Gateway #21 amendment removed the Live-tail/Lab-full split:
+    // with an indicator ruleset the tier no longer changes what a log can yield, and LinuxTextLogReader
+    // reads the whole file either way (its bound is bytes, not lines), so a second Lab pass cost a
+    // second classification of the same bytes and emitted a SECOND, identical Container Log Summary
+    // per container — measured on the real host as 10 summaries for 5 logs.
+    private const int LogScanLines = ContainerLogRules.MaxLinesScannedPerContainer;
 
     public static bool RootExists(string dockerRoot) => Directory.Exists(dockerRoot);
 
@@ -27,28 +27,27 @@ internal static class LinuxDockerCollector
         var facts = new List<Fact>();
         if (!context.AllContainerLogsOptIn)
             ContainerLogRules.DiscloseRuleset(moduleId, SubLog, context);
-        facts.AddRange(CollectContainers(moduleId, dockerRoot, context, LiveLogScanLines));
+        facts.AddRange(CollectContainers(moduleId, dockerRoot, context, LogScanLines));
         facts.AddRange(CollectVolumesInventory(moduleId, dockerRoot, context));
         facts.Add(CollectSocketPresence(moduleId, context));
         DiscloseLayerCeiling(moduleId, dockerRoot, context);
         return facts;
     }
 
-    // Lab adds only the deeper log read — container identity/config was already emitted by Live;
-    // re-emitting it here would just double the fact count for no new information.
-    public static IReadOnlyList<Fact> CollectLabLogs(string moduleId, string dockerRoot, CollectionContext context)
+    /// <summary>Lab no longer re-reads container logs. Its former job — "the full log parse" — was
+    /// Gateway #21 §7 Q1, which the 2026-09-02 amendment superseded; the Live tier now reads the same
+    /// bytes under the same ruleset, so this pass only duplicated every Container Log Summary. Lab
+    /// keeps its real differentiators: the full lower+upper layer walk, whiteouts and hashing.</summary>
+    public static void DiscloseLabLogsCoveredByLiveTier(string moduleId, string dockerRoot, CollectionContext context)
     {
-        var facts = new List<Fact>();
-        var containerDirs = EnumerateContainerDirs(moduleId, dockerRoot, context).ToList();
-        if (containerDirs.Count > 0 && !context.AllContainerLogsOptIn)
-            ContainerLogRules.DiscloseRuleset(moduleId, SubLog, context);
-        foreach (var containerDir in containerDirs)
-        {
-            var id = Path.GetFileName(containerDir);
-            var logPath = Path.Combine(containerDir, $"{id}-json.log");
-            facts.AddRange(ReadJsonLog(moduleId, context, logPath, id, LabLogScanLines));
-        }
-        return facts;
+        if (!EnumerateContainerDirs(moduleId, dockerRoot, context).Any())
+            return;
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{SubLog}: not re-read by the Lab tier. Since the Gateway #21 amendment (2026-09-02) container " +
+            "logs are collected once, by the Live 'Containers' module, under the security-indicator ruleset — " +
+            "the Lab tier's former 'full log parse' was Q1, which that amendment superseded, and repeating it " +
+            "here produced a second identical 'Container Log Summary' for every container. If this scan " +
+            "selected only the Lab module, re-run including 'linux.containers' to collect log lines.");
     }
 
     private static IEnumerable<string> EnumerateContainerDirs(string moduleId, string dockerRoot, CollectionContext context)

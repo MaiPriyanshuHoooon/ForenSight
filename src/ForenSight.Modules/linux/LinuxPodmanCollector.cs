@@ -22,7 +22,7 @@ internal static class LinuxPodmanCollector
     private const int MaxContainers = 5_000;
     // Same posture as Docker's: the read window is a work bound, ContainerLogRules is what decides
     // what gets collected (Gateway #21 amendment, 2026-09-02).
-    internal const int LiveLogScanLines = 50_000;
+    internal const int LogScanLines = ContainerLogRules.MaxLinesScannedPerContainer;
     private const int MaxUpperLayerEntries = 100_000;
 
     public static bool RootExists(string storageRoot) => Directory.Exists(storageRoot);
@@ -39,7 +39,7 @@ internal static class LinuxPodmanCollector
             facts.Add(BuildContainerFact(moduleId, rec, storageRoot, rootless, state, context));
 
             var logPath = Path.Combine(storageRoot, "overlay-containers", rec.Id, "userdata", "ctr.log");
-            facts.AddRange(ReadCriLog(moduleId, context, logPath, rec.Id, LiveLogScanLines));
+            facts.AddRange(ReadCriLog(moduleId, context, logPath, rec.Id, LogScanLines));
 
             var diffDir = Path.Combine(storageRoot, "overlay", rec.Layer, "diff");
             facts.AddRange(InventoryUpperLayer(moduleId, context, diffDir, rec.Id, rec.Layer));

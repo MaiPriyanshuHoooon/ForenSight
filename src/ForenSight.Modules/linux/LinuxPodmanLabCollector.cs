@@ -15,7 +15,6 @@ internal static class LinuxPodmanLabCollector
     private const string SubVolumeContent = "Podman Volume Content";
     private const int MaxLayers = 20_000;
     private const int MaxEntriesPerLayer = 500_000;
-    private const int LabLogScanLines = ContainerLogRules.MaxLinesScannedPerContainer;
     private const int MaxVolumeFiles = 200_000;
 
     public static async Task<IReadOnlyList<Fact>> CollectAsync(
@@ -25,13 +24,12 @@ internal static class LinuxPodmanLabCollector
         var containers = LinuxPodmanCollector.ListContainers(moduleId, storageRoot, context);
         var upperLayerIds = containers.Select(c => c.Layer).ToHashSet(StringComparer.Ordinal);
 
-        if (containers.Count > 0 && !context.AllContainerLogsOptIn)
-            ContainerLogRules.DiscloseRuleset(moduleId, LinuxPodmanCollector.SubLog, context);
-        foreach (var c in containers)
-        {
-            var logPath = Path.Combine(storageRoot, "overlay-containers", c.Id, "userdata", "ctr.log");
-            facts.AddRange(LinuxPodmanCollector.ReadCriLog(moduleId, context, logPath, c.Id, LabLogScanLines));
-        }
+        // Logs are collected once, by the Live tier, under the same ruleset — see
+        // LinuxDockerCollector.DiscloseLabLogsCoveredByLiveTier for why the second pass was removed.
+        if (containers.Count > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{LinuxPodmanCollector.SubLog}: not re-read by the Lab tier — collected once by the Live " +
+                "'Containers' module under the Gateway #21 amendment's security-indicator ruleset (2026-09-02).");
 
         var candidates = new List<(string Path, long? SizeBytes)>();
         foreach (var layerId in ListLayerIds(moduleId, storageRoot, context))

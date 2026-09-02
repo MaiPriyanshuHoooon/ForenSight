@@ -69,7 +69,11 @@ internal static class ContainerLogRules
         new("secret-exposure",
             Rx(@"-----BEGIN\s+(?:RSA|DSA|EC|OPENSSH|PGP|ENCRYPTED)?\s*PRIVATE\s+KEY|" +
                @"\bAKIA[0-9A-Z]{16}\b|\bASIA[0-9A-Z]{16}\b|\bghp_[A-Za-z0-9]{20,}|\bxox[baprs]-[A-Za-z0-9-]{10,}|" +
-               @"\b[\w.-]*(?:pass(?:word|wd)?|secret|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|client[_-]?secret)\b\s*[=:]\s*\S|" +
+               // Both a leading AND a trailing sub-token, because real credential variables carry the
+               // keyword in the MIDDLE: AWS_SECRET_ACCESS_KEY was missed on a real host by a rule that
+               // anchored \bsecret\b, since '_' is a word character and there is no boundary there.
+               @"\b[\w.-]*(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|apikey|" +
+               @"access[_-]?token|auth[_-]?token|bearer[_-]?token|client[_-]?secret|credential)[\w.-]*\s*[=:]\s*\S|" +
                @"\bAuthorization\s*:\s*(?:Bearer|Basic)\s+\S"),
             "a credential, private key or bearer token printed into the container's own output"),
 

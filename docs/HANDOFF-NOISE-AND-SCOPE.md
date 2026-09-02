@@ -1,6 +1,6 @@
 # Handoff — forensic noise, collection scope, and the report bottleneck
 
-**Updated:** 2026-09-02 · **Base commit:** `8c3d2ed` · **Suite:** 1965/1965 green
+**Updated:** 2026-09-02 · **Base commit:** `8c3d2ed` · **Suite:** 2019/2019 green
 
 > ⚠️ **One flaky test.** `FactStoreBatchInsertTests.A_live_poll_is_served_while_AddRange_is_still_writing`
 > fails intermittently under full-suite load and passes in isolation and on re-run (observed 2 of 4 runs
@@ -186,11 +186,23 @@ field the record itself carries (event ID, `_COMM`, syslog producer, vendor file
 line is `{"log":"<arbitrary string>","stream":…,"time":…}` — no producer, no meaningful severity.
 `heartbeat` and `POST /admin/upload.php 200` are structurally identical.
 
-**The blocker:** Gateway #21 §7 **Q1 was approved as "Lab = full logs"**. Narrowing it is a reversal, not
-a fix, and capping also removes *search* coverage — the keyword/PII/IoC analyzers run over collected
-facts, so a capped log means the ENGINE never sees the body, and nothing else reaches
-`/var/lib/docker`. Written up with three options and a recommendation in
-`docs/gateways/linux-container-log-volume-amendment.md`. **No code written; awaiting the operator.**
+**RESOLVED — the operator approved Option B and extended it with a security-indicator allowlist,
+2026-09-02.** Gateway #21 §7 Q1 is formally superseded; the reversal and the full ruleset are recorded
+in `linux-container-artifacts.md` §8. Implemented as `ContainerLogRules`: nine enumerated indicator
+categories, `matched_rule` on every fact, 5,000 matching lines per container (oldest dropped first,
+rules run over the WHOLE file so the cap is spent on security-relevant output), a per-container
+`Container Log Summary` carrying the original file's path/size/line count and exactly what was dropped,
+and `--all-container-logs` to reverse it. Real-host verified: **21,414 → 0 collected lines** on the VM,
+which is verifiably legitimate there (the logs hold only synthetic padding and `heartbeat`), plus a
+positive proof via a disposable fixture in which all nine categories fired correctly.
+
+The search-coverage cost is accepted knowingly and is stated in the footprint, the CLI help and the
+class doc rather than implied. Lifecycle, mount, privilege and upper-layer metadata are unaffected —
+proved by running the same host with and without the opt-out and diffing the counts.
+
+Two ruleset defects that only real data exposed: a bare `401`/`403` matched `LOGLINE-401`, and
+`AWS_SECRET_ACCESS_KEY=` was missed because `_` is a word character so `\bsecret\b` never bounded. Both
+fixed and covered by tests.
 
 ### 3.2b Linux live
 
