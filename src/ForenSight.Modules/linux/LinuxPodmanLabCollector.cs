@@ -10,7 +10,24 @@ namespace ForenSight.Modules.Linux;
 // facts, full logs, hashing — the heavy delta on top of what Live already emits.
 internal static class LinuxPodmanLabCollector
 {
-    private const string SubLayerContent = "Podman Layer Content";
+    /// <summary>
+    /// Files the CONTAINER wrote. An overlay container has one writable upper layer, and everything
+    /// in it is a change made after the image was pulled — the container equivalent of user intent.
+    /// </summary>
+    private const string SubLayerContent = "Podman Container Changes";
+
+    /// <summary>
+    /// Files the IMAGE shipped with. Gateway #21 makes the lower-layer walk this tier's whole delta
+    /// over Live, so it is still walked and still hashed against the known-bad sets — a poisoned base
+    /// image is exactly what it exists to find. But it is reported SEPARATELY, because it is the
+    /// vendor's content, not the suspect's.
+    ///
+    /// Measured on a real host: 1,335 of 1,473 layer rows (91%) were base-image files —
+    /// `etc/network/if-up.d` and its neighbours from a Debian image — and all 455 distinct paths
+    /// appeared three times over, once per storage root (one rootful, two rootless). Listing them
+    /// beside the 138 rows that record what the container actually did buried those 138.
+    /// </summary>
+    private const string SubImageBaseline = "Podman Image Baseline";
     private const string SubWhiteout = "Podman Deleted File (Whiteout)";
     private const string SubVolumeContent = "Podman Volume Content";
     private const int MaxLayers = 20_000;
@@ -23,6 +40,14 @@ internal static class LinuxPodmanLabCollector
         var facts = new List<Fact>();
         var containers = LinuxPodmanCollector.ListContainers(moduleId, storageRoot, context);
         var upperLayerIds = containers.Select(c => c.Layer).ToHashSet(StringComparer.Ordinal);
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{SubLayerContent} / {SubImageBaseline}: the layer walk reports the container's own writable upper " +
+            "layer separately from the files its image shipped with. Both are walked and both are hashed against " +
+            "the known-bad sets — Gateway #21 makes the lower-layer walk this tier's whole delta over Live, and a " +
+            "poisoned base image is what it exists to find. They are split because they answer different questions: " +
+            $"'{SubLayerContent}' is what the container DID, '{SubImageBaseline}' is what the vendor shipped. On a " +
+            "measured host the image baseline was 91% of the rows and buried the container's own changes.");
 
         // Logs are collected once, by the Live tier, under the same ruleset — see
         // LinuxDockerCollector.DiscloseLabLogsCoveredByLiveTier for why the second pass was removed.
@@ -134,10 +159,9 @@ internal static class LinuxPodmanLabCollector
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
-        facts.Add(new Fact(moduleId, SubLayerContent, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+        facts.Add(new Fact(moduleId, isUpper ? SubLayerContent : SubImageBaseline, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
             ["layer_id"] = layerId,
-            ["is_container_upper"] = isUpper.ToString(),
             ["path"] = path,
             ["entry_kind"] = isDir ? "directory" : "file",
             ["size_bytes"] = size?.ToString(),

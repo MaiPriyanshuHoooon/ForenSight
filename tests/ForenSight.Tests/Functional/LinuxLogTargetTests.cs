@@ -346,4 +346,106 @@ public sealed class LinuxLogTargetTests
     public void Cron_status_chatter_is_dropped_and_the_command_line_is_kept(string id, string message, bool kept)
         => Assert.Equal(kept, LinuxLogTargets.IsHighValueLogMessage(id, message));
 
+
+    /// <summary>auditd's ENRICHED records append a second field block after an ASCII group separator
+    /// (0x1D). Without cutting there, 2,534 rows on the measured host carried an audit_key of
+    /// "(null)\u001DARCH=aarch64" -- the separator and everything after it inside the value.</summary>
+    [Fact]
+    public void An_enriched_audit_record_does_not_leak_its_second_field_block_into_a_value()
+    {
+        var line = "type=SYSCALL msg=audit(1788204030.523:150): comm=\"apt\" key=\"forensight-exec\"\u001DARCH=aarch64 UID=\"root\"";
+
+        var f = Assert.Single(LinuxAuditCollector.ParseLines("m", new[] { line }, "/var/log/audit/audit.log")).Fields;
+
+        Assert.Equal("forensight-exec", f["audit_key"]);
+        Assert.Equal("apt", f["process_name"]);
+    }
+
+    /// <summary>auditd spells "no value" as the literal (null); carrying it through renders a column
+    /// full of the word rather than an empty cell.</summary>
+    [Fact]
+    public void The_literal_null_placeholder_becomes_an_empty_cell()
+    {
+        var line = "type=SYSCALL msg=audit(1788204030.523:151): comm=\"sh\" key=\"(null)\"\u001DARCH=aarch64";
+
+        var f = Assert.Single(LinuxAuditCollector.ParseLines("m", new[] { line }, "/var/log/audit/audit.log")).Fields;
+
+        Assert.True(string.IsNullOrEmpty(f["audit_key"]));
+    }
+
+    [Theory]
+    // The machine configuring itself: systemd units, BPF loads, firewall installs, credential refresh.
+    [InlineData("type=SERVICE_START msg=audit(1788204030.523:200): unit=cups comm=\"systemd\"", 0)]
+    [InlineData("type=BPF msg=audit(1788204030.523:201): prog-id=42 op=LOAD", 0)]
+    [InlineData("type=NETFILTER_CFG msg=audit(1788204030.523:202): table=filter family=2 entries=0", 0)]
+    [InlineData("type=CRED_REFR msg=audit(1788204030.523:203): acct=\"root\" res=success", 0)]
+    // AppArmor narrating the profiles it loads at boot -- hundreds per boot, evidence of nothing.
+    [InlineData("type=AVC msg=audit(1788204030.523:204): apparmor=\"STATUS\" operation=\"profile_load\" name=\"/usr/bin/x\"", 0)]
+    // An AppArmor DENIAL is a security event: something was blocked.
+    [InlineData("type=AVC msg=audit(1788204030.523:205): apparmor=\"DENIED\" operation=\"open\" name=\"/etc/shadow\"", 1)]
+    // A person's act is never ambient.
+    [InlineData("type=SYSCALL msg=audit(1788204030.523:206): comm=\"sudo\" exe=\"/usr/bin/sudo\" success=yes", 1)]
+    [InlineData("type=USER_ACCT msg=audit(1788204030.523:207): acct=\"priyanshu\" res=success", 1)]
+    public void Ambient_kernel_and_service_events_are_dropped_but_denials_and_acts_are_kept(string line, int expected)
+        => Assert.Equal(expected, LinuxAuditCollector.ParseLines("m", new[] { line }, "/var/log/audit/audit.log").Count);
+
+    /// <summary>A SYSCALL SUPPORTS whatever it accompanies rather than rescuing it. Every audited
+    /// act carries one, ambient acts included -- an AppArmor profile load is AVC + SYSCALL +
+    /// PROCTITLE because apparmor_parser made a syscall to load the profile. Treating the syscall as
+    /// proof a person acted kept all 1,301 profile loads on the measured host.</summary>
+    [Fact]
+    public void A_supporting_syscall_does_not_rescue_an_ambient_event()
+    {
+        var lines = new[]
+        {
+            "type=AVC msg=audit(1788204030.523:300): apparmor=\"STATUS\" operation=\"profile_load\" name=\"podman\"",
+            "type=SYSCALL msg=audit(1788204030.523:300): comm=\"apparmor_parser\" exe=\"/sbin/apparmor_parser\" success=yes",
+            "type=PROCTITLE msg=audit(1788204030.523:300): proctitle=2F7362696E2F61707061726D6F725F706172736572",
+        };
+
+        Assert.Empty(LinuxAuditCollector.ParseLines("m", lines, "/var/log/audit/audit.log"));
+    }
+
+    /// <summary>A record that stands on its own -- a login, an execve, a config change -- makes the
+    /// whole event real however much ambient traffic shares its instant.</summary>
+    [Fact]
+    public void An_independent_record_sharing_an_instant_with_an_ambient_one_keeps_the_event()
+    {
+        var lines = new[]
+        {
+            "type=SERVICE_START msg=audit(1788204030.523:301): unit=ssh comm=\"systemd\"",
+            "type=USER_ACCT msg=audit(1788204030.523:301): acct=\"priyanshu\" res=success",
+        };
+
+        var f = Assert.Single(LinuxAuditCollector.ParseLines("m", lines, "/var/log/audit/audit.log")).Fields;
+        Assert.Equal("2", f["record_count"]);
+        Assert.Equal("priyanshu", f["user_account"]);
+    }
+
+    /// <summary>A syscall with only supporting records around it is a genuine execution -- the
+    /// ambient test must not swallow the ordinary case.</summary>
+    [Fact]
+    public void A_plain_syscall_event_is_never_ambient()
+    {
+        var lines = new[]
+        {
+            "type=SYSCALL msg=audit(1788204030.523:302): comm=\"sudo\" exe=\"/usr/bin/sudo\" success=yes",
+            "type=PROCTITLE msg=audit(1788204030.523:302): proctitle=2F7573722F62696E2F7375646F",
+        };
+
+        Assert.Single(LinuxAuditCollector.ParseLines("m", lines, "/var/log/audit/audit.log"));
+    }
+
+    /// <summary>--all-log-records reverses the filter, per Gateway #19 6.3.</summary>
+    [Fact]
+    public void The_operator_can_ask_for_every_record_back()
+    {
+        var line = "type=BPF msg=audit(1788204030.523:400): prog-id=42 op=LOAD";
+
+        Assert.Empty(LinuxAuditCollector.ParseLines("m", new[] { line }, "/p", allRecords: false, out var dropped));
+        Assert.Equal(1, dropped);
+        Assert.Single(LinuxAuditCollector.ParseLines("m", new[] { line }, "/p", allRecords: true, out var none));
+        Assert.Equal(0, none);
+    }
+
 }

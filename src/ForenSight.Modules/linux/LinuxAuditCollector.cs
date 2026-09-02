@@ -55,7 +55,13 @@ internal static class LinuxAuditCollector
         // via the accessNote parameter rather than lost in the shared wording.
         var lines = LinuxTextLogReader.ReadLinesCapped(
             moduleId, context, path, Sub, MaxLogLines, accessNote: "audit.log is also typically root-only readable.");
-        return lines is null ? Array.Empty<Fact>() : ParseLines(moduleId, lines, path);
+        if (lines is null)
+            return Array.Empty<Fact>();
+
+        var facts = ParseLines(moduleId, lines, path, context.AllLogRecordsOptIn, out var ambientDropped);
+        if (ambientDropped > 0)
+            DiscloseAmbient(moduleId, context, ambientDropped);
+        return facts;
     }
 
     /// <summary>One parsed audit line, before sibling records are merged into their event.</summary>
@@ -66,11 +72,16 @@ internal static class LinuxAuditCollector
     /// <summary>Pure line-parsing logic (no I/O) — unit-testable against synthetic audit.log text
     /// (SYSCALL-style lines with quoted and bare values) plus a malformed line (still preserved as a
     /// raw_line-only fact with a null audit_type).</summary>
+    /// <summary>Three-argument form for tests and callers that do not need the dropped count.</summary>
     internal static IReadOnlyList<Fact> ParseLines(string moduleId, IEnumerable<string> lines, string path)
+        => ParseLines(moduleId, lines, path, allRecords: false, out _);
+
+    internal static IReadOnlyList<Fact> ParseLines(
+        string moduleId, IEnumerable<string> lines, string path, bool allRecords, out int ambientDropped)
     {
         var facts = new List<Fact>();
         // Insertion-ordered so events appear in the order the log recorded them.
-        var events = new Dictionary<string, List<AuditRecord>>(StringComparer.Ordinal);
+        Dictionary<string, List<AuditRecord>> events = new(StringComparer.Ordinal);
         var order = new List<string>();
 
         foreach (var raw in lines)
@@ -115,8 +126,24 @@ internal static class LinuxAuditCollector
                 foreach (Match kv in KvRe.Matches(rest))
                 {
                     var val = kv.Groups[2].Value;
+                    // auditd's ENRICHED records append a second field block after an ASCII group
+                    // separator (0x1D). Without cutting there, the separator and everything after it
+                    // landed inside the value -- 2,534 rows on the measured host carried an
+                    // audit_key of "(null)<sep>ARCH=aarch64".
+                    //
+                    // Cut on U+FFFD too, not only on 0x1D: the file is read as UTF-8 and the raw
+                    // control byte has ALREADY become a replacement character by the time it gets
+                    // here, so a test for 0x1D alone never fired. Either way the meaning is the
+                    // same -- a byte that cannot be part of a value, so the value ended before it.
+                    var separator = val.IndexOfAny(new[] { '\u001D', '\uFFFD' });
+                    if (separator >= 0)
+                        val = val[..separator];
                     if (val.Length >= 2 && val[0] == '"' && val[^1] == '"')
                         val = val[1..^1];
+                    // auditd spells "no value" as the literal (null); carrying it through renders a
+                    // column full of the word rather than an empty cell.
+                    if (val is "(null)" or "?" or "(none)")
+                        val = "";
                     // USER_* records wrap their payload in msg='...', so the LAST field on the line
                     // carries the closing apostrophe into its value -- "res=success'" never matched
                     // the outcome map and every login reported no outcome at all.
@@ -150,6 +177,30 @@ internal static class LinuxAuditCollector
             siblings.Add(new AuditRecord(auditType, eventKey, timestamp, eventId, fields, line));
         }
 
+        // Ambient kernel and service bookkeeping, dropped before anything is emitted. auditd records
+        // every AppArmor profile the kernel loads at boot, every systemd unit start and stop, every
+        // BPF program load and every netfilter rule install. Measured on a real host they were 3,402
+        // of 9,592 rows and not one of them records a person doing anything.
+        //
+        // An AVC is kept when it is a DENIAL -- something was blocked, which IS a security event --
+        // and dropped when it is apparmor="STATUS", the kernel narrating its own profile loading.
+        ambientDropped = 0;
+        if (!allRecords)
+        {
+            var meaningful = new Dictionary<string, List<AuditRecord>>(StringComparer.Ordinal);
+            foreach (var key in order)
+            {
+                if (IsAmbientKernelEvent(events[key]))
+                {
+                    ambientDropped++;
+                    continue;
+                }
+                meaningful[key] = events[key];
+            }
+            order = order.Where(meaningful.ContainsKey).ToList();
+            events = meaningful;
+        }
+
         // Split any instant whose records name different processes -- one millisecond can hold two
         // programs, and they are two acts however close together they landed.
         var separated = order.SelectMany(k => SplitByProcess(events[k]));
@@ -163,6 +214,59 @@ internal static class LinuxAuditCollector
 
         return facts;
     }
+
+    /// <summary>Audit types that record the machine configuring itself rather than a person acting.
+    /// SERVICE_START/STOP is systemd unit lifecycle, BPF is a program load systemd does on every
+    /// boot, NETFILTER_CFG is a firewall rule install, CRED_REFR is a credential refresh with no
+    /// login behind it.</summary>
+    private static readonly HashSet<string> AmbientTypes = new(StringComparer.Ordinal)
+    {
+        "SERVICE_START", "SERVICE_STOP", "BPF", "NETFILTER_CFG", "CRED_REFR",
+        "DAEMON_START", "DAEMON_END", "DAEMON_ROTATE", "CONFIG_CHANGE_NOOP",
+    };
+
+    /// <summary>Records that DESCRIBE another record rather than standing on their own. Every
+    /// audited act carries a SYSCALL and usually a PROCTITLE, ambient acts included: an AppArmor
+    /// profile load is AVC + SYSCALL + PROCTITLE, because apparmor_parser made a syscall to load it.
+    /// Treating a SYSCALL as proof that a person acted kept all 1,301 profile loads on the measured
+    /// host -- so these support whatever they accompany and never rescue it.</summary>
+    private static readonly HashSet<string> SupportingTypes = new(StringComparer.Ordinal)
+    {
+        "SYSCALL", "PROCTITLE", "CWD", "PATH", "SOCKADDR",
+    };
+
+    private static bool IsAmbientKernelEvent(List<AuditRecord> records)
+    {
+        // An AppArmor DENIAL outranks everything: something was blocked, which is a security event.
+        if (records.Any(r => r.Type == "AVC" && r.RawLine.Contains("apparmor=\"DENIED\"", StringComparison.Ordinal)))
+            return false;
+
+        var ambient = 0;
+        foreach (var r in records)
+        {
+            if (AmbientTypes.Contains(r.Type) || r.Type == "AVC")
+            {
+                ambient++;
+                continue;
+            }
+            // A record that is neither ambient nor merely supporting -- a login, an execve, a
+            // config change -- makes the whole event real.
+            if (!SupportingTypes.Contains(r.Type))
+                return false;
+        }
+
+        // Supporting records alone are a genuine syscall event; ambient only when something ambient
+        // actually led it.
+        return ambient > 0;
+    }
+
+    internal static void DiscloseAmbient(string moduleId, CollectionContext context, int dropped)
+        => context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: {dropped:N0} ambient kernel/service event(s) were NOT reported — systemd unit starts and " +
+            "stops, BPF program loads, netfilter rule installs, credential refreshes, and AppArmor STATUS records " +
+            "(the kernel narrating the profiles it loads at boot, hundreds per boot). None records a person doing " +
+            "anything. An AppArmor DENIAL is KEPT: something was blocked, which is a security event, and so is any " +
+            "event carrying a syscall or user record alongside. Re-run with --all-log-records for the full set.");
 
     /// <summary>Records at one instant, split by the process they name. A record carrying NO pid
     /// (CWD and PROCTITLE never do) belongs to whichever group is open when it arrives — it is a
