@@ -212,16 +212,127 @@ public sealed class OsMetricsCollectorTests
             Version: 3.0
             """;
 
+        // Nothing auto-installed: every installed stanza is a package a person asked for.
         var facts = LinuxOsMetricsCollector.ParseDpkgStatus(
-            status.Split('\n'), "crossplatform.osmetrics", "/var/lib/dpkg/status", out var skipped, CancellationToken.None);
+            status.Split('\n'), "crossplatform.osmetrics", "/var/lib/dpkg/status",
+            new HashSet<string>(), new HashSet<string>(), new Dictionary<string, string>(),
+            out var skipped, out var plumbing, CancellationToken.None);
 
         Assert.Equal(new[] { "coreutils", "last-stanza-no-trailing-blank-line" },
-            facts.Select(f => f.Fields["name"]));
+            facts.Select(f => f.Fields["application"]));
         Assert.Equal(2, skipped); // the deinstall record and the half-installed one
+        Assert.Equal(0, plumbing);
         Assert.Equal("8.32-4.1ubuntu1", facts[0].Fields["version"]);
         Assert.Equal("7180", facts[0].Fields["installed_size_kb"]);
-        // The indented "Status:" inside Description must not overwrite the real Status field.
-        Assert.Equal("install ok installed", facts[0].Fields["status"]);
+        // The two columns that held one identical value on every row of a real host are gone.
+        Assert.False(facts[0].Fields.ContainsKey("status"));
+        Assert.False(facts[0].Fields.ContainsKey("source"));
+    }
+
+    /// <summary>The relevance rule from CLAUDE.md §2b, including the case that makes it non-obvious:
+    /// a PRE-INSTALLED application the suspect could have used is kept, while the dependency closure
+    /// around it is dropped.</summary>
+    [Fact]
+    public void Only_user_installed_packages_and_launchable_preinstalled_apps_survive()
+    {
+        const string status = """
+            Package: docker-ce
+            Status: install ok installed
+            Version: 27.3.1
+
+            Package: firefox
+            Status: install ok installed
+            Version: 133.0
+
+            Package: libc6
+            Status: install ok installed
+            Version: 2.40-1
+
+            Package: adwaita-icon-theme
+            Status: install ok installed
+            Version: 50.0-1
+            """;
+
+        // firefox ships with Ubuntu (auto-installed) but owns a desktop entry; libc6 and the icon
+        // theme are auto-installed plumbing with nothing launchable in them.
+        var auto = new HashSet<string> { "firefox", "libc6", "adwaita-icon-theme" };
+        var launchable = new HashSet<string> { "firefox", "docker-ce" };
+        var dates = new Dictionary<string, string> { ["docker-ce"] = "2026-06-02" };
+
+        var facts = LinuxOsMetricsCollector.ParseDpkgStatus(
+            status.Split('\n'), "crossplatform.osmetrics", "/var/lib/dpkg/status",
+            auto, launchable, dates, out _, out var plumbing, CancellationToken.None);
+
+        Assert.Equal(new[] { "docker-ce", "firefox" }, facts.Select(f => f.Fields["application"]));
+        Assert.Equal(2, plumbing);
+        Assert.Equal("User-installed", facts[0].Fields["install_type"]);
+        Assert.Equal("2026-06-02", facts[0].Fields["installed_on"]);
+        Assert.Equal("Pre-installed (launchable)", facts[1].Fields["install_type"]);
+        // Not in the retained dpkg log window: blank, never invented.
+        Assert.Null(facts[1].Fields["installed_on"]);
+    }
+
+    /// <summary>With apt's marker file absent nothing may be excluded on that basis — the failure
+    /// mode must be a BROADER list, never a silently empty one.</summary>
+    [Fact]
+    public void Missing_extended_states_excludes_nothing()
+    {
+        const string status = """
+            Package: libc6
+            Status: install ok installed
+            Version: 2.40-1
+            """;
+
+        var facts = LinuxOsMetricsCollector.ParseDpkgStatus(
+            status.Split('\n'), "crossplatform.osmetrics", "/var/lib/dpkg/status",
+            new HashSet<string>(), new HashSet<string>(), new Dictionary<string, string>(),
+            out _, out var plumbing, CancellationToken.None);
+
+        Assert.Single(facts);
+        Assert.Equal(0, plumbing);
+    }
+
+    [Fact]
+    public void Auto_installed_marker_is_read_per_stanza_not_per_file()
+    {
+        const string extendedStates = """
+            Package: libc6
+            Architecture: arm64
+            Auto-Installed: 1
+
+            Package: docker-ce
+            Architecture: arm64
+            Auto-Installed: 0
+
+            Package: fonts-noto
+            Architecture: all
+            Auto-Installed: 1
+            """;
+
+        var auto = LinuxOsMetricsCollector.ReadAutoInstalledPackages(extendedStates.Split('\n'));
+
+        Assert.Equal(new[] { "fonts-noto", "libc6" }, auto.OrderBy(x => x));
+        Assert.DoesNotContain("docker-ce", auto); // explicitly 0 must not leak in from the stanza above
+    }
+
+    [Fact]
+    public void Dpkg_log_yields_the_earliest_install_date_per_package()
+    {
+        const string log = """
+            2026-06-02 18:07:11 install docker-ce:arm64 <none> 27.3.1
+            2026-06-02 18:07:19 status installed docker-ce:arm64 27.3.1
+            2026-07-14 09:22:33 upgrade docker-ce:arm64 27.3.1 27.4.0
+            2026-08-01 10:00:00 install docker-ce:arm64 <none> 28.0.0
+            2026-07-14 09:31:02 install code:arm64 <none> 1.96.2
+            """;
+
+        var dates = LinuxOsMetricsCollector.ReadFirstInstallDates(log.Split('\n'));
+
+        // Reinstalled in August, but it first arrived in June -- that is the fact being reported.
+        Assert.Equal("2026-06-02", dates["docker-ce"]);
+        Assert.Equal("2026-07-14", dates["code"]);
+        // `upgrade` and `status` lines describe a package already present, so they add nothing.
+        Assert.Equal(2, dates.Count);
     }
 
     [Fact]

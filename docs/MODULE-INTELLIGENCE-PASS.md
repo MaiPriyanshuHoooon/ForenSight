@@ -118,7 +118,8 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 | ☐ | Deleted-file recovery | `LinuxDeletedCollector`, `BtrfsDeletedCollector`, `XfsDeletedCollector` | |
 | ☐ | Trash | `RecycleTrashCollector` | Linux branch only |
 | ☐ | Live IOC | `LinuxLiveIocCollector` | |
-| ☐ | OS metrics | `LinuxOsMetricsCollector` | |
+| ◐ | OS metrics — Installed Applications | `LinuxOsMetricsCollector` | **DONE, awaiting real-host verification.** Hard-excludes distro plumbing; adds `install_type` + `installed_on`; drops 2 constant columns |
+| ☐ | OS metrics — remaining sub-artifacts | `LinuxOsMetricsCollector` | OS Install Info, Hardware Footprint, USB Device History, Saved Wi-Fi |
 
 ---
 
@@ -141,6 +142,23 @@ Not started. `crossplatform.browserartifacts`, `crossplatform.filecategory`,
 
 ---
 
+## Blocked — real-host verification
+
+The `CLAUDE.md` Real-Host Verification Gate requires every OS-specific collector to be run on the
+real OS before it is reported as done. **Development is happening on macOS, so no Linux change in
+this pass has been run on a Linux host.** Each is marked ◐ until it has been.
+
+What must be checked on a real Linux box, per change:
+
+- `crossplatform.osmetrics` :: Installed Applications — run `triage scan --module
+  crossplatform.osmetrics`, confirm the package count drops from ~1,500 to ~100-200 **and that the
+  survivors are the right ones**: every app in the desktop launcher present, no bare libraries.
+  Specifically assert `/var/lib/apt/extended_states` and `/var/lib/dpkg/info/*.list` both resolve —
+  if they do not, the filter silently excludes nothing and the bug is invisible. Confirm
+  `installed_on` is populated for recently-installed packages.
+
 ## Completed
 
-Nothing yet. Each finished module gets one line here: module id, what changed, the commit.
+| Module / sub-artifact | Change | Commit |
+|---|---|---|
+| `crossplatform.osmetrics` :: Installed Applications | Hard-excluded auto-installed packages with no desktop entry (1,515 → ~150 expected). Added `install_type` (User-installed / Pre-installed (launchable)) and `installed_on` from dpkg.log. Renamed `name` → `application`. Dropped `status` and `source`, both 100% constant. | *pending* |

@@ -59,6 +59,174 @@ internal static class LinuxOsMetricsCollector
     }
 
     // ---- Installed packages (dpkg status database) --------------------------------------------
+
+    /// <summary>
+    /// apt's own record of which packages it pulled in as a DEPENDENCY rather than because a person
+    /// asked for them: an RFC822 file of <c>Package/Architecture/Auto-Installed</c> stanzas, and the
+    /// exact thing <c>apt-mark showmanual</c> reads. Absent (or a package missing from it) means
+    /// manually installed.
+    ///
+    /// Preferred over any hand-built list of distro package names: this is maintained by the OS, is
+    /// correct on every apt distribution, and cannot rot.
+    /// </summary>
+    internal static HashSet<string> ReadAutoInstalledPackages(IEnumerable<string> lines)
+    {
+        var auto = new HashSet<string>(StringComparer.Ordinal);
+        string? package = null;
+        var isAuto = false;
+
+        void Flush()
+        {
+            if (package is not null && isAuto) auto.Add(package);
+            package = null;
+            isAuto = false;
+        }
+
+        foreach (var line in lines)
+        {
+            if (line.Length == 0) { Flush(); continue; }
+            var colon = line.IndexOf(':');
+            if (colon <= 0) continue;
+            var key = line[..colon];
+            var value = line[(colon + 1)..].Trim();
+            if (key.Equals("Package", StringComparison.OrdinalIgnoreCase)) package = value;
+            else if (key.Equals("Auto-Installed", StringComparison.OrdinalIgnoreCase)) isAuto = value == "1";
+        }
+        Flush();
+        return auto;
+    }
+
+    /// <summary>
+    /// Package names that ship a freedesktop desktop entry — i.e. something a human can actually
+    /// launch. dpkg records every file each package owns in <c>/var/lib/dpkg/info/&lt;pkg&gt;.list</c>,
+    /// so this is a directory listing plus a cheap line scan, with no package-manager invocation.
+    ///
+    /// This is what keeps a PRE-INSTALLED application in scope: Firefox ships with Ubuntu and is
+    /// therefore auto-installed, but a suspect browsing in it is evidence. A library or icon theme
+    /// ships no desktop entry and is dropped.
+    /// </summary>
+    private static HashSet<string> ReadPackagesWithDesktopEntries(CollectionContext context, string moduleId, CancellationToken ct)
+    {
+        const string infoDir = "/var/lib/dpkg/info";
+        var withApps = new HashSet<string>(StringComparer.Ordinal);
+        if (!Directory.Exists(infoDir))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Installed Applications: '{infoDir}' does not exist, so the desktop-entry test could not run. " +
+                "Pre-installed applications cannot be distinguished from OS plumbing on this host, so NO package " +
+                "is excluded on that basis — the list is broader than it would otherwise be, never narrower.");
+            return withApps;
+        }
+
+        foreach (var listFile in Directory.EnumerateFiles(infoDir, "*.list"))
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                foreach (var owned in File.ReadLines(listFile))
+                {
+                    // Only the shared application directories count. A .desktop file under a user's
+                    // autostart dir is persistence, not an installed application, and belongs to the
+                    // Persistence sub-artifact rather than here.
+                    if (!owned.EndsWith(".desktop", StringComparison.Ordinal)) continue;
+                    if (!owned.StartsWith("/usr/share/applications/", StringComparison.Ordinal)
+                        && !owned.StartsWith("/usr/local/share/applications/", StringComparison.Ordinal)) continue;
+
+                    // "<pkg>.list" or "<pkg>:<arch>.list" — the architecture qualifier is not part of
+                    // the Package field the status database reports.
+                    var name = Path.GetFileNameWithoutExtension(listFile);
+                    var arch = name.IndexOf(':');
+                    withApps.Add(arch > 0 ? name[..arch] : name);
+                    break;
+                }
+            }
+            catch (IOException) { /* one unreadable .list must not lose the rest */ }
+            catch (UnauthorizedAccessException) { }
+        }
+        return withApps;
+    }
+
+    /// <summary>
+    /// The relevance test for this artifact (CLAUDE.md §2b). An investigator wants what the SUSPECT
+    /// put on the machine, plus what the suspect could actually have USED — never the distribution's
+    /// own plumbing.
+    /// </summary>
+    internal static bool IsInvestigatorRelevantPackage(string? name, IReadOnlySet<string> autoInstalled, IReadOnlySet<string> withDesktopEntry)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        if (!autoInstalled.Contains(name)) return true;      // a person asked for it
+        return withDesktopEntry.Contains(name);              // shipped with the OS, but launchable
+    }
+
+    /// <summary>
+    /// Package -> the date it was first installed, from dpkg's own action log. dpkg's status
+    /// database records no timestamp at all, so without this the artifact cannot answer "when did
+    /// this arrive on the machine" — the single most useful question about a user-installed package.
+    ///
+    /// Format is fixed and positional: <c>YYYY-MM-DD HH:MM:SS install &lt;pkg&gt;:&lt;arch&gt; &lt;old&gt; &lt;new&gt;</c>.
+    /// Only the <c>install</c> action is read; <c>upgrade</c>/<c>status</c> lines describe a package
+    /// that was already present. The EARLIEST install line wins — a package removed and reinstalled
+    /// keeps its first arrival, which is the fact being reported.
+    /// </summary>
+    internal static Dictionary<string, string> ReadFirstInstallDates(IEnumerable<string> lines)
+    {
+        var dates = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in lines)
+        {
+            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 4 || !parts[2].Equals("install", StringComparison.Ordinal)) continue;
+
+            var pkg = parts[3];
+            var arch = pkg.IndexOf(':');
+            if (arch > 0) pkg = pkg[..arch];
+
+            var date = parts[0];
+            // Earliest wins, and dpkg.log dates are ISO so an ordinal compare is a date compare.
+            if (!dates.TryGetValue(pkg, out var existing) || string.CompareOrdinal(date, existing) < 0)
+                dates[pkg] = date;
+        }
+        return dates;
+    }
+
+    private static Dictionary<string, string> CollectInstallDates(CollectionContext context, string moduleId)
+    {
+        // dpkg.log rotates; .1 is plain text, older ones are gzipped. Reading the two plain files
+        // covers the recent window that matters for triage without pulling in a decompressor.
+        var dates = new Dictionary<string, string>(StringComparer.Ordinal);
+        var rotatedGz = 0;
+        try
+        {
+            if (Directory.Exists("/var/log"))
+                rotatedGz = Directory.EnumerateFiles("/var/log", "dpkg.log.*.gz").Count();
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+
+        foreach (var path in new[] { "/var/log/dpkg.log", "/var/log/dpkg.log.1" })
+        {
+            try
+            {
+                if (!File.Exists(path)) continue;
+                foreach (var (pkg, date) in ReadFirstInstallDates(File.ReadLines(path)))
+                    if (!dates.TryGetValue(pkg, out var existing) || string.CompareOrdinal(date, existing) < 0)
+                        dates[pkg] = date;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Installed Applications: install dates for {dates.Count} package(s) recovered from " +
+            "'/var/log/dpkg.log' and '/var/log/dpkg.log.1' (read-only). " +
+            (rotatedGz > 0
+                ? $"{rotatedGz} older ROTATED, GZIPPED dpkg log(s) were NOT read this build, so a package installed " +
+                  "before the current log window shows a blank install date — blank means 'not in the retained log', " +
+                  "never 'not installed'."
+                : "No gzipped rotated dpkg logs were present. A blank install date means the package predates the " +
+                  "retained log, never that it is not installed."));
+        return dates;
+    }
+
     private static IReadOnlyList<Fact> CollectInstalledPackages(string moduleId, CollectionContext context, CancellationToken ct)
     {
         const string statusPath = "/var/lib/dpkg/status";
@@ -72,27 +240,56 @@ internal static class LinuxOsMetricsCollector
             return Array.Empty<Fact>();
         }
 
-        var facts = ParseDpkgStatus(File.ReadLines(statusPath), moduleId, statusPath, out var skippedNotInstalled, ct);
+        var autoInstalled = ReadAutoInstalledPackages(ReadLinesOrEmpty("/var/lib/apt/extended_states"));
+        var withDesktopEntry = ReadPackagesWithDesktopEntries(context, moduleId, ct);
+        var installDates = CollectInstallDates(context, moduleId);
+
+        var facts = ParseDpkgStatus(File.ReadLines(statusPath), moduleId, statusPath,
+            autoInstalled, withDesktopEntry, installDates, out var skippedNotInstalled, out var skippedPlumbing, ct);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"Installed Applications: {facts.Count} package(s) read from the dpkg status database " +
+            $"Installed Applications: {facts.Count} package(s) reported from the dpkg status database " +
             $"('{statusPath}', read-only); {skippedNotInstalled} record(s) in a non-installed state " +
             "(removed-but-configured, half-installed, deinstall-pending) were excluded from the count but " +
             "DO exist in the database — a removed package still leaving a record there can itself be " +
             "evidentially interesting. Snap/Flatpak/AppImage applications are NOT in this database and are " +
             "not collected by this build.");
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Installed Applications: {skippedPlumbing} distribution-plumbing package(s) were HARD-EXCLUDED at " +
+            "collection and are NOT in facts.json. The test: apt's own '/var/lib/apt/extended_states' marks the " +
+            "package 'Auto-Installed: 1' (pulled in as a dependency, not requested by a person) AND the package " +
+            "owns no desktop entry under /usr/share/applications or /usr/local/share/applications (nothing a " +
+            "person can launch) — libraries, fonts, icon themes, kernel modules. A package a person installed is " +
+            "always kept, and so is a PRE-INSTALLED application that ships a desktop entry, because a stock " +
+            "browser the suspect actually used is evidence. If extended_states is absent, nothing is excluded on " +
+            "this basis. Re-run with the full package list by reading the dpkg status database directly.");
         return facts;
+    }
+
+    private static IEnumerable<string> ReadLinesOrEmpty(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? File.ReadLines(path) : Array.Empty<string>();
+        }
+        catch (IOException) { return Array.Empty<string>(); }
+        catch (UnauthorizedAccessException) { return Array.Empty<string>(); }
     }
 
     /// <summary>Parses dpkg's RFC822-style status database: stanzas separated by blank lines,
     /// continuation lines indented. Split out from the file read so it is directly testable against
     /// synthetic stanzas on any host.</summary>
     internal static List<Fact> ParseDpkgStatus(
-        IEnumerable<string> lines, string moduleId, string source, out int skippedNotInstalled, CancellationToken ct)
+        IEnumerable<string> lines, string moduleId, string source,
+        IReadOnlySet<string> autoInstalled, IReadOnlySet<string> withDesktopEntry,
+        IReadOnlyDictionary<string, string> installDates,
+        out int skippedNotInstalled, out int skippedPlumbing, CancellationToken ct)
     {
         var facts = new List<Fact>();
         var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var skipped = 0;
+        var plumbing = 0;
 
         void Flush()
         {
@@ -114,17 +311,34 @@ internal static class LinuxOsMetricsCollector
                 return;
             }
 
+            var package = Clean(fields.GetValueOrDefault("Package"));
+
+            // CLAUDE.md §2b: distribution plumbing never reaches facts.json. Dropped here rather
+            // than classified, because no suspect can hide anything in apt's dependency closure.
+            if (!IsInvestigatorRelevantPackage(package, autoInstalled, withDesktopEntry))
+            {
+                plumbing++;
+                fields.Clear();
+                return;
+            }
+
             facts.Add(new Fact(moduleId, "Installed Applications", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
-                    ["name"] = Clean(fields.GetValueOrDefault("Package")),
+                    ["application"] = package,
                     ["version"] = Clean(fields.GetValueOrDefault("Version")),
+                    // The triage question this artifact exists to answer: did a person choose to put
+                    // this here, or did it ship with the machine and get used?
+                    ["install_type"] = autoInstalled.Contains(package!) ? "Pre-installed (launchable)" : "User-installed",
+                    ["installed_on"] = installDates.GetValueOrDefault(package!),
                     ["publisher"] = Clean(fields.GetValueOrDefault("Maintainer")),
                     ["architecture"] = Clean(fields.GetValueOrDefault("Architecture")),
                     ["section"] = Clean(fields.GetValueOrDefault("Section")),
                     ["installed_size_kb"] = Clean(fields.GetValueOrDefault("Installed-Size")),
-                    ["status"] = Clean(status),
-                    ["source"] = source,
+                    // `status` and `source` are gone: every surviving row carried the identical
+                    // "install ok installed" and the identical status-database path, so neither
+                    // column separated anything (CLAUDE.md §4C). The path is in the footprint log,
+                    // which is where provenance belongs; the status is implied by being here at all.
                 }));
             fields.Clear();
         }
@@ -150,6 +364,7 @@ internal static class LinuxOsMetricsCollector
         Flush();
 
         skippedNotInstalled = skipped;
+        skippedPlumbing = plumbing;
         return facts;
     }
 
