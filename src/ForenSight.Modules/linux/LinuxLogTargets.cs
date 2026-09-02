@@ -108,8 +108,14 @@ internal static class LinuxLogTargets
             case "cron":
             case "crond":
             case "anacron":
+                // The CMD line records what ran. The PAM pair around it and cron's own status
+                // chatter ("(CRON) info (No MTA installed, discarding output)") record nothing a
+                // person did -- that one is cron complaining it could not mail the output.
                 return !message.Contains("pam_unix(cron:session)", StringComparison.Ordinal)
-                       && !message.Contains("pam_unix(crond:session)", StringComparison.Ordinal);
+                       && !message.Contains("pam_unix(crond:session)", StringComparison.Ordinal)
+                       && !message.StartsWith("(CRON) info", StringComparison.Ordinal)
+                       && !message.StartsWith("(CRON) STARTUP", StringComparison.Ordinal)
+                       && !message.StartsWith("(CRON) INFO", StringComparison.Ordinal);
 
             // snapd logs its own Go source positions at info level. Nothing a person did.
             case "snapd":

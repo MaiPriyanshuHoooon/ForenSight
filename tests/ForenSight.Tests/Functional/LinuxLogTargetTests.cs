@@ -1,3 +1,5 @@
+using ForenSight.Modules.Crossplatform;
+
 using System.Collections.Generic;
 
 using ForenSight.Modules.Linux;
@@ -309,5 +311,39 @@ public sealed class LinuxLogTargetTests
                 ["timestamp_utc"] = ts,
                 ["raw_line"] = raw,
             });
+
+
+    /// <summary>The structural tests reject an all-0xFF slot, but a partially-overwritten one can
+    /// satisfy them while carrying a residual dtime of a few thousand seconds. Measured on a real
+    /// host: 23 of 389 reported deletions landed in 1970.</summary>
+    [Theory]
+    [InlineData(11822, false)]              // 1970-01-01 03:17 -- residual garbage
+    [InlineData(0, false)]                  // never deleted
+    [InlineData(946684799, false)]          // 1999-12-31, before ext4 existed
+    [InlineData(1788187575, true)]          // 2026-08-31, a real deletion on the test host
+    [InlineData(uint.MaxValue, false)]      // the all-ones sentinel
+    public void Only_a_deletion_time_that_could_have_happened_is_accepted(long dtime, bool plausible)
+        => Assert.Equal(plausible, LinuxDeletedCollector.IsPlausibleDeletionTime((uint)dtime));
+
+    /// <summary>A clock set years ahead is itself worth reporting, so the upper bound cuts only the
+    /// physically impossible rather than anything merely surprising.</summary>
+    [Fact]
+    public void A_deletion_dated_slightly_in_the_future_is_kept_but_a_far_future_one_is_not()
+    {
+        var soon = (uint)DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
+        var absurd = (uint)DateTimeOffset.UtcNow.AddYears(20).ToUnixTimeSeconds();
+
+        Assert.True(LinuxDeletedCollector.IsPlausibleDeletionTime(soon));
+        Assert.False(LinuxDeletedCollector.IsPlausibleDeletionTime(absurd));
+    }
+
+    [Theory]
+    [InlineData("CRON", "(root) CMD (/tmp/.systemd-helper 3)", true)]
+    [InlineData("CRON", "(evidence2) CMD (/usr/bin/env true)", true)]
+    // cron complaining it could not mail the output records nothing a person did.
+    [InlineData("CRON", "(CRON) info (No MTA installed, discarding output)", false)]
+    [InlineData("CRON", "(CRON) STARTUP (V5.0)", false)]
+    public void Cron_status_chatter_is_dropped_and_the_command_line_is_kept(string id, string message, bool kept)
+        => Assert.Equal(kept, LinuxLogTargets.IsHighValueLogMessage(id, message));
 
 }

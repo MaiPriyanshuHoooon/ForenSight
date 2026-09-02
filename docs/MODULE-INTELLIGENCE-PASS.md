@@ -120,7 +120,7 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 
 | | Where | File | Notes |
 |---|---|---|---|
-| ☐ | Deleted-file recovery | `LinuxDeletedCollector`, `BtrfsDeletedCollector`, `XfsDeletedCollector` | audited — **CORRECTNESS BUG: ~62% are erased inode slots decoded as deleted files.** Do this first |
+| ☑ | Deleted-file recovery | `LinuxDeletedCollector` | **389 → 361 verified.** The 62% fill-block bug was already fixed by `0c8ba2e` (my audit read a capture from six hours before it); this pass adds a deletion-time plausibility bound and collapses 3 constant columns |
 | ☐ | Trash | `RecycleTrashCollector` | Linux branch only |
 | ☐ | Live IOC | `LinuxLiveIocCollector` | |
 | ☑ | OS metrics — Installed Applications | `LinuxOsMetricsCollector` | **DONE and verified on the real host (1,573 → 88).** Hard-excludes distro plumbing and Debian base system; adds `install_type` + `installed_on`; drops 2 constant columns |

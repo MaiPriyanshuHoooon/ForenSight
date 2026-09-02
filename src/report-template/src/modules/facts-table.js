@@ -446,7 +446,32 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   // The noise fields are the classifier's own plumbing — the "show N system-noise facts" checkbox
   // already surfaces the classification, and `noise_reason` is a paragraph that wrecks the row
   // rhythm. Kept in the expanded detail row, where the reason is worth reading.
-  const columns = populatedColumns.filter((c) => c !== NOISE_CLASS_FIELD && c !== "noise_reason");
+  //
+  // Constant columns go the same way (CLAUDE.md §4C — drop what holds the same value for every
+  // row). A column with one value across the whole table discriminates nothing: it costs horizontal
+  // room every row and answers no triage question. Measured examples — syslog's `hostname` (one
+  // machine per scan, by definition), ext4's `links_count` (always 0, since that IS the test for a
+  // deleted inode) and `recoverable`, and every artifact's `source_file` where it read one file.
+  // Nothing is hidden: the value is stated once under the table and every constant stays in the
+  // expanded detail row.
+  const constantColumns = populatedColumns.filter((c) => {
+    const seen = new Set();
+    for (const fact of facts) {
+      const value = fact.Fields?.[c];
+      if (value == null || value === "") continue;
+      seen.add(value);
+      if (seen.size > 1) return false;
+    }
+    // Constant only when EVERY row carries it. A column present on some rows and blank on others is
+    // telling you which rows have it, which is information.
+    return seen.size === 1 && facts.every((f) => {
+      const v = f.Fields?.[c];
+      return v != null && v !== "";
+    });
+  });
+
+  const columns = populatedColumns.filter(
+    (c) => c !== NOISE_CLASS_FIELD && c !== "noise_reason" && !constantColumns.includes(c));
   const detailColumns = populatedColumns;
   // Gateway #19 layer 2 — noise classification is a VIEW filter, on by default, one click to undo.
   const noiseCount = facts.filter((f) => f.Fields?.[NOISE_CLASS_FIELD]).length;
@@ -695,6 +720,15 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     // itself" rule is satisfied once, not twice.
     resultSummary.textContent = `Showing ${matched.length} of ${facts.length} fact(s).`;
     setPage(0);
+  }
+
+  if (constantColumns.length > 0) {
+    const shown = constantColumns.map((c) => `${c.replace(/_/g, " ")} = ${facts[0].Fields?.[c]}`);
+    container.appendChild(el(
+      "p",
+      { class: "text-[11px] text-text-muted mt-2" },
+      `Same on every row, so not shown as columns: ${shown.join(" · ")}. Each is still in a row's expanded detail.`
+    ));
   }
 
   container.appendChild(pager);
