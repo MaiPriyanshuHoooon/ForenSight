@@ -114,7 +114,7 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 |---|---|---|---|
 | ☐ | Docker | `LinuxDockerCollector` | log lines already ruleset-scoped (Gateway #21 amendment) |
 | ☐ | Podman (rootful) | `LinuxPodmanCollector` | |
-| ☐ | Podman (rootful, full layers) | `LinuxPodmanLabCollector` | |
+| ☑ | Podman (rootful, full layers) | `LinuxPodmanLabCollector` | **Split 1,473 → 138 container changes + 1,335 image baseline.** Gateway #21's lower-layer walk still runs and still hashes; it is reported separately, not dropped |
 
 ### Linux paths inside cross-platform modules
 
@@ -147,8 +147,8 @@ Full Lab sweep with content extraction, same host, before and after this pass:
 
 | | Before | After |
 |---|---:|---:|
-| **Total facts** | **65,361** | **21,598** |
-| Audit Log (auditd) | 12,130 | 9,528 |
+| **Total facts** | **65,361** | **18,379** |
+| Audit Log (auditd) | 12,130 | 6,329 |
 | Auth / Logons (journald) | 15,446 | 6,199 |
 | System Journal (journald) | 18,315 | 933 |
 | Auth/Sudo Log | 5,435 | 0 (deduped into journald) |
@@ -157,6 +157,7 @@ Full Lab sweep with content extraction, same host, before and after this pass:
 | System Log (syslog) | 568 | 8 |
 | ext4 Journal (Deleted) | 438 | 334 |
 | Installed Applications | 1,570 | 88 |
+| Podman Layer Content | 1,473 | 138 container changes + 1,335 image baseline, split |
 
 **Evidence preserved throughout**, re-verified at every step: the `/tmp/.systemd-helper` cron
 backdoor running as root, 63 pkexec escalations, the `evidence2` account creation, 1,379 sudo
