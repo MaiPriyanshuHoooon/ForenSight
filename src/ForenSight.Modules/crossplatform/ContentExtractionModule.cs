@@ -341,7 +341,10 @@ public sealed class ContentExtractionModule : ICollectorModule
                 // CLAUDE.md §3.1 — stock OS trees are skipped before any read, so the cost is never
                 // paid rather than paid and then filtered. On the measured host this is what stopped
                 // 1,340 OCR runs against Ubuntu's icon theme.
-                if (SystemPathExclusions.IsStockSystemPath(entry, targetPath, hostOs))
+                if (SystemPathExclusions.IsStockSystemPath(entry, targetPath, hostOs)
+                    // Config and state trees another collector already parses properly. A generic
+                    // text sweep over them only ever produced rows with nothing in them.
+                    || SystemPathExclusions.IsDelegatedConfigTree(entry, targetPath, hostOs))
                 {
                     skippedSystem++;
                     continue;

@@ -401,4 +401,79 @@ public sealed class ContentExtractionHardeningTests
         writer.Write(new string('B', bombChars));
         writer.Write("</t></si></sst>");
     }
+
+    /// <summary>The KYC-ledger shape that drove this: a header row plus PII columns. Before, xlsx
+    /// went through the shared-string POOL and came out as every header followed by every value with
+    /// nothing tying a value to its column.</summary>
+    [Fact]
+    public async Task A_spreadsheet_extracts_as_labelled_lines_not_one_run_on_string()
+    {
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "payout-ledger.xlsx");
+        BuildWorkbook(path, "Payouts",
+            new[] { "name", "email", "phone" },
+            new[] { "Raj Kapoor", "raj.kapoor@example.com", "+91 98765 43210" },
+            new[] { "Asha Rao", "asha.rao@example.com", "+91 91234 56780" });
+
+        var facts = await ContentExtraction.ExtractAsync("test", path, NewContext(dir.Path), dir.Path, 0, null, CancellationToken.None);
+        var text = Assert.Single(facts).Fields["text_content"]!;
+
+        Assert.Contains("[Sheet: Payouts]", text);
+        Assert.Contains("name | email | phone", text);
+        // Each value on its own line, labelled with the column it came from.
+        Assert.Contains("  name: Raj Kapoor\n", text);
+        Assert.Contains("  email: raj.kapoor@example.com\n", text);
+        Assert.Contains("  phone: +91 98765 43210\n", text);
+        Assert.Contains("  name: Asha Rao\n", text);
+        // The old failure mode: headers and values glued into one line.
+        Assert.DoesNotContain("nameemailphone", text);
+        Assert.DoesNotContain("phoneRaj Kapoor", text);
+    }
+
+    /// <summary>A sheet whose first row is data keeps row and column boundaries without inventing
+    /// labels for columns that have none.</summary>
+    [Fact]
+    public async Task A_headerless_sheet_still_keeps_its_rows_and_columns()
+    {
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "raw.xlsx");
+        BuildNumericWorkbook(path, "Data", new[] { 10d, 20d }, new[] { 30d, 40d });
+
+        var facts = await ContentExtraction.ExtractAsync("test", path, NewContext(dir.Path), dir.Path, 0, null, CancellationToken.None);
+        var text = Assert.Single(facts).Fields["text_content"]!;
+
+        Assert.Contains("10 | 20", text);
+        Assert.Contains("30 | 40", text);
+        Assert.DoesNotContain("Row 1:", text);
+    }
+
+    /// <summary>Numeric cells throughout — a sheet whose first row is numbers has no header.</summary>
+    private static void BuildNumericWorkbook(string path, string sheetName, params double[][] rows)
+    {
+        var wb = new NPOI.XSSF.UserModel.XSSFWorkbook();
+        var sheet = wb.CreateSheet(sheetName);
+        for (var r = 0; r < rows.Length; r++)
+        {
+            var row = sheet.CreateRow(r);
+            for (var c = 0; c < rows[r].Length; c++)
+                row.CreateCell(c).SetCellValue(rows[r][c]);
+        }
+        using var fs = new FileStream(path, FileMode.Create);
+        wb.Write(fs, leaveOpen: false);
+    }
+
+    private static void BuildWorkbook(string path, string sheetName, params string[][] rows)
+    {
+        var wb = new NPOI.XSSF.UserModel.XSSFWorkbook();
+        var sheet = wb.CreateSheet(sheetName);
+        for (var r = 0; r < rows.Length; r++)
+        {
+            var row = sheet.CreateRow(r);
+            for (var c = 0; c < rows[r].Length; c++)
+                row.CreateCell(c).SetCellValue(rows[r][c]);
+        }
+        using var fs = new FileStream(path, FileMode.Create);
+        wb.Write(fs, leaveOpen: false);
+    }
+
 }

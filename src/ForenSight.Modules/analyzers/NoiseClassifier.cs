@@ -245,6 +245,8 @@ public static class NoiseClassifier
 
         // A body that could NOT be read is a coverage gap, not noise — the examiner must see where
         // the tool could not look, and a password-protected document is itself a concealment signal.
+        // These rows no longer clutter the findings view either way: the report files them under
+        // "Files With No Findings", separate from "Document Extraction" (see main.js).
         if (fact.Fields.TryGetValue("extraction_error", out var error) && !string.IsNullOrWhiteSpace(error))
             return null;
 

@@ -63,6 +63,27 @@ public static class SystemPathExclusions
         "/.cpan/", "/.stack/", "/.cabal/", "/.opam/", "/.conda/", "/.pyenv/",
         "/node_modules/", "/__pycache__/", "/site-packages/", "/dist-packages/", "/vendor/bundle/",
         "/usr/local/dotnet/", "/usr/local/share/dotnet/", "/usr/local/lib/node_modules/",
+        // Compiler output. The source beside it is the author's work; this is the toolchain's.
+        "/obj/Debug/", "/obj/Release/", "/bin/Debug/", "/bin/Release/", "/target/debug/", "/target/release/",
+    };
+
+    /// <summary>
+    /// A browser's own component and preference plumbing — WidevineCdm manifests, FileTypePolicies,
+    /// SSLErrorAssistant, TrustTokenKeyCommitments, pkcs11.txt, xulstore.json. These sit under a
+    /// user's home, so no prefix rule reaches them, and they are the browser's installation state
+    /// rather than anything the person browsing did.
+    ///
+    /// The browsing itself — history, cookies, downloads, logins, sessions — belongs to the
+    /// `crossplatform.browser` module, which reads those databases properly. A generic text sweep
+    /// over a browser profile only ever finds this plumbing.
+    /// </summary>
+    private static readonly string[] BrowserInternalFragments =
+    {
+        "/widevinecdm/", "/filetypepolicies/", "/sslerrorassistant/", "/trusttokenkeycommitments/",
+        "/originTrials/", "/optimizationhints/", "/pkiMetadata/", "/certificaterevocation/",
+        "/safebrowsing/", "/component_crx_cache/", "/scoped_dir", "/extensions/temp/",
+        "/crashpad/", "/grshadercache/", "/shadercache/", "/gpucache/",
+        "/features/", "/datareporting/", "/shield-preference-experiments",
     };
 
     /// <summary>Files that mark a directory as one of THIS TOOL's own report outputs. A previous
@@ -125,7 +146,8 @@ public static class SystemPathExclusions
         // Dependency caches are checked on every OS: a node_modules or .nuget tree looks the same
         // wherever it was unpacked.
         var normalized = os == HostOs.Windows ? path.Replace('\\', '/') : path;
-        if (DependencyCacheFragments.Any(f => normalized.Contains(f, StringComparison.OrdinalIgnoreCase)))
+        if (DependencyCacheFragments.Any(f => normalized.Contains(f, StringComparison.OrdinalIgnoreCase))
+            || BrowserInternalFragments.Any(f => normalized.Contains(f, StringComparison.OrdinalIgnoreCase)))
             return true;
 
         if (IsOwnReportOutput(path))
@@ -158,6 +180,56 @@ public static class SystemPathExclusions
             _ => false,
         };
     }
+
+    /// <summary>
+    /// System configuration and state trees that a generic TEXT SWEEP should not walk, because
+    /// dedicated collectors already parse them properly: Persistence reads cron and systemd units,
+    /// Accounts reads passwd/group, the log collectors read /var/log, Containers reads
+    /// /var/lib/docker and /var/lib/containers. Reading them again as undifferentiated text produces
+    /// rows an examiner cannot act on — measured on a real host, 276 /etc files and 53 /var files
+    /// with no entity, PII or keyword hit between them.
+    ///
+    /// Separate from <see cref="IsStockSystemPath"/> and NOT applied by it: a modified /etc file IS
+    /// evidence, and a hash sweep or IOC scan must still reach one. Only the text sweep opts in.
+    /// </summary>
+    private static readonly string[] DelegatedConfigPrefixes =
+    {
+        "/etc/", "/var/lib/", "/var/log/", "/var/spool/", "/var/backups/",
+    };
+
+    /// <summary>True when a generic text sweep should skip <paramref name="path"/> because another
+    /// collector owns that artifact. Callers pass their own target so an explicitly targeted config
+    /// tree is still walked, exactly as with the stock-OS rule.</summary>
+    public static bool IsDelegatedConfigTree(string path, string targetPath, HostOs os)
+    {
+        if (os != HostOs.Linux && os != HostOs.MacOS)
+            return false;
+        if (!string.IsNullOrEmpty(targetPath) && DelegatedConfigPrefixes.Any(p => (targetPath + "/").StartsWith(p, StringComparison.Ordinal)))
+            return false;
+        return DelegatedConfigPrefixes.Any(p => path.StartsWith(p, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// True when a path is somewhere a PERSON keeps their own files, as opposed to somewhere the
+    /// system keeps its configuration. Used to decide whether "this document contained nothing of
+    /// interest" means "drop it" or "a user wrote this and it simply has no PII in it".
+    ///
+    /// The distinction is not academic: a seeded evidence file at /root/fsrecov/alpha/beta/gamma/
+    /// carries no entity, PII or keyword hit at all, and a rule keyed on hits rather than location
+    /// would have deleted it.
+    /// </summary>
+    public static bool IsUserSpace(string path, HostOs os) => os switch
+    {
+        HostOs.Linux => path.StartsWith("/home/", StringComparison.Ordinal)
+                        || path.StartsWith("/root/", StringComparison.Ordinal)
+                        || path.StartsWith("/media/", StringComparison.Ordinal)
+                        || path.StartsWith("/mnt/", StringComparison.Ordinal)
+                        || path.StartsWith("/srv/", StringComparison.Ordinal),
+        HostOs.MacOS => path.StartsWith("/Users/", StringComparison.Ordinal)
+                        || path.StartsWith("/Volumes/", StringComparison.Ordinal),
+        HostOs.Windows => path.Contains(@"\Users\", StringComparison.OrdinalIgnoreCase),
+        _ => false,
+    };
 
     /// <summary>The disclosure a caller records once it knows how many paths it skipped. Never
     /// silent: an operator reading a thin result must be able to see the scope that produced it.</summary>

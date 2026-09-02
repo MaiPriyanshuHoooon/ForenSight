@@ -200,7 +200,7 @@ internal static class ContentExtraction
                 "pdf" => Single(await ExtractPdfAsync(moduleId, path, context, scratchDir, containerPath, depth, budget, ct)),
                 "docx" => Single(ExtractOoxml(moduleId, path, "docx", containerPath, depth)),
                 "pptx" => Single(ExtractOoxml(moduleId, path, "pptx", containerPath, depth)),
-                "xlsx" => Single(ExtractOoxml(moduleId, path, "xlsx", containerPath, depth)),
+                "xlsx" => Single(ExtractXlsx(moduleId, path, containerPath, depth)),
                 "doc" => Single(ExtractLegacyDoc(moduleId, path, containerPath, depth)),
                 "xls" => Single(ExtractLegacyXls(moduleId, path, containerPath, depth)),
                 "ppt" => Single(ExtractLegacyPpt(moduleId, path, containerPath, depth)),
@@ -400,8 +400,27 @@ internal static class ContentExtraction
                 // comment used to describe as handled). Appending each Text/CDATA node's value as
                 // it is read means the large legitimate prefix survives even when the loop's next
                 // Read() call hits the same truncation and throws.
+                // A paragraph, table row, line break or slide boundary becomes a real newline.
+                // Without this every run in the document concatenated into one wall of text: a docx
+                // heading ran straight into the sentence under it, and a table's cells into each
+                // other. These are the OOXML block elements across all three formats — w:p and w:tr
+                // in Word, a:p in PowerPoint, w:br/a:br for explicit breaks.
+                if (reader.NodeType == System.Xml.XmlNodeType.EndElement
+                    && reader.LocalName is "p" or "tr" or "br"
+                    && sb.Length > 0 && sb[^1] != '\n')
+                {
+                    sb.Append('\n');
+                }
+
                 if (reader.NodeType == System.Xml.XmlNodeType.Element && reader.LocalName == "t" && !reader.IsEmptyElement)
                 {
+                    // Runs are separate <t> elements even mid-sentence, and appending them with no
+                    // separator glued adjacent values together -- in an xlsx string pool it produced
+                    // one unbroken run of every header followed by every value. A space between runs
+                    // is the minimum that keeps words and values distinct.
+                    if (sb.Length > 0 && sb[^1] is not (' ' or '\n'))
+                        sb.Append(' ');
+
                     var elementDepth = reader.Depth;
                     while (reader.Read() && !(reader.NodeType == System.Xml.XmlNodeType.EndElement && reader.Depth == elementDepth))
                     {
@@ -471,26 +490,149 @@ internal static class ContentExtraction
     private static Fact ExtractLegacyXls(string moduleId, string path, string? containerPath, int depth)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var wb = new NPOI.HSSF.UserModel.HSSFWorkbook(stream);
+        var (capped, truncated) = CapText(WorkbookToText(new NPOI.HSSF.UserModel.HSSFWorkbook(stream)));
+        return BuildFact(moduleId, path, "xls", "npoi-legacy-xls", capped, truncated, null, null, containerPath, depth, null, probabilistic: false);
+    }
+
+    /// <summary>
+    /// A modern spreadsheet, read through the SAME row-and-cell walk the legacy .xls path uses.
+    ///
+    /// It previously went through the generic OOXML text walk, which for xlsx reads ONLY
+    /// `xl/sharedStrings.xml` — the workbook's deduplicated string POOL. That file has no rows, no
+    /// columns and no order beyond interning order, so a KYC ledger came out as
+    /// "name email phone aadhaar pan card upi wallet Raj Kapoor raj.kapoor@example.com …": every
+    /// header first, then every value, with nothing tying a value to its column. Unreadable, and
+    /// worse, a PII hit landed with no way to tell WHICH field it came from.
+    /// </summary>
+    /// <summary>Uncompressed bytes a workbook may hold before it is read by the STREAMING walk
+    /// instead. NPOI materialises the whole workbook, so a decompression-bomb-shaped file must never
+    /// reach it — §0.2, document input is untrusted by construction.</summary>
+    private const long MaxWorkbookUncompressedBytes = 48L * 1024 * 1024;
+
+    private static Fact ExtractXlsx(string moduleId, string path, string? containerPath, int depth)
+    {
+        // Two paths on purpose. The row walk gives a readable, column-labelled rendering and is what
+        // an ordinary spreadsheet gets. Anything oversized or malformed falls back to the capped
+        // streaming reader, which is bounded by construction: on that path the output is the flat
+        // string pool again, but boundedness is the only property that matters for hostile input.
+        try
+        {
+            if (UncompressedSize(path) <= MaxWorkbookUncompressedBytes)
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                var (capped, truncated) = CapText(WorkbookToText(new NPOI.XSSF.UserModel.XSSFWorkbook(stream)));
+                return BuildFact(moduleId, path, "xlsx", "npoi-xlsx", capped, truncated, null, null, containerPath, depth, null, probabilistic: false);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
+        {
+            // Not a well-formed workbook — a renamed file, a truncated archive, or a part NPOI
+            // rejects. The streaming walk still recovers whatever text is in there.
+        }
+
+        return ExtractOoxml(moduleId, path, "xlsx", containerPath, depth);
+    }
+
+    /// <summary>Total uncompressed size an archive declares, read from the central directory without
+    /// decompressing anything.</summary>
+    private static long UncompressedSize(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+        long total = 0;
+        foreach (var entry in archive.Entries)
+        {
+            total += entry.Length;
+            if (total > MaxWorkbookUncompressedBytes)
+                return total; // no need to keep counting past the bound
+        }
+        return total;
+    }
+
+    /// <summary>
+    /// Renders a workbook as text a person can read (CLAUDE.md §4A). Where the first row is a header
+    /// — every cell non-empty and none of them numeric, which is what a header row looks like — each
+    /// data row is written as one `column: value` per LINE, so a name, an email and a card number
+    /// are three labelled lines rather than one run-on string. Sheets without a header row fall back
+    /// to pipe-separated cells, which still preserves the row and column boundaries the old flat
+    /// extraction destroyed.
+    /// </summary>
+    private static string WorkbookToText(NPOI.SS.UserModel.IWorkbook wb)
+    {
         var sb = new StringBuilder();
         for (var s = 0; s < wb.NumberOfSheets && sb.Length < MaxExtractedTextChars; s++)
         {
             var sheet = wb.GetSheetAt(s);
+            if (sb.Length > 0) sb.Append('\n');
+            sb.Append("[Sheet: ").Append(sheet.SheetName).Append("]\n");
+
+            var header = HeaderRowOf(sheet);
+            var headers = header is null ? null : new { header.Value.RowNum, header.Value.Labels };
             foreach (NPOI.SS.UserModel.IRow row in sheet)
             {
                 if (sb.Length >= MaxExtractedTextChars)
                     break;
+                // The header row itself is printed once as a plain line; its labels then prefix
+                // every data row below, so it is never repeated as a row of values.
+                if (headers is not null && row.RowNum == headers.RowNum)
+                {
+                    sb.Append(string.Join(" | ", headers.Labels)).Append('\n');
+                    continue;
+                }
+
+                var cells = new List<(int Column, string Value)>();
                 foreach (NPOI.SS.UserModel.ICell cell in row)
                 {
-                    var v = CellText(cell);
+                    var v = CellText(cell).Trim();
                     if (!string.IsNullOrEmpty(v))
-                        sb.Append(v).Append(' ');
+                        cells.Add((cell.ColumnIndex, v));
                 }
-                sb.Append('\n');
+                if (cells.Count == 0)
+                    continue;
+
+                if (headers is null)
+                {
+                    sb.Append(string.Join(" | ", cells.Select(c => c.Value))).Append('\n');
+                    continue;
+                }
+
+                sb.Append("Row ").Append(row.RowNum + 1).Append(":\n");
+                foreach (var (column, value) in cells)
+                {
+                    var label = column < headers.Labels.Count && headers.Labels[column].Length > 0
+                        ? headers.Labels[column]
+                        : $"Column {column + 1}";
+                    sb.Append("  ").Append(label).Append(": ").Append(value).Append('\n');
+                }
             }
         }
-        var (capped, truncated) = CapText(sb.ToString());
-        return BuildFact(moduleId, path, "xls", "npoi-legacy-xls", capped, truncated, null, null, containerPath, depth, null, probabilistic: false);
+        return sb.ToString();
+    }
+
+    /// <summary>The sheet's header row, when it has one: the first non-empty row, every cell filled
+    /// and every cell textual. A numeric first row is data, not labels.</summary>
+    private static (int RowNum, List<string> Labels)? HeaderRowOf(NPOI.SS.UserModel.ISheet sheet)
+    {
+        const int MaxHeaderColumns = 64; // beyond this the labelled form costs more than it explains
+        foreach (NPOI.SS.UserModel.IRow row in sheet)
+        {
+            var labels = new List<string>();
+            var complete = true;
+            for (var c = 0; c < row.LastCellNum && c < MaxHeaderColumns; c++)
+            {
+                var cell = row.GetCell(c);
+                var text = cell is null ? "" : CellText(cell).Trim();
+                if (text.Length == 0 || cell?.CellType == NPOI.SS.UserModel.CellType.Numeric)
+                {
+                    complete = false;
+                    break;
+                }
+                labels.Add(text);
+            }
+            // Only the FIRST non-empty row is considered — a header cannot be halfway down a sheet.
+            return complete && labels.Count > 1 ? (row.RowNum, labels) : null;
+        }
+        return null;
     }
 
     private static string CellText(NPOI.SS.UserModel.ICell cell)
