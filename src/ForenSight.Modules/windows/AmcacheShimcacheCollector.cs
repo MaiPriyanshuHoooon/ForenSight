@@ -73,6 +73,7 @@ internal static class AmcacheShimcacheCollector
         var fileRoot = hive.GetKey(@"Root\File");
         if (fileRoot is not null)
         {
+            var legacyBefore = facts.Count;
             foreach (var volumeKey in fileRoot.SubKeys)
             {
                 foreach (var entry in volumeKey.SubKeys)
@@ -93,12 +94,17 @@ internal static class AmcacheShimcacheCollector
                             ["program_id"] = Get(values, "100"),
                             ["sha1"] = StripSha1Prefix(Get(values, "101")),
                             ["key_last_write_utc"] = entry.LastWriteTime?.UtcDateTime.ToString("o"),
-                            ["ceiling"] = "legacy Amcache numbered-field IDs beyond 0/1/6/15/100/101 vary by " +
-                                          "Windows build and are deliberately NOT decoded (fail-closed rather " +
-                                          "than guess at an unverified mapping).",
                         }));
                 }
             }
+
+            if (facts.Count > legacyBefore)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{AmcacheSub}: {facts.Count - legacyBefore:N0} entr(ies) came from the LEGACY Root\\File " +
+                    "schema, whose fields are numbered rather than named. Only the IDs verified across builds " +
+                    "(0/1/6/15/100/101) are decoded; the rest vary by Windows build and are deliberately left " +
+                    "alone — fail closed rather than guess at an unverified mapping. This sentence used to be " +
+                    "repeated verbatim in a 'ceiling' column on every row.");
         }
 
         if (inventoryRoot is null && fileRoot is null)
@@ -182,11 +188,16 @@ internal static class AmcacheShimcacheCollector
                     ["path"] = entry.Path,
                     ["last_modified_utc"] = entry.LastModifiedUtc?.UtcDateTime.ToString("o"),
                     ["executed_heuristic"] = entry.ExecutedHeuristic?.ToString(),
-                    ["ceiling"] = "Windows 10's execution flag is a heuristic (last 4 bytes of the opaque " +
-                                  "trailing data == 1), NOT a real bitfield like Windows 8.x's InsertFlags — " +
-                                  "treat as supporting evidence only, per Mandiant/EZ.",
                 }));
         }
+
+        if (facts.Count > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{ShimcacheSub}: executed_heuristic is a HEURISTIC, on all {facts.Count:N0} entries — Windows 10 " +
+                "signals execution with the last 4 bytes of the opaque trailing data == 1, NOT a real bitfield " +
+                "like Windows 8.x's InsertFlags. Treat it as supporting evidence only, per Mandiant/EZ. This " +
+                "sentence used to be repeated verbatim in a 'ceiling' column on every row; a limitation of the " +
+                "artifact belongs in this log, which is the chain-of-custody record, not in the evidence table.");
         return facts;
     }
 }

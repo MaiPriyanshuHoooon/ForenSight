@@ -39,8 +39,19 @@ rm -rf "$PUB"
 # IPv6 address on this network. Every package is already in the global cache, so the hang is pure
 # dead time — forcing IPv4 makes restore complete in ~2s instead of never.
 export DOTNET_SYSTEM_NET_DISABLEIPV6=1
+# BaseOutputPath keeps this cross-RID build OUT of src/ForenSight.Cli/bin. The CLI integrity
+# fixtures locate the binary by taking the NEWEST triage.dll anywhere under that bin directory, so a
+# win-arm64 build left there wins the race and then fails to start on the Mac ("libhostpolicy.dylib
+# not found"), breaking six tests that have nothing to do with the change under test. A verification
+# tool must not alter how the local suite behaves.
+#
+# BaseOutputPath only, NOT BaseIntermediateOutputPath: one intermediate path on the command line is
+# shared by all three projects, which collapses their obj/ together and fails the build with
+# duplicate assembly attributes. obj/ is left where it is, and the fixtures never look there.
 dotnet publish "${REPO}/src/ForenSight.Cli" -c Debug -r "$RID" --self-contained true \
-  -p:PublishSingleFile=false -o "$PUB" >/dev/null
+  -p:PublishSingleFile=false \
+  -p:BaseOutputPath="${REPO}/artifacts/win-build/bin/" \
+  -o "$PUB" >/dev/null
 
 echo "==> copying binary to ${VM}:${REMOTE}/bin"
 ssh "$VM" "powershell -NoProfile -Command \"Remove-Item -Recurse -Force '${REMOTE}/bin' -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force -Path '${REMOTE}/bin' | Out-Null\""

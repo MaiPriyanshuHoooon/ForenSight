@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 using Prefetch;
 
 namespace ForenSight.Modules.Windows;
@@ -25,6 +26,17 @@ internal static class PrefetchCollector
     // Facts carry a bounded SAMPLE of referenced files (a .pf can reference thousands of DLLs) —
     // the full count is still reported, just not every path inline in one field.
     private const int ReferencedFilesSample = 25;
+
+    /// <summary>Drop Prefetch's <c>\VOLUME{serial-guid}\</c> device prefix, leaving the volume-relative
+    /// path. Returns the input unchanged when there is no such prefix — a UNC or already-relative entry
+    /// is passed through rather than mangled.</summary>
+    private static string StripVolumePrefix(string name)
+    {
+        if (!name.StartsWith(@"\VOLUME{", StringComparison.OrdinalIgnoreCase))
+            return name;
+        var close = name.IndexOf('}');
+        return close < 0 || close + 1 >= name.Length ? name : name[(close + 1)..];
+    }
 
     public static IReadOnlyList<Fact> Collect(
         string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, CancellationToken ct)
@@ -83,18 +95,43 @@ internal static class PrefetchCollector
                 continue;
             }
 
+            // Volume-relative, so the reader sees WINDOWS\SYSTEM32\X.DLL rather than the device form
+            // \VOLUME{01dd39f14393af9d-f243a779}\WINDOWS\SYSTEM32\X.DLL (§4A). The prefix is stripped
+            // BEFORE the exclusion check so the shared Windows fragments match, and identically on both.
+            var nonSystem = pf.Filenames
+                .Select(StripVolumePrefix)
+                .Where(f => !SystemPathExclusions.IsStockSystemPath(f, context.TargetPath, context.HostOs))
+                .ToList();
+
             facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["pf_file"] = Path.GetFileName(file),
                     ["executable"] = pf.Header.ExecutableFilename,
-                    ["prefetch_hash"] = pf.Header.Hash,
+                    // prefetch_hash is gone: it is the hash segment of pf_file, printed a second time
+                    // in its own column (Rule 4C, redundant).
                     ["run_count"] = pf.RunCount.ToString(),
                     ["last_run_times_utc"] = string.Join(";", pf.LastRunTimes.Select(t => t.UtcDateTime.ToString("o"))),
                     ["volume_count"] = pf.VolumeCount.ToString(),
                     ["referenced_files_count"] = pf.Filenames.Count.ToString(),
-                    ["referenced_files_sample"] = string.Join(" | ", pf.Filenames.Take(ReferencedFilesSample)),
-                    ["parsing_error"] = pf.ParsingError.ToString(),
+                    // §4B, and the whole point of reading this list. The old sample was the first 25
+                    // referenced files, which on every one of the 268 entries of the real Windows 11 host
+                    // meant NTDLL.DLL, KERNEL32.DLL, KERNELBASE.DLL, the .NLS locale tables — the stock
+                    // DLLs EVERY process loads — each carrying an identical unreadable
+                    // "\VOLUME{01dd39f14393af9d-f243a779}\" prefix. It answered neither question an
+                    // investigator brings to Prefetch. What this program touched that is NOT stock Windows
+                    // does, so that is what is sampled, through the same shared exclusion set every other
+                    // file scanner uses. The full count above is unchanged, and a program that referenced
+                    // nothing but system DLLs reports 0 here — which is itself the answer.
+                    ["non_system_files_count"] = nonSystem.Count.ToString(),
+                    ["non_system_files_sample"] = nonSystem.Count == 0
+                        ? null
+                        : string.Join(" | ", nonSystem.Take(ReferencedFilesSample)),
+                    // Only when TRUE. It was "False" on all 268 entries of the real Windows 11 host, and a
+                    // column that says "nothing went wrong" on every row is Rule 4C noise — but a record
+                    // that DID fail to parse is worth flagging, so the column appears exactly when it has
+                    // something to say and the report drops it when it does not.
+                    ["parsing_error"] = pf.ParsingError ? "true" : null,
                 }));
         }
 

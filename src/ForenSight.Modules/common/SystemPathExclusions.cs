@@ -41,6 +41,23 @@ public static class SystemPathExclusions
         @"\windows\winsxs\", @"\windows\system32\", @"\windows\syswow64\", @"\windows\installer\",
         @"\windows\assembly\", @"\windows\softwaredistribution\", @"\windows\servicing\",
         @"\windows\fonts\", @"\programdata\package cache\", @"\$recycle.bin\$",
+        // Stock trees this list was simply missing, each named by the Standard's own exclude
+        // categories (default OS binaries and libraries; OS install caches; system caches). Found by
+        // filtering Prefetch's referenced-file lists on the real Windows 11 ARM64 host, where they
+        // were the whole remainder once System32 was excluded: XtaCache 287 references, Globalization
+        // 210, Microsoft.NET 197, SyChpe32 145, UUS 111, AppPatch 108, SystemApps 105.
+        @"\windows\globalization\",   // locale/sorting tables every process loads
+        @"\windows\microsoft.net\",   // .NET Framework install
+        @"\windows\apppatch\",        // application-compatibility shim databases
+        @"\windows\systemapps\",      // inbox UWP shell components
+        @"\windows\uus\",             // Windows Update update-stack packages
+        @"\windows\xtacache\",        // ARM64 x86-emulation translation cache
+        @"\windows\sychpe32\",        // ARM64 x86-compatible syscall thunks
+        @"\windows\syschpe32\",
+        @"\program files\windowsapps\", // MSIX/APPX vendor payload — the tree NtfsCollectionScope narrows
+        // NOT excluded, deliberately: \windows\inf (setupapi.dev.log is USB first-insert evidence),
+        // \windows\prefetch, \windows\tasks, \windows\temp. NtfsCollectionScope keeps the same
+        // subtrees for the same reason — they record an actor's actions, not the vendor's.
     };
 
     private static readonly string[] MacPrefixes =
