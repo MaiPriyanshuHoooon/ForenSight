@@ -27,6 +27,10 @@ For each module, in order:
 **No Gateway Review is required** — these are approved modules being refined, not new artifact
 families. A genuinely new artifact family still needs its gateway.
 
+**Exclusion policy is hybrid** — see `CLAUDE.md` §2a. Hard-exclude at collection for pure OS
+operational noise; classify-and-hide (Gateway #19 `noise_class`) for user-reachable paths where a
+suspect could have planted something. Record which one each module got, and why, in its row.
+
 ## Status key
 
 | Mark | Meaning |
@@ -69,8 +73,12 @@ one. Violations found:
   is *already collected* by `LinuxPackageHistoryCollector`.
 - No user-intent signal, though the OS maintains one: **`/var/lib/apt/extended_states`** records
   `Auto-Installed: 1` for every package pulled in as a dependency. Packages *not* marked auto are
-  exactly the ones a human asked for (`apt-mark showmanual`). On a stock Ubuntu that is ~100-150
-  rows instead of 1,515.
+  exactly the ones a human asked for (`apt-mark showmanual`).
+
+**Decided rule for this artifact** (the worked example in `CLAUDE.md` §2b): keep user-installed
+packages, **also** keep pre-installed ones that ship a `/usr/share/applications` desktop entry —
+a stock Firefox the suspect browsed in is evidence — and hard-exclude the rest (auto-installed with
+no desktop entry: libraries, fonts, icon themes, kernel modules).
 
 ---
 

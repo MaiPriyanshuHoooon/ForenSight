@@ -119,6 +119,51 @@ The Linux "installed applications" folder is the canonical failure this programm
 listed hundreds of distro-shipped packages the user never installed. Report what the **user** put
 on the machine.
 
+### 2a. How to exclude — hard-exclude vs. classify-and-hide (decided 2026-09-02)
+
+Gateway #19 built `NoiseClassifier`, which never removes a fact: it stamps `noise_class` +
+`noise_reason` and the report hides those rows behind a one-click "Show N system-noise fact(s)"
+toggle. That stays — but it is **not** the answer for everything. Which mechanism a given artifact
+gets is a per-artifact decision:
+
+**HARD-EXCLUDE at collection** — never parsed, never emitted, never in `facts.json`. For
+high-volume, zero-intent OS operational noise where no suspect could have hidden anything:
+kernel/ring-buffer journald lines, OS package caches, stock system library directories, dpkg
+status-machine lines, distro plumbing packages. This is what slashes scan time and report size.
+
+**CLASSIFY-AND-HIDE** — collect, stamp, hide behind the toggle. For **location-based user
+artifacts in suspect-accessible paths**: persistence entries, user-space files, temp staging
+directories. A suspect can plant something in a high-churn user path, so dropping it at collection
+is indefensible; hiding it by default is not.
+
+The dividing question: **could a suspect have put something here?** If yes, classify. If it is
+purely the OS talking to itself, hard-exclude.
+
+### 2b. Reason about relevance per sub-module — do not pattern-match
+
+Each sub-artifact needs its own judgement about what "relevant" means *for that artifact*, not a
+blanket rule applied mechanically. The worked example, and the standard to reason to:
+
+**Installed Applications collected 1,515 packages on a stock Ubuntu VM.** Almost all were distro
+plumbing — `acl`, `3cpio`, `libc6`, `adwaita-icon-theme`. Naively, "keep only manually-installed
+packages" looks like the fix. It is not quite right: **a pre-installed application the suspect
+actually used is evidence** (Firefox ships with Ubuntu; the suspect still browsed in it). So the
+correct rule for this artifact is:
+
+- **Keep** — packages the user explicitly installed (`/var/lib/apt/extended_states` does not mark
+  them `Auto-Installed`).
+- **Keep** — pre-installed packages that are *usable applications*, i.e. they ship a desktop entry
+  in `/usr/share/applications`. A human can launch it, so it is in scope.
+- **Hard-exclude** — auto-installed **and** no desktop entry: libraries, fonts, icon themes, kernel
+  modules, base utilities. Nothing a person interacts with; nothing to hide in.
+
+Note both signals are maintained by the OS itself — apt's own auto-installed marker and the
+freedesktop desktop-entry convention. Prefer a native signal the OS already keeps over a hand-built
+denylist of package names, which rots and is distro-specific.
+
+Apply the same quality of reasoning to every sub-module: ask what an investigator would actually
+use from *this* artifact, and exclude what is unrelated to that question.
+
 ### 3. Module architectural requirements
 
 1. **Path exclusions by default.** Every file scanner, YARA module and carving routine takes default
