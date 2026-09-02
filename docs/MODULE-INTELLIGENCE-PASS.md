@@ -60,6 +60,7 @@ evidence base for Phase 1. **36,803 facts.** Volume by sub-artifact:
 | `linux.artifacts` :: Auth / Logons — sudo aggregation | The PAM triplet (`session opened` → `COMMAND=` → `session closed`) collapses into the command row with `session_state` and `elevated_to`. Keyed on pid, NOT user: the command line names the invoking user and the session pair the target, so the user key merged 156 rows instead of 1,379. Same-instant siblings merged too. 16,068 → 5,918. | `3232c1f` |
 | `linux.artifacts` :: Auth/Logons + Auth/Sudo Log | Fixed the sudo classifier (journald omits the `sudo:` prefix auth.log carries, so 4,133 records classified as nothing). auth.log is skipped entirely when journald yields auth events — same events, second format. Machine-generated PAM session pairs (cron/atd/systemd-user/logind-manager/sudo) and session-teardown chatter dropped. 22,152 → 5,837; unparsed 5,923 → 56. | `357e250` |
 | `linux.artifacts.lab` :: System Journal + System Log | Auth records delegated to the Live sibling (84% were byte-identical). Message-level rules: cron PAM pairs, snapd Go traces, container `level=info` lifecycle, and logger lines without an integrity-anomaly word. Columns pruned; `user_account` resolved from uid. 18,489 → 1,054. | `357e250` |
+| `crossplatform.contentextraction` :: Document Content | Added `SystemPathExclusions` — the shared default exclusion set §3.1 requires, usable by every file scanner. Skips stock OS trees, machine-generated dependency caches (`.nuget`, `node_modules`, `site-packages`…) wherever they live, and any directory holding a previous ForenSight report. Never excludes an explicitly targeted path, `/usr/local`, `/opt`, `/usr/bin` or a user home; every skip is counted and disclosed. 4,825 → 667, **OCR 1,348 → 50**. | `TBD` |
 | `crossplatform.osmetrics` :: Installed Applications | the whole distro |
 
 Eight sub-artifacts carry **~90% of all facts**, and three of them hit their fact cap — the ambient
@@ -123,6 +124,7 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 | ☐ | Trash | `RecycleTrashCollector` | Linux branch only |
 | ☐ | Live IOC | `LinuxLiveIocCollector` | |
 | ☑ | OS metrics — Installed Applications | `LinuxOsMetricsCollector` | **DONE and verified on the real host (1,573 → 88).** Hard-excludes distro plumbing and Debian base system; adds `install_type` + `installed_on`; drops 2 constant columns |
+| ☑ | Content extraction (Document Content) | `ContentExtractionModule` | **4,825 → 667 verified, OCR runs 1,348 → 50.** Shared stock-OS path exclusions, dependency caches, and the tool's own prior output |
 | ☐ | OS metrics — remaining sub-artifacts | `LinuxOsMetricsCollector` | OS Install Info, Hardware Footprint, USB Device History, Saved Wi-Fi |
 
 ---

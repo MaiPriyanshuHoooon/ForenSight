@@ -121,7 +121,7 @@ public sealed class ContentExtractionModule : ICollectorModule
 
             var candidates = new List<string>();
             foreach (var root in sweepRoots)
-                candidates.AddRange(EnumerateCandidates(root, context.Footprint, Id));
+                candidates.AddRange(EnumerateCandidates(root, context.Footprint, Id, context.HostOs));
 
             var facts = new ConcurrentBag<Fact>();
             await Parallel.ForEachAsync(candidates,
@@ -309,9 +309,10 @@ public sealed class ContentExtractionModule : ICollectorModule
     /// directly (useful for a one-document Lab-Mode run); a directory is walked with the same
     /// IgnoreInaccessible/no-reparse-point posture <c>FileCategoryEngine</c> already uses.
     /// </summary>
-    private static List<string> EnumerateCandidates(string targetPath, FootprintLog footprint, string moduleId)
+    private static List<string> EnumerateCandidates(string targetPath, FootprintLog footprint, string moduleId, HostOs hostOs)
     {
         var results = new List<string>();
+        var skippedSystem = 0;
 
         if (File.Exists(targetPath))
         {
@@ -337,6 +338,14 @@ public sealed class ContentExtractionModule : ICollectorModule
             {
                 if (ContentExtraction.FormatFor(entry) is null)
                     continue;
+                // CLAUDE.md §3.1 — stock OS trees are skipped before any read, so the cost is never
+                // paid rather than paid and then filtered. On the measured host this is what stopped
+                // 1,340 OCR runs against Ubuntu's icon theme.
+                if (SystemPathExclusions.IsStockSystemPath(entry, targetPath, hostOs))
+                {
+                    skippedSystem++;
+                    continue;
+                }
                 if (results.Count >= MaxCandidates)
                 {
                     footprint.Record(FootprintKind.Other, moduleId,
@@ -351,6 +360,10 @@ public sealed class ContentExtractionModule : ICollectorModule
             footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: could not enumerate '{targetPath}' — {ex.GetType().Name}: {ex.Message}.");
         }
+
+        if (skippedSystem > 0)
+            footprint.Record(FootprintKind.Other, moduleId,
+                SystemPathExclusions.DisclosureFor("Content Extraction", skippedSystem, targetPath, hostOs));
 
         return results;
     }
