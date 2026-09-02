@@ -110,7 +110,10 @@ internal static class MacShellHistoryCollector
     internal static IReadOnlyList<Fact> ParseZshHistoryLines(string moduleId, IEnumerable<string> lines, string sourcePath)
     {
         var parsed = new List<(string Command, string? TimestampUtc)>();
-        foreach (var raw in JoinContinuations(lines).Take(MaxLinesPerFile))
+        // TakeLast, not Take: a history file APPENDS, so its newest commands are at the end and a
+        // head-capped read would drop exactly the ones an investigation reads first. Same rule as
+        // MacInstallLogCollector's cap and UsnJrnlCollector's tail read.
+        foreach (var raw in JoinContinuations(lines).TakeLast(MaxLinesPerFile))
         {
             if (raw.Length == 0)
                 continue;
@@ -223,7 +226,7 @@ internal static class MacShellHistoryCollector
     {
         var parsed = new List<(string Command, string? TimestampUtc)>();
         string? pendingTimestampUtc = null;
-        foreach (var raw in lines.Take(MaxLinesPerFile))
+        foreach (var raw in lines.TakeLast(MaxLinesPerFile)) // newest commands are at the END — see ParseZshHistoryLines
         {
             if (raw.Length == 0)
                 continue;
