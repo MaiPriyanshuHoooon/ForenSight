@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Real-Host Verification Gate runner for the Windows phase of the module intelligence pass
+# (CLAUDE.md). Sibling of verify-linux-module.sh, but the Windows VM has NO .NET SDK, so this
+# publishes a self-contained win-arm64 binary on the Mac and copies it over — there is no
+# `dotnet run` on the far side.
+#
+#   tools/vm-seed/verify-windows-module.sh windows.artifacts.lab --lab
+#   tools/vm-seed/verify-windows-module.sh full-forensic-sweep --lab
+#
+# Debug, not Release: Directory.Build.targets' release anchor guard refuses to publish a Release
+# binary carrying the committed DEV trust anchor, and the dev licence is exactly what this runs on.
+set -euo pipefail
+
+MODULE="${1:?usage: verify-windows-module.sh <module-id|template> [extra triage args...]}"
+shift || true
+
+VM="${WIN_VM_HOST:-Priyanshu@172.16.247.128}"
+REMOTE="${WIN_VM_PATH:-C:/ForenSight}"
+RID="${WIN_VM_RID:-win-arm64}"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+CASE="VERIFY-${STAMP}"
+REMOTE_OUT="C:/ForenSight/out/${STAMP}"
+LOCAL_OUT="${REPO}/vm-results/windows/verify/${MODULE}-${STAMP}"
+
+if ! ssh -o ConnectTimeout=8 -o BatchMode=yes "$VM" "exit" 2>/dev/null; then
+  echo "ERROR: cannot reach the Windows VM at ${VM}." >&2
+  echo "  The VM must be powered on AND its guest network up — a running vmware-vmx process is not" >&2
+  echo "  enough, the guest MAC needs an ARP entry. Sweep 172.16.247.0/24, then set" >&2
+  echo "  WIN_VM_HOST=Priyanshu@<ip> if DHCP moved it." >&2
+  exit 1
+fi
+
+echo "==> publishing ${RID} self-contained (no .NET on the VM)"
+PUB="${REPO}/artifacts/win-verify"
+rm -rf "$PUB"
+# DOTNET_SYSTEM_NET_DISABLEIPV6: NuGet restore hangs indefinitely in SYN_SENT against nuget.org's
+# IPv6 address on this network. Every package is already in the global cache, so the hang is pure
+# dead time — forcing IPv4 makes restore complete in ~2s instead of never.
+export DOTNET_SYSTEM_NET_DISABLEIPV6=1
+dotnet publish "${REPO}/src/ForenSight.Cli" -c Debug -r "$RID" --self-contained true \
+  -p:PublishSingleFile=false -o "$PUB" >/dev/null
+
+echo "==> copying binary to ${VM}:${REMOTE}/bin"
+ssh "$VM" "powershell -NoProfile -Command \"Remove-Item -Recurse -Force '${REMOTE}/bin' -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force -Path '${REMOTE}/bin' | Out-Null\""
+# tar-over-ssh: the VM has no rsync. bsdtar's AppleDouble ._* siblings confuse nothing here but are
+# pure waste over a 4 GB-RAM VM's link.
+COPYFILE_DISABLE=1 tar czf - -C "$PUB" . | ssh "$VM" "tar xzf - -C '${REMOTE}/bin'"
+
+# The licence is bound to the storage-controller fingerprint of the machine that runs it, so the
+# Mac's dev-license is useless here — mint one against the VM's own fingerprint, once.
+LICENSE="${REMOTE}/license.forensight"
+if ! ssh "$VM" "powershell -NoProfile -Command \"Test-Path '${LICENSE}'\"" | grep -qi true; then
+  echo "==> minting a dev licence bound to the VM's fingerprint"
+  ssh "$VM" "powershell -NoProfile -Command \"New-Item -ItemType Directory -Force -Path '${REMOTE}/prov' | Out-Null\""
+  scp -q "${REPO}/tests/ForenSight.Tests/Resources/dev-provisioning.json" "$VM:${REMOTE}/prov/dev-provisioning.json"
+  ssh "$VM" "& '${REMOTE}/bin/triage.exe' license issue-dev --provisioning '${REMOTE}/prov/dev-provisioning.json' --output '${LICENSE}' --tier FULL --le-verified --licensee dev-operator --days 365"
+fi
+
+MODULE_ARG="--module ${MODULE}"
+case "$MODULE" in
+  quick-triage|full-forensic-sweep|usb-device-focus) MODULE_ARG="--template ${MODULE}" ;;
+esac
+
+echo "==> scanning module '${MODULE}' on the real host"
+# The SSH session already carries a High Mandatory Level token with SeBackup/SeDebug (sshd runs as
+# SYSTEM), so the raw-volume reader works without any elevation dance.
+ssh "$VM" "& '${REMOTE}/bin/triage.exe' scan ${MODULE_ARG} --target C: --output '${REMOTE_OUT}' --case-number '${CASE}' --license '${LICENSE}' $*"
+
+# One report per module: stale browser tabs of an old run are how a fixed schema gets reported as
+# still broken.
+rm -rf "${REPO}/vm-results/windows/verify/${MODULE}-"*/ 2>/dev/null || true
+
+echo "==> pulling results"
+mkdir -p "$LOCAL_OUT"
+scp -q -r "$VM:${REMOTE_OUT}/${CASE}/*" "$LOCAL_OUT/"
+ssh "$VM" "powershell -NoProfile -Command \"Remove-Item -Recurse -Force '${REMOTE_OUT}' -ErrorAction SilentlyContinue\""
+
+# Fact counts per sub-artifact, so a silently-empty collector is visible in the terminal before
+# anyone opens the report. Streamed with ijson-free manual scanning is overkill; a Windows
+# facts.json can be 600 MB, so count without holding the parsed list.
+python3 - "$LOCAL_OUT/facts.json" <<'PY'
+import json, sys, collections
+try:
+    with open(sys.argv[1]) as fh:
+        facts = json.load(fh)
+except (OSError, json.JSONDecodeError) as e:
+    print(f"  !! could not read facts.json: {e}"); sys.exit(0)
+facts = facts.get("Facts", facts) if isinstance(facts, dict) else facts
+counts = collections.Counter(f.get("SubArtifact", "?") for f in facts)
+print(f"\n  {len(facts)} fact(s) total")
+for sub, n in counts.most_common():
+    print(f"  {n:>8}  {sub}")
+if not facts:
+    print("  !! ZERO FACTS -- broken or legitimately empty? The gate says prove which.")
+PY
+
+echo
+echo "==> ${LOCAL_OUT}/report.html"
+open "$LOCAL_OUT/report.html"
