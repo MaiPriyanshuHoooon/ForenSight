@@ -94,6 +94,25 @@ public sealed class DeletedFileRecoveryTests
         Assert.Equal(new (long, long)[] { (5, -1) }, decoded);
     }
 
+    /// <summary>A sparse hole must never be reported as an address. DecodeDataRuns marks one with
+    /// StartLcn = -1, and printing that sentinel verbatim told an examiner to carve "LCN -1" — an
+    /// address no tool can read — for a body that was never allocated. 60 of the 435 rows carrying
+    /// runs on the real Windows 11 host did exactly that.</summary>
+    [Fact]
+    public void A_sparse_run_is_reported_as_sparse_not_as_a_negative_cluster_address()
+    {
+        var rec = new MftDeletedCollector.MftRecord
+        {
+            RecordNumber = 7, FileName = "resources.pri", ResidentData = false,
+            DataRuns = new (long, long)[] { (208, -1), (5, 4781173) },
+        };
+
+        var clusters = MftDeletedCollector.ToFact("crossplatform.deletedfiles", rec).Fields["content_clusters"];
+
+        Assert.Equal("sparse x208; LCN 4781173 x5", clusters);
+        Assert.DoesNotContain("-1", clusters);
+    }
+
     /// <summary>
     /// The run-header nibbles are 0-15, but only 0-8 fit a long. Above 8 the decoder's shifts mask
     /// their counts: `(long)b &lt;&lt; 64` wraps to a shift of 0 and corrupts the low byte, and the

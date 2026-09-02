@@ -295,7 +295,9 @@ internal static class MftDeletedCollector
     /// chain that reaches it is malformed or hostile.</summary>
     private const int MaxParentDepth = 256;
 
-    private static Fact ToFact(string moduleId, MftRecord rec) =>
+    /// <summary>internal (not private) so the sparse-run rendering is unit-testable without a live
+    /// Windows volume — the same reason <see cref="Windows.MftTimelineCollector.ToFact"/> is.</summary>
+    internal static Fact ToFact(string moduleId, MftRecord rec) =>
         new(moduleId, Sub, FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
@@ -318,9 +320,18 @@ internal static class MftDeletedCollector
                     : null,
                 // Non-resident: the cluster list where the body lives — recoverable until overwritten.
                 // Extraction (reading these clusters) is deferred to carving, Gateway #12.
-                ["data_runs"] = rec.ResidentData || rec.DataRuns.Count == 0
+                //
+                // A SPARSE run is written as "sparse", never as its internal sentinel. DecodeDataRuns
+                // marks a hole with StartLcn = -1, and that -1 used to be printed straight into this
+                // column: 60 of the 435 rows carrying runs on the measured Windows 11 host read
+                // "LCN -1 x208", which states an address no carver can read and implies 208 clusters of
+                // recoverable content for a body that was never allocated at all. Same class of defect
+                // as the ext4 all-ones sentinel the Linux pass fixed — an internal marker escaping into
+                // a column an examiner acts on.
+                ["content_clusters"] = rec.ResidentData || rec.DataRuns.Count == 0
                     ? null
-                    : string.Join("; ", rec.DataRuns.Select(r => $"LCN {r.StartLcn} x{r.LengthClusters}")),
+                    : string.Join("; ", rec.DataRuns.Select(r =>
+                        r.StartLcn < 0 ? $"sparse x{r.LengthClusters}" : $"LCN {r.StartLcn} x{r.LengthClusters}")),
             });
 
     // ---- pure FILE-record parser (no I/O — the tested core) -------------------------------------
