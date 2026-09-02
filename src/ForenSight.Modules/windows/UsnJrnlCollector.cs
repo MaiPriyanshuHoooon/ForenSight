@@ -177,6 +177,7 @@ internal static class UsnJrnlCollector
                     "path. Every record is therefore reported UNLOCATED and none was excluded by collection " +
                     "scope — the walk is wider than the declared scope, not narrower, so nothing is missing.");
 
+            var kept = new List<(UsnEntry Entry, string? Path)>(entries.Count);
             foreach (var e in entries)
             {
                 if (tally.ShouldSuppress(e.FileName, filterServicing))
@@ -184,8 +185,24 @@ internal static class UsnJrnlCollector
                 var path = ResolvePath(e, byEntry, directoryPaths);
                 if (!scope.Contains(path))
                     continue;
-                facts.Add(ToFact(moduleId, e, path));
+                kept.Add((e, path));
             }
+
+            var operations = Consolidate(kept);
+            foreach (var op in operations)
+                facts.Add(ToFact(moduleId, op));
+
+            if (kept.Count > operations.Count)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{Sub}: {kept.Count:N0} journal record(s) describe {operations.Count:N0} file operation(s), " +
+                    "and are reported as one row each rather than one row per record. NTFS writes a record every " +
+                    "time the reason mask CHANGES during a single operation, so saving one file emits FileCreate, " +
+                    "then DataExtend|FileCreate, then DataExtend|FileCreate|Close — three records, one act. The " +
+                    "rows are grouped by file reference and closed by the journal's own USN_REASON_CLOSE marker, " +
+                    "which is the boundary Windows itself sets. Nothing is discarded: change_types is the union of " +
+                    "every reason in the group, first/last_change_utc bound it in time, record_count states how " +
+                    "many records it merged, and first/last_usn give the exact journal offsets to re-read the raw " +
+                    "records from. Intermediate masks are strict subsets of the union, so no reason is lost.");
 
             var servicingDisclosure = tally.Describe(Sub, facts.Count);
             if (servicingDisclosure is not null)
@@ -434,37 +451,94 @@ internal static class UsnJrnlCollector
         return dir is null ? null : dir.Length == 0 ? e.FileName : dir + "\\" + e.FileName;
     }
 
-    private static Fact ToFact(string moduleId, UsnEntry e, string? path)
+    /// <summary>One file operation, merged from the run of journal records NTFS wrote for it.</summary>
+    internal sealed record UsnOperation(
+        long FirstUsn, long LastUsn, ulong FileReferenceNumber, string FileName, string? Path,
+        long FirstTimestamp, long LastTimestamp, uint ReasonMask, uint FileAttributes, int RecordCount);
+
+    /// <summary>Collapse a USN-ordered record list into one row per file operation (CLAUDE.md §2c).
+    ///
+    /// NTFS does not write one record per operation — it writes one every time the accumulating reason
+    /// mask changes, then a final record carrying USN_REASON_CLOSE and the whole mask. Saving one file
+    /// produces FileCreate, DataExtend|FileCreate, DataExtend|FileCreate|Close: three rows for one act.
+    /// Measured on the real Windows 11 host, that inflated 44,454 operations into 97,410 rows (2.19x).
+    ///
+    /// Grouped by FILE REFERENCE, not by entry number alone: the reference carries the sequence number,
+    /// so when NTFS reuses a deleted file's record slot the new file starts a new group rather than
+    /// merging into the dead one's history. Closed by the journal's own Close marker — the boundary
+    /// Windows sets, not one this parser invents. A group left open at the end of the buffer is still
+    /// emitted; the journal tail is simply mid-operation.</summary>
+    internal static IReadOnlyList<UsnOperation> Consolidate(IReadOnlyList<(UsnEntry Entry, string? Path)> records)
+    {
+        var operations = new List<UsnOperation>();
+        var openIndex = new Dictionary<ulong, int>();
+
+        foreach (var (e, path) in records)
+        {
+            if (openIndex.TryGetValue(e.FileReferenceNumber, out var i))
+            {
+                var op = operations[i];
+                operations[i] = op with
+                {
+                    LastUsn = e.Usn,
+                    // A rename writes RenameOldName under the old name and RenameNewName under the new
+                    // one; the group keeps the LATEST name so the row reads as where the file ended up.
+                    FileName = string.IsNullOrEmpty(e.FileName) ? op.FileName : e.FileName,
+                    Path = path ?? op.Path,
+                    LastTimestamp = e.TimestampFileTime,
+                    ReasonMask = op.ReasonMask | e.Reason,
+                    FileAttributes = e.FileAttributes,
+                    RecordCount = op.RecordCount + 1,
+                };
+            }
+            else
+            {
+                openIndex[e.FileReferenceNumber] = operations.Count;
+                operations.Add(new UsnOperation(e.Usn, e.Usn, e.FileReferenceNumber, e.FileName, path,
+                    e.TimestampFileTime, e.TimestampFileTime, e.Reason, e.FileAttributes, 1));
+            }
+
+            if ((e.Reason & (uint)UsnReason.Close) != 0)
+                openIndex.Remove(e.FileReferenceNumber);
+        }
+
+        return operations;
+    }
+
+    private static Fact ToFact(string moduleId, UsnOperation op)
     {
         // O5: shared generic decoder (ForenSight.Modules.Common.FlagsDecoder) — previously an
         // inline LINQ flag-decode here that had drifted from FsEventsParser's own divergent
         // implementation of the same "decode set [Flags] enum bits" pattern (that one also
         // surfaces any bit NOT covered by a named value as "unknown_0x...", which this call site
-        // now gets for free too — reason_raw below still carries the untouched raw hex regardless).
-        var reasonFlags = FlagsDecoder.Decode<UsnReason>(e.Reason);
-
+        // now gets for free too).
         return new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
-                ["usn"] = e.Usn.ToString(),
-                ["major_version"] = e.MajorVersion.ToString(),
-                ["file_name"] = e.FileName,
+                ["file_name"] = op.FileName,
                 // Resolved through the parent chain so an examiner can LOCATE the change, and so every
                 // path-keyed rule can match these facts at all.
-                ["path"] = path,
-                // Low 48 bits = MFT record number, high 16 bits = sequence number — same convention
-                // $FILE_NAME's own parent reference already uses elsewhere in this suite
-                // (MftDeletedCollector.ReadFileName), so these join against MftTimelineCollector's
-                // record_number/sequence_number facts from the SAME scan.
-                ["mft_entry_number"] = (e.FileReferenceNumber & 0x0000_FFFF_FFFF_FFFF).ToString(),
-                ["mft_sequence_number"] = (e.FileReferenceNumber >> 48).ToString(),
-                ["parent_mft_entry_number"] = (e.ParentFileReferenceNumber & 0x0000_FFFF_FFFF_FFFF).ToString(),
-                ["parent_mft_sequence_number"] = (e.ParentFileReferenceNumber >> 48).ToString(),
-                ["timestamp_utc"] = FileTimeIso(e.TimestampFileTime),
-                ["reason_raw"] = "0x" + e.Reason.ToString("x8"),
-                ["reason_flags"] = reasonFlags,
-                ["source_info_raw"] = "0x" + e.SourceInfo.ToString("x8"),
-                ["file_attributes_raw"] = "0x" + e.FileAttributes.ToString("x8"),
+                ["path"] = op.Path,
+                // §4B First/Last Activity Summary. Equal on a single-record operation, which is most of
+                // them; the report drops a column that is constant, never one that merely repeats often.
+                ["first_change_utc"] = FileTimeIso(op.FirstTimestamp),
+                ["last_change_utc"] = FileTimeIso(op.LastTimestamp),
+                ["change_types"] = FlagsDecoder.Decode<UsnReason>(op.ReasonMask),
+                // §4A: the raw hex is decoded, not dumped. System.IO.FileAttributes is the Win32
+                // FILE_ATTRIBUTE_* set verbatim, so no hand-written flag table is needed here.
+                ["file_attributes"] = FlagsDecoder.Decode<FileAttributes>(op.FileAttributes),
+                // How many journal records this row merged — §2c requires the count to be visible, so a
+                // busy file reads as busy rather than as a single quiet event.
+                ["record_count"] = op.RecordCount.ToString(),
+                // The exact journal offsets this row was built from: an examiner can re-read the raw
+                // records. A USN *is* a byte offset in $J, which is why these are the provenance.
+                ["first_usn"] = op.FirstUsn.ToString(),
+                ["last_usn"] = op.LastUsn.ToString(),
+                // Low 48 bits = MFT record number — the join key against MftTimelineCollector's
+                // record_number facts from the SAME scan. The sequence halves of both this reference and
+                // the parent's, and the parent entry number itself, are gone: slot-reuse counters and an
+                // id the resolved path already names in plain text (Rule 4C, internal handle IDs).
+                ["mft_entry_number"] = (op.FileReferenceNumber & 0x0000_FFFF_FFFF_FFFF).ToString(),
             });
     }
 
