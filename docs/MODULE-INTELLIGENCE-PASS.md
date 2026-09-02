@@ -38,6 +38,42 @@ families. A genuinely new artifact family still needs its gateway.
 
 ---
 
+## Baseline measurement — real Linux host
+
+`vm-results/linux/full-lab-sweep-report.html` (Ubuntu arm64 VM, Lab sweep, 2026-08-17) is the
+evidence base for Phase 1. **36,803 facts.** Volume by sub-artifact:
+
+| Facts | Sub-artifact | Read |
+|---:|---|---|
+| 10,312 | `analyzers.keywordhash` :: PII Hit | almost certainly hitting system files |
+| 5,000 | `linux.artifacts` :: Package History (dpkg/apt) | **pinned at its cap — truncated** |
+| 5,000 | `linux.artifacts.lab` :: System Journal (journald) | **pinned at its cap — truncated** |
+| 5,000 | `linux.artifacts.lab` :: System Log (syslog/messages) | **pinned at its cap — truncated** |
+| 3,557 | `crossplatform.deletedfiles` :: ext4 Journal (Deleted) | |
+| 2,522 | `linux.artifacts` :: Auth/Sudo Log | |
+| 2,442 | `linux.artifacts` :: Auth / Logons (journald) | |
+| 1,515 | `crossplatform.osmetrics` :: Installed Applications | the whole distro |
+
+Eight sub-artifacts carry **~90% of all facts**, and three of them hit their fact cap — the ambient
+noise is voluminous enough to crowd out real evidence before the cap is reached. Everything below
+~360 facts is plausibly signal already and is a lower priority for this pass.
+
+**`Installed Applications` audit (1,515 rows, all distro-shipped).** Sample: `3cpio`,
+`accountsservice`, `acl`, `adduser`, `adwaita-icon-theme`, `alsa-base` — Ubuntu base system, every
+one. Violations found:
+
+- `status` — **100% constant** (`install ok installed`). Rule 4C: drop.
+- `source` — **100% constant** (`/var/lib/dpkg/status`). Rule 4C: drop; it is already in the
+  footprint disclosure, which is where provenance belongs.
+- No install time at all. dpkg's `status` file carries none — but `/var/log/dpkg.log` does, and it
+  is *already collected* by `LinuxPackageHistoryCollector`.
+- No user-intent signal, though the OS maintains one: **`/var/lib/apt/extended_states`** records
+  `Auto-Installed: 1` for every package pulled in as a dependency. Packages *not* marked auto are
+  exactly the ones a human asked for (`apt-mark showmanual`). On a stock Ubuntu that is ~100-150
+  rows instead of 1,515.
+
+---
+
 ## Phase 1 — Linux
 
 ### `linux.artifacts` — Linux Live
