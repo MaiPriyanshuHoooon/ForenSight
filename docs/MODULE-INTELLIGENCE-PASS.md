@@ -161,4 +161,4 @@ What must be checked on a real Linux box, per change:
 
 | Module / sub-artifact | Change | Commit |
 |---|---|---|
-| `crossplatform.osmetrics` :: Installed Applications | Hard-excluded auto-installed packages with no desktop entry (1,515 → ~150 expected). Added `install_type` (User-installed / Pre-installed (launchable)) and `installed_on` from dpkg.log. Renamed `name` → `application`. Dropped `status` and `source`, both 100% constant. | *pending* |
+| `crossplatform.osmetrics` :: Installed Applications | Hard-excluded auto-installed packages with no desktop entry (1,515 → ~150 expected). Added `install_type` (User-installed / Pre-installed (launchable)) and `installed_on` from dpkg.log. Renamed `name` → `application`. Dropped `status` and `source`, both 100% constant. | `541aadf` |
