@@ -1,6 +1,6 @@
 # Handoff — forensic noise, collection scope, and the report bottleneck
 
-**Updated:** 2026-09-02 · **Base commit:** `9baabd6` · **Suite:** 1934/1934 green
+**Updated:** 2026-09-02 · **Base commit:** `3bff80e` · **Suite:** 1965/1965 green
 
 **Targets.** Windows 11 ARM64 VM `Priyanshu@172.16.247.128`, `C:\forensight\` (triage.exe, vm.lic,
 sidecar, seeded). Ubuntu 26.04 ARM64 VM `priyanshu@172.16.247.129`, `~/triage-new`,
@@ -170,18 +170,96 @@ measurement, not on principle.
 Whichever is chosen, §7.2's condition is binding: **enumerate the walked roots in the report**, as the
 actual list, not a summary.
 
-### 3.2 Linux `containers.lab` and Linux live
+### 3.2 Linux `containers.lab` — MEASURED, and it needs an operator decision
+
+Measured on the live VM 2026-09-02: **every one of the 21,414 `Docker Container Log` facts is
+synthetic** — `LOGLINE-<n> padding…` ×20,001 from `fs-bigLog` and `heartbeat` ×1,411 from `fs-running`.
+The host holds no real container log data, so no content rule can be tuned or validated on it.
+
+The axis does not transfer, and the reason is structural: every dismissal rule shipped so far keys on a
+field the record itself carries (event ID, `_COMM`, syslog producer, vendor file identity). A Docker log
+line is `{"log":"<arbitrary string>","stream":…,"time":…}` — no producer, no meaningful severity.
+`heartbeat` and `POST /admin/upload.php 200` are structurally identical.
+
+**The blocker:** Gateway #21 §7 **Q1 was approved as "Lab = full logs"**. Narrowing it is a reversal, not
+a fix, and capping also removes *search* coverage — the keyword/PII/IoC analyzers run over collected
+facts, so a capped log means the ENGINE never sees the body, and nothing else reaches
+`/var/lib/docker`. Written up with three options and a recommendation in
+`docs/gateways/linux-container-log-volume-amendment.md`. **No code written; awaiting the operator.**
+
+### 3.2b Linux live
 
 Not yet examined. From the 2026-08-31 sweep: `Docker Container Log` was 21,359 facts (5,001 carried),
 `Podman Layer Content` 1,473, `File Hash` 1,344. Container stdout/stderr is application output with no
 inherent structure, so the actor-action test does not transfer cleanly — decide the axis before
 coding. `linux.containers` (live) had `Docker Container Log` 1,000 and `Podman Upper Layer` 144.
 
-### 3.3 macOS
+### 3.3 macOS — EXAMINED 2026-09-02 on the real host. No noise crisis; TWO REAL BUGS instead.
 
-Never examined for noise. Same treatment as Windows and Linux, on the same actor-action axis.
+Full `-m all --lab` run on the Mac (unelevated): **32,885 facts**, against Windows' 96,907 and Linux's
+82,434. The big buckets are Browsing History 7,508, App Usage 5,926, OS Install Log 5,000 — genuine
+user activity, not chatter. **macOS does not need the Windows/Linux treatment.** What it needed was two
+defects that only real output could show:
 
-### 3.4 Remaining PII precision
+**BUG 1 — `OS Install Log` kept the OLDEST entries at its cap (`ed0c158`, fixed and re-verified).**
+`/var/log/install.log` on the host is 42 MB / 271,998 lines running to 2026-09-02. The collector reads
+the last 5 MB, then stopped at `MaxInstallLogFacts = 5,000` — reading FORWARD, so it kept the front of
+the tail. Measured: it reported install history **2026-07-06 → 2026-07-17** while the log ran to
+**2026-09-02**. The most recent six and a half weeks of installs were silently absent, which on an
+on-scene triage is precisely the part that matters. After the fix, verified on the same host:
+**2026-08-22 → 2026-09-02**, with the drop disclosed ("the OLDEST 23,794 were dropped … truncated at
+its START"). `LinuxSyslogCollector` already had this right and was the model.
+
+**BUG 2 — `MacShellHistoryCollector` had the same shape (`3bff80e`).** `.Take(MaxLinesPerFile)` over an
+append-ordered history file keeps the oldest 50,000 commands. Latent on this host (1,128 facts) but the
+identical defect, on the highest-value actor artifact there is. Now `.TakeLast`.
+
+Swept every other capped walk for the shape. `MacOsMetricsCollector`'s login cap is correct (`last`
+emits newest-first), `LinuxSyslogCollector` and the journald walk are correct, and the NTFS walks were
+already tail-read. These two were the only ones.
+
+**Verified healthy while there:** `FsEventsCollector` correctly targets
+`/System/Volumes/Data/.fseventsd` (the `806e86d` fix) and discloses the TCC/elevation refusal by name.
+
+**Left alone deliberately:** `Persistence (On-Disk Catalog)` is 878 of 928 facts under
+`/System/Library` — Apple's own sealed, signed System volume, the macOS analog of Windows servicing
+artifacts. Suppressing it is tempting and was NOT done: Gateway #15 §1.2 explicitly asked for the full
+launchd surface, and the honest version of the rule (§6.3 constraint 1 — key on what it provably IS)
+would have to verify the seal is actually enabled, which needs `csrutil` — a child process Gateway #15
+modules are barred from spawning. At 2.8% of the macOS fact count it is not worth a gateway amendment
+yet. Reconsider if a macOS host ever shows a volume problem.
+
+### 3.4 PII precision — MEASURED, FIXED and RE-VERIFIED (`c363b50`)
+
+The handoff said "measure before changing anything". Measured, and it was not what the wording
+suggested. **5,889 of the 5,905 `pii:IpAddress` findings were the SAME value** — `172.16.247.1`, the
+examiner's own SSH client — recurring once per sshd/sudo/logind journal record. **Five distinct IP
+values produced 5,905 findings.** So the answer to "is a source IP evidence or noise" is: it is
+evidence, and it was being reported 1,181 times over.
+
+Fixed in the analyzer, not by suppressing anything: **one finding per distinct value per place it was
+found** (kind + value + module + sub-artifact + path + field), carrying an `occurrenceCount`. A value
+seen somewhere else still gets its own finding, because that is a different fact about the evidence.
+The count is omitted entirely when something occurred once, so its presence always means "this
+repeated".
+
+This is not a dismissal rule and meets no §6.3 test, because nothing is dismissed. It matters
+specifically because PII findings are Medium/High + `ThreatAnomaly` and therefore **cap-exempt** (§3.5)
+— those 5,905 rows could not be trimmed by any downstream control, and they bury the genuine hit.
+
+Re-verified on both real hosts:
+
+| Host | PII Hit before | after | Total facts |
+|---|---:|---:|---|
+| Ubuntu 26.04 VM | 5,914 | **27** | 82,434 → 77,003 |
+| macOS (this host) | 630 | **252** | 32,885 → 32,541 |
+
+Every distinct value survived. The journald IP now reads as
+`172.16.247.1 ×1,296 | System Journal (journald) / message` — strictly more information than 1,296
+identical rows. Note it still appears once per journal FILE, which is intended: a different source file
+is a different place.
+
+### 3.4b Remaining PII precision
 
 `pii:IpAddress` is now the dominant hit kind on Linux (5,857 of 5,857 PII hits). Most come from
 `Auth / Logons` and `sshd-session` journald records, where a source IP **is** the evidence — so this
