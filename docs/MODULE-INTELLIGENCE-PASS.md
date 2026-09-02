@@ -56,7 +56,9 @@ evidence base for Phase 1. **36,803 facts.** Volume by sub-artifact:
 | 3,557 | `crossplatform.deletedfiles` :: ext4 Journal (Deleted) | |
 | 2,522 | `linux.artifacts` :: Auth/Sudo Log | |
 | 2,442 | `linux.artifacts` :: Auth / Logons (journald) | |
-| 1,515 | `linux.artifacts` :: Auth/Logons + Auth/Sudo Log | Fixed the sudo classifier (journald omits the `sudo:` prefix auth.log carries, so 4,133 records classified as nothing). auth.log is skipped entirely when journald yields auth events — same events, second format. Machine-generated PAM session pairs (cron/atd/systemd-user/logind-manager/sudo) and session-teardown chatter dropped. 22,152 → 5,837; unparsed 5,923 → 56. | `357e250` |
+| 1,515 | `linux.artifacts.lab` :: Audit Log (auditd) | One act, one row: keyed on the instant rather than auditd's serial (a fresh serial per sub-record split each login three ways), with a second pass regrouping login/logout steps by process+session. PROCTITLE hex decoded to `command_line`, uid resolved to an account, plain-language columns. Fixed `res=success'` — auditd's `msg='…'` wrapper left a trailing quote so **every** outcome was null. 15,705 → 8,526. | `3232c1f` |
+| `linux.artifacts` :: Auth / Logons — sudo aggregation | The PAM triplet (`session opened` → `COMMAND=` → `session closed`) collapses into the command row with `session_state` and `elevated_to`. Keyed on pid, NOT user: the command line names the invoking user and the session pair the target, so the user key merged 156 rows instead of 1,379. Same-instant siblings merged too. 16,068 → 5,918. | `3232c1f` |
+| `linux.artifacts` :: Auth/Logons + Auth/Sudo Log | Fixed the sudo classifier (journald omits the `sudo:` prefix auth.log carries, so 4,133 records classified as nothing). auth.log is skipped entirely when journald yields auth events — same events, second format. Machine-generated PAM session pairs (cron/atd/systemd-user/logind-manager/sudo) and session-teardown chatter dropped. 22,152 → 5,837; unparsed 5,923 → 56. | `357e250` |
 | `linux.artifacts.lab` :: System Journal + System Log | Auth records delegated to the Live sibling (84% were byte-identical). Message-level rules: cron PAM pairs, snapd Go traces, container `level=info` lifecycle, and logger lines without an integrity-anomaly word. Columns pruned; `user_account` resolved from uid. 18,489 → 1,054. | `357e250` |
 | `crossplatform.osmetrics` :: Installed Applications | the whole distro |
 
@@ -265,6 +267,24 @@ Two of these are already handled since this report was captured: `publisher` was
 - `sourceRecoveredFrom` is **100% empty** → drop.
 - `checksumValid` is `False` on 10,308 of 10,312 — correct per the UI.md rule that promotion needs a
   checksum, but it confirms almost everything here is an unvalidated shape match.
+
+## Event-inflation survey — Linux (2026-09-03)
+
+Every Linux sub-artifact with 20+ rows was checked for CLAUDE.md §2c inflation: rows sharing a
+timestamp (plus a process/path where the schema has one) that are steps of a single act.
+
+**Defects found and fixed:** `Audit Log (auditd)` and `Auth / Logons (journald)` — see Completed.
+
+**Flagged by the heuristic, cleared by judgment** — the rule asks whether an investigator would call
+it one event or several, and here the answer is several:
+
+- `ext4 Journal (Deleted)` — 64 rows at one instant, but **64 distinct inodes**: a real bulk delete
+  (`rm -rf`), not one act logged 64 times. Merging would destroy per-file evidence. *(Separate
+  quality issue for its own pass: 44 of those 64 carry no filename.)*
+- `Shell Command History` — 11 distinct commands across zsh and bash. The apparent timestamp
+  collision is `.bash_history` carrying **no timestamps at all**, not repeated records of one act.
+
+**No other Linux sub-artifact shows the pattern.** Re-run this survey per OS before closing a phase.
 
 ## Real-host verification
 
