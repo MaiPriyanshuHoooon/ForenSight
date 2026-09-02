@@ -600,14 +600,18 @@ public sealed class LinuxArtifactsLabTests
 
         var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
 
+        // Plain-language column names, and one consolidated row per event (CLAUDE.md §2c/§4A):
+        // audit_type -> event_type, comm -> process_name, exe -> executable, success -> outcome.
         var f = Assert.Single(facts);
-        Assert.Equal("SYSCALL", f.Fields["audit_type"]);
+        Assert.Equal("SYSCALL", f.Fields["event_type"]);
         Assert.Equal("456", f.Fields["event_id"]);
-        Assert.Equal("bash", f.Fields["comm"]);
-        Assert.Equal("/bin/bash", f.Fields["exe"]);
+        Assert.Equal("bash", f.Fields["process_name"]);
+        Assert.Equal("/bin/bash", f.Fields["executable"]);
         Assert.Equal("rootkit_check", f.Fields["audit_key"]);
-        Assert.Equal("yes", f.Fields["success"]);
+        Assert.Equal("Success", f.Fields["outcome"]);
         Assert.Equal("100", f.Fields["pid"]);
+        Assert.Equal("1000", f.Fields["login_uid"]);
+        Assert.Equal("1", f.Fields["record_count"]);
         Assert.NotNull(f.Fields["timestamp_utc"]);
     }
 

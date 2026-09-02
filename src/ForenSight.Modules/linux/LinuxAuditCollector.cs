@@ -10,13 +10,22 @@ namespace ForenSight.Modules.Linux;
 /// <c>type=TYPE msg=audit(unixtime.msec:serial): key1=val1 key2="val 2" ...</c> line format — not a
 /// binary format at all, comparable difficulty to phase-3a's auth.log parsing.
 ///
-/// Multiple lines commonly share the same <c>msg=audit(...)</c> event id (SYSCALL/CWD/PATH/
-/// PROCTITLE records for one syscall event) — this collector emits one fact PER LINE with that
-/// shared event id preserved as a field; correlating sibling records into one logical event is left
-/// to a future analyzer (§6.1 — collectors emit facts, they don't correlate/score). A line that
-/// doesn't match the expected <c>type=...msg=audit(...)</c> shape still keeps its sanitized
-/// <c>raw_line</c> with a null <c>audit_type</c>, same "never drop, degrade the structured fields"
-/// posture as auth.log/syslog.
+/// auditd decomposes ONE act into several atomic records that share an event id: a syscall writes
+/// SYSCALL + PROCTITLE (+ CWD/PATH/EXECVE/AVC), a login writes USER_ACCT + CRED_ACQ + LOGIN +
+/// USER_START. Emitting one fact per line inflated a single act into 7-10 rows — 15,705 records for
+/// 10,510 real events on the measured host, with apparmor profile loads alone contributing 42
+/// records under one id. Per CLAUDE.md §2c this collector now emits ONE consolidated row per event,
+/// synthesising who did it, what executed, in what context and whether it succeeded, and carrying
+/// every original raw_line so the full evidentiary record survives.
+///
+/// Correlation is on (timestamp, serial), NEVER the serial alone: auditd's serial resets and
+/// collides across timestamps, so keying on it would merge unrelated events.
+///
+/// This is assembly of one artifact's own sub-records into the record it describes — not
+/// correlation across artifacts, which remains the analyzer layer's job (§6.1). A line that doesn't
+/// match the expected <c>type=...msg=audit(...)</c> shape still keeps its sanitized <c>raw_line</c>
+/// with a null <c>audit_type</c>, same "never drop, degrade the structured fields" posture as
+/// auth.log/syslog.
 /// </summary>
 internal static class LinuxAuditCollector
 {
@@ -49,12 +58,21 @@ internal static class LinuxAuditCollector
         return lines is null ? Array.Empty<Fact>() : ParseLines(moduleId, lines, path);
     }
 
+    /// <summary>One parsed audit line, before sibling records are merged into their event.</summary>
+    private sealed record AuditRecord(
+        string Type, string EventKey, string? Timestamp, string EventId,
+        Dictionary<string, string> Fields, string RawLine);
+
     /// <summary>Pure line-parsing logic (no I/O) — unit-testable against synthetic audit.log text
     /// (SYSCALL-style lines with quoted and bare values) plus a malformed line (still preserved as a
     /// raw_line-only fact with a null audit_type).</summary>
     internal static IReadOnlyList<Fact> ParseLines(string moduleId, IEnumerable<string> lines, string path)
     {
         var facts = new List<Fact>();
+        // Insertion-ordered so events appear in the order the log recorded them.
+        var events = new Dictionary<string, List<AuditRecord>>(StringComparer.Ordinal);
+        var order = new List<string>();
+
         foreach (var raw in lines)
         {
             if (raw.Length == 0)
@@ -71,6 +89,8 @@ internal static class LinuxAuditCollector
 
             if (!m.Success)
             {
+                // Unparseable lines are never merged into anything — there is no event id to merge
+                // them ON, and guessing one would attach a line to an event it may not belong to.
                 facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
@@ -99,6 +119,11 @@ internal static class LinuxAuditCollector
                     var val = kv.Groups[2].Value;
                     if (val.Length >= 2 && val[0] == '"' && val[^1] == '"')
                         val = val[1..^1];
+                    // USER_* records wrap their payload in msg='...', so the LAST field on the line
+                    // carries the closing apostrophe into its value -- "res=success'" never matched
+                    // the outcome map and every login reported no outcome at all.
+                    else if (val.Length > 1 && val[^1] == '\'')
+                        val = val[..^1];
                     fields.TryAdd(kv.Groups[1].Value, val);
                 }
             }
@@ -107,35 +132,239 @@ internal static class LinuxAuditCollector
                 // Keep the already-matched header (audit_type/event_id/timestamp) — only the
                 // key=value field extraction is abandoned for this one line.
             }
-            fields.TryGetValue("comm", out var comm);
-            fields.TryGetValue("exe", out var exe);
-            fields.TryGetValue("key", out var auditKey);
-            fields.TryGetValue("success", out var success);
-            fields.TryGetValue("syscall", out var syscall);
-            fields.TryGetValue("pid", out var pid);
-            fields.TryGetValue("uid", out var uid);
-            fields.TryGetValue("auid", out var auid);
-            fields.TryGetValue("ses", out var ses);
 
-            facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
-                new Dictionary<string, string?>
-                {
-                    ["audit_type"] = auditType,
-                    ["event_id"] = eventId,
-                    ["timestamp_utc"] = timestamp,
-                    ["comm"] = EncryptionScan.Sanitize(comm),
-                    ["exe"] = EncryptionScan.Sanitize(exe),
-                    ["audit_key"] = EncryptionScan.Sanitize(auditKey),
-                    ["success"] = success,
-                    ["syscall"] = syscall,
-                    ["pid"] = pid,
-                    ["uid"] = uid,
-                    ["auid"] = auid,
-                    ["session_id"] = ses,
-                    ["raw_line"] = line,
-                    ["source_file"] = path,
-                }));
+            // Keyed on the INSTANT, not on auditd's serial. auditd spends a fresh serial on each
+            // sub-record of one act -- a login is USER_ACCT, CRED_ACQ and USER_START with three
+            // serials at the same millisecond -- so keying on the serial left one act spread across
+            // three rows.
+            //
+            // The pid is NOT part of the key: CWD and PROCTITLE carry no pid at all, and adding it
+            // would strand them away from the SYSCALL they describe. It is used further down only to
+            // split a group whose records name DIFFERENT processes, which is the rare case of two
+            // programs logging in the same millisecond.
+            var eventKey = $"{epochSec}.{epochMsec}";
+            if (!events.TryGetValue(eventKey, out var siblings))
+            {
+                siblings = new List<AuditRecord>();
+                events[eventKey] = siblings;
+                order.Add(eventKey);
+            }
+            siblings.Add(new AuditRecord(auditType, eventKey, timestamp, eventId, fields, line));
         }
+
+        // Split any instant whose records name different processes -- one millisecond can hold two
+        // programs, and they are two acts however close together they landed.
+        var separated = order.SelectMany(k => SplitByProcess(events[k]));
+
+        // Second pass: a LOGIN is several audit EVENTS, not several records of one event. auditd
+        // gives USER_ACCT, CRED_ACQ and USER_START their own serials milliseconds apart, so the
+        // event-id merge above cannot join them -- but they share the process and the session, and
+        // an investigator reading "evidence2 logged in" wants one row, not three.
+        foreach (var group in RegroupSessionEvents(separated))
+            facts.Add(ToConsolidatedFact(moduleId, group, path));
+
         return facts;
+    }
+
+    /// <summary>Records at one instant, split by the process they name. A record carrying NO pid
+    /// (CWD and PROCTITLE never do) belongs to whichever group is open when it arrives — it is a
+    /// continuation of the record it follows, which is exactly how auditd writes them.</summary>
+    private static IEnumerable<List<AuditRecord>> SplitByProcess(List<AuditRecord> records)
+    {
+        var groups = new List<List<AuditRecord>>();
+        string? currentPid = null;
+
+        foreach (var r in records)
+        {
+            var pid = r.Fields.GetValueOrDefault("pid");
+            if (groups.Count == 0 || (!string.IsNullOrEmpty(pid) && currentPid is not null && pid != currentPid))
+            {
+                groups.Add(new List<AuditRecord>());
+                currentPid = pid;
+            }
+            else if (!string.IsNullOrEmpty(pid))
+            {
+                currentPid = pid;
+            }
+            groups[^1].Add(r);
+        }
+        return groups;
+    }
+
+    /// <summary>Audit types that are steps of ONE login, and of one logout. Listed rather than
+    /// pattern-matched on the "USER_" prefix: USER_AVC and USER_ERR are not session lifecycle.</summary>
+    private static readonly Dictionary<string, string> SessionPhase = new(StringComparer.Ordinal)
+    {
+        ["USER_ACCT"] = "login", ["CRED_ACQ"] = "login", ["USER_START"] = "login",
+        ["LOGIN"] = "login", ["USER_LOGIN"] = "login", ["USER_AUTH"] = "login",
+        ["USER_END"] = "logout", ["CRED_DISP"] = "logout", ["USER_LOGOUT"] = "logout",
+    };
+
+    /// <summary>Unset auid/ses. auditd writes the u32 sentinel, and thousands of unrelated records
+    /// share it — grouping on it would merge the whole log into one row.</summary>
+    private const string UnsetId = "4294967295";
+
+    private static IEnumerable<List<AuditRecord>> RegroupSessionEvents(IEnumerable<List<AuditRecord>> events)
+    {
+        var pending = new Dictionary<string, List<AuditRecord>>(StringComparer.Ordinal);
+        var order = new List<string>();
+        var passthrough = new List<(int Index, List<AuditRecord> Group)>();
+        var emitted = new List<(int Index, List<AuditRecord> Group)>();
+        var index = 0;
+
+        foreach (var group in events)
+        {
+            var phase = group.Count == 1 ? SessionPhase.GetValueOrDefault(group[0].Type) : null;
+            var pid = group[0].Fields.GetValueOrDefault("pid");
+            var ses = group[0].Fields.GetValueOrDefault("ses");
+
+            // Only single-record session steps are regrouped, and only when the process AND session
+            // are both real: one pid in one session IS one login attempt.
+            if (phase is null || string.IsNullOrEmpty(pid) || string.IsNullOrEmpty(ses)
+                || ses == UnsetId || pid == UnsetId)
+            {
+                passthrough.Add((index++, group));
+                continue;
+            }
+
+            var key = $"{phase}|{pid}|{ses}";
+            if (!pending.TryGetValue(key, out var bucket))
+            {
+                pending[key] = bucket = new List<AuditRecord>();
+                order.Add(key);
+                emitted.Add((index++, bucket));
+            }
+            bucket.Add(group[0]);
+        }
+
+        // Restore log order across both kinds.
+        return passthrough.Concat(emitted).OrderBy(x => x.Index).Select(x => x.Group);
+    }
+
+    /// <summary>
+    /// One act, one row. Reads each field from whichever sibling record carries it — auditd spreads
+    /// the answer across its sub-records, so `exe` may be on SYSCALL while the account is on
+    /// USER_ACCT and the command line is hex on PROCTITLE.
+    /// </summary>
+    private static Fact ToConsolidatedFact(string moduleId, List<AuditRecord> records, string path)
+    {
+        // First non-empty value for a key, across the event's records in log order.
+        string? Pick(string name)
+        {
+            foreach (var r in records)
+                if (r.Fields.TryGetValue(name, out var v) && !string.IsNullOrEmpty(v) && v != "?" && v != "(null)")
+                    return v;
+            return null;
+        }
+
+        var first = records[0];
+        // auid is the LOGIN uid -- the human behind the act, preserved across su/sudo, which is
+        // exactly what an investigator wants and what `uid` loses. acct is what USER_* records name.
+        var auid = Pick("auid");
+        var uid = Pick("uid");
+        var account = Pick("acct") ?? ResolveAccount(auid) ?? ResolveAccount(uid);
+
+        // res=success/failed on USER_* records; success=yes/no on SYSCALL. One plain-language column.
+        // res= is spelled success/failed on USER_* records and 1/0 on CONFIG_CHANGE; success= is
+        // yes/no on SYSCALL. Each candidate is tried until one is RECOGNISED -- taking the first
+        // present instead meant a CONFIG_CHANGE's "res=1" shadowed the SYSCALL's "success=yes" in
+        // the same event and the row reported no outcome at all.
+        var outcome = Outcome(Pick("res")) ?? Outcome(Pick("success"));
+
+        var types = records.Select(r => r.Type).Distinct(StringComparer.Ordinal).ToList();
+
+        return new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["timestamp_utc"] = first.Timestamp,
+                ["event_id"] = string.Join(", ", records.Select(r => r.EventId).Distinct(StringComparer.Ordinal)),
+                // What the event WAS, in one label. A regrouped login reads "login", not whichever
+                // of USER_ACCT/CRED_ACQ/USER_START happened to be logged first.
+                ["event_type"] = types.Count > 1 && SessionPhase.TryGetValue(types[0], out var phase)
+                    ? phase
+                    : types[0],
+                ["user_account"] = EncryptionScan.Sanitize(account),
+                ["executable"] = EncryptionScan.Sanitize(Pick("exe")),
+                // PROCTITLE carries the full argv, hex-encoded and NUL-separated. Undecoded it is an
+                // unreadable blob in its own row; decoded and merged here it is the command that ran.
+                ["command_line"] = EncryptionScan.Sanitize(DecodeProctitle(Pick("proctitle"))),
+                ["process_name"] = EncryptionScan.Sanitize(Pick("comm")),
+                ["outcome"] = outcome,
+                ["working_directory"] = EncryptionScan.Sanitize(Pick("cwd")),
+                ["file_path"] = EncryptionScan.Sanitize(Pick("name")),
+                ["terminal"] = EncryptionScan.Sanitize(Pick("terminal") ?? Pick("tty")),
+                ["remote_addr"] = EncryptionScan.Sanitize(Pick("addr")),
+                ["audit_key"] = EncryptionScan.Sanitize(Pick("key")),
+                ["syscall"] = Pick("syscall"),
+                ["pid"] = Pick("pid"),
+                ["login_uid"] = auid,
+                ["session_id"] = Pick("ses"),
+                // The audit sub-records this row was assembled from, and how many there were --
+                // the reader can see the merge happened and reconcile it against raw_lines.
+                ["record_types"] = string.Join(", ", types),
+                ["record_count"] = records.Count.ToString(),
+                // 100% of the evidentiary record: every original line, in log order. The field keeps
+                // its ORIGINAL name -- renaming it to raw_lines silently emptied the column every
+                // consumer reads, which is a schema break dressed up as a plural.
+                ["raw_line"] = string.Join("\n", records.Select(r => r.RawLine)),
+                ["source_file"] = path,
+            });
+    }
+
+    private static string? Outcome(string? value) => value switch
+    {
+        "success" or "yes" or "1" => "Success",
+        "failed" or "no" or "0" => "Failed",
+        _ => null,
+    };
+
+    /// <summary>auditd hex-encodes proctitle whenever the command line contains a space or quote,
+    /// and NUL-separates its arguments. An unencoded one is passed through unchanged.</summary>
+    internal static string? DecodeProctitle(string? proctitle)
+    {
+        if (string.IsNullOrEmpty(proctitle))
+            return null;
+        // Odd length or a non-hex character means it is already plain text.
+        if (proctitle.Length % 2 != 0 || !proctitle.All(Uri.IsHexDigit))
+            return proctitle;
+
+        try
+        {
+            var bytes = Convert.FromHexString(proctitle);
+            // argv is NUL-separated; a trailing NUL would leave a dangling space.
+            return System.Text.Encoding.UTF8.GetString(bytes).Replace('\0', ' ').TrimEnd();
+        }
+        catch (FormatException)
+        {
+            return proctitle;
+        }
+    }
+
+    /// <summary>uid -> account name from /etc/passwd (CLAUDE.md §4B User Context). Cached for the
+    /// scan; an unknown uid returns null rather than a guess.</summary>
+    private static Dictionary<string, string>? _accounts;
+
+    private static string? ResolveAccount(string? uid)
+    {
+        if (string.IsNullOrEmpty(uid))
+            return null;
+        _accounts ??= LoadAccounts();
+        return _accounts.GetValueOrDefault(uid);
+    }
+
+    private static Dictionary<string, string> LoadAccounts()
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var line in File.ReadLines("/etc/passwd"))
+            {
+                var f = line.Split(':');
+                if (f.Length >= 3 && f[0].Length > 0 && f[2].Length > 0)
+                    map[f[2]] = f[0];
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* stay unresolved */ }
+        return map;
     }
 }

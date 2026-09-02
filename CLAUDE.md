@@ -164,6 +164,33 @@ denylist of package names, which rots and is distro-specific.
 Apply the same quality of reasoning to every sub-module: ask what an investigator would actually
 use from *this* artifact, and exclude what is unrelated to that question.
 
+### 2c. Aggregate multi-record events — never inflate one act into many rows
+
+**One thing a person did is ONE row.** Many artifact formats decompose a single act into several
+atomic sub-records that share an id, a pid or a timestamp. Emitting one fact per sub-record inflates
+the count several times over, buries the act among its own bookkeeping, and makes two artifacts look
+busier than the machine actually was. This is artificial inflation, and it is a defect.
+
+Measured examples that drove this rule:
+
+- **auditd** writes `SYSCALL` + `PROCTITLE` (+ `CWD`, `PATH`, `EXECVE`, `AVC`) for one syscall, and
+  `USER_ACCT` + `CRED_ACQ` + `LOGIN` + `USER_START` for one login — 7-10 rows per act. They share
+  `msg=audit(<time>:<serial>)`. Correlate on **(timestamp, serial)**, never the serial alone: the
+  serial resets and collides across timestamps.
+- **sudo/PAM** writes `session opened` → `COMMAND=…` → `session closed` for one elevation, sharing
+  a pid within seconds. One row, with the command as the headline.
+
+**The rule:** when records share a correlating key (event id, pid + time window, session id), merge
+them into a single consolidated row that synthesises the fields an investigator wants — who, what
+executed, in what context, and whether it succeeded — and carry a `record_count` plus every original
+`raw_line` so **100% of the evidentiary record survives**. Decode sub-record payloads into the
+merged row rather than leaving them raw (auditd's `PROCTITLE` is a hex-encoded command line; decode
+it, per §4A).
+
+**Check for this in every module you touch.** If an artifact's rows share a key and describe steps
+of one act, aggregate them. Ask: *would an investigator call this one event or several?* If one,
+emit one row.
+
 ### 3. Module architectural requirements
 
 1. **Path exclusions by default.** Every file scanner, YARA module and carving routine takes default

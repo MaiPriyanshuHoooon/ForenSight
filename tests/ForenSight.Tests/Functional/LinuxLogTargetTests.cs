@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 using ForenSight.Modules.Linux;
 using Xunit;
 
@@ -117,7 +119,9 @@ public sealed class LinuxLogTargetTests
     [Theory]
     // machine-serviced sessions: the job or unit is the evidence, not the PAM pair around it.
     [InlineData("session_opened", "CRON", "pam_unix(cron:session): session opened for user root", false)]
-    [InlineData("session_closed", "sudo", "pam_unix(sudo:session): session closed for user root", false)]
+    // sudo's own pair is KEPT here on purpose -- AggregateSudoSessions merges it into the command
+    // row rather than discarding it, so the session lifecycle stays visible.
+    [InlineData("session_closed", "sudo", "pam_unix(sudo:session): session closed for user root", true)]
     [InlineData("session_opened", "systemd-logind", "New session 5 of user gdm with class 'manager'", false)]
     // a human logging in stays.
     [InlineData("session_opened", "sshd-session", "pam_unix(sshd:session): session opened for user priyanshu", true)]
@@ -163,5 +167,145 @@ public sealed class LinuxLogTargetTests
     public void A_sudo_line_is_classified_as_sudo_not_as_a_session()
         => Assert.Equal("sudo", LinuxAuthCollector.ClassifyAuthMessage(
             "priyanshu : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/bin/su - session opened for user root").EventType);
+
+
+    // ---- CLAUDE.md §2c event aggregation --------------------------------------------------------
+
+    /// <summary>auditd decomposes one syscall into SYSCALL + PROCTITLE (+ CWD/PATH). One act is one
+    /// row, with the hex proctitle decoded into the command line and every raw line preserved.</summary>
+    [Fact]
+    public void Auditd_sibling_records_collapse_into_one_row_per_event()
+    {
+        var lines = new[]
+        {
+            "type=SYSCALL msg=audit(1788204030.523:150): arch=c00000b7 syscall=59 success=yes exit=0 ppid=1 pid=1111 auid=1000 uid=0 ses=3 comm=\"apt\" exe=\"/usr/bin/apt\" key=\"exec\"",
+            "type=CWD msg=audit(1788204030.523:150): cwd=\"/home/priyanshu\"",
+            // "/usr/bin/apt\0install\0curl" hex-encoded, NUL-separated argv.
+            "type=PROCTITLE msg=audit(1788204030.523:150): proctitle=2F7573722F62696E2F61707400696E7374616C6C006375726C",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        var f = Assert.Single(facts).Fields;
+        Assert.Equal("150", f["event_id"]);
+        Assert.Equal("SYSCALL", f["event_type"]);
+        Assert.Equal("/usr/bin/apt", f["executable"]);
+        Assert.Equal("/usr/bin/apt install curl", f["command_line"]);
+        Assert.Equal("/home/priyanshu", f["working_directory"]);
+        Assert.Equal("Success", f["outcome"]);
+        Assert.Equal("3", f["session_id"]);
+        Assert.Equal("SYSCALL, CWD, PROCTITLE", f["record_types"]);
+        Assert.Equal("3", f["record_count"]);
+        // 100% of the evidentiary record survives the merge.
+        Assert.Equal(3, f["raw_line"]!.Split('\n').Length);
+    }
+
+    /// <summary>auditd's serial resets, so two unrelated events can carry the same one. Correlating
+    /// on the serial alone would merge a login into a syscall.</summary>
+    [Fact]
+    public void Auditd_events_sharing_a_serial_at_different_times_are_not_merged()
+    {
+        var lines = new[]
+        {
+            "type=SYSCALL msg=audit(1788204030.523:150): comm=\"apt\" success=yes",
+            "type=USER_ACCT msg=audit(1788209999.100:150): acct=\"priyanshu\" res=failed",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        Assert.Equal(2, facts.Count);
+        Assert.Equal("Success", facts[0].Fields["outcome"]);
+        Assert.Equal("Failed", facts[1].Fields["outcome"]);
+        Assert.Equal("priyanshu", facts[1].Fields["user_account"]);
+    }
+
+    /// <summary>A line that never parsed has no event id to merge on, so it stays its own row.</summary>
+    [Fact]
+    public void An_unparseable_audit_line_is_never_merged_into_an_event()
+    {
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab",
+            new[] { "this is not an audit line", "type=SYSCALL msg=audit(1788204030.523:150): comm=\"apt\"" },
+            "/var/log/audit/audit.log");
+
+        Assert.Equal(2, facts.Count);
+        Assert.Null(facts[0].Fields["audit_type"]);
+        Assert.Equal("this is not an audit line", facts[0].Fields["raw_line"]);
+    }
+
+    [Theory]
+    [InlineData("2F7573722F62696E2F61707400696E7374616C6C006375726C", "/usr/bin/apt install curl")]
+    [InlineData("/usr/bin/already-plain", "/usr/bin/already-plain")]  // not hex: passed through
+    [InlineData("ABC", "ABC")]                                        // odd length: not hex
+    [InlineData(null, null)]
+    public void Proctitle_hex_decodes_to_the_command_line(string? raw, string? expected)
+        => Assert.Equal(expected, LinuxAuditCollector.DecodeProctitle(raw));
+
+
+    /// <summary>sudo writes session opened -> COMMAND -> session closed for ONE elevation. The
+    /// command row survives carrying the lifecycle; the bookkeeping rows fold into it.</summary>
+    [Fact]
+    public void A_sudo_elevation_collapses_its_pam_triplet_into_the_command_row()
+    {
+        var facts = new List<ForenSight.Core.Fact>
+        {
+            SudoFact("session_opened", "priyanshu", "4242", "2026-09-02T10:00:00Z", "pam_unix(sudo:session): session opened"),
+            SudoFact("sudo", "priyanshu", "4242", "2026-09-02T10:00:00Z", "priyanshu : TTY=pts/0 ; COMMAND=/usr/bin/apt update"),
+            SudoFact("session_closed", "priyanshu", "4242", "2026-09-02T10:00:02Z", "pam_unix(sudo:session): session closed"),
+        };
+
+        var result = LinuxAuthCollector.AggregateSudoSessions(facts, out var merged);
+
+        var f = Assert.Single(result).Fields;
+        Assert.Equal(2, merged);
+        Assert.Equal("sudo", f["event_type"]);
+        Assert.Equal("Opened \u2192 Executed \u2192 Closed", f["session_state"]);
+        Assert.Equal("3", f["record_count"]);
+        Assert.Equal(3, f["raw_line"]!.Split('\n').Length); // every original line survives
+    }
+
+    /// <summary>An elevation whose command was never classified is the MORE interesting case, so its
+    /// session rows are left standing rather than silently absorbed into nothing.</summary>
+    [Fact]
+    public void Session_rows_with_no_command_to_merge_into_are_kept()
+    {
+        var facts = new List<ForenSight.Core.Fact>
+        {
+            SudoFact("session_opened", "priyanshu", "9999", "2026-09-02T10:00:00Z", "pam_unix(sudo:session): session opened"),
+            SudoFact("session_closed", "priyanshu", "9999", "2026-09-02T10:00:02Z", "pam_unix(sudo:session): session closed"),
+        };
+
+        var result = LinuxAuthCollector.AggregateSudoSessions(facts, out var merged);
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(0, merged);
+    }
+
+    /// <summary>pids are reused. Two elevations by the same user on different days must not merge.</summary>
+    [Fact]
+    public void A_reused_pid_on_another_day_is_a_different_elevation()
+    {
+        var facts = new List<ForenSight.Core.Fact>
+        {
+            SudoFact("sudo", "priyanshu", "4242", "2026-09-02T10:00:00Z", "COMMAND=/usr/bin/apt update"),
+            SudoFact("session_opened", "priyanshu", "4242", "2026-09-05T10:00:00Z", "pam_unix(sudo:session): session opened"),
+        };
+
+        var result = LinuxAuthCollector.AggregateSudoSessions(facts, out var merged);
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(0, merged);
+    }
+
+    private static ForenSight.Core.Fact SudoFact(string eventType, string user, string pid, string ts, string raw) =>
+        new("linux.artifacts", "Auth / Logons (journald)", ForenSight.Core.FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["event_type"] = eventType,
+                ["user"] = user,
+                ["process"] = "sudo",
+                ["pid"] = pid,
+                ["timestamp_utc"] = ts,
+                ["raw_line"] = raw,
+            });
 
 }

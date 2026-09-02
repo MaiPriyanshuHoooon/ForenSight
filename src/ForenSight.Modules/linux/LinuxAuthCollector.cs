@@ -89,6 +89,158 @@ internal static class LinuxAuthCollector
     }
 
     /// <summary>
+    /// One elevation, one row (CLAUDE.md §2c). sudo writes a PAM triplet for every `sudo <cmd>`:
+    /// `session opened` -> the `COMMAND=` line -> `session closed`, all sharing a pid within
+    /// seconds. Measured on a real Ubuntu 26.04 host: 2,752 session records against 1,371 real
+    /// commands -- two rows of lifecycle bookkeeping per row of evidence, and the command (the
+    /// thing an investigator is reading for) buried between them.
+    ///
+    /// The command row becomes the survivor and gains a `session_state` naming the lifecycle it
+    /// absorbed; the open/close rows are folded into it, their raw lines preserved on it so the
+    /// evidentiary record is complete. An orphan open or close -- a session that never ran a
+    /// recognised command, or one still open when the log ended -- is KEPT as its own row: it is
+    /// an elevation whose command is unaccounted for, which is the more interesting case, not less.
+    /// </summary>
+    internal static List<Fact> AggregateSudoSessions(List<Fact> facts, out int merged)
+    {
+        merged = 0;
+        // pid alone is not an identity -- pids are reused -- so it is bucketed by the day, and a
+        // reused pid days later cannot join a different elevation. The USER is deliberately NOT part
+        // of the key: the COMMAND line names the INVOKING user (priyanshu) while the PAM pair names
+        // the TARGET (root), so keying on it matched nothing at all. One pid within one day is one
+        // sudo invocation.
+        static string GroupKey(Fact f) =>
+            $"{f.Fields.GetValueOrDefault("pid")}|" +
+            $"{(f.Fields.GetValueOrDefault("timestamp_utc") ?? "").Split('T').FirstOrDefault()}";
+
+        static bool IsSudoSession(Fact f) =>
+            f.Fields.GetValueOrDefault("process") == "sudo"
+            && f.Fields.GetValueOrDefault("event_type") is "session_opened" or "session_closed";
+
+        static bool IsSudoCommand(Fact f) => f.Fields.GetValueOrDefault("event_type") == "sudo";
+
+        // Which groups actually have a command to merge INTO. Without one there is nothing to
+        // collapse, and the session rows must survive on their own.
+        var commandGroups = new HashSet<string>(
+            facts.Where(IsSudoCommand).Select(GroupKey), StringComparer.Ordinal);
+
+        var absorbed = new Dictionary<string, List<Fact>>(StringComparer.Ordinal);
+        foreach (var f in facts)
+            if (IsSudoSession(f) && commandGroups.Contains(GroupKey(f)))
+            {
+                if (!absorbed.TryGetValue(GroupKey(f), out var list))
+                    absorbed[GroupKey(f)] = list = new List<Fact>();
+                list.Add(f);
+            }
+
+        var result = new List<Fact>(facts.Count);
+        foreach (var f in facts)
+        {
+            if (IsSudoSession(f) && commandGroups.Contains(GroupKey(f)))
+            {
+                merged++;
+                continue; // folded into its command row below
+            }
+
+            if (!IsSudoCommand(f) || !absorbed.TryGetValue(GroupKey(f), out var siblings))
+            {
+                result.Add(f);
+                continue;
+            }
+
+            var opened = siblings.Any(x => x.Fields.GetValueOrDefault("event_type") == "session_opened");
+            var closed = siblings.Any(x => x.Fields.GetValueOrDefault("event_type") == "session_closed");
+            var state = (opened, closed) switch
+            {
+                (true, true) => "Opened → Executed → Closed",
+                (true, false) => "Opened → Executed (session not closed in this log)",
+                (false, true) => "Executed → Closed (session open not in this log)",
+                _ => null,
+            };
+
+            var fields = new Dictionary<string, string?>(f.Fields)
+            {
+                ["session_state"] = state,
+                // The two halves name different people, and both matter: "priyanshu ran X as root".
+                ["elevated_to"] = siblings
+                    .Select(x => x.Fields.GetValueOrDefault("user"))
+                    .FirstOrDefault(u => !string.IsNullOrEmpty(u)),
+                ["record_count"] = (siblings.Count + 1).ToString(),
+                // Every original line, command first, so nothing is lost by the merge.
+                ["raw_line"] = string.Join("\n",
+                    new[] { f.Fields.GetValueOrDefault("raw_line") }
+                        .Concat(siblings.Select(x => x.Fields.GetValueOrDefault("raw_line")))
+                        .Where(x => !string.IsNullOrEmpty(x))),
+            };
+            result.Add(f with { Fields = fields });
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// One instant, one process, one row (CLAUDE.md §2c). PAM writes several lines for a single act
+    /// at the same timestamp from the same pid — accounting, credential acquisition and session
+    /// start all land together — and each became its own fact, inflating one login into several.
+    ///
+    /// Keyed on (timestamp, pid) and nothing looser: two logins by the same pid at different
+    /// instants stay separate, and two processes logging in the same millisecond stay separate.
+    /// The first record of the group survives, gains any fields its siblings resolved that it
+    /// lacked, and carries their raw lines.
+    /// </summary>
+    internal static List<Fact> AggregateSameInstantEvents(List<Fact> facts, out int merged)
+    {
+        merged = 0;
+        var groups = new Dictionary<string, List<Fact>>(StringComparer.Ordinal);
+        var order = new List<string>();
+
+        foreach (var f in facts)
+        {
+            var ts = f.Fields.GetValueOrDefault("timestamp_utc");
+            var pid = f.Fields.GetValueOrDefault("pid");
+            // Without both halves there is no identity to group on, so the record stands alone.
+            var key = string.IsNullOrEmpty(ts) || string.IsNullOrEmpty(pid)
+                ? $"solo|{order.Count}"
+                : $"{ts}|{pid}";
+            if (!groups.TryGetValue(key, out var bucket))
+            {
+                groups[key] = bucket = new List<Fact>();
+                order.Add(key);
+            }
+            bucket.Add(f);
+        }
+
+        var result = new List<Fact>(order.Count);
+        foreach (var key in order)
+        {
+            var group = groups[key];
+            if (group.Count == 1)
+            {
+                result.Add(group[0]);
+                continue;
+            }
+
+            merged += group.Count - 1;
+            var fields = new Dictionary<string, string?>(group[0].Fields);
+            // A sibling may have resolved a field this one left null -- the classifier reads the
+            // user off the session line and the remote address off the accepted-key line.
+            foreach (var sibling in group.Skip(1))
+                foreach (var (k, v) in sibling.Fields)
+                    if (!string.IsNullOrEmpty(v) && string.IsNullOrEmpty(fields.GetValueOrDefault(k)))
+                        fields[k] = v;
+
+            // The most specific event type present wins over an unclassified sibling.
+            fields["event_type"] = group.Select(g => g.Fields.GetValueOrDefault("event_type"))
+                .FirstOrDefault(t => !string.IsNullOrEmpty(t));
+            fields["record_count"] = group.Count.ToString();
+            fields["raw_line"] = string.Join("\n", group
+                .Select(g => g.Fields.GetValueOrDefault("raw_line"))
+                .Where(x => !string.IsNullOrEmpty(x)));
+            result.Add(group[0] with { Fields = fields });
+        }
+        return result;
+    }
+
+    /// <summary>
     /// A session event that a PERSON caused, not the machine servicing itself.
     ///
     /// systemd opens and closes a PAM session for every timer, every cron job and every background
@@ -120,13 +272,9 @@ internal static class LinuxAuthCollector
             || message.Contains("class=background", StringComparison.Ordinal))
             return false;
 
-        // sudo brackets every elevation with a PAM session pair around the COMMAND line, exactly as
-        // cron does around its CMD line. The command is the evidence; the pair is implied by it.
-        // 2,752 of these on the measured host against 1,371 real commands -- two records of noise
-        // per record of evidence.
-        if (string.Equals(producer, "sudo", StringComparison.Ordinal)
-            || message.Contains("pam_unix(sudo:session)", StringComparison.Ordinal))
-            return false;
+        // sudo's own session pair is NOT dropped here -- it is merged into the elevation's command
+        // row by AggregateSudoSessions below (CLAUDE.md §2c), which keeps the session lifecycle
+        // visible instead of discarding it.
 
         // What is left must come from a producer a human actually goes through.
         return InteractiveProducers.Contains(producer ?? "");
@@ -412,6 +560,24 @@ internal static class LinuxAuthCollector
                     ["source_file"] = file,
                 }));
         }
+
+        facts = AggregateSudoSessions(facts, out var mergedSessions);
+        facts = AggregateSameInstantEvents(facts, out var mergedInstants);
+        if (mergedInstants > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{SubJournald}: {mergedInstants:N0} record(s) were MERGED into a sibling logged at the SAME " +
+                "instant by the SAME process. One act writes several PAM lines at one timestamp — an sshd login " +
+                "emits its accounting, credential and session lines together — and reporting each as its own row " +
+                "inflated one event into several. The surviving row carries a 'record_count' and every original " +
+                "line in its 'raw_line'; nothing is discarded.");
+        if (mergedSessions > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{SubJournald}: {mergedSessions:N0} sudo PAM session record(s) were MERGED into the elevation " +
+                "they bracket, not dropped. sudo writes 'session opened' -> 'COMMAND=...' -> 'session closed' for " +
+                "one elevation, sharing a pid within seconds; the command row now carries a 'session_state' naming " +
+                "the lifecycle it absorbed, a 'record_count', and every original line in its 'raw_line'. An " +
+                "elevation whose command this build could not classify, or whose session was still open when the " +
+                "log ended, is left as its own row — an unaccounted-for elevation is the more interesting case.");
 
         if (machineSessions > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
