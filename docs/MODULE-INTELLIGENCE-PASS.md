@@ -122,6 +122,7 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 |---|---|---|---|
 | ☑ | Deleted-file recovery | `LinuxDeletedCollector` | **389 → 361 verified.** The 62% fill-block bug was already fixed by `0c8ba2e` (my audit read a capture from six hours before it); this pass adds a deletion-time plausibility bound and collapses 3 constant columns |
 | ☐ | Trash | `RecycleTrashCollector` | Linux branch only |
+| ☑ | PII Hit (analyzer) | `KeywordHashAnalyzerModule` | **10,312 → 747, of which 733 move to Document Extraction, leaving 14.** systemd_unit false positives gone; pairwise field/type exemption added |
 | ☐ | Live IOC | `LinuxLiveIocCollector` | |
 | ☑ | OS metrics — Installed Applications | `LinuxOsMetricsCollector` | **DONE and verified on the real host (1,573 → 88).** Hard-excludes distro plumbing and Debian base system; adds `install_type` + `installed_on`; drops 2 constant columns |
 | ☑ | Content extraction (Document Content) | `ContentExtractionModule` | **4,825 → 667 verified, OCR runs 1,348 → 50.** Shared stock-OS path exclusions, dependency caches, and the tool's own prior output |
@@ -139,6 +140,31 @@ Not started. Modules: `windows.artifacts`, `windows.artifacts.lab`, `windows.eve
 
 Not started. Modules: `macos.artifacts`, `macos.artifacts.lab`, plus the macOS branches of the
 cross-platform collectors (`MacDeletedCollector`, Trash, Live IOC, OS metrics).
+
+### Phase 1 result, measured on the real host
+
+Full Lab sweep with content extraction, same host, before and after this pass:
+
+| | Before | After |
+|---|---:|---:|
+| **Total facts** | **65,361** | **21,598** |
+| Audit Log (auditd) | 12,130 | 9,528 |
+| Auth / Logons (journald) | 15,446 | 6,199 |
+| System Journal (journald) | 18,315 | 933 |
+| Auth/Sudo Log | 5,435 | 0 (deduped into journald) |
+| Document Content | 4,825 | 236 |
+| PII Hit | 1,638 | 747 (733 of them move to Document Extraction) |
+| System Log (syslog) | 568 | 8 |
+| ext4 Journal (Deleted) | 438 | 334 |
+| Installed Applications | 1,570 | 88 |
+
+**Evidence preserved throughout**, re-verified at every step: the `/tmp/.systemd-helper` cron
+backdoor running as root, 63 pkexec escalations, the `evidence2` account creation, 1,379 sudo
+commands with decoded command lines, 1,488 logins, and every seeded PII identifier (Bitcoin,
+bech32, Ethereum, UPI, PAN, Aadhaar, IBAN).
+
+**OCR runs dropped 1,348 → 50** — the most expensive operation in the tool, previously spent
+transcribing Ubuntu's icon theme.
 
 ### Recommended order for Phase 1 fixes
 

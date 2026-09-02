@@ -37,17 +37,26 @@ echo "==> pushing source"
 echo "==> building on the VM"
 ssh "$VM" "cd '$REMOTE' && dotnet build ForenSight.sln -c Release" >/dev/null
 
+# "all" runs the whole registry -- omitting --module is how the CLI expresses that. Used to measure
+# an analyzer, which only sees what the collectors around it produced.
+MODULE_ARG="--module '${MODULE}'"
+# A template name instead of a module list -- "full-forensic-sweep" is how you exercise every
+# collector at once, which an ANALYZER needs: it only ever sees what the collectors around it found.
+case "$MODULE" in
+  quick-triage|full-forensic-sweep|usb-device-focus) MODULE_ARG="--template '${MODULE}'" ;;
+esac
+
 echo "==> scanning module '${MODULE}' on the real host"
 # Elevated: most collectors read root-owned artifacts, and an unprivileged run degrades to empty --
 # which is exactly the result this gate cannot distinguish from a broken filter.
 ssh "$VM" "cd '$REMOTE' && sudo dotnet run --project src/ForenSight.Cli -c Release --no-build -- \
-  scan --module '${MODULE}' --target / --output '${REMOTE_OUT}' \
+  scan ${MODULE_ARG} --target / --output '${REMOTE_OUT}' \
   --case-number '${CASE}' --license '${LICENSE}' $*"
 
 # Old runs are deleted before this one lands. Each run opens a browser tab, and four stale tabs of
 # the same module is how a fixed schema gets reported as still broken -- keep exactly one report per
 # module so the newest is the only one open.
-rm -rf "${REPO}/vm-results/linux/verify/${MODULE}-"*/
+rm -rf "${REPO}/vm-results/linux/verify/${MODULE}-"*/ 2>/dev/null || true
 
 echo "==> pulling results"
 mkdir -p "$LOCAL_OUT"

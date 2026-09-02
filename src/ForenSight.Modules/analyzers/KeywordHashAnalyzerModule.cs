@@ -71,6 +71,42 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         "md5", "sha256", "sha1", "hash", "imphash", "ssdeep",
     };
 
+    /// <summary>
+    /// Fields whose DECLARED PURPOSE is to hold one identifier type. Finding that type there is not
+    /// a discovery — it is the column doing its job, and reporting it as a PII finding is circular.
+    ///
+    /// Measured on a real host: the ARP table's `mac` column produced three MAC_ADDRESS "findings"
+    /// (one of them the VMware NAT gateway), and the auth log's `remote` and the audit log's `addr`
+    /// produced eight IP_ADDRESS findings, three of which were Docker's own bridge network.
+    ///
+    /// PAIRWISE, not a blanket field exemption: an EMAIL turning up in a field meant to hold an IP
+    /// is exactly the anomaly worth surfacing, so only the type the field is FOR is suppressed. And
+    /// the same identifier stays a finding wherever it was not expected — an IP address typed into
+    /// a shell command ("ssh root@203.0.113.44") is a person's act and is still reported.
+    /// </summary>
+    private static readonly Dictionary<string, PiiKind> FieldDeclaredKind = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["mac"] = PiiKind.MacAddress,
+        ["mac_address"] = PiiKind.MacAddress,
+        ["hardware_address"] = PiiKind.MacAddress,
+        ["bssid"] = PiiKind.MacAddress,
+        ["remote"] = PiiKind.IpAddress,
+        ["remote_ip"] = PiiKind.IpAddress,
+        ["remote_addr"] = PiiKind.IpAddress,
+        ["remote_address"] = PiiKind.IpAddress,
+        ["local_address"] = PiiKind.IpAddress,
+        ["addr"] = PiiKind.IpAddress,
+        ["address"] = PiiKind.IpAddress,
+        ["ip"] = PiiKind.IpAddress,
+        ["ip_address"] = PiiKind.IpAddress,
+        ["gateway"] = PiiKind.IpAddress,
+        ["dns_server"] = PiiKind.IpAddress,
+    };
+
+    /// <summary>True when this hit is the field reporting what it exists to report.</summary>
+    internal static bool IsFieldsOwnIdentifier(string fieldName, PiiKind kind) =>
+        FieldDeclaredKind.TryGetValue(fieldName, out var declared) && declared == kind;
+
     // Identifier types that are High the moment they are found, checksum or not. The two-step
     // "Medium until a checksum confirms it" rule exists because a card/Aadhaar/phone SHAPE is
     // ambiguous — plenty of digit runs look like one. A private key block, a live cloud access key,
@@ -101,6 +137,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         var suppressedCount = 0;
         var yaraCandidates = new List<(string Path, string Md5OrSha256, HashAlgoKind Algo)>();
         var piiExemptFieldsSkipped = 0;
+        var declaredKindSkipped = 0;
         var guidFragmentsSkipped = 0;
         var vendorAddressesSkipped = 0;
         // One PII finding per distinct VALUE per place it was found, carrying how many times it
@@ -143,6 +180,12 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                     vendorAddressesSkipped += vendorSkippedHere;
                     foreach (var hit in piiHits)
                     {
+                        // The column doing its job, not a finding — see FieldDeclaredKind.
+                        if (IsFieldsOwnIdentifier(fieldName, hit.Kind))
+                        {
+                            declaredKindSkipped++;
+                            continue;
+                        }
                         var severity = hit.ChecksumValid || CredentialKinds.Contains(hit.Kind) ? Severity.High : Severity.Medium;
                         var occurrence = new PiiOccurrence(
                             $"pii:{hit.Kind}", hit.MatchedValue, fact.ModuleId, fact.SubArtifact,
@@ -287,6 +330,16 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                   "Matching is exact and offline — no address was submitted to any network or blockchain service, " +
                   "so no balance, transaction history or clustering information is implied by a hit here.");
         }
+
+        if (declaredKindSkipped > 0)
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Keyword/Hash: the built-in PII engine skipped {declaredKindSkipped} match(es) where the identifier " +
+                "was the one its FIELD exists to hold — a MAC address in the ARP table's 'mac' column, an IP in an " +
+                "auth record's 'remote' or an audit record's 'addr'. Finding it there is the column doing its job, " +
+                "not a discovery, and reporting it as a finding is circular. The suppression is PAIRWISE: only the " +
+                "type the field is for is skipped, so an email address turning up in an IP field is still reported, " +
+                "and the same identifier stays a finding wherever it was not expected — an IP typed into a shell " +
+                "command is a person's act and is reported in full.");
 
         if (piiExemptFieldsSkipped > 0)
         {
