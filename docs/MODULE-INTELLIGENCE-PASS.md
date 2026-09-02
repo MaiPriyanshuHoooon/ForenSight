@@ -88,19 +88,19 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 
 | | Sub-artifact | Collector | Notes |
 |---|---|---|---|
-| ☐ | Auth/Logons | `LinuxAuthCollector` | wtmp/btmp/utmp, lastlog, auth.log/secure |
+| ☐ | Auth/Logons | `LinuxAuthCollector` | audited — 2 constant columns; parser misses sudo COMMAND lines, **fix parser before filtering** |
 | ☐ | Shell History | `LinuxShellHistoryCollector` | bash/zsh/python history |
 | ☐ | Persistence | `LinuxPersistenceCollector` | systemd units, cron, rc.local, XDG autostart |
 | ☐ | SSH | `LinuxSshCollector` | authorized_keys, known_hosts, identity files |
-| ☐ | Package History | `LinuxPackageHistoryCollector` | **known offender — reports distro-shipped packages as installed applications** |
+| ☐ | Package History | `LinuxPackageHistoryCollector` | audited — 2 constant columns, raw lines undecoded, all 5,000 rows are the base-OS install |
 | ☐ | Recent/Mount | `LinuxRecentMountCollector` | recently-used.xbel, fstab, passwd/group |
 
 ### `linux.artifacts.lab` — Linux Lab
 
 | | Sub-artifact | Collector | Notes |
 |---|---|---|---|
-| ☐ | journald | `JournaldCollector` | highest noise risk — ambient system logging |
-| ☐ | syslog/messages | `LinuxSyslogCollector` | same |
+| ☐ | journald | `JournaldCollector` | audited — capped on ambient chatter; 5 bad columns; needs a security-indicator ruleset |
+| ☐ | syslog/messages | `LinuxSyslogCollector` | audited — **6 of 8 columns 100% empty, parser not running**; capped on kernel boot spam |
 | ☐ | audit.log | `LinuxAuditCollector` | keep user-attributed events, drop kernel background |
 
 ### `linux.containers` / `linux.containers.lab`
@@ -115,7 +115,7 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 
 | | Where | File | Notes |
 |---|---|---|---|
-| ☐ | Deleted-file recovery | `LinuxDeletedCollector`, `BtrfsDeletedCollector`, `XfsDeletedCollector` | |
+| ☐ | Deleted-file recovery | `LinuxDeletedCollector`, `BtrfsDeletedCollector`, `XfsDeletedCollector` | audited — **CORRECTNESS BUG: ~62% are erased inode slots decoded as deleted files.** Do this first |
 | ☐ | Trash | `RecycleTrashCollector` | Linux branch only |
 | ☐ | Live IOC | `LinuxLiveIocCollector` | |
 | ◐ | OS metrics — Installed Applications | `LinuxOsMetricsCollector` | **DONE, awaiting real-host verification.** Hard-excludes distro plumbing; adds `install_type` + `installed_on`; drops 2 constant columns |
@@ -134,6 +134,15 @@ Not started. Modules: `windows.artifacts`, `windows.artifacts.lab`, `windows.eve
 Not started. Modules: `macos.artifacts`, `macos.artifacts.lab`, plus the macOS branches of the
 cross-platform collectors (`MacDeletedCollector`, Trash, Live IOC, OS metrics).
 
+### Recommended order for Phase 1 fixes
+
+1. **ext4 Journal (Deleted)** — a correctness bug that fabricates evidence; everything else is volume.
+2. **PII Hit** — one line (`systemd_unit` exemption) removes ~6,900 false positives.
+3. **System Log (syslog)** — fix the dead parser, then hard-exclude kernel boot lines.
+4. **Package History (dpkg/apt)** — decode the raw line, exclude the base-OS install window.
+5. **System Journal (journald)** — security-indicator ruleset, reusing `ContainerLogRules`' pattern.
+6. **Auth/Logons + Auth/Sudo** — fix the sudo-COMMAND parse gap FIRST, then drop non-auth rows.
+
 ## Phase 4 — cross-platform and analyzers
 
 Not started. `crossplatform.browserartifacts`, `crossplatform.filecategory`,
@@ -141,6 +150,119 @@ Not started. `crossplatform.browserartifacts`, `crossplatform.filecategory`,
 `crossplatform.liveioc`, `crossplatform.osmetrics`, `crossplatform.ram`, and the five analyzers.
 
 ---
+
+---
+
+## Phase 1 audit — findings against the real host
+
+Profiled from `vm-results/linux/full-lab-sweep-report.html` (fill rate, distinct values and top
+values per column). Two cross-cutting problems appear in almost every sub-artifact:
+
+- **`source_file` is 100% constant nearly everywhere** — one identical path on every row. It is
+  provenance, and provenance belongs in the footprint log. Rule 4C: drop it from the tables.
+- **Raw log lines are dumped rather than decoded.** Several artifacts declare a structured schema
+  and fill little or none of it, leaving `raw_line` as the only real column. Rule 4A/4B: the
+  decoded columns are the product; the raw line is the evidentiary backup, not the presentation.
+
+### ext4 Journal (Deleted) — 3,557 facts — **CORRECTNESS BUG, fix first**
+
+Not a noise problem. **The collector is decoding erased inode-table slots as if they were deleted
+files.** The tell is all-ones sentinels across every field at once:
+
+| Column | Value | Count | What it is |
+|---|---|---:|---|
+| `deleted_time_utc` | `2106-02-07T06:28:15` | 2,200 | `0xFFFFFFFF` as a 32-bit time_t |
+| `links_count` | `65535` | 2,244 | `0xFFFF` |
+| `size_bytes` | `-1` / `4294967295` | 2,120 | `0xFFFFFFFF` |
+| `mode_octal` | `7777` | 2,375 | every permission bit set |
+
+A sampled row claims a 7.4-exabyte file deleted in **2029** and modified in **1996**. Roughly 62%
+of this artifact is not evidence — it is freed slots read as records, and it actively misleads an
+investigator who trusts a "deleted file" row.
+
+- `file_name` is only **10% filled** — 90% of the "deleted files" have no name at all.
+- `extents` **100% empty**; `recoverable` **100% constant `false`**; `source` **100% constant**.
+
+**Action:** validate before emitting — reject an inode whose mode/links/size/timestamps carry the
+all-ones sentinel. Expect ~3,557 → ~340. This is a hard-exclude, and it is a bug fix.
+
+### System Log (syslog/messages) — 5,000 facts (capped) — **PARSER NOT RUNNING**
+
+Six of eight declared columns are **100% empty**: `format`, `timestamp_utc`, `hostname`, `process`,
+`pid`, `message`. Every row carries only `raw_line` plus a constant `source_file`. The structured
+parser exists in the schema and populates nothing.
+
+Content is kernel boot spam — `kernel: Booting Linux on physical CPU`, `kernel: Linux version
+7.0.0-29-generic`. Textbook hard-exclude: the OS talking to itself, no suspect-reachable surface.
+
+**Action:** fix the parser, then hard-exclude kernel/boot-facility lines at collection. This artifact
+hit its 5,000 cap on boot messages, so real evidence later in the file was never collected.
+
+### System Journal (journald) — 5,000 facts (capped)
+
+Ambient chatter — `im-config` shell tracing, `GTK_IM_MODULE=''`, input-method configuration. 4,492
+of 5,000 rows are syslog priority 6 (informational).
+
+| Column | Problem |
+|---|---|
+| `hostname` | **100% constant** — one machine per scan, by definition |
+| `unresolved_fields_skipped` | **1% filled** |
+| `seqnum` | 5,000 distinct, journald's internal sequence number — Rule 4C names internal handle IDs explicitly |
+| `realtime_usec_raw`, `monotonic_usec` | raw epoch counters duplicating `realtime_utc` — Rule 4A says decode, don't dump |
+| `comm` / `exe` / `syslog_identifier` | three near-identical views of the same process (`systemd`×1438 in all three) |
+
+**Action:** priority alone is too blunt a filter — `pam_unix(sudo:session): session opened` is also
+priority 6 and is exactly what we want. Use the security-indicator ruleset pattern already built for
+containers (`ContainerLogRules`, commit `8559534`) rather than inventing a second mechanism. Add a
+`user_account` derived column resolving `uid`.
+
+### Package History (dpkg/apt) — 5,000 facts (capped)
+
+`tool` and `source_file` both **100% constant**. `raw_line` undecoded. Every row dates from
+**2026-04-23** — the distribution build date, i.e. the original OS installation, not user activity.
+
+**Action:** decode into Date / Action / Package / Version columns; hard-exclude the state-machine
+lines (`startup archives install`, `status unpacked`) and the base-OS install window.
+
+### Auth/Sudo Log — 2,522 facts
+
+`distro_family` and `source_file` **100% constant**. `event_type` fills only **74%**, `user` **66%**
+— the unparsed remainder is `systemd-logind` hardware chatter (`New seat seat0`, `Watching system
+buttons on /dev/input/event2`), which is not an auth event at all.
+
+**Action:** hard-exclude rows that carry no auth `event_type` **after** confirming the parser
+recognises everything it should — see the warning below.
+
+### Auth / Logons (journald) — 2,442 facts
+
+`hostname` **100% constant**. `event_type` 63%, `user` 55%.
+
+⚠️ **Do NOT simply drop the unparsed rows here.** A sampled row with `event_type: null` reads
+`priyanshu : TTY=/dev/pts/0 ; PWD=/home/priyanshu ; USER=root ; COMMAND=…` — a **sudo command
+execution**, which is among the highest-value user-intent evidence on the machine. The parser is
+failing to classify it. Fix the parser first; dropping unparsed rows before that would delete the
+best evidence in the artifact.
+
+### PII Hit — 10,312 facts
+
+Only **126 distinct values** across 10,312 findings. The top three account for 8,344 of them and
+none is a person's PII:
+
+| Value | Count | What it actually is |
+|---|---:|---|
+| `system@38011c2b…-000000` | 5,477 | a systemd transient unit name |
+| `user@1000.service` | 1,440 | a systemd user-session unit |
+| `ubuntu-devel-discuss@lists.ubuntu.com` | 1,427 | the Ubuntu maintainer mailing list |
+
+Two of these are already handled since this report was captured: `publisher` was added to
+`PiiExemptFields` on 2026-08-28 (`7f63328`), and per-value dedup landed 2026-09-02 (`c363b50`).
+
+**Still outstanding:**
+- **`systemd_unit` is not exempt** — it is a machine-generated identifier that contains `@` by
+  construction, and it produces ~6,900 of these hits. Add it to `PiiExemptFields`.
+- `sourceRecoveredFrom` is **100% empty** → drop.
+- `checksumValid` is `False` on 10,308 of 10,312 — correct per the UI.md rule that promotion needs a
+  checksum, but it confirms almost everything here is an unvalidated shape match.
 
 ## Blocked — real-host verification
 
