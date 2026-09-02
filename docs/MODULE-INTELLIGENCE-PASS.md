@@ -56,7 +56,9 @@ evidence base for Phase 1. **36,803 facts.** Volume by sub-artifact:
 | 3,557 | `crossplatform.deletedfiles` :: ext4 Journal (Deleted) | |
 | 2,522 | `linux.artifacts` :: Auth/Sudo Log | |
 | 2,442 | `linux.artifacts` :: Auth / Logons (journald) | |
-| 1,515 | `crossplatform.osmetrics` :: Installed Applications | the whole distro |
+| 1,515 | `linux.artifacts` :: Auth/Logons + Auth/Sudo Log | Fixed the sudo classifier (journald omits the `sudo:` prefix auth.log carries, so 4,133 records classified as nothing). auth.log is skipped entirely when journald yields auth events — same events, second format. Machine-generated PAM session pairs (cron/atd/systemd-user/logind-manager/sudo) and session-teardown chatter dropped. 22,152 → 5,837; unparsed 5,923 → 56. | `TBD` |
+| `linux.artifacts.lab` :: System Journal + System Log | Auth records delegated to the Live sibling (84% were byte-identical). Message-level rules: cron PAM pairs, snapd Go traces, container `level=info` lifecycle, and logger lines without an integrity-anomaly word. Columns pruned; `user_account` resolved from uid. 18,489 → 1,054. | `TBD` |
+| `crossplatform.osmetrics` :: Installed Applications | the whole distro |
 
 Eight sub-artifacts carry **~90% of all facts**, and three of them hit their fact cap — the ambient
 noise is voluminous enough to crowd out real evidence before the cap is reached. Everything below
@@ -88,7 +90,7 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 
 | | Sub-artifact | Collector | Notes |
 |---|---|---|---|
-| ☐ | Auth/Logons | `LinuxAuthCollector` | audited — 2 constant columns; parser misses sudo COMMAND lines, **fix parser before filtering** |
+| ☑ | Auth/Logons + Auth/Sudo | `LinuxAuthCollector` | **22,152 → 5,837 verified.** sudo parser fixed (0 → 1,373 commands); auth.log skipped when journald yields events; machine-generated session pairs and teardown chatter dropped |
 | ☐ | Shell History | `LinuxShellHistoryCollector` | bash/zsh/python history |
 | ☐ | Persistence | `LinuxPersistenceCollector` | systemd units, cron, rc.local, XDG autostart |
 | ☐ | SSH | `LinuxSshCollector` | authorized_keys, known_hosts, identity files |
@@ -99,8 +101,8 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 
 | | Sub-artifact | Collector | Notes |
 |---|---|---|---|
-| ☐ | journald | `JournaldCollector` | audited — capped on ambient chatter; 5 bad columns; needs a security-indicator ruleset |
-| ☐ | syslog/messages | `LinuxSyslogCollector` | audited — **6 of 8 columns 100% empty, parser not running**; capped on kernel boot spam |
+| ☑ | journald | `JournaldCollector` | **18,315 → 1,040 verified.** Auth delegated to the Live sibling; message-level rules for cron/snapd/container/logger chatter; 5 columns pruned, `user_account` added |
+| ☑ | syslog/messages | `LinuxSyslogCollector` | **174 → 14 verified.** Shares journald's message-level ruleset |
 | ☐ | audit.log | `LinuxAuditCollector` | keep user-attributed events, drop kernel background |
 
 ### `linux.containers` / `linux.containers.lab`

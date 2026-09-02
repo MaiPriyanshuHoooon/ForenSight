@@ -45,7 +45,12 @@ internal static class JournaldCollector
         if (!context.AllLogRecordsOptIn)
         {
             facts = all.Where(f => LinuxLogTargets.IsHighValueJournalRecord(
-                f.Fields.GetValueOrDefault("syslog_identifier"), f.Fields.GetValueOrDefault("comm"))).ToList();
+                    f.Fields.GetValueOrDefault("syslog_identifier"), f.Fields.GetValueOrDefault("comm"))
+                // Second test, on the message: a service producer emits both actor events and its own
+                // lifecycle chatter, and identity alone cannot tell those apart.
+                && LinuxLogTargets.IsHighValueLogMessage(
+                    f.Fields.GetValueOrDefault("syslog_identifier") ?? f.Fields.GetValueOrDefault("comm"),
+                    f.Fields.GetValueOrDefault("message"))).ToList();
             DiscloseDismissed(moduleId, context, Sub, all, facts, "syslog_identifier",
                 "The test is WHAT PRODUCED the record — its own SYSLOG_IDENTIFIER, or its process name " +
                 "when it carries none. It is deliberately NOT a severity filter: a kernel warning is high " +

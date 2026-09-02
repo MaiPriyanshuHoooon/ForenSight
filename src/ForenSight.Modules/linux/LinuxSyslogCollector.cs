@@ -62,7 +62,11 @@ internal static class LinuxSyslogCollector
         // Same actor-action test as the journal (see LinuxLogTargets). An UNPARSED line is kept: with
         // no producer name the collector cannot show it is noise, and refusing to judge is the honest
         // outcome rather than dismissing what it failed to read.
-        var kept = all.Where(f => LinuxLogTargets.IsHighValueSyslogLine(f.Fields.GetValueOrDefault("process"))).ToList();
+        var kept = all.Where(f => LinuxLogTargets.IsHighValueSyslogLine(f.Fields.GetValueOrDefault("process"))
+            // Same message-level test journald applies: syslog carries the identical producers, so
+            // the container/snapd/cron/logger chatter would otherwise just reappear here.
+            && LinuxLogTargets.IsHighValueLogMessage(
+                f.Fields.GetValueOrDefault("process"), f.Fields.GetValueOrDefault("message") ?? f.Fields.GetValueOrDefault("raw_line"))).ToList();
         JournaldCollector.DiscloseDismissed(moduleId, context, Sub, all, kept, "process",
             "The test is WHAT PRODUCED the line — the process name the line itself carries. A line this " +
             "collector could not parse is KEPT rather than dismissed: with no producer name it cannot be " +
