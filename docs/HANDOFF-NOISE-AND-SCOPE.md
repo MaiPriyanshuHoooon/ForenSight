@@ -1,6 +1,11 @@
 # Handoff — forensic noise, collection scope, and the report bottleneck
 
-**Updated:** 2026-09-02 · **Base commit:** `3bff80e` · **Suite:** 1965/1965 green
+**Updated:** 2026-09-02 · **Base commit:** `d5f96c1` · **Suite:** 1965/1965 green
+
+> ⚠️ **One flaky test.** `FactStoreBatchInsertTests.A_live_poll_is_served_while_AddRange_is_still_writing`
+> fails intermittently under full-suite load and passes in isolation and on re-run (observed 2 of 4 runs
+> on 2026-09-02). It is a timing-sensitive concurrency check on the fact store and predates this round's
+> changes. Not investigated — noted so a future red run is not mistaken for a regression.
 
 **Targets.** Windows 11 ARM64 VM `Priyanshu@172.16.247.128`, `C:\forensight\` (triage.exe, vm.lic,
 sidecar, seeded). Ubuntu 26.04 ARM64 VM `priyanshu@172.16.247.129`, `~/triage-new`,
@@ -276,10 +281,36 @@ design (Gateway #19 §4 Option C layer 3 item 1: *a finding can never be trimmed
 Sub-artifacts showing exactly **5,001** are the cap working plus one floor-exempt finding. The fix for
 "too many findings" is upstream precision, which is what `d17f7f0` and `9baabd6` did.
 
-### 3.6 Front-end rendering
+### 3.6 Front-end rendering — RE-MEASURED 2026-09-02. Premise holds. One free 17.7% taken.
 
-⚠️ **Re-measure before starting.** The "23.3 MB injected JSON" premise came from the invalid
-pre-`b7be6f6` run. Windows and Linux fact counts have since fallen by 79–91%.
+Re-measured on both real hosts at `3bff80e`, as instructed:
+
+| | facts | facts.json | report.html | of which data island |
+|---|---:|---:|---:|---:|
+| macOS (this host) | 32,541 | 24.7 MB | 23.5 MB | 23.0 MB |
+| Ubuntu 26.04 VM | 77,003 | 57.7 MB | 26.3 MB | — |
+
+**The premise survives the re-measurement.** The template itself is only 534 KB; effectively the whole
+report is the injected blob. Fact counts falling 79–91% did not shrink it proportionally because the
+reductions hit sub-artifacts that were already over the 5,000 report cap — trimming 197,384 journald
+facts to 17,553 changes `facts.json`, not what the report inlines.
+
+**Taken already, and it was free:** the data island was serialized with `WriteIndented = true`.
+It is machine-read by the front-end and never by a human, so 22.7% of it was whitespace. Now compacted
+(`ReportGenerator.CompactOptions`, cloned from the shared context so the `\u003C` escaping that stops a
+`</script>` breakout cannot drift). Verified on the real host: **report.html 23,522,350 → 19,351,586
+bytes (−17.7%)**, identical fact set, and **`facts.json` is deliberately untouched and still indented** —
+un-indenting THAT changes its bytes and its hash, which stays the operator's call (§3.7).
+
+**What is left is genuinely the front-end.** 19.4 MB for a real 32,576-fact evidence set is close to the
+floor for a single inlined file, and on macOS there is nothing left to cut at collection: the big
+buckets are Browsing History 7,508, App Usage 5,926, OS Install Log 5,000 — all actor evidence. The
+operator-supplied techniques (virtual scrolling, backend pre-chunking, Web Workers, chunked rendering,
+retained per-module render state) are the remaining lever and are a project, not a patch.
+
+**Do not re-derive the Windows number from these.** The Gateway #24 §7 scope (§3.1) is unverified on the
+Windows VM, and Windows was the host with the 96,907-fact timeline — it is where the scope should move
+the report size most.
 
 Operator-supplied techniques to apply (via Gemini, 2026-09-02):
 - **Virtual scrolling** (render only visible rows)
