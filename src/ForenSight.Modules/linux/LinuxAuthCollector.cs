@@ -273,7 +273,7 @@ internal static class LinuxAuthCollector
             e.Fields.TryGetValue("_COMM", out var comm);
             e.Fields.TryGetValue("SYSLOG_IDENTIFIER", out var ident);
             e.Fields.TryGetValue("_SYSTEMD_UNIT", out var unit);
-            if (!AuthIdentifiers.Contains(comm ?? "") && !AuthIdentifiers.Contains(ident ?? "") && unit != "systemd-logind.service")
+            if (!AuthIdentifiers.Contains(comm ?? "") && !AuthIdentifiers.Contains(ident ?? "") && unit != LogindUnit)
                 continue;
 
             e.Fields.TryGetValue("MESSAGE", out var message);
@@ -305,10 +305,18 @@ internal static class LinuxAuthCollector
         return facts;
     }
 
-    private static readonly HashSet<string> AuthIdentifiers = new(StringComparer.Ordinal)
+    /// <summary>The producers whose journal records THIS sub-artifact reports, with the message
+    /// classified into event_type/user/remote/detail. Internal because <see cref="JournaldCollector"/>
+    /// reads it to avoid re-reporting the same records raw — the two already share one journald I/O
+    /// path, and this keeps them sharing one definition of "this is an auth record" too.</summary>
+    internal static readonly HashSet<string> AuthIdentifiers = new(StringComparer.Ordinal)
     {
         "sshd", "sudo", "su", "login", "systemd-logind", "gdm-password", "gdm-session-worker", "polkitd", "sshd-session",
     };
+
+    /// <summary>The unit whose records are collected regardless of producer — kept beside
+    /// <see cref="AuthIdentifiers"/> so the delegation test and the collection test cannot drift.</summary>
+    internal const string LogindUnit = "systemd-logind.service";
 
     // ---- wtmpdb / lastlog2 (SQLite successors to wtmp/lastlog) ---------------------------------
 

@@ -51,10 +51,51 @@ internal static class JournaldCollector
                 "when it carries none. It is deliberately NOT a severity filter: a kernel warning is high " +
                 "priority and evidence of nothing, while 'session opened for user root' is priority 6 " +
                 "(info) and is the line an investigation is looking for");
+
+            var beforeDelegation = facts;
+            facts = facts.Where(f => !IsDelegatedToAuthLogons(f)).ToList();
+            DiscloseAuthDelegation(moduleId, context, beforeDelegation.Count - facts.Count);
         }
 
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
+    }
+
+    /// <summary>
+    /// True when this record is already reported, in classified form, by the Live tier's
+    /// <c>Auth / Logons (journald)</c> sub-artifact.
+    ///
+    /// Measured on a real Ubuntu 26.04 host: 15,446 of this artifact's 18,315 records — 84.3% — were
+    /// byte-identical to that one, because its "authentication and session establishment" producer
+    /// group IS that collector's whole subject. Carrying both meant 24% of the entire scan was one
+    /// artifact stored twice, and the copy kept here was the WORSE of the two: a raw `message` string
+    /// where the other has event_type/user/remote/detail parsed out of it.
+    ///
+    /// Scoped to exactly <see cref="LinuxAuthCollector.AuthIdentifiers"/>, never to the whole auth
+    /// group: pkexec, doas, lightdm, sddm and unix_chkpwd are NOT collected there, and dropping them
+    /// on a family resemblance would have silently lost privilege-escalation evidence.
+    /// </summary>
+    private static bool IsDelegatedToAuthLogons(Fact f) =>
+        LinuxAuthCollector.AuthIdentifiers.Contains(f.Fields.GetValueOrDefault("syslog_identifier") ?? "")
+        || LinuxAuthCollector.AuthIdentifiers.Contains(f.Fields.GetValueOrDefault("comm") ?? "")
+        || f.Fields.GetValueOrDefault("systemd_unit") == LinuxAuthCollector.LogindUnit;
+
+    private static void DiscloseAuthDelegation(string moduleId, CollectionContext context, int delegated)
+    {
+        if (delegated == 0)
+            return;
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: {delegated:N0} record(s) were NOT reported here because the Linux Live module's " +
+            "'Auth / Logons (journald)' sub-artifact already reports the SAME journal records with the " +
+            "message classified into event type, user, remote address and detail — this artifact would " +
+            "only repeat them as an unparsed string. Producers delegated: " +
+            string.Join(", ", LinuxAuthCollector.AuthIdentifiers.OrderBy(x => x)) +
+            $", plus anything under the unit '{LinuxAuthCollector.LogindUnit}'. Nothing else is delegated: " +
+            "pkexec, doas, lightdm, sddm and unix_chkpwd are auth-adjacent but are NOT collected there, " +
+            "so they are still reported here. NOTE: a scan that runs 'linux.artifacts.lab' WITHOUT the " +
+            "'linux.artifacts' Live module gets neither copy — run both, which is what any scan using " +
+            "--lab does by default.");
     }
 
     /// <summary>Gateway #19 §6.3 constraint 2: the dismissal is counted and disclosed for the
@@ -284,13 +325,11 @@ internal static class JournaldCollector
         e.Fields.TryGetValue("_GID", out var gid);
         e.Fields.TryGetValue("_COMM", out var comm);
         e.Fields.TryGetValue("_EXE", out var exe);
-        e.Fields.TryGetValue("_HOSTNAME", out var hostname);
         e.Fields.TryGetValue("_SYSTEMD_UNIT", out var unit);
         e.Fields.TryGetValue("_TRANSPORT", out var transport);
 
         return new Fact(moduleId, Sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
-            ["seqnum"] = e.Seqnum.ToString(),
             // realtime is microseconds since the Unix epoch; 1 tick = 100ns = 0.1us, so *10 converts.
             // RealtimeUsec is an attacker-controlled raw ulong straight off the object graph — bound-
             // checked (not just try/caught) before the multiply/cast, same "refuse rather than throw"
@@ -298,23 +337,64 @@ internal static class JournaldCollector
             // apply to their own timestamp conversions. The raw microsecond value is always preserved
             // as its own field regardless of whether the ISO conversion succeeds.
             ["realtime_utc"] = RealtimeUsecToIso(e.RealtimeUsec),
-            ["realtime_usec_raw"] = e.RealtimeUsec.ToString(),
-            ["monotonic_usec"] = e.MonotonicUsec.ToString(),
+            // The raw microsecond value is kept ONLY when the ISO conversion refused it, so the record
+            // is never left without a timestamp -- carrying both on every row was one decoded column
+            // and two raw counters saying the same thing (CLAUDE.md §4A: decode, do not also dump).
+            // _MONOTONIC is dropped outright: it counts from an arbitrary boot, so it orders records
+            // within one boot and means nothing to a reader, which boot_id already conveys.
+            ["realtime_usec_raw"] = RealtimeUsecToIso(e.RealtimeUsec) is null ? e.RealtimeUsec.ToString() : null,
             ["boot_id"] = e.BootIdHex,
             ["message"] = EncryptionScan.Sanitize(message),
             ["priority"] = priority,
             ["syslog_identifier"] = EncryptionScan.Sanitize(syslogIdentifier),
             ["pid"] = pid,
             ["uid"] = uid,
-            ["gid"] = gid,
-            ["comm"] = EncryptionScan.Sanitize(comm),
+            // CLAUDE.md §4B "User Context": a bare uid asks the reader to go and look it up. gid is
+            // dropped -- measured on a real host it mirrored uid on all but one record in 18,315.
+            ["user_account"] = ResolveAccount(uid),
+            // Only when it actually says something _SYSLOG_IDENTIFIER did not. On the measured host
+            // the identifier was present on 100% of records, making this an exact duplicate column.
+            ["comm"] = string.Equals(comm, syslogIdentifier, StringComparison.Ordinal) ? null : EncryptionScan.Sanitize(comm),
             ["exe"] = EncryptionScan.Sanitize(exe),
-            ["hostname"] = EncryptionScan.Sanitize(hostname),
             ["systemd_unit"] = EncryptionScan.Sanitize(unit),
             ["transport"] = transport,
-            ["unresolved_fields_skipped"] = e.UnresolvedFieldsSkipped == 0 ? null : e.UnresolvedFieldsSkipped.ToString(),
+            // `hostname` (one machine per scan, 100% constant), `seqnum` (journald's internal record
+            // counter -- CLAUDE.md §4C names internal handle IDs) and `unresolved_fields_skipped`
+            // (0% filled on a real host) are not emitted. `source_file` moves to the footprint log,
+            // where provenance belongs, rather than repeating one path on every row.
             ["source_file"] = sourceFile,
         });
+    }
+
+    /// <summary>uid -> account name, from /etc/passwd. Read once per scan and cached: the walk hits
+    /// this on every record, and the file is small and static for the life of a scan. An unknown uid
+    /// returns null rather than a guess -- a wrong account name on an auth record is worse than none.</summary>
+    private static Dictionary<string, string>? _accounts;
+
+    private static string? ResolveAccount(string? uid)
+    {
+        if (string.IsNullOrEmpty(uid))
+            return null;
+
+        _accounts ??= LoadAccounts();
+        return _accounts.GetValueOrDefault(uid);
+    }
+
+    private static Dictionary<string, string> LoadAccounts()
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var line in File.ReadLines("/etc/passwd"))
+            {
+                // name:x:uid:gid:gecos:home:shell
+                var f = line.Split(':');
+                if (f.Length >= 3 && f[0].Length > 0 && f[2].Length > 0)
+                    map[f[2]] = f[0];
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* uids stay unresolved */ }
+        return map;
     }
 
     /// <summary>Converts a journal entry's raw realtime-microseconds field to an ISO-8601 UTC
