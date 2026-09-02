@@ -32,6 +32,8 @@ you find:
 - `docs/manual/` — installation, CLI reference, GUI guide, report guide, architecture, forensic soundness, validation, release packaging.
 - `docs/report-data-contract.md` — the JSON shape the report front-end consumes.
 - `docs/WHATS-LEFT.md`, `docs/CAPABILITY-GAPS.md`, `docs/PRIORITY-BUILD.md` — what is not built yet, and in what order.
+- `docs/MODULE-INTELLIGENCE-PASS.md` — **the live checklist for the Forensic Relevance Standard pass
+  (see that section below). Read it before touching any collector; update it as modules are done.**
 
 ### Commands
 
@@ -66,6 +68,96 @@ cp dist/template.html ../ForenSight.Core/Resources/template.html
 Only proceed to code for that module after explicit user approval. This applies per-module — approval for one module does not carry over to the next. High-risk modules (per-OS RAM acquisition in §8, licensing in §15) each get their own separate gateway review.
 
 **Check `docs/gateways/` first.** Every review lives there, including amendments and the ones that were **declined** (browser/network temporal correlation, snapshot creation for QuickLook thumbnails) — so a proposal may already have been settled. A module whose gateway is approved does not need re-approval to be fixed or extended; a genuinely new artifact family does.
+## The Forensic Relevance Standard — apply to every module you touch
+
+ForenSight is an **on-site, air-gapped, rapid triage tool** for LEAs, defence, incident responders
+and forensic investigators. Its design philosophy is a **high signal-to-noise ratio**: surface
+**user intent and attacker execution**, aggressively filter out ambient OS background noise and
+system defaults.
+
+**This is an active work programme, not just a principle.** We are walking every module and
+sub-module, one OS at a time, applying the rules below. **`docs/MODULE-INTELLIGENCE-PASS.md` is
+the live checklist — read it at the start of any session that touches a collector, and update it
+as modules are done.** Order: Linux → Windows → macOS.
+
+**No Gateway Review is required for this work.** These are modifications to modules whose gateways
+are already approved — filtering, schema and intelligence changes, not new artifact families. A
+genuinely new artifact family still needs its gateway. If a module is already clean, say so and
+move on; do not modify for the sake of it.
+
+### 1. HIGH PRIORITY — user intent and execution (KEEP and PARSE)
+
+- **User-generated data** — files under `Desktop`, `Downloads`, `Documents`, `AppData\Local`,
+  `/home/*`, `~/*`; user-created/modified documents, scripts, archives; deleted user files, carved
+  user items, user-encrypted containers.
+- **Evidence of execution and user activity** — UserAssist, Prefetch, Amcache/Shimcache (filtered
+  to non-standard/user binaries), LNK files, Jump Lists, Shellbags, recent-file history, process
+  execution tied to user sessions.
+- **User identity and communications** — shell histories (`.bash_history`, `.zsh_history`,
+  PowerShell history), browser profile data (history, cookies, downloads, stored credentials),
+  chat/email stores (`.pst`, `.ost`, mbox, SQLite), saved Wi-Fi profiles, SSH keys (`~/.ssh`),
+  cloud-sync folders.
+- **User-level persistence** — user startup entries, user Run keys, user cron jobs/scheduled tasks,
+  launch agents/daemons, custom scripts.
+- **Targeted scanning hits** — YARA, regex and PII hits **inside user files and non-system
+  directories**.
+
+### 2. EXCLUDE — system operational noise (DO NOT PARSE)
+
+System-created operational files carry no direct triage value on-scene. Modules must actively skip:
+
+- **Ambient OS and system logs** — OS update logs, telemetry caches, standard OS event logs with no
+  user attribution, kernel background traces.
+- **Default OS binaries and libraries** — `C:\Windows\System32\*`, `/usr/bin/*`,
+  `/System/Library/*` — unless verified tampered or matched against a threat IOC.
+- **OS temp and installation caches** — WinSxS, Windows Installer caches, font/theme caches,
+  package-manager build caches (apt, brew, pip).
+- **System caches and service artifacts** — driver caches, icon/thumbnail caches (a *user* image
+  thumbnail is in scope), generic system crash dumps.
+
+The Linux "installed applications" folder is the canonical failure this programme exists to fix: it
+listed hundreds of distro-shipped packages the user never installed. Report what the **user** put
+on the machine.
+
+### 3. Module architectural requirements
+
+1. **Path exclusions by default.** Every file scanner, YARA module and carving routine takes default
+   exclusion rules for stock, unmodified OS system directories — for runtime as much as for clutter.
+2. **Filtered parsers.** A parser over an OS-maintained meta-artifact (registry hives, system event
+   logs) returns **only entries involving non-default, user-initiated or untrusted software/paths**.
+3. **Speed and resource discipline.** Maximum execution speed, low memory, zero cloud/network.
+4. **Investigator-centric grouping.** Organise findings by actionable risk and user intent:
+   *User Execution & Activity* · *User Files & Storage* · *Network & Communications* ·
+   *Persistence & Non-Standard Executables*.
+
+### 4. Column intelligence, usability and noise reduction
+
+Applies to every data schema, report table, column header and module output.
+
+**A. Plain-language column names.** No raw OS field names or cryptic acronyms — never
+`dwFileAttributes`, `mft_record_number`, `dwControlFlags`, `szExeName`. Use `File Path`,
+`Execution Time`, `User Account`, `File Size`, `Source Folder`. Decode hex flags, bitmasks and raw
+epoch timestamps into human-readable values, or show the decoded value alongside the raw one.
+
+**B. Intelligence over raw dumps.** Do not echo database rows. Synthesise actionable forensic
+intelligence into the output — derived columns such as:
+- `Risk Indicator` / `Anomaly Flag` — "Executed from Temp", "Unsigned Binary", "Non-Standard Path"
+- `First/Last Activity Summary`
+- `Decoded Command Line` — surfacing obfuscated/base64 content
+- `User Context` — SID/UID resolved to a human account name
+
+**Intelligence consultation:** before finalising a schema, ask whether extra derived fields would
+lift the module from a data dump to a triage asset. If so, propose them explicitly.
+
+**C. Prune low-value and empty columns.** Drop columns that are static, redundant, or hold the same
+value for ~99% of rows (internal handle IDs, standard offsets). Suppress columns that are
+predominantly empty/NULL/N-A, unless legally required for chain of custody. Every surviving column
+must answer a triage question: **Who did it? What was run? When? Where is the evidence? Why is it
+suspicious?**
+
+**Severity stays in the analyzer layer.** A collector still emits `Severity = null` without
+exception — a `Risk Indicator` field is a decoded *fact* about the artifact ("path is under
+`/tmp`", "binary is unsigned"), never a score. Scoring remains the analyzers' job.
 
 ## Non-negotiable technical constraints (Planning.md §3–4)
 

@@ -1,0 +1,102 @@
+# Module Intelligence Pass — live checklist
+
+**If you are a new session: read this file, then read `CLAUDE.md` §"The Forensic Relevance
+Standard".** That section is the governing spec for every entry below — the filtering rules, the
+exclusion rules, the column-intelligence rules. This file only tracks *what has been done to which
+module*. It does not restate the rules.
+
+**Started:** 2026-09-02 · **Order:** Linux → Windows → macOS → cross-platform
+
+## How this pass runs
+
+For each module, in order:
+
+1. **Read** the collector and the sub-artifact it emits. Check `docs/FEATURES-LIVE-TRIAGE.md` /
+   `docs/FEATURES-LAB-MODE.md` for its documented behaviour first — do not re-derive it.
+2. **Audit against the Standard** — noise it collects that it should not; columns that are cryptic,
+   empty, or constant; intelligence it could synthesise and doesn't.
+3. **Decide.** A module that already meets the Standard is marked `CLEAN` with one line of evidence
+   and left alone. Do not modify for the sake of a diff.
+4. **Modify** — filtering, schema, derived columns. Collectors still emit `Severity = null`;
+   a `Risk Indicator` is a decoded fact, never a score.
+5. **Verify on the real host** where the module is OS-specific — the `CLAUDE.md` Real-Host
+   Verification Gate applies in full. A filtering change is exactly the kind that turns a working
+   collector into a silently-empty one, and green tests cannot tell those apart.
+6. **Test, then commit.** One commit per module. Update this file's row in the same commit.
+
+**No Gateway Review is required** — these are approved modules being refined, not new artifact
+families. A genuinely new artifact family still needs its gateway.
+
+## Status key
+
+| Mark | Meaning |
+|---|---|
+| ☐ | Not yet reviewed |
+| ◐ | Reviewed, changes in progress |
+| ☑ | Done — modified, verified, committed |
+| ✓ CLEAN | Reviewed, already meets the Standard, deliberately unchanged |
+
+---
+
+## Phase 1 — Linux
+
+### `linux.artifacts` — Linux Live
+
+| | Sub-artifact | Collector | Notes |
+|---|---|---|---|
+| ☐ | Auth/Logons | `LinuxAuthCollector` | wtmp/btmp/utmp, lastlog, auth.log/secure |
+| ☐ | Shell History | `LinuxShellHistoryCollector` | bash/zsh/python history |
+| ☐ | Persistence | `LinuxPersistenceCollector` | systemd units, cron, rc.local, XDG autostart |
+| ☐ | SSH | `LinuxSshCollector` | authorized_keys, known_hosts, identity files |
+| ☐ | Package History | `LinuxPackageHistoryCollector` | **known offender — reports distro-shipped packages as installed applications** |
+| ☐ | Recent/Mount | `LinuxRecentMountCollector` | recently-used.xbel, fstab, passwd/group |
+
+### `linux.artifacts.lab` — Linux Lab
+
+| | Sub-artifact | Collector | Notes |
+|---|---|---|---|
+| ☐ | journald | `JournaldCollector` | highest noise risk — ambient system logging |
+| ☐ | syslog/messages | `LinuxSyslogCollector` | same |
+| ☐ | audit.log | `LinuxAuditCollector` | keep user-attributed events, drop kernel background |
+
+### `linux.containers` / `linux.containers.lab`
+
+| | Sub-artifact | Collector | Notes |
+|---|---|---|---|
+| ☐ | Docker | `LinuxDockerCollector` | log lines already ruleset-scoped (Gateway #21 amendment) |
+| ☐ | Podman (rootful) | `LinuxPodmanCollector` | |
+| ☐ | Podman (rootful, full layers) | `LinuxPodmanLabCollector` | |
+
+### Linux paths inside cross-platform modules
+
+| | Where | File | Notes |
+|---|---|---|---|
+| ☐ | Deleted-file recovery | `LinuxDeletedCollector`, `BtrfsDeletedCollector`, `XfsDeletedCollector` | |
+| ☐ | Trash | `RecycleTrashCollector` | Linux branch only |
+| ☐ | Live IOC | `LinuxLiveIocCollector` | |
+| ☐ | OS metrics | `LinuxOsMetricsCollector` | |
+
+---
+
+## Phase 2 — Windows
+
+Not started. Modules: `windows.artifacts`, `windows.artifacts.lab`, `windows.eventlogs`,
+`windows.eventlogs.lab`, plus the Windows branches of the cross-platform collectors
+(`MftDeletedCollector`, Recycle Bin, Live IOC, OS metrics). Expand this section when Phase 1 closes.
+
+## Phase 3 — macOS
+
+Not started. Modules: `macos.artifacts`, `macos.artifacts.lab`, plus the macOS branches of the
+cross-platform collectors (`MacDeletedCollector`, Trash, Live IOC, OS metrics).
+
+## Phase 4 — cross-platform and analyzers
+
+Not started. `crossplatform.browserartifacts`, `crossplatform.filecategory`,
+`crossplatform.contentextraction`, `crossplatform.carving`, `crossplatform.encryption`,
+`crossplatform.liveioc`, `crossplatform.osmetrics`, `crossplatform.ram`, and the five analyzers.
+
+---
+
+## Completed
+
+Nothing yet. Each finished module gets one line here: module id, what changed, the commit.
