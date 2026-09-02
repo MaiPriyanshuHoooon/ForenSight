@@ -132,9 +132,42 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 
 ## Phase 2 — Windows
 
-Not started. Modules: `windows.artifacts`, `windows.artifacts.lab`, `windows.eventlogs`,
-`windows.eventlogs.lab`, plus the Windows branches of the cross-platform collectors
-(`MftDeletedCollector`, Recycle Bin, Live IOC, OS metrics). Expand this section when Phase 1 closes.
+Real host: Windows 11 Pro ARM64 10.0.26100, `tools/vm-seed/verify-windows-module.sh`.
+
+**The overlap question the handoff asked first is answered, and the Linux win does NOT reapply.**
+Measured on the 2026-09-01 sweep, by shared MFT entry number:
+
+| Pair | Shared entries |
+|---|---:|
+| File Activity Timeline ∩ $MFT (Deleted) | **2** |
+| $UsnJrnl ∩ Timeline | 7,049 |
+| $UsnJrnl ∩ Deleted | 50,323 |
+
+Timeline and Deleted are the allocated and unallocated halves of one table — disjoint by
+construction, nothing to dedup. $UsnJrnl records *events over time*; the $MFT records *current
+state*. These are complementary views, not journald/auth.log duplicates. The volume had to come
+from filtering and aggregation instead.
+
+### `windows.artifacts.lab` — Windows Lab
+
+| | Sub-artifact | Collector | Notes |
+|---|---|---|---|
+| ☑ | File Activity Timeline | `MftTimelineCollector` | **46,770 → 17,357 verified.** `\Program Files\WindowsApps` joins `\Windows` as a narrowed tree in `NtfsCollectionScope` (63% of the artifact: 165 vendor packages, 7,896 rows for one Teams bundle's webpack chunks). Size came from `$FILE_NAME`, which NTFS never updates after create/rename — it read "0" for 75% of real files; now `file_size_bytes` off `$DATA`. Dropped both sequence numbers and `parent_record_number` | `16dec5f` |
+| ☑ | NTFS $UsnJrnl | `UsnJrnlCollector` | **97,410 → 24,502 verified.** §2c: NTFS writes a record per reason-mask change, so one save is FileCreate → DataExtend\|FileCreate → …\|Close. Grouped by file reference, closed by the journal's own `USN_REASON_CLOSE`; 13,622 rows merged 2–8 records. `file_attributes` decoded; dropped `major_version`, `source_info_raw`, `reason_raw`, both sequence numbers, `parent_mft_entry_number` | `50fc98e` |
+
+### Windows paths inside cross-platform modules
+
+| | Sub-artifact | Collector | Notes |
+|---|---|---|---|
+| ☑ | PII Hit (analyzer) | `KeywordHashAnalyzerModule` | **97,522 → 73 verified.** `usn` is a journal byte offset counting through the 10-digit phone-number range — 99.87% of the artifact. Same failure as Linux `systemd_unit`; MFT entry/sequence numbers exempted with it. The 73 left are identifier shapes inside content-addressed filenames — a token-boundary rule for Phase 4 |  `0e6f8a5` |
+
+**Measured and rejected: the timestomp anomaly column.** "$SI created before $FN created" is the
+classic tell and looks like the obvious derived field for the timeline. On real Windows it fires on
+**85.27%** of records — setup and servicing preserve a package's original $SI while $FN is written
+when the file lands on the volume, so a stock `.cat` shows $SI 2024-09-05 against $FN 2026-09-01.
+$SI and $FN disagree on 94–98% of rows overall and agree on all four on 1%. A flag that fires on
+85% of rows is a second noise source, not intelligence. Both sets stay neutral facts; the judgement
+stays in the analyzer layer, where the gateway put it. **Do not re-derive this.**
 
 ## Phase 3 — macOS
 
