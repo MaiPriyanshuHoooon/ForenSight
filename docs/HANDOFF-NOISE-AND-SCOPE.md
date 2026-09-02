@@ -1,6 +1,6 @@
 # Handoff — forensic noise, collection scope, and the report bottleneck
 
-**Updated:** 2026-09-02 · **Base commit:** `d5f96c1` · **Suite:** 1965/1965 green
+**Updated:** 2026-09-02 · **Base commit:** `8c3d2ed` · **Suite:** 1965/1965 green
 
 > ⚠️ **One flaky test.** `FactStoreBatchInsertTests.A_live_poll_is_served_while_AddRange_is_still_writing`
 > fails intermittently under full-suite load and passes in isolation and on re-run (observed 2 of 4 runs
