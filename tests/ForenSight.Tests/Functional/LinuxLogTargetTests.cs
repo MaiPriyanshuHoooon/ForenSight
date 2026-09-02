@@ -228,8 +228,10 @@ public sealed class LinuxLogTargetTests
             "/var/log/audit/audit.log");
 
         Assert.Equal(2, facts.Count);
-        Assert.Null(facts[0].Fields["audit_type"]);
+        Assert.Null(facts[0].Fields["event_type"]);
         Assert.Equal("this is not an audit line", facts[0].Fields["raw_line"]);
+        // Same columns, same order, as every other row in this sub-artifact.
+        Assert.Equal(facts[1].Fields.Keys, facts[0].Fields.Keys);
     }
 
     [Theory]

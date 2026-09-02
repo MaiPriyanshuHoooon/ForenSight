@@ -622,9 +622,13 @@ public sealed class LinuxArtifactsLabTests
 
         var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
 
+        // An unparsed line carries the SAME column set as a parsed one, all null but raw_line --
+        // the report takes its column order from the first fact, so a short ad-hoc shape here
+        // reordered the whole table.
         var f = Assert.Single(facts);
-        Assert.Null(f.Fields["audit_type"]);
+        Assert.Null(f.Fields["event_type"]);
         Assert.Equal("random garbage that is not an audit log line", f.Fields["raw_line"]);
+        Assert.Equal("timestamp_utc", f.Fields.Keys.First());
     }
 
     // ================================================================================================

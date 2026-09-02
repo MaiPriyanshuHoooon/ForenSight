@@ -91,13 +91,11 @@ internal static class LinuxAuditCollector
             {
                 // Unparseable lines are never merged into anything — there is no event id to merge
                 // them ON, and guessing one would attach a line to an event it may not belong to.
+                // They still carry the FULL column set in the same order, because the report derives
+                // its column order from the first fact it sees: a short ad-hoc schema here put
+                // raw_line in the first column and pushed the event id five columns right.
                 facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
-                    new Dictionary<string, string?>
-                    {
-                        ["audit_type"] = null,
-                        ["raw_line"] = line,
-                        ["source_file"] = path,
-                    }));
+                    EventFields(rawLine: line, sourceFile: path)));
                 continue;
             }
 
@@ -273,43 +271,79 @@ internal static class LinuxAuditCollector
 
         var types = records.Select(r => r.Type).Distinct(StringComparer.Ordinal).ToList();
 
-        return new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
-            new Dictionary<string, string?>
-            {
-                ["timestamp_utc"] = first.Timestamp,
-                ["event_id"] = string.Join(", ", records.Select(r => r.EventId).Distinct(StringComparer.Ordinal)),
-                // What the event WAS, in one label. A regrouped login reads "login", not whichever
-                // of USER_ACCT/CRED_ACQ/USER_START happened to be logged first.
-                ["event_type"] = types.Count > 1 && SessionPhase.TryGetValue(types[0], out var phase)
-                    ? phase
-                    : types[0],
-                ["user_account"] = EncryptionScan.Sanitize(account),
-                ["executable"] = EncryptionScan.Sanitize(Pick("exe")),
-                // PROCTITLE carries the full argv, hex-encoded and NUL-separated. Undecoded it is an
-                // unreadable blob in its own row; decoded and merged here it is the command that ran.
-                ["command_line"] = EncryptionScan.Sanitize(DecodeProctitle(Pick("proctitle"))),
-                ["process_name"] = EncryptionScan.Sanitize(Pick("comm")),
-                ["outcome"] = outcome,
-                ["working_directory"] = EncryptionScan.Sanitize(Pick("cwd")),
-                ["file_path"] = EncryptionScan.Sanitize(Pick("name")),
-                ["terminal"] = EncryptionScan.Sanitize(Pick("terminal") ?? Pick("tty")),
-                ["remote_addr"] = EncryptionScan.Sanitize(Pick("addr")),
-                ["audit_key"] = EncryptionScan.Sanitize(Pick("key")),
-                ["syscall"] = Pick("syscall"),
-                ["pid"] = Pick("pid"),
-                ["login_uid"] = auid,
-                ["session_id"] = Pick("ses"),
-                // The audit sub-records this row was assembled from, and how many there were --
-                // the reader can see the merge happened and reconcile it against raw_lines.
-                ["record_types"] = string.Join(", ", types),
-                ["record_count"] = records.Count.ToString(),
-                // 100% of the evidentiary record: every original line, in log order. The field keeps
-                // its ORIGINAL name -- renaming it to raw_lines silently emptied the column every
-                // consumer reads, which is a schema break dressed up as a plural.
-                ["raw_line"] = string.Join("\n", records.Select(r => r.RawLine)),
-                ["source_file"] = path,
-            });
+        return new Fact(moduleId, Sub, FactClassification.SystemContextMetric, EventFields(
+            timestamp: first.Timestamp,
+            eventId: string.Join(", ", records.Select(r => r.EventId).Distinct(StringComparer.Ordinal)),
+            // What the event WAS, in one label. A regrouped login reads "login", not whichever of
+            // USER_ACCT/CRED_ACQ/USER_START happened to be logged first.
+            eventType: types.Count > 1 && SessionPhase.TryGetValue(types[0], out var phase) ? phase : types[0],
+            account: account,
+            executable: Pick("exe"),
+            // PROCTITLE carries the full argv, hex-encoded and NUL-separated. Undecoded it is an
+            // unreadable blob in its own row; decoded and merged here it is the command that ran.
+            commandLine: DecodeProctitle(Pick("proctitle")),
+            processName: Pick("comm"),
+            outcome: outcome,
+            workingDirectory: Pick("cwd"),
+            filePath: Pick("name"),
+            terminal: Pick("terminal") ?? Pick("tty"),
+            remoteAddr: Pick("addr"),
+            auditKey: Pick("key"),
+            syscall: Pick("syscall"),
+            pid: Pick("pid"),
+            loginUid: auid,
+            sessionId: Pick("ses"),
+            recordTypes: string.Join(", ", types),
+            recordCount: records.Count.ToString(),
+            rawLine: string.Join("\n", records.Select(r => r.RawLine)),
+            sourceFile: path));
     }
+
+    /// <summary>
+    /// THE column order for this sub-artifact, and the only place it is written. Both the
+    /// consolidated path and the unparsed-line path build their fields here so every row carries the
+    /// same keys in the same order — the report takes its column order from the first fact it sees,
+    /// so a second ad-hoc shape put raw_line in column one and pushed the event id five columns right.
+    ///
+    /// Ordered the way an investigation reads: when, what, who, what ran, how it went — then the
+    /// technical identifiers, then the provenance and the verbatim record last.
+    /// </summary>
+    private static Dictionary<string, string?> EventFields(
+        string? timestamp = null, string? eventId = null, string? eventType = null, string? account = null,
+        string? executable = null, string? commandLine = null, string? processName = null, string? outcome = null,
+        string? workingDirectory = null, string? filePath = null, string? terminal = null, string? remoteAddr = null,
+        string? auditKey = null, string? syscall = null, string? pid = null, string? loginUid = null,
+        string? sessionId = null, string? recordTypes = null, string? recordCount = null,
+        string? rawLine = null, string? sourceFile = null) =>
+        new()
+        {
+            ["timestamp_utc"] = timestamp,
+            ["event_id"] = eventId,
+            ["event_type"] = eventType,
+            ["user_account"] = EncryptionScan.Sanitize(account),
+            ["executable"] = EncryptionScan.Sanitize(executable),
+            ["command_line"] = EncryptionScan.Sanitize(commandLine),
+            ["process_name"] = EncryptionScan.Sanitize(processName),
+            ["outcome"] = outcome,
+            ["working_directory"] = EncryptionScan.Sanitize(workingDirectory),
+            ["file_path"] = EncryptionScan.Sanitize(filePath),
+            ["terminal"] = EncryptionScan.Sanitize(terminal),
+            ["remote_addr"] = EncryptionScan.Sanitize(remoteAddr),
+            ["audit_key"] = EncryptionScan.Sanitize(auditKey),
+            ["syscall"] = syscall,
+            ["pid"] = pid,
+            ["login_uid"] = loginUid,
+            ["session_id"] = sessionId,
+            // The audit sub-records this row was assembled from, and how many there were -- the
+            // reader can see the merge happened and reconcile it against raw_line.
+            ["record_types"] = recordTypes,
+            ["record_count"] = recordCount,
+            // 100% of the evidentiary record: every original line, in log order. The field keeps its
+            // ORIGINAL name -- renaming it to raw_lines silently emptied the column every consumer
+            // reads, which is a schema break dressed up as a plural.
+            ["raw_line"] = rawLine,
+            ["source_file"] = sourceFile,
+        };
 
     private static string? Outcome(string? value) => value switch
     {
