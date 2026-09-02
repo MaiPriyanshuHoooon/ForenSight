@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Real-Host Verification Gate runner for the module intelligence pass (CLAUDE.md).
+#
+# One command per modified module: push the working tree to the Linux VM, rebuild there, run that
+# module's scan against the real host, pull the report back, and open it on the Mac. The whole
+# point of the gate is that a filtering change which silently collects NOTHING passes every unit
+# test, so this exists to put real output in front of a human every time.
+#
+#   tools/vm-seed/verify-linux-module.sh crossplatform.osmetrics
+#   tools/vm-seed/verify-linux-module.sh linux.artifacts.lab --lab
+set -euo pipefail
+
+MODULE="${1:?usage: verify-linux-module.sh <module-id> [extra triage args...]}"
+shift || true
+
+VM="${LINUX_VM_HOST:-priyanshu@172.16.247.129}"
+REMOTE="${LINUX_VM_PATH:-/home/priyanshu/ForenSight}"
+LICENSE="${LINUX_VM_LICENSE:-/home/priyanshu/linux-vm.forensight}"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+CASE="VERIFY-${STAMP}"
+REMOTE_OUT="/tmp/forensight-verify-${STAMP}"
+LOCAL_OUT="${REPO}/vm-results/linux/verify/${MODULE}-${STAMP}"
+
+if ! ssh -o ConnectTimeout=8 -o BatchMode=yes "$VM" true 2>/dev/null; then
+  echo "ERROR: cannot reach the Linux VM at ${VM}." >&2
+  echo "  The VM must be powered on AND its guest network up — a running vmware-vmx process is not" >&2
+  echo "  enough. Check the guest has an address on the 172.16.247.0/24 NAT subnet, then set" >&2
+  echo "  LINUX_VM_HOST=priyanshu@<ip> if it changed." >&2
+  exit 1
+fi
+
+echo "==> pushing source"
+"${REPO}/tools/vm-seed/push-to-linux-vm.sh"
+
+echo "==> building on the VM"
+ssh "$VM" "cd '$REMOTE' && dotnet build ForenSight.sln -c Release" >/dev/null
+
+echo "==> scanning module '${MODULE}' on the real host"
+# Elevated: most collectors read root-owned artifacts, and an unprivileged run degrades to empty --
+# which is exactly the result this gate cannot distinguish from a broken filter.
+ssh "$VM" "cd '$REMOTE' && sudo dotnet run --project src/ForenSight.Cli -c Release --no-build -- \
+  scan --module '${MODULE}' --target / --output '${REMOTE_OUT}' \
+  --case-number '${CASE}' --license '${LICENSE}' $*"
+
+echo "==> pulling results"
+mkdir -p "$LOCAL_OUT"
+rsync -az "$VM:${REMOTE_OUT}/" "$LOCAL_OUT/"
+ssh "$VM" "sudo rm -rf '${REMOTE_OUT}'"
+
+# Fact counts per sub-artifact, so a silently-empty collector is visible in the terminal before
+# anyone opens the report.
+python3 - "$LOCAL_OUT/facts.json" <<'PY'
+import json, sys, collections
+try:
+    facts = json.load(open(sys.argv[1]))
+except (OSError, json.JSONDecodeError) as e:
+    print(f"  !! could not read facts.json: {e}"); sys.exit(0)
+facts = facts.get("Facts", facts) if isinstance(facts, dict) else facts
+counts = collections.Counter(f.get("SubArtifact", "?") for f in facts)
+print(f"\n  {len(facts)} fact(s) total")
+for sub, n in counts.most_common():
+    print(f"  {n:>7}  {sub}")
+if not facts:
+    print("  !! ZERO FACTS -- broken or legitimately empty? The gate says prove which.")
+PY
+
+echo
+echo "==> ${LOCAL_OUT}/report.html"
+open "$LOCAL_OUT/report.html"
