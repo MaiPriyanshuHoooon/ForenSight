@@ -215,17 +215,24 @@ internal static class MftTimelineCollector
         return new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
+                // Kept as the join key against $UsnJrnl's mft_entry_number, which carries no path of its
+                // own when its parent chain does not resolve. The sequence numbers that sat beside it —
+                // this record's and its parent's — are gone: they are NTFS slot-reuse counters, which
+                // Rule 4C names as internal handle IDs, and they answered none of who/what/when/where.
                 ["record_number"] = record.EntryNumber.ToString(),
-                ["sequence_number"] = record.SequenceNumber.ToString(),
                 ["file_name"] = info.FileName,
                 // The whole point of the parent-chain walk: an examiner can locate the file, and every
-                // path-keyed noise/keyword/PII rule can finally match against these facts.
+                // path-keyed noise/keyword/PII rule can finally match against these facts. It also makes
+                // parent_record_number redundant — the resolved path names the parent in plain text.
                 ["path"] = path,
                 ["is_directory"] = record.IsDirectory() ? "true" : "false",
-                ["parent_record_number"] = info.ParentMftRecord?.MftEntryNumber.ToString(),
-                ["parent_sequence_number"] = info.ParentMftRecord?.MftSequenceNumber.ToString(),
-                ["logical_size_bytes"] = info.LogicalSize.ToString(),
-                ["physical_size_bytes"] = info.PhysicalSize.ToString(),
+                // $DATA, not $FILE_NAME. $FN's LogicalSize/PhysicalSize are written at create and rename
+                // and NEVER updated as a file grows, so reporting them said "0 bytes" for 75% of the real
+                // non-directory files on the measured Windows 11 host — an investigator reading a size of
+                // zero for a document that is not empty is being actively misled, which is worse than
+                // having no size column at all. GetFileSize() reads the $DATA attribute, the same source
+                // MFTECmd uses and the same one MftDeletedCollector already hand-parses for size_bytes.
+                ["file_size_bytes"] = SizeOrNull(record),
                 // $STANDARD_INFORMATION MACB — what File Explorer/most tools display, and the field a
                 // naive SetFileTime-based timestomp overwrites.
                 ["si_created_utc"] = IsoOrNull(si?.CreatedOn),
@@ -243,4 +250,17 @@ internal static class MftTimelineCollector
     }
 
     private static string? IsoOrNull(DateTimeOffset? dt) => dt?.UtcDateTime.ToString("O");
+
+    /// <summary>The record's $DATA size, or null when it has no $DATA attribute (a directory, or a
+    /// record whose attributes are malformed). Null rather than "0": no size is an honest absence, a
+    /// zero is a claim about the file.</summary>
+    private static string? SizeOrNull(FileRecord record)
+    {
+        try
+        {
+            var size = record.GetFileSize();
+            return record.IsDirectory() ? null : size.ToString();
+        }
+        catch { return null; } // a hostile $DATA must not kill the record (§4.3, same posture as FileNameOf)
+    }
 }

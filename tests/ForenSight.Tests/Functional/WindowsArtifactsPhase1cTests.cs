@@ -286,7 +286,9 @@ public sealed class WindowsArtifactsPhase1cTests
         Assert.NotNull(fact);
         Assert.Equal("evidence.docx", fact!.Fields["file_name"]);
         Assert.Equal("false", fact.Fields["is_directory"]);
-        Assert.Equal("42", fact.Fields["parent_record_number"]);
+        // The parent is named by the resolved path now, not by a raw record number — the timeline
+        // dropped parent_record_number when the parent chain started resolving to a full path.
+        Assert.False(fact.Fields.ContainsKey("parent_record_number"));
 
         // Both timestamp sets present, and NOT conflated with each other — the whole point of this
         // Fact shape (the analyzer, not this collector, decides what a mismatch means).

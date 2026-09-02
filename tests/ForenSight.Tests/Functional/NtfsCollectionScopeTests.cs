@@ -133,7 +133,23 @@ public sealed class NtfsCollectionScopeTests : IDisposable
             Assert.Contains(top, text);
         Assert.Contains("files sitting directly at the volume root", text);
         Assert.Contains("--all-filesystem-records", text);
-        Assert.Contains("1 record(s) resolved to a path inside the excluded", text);
+        Assert.Contains("1 record(s) resolved to a path inside one of those narrowed", text);
+    }
+
+    /// <summary>The Store package payload is the second narrowed tree — 63% of the File Activity
+    /// Timeline on the measured Windows 11 host, and every row of it vendor-shipped app assets.
+    /// Its PARENT stays in scope: narrowing \Program Files\WindowsApps must not take \Program Files
+    /// with it, or a program a suspect installed would vanish.</summary>
+    [Fact]
+    public void The_store_package_payload_is_narrowed_but_its_parent_is_not()
+    {
+        var scope = OsVolume();
+        Assert.False(scope.Contains("Program Files\\WindowsApps\\MSTeams_1.0_arm64__8wekyb3d8bbwe\\app.js"));
+        Assert.False(scope.Contains("Program Files\\WindowsApps"));
+        Assert.True(scope.Contains("Program Files\\Suspicious Tool\\tool.exe"));
+        // Segment boundary: a sibling directory that merely starts with the same text is NOT narrowed.
+        Assert.True(scope.Contains("Program Files\\WindowsAppsBackup\\evidence.exe"));
+        Assert.Contains("Store package payload", scope.Describe("NTFS $UsnJrnl", kept: 1));
     }
 
     [Fact]

@@ -26,6 +26,17 @@ namespace ForenSight.Modules.Common;
 /// a case's evidence sits in <c>C:\Work</c> as readily as in <c>C:\Users</c>, and a name-based allowlist
 /// would drop it.
 ///
+/// ALSO SCOPED OUT: <c>\Program Files\WindowsApps</c>, the MSIX/APPX package store. Measured on the
+/// real Windows 11 host, it was 29,420 of the File Activity Timeline's 46,770 records — 63% of the
+/// artifact — spread across 165 vendor packages, 7,896 of them the internal webpack chunks of one
+/// Teams bundle (<c>desktop-assets\hashed-assets\11993-59098e7a590ab825.js.gz</c> and thousands like
+/// it). Those chunks are also where the PII engine found its filename-fragment false positives. The
+/// evidence in that tree is WHICH PACKAGES ARE INSTALLED — at most 165 facts, and already reported by
+/// <c>crossplatform.osmetrics :: Installed Applications</c>, the module whose job that is. Listing
+/// every shipped asset file inside a package adds nothing an investigator uses, which is the same
+/// judgement the Linux pass reached about distro-shipped library packages: report the application,
+/// not the files it shipped with.
+///
 /// A volume with no <c>\Windows\System32</c> is DATA, and is walked in full: there is no OS layout to
 /// narrow against, and narrowing one would drop the evidence such a volume exists to hold.
 ///
@@ -37,6 +48,14 @@ public sealed class NtfsCollectionScope
 {
     /// <summary>The one top-level tree an OS volume is narrowed inside.</summary>
     private const string OsPayloadTree = "Windows";
+
+    /// <summary>Vendor payload trees excluded outright on an OS volume — no subtree allowlist, because
+    /// unlike <c>\Windows</c> nothing inside them records an actor's actions. Volume-relative and
+    /// backslash-separated, matched with the same segment-boundary check the subtree allowlist uses.</summary>
+    private static readonly string[] VendorPayloadTrees =
+    {
+        "Program Files\\WindowsApps",  // MSIX/APPX package store — Microsoft Store app payload
+    };
 
     /// <summary>The <c>\Windows</c> subtrees that DO record an actor's actions, so are collected.
     /// Volume-relative and backslash-separated, because a parent chain resolves to the volume root and
@@ -138,6 +157,15 @@ public sealed class NtfsCollectionScope
             return true;
         }
 
+        foreach (var tree in VendorPayloadTrees)
+        {
+            if (StartsWithSegment(path, tree))
+            {
+                OutOfScope++;
+                return false;
+            }
+        }
+
         var firstSeparator = path.IndexOf('\\');
         var topSegment = firstSeparator < 0 ? path : path[..firstSeparator];
         if (!string.Equals(topSegment, OsPayloadTree, StringComparison.OrdinalIgnoreCase))
@@ -147,17 +175,20 @@ public sealed class NtfsCollectionScope
         // separator and matches no subtree, so it falls out here along with the payload beneath it.
         foreach (var subtree in WindowsSubtrees)
         {
-            if (!path.StartsWith(subtree, StringComparison.OrdinalIgnoreCase))
-                continue;
-            // Boundary check: 'Windows\System32\config' must not match 'Windows\System32\configuration\x'.
-            // Equal length is the subtree's own directory record, the anchor of everything beneath it.
-            if (path.Length == subtree.Length || path[subtree.Length] == '\\')
+            if (StartsWithSegment(path, subtree))
                 return true;
         }
 
         OutOfScope++;
         return false;
     }
+
+    /// <summary>Whether <paramref name="path"/> is <paramref name="tree"/> itself or sits beneath it.
+    /// Boundary check: 'Windows\System32\config' must not match 'Windows\System32\configuration\x'.
+    /// Equal length is the tree's own directory record, the anchor of everything beneath it.</summary>
+    private static bool StartsWithSegment(string path, string tree) =>
+        path.StartsWith(tree, StringComparison.OrdinalIgnoreCase)
+        && (path.Length == tree.Length || path[tree.Length] == '\\');
 
     /// <summary>The §7.2 disclosure: the roots walked, listed rather than summarised, plus what the
     /// scope excluded. Always emitted — an undisclosed scope is exactly what §7.2 forbids.</summary>
@@ -174,11 +205,14 @@ public sealed class NtfsCollectionScope
         return $"{subArtifact}: collection scope — {Reason}. This walk enumerated the following roots, and " +
                $"nothing else: {string.Join(", ", roots)}. The top-level directories in that list are the ones " +
                $@"present on the volume when the walk ran; any OTHER top-level directory is in scope too, " +
-               $@"including one that has itself been deleted and survives only as an $MFT record — the only tree " +
-               $@"narrowed is \{OsPayloadTree}, and only to the subtrees listed above. {kept:N0} record(s) " +
-               $"collected. {OutOfScope:N0} record(s) resolved to a path inside the excluded " +
-               $@"\{OsPayloadTree} payload — the component store, driver store, servicing and update caches — " +
-               "and were NOT collected: they are not in facts.json and not in the report. That is a DECLARED " +
+               $@"including one that has itself been deleted and survives only as an $MFT record — the trees " +
+               $@"narrowed are \{OsPayloadTree}, and only to the subtrees listed above, plus the vendor payload " +
+               $"tree(s) {string.Join(", ", VendorPayloadTrees.Select(t => "\\" + t))}, which are excluded " +
+               $"outright (which packages are installed is reported by Installed Applications instead). " +
+               $"{kept:N0} record(s) " +
+               $"collected. {OutOfScope:N0} record(s) resolved to a path inside one of those narrowed " +
+               $@"trees — the \{OsPayloadTree} vendor payload (component store, driver store, servicing and " +
+               "update caches) or the Store package payload — and were NOT collected: they are not in facts.json and not in the report. That is a DECLARED " +
                "COLLECTION SCOPE, not a suppression rule: it was fixed before the volume was read, it is " +
                "reproducible, and it is listed above in full so an examiner can state exactly what was and was " +
                "not looked at. Re-run with --all-filesystem-records to enumerate the whole volume." +
