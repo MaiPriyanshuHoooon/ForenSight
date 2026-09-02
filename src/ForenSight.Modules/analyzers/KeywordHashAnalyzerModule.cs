@@ -65,10 +65,24 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     // "pii:BitcoinAddress" findings, every one of them the fact's own md5 field, every one with
     // checksumValid=False. The rate is independent of the evidence, so it scales with the number of
     // hashed files in any scan — not just memory images.
+    //
+    // The NTFS record identifiers are exempt for the hash fields' reason, in its purest form: they are
+    // NTFS's own internal bookkeeping numbers, decoded by ForenSight out of filesystem metadata, and
+    // nothing a person ever typed. A USN is literally a record's byte offset within $UsnJrnl, so the
+    // journal counts monotonically through the 10-digit range where the phone-number shape lives.
+    // Measured on the real Windows 11 host: 97,398 of 97,522 PII findings on a full Lab sweep — 99.87%
+    // of the entire PII artifact — were the `usn` column matched as PHONE_NUMBER, values like
+    // "2634504872" that are consecutive journal offsets. The MFT entry/sequence numbers beside it are
+    // the same class and reach the same digit count on a volume with enough records, so they are
+    // exempted here too rather than waiting for a larger disk to reproduce the defect.
     private static readonly HashSet<string> PiiExemptFields = new(StringComparer.OrdinalIgnoreCase)
     {
         "publisher", "vendor", "maintainer", "signer",
         "md5", "sha256", "sha1", "hash", "imphash", "ssdeep",
+        "usn", "first_usn", "last_usn", "record_number", "parent_record", "parent_record_number",
+        "sequence_number", "parent_sequence_number",
+        "mft_entry_number", "mft_sequence_number",
+        "parent_mft_entry_number", "parent_mft_sequence_number",
     };
 
     /// <summary>
