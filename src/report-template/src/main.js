@@ -11,6 +11,7 @@ import { renderFilterSearch } from "./modules/filter-search.js";
 import { renderCriticalHits } from "./modules/critical-hits.js";
 import { isRamManifestSubArtifact, renderRamManifestView } from "./modules/ram-manifest.js";
 import { initRouter } from "./modules/router.js";
+import { drawPrintCharts } from "./modules/kebab.js";
 import { createLazyViewBuilder } from "./modules/lazy-views.js";
 // Same asset topbar.js renders, so the bundle inlines one copy for both uses.
 import logoUrl from "./assets/forensight-mark.png";
@@ -261,6 +262,10 @@ function renderReport(root, payload) {
     if (document.documentElement.dataset.printMode) return;
     lazyViews.flushAll();
     expandTablesForPrint();
+    // Third and last, for the same reason the other two are ordered: cards registered by views
+    // built one line above must be drained here, and a card cannot register its own listener
+    // mid-dispatch.
+    drawPrintCharts();
   });
   window.addEventListener("afterprint", () => restoreTablesAfterPrint());
 }

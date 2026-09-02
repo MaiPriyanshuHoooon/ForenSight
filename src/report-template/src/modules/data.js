@@ -19,17 +19,33 @@ const DATA_ELEMENT_ID = "forensight-data";
  * replaced (this is a raw template preview) or the content isn't valid JSON —
  * callers must render the "no data injected" state in that case, never a
  * broken page. */
+let injectedPayload;
+
 export function readInjectedData() {
+  // Memoized BEFORE the release below, not as an optimization: once the island is emptied a second
+  // read would find nothing and render the "no data injected" preview over a perfectly good report.
+  // Caching makes the release safe for any future caller, not just today's single one.
+  if (injectedPayload !== undefined) return injectedPayload;
+
   const node = document.getElementById(DATA_ELEMENT_ID);
-  if (!node) return null;
+  if (!node) return (injectedPayload = null);
   const raw = node.textContent?.trim();
-  if (!raw) return null;
+  if (!raw) return (injectedPayload = null);
   try {
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return null;
-    return parsed;
+    if (!parsed || typeof parsed !== "object") return (injectedPayload = null);
+
+    // Release the raw island text. The page held TWO copies of the whole payload for its entire
+    // life — the parsed object graph AND the source string still sitting in the DOM — and nothing
+    // ever read the string again (this is its only reader; export.js takes the parsed payload,
+    // scan-integrity.js is display-only). Measured on a real macOS report: 18.8 MB of the ~55 MB
+    // the page cost, and it scales with the payload — a 12x report held ~200 MB of dead string.
+    // Emptied rather than removed so the element stays where the data contract says it is.
+    node.textContent = "";
+
+    return (injectedPayload = parsed);
   } catch {
-    return null;
+    return (injectedPayload = null);
   }
 }
 

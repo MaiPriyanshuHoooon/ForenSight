@@ -22,6 +22,21 @@ import { withPrintPalette } from "./theme.js";
  * @param {(structureId: string, canvas: HTMLCanvasElement) => (import("chart.js").Chart|null)} opts.render
  * @param {number} [opts.heightPx]
  */
+/** Print canvases whose chart has not been drawn yet. See `mount()` for why they are deferred, and
+ * `drawPrintCharts()` for who drains this. A Set of closures, mirroring facts-table.js's own
+ * `printFlushers` registry — same problem, same shape, drained from the same central handler. */
+const pendingPrintDraws = new Set();
+
+/** Draw every print canvas that is still pending. Called from main.js's `beforeprint`, AFTER
+ * `lazyViews.flushAll()` — a view built inside that handler registers its cards here as it is
+ * built, so draining must come second or those cards print blank. (This is the same ordering rule
+ * `expandTablesForPrint` already documents: a listener added while an event is dispatching never
+ * fires for that dispatch, so this cannot be a per-card `beforeprint` listener.) */
+export function drawPrintCharts() {
+  for (const draw of pendingPrintDraws) draw();
+  pendingPrintDraws.clear();
+}
+
 export function chartCard({ title, structures, render, heightPx = 240 }) {
   const titleFor = (structureId) => (typeof title === "function" ? title(structureId) : title);
   const defaultId = structures[0].id;
@@ -112,17 +127,60 @@ export function chartCard({ title, structures, render, heightPx = 240 }) {
     canvasWrap,
   ]);
 
+  let printDrawn = false;
+  /** v2.5: the print canvas is the one that ends up on paper, so it is drawn with the print palette.
+   * A canvas keeps whatever colors it was painted with, so the @media print token remap cannot reach
+   * it. Pinned to the DEFAULT structure regardless of what the kebab menu has since selected on
+   * screen. Idempotent: printing twice must not build the chart twice. */
+  function drawPrintOnce() {
+    if (printDrawn) return;
+    printDrawn = true;
+    withPrintPalette(() => render(defaultId, printCanvas));
+  }
+
+  function drawScreenAndRegisterPrint() {
+    draw(defaultId);
+    pendingPrintDraws.add(drawPrintOnce);
+  }
+
   return {
     el: card,
-    /** Draw both canvases: print always with the default structure, screen
-     * with whichever is active (initially also the default). Call once the
-     * card is attached to the DOM (canvas needs real layout size). */
+    /** Arm the card's drawing. Call once it is attached to the DOM.
+     *
+     * Neither canvas is drawn here any more. The screen chart waits until the card is genuinely
+     * VISIBLE (a chart measured inside a `display:none` view comes out 0x0 and is then re-rendered
+     * by Chart.js's own ResizeObserver the instant the view is unhidden), and the print chart waits
+     * for `beforeprint` (it is `display:none` on screen, so drawing it eagerly was work for paper
+     * nobody had asked for). Both are registered, never dropped. */
     mount() {
-      // v2.5: the print canvas is the one that ends up on paper, so it is drawn
-      // with the print palette. A canvas keeps whatever colors it was painted
-      // with, so the @media print token remap cannot reach it.
-      withPrintPalette(() => render(defaultId, printCanvas));
-      draw(defaultId);
+      // Screen chart is drawn WHEN THE CARD IS ACTUALLY VISIBLE, not when it is attached.
+      //
+      // `lazyViews.idleFill()` builds every view the user has not opened yet, in the background,
+      // while that view is still `display:none`. A Chart.js chart in `responsive` mode measures its
+      // container as it constructs — so a background-built card measured a ZERO-SIZE box, produced a
+      // 0x0 chart, and then Chart.js's own ResizeObserver fired the moment the view was unhidden and
+      // re-rendered every chart in it. That is a main-thread re-render storm landing exactly on the
+      // click that opened the view, which is what a tab switch felt like. Waiting for visibility
+      // means each chart is built once, at its real size, and never re-rendered by the observer.
+      //
+      // It also stops charts far below the fold from being drawn until scrolled to.
+      //
+      // No IntersectionObserver (very old engine, or a test stub): draw immediately, which is the
+      // previous behaviour — degraded, never broken.
+      if (typeof IntersectionObserver !== "function") {
+        drawScreenAndRegisterPrint();
+        return;
+      }
+      const observer = new IntersectionObserver((entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        observer.disconnect();
+        drawScreenAndRegisterPrint();
+      });
+      observer.observe(canvasWrap);
+      // Print must not depend on anything ever becoming visible: a report printed without opening a
+      // view still has to carry that view's charts (UI.md §7). So the print draw is registered here,
+      // unconditionally, rather than inside the visibility callback.
+      pendingPrintDraws.add(drawPrintOnce);
     },
   };
 }
