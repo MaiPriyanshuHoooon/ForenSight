@@ -628,7 +628,7 @@ public sealed class LinuxArtifactsLabTests
         var f = Assert.Single(facts);
         Assert.Null(f.Fields["event_type"]);
         Assert.Equal("random garbage that is not an audit log line", f.Fields["raw_line"]);
-        Assert.Equal("timestamp_utc", f.Fields.Keys.First());
+        Assert.Equal("event_id", f.Fields.Keys.First());
     }
 
     // ================================================================================================

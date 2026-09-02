@@ -44,6 +44,11 @@ ssh "$VM" "cd '$REMOTE' && sudo dotnet run --project src/ForenSight.Cli -c Relea
   scan --module '${MODULE}' --target / --output '${REMOTE_OUT}' \
   --case-number '${CASE}' --license '${LICENSE}' $*"
 
+# Old runs are deleted before this one lands. Each run opens a browser tab, and four stale tabs of
+# the same module is how a fixed schema gets reported as still broken -- keep exactly one report per
+# module so the newest is the only one open.
+rm -rf "${REPO}/vm-results/linux/verify/${MODULE}-"*/
+
 echo "==> pulling results"
 mkdir -p "$LOCAL_OUT"
 # The CLI writes into <output>/<case-number>/, not <output>/ -- pull that level so facts.json and

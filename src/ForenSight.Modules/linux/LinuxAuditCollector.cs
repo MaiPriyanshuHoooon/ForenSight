@@ -305,8 +305,14 @@ internal static class LinuxAuditCollector
     /// same keys in the same order — the report takes its column order from the first fact it sees,
     /// so a second ad-hoc shape put raw_line in column one and pushed the event id five columns right.
     ///
-    /// Ordered the way an investigation reads: when, what, who, what ran, how it went — then the
-    /// technical identifiers, then the provenance and the verbatim record last.
+    /// Column order is operator-specified (2026-09-03): event id, what it was, who did it, what
+    /// executed, the verbatim line, when, then the command and the remaining detail. `raw_line`
+    /// sits high on purpose — an examiner reads the original text beside the decoded fields rather
+    /// than scrolling to the end of the row for it.
+    ///
+    /// 100% of the evidentiary record is in `raw_line`: every original line of the event, in log
+    /// order. It keeps that exact name — renaming it to `raw_lines` once silently emptied the
+    /// column every consumer reads, which is a schema break dressed up as a plural.
     /// </summary>
     private static Dictionary<string, string?> EventFields(
         string? timestamp = null, string? eventId = null, string? eventType = null, string? account = null,
@@ -317,11 +323,12 @@ internal static class LinuxAuditCollector
         string? rawLine = null, string? sourceFile = null) =>
         new()
         {
-            ["timestamp_utc"] = timestamp,
             ["event_id"] = eventId,
             ["event_type"] = eventType,
             ["user_account"] = EncryptionScan.Sanitize(account),
             ["executable"] = EncryptionScan.Sanitize(executable),
+            ["raw_line"] = rawLine,
+            ["timestamp_utc"] = timestamp,
             ["command_line"] = EncryptionScan.Sanitize(commandLine),
             ["process_name"] = EncryptionScan.Sanitize(processName),
             ["outcome"] = outcome,
@@ -338,10 +345,6 @@ internal static class LinuxAuditCollector
             // reader can see the merge happened and reconcile it against raw_line.
             ["record_types"] = recordTypes,
             ["record_count"] = recordCount,
-            // 100% of the evidentiary record: every original line, in log order. The field keeps its
-            // ORIGINAL name -- renaming it to raw_lines silently emptied the column every consumer
-            // reads, which is a schema break dressed up as a plural.
-            ["raw_line"] = rawLine,
             ["source_file"] = sourceFile,
         };
 
