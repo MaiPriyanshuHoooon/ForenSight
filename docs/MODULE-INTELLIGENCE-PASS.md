@@ -56,8 +56,8 @@ evidence base for Phase 1. **36,803 facts.** Volume by sub-artifact:
 | 3,557 | `crossplatform.deletedfiles` :: ext4 Journal (Deleted) | |
 | 2,522 | `linux.artifacts` :: Auth/Sudo Log | |
 | 2,442 | `linux.artifacts` :: Auth / Logons (journald) | |
-| 1,515 | `linux.artifacts` :: Auth/Logons + Auth/Sudo Log | Fixed the sudo classifier (journald omits the `sudo:` prefix auth.log carries, so 4,133 records classified as nothing). auth.log is skipped entirely when journald yields auth events — same events, second format. Machine-generated PAM session pairs (cron/atd/systemd-user/logind-manager/sudo) and session-teardown chatter dropped. 22,152 → 5,837; unparsed 5,923 → 56. | `TBD` |
-| `linux.artifacts.lab` :: System Journal + System Log | Auth records delegated to the Live sibling (84% were byte-identical). Message-level rules: cron PAM pairs, snapd Go traces, container `level=info` lifecycle, and logger lines without an integrity-anomaly word. Columns pruned; `user_account` resolved from uid. 18,489 → 1,054. | `TBD` |
+| 1,515 | `linux.artifacts` :: Auth/Logons + Auth/Sudo Log | Fixed the sudo classifier (journald omits the `sudo:` prefix auth.log carries, so 4,133 records classified as nothing). auth.log is skipped entirely when journald yields auth events — same events, second format. Machine-generated PAM session pairs (cron/atd/systemd-user/logind-manager/sudo) and session-teardown chatter dropped. 22,152 → 5,837; unparsed 5,923 → 56. | `357e250` |
+| `linux.artifacts.lab` :: System Journal + System Log | Auth records delegated to the Live sibling (84% were byte-identical). Message-level rules: cron PAM pairs, snapd Go traces, container `level=info` lifecycle, and logger lines without an integrity-anomaly word. Columns pruned; `user_account` resolved from uid. 18,489 → 1,054. | `357e250` |
 | `crossplatform.osmetrics` :: Installed Applications | the whole distro |
 
 Eight sub-artifacts carry **~90% of all facts**, and three of them hit their fact cap — the ambient
