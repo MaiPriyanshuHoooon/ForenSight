@@ -155,11 +155,29 @@ from filtering and aggregation instead.
 | ☑ | File Activity Timeline | `MftTimelineCollector` | **46,770 → 17,357 verified.** `\Program Files\WindowsApps` joins `\Windows` as a narrowed tree in `NtfsCollectionScope` (63% of the artifact: 165 vendor packages, 7,896 rows for one Teams bundle's webpack chunks). Size came from `$FILE_NAME`, which NTFS never updates after create/rename — it read "0" for 75% of real files; now `file_size_bytes` off `$DATA`. Dropped both sequence numbers and `parent_record_number` | `16dec5f` |
 | ☑ | NTFS $UsnJrnl | `UsnJrnlCollector` | **97,410 → 24,502 verified.** §2c: NTFS writes a record per reason-mask change, so one save is FileCreate → DataExtend\|FileCreate → …\|Close. Grouped by file reference, closed by the journal's own `USN_REASON_CLOSE`; 13,622 rows merged 2–8 records. `file_attributes` decoded; dropped `major_version`, `source_info_raw`, `reason_raw`, both sequence numbers, `parent_mft_entry_number` | `50fc98e` |
 
+### `windows.eventlogs` / `windows.eventlogs.lab`
+
+| | Sub-artifact | Collector | Notes |
+|---|---|---|---|
+| ☑ | Logon Events | `EventLogsCollector` | **9,896 → 4,085 verified.** §2c: 4624 → 4672 → 4634/4647 are one session, tied by Windows' own Logon ID. The key is PER-EVENT-ID — 4672 names the session in `SubjectLogonId`, the rest in `TargetLogonId`, and a single-field key merges none of the 2,952 4672 records while looking like it worked. 4625/4648 deliberately unmerged. Added `audit_result` (the success/failure bit out of the Keywords mask) and decoded `level`; dropped `event_id_qualifiers`, `provider_guid`, `thread_id` | `c873dfd` |
+| ✓ CLEAN | Event Record | `EventLogsCollector` | 782 rows on the host, every one a PowerShell operational event — script execution, not ambient noise. `raw_xml` is voluminous (18.2 MB) but Gateway #20 §6 Q3 specifies it; dropping a gateway-specified field is not this pass's call |
+
+### `windows.artifacts` — Windows Live
+
+| | Sub-artifact | Collector | Notes |
+|---|---|---|---|
+| ☑ | Prefetch | `PrefetchCollector` | `referenced_files_sample` was the first 25 referenced files — on all 308 entries that meant NTDLL/KERNEL32/.NLS behind an unreadable `\VOLUME{…}\` prefix. Now `non_system_files_count`/`_sample`: `\USERS\PRIYANSHU` is the top root at 530, `\WINDOWS\TEMP` staging visible at 53. Dropped `prefetch_hash` (a substring of `pf_file`); `parsing_error` only when true | `33895a9` |
+| ☑ | Shimcache · Amcache | `AmcacheShimcacheCollector` | The `ceiling` prose column — the same 200-char sentence on all 398 / all legacy rows — moved to the footprint, where a limitation belongs | `33895a9` |
+| ☐ | UserAssist · BAM/DAM · LNK · JumpLists · ShellBags · Run Keys · Scheduled Tasks | | 238 and below; check but do not grind |
+
 ### Windows paths inside cross-platform modules
 
 | | Sub-artifact | Collector | Notes |
 |---|---|---|---|
 | ☑ | PII Hit (analyzer) | `KeywordHashAnalyzerModule` | **97,522 → 73 verified.** `usn` is a journal byte offset counting through the 10-digit phone-number range — 99.87% of the artifact. Same failure as Linux `systemd_unit`; MFT entry/sequence numbers exempted with it. The 73 left are identifier shapes inside content-addressed filenames — a token-boundary rule for Phase 4 |  `0e6f8a5` |
+| ☑ | NTFS $MFT (Deleted) | `MftDeletedCollector` | **200,000 (the cap) → 825 verified.** Volume already earned by `ServicingArtifactFilter` + the WindowsApps narrowing; the defect that survived was the sparse-run sentinel — 60 of 435 rows printed `LCN -1 x208`, an address no carver can read, for a body never allocated. Renamed `data_runs` → `content_clusters` | `eb06b56` |
+| ☑ | Persistence (Live Snapshot) | `WindowsLiveIocCollector` | **1,032 → 919 verified**, scheduled tasks 447 → 332. schtasks writes a CSV header per task FOLDER and the parser skipped only line 0, so 115 rows (26%) were a task named "TaskName" running "Task To Run" — fabricated persistence. `reconcile_with`, a developer TODO printed on every row, removed from all three OS collectors | `77b1505` |
+| ☑ | Shared exclusions | `SystemPathExclusions` | Filtering Prefetch's reference lists exposed the Windows list as incomplete: XtaCache, Globalization, Microsoft.NET, SyChpe32, UUS, AppPatch, SystemApps, WindowsApps added. `\Windows\INF`, Prefetch, Tasks and Temp deliberately kept | `33895a9` |
 
 **Measured and rejected: the timestomp anomaly column.** "$SI created before $FN created" is the
 classic tell and looks like the obvious derived field for the timeline. On real Windows it fires on
