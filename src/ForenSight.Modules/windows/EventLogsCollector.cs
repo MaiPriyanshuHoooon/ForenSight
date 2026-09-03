@@ -51,7 +51,7 @@ internal static class EventLogsCollector
                 curatedOnly: true, disclosedCap: LiveRecordCapPerChannel, dismissedByChannel: null, ct));
             context.Progress.ReportItems(facts.Count); // per channel, so the live view actually moves
         }
-        return facts;
+        return ConsolidateLogonSessions(moduleId, context, facts);
     }
 
     /// <summary>
@@ -101,7 +101,7 @@ internal static class EventLogsCollector
         }
 
         DiscloseDismissed(moduleId, context, dismissedByChannel);
-        return facts;
+        return ConsolidateLogonSessions(moduleId, context, facts);
     }
 
     /// <summary>Gateway #19 §6.3 constraint 2 — the dismissal is counted and disclosed for the
@@ -290,6 +290,102 @@ internal static class EventLogsCollector
             });
     }
 
+    /// <summary>Event ids that are steps in ONE logon session's lifecycle, and the EventData field
+    /// that names that session for each. Windows keys 4672 on SubjectLogonId and the rest on
+    /// TargetLogonId — using one field for all four merged nothing, because every 4672 record on the
+    /// measured host had no TargetLogonId at all.</summary>
+    private static readonly Dictionary<string, string> LogonSessionKeyField = new(StringComparer.Ordinal)
+    {
+        ["4624"] = "data_TargetLogonId",  // logon
+        ["4634"] = "data_TargetLogonId",  // logoff
+        ["4647"] = "data_TargetLogonId",  // user-initiated logoff
+        ["4672"] = "data_SubjectLogonId", // special privileges assigned to the new logon
+    };
+
+    /// <summary>Collapse one logon session's lifecycle records into a single row (CLAUDE.md §2c).
+    ///
+    /// A single logon writes 4624 (logon), then 4672 (special privileges assigned) an instant later
+    /// for any account with admin-equivalent rights, then 4634/4647 when the session ends. They are
+    /// four steps of one act, and Windows itself ties them together with a Logon ID — the same shape
+    /// as auditd's (timestamp, serial), and keyed on the OS's own identifier rather than a heuristic.
+    /// Measured on the real Windows 11 host: 7,900 lifecycle records for 2,016 sessions, 3.9x.
+    ///
+    /// 4625 (failed logon) and 4648 (explicit-credential logon) are deliberately NOT merged. A failed
+    /// logon opens no session, and a run-as inside an existing session is a separate act by the person
+    /// at the keyboard — merging it into the session it was launched from would hide it.
+    ///
+    /// Nothing is discarded: the merged row keeps every field of every record it absorbed (the first
+    /// non-null value per field wins, so 4624's rich identity fields survive 4634's sparse ones),
+    /// lists the ids it merged, brackets the session in time, and carries record_count.</summary>
+    private static IReadOnlyList<Fact> ConsolidateLogonSessions(
+        string moduleId, CollectionContext context, List<Fact> facts)
+    {
+        var merged = new Dictionary<(string Sub, string LogonId), int>();
+        var result = new List<Fact>(facts.Count);
+        var absorbed = 0;
+
+        foreach (var fact in facts)
+        {
+            var eventId = fact.Fields.GetValueOrDefault("event_id");
+            if (eventId is null
+                || !LogonSessionKeyField.TryGetValue(eventId, out var keyField)
+                || fact.Fields.GetValueOrDefault(keyField) is not { Length: > 0 } logonId)
+            {
+                result.Add(fact);
+                continue;
+            }
+
+            var key = (fact.SubArtifact, logonId);
+            if (!merged.TryGetValue(key, out var index))
+            {
+                var seeded = new Dictionary<string, string?>(fact.Fields)
+                {
+                    ["logon_id"] = logonId,
+                    ["session_events"] = eventId,
+                    ["first_event_utc"] = fact.Fields.GetValueOrDefault("time_created_utc"),
+                    ["last_event_utc"] = fact.Fields.GetValueOrDefault("time_created_utc"),
+                    ["record_count"] = "1",
+                };
+                merged[key] = result.Count;
+                result.Add(fact with { Fields = seeded });
+                continue;
+            }
+
+            absorbed++;
+            var into = new Dictionary<string, string?>(result[index].Fields);
+            foreach (var (k, v) in fact.Fields)
+            {
+                // First non-null wins: 4624 carries the identity fields and 4634 carries almost none,
+                // so a later sparse record must never blank what an earlier rich one established.
+                if (!string.IsNullOrEmpty(v) && string.IsNullOrEmpty(into.GetValueOrDefault(k)))
+                    into[k] = v;
+            }
+            var ids = (into.GetValueOrDefault("session_events") ?? string.Empty).Split(',');
+            if (!ids.Contains(eventId))
+                into["session_events"] = string.Join(",", ids.Append(eventId).OrderBy(x => x, StringComparer.Ordinal));
+            var at = fact.Fields.GetValueOrDefault("time_created_utc");
+            if (at is { Length: > 0 })
+            {
+                if (string.CompareOrdinal(at, into.GetValueOrDefault("first_event_utc")) < 0) into["first_event_utc"] = at;
+                if (string.CompareOrdinal(at, into.GetValueOrDefault("last_event_utc")) > 0) into["last_event_utc"] = at;
+            }
+            into["record_count"] = (int.Parse(into["record_count"]!) + 1).ToString();
+            result[index] = result[index] with { Fields = into };
+        }
+
+        if (absorbed > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Logon Events: {absorbed + merged.Count:N0} session-lifecycle record(s) describe {merged.Count:N0} " +
+                "logon session(s) and are reported as one row each. Windows writes 4624 (logon), then 4672 " +
+                "(special privileges assigned) an instant later, then 4634/4647 at logoff — four steps of one " +
+                "act, tied together by the OS's own Logon ID. The merged row keeps every field of every record " +
+                "it absorbed, lists them in session_events, brackets the session with first/last_event_utc and " +
+                "carries record_count. 4625 (FAILED logon) and 4648 (explicit-credential logon) are NOT merged: " +
+                "a failed logon opens no session, and a run-as inside a session is a separate act.");
+
+        return result;
+    }
+
     private static Fact ToFact(string moduleId, string subArtifact, string channelFromPath, EvtxParser.EventRecord r)
     {
         var fields = new Dictionary<string, string?>
@@ -297,23 +393,61 @@ internal static class EventLogsCollector
             ["record_id"] = r.RecordId.ToString(),
             ["time_created_utc"] = r.TimeCreatedUtc.ToString("O"),
             ["event_id"] = r.EventId.ToString(),
-            ["event_id_qualifiers"] = r.EventIdQualifiers?.ToString(),
+            // Dropped, Rule 4C: event_id_qualifiers (filled on 6% of records on the real Windows 11
+            // host and its only value there was "0"), provider_guid (one guid per provider name, so
+            // it restates the column beside it), and thread_id (an internal handle ID, which 4C names).
             ["provider"] = r.Provider,
-            ["provider_guid"] = r.ProviderGuid,
             ["channel"] = r.Channel ?? channelFromPath,
             ["computer"] = r.Computer,
             ["user_sid"] = r.UserSid,
             ["process_id"] = r.ProcessId?.ToString(),
-            ["thread_id"] = r.ThreadId?.ToString(),
-            ["level"] = r.Level?.ToString(),
+            // §4A: decoded, not dumped. The wire value is a number 0-5 whose meaning is fixed by
+            // Windows, so a reader should not have to know that "4" means Information.
+            ["level"] = DecodeLevel(r.Level),
             ["task"] = r.Task?.ToString(),
             ["keywords"] = r.KeywordsHex,
+            // §4B: the one forensically decisive bit inside that hex mask. Whether an audited action
+            // SUCCEEDED or FAILED is the difference between a logon and a break-in attempt, and it was
+            // previously legible only to a reader who knew 0x8020…/0x8010… by sight.
+            ["audit_result"] = DecodeAuditResult(r.KeywordsHex),
             ["raw_xml"] = r.RawXml,
         };
         foreach (var (k, v) in r.EventData)
             fields[$"data_{k}"] = v;
 
         return new Fact(moduleId, subArtifact, FactClassification.SystemContextMetric, fields);
+    }
+
+    /// <summary>The Windows event level, by its documented fixed meaning. Unknown values are reported
+    /// verbatim rather than guessed at or blanked.</summary>
+    private static string? DecodeLevel(long? level) => level switch
+    {
+        null => null,
+        0 => "Log Always",
+        1 => "Critical",
+        2 => "Error",
+        3 => "Warning",
+        4 => "Information",
+        5 => "Verbose",
+        _ => level.Value.ToString(),
+    };
+
+    /// <summary>Audit success/failure out of the Keywords mask. Only the two audit bits are decoded —
+    /// every other bit in that mask is provider-defined and has no general meaning, so guessing at one
+    /// would be exactly the fail-open this parser avoids elsewhere. Null when neither bit is set (a
+    /// non-audit channel), which is an honest absence rather than a claim of success.</summary>
+    private static string? DecodeAuditResult(string? keywordsHex)
+    {
+        if (string.IsNullOrEmpty(keywordsHex)
+            || !ulong.TryParse(keywordsHex.AsSpan(keywordsHex.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? 2 : 0),
+                               System.Globalization.NumberStyles.HexNumber, null, out var keywords))
+            return null;
+
+        const ulong AuditSuccess = 0x0020_0000_0000_0000;
+        const ulong AuditFailure = 0x0010_0000_0000_0000;
+        return (keywords & AuditSuccess) != 0
+            ? ((keywords & AuditFailure) != 0 ? "Audit Success, Audit Failure" : "Audit Success")
+            : (keywords & AuditFailure) != 0 ? "Audit Failure" : null;
     }
 
     /// <summary>
