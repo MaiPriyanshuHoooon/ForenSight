@@ -211,6 +211,8 @@ public static class ScanRunner
                 Progress = progress,
                 Footprint = footprint,
                 SidecarBaseDirectory = sidecar,
+                // So a collector can stand down from an artifact a sibling in THIS run reports better.
+                ModuleIdsInRun = modules.Select(m => m.Id).ToHashSet(StringComparer.Ordinal),
                 EncryptionFileTriageEnabled = encryptionFileTriage,
                 BitLockerRecoveryKeyOptIn = bitLockerRecoveryKey,
                 WifiPasswordsOptIn = wifiPasswords,

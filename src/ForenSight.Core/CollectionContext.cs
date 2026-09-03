@@ -29,6 +29,20 @@ public sealed class CollectionContext
     /// live-detected host; init-settable so tests can pin a specific OS without a real host.</summary>
     public HostOs HostOs { get; init; } = HostOsDetector.Current;
 
+    /// <summary>Every collector module id selected for THIS run, so a collector can delegate an
+    /// artifact to a sibling module that reports it better rather than reporting it twice.
+    ///
+    /// The rule this exists for: one artifact, one module. Measured on the real Windows 11 host,
+    /// <c>windows.artifacts :: Scheduled Tasks</c> and <c>crossplatform.liveioc :: Persistence</c>
+    /// reported the SAME 236 scheduled tasks — a 100% overlap, with the Persistence copy carrying 4
+    /// columns against the other's 10. The Linux pass hit the same shape between journald and
+    /// auth.log, but both lived in one module and could see each other; these are separate modules,
+    /// so the run's composition has to be visible for the poorer copy to stand down.
+    ///
+    /// Empty when a caller did not supply it, which means NO delegation happens and both collectors
+    /// report — duplicated evidence, never missing evidence, if this is ever wired up wrong.</summary>
+    public IReadOnlySet<string> ModuleIdsInRun { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
     /// <summary>Base directory of the tool's own sidecar data (keywords/, hashsets/, yara/ …) —
     /// the USB-sidecar model, same default and meaning as <see cref="AnalysisContext.SidecarBaseDirectory"/>.
     /// A collector consults this ONLY for read-only tool-media lookups (e.g. the MAG24 size

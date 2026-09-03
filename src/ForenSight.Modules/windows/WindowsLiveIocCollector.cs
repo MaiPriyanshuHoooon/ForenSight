@@ -313,8 +313,35 @@ internal static class WindowsLiveIocCollector
         }
     }
 
+    /// <summary>The module whose ScheduledTasksCollector reads the task XML directly. When it is in the
+    /// run, this schtasks pass stands down — see the delegation note in <see cref="ScanScheduledTasksAsync"/>.</summary>
+    private const string ScheduledTaskOwnerModule = "windows.artifacts";
+
     private static async Task<IReadOnlyList<Fact>> ScanScheduledTasksAsync(string moduleId, CollectionContext context, CancellationToken ct)
     {
+        // One artifact, one module. Measured on the real Windows 11 host, this schtasks pass and
+        // windows.artifacts :: Scheduled Tasks reported the SAME 236 tasks — a 100% overlap, zero
+        // unique to either side. The other module wins because it parses the task XML and reports ten
+        // fields (author, registration date, description, enabled, trigger summary, command, arguments,
+        // working directory); this pass shells out to schtasks and reports four, of which one is the
+        // literal string "Task Scheduler". Two rows for one persistence entry, the poorer one first,
+        // is how an investigator ends up distrusting both.
+        //
+        // Conditional on the run's composition, never unconditional: an operator who selects only
+        // crossplatform.liveioc still gets scheduled-task persistence, just from the thinner source.
+        if (context.ModuleIdsInRun.Contains(ScheduledTaskOwnerModule))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Live/IoC: scheduled tasks are NOT collected here this run — '{ScheduledTaskOwnerModule}' is also " +
+                "in this scan and reports the same tasks from the task XML itself, with the author, registration " +
+                "date, description, enabled state, trigger summary, command, arguments and working directory that " +
+                "this schtasks pass cannot see. On the measured host both surfaces returned an identical set of " +
+                "236 tasks. Look under its 'Scheduled Tasks' artifact. Run this module WITHOUT " +
+                $"'{ScheduledTaskOwnerModule}' and the schtasks surface is collected here instead — nothing is " +
+                "lost, only de-duplicated.");
+            return Array.Empty<Fact>();
+        }
+
         var schtasks = System.IO.Path.Combine(Environment.SystemDirectory, "schtasks.exe");
         if (!File.Exists(schtasks))
         {
