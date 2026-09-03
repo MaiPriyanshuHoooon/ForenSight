@@ -187,6 +187,48 @@ $SI and $FN disagree on 94–98% of rows overall and agree on all four on 1%. A 
 85% of rows is a second noise source, not intelligence. Both sets stay neutral facts; the judgement
 stays in the analyzer layer, where the gateway put it. **Do not re-derive this.**
 
+### Phase 2 result, measured on the real host
+
+Full Lab sweep (`full-forensic-sweep --lab`), Windows 11 Pro ARM64 10.0.26100:
+
+| | Before | After |
+|---|---:|---:|
+| **Total facts** | **683,569** | **63,886** (−91%) |
+| File Activity Timeline | 310,672 | 17,320 |
+| NTFS $MFT (Deleted) | 200,000 *(the cap)* | 798 |
+| NTFS $UsnJrnl | 165,837 | 31,568 |
+| Logon Events | — | 6,407 (from 9,896 pre-pass) |
+| PII Hit | 825 *(97,522 once paths resolved)* | 680 |
+| Persistence (Live Snapshot) | 1,032 | 587 |
+
+`facts.json` for `windows.artifacts.lab` alone went 198 MB → 32.7 MB. The 200,000 cap on the
+deleted-record walk is no longer reached, so that artifact finally reports user content instead of
+spending its whole budget on `.cat`/`.manifest`/`.mum` before the first user document.
+
+**Evidence re-verified on the final sweep**, all present: the seeded `svchost-update.exe` scheduled
+task, `\ForenSightSeedLogon` running `whoami`, the `nosuchuser1-4` failed-logon spray from `::1`,
+the `evidence2` account (244 facts), Tor Browser and qBittorrent, `Documents\kyc-pack`, the Google
+Drive folder, the crypto wallet, and 1,635 PowerShell execution events.
+
+### What Phase 2 learned, for Phase 3
+
+- **The duplication win did NOT come from where the handoff expected it.** The three NTFS artifacts
+  are complementary, not redundant (see the overlap table above). It came instead from
+  `windows.artifacts :: Scheduled Tasks` vs `crossplatform.liveioc :: Persistence` — **236 tasks,
+  100% overlap, zero unique to either side**. Look for duplication ACROSS MODULES, not just within
+  one; `CollectionContext.ModuleIdsInRun` now exists so a collector can delegate to a better sibling.
+- **Measure a derived column before building it.** The $SI-before-$FN timestomp flag is the obvious
+  intelligence for the $MFT timeline and fires on 85.27% of real Windows records. Two hours of
+  measurement beat a plausible-looking feature.
+- **Renaming a field breaks the exemptions keyed on its old name.** Renaming `usn` to
+  `first_usn`/`last_usn` silently re-broke the PII fix in the same session it was made; only the
+  real-host run caught it. Grep the analyzers for any field name you rename.
+- **A verification tool must not change how the local suite behaves.** The runner's cross-RID
+  publish landed in `src/ForenSight.Cli/bin`, and the CLI integrity fixtures take the newest
+  `triage.dll` anywhere under it — six unrelated tests failed until the runner got `BaseOutputPath`.
+- **Prose is not a column.** `ceiling`, `reconcile_with`, `format_note`, `schema` — fixed explanatory
+  strings emitted on every row. Limitations belong in the footprint log. Check macOS for the same.
+
 ## Phase 3 — macOS
 
 Not started. Modules: `macos.artifacts`, `macos.artifacts.lab`, plus the macOS branches of the
