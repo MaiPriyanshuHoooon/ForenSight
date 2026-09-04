@@ -229,6 +229,27 @@ Drive folder, the crypto wallet, and 1,635 PowerShell execution events.
 - **Prose is not a column.** `ceiling`, `reconcile_with`, `format_note`, `schema` — fixed explanatory
   strings emitted on every row. Limitations belong in the footprint log. Check macOS for the same.
 
+## Next work — two planned pipelines (designed 2026-09-04, not yet built)
+
+Both are specified in full; read them before touching either area:
+
+- **`docs/PLAN-MALWARE-DETECTION-PIPELINE.md`** — path-exclude (flat/inert formats only) → magic-byte
+  extension-confirm → KFF hash → YARA. Stages 3-4 already exist and are correctly ordered; stages 1-2
+  are new. Lab Mode hashes everything in scope (operator decision), 20 min-13 hrs depending on file
+  count and storage type. The NSRL known-good `.hashidx` (2.33 GB) already exists on the operator's
+  drive and just needs copying into `sidecar/hashsets/`.
+- **`docs/PLAN-SYSTEM-NOISE-FILTERING.md`** — the metadata artifacts ($MFT, $UsnJrnl, Event Logs,
+  timeline). Extension/name rules, GUID heuristics, SID + logon-type classification, burst collapse,
+  Authenticode, process-tree normalisation, temporal clustering.
+
+**They are separate pipelines with separate exclusion lists and must never share one.** A file can be
+hidden as boring system churn in one and reported as a Critical malware finding in the other; that is
+correct. Merging the lists recreates the `System32` blind spot the design exists to close.
+
+**One proposal is rejected on measured evidence** — scoping `$MFT (Deleted)` to `$Recycle.Bin` +
+`Users\*` would drop 417 of 798 records (52%, the unlocated ones, which are the `rm -rf` signature)
+and `$Recycle.Bin` yields **zero** on a real host. See that plan's §2.
+
 ## Phase 3 — macOS
 
 Not started. Modules: `macos.artifacts`, `macos.artifacts.lab`, plus the macOS branches of the
