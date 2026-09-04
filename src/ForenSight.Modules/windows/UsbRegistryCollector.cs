@@ -52,7 +52,7 @@ internal static class UsbRegistryCollector
                         .FirstOrDefault(v => v.ValueName.Equals("FriendlyName", StringComparison.OrdinalIgnoreCase))
                         ?.ValueData;
                     // Column names are the cross-OS USB Device History schema (see
-                    // docs/CROSS-OS-VERIFICATION-QUEUE.md §8) — macOS and Linux emit the same keys.
+                    // docs/WINDOWS-VM-PROGRESS.md) — macOS and Linux emit the same keys.
                     facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
                         new Dictionary<string, string?>
                         {

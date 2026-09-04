@@ -2,7 +2,7 @@
 
 One short line per item, no jargon. This is now the **only** status file; the separate technical
 `BACKLOG.md` ledger was folded in here and deleted on 2026-08-15, so the IDs below are the ones cited
-from `VM-TEST-PLAN.md`, `CLAUDE.md` and a few source comments. Updated 2026-08-17, after the Linux VM pass.
+from `WINDOWS-VM-PROGRESS.md`, `LINUX-VM-PROGRESS.md`, `CLAUDE.md` and a few source comments. Updated 2026-08-17, after the Linux VM pass.
 
 **Tick a box in the same commit that ships the item.** A row is only ticked once it has been run on
 a real machine of that OS — see the rule at the bottom of this file.
@@ -67,7 +67,7 @@ Windows pass did: it closed a handful of rows and opened a few new ones, and mos
 > Linux 16–17 Aug. The old "none of the Windows/Linux code has ever executed" warning is retired.
 > What is *not* retired: every row below is still only ticked once it has produced real facts on a
 > real machine of that OS, and several rows are explicitly marked as verified on one OS and not the
-> others. See `VM-TEST-PLAN.md`, `WINDOWS-VM-PROGRESS.md`, `LINUX-VM-PROGRESS.md`.
+> others. See `WINDOWS-VM-PROGRESS.md`, `LINUX-VM-PROGRESS.md`.
 
 Three of the 🔥 are **paused on your instruction** and won't be picked up without you saying so.
 Two more aren't coding at all — they're the signing keys and the databases, which have to be done
@@ -163,6 +163,7 @@ outside this repo.
   run including a refused one — and NativeAOT will force the question anyway, since a child-process
   shell-out is exactly what **pkg-4** wants gone. Do it with pkg-4, not before.
 
+- [ ] **Masked hover-to-reveal document preview.** Not built, needs an operator decision — it reverses a locked policy (Gateway #9 §6 Q9, 2026-07-27: the report renders everything in cleartext; masking today applies only to credential fields in CSV/JSON exports). Reintroducing masking in the report re-opens that decision. Contained change if approved: `src/report-template/src/modules/facts-table.js` + `data.js`.
 ## 🟡 Nice to have (36 open in this section)
 
 Depth and hardening. Nothing here is broken — it's existing features going further.

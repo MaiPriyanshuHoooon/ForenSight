@@ -202,7 +202,7 @@ nothing for a column leaves it null rather than inventing a differently-named on
 `model_identifier`, `cpu_type`, `physical_memory`. `physical_memory` uses the same probe and
 formatter everywhere, so it no longer reads `8 GB` on macOS, `8039312 kB` on Linux and blank on
 Windows. The full contract is in
-[CROSS-OS-VERIFICATION-QUEUE.md §8](CROSS-OS-VERIFICATION-QUEUE.md).
+`WINDOWS-VM-PROGRESS.md` / `LINUX-VM-PROGRESS.md`.
 
 **Windows.** Registry-driven. `SYSTEM\ControlSet00x\Enum\USBSTOR` yields USB vendor/product/serial
 with the key's last-write time as an attach-recency proxy — USBSTOR records mass storage only, so a

@@ -34,8 +34,11 @@ you find:
 - `docs/WHATS-LEFT.md`, `docs/CAPABILITY-GAPS.md`, `docs/PRIORITY-BUILD.md` — what is not built yet, and in what order.
 - `docs/MODULE-INTELLIGENCE-PASS.md` — **the live checklist for the Forensic Relevance Standard pass
   (see that section below). Read it before touching any collector; update it as modules are done.**
-- `docs/PHASE-2-WINDOWS-HANDOFF.md` — **start here for the Windows phase of that pass**: the measured
-  baseline, the suggested order, what Phase 1 learned, and the verification gate.
+  Linux and Windows are done (Phase 3, macOS, is next); the Phase 2 section carries the measured
+  baseline, what was found, and what it teaches Phase 3.
+- `docs/WINDOWS-VM-PROGRESS.md`, `docs/LINUX-VM-PROGRESS.md` — the per-artifact real-host verification
+  log for each VM: what was run, the exact fact counts, and every bug the Real-Host Verification Gate
+  caught. `tools/vm-seed/verify-windows-module.sh` / `verify-linux-module.sh` are the runners.
 
 ### Commands
 

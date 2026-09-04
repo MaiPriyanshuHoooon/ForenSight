@@ -1,7 +1,7 @@
 # VM seeding + the SSH test loop
 
 Two scripts that make a fresh Windows/Linux VM worth scanning, and the workflow for driving the
-tests from the macOS dev host. Pass criteria live in [`docs/VM-TEST-PLAN.md`](../../docs/VM-TEST-PLAN.md) —
+tests from the macOS dev host. Pass criteria live in [`docs/WINDOWS-VM-PROGRESS.md`](../../docs/WINDOWS-VM-PROGRESS.md) / [`docs/LINUX-VM-PROGRESS.md`](../../docs/LINUX-VM-PROGRESS.md) —
 this is only how to get there.
 
 ## What the scripts do, and what they deliberately do not

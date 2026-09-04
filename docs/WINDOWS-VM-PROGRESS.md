@@ -1,6 +1,6 @@
 # Windows VM — progress tracker
 
-One line per task. Detail lives in `VM-TEST-PLAN.md`; bugs found go to `WHATS-LEFT.md`.
+One line per task. Bugs found go to `WHATS-LEFT.md`.
 Updated 2026-08-16.
 
 **Status marks:** `[ ]` not started · `[~]` in progress · `[x]` done and proven · `[!]` failed, logged in `WHATS-LEFT.md`

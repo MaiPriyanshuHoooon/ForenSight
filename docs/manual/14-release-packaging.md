@@ -58,7 +58,7 @@ This is the item you asked about, and it is the most commonly missed one — a s
 `ocr/tesseract` silently produces **zero text from every image and every scanned PDF**. On a real
 scan of one user's home that was 487 images, including both sides of an Aadhaar card.
 
-**Full instructions: `docs/manual/11-bundling-tesseract.md`.** The short version:
+**Full instructions: `docs/manual/15-bundling-tesseract.md`.** The short version:
 
 The tool resolves exactly two paths, built with `Path.Combine` so they are correct on every OS
 (`src/ForenSight.Modules/common/OcrSidecarRunner.cs`):
@@ -82,7 +82,7 @@ python3 tools/provision-sidecar.py --out ./bundle-<rid>/ --only ocr --ocr-langs 
 
 A copied binary is not automatically self-contained — it may still load shared libraries from the
 build machine. The provisioner runs the copy and reports whether it stands on its own; §3 of
-`11-bundling-tesseract.md` covers gathering the dependent libraries per platform. **Do not trust a
+`15-bundling-tesseract.md` covers gathering the dependent libraries per platform. **Do not trust a
 copy you have not run from the packaged folder on a clean machine.**
 
 ### Languages

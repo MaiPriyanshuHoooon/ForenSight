@@ -291,5 +291,5 @@ compatibility.
 > The OCR row is the one that fails invisibly. With no `ocr/tesseract` the scan still succeeds and
 > still exits 0 — every image simply records *"tesseract/tessdata not provisioned on sidecar"* and
 > produces no text, which reads exactly like "there was nothing in these images". See
-> `docs/manual/11-bundling-tesseract.md`, and `docs/manual/14-release-packaging.md` for the
+> `docs/manual/15-bundling-tesseract.md`, and `docs/manual/14-release-packaging.md` for the
 > ship-day checklist that covers this and every other per-OS component.

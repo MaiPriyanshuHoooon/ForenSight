@@ -275,6 +275,38 @@ Not started. `crossplatform.browserartifacts`, `crossplatform.filecategory`,
 `crossplatform.contentextraction`, `crossplatform.carving`, `crossplatform.encryption`,
 `crossplatform.liveioc`, `crossplatform.osmetrics`, `crossplatform.ram`, and the five analyzers.
 
+**Carried forward from the Linux pass, not yet examined:**
+
+- **`linux.containers` (live)** — `Docker Container Log` 1,000 facts, `Podman Upper Layer` 144 on the
+  2026-08-31 sweep. Container stdout/stderr is application output with no inherent structure, so the
+  actor-action test doesn't transfer cleanly — decide the axis before coding, don't pattern-match §2b.
+- **PII `pii:IpAddress`** — now the dominant hit kind on Linux (5,857 of 5,857 PII hits at last
+  measurement), mostly from `Auth / Logons` and `sshd-session` records where a source IP **is** the
+  evidence. Likely correct, not noise — measure before changing. Also still reported by design: GNOME/
+  snap extension ids logged as `<name>@ubuntu.com` in journald message text — neither the value nor the
+  field can prove what they are, and widening the exemption would become a vendor-domain denylist that
+  suppresses real people.
+- **Windows PII residue (73 hits)** — identifier shapes glued to more hex inside content-addressed
+  asset filenames (Teams webpack chunks, Prefetch hashes). A token-boundary rule in the shared PII
+  engine changes Linux/macOS results too, so it belongs here, measured across all three.
+- **`launch_dir` is misnamed on Windows** (holds a registry key path or the literal "Task Scheduler")
+  but is a real directory on Linux/macOS. Renaming is a cross-platform schema change — measure all
+  three before touching it.
+
+### KFF / NSRL known-good hash suppression — code built, data not provisioned
+
+`HashMatcher` already implements FTK's Ignore-then-Alert discipline end to end: known-good is checked
+before known-bad, a match suppresses (counted, never silently dropped) before a file would ever reach
+the Lab-only YARA tier. The `.hashidx` binary store (`HashSetStore.cs`), the RDSv3 SQLite streaming
+extractor (`tools/provision-sidecar.py`), and the sizing analysis (raw 32-byte SHA-256, 2.33 GB, no
+truncation — see `docs/gateways/nsrl-yara-scale-plan.md`) are all written. **`sidecar/hashsets/
+known-good/` does not exist on disk** — nobody has run the extractor against a downloaded NSRL RDSv3
+release and shipped the result. That is the entire gap: a provisioning step, not a code change. KFF is
+orthogonal to the noise-reduction work in this document — it suppresses known-good FILE CONTENT by
+hash; the MFT/journal/event-log/timeline noise this pass targets is metadata records with no file to
+hash, filtered instead by path scope and record identity (`ServicingArtifactFilter`,
+`NtfsCollectionScope`, `noise-rules.json`, message-level rules). Do not conflate the two mechanisms.
+
 ---
 
 ---

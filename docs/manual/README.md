@@ -47,6 +47,7 @@ reference material second, assurance material last.
 | [12 — Forensic soundness](12-forensic-soundness.md) | Preparing to testify, or evaluating the tool for adoption |
 | [13 — Validation and testing](13-validation-and-testing.md) | Validating the tool for your own environment |
 | [14 — Release packaging](14-release-packaging.md) | Cutting a release — what must be in the bundle, per OS |
+| [15 — Bundling Tesseract](15-bundling-tesseract.md) | Preparing a USB stick — provisioning the OCR binary per OS/arch |
 
 ### Feature catalogue
 

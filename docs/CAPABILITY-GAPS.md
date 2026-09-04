@@ -344,7 +344,7 @@ records what could not be verified and why. Never tick on green tests alone.
 
 **A9–A13 — built 2026-08-12/13, three gates run, tests 1010 → 1092.** All nine rows closed (A13a
 turned out to be already built — see below). Five real-host verified on this Mac; A10, A13c-Win/Linux
-and A13e are **Windows/Linux-only and have never executed**, tracked in `VM-TEST-PLAN.md`.
+and A13e are **Windows/Linux-only and have never executed**, tracked in `WINDOWS-VM-PROGRESS.md` / `LINUX-VM-PROGRESS.md`.
 
 *Two findings from probing before writing code — the discipline that caught A7's false premise:*
 **A13a was already built.** `KeywordMatcher.cs:167` makes whole-word the *default* with

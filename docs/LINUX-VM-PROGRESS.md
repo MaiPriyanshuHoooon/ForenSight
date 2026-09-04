@@ -1,6 +1,6 @@
 # Linux VM — progress tracker
 
-One line per task. Mirrors `WINDOWS-VM-PROGRESS.md`. Detail lives in `VM-TEST-PLAN.md`; bugs found go
+One line per task. Mirrors `WINDOWS-VM-PROGRESS.md`. Bugs found go
 to `WHATS-LEFT.md`. Started 2026-08-16.
 
 **Status marks:** `[ ]` not started · `[~]` in progress · `[x]` done and proven · `[!]` failed, logged in `WHATS-LEFT.md`

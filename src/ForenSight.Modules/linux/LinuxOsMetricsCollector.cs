@@ -556,7 +556,7 @@ internal static class LinuxOsMetricsCollector
             }
 
             // Column names are the cross-OS USB Device History schema (see
-            // docs/CROSS-OS-VERIFICATION-QUEUE.md §8) — macOS and Windows emit the same keys.
+            // docs/LINUX-VM-PROGRESS.md) — macOS and Windows emit the same keys.
             facts.Add(new Fact(moduleId, "USB Device History", FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
