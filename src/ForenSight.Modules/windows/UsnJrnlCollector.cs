@@ -192,8 +192,24 @@ internal static class UsnJrnlCollector
             }
 
             var operations = Consolidate(kept);
-            foreach (var op in operations)
+            var (singles, bursts) = CollapseBursts(operations);
+            foreach (var op in singles)
                 facts.Add(ToFact(moduleId, op));
+            foreach (var burst in bursts)
+                facts.Add(BurstToFact(moduleId, burst));
+
+            if (bursts.Count > 0)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{Sub}: {bursts.Sum(b => b.Members.Count):N0} file operation(s) were folder-churn bursts and " +
+                    $"are reported as {bursts.Count:N0} summary row(s) — {BurstMinFiles}+ files changed inside a " +
+                    $"single folder within {BurstWindowSeconds} seconds, which is an installer or a background " +
+                    "service sweeping, not a person working. Nothing is discarded: each summary row names every " +
+                    "file it stands for in file_names, carries the union of the change types, the summed " +
+                    "record_count and the USN range to re-read the raw records. DELETIONS AND RENAMES ARE NEVER " +
+                    "COLLAPSED — a mass deletion is exactly the act (rm -rf, an emptied folder, anti-forensic " +
+                    "wiping) this module exists to show, so those rows always stand alone however many land in " +
+                    "one window. Nor is an operation whose parent directory could not be resolved: it cannot be " +
+                    "attributed to a folder, and grouping the unlocated ones would invent a burst.");
 
             if (kept.Count > operations.Count)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -506,6 +522,123 @@ internal static class UsnJrnlCollector
         }
 
         return operations;
+    }
+
+    /// <summary>A folder that took <see cref="BurstMinFiles"/>+ changes inside one
+    /// <see cref="BurstWindowSeconds"/>-second window — one automated act, reported as one row.</summary>
+    internal sealed record UsnBurst(string Directory, IReadOnlyList<UsnOperation> Members);
+
+    /// <summary>Files changed in one folder inside the window before it reads as an automated sweep
+    /// rather than a person working. Measured on the real Windows 11 host: at 20 files / 5 s the
+    /// journal's 31,568 rows carried 58 such bursts absorbing 4,151 rows, and every one of them was
+    /// machine activity — Prefetch churn, a Defender platform update, the USO update store, and this
+    /// tool's own bin directory.</summary>
+    internal const int BurstMinFiles = 20;
+    internal const int BurstWindowSeconds = 5;
+
+    /// <summary>
+    /// Collapse a directory-churn burst into one row (docs/PLAN-SYSTEM-NOISE-FILTERING.md §4, step 4).
+    /// An installer or an update service touching 456 files in one folder in five seconds is ONE act;
+    /// 456 rows bury it and make the machine look busier than the person was.
+    ///
+    /// THE PLAN'S HARD CAVEAT, and the reason this is not a general grouper: a mass DELETION burst is
+    /// <c>rm -rf</c>, which is evidence, not churn. An operation whose reason mask carries FileDelete,
+    /// RenameOldName or RenameNewName is never absorbed — those rows always stand alone, however many
+    /// of them land in one window. Nor is an operation with no resolved parent directory: a record
+    /// whose path could not be rebuilt cannot be attributed to a folder, and lumping the unlocated
+    /// ones together would invent a burst that never happened.
+    ///
+    /// Nothing is discarded. The summary carries every member's file name, the union of their reason
+    /// masks, the summed record_count, the time span and the USN range to re-read the raw records.
+    /// </summary>
+    internal static (IReadOnlyList<UsnOperation> Kept, IReadOnlyList<UsnBurst> Bursts) CollapseBursts(
+        IReadOnlyList<UsnOperation> operations)
+    {
+        const uint NeverCollapse = (uint)(UsnReason.FileDelete | UsnReason.RenameOldName | UsnReason.RenameNewName);
+
+        var groups = new Dictionary<(string Dir, long Bucket), List<UsnOperation>>();
+        foreach (var op in operations)
+        {
+            if ((op.ReasonMask & NeverCollapse) != 0) continue;
+            if (ParentDirectory(op.Path) is not { } dir) continue;
+            if (FileTimeSeconds(op.FirstTimestamp) is not { } seconds) continue;
+            var key = (dir, seconds / BurstWindowSeconds);
+            if (!groups.TryGetValue(key, out var members)) groups[key] = members = new List<UsnOperation>();
+            members.Add(op);
+        }
+
+        var burstOf = new Dictionary<long, (string Dir, long Bucket)>();
+        foreach (var (key, members) in groups)
+        {
+            if (members.Count < BurstMinFiles) continue;
+            foreach (var m in members) burstOf[m.FirstUsn] = key;
+        }
+        if (burstOf.Count == 0)
+            return (operations, Array.Empty<UsnBurst>());
+
+        // Kept rows stay in journal order; bursts come back in first-appearance order and the caller
+        // appends them. Row order in facts.json is not the presentation order — the report sorts every
+        // table by its own primary timestamp column.
+        var kept = new List<UsnOperation>(operations.Count);
+        var bursts = new List<UsnBurst>();
+        var emitted = new HashSet<(string, long)>();
+        foreach (var op in operations)
+        {
+            if (!burstOf.TryGetValue(op.FirstUsn, out var key))
+            {
+                kept.Add(op);
+                continue;
+            }
+            if (emitted.Add(key))
+                bursts.Add(new UsnBurst(key.Dir, groups[key]));
+        }
+        return (kept, bursts);
+    }
+
+    /// <summary>The parent folder of a resolved path, or null when the record has no usable one —
+    /// an unlocated record, or one sitting at the volume root with nothing to group by.</summary>
+    private static string? ParentDirectory(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        var cut = path.LastIndexOf('\\');
+        return cut > 0 ? path[..cut] : null;
+    }
+
+    private static long? FileTimeSeconds(long fileTime)
+    {
+        if (fileTime <= 0) return null;
+        try { return DateTime.FromFileTimeUtc(fileTime).Ticks / TimeSpan.TicksPerSecond; }
+        catch (ArgumentOutOfRangeException) { return null; }
+    }
+
+    private static Fact BurstToFact(string moduleId, UsnBurst burst)
+    {
+        var members = burst.Members;
+        uint reasons = 0;
+        foreach (var m in members) reasons |= m.ReasonMask;
+
+        return new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                // The File Name column has to say what this row IS — it stands for many files.
+                ["file_name"] = $"{members.Count:N0} files changed in this folder",
+                ["path"] = burst.Directory,
+                ["first_change_utc"] = FileTimeIso(members.Min(m => m.FirstTimestamp)),
+                ["last_change_utc"] = FileTimeIso(members.Max(m => m.LastTimestamp)),
+                ["change_types"] = FlagsDecoder.Decode<UsnReason>(reasons),
+                ["record_count"] = members.Sum(m => m.RecordCount).ToString(),
+                ["first_usn"] = members.Min(m => m.FirstUsn).ToString(),
+                ["last_usn"] = members.Max(m => m.LastUsn).ToString(),
+                ["files_changed"] = members.Count.ToString(),
+                // 100% of the evidentiary record survives the merge (CLAUDE.md §2c) — every file this
+                // row stands for is named here, in journal order.
+                ["file_names"] = string.Join("; ", members.Select(m => m.FileName)),
+                ["burst_summary"] =
+                    $"{members.Count:N0} files changed in this one folder within {BurstWindowSeconds} seconds — the " +
+                    "shape of an installer, an update service or a background sweep, not a person working. " +
+                    "Collapsed to one row; every file name, the union of the change types, the summed record count " +
+                    "and the USN range are all on this row. Deletions and renames are NEVER collapsed this way.",
+            });
     }
 
     private static Fact ToFact(string moduleId, UsnOperation op)

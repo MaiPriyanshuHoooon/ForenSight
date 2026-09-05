@@ -1,0 +1,197 @@
+using ForenSight.Core;
+using ForenSight.Modules.Analyzers;
+using ForenSight.Modules.Common;
+using ForenSight.Modules.Windows;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>
+/// Steps 4, 6 and 7 of docs/PLAN-SYSTEM-NOISE-FILTERING.md: $UsnJrnl folder-churn collapse, live
+/// process lineage, and execution frequency stacking. Every one of the three is an AGGREGATION or an
+/// ANNOTATION — the assertions that matter here are the ones proving nothing was dropped.
+/// </summary>
+public sealed class NoiseAggregationPassTests
+{
+    // ---- step 4: folder-churn burst collapse ----
+
+    private static UsnJrnlCollector.UsnOperation Op(
+        long usn, string name, string? path, DateTime when, UsnJrnlCollector.UsnReason reason) =>
+        new(usn, usn, (ulong)usn, name, path, when.ToFileTimeUtc(), when.ToFileTimeUtc(), (uint)reason, 0, 1);
+
+    private static IReadOnlyList<UsnJrnlCollector.UsnOperation> Burst(
+        UsnJrnlCollector.UsnReason reason, int count, string dir = @"Windows\Prefetch")
+    {
+        var at = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+        return Enumerable.Range(0, count)
+            .Select(i => Op(100 + i, $"f{i}.pf", $@"{dir}\f{i}.pf", at, reason))
+            .ToList();
+    }
+
+    [Fact]
+    public void A_write_burst_in_one_folder_becomes_one_row_that_still_names_every_file()
+    {
+        var ops = Burst(UsnJrnlCollector.UsnReason.FileCreate, UsnJrnlCollector.BurstMinFiles);
+        var (kept, bursts) = UsnJrnlCollector.CollapseBursts(ops);
+
+        Assert.Empty(kept);
+        var burst = Assert.Single(bursts);
+        Assert.Equal(UsnJrnlCollector.BurstMinFiles, burst.Members.Count);
+        // 100% of the evidentiary record survives the merge (CLAUDE.md §2c).
+        Assert.Equal(ops.Select(o => o.FileName), burst.Members.Select(m => m.FileName));
+    }
+
+    [Fact]
+    public void A_deletion_burst_is_never_collapsed()
+    {
+        // The plan's hard caveat: a mass deletion is rm -rf, which is the act this module exists for.
+        var (kept, bursts) = UsnJrnlCollector.CollapseBursts(
+            Burst(UsnJrnlCollector.UsnReason.FileDelete, UsnJrnlCollector.BurstMinFiles * 2));
+        Assert.Empty(bursts);
+        Assert.Equal(UsnJrnlCollector.BurstMinFiles * 2, kept.Count);
+    }
+
+    [Fact]
+    public void A_rename_burst_is_never_collapsed()
+    {
+        var (kept, bursts) = UsnJrnlCollector.CollapseBursts(
+            Burst(UsnJrnlCollector.UsnReason.RenameNewName, UsnJrnlCollector.BurstMinFiles));
+        Assert.Empty(bursts);
+        Assert.Equal(UsnJrnlCollector.BurstMinFiles, kept.Count);
+    }
+
+    [Fact]
+    public void Unlocated_records_are_never_grouped_into_a_burst()
+    {
+        // A record whose parent chain could not be rebuilt cannot be attributed to a folder — grouping
+        // them would invent a burst that never happened.
+        var at = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ops = Enumerable.Range(0, 50)
+            .Select(i => Op(100 + i, $"f{i}.dat", null, at, UsnJrnlCollector.UsnReason.DataOverwrite))
+            .ToList();
+        var (kept, bursts) = UsnJrnlCollector.CollapseBursts(ops);
+        Assert.Empty(bursts);
+        Assert.Equal(50, kept.Count);
+    }
+
+    [Fact]
+    public void Below_the_threshold_and_across_folders_nothing_is_collapsed()
+    {
+        var few = Burst(UsnJrnlCollector.UsnReason.FileCreate, UsnJrnlCollector.BurstMinFiles - 1);
+        Assert.Empty(UsnJrnlCollector.CollapseBursts(few).Bursts);
+
+        var at = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+        var spread = Enumerable.Range(0, 40)
+            .Select(i => Op(200 + i, "f.dat", $@"Users\suspect\dir{i}\f.dat", at, UsnJrnlCollector.UsnReason.FileCreate))
+            .ToList();
+        Assert.Empty(UsnJrnlCollector.CollapseBursts(spread).Bursts);
+    }
+
+    [Fact]
+    public void A_burst_and_the_quiet_rows_around_it_both_survive()
+    {
+        var at = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ops = new List<UsnJrnlCollector.UsnOperation>
+        {
+            Op(1, "ledger.xlsx", @"Users\suspect\Documents\ledger.xlsx", at, UsnJrnlCollector.UsnReason.DataOverwrite),
+        };
+        ops.AddRange(Burst(UsnJrnlCollector.UsnReason.FileCreate, UsnJrnlCollector.BurstMinFiles));
+        ops.Add(Op(999, "notes.txt", @"Users\suspect\Desktop\notes.txt",
+            at.AddHours(3), UsnJrnlCollector.UsnReason.DataExtend));
+
+        var (kept, bursts) = UsnJrnlCollector.CollapseBursts(ops);
+        Assert.Single(bursts);
+        Assert.Equal(new[] { "ledger.xlsx", "notes.txt" }, kept.Select(k => k.FileName));
+    }
+
+    // ---- step 6: process lineage ----
+
+    private static Fact Process(string pid, string ppid, string image) => new(
+        "crossplatform.liveioc", "Process Snapshot", FactClassification.SystemContextMetric,
+        new Dictionary<string, string?> { ["pid"] = pid, ["ppid"] = ppid, ["image"] = image });
+
+    [Fact]
+    public void Lineage_resolves_the_whole_ancestry_root_first()
+    {
+        var facts = new[]
+        {
+            Process("4", "0", @"C:\Windows\System32\smss.exe"),
+            Process("600", "4", @"C:\Windows\System32\services.exe"),
+            Process("900", "600", @"C:\Windows\System32\svchost.exe"),
+            Process("1200", "900", @"C:\Users\suspect\AppData\Local\Temp\payload.exe"),
+        };
+        var result = ProcessLineage.Apply(facts);
+
+        // pid 0 is "no parent", not a missing process — the chain simply starts at smss.exe.
+        Assert.Equal("smss.exe (4) > services.exe (600) > svchost.exe (900) > payload.exe (1200)",
+            result[3].Fields["process_lineage"]);
+        Assert.Equal("svchost.exe (900) (pid 900)", result[3].Fields["parent_process"]);
+    }
+
+    [Fact]
+    public void A_parent_that_has_already_exited_is_named_as_missing_not_guessed_at()
+    {
+        var result = ProcessLineage.Apply(new[] { Process("1200", "4312", "/tmp/dropper-child") });
+        Assert.Equal("[pid 4312, not in this snapshot] > dropper-child (1200)",
+            result[0].Fields["process_lineage"]);
+        Assert.False(result[0].Fields.ContainsKey("parent_process"));
+    }
+
+    [Fact]
+    public void A_self_parenting_root_does_not_loop()
+    {
+        // pid 0 is its own parent on Windows — the walk must terminate, not spin to the depth bound.
+        var result = ProcessLineage.Apply(new[] { Process("0", "0", "[System Process]") });
+        Assert.Equal("[System Process] (0)", result[0].Fields["process_lineage"]);
+    }
+
+    [Fact]
+    public void Lineage_leaves_every_other_sub_artifact_untouched()
+    {
+        var socket = new Fact("crossplatform.liveioc", "Network Connections", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["pid"] = "1200" });
+        var result = ProcessLineage.Apply(new[] { Process("1200", "0", "/usr/bin/curl"), socket });
+        Assert.Same(socket, result[1]);
+    }
+
+    // ---- step 7: frequency stacking ----
+
+    private static Fact Execution(string sub, string image) => new(
+        "windows.artifacts", sub, FactClassification.SystemContextMetric,
+        new Dictionary<string, string?> { ["path"] = image });
+
+    [Fact]
+    public void An_executable_carries_which_artifacts_corroborate_it()
+    {
+        var facts = new[]
+        {
+            Execution("Prefetch", @"C:\Windows\System32\svchost.exe"),
+            Execution("Amcache", @"C:\Windows\System32\SVCHOST.EXE"),
+            Execution("Shimcache", @"C:\Windows\System32\svchost.exe"),
+            Execution("Prefetch", @"C:\Users\suspect\Downloads\tool.exe"),
+        };
+        var result = FrequencyStacker.Apply(facts, new FootprintLog());
+
+        Assert.Equal("Amcache, Prefetch, Shimcache", result[0].Fields[FrequencyStacker.SourcesField]);
+        Assert.Equal("3", result[0].Fields[FrequencyStacker.SourceCountField]);
+        Assert.Equal("3", result[0].Fields[FrequencyStacker.TimesSeenField]);
+        // The row worth opening: one artifact names it and nothing else does.
+        Assert.Equal("1", result[3].Fields[FrequencyStacker.SourceCountField]);
+    }
+
+    [Fact]
+    public void Stacking_only_ever_adds_fields_and_never_touches_a_file_artifact()
+    {
+        var mft = new Fact("crossplatform.deletedfiles", "NTFS $MFT (Deleted)", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["file_name"] = "svchost.exe" });
+        var facts = new[] { Execution("Prefetch", @"C:\Windows\System32\svchost.exe"), mft };
+
+        var result = FrequencyStacker.Apply(facts, new FootprintLog());
+
+        Assert.Equal(2, result.Count);
+        Assert.Same(mft, result[1]);
+        Assert.Null(result[0].Severity);
+        foreach (var (k, v) in facts[0].Fields)
+            Assert.Equal(v, result[0].Fields[k]);
+    }
+}
