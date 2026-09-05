@@ -6,12 +6,20 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Analyzers;
 
 /// <summary>One high-churn path rule (Resources/noise-rules.json). <see cref="Os"/> is a
-/// <see cref="HostOs"/> name, or null/empty to apply on every OS.</summary>
+/// <see cref="HostOs"/> name, or null/empty to apply on every OS. <see cref="Sub"/> is a
+/// <see cref="Fact.SubArtifact"/> name, or null/empty to apply to every artifact.</summary>
 public sealed record NoiseRule(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("os")] string? Os,
     [property: JsonPropertyName("glob")] string Glob,
-    [property: JsonPropertyName("reason")] string Reason);
+    [property: JsonPropertyName("reason")] string Reason,
+    /// <summary>Scopes the rule to ONE sub-artifact. Needed by step 8 of
+    /// docs/PLAN-SYSTEM-NOISE-FILTERING.md §6: a user's own AppData\Local\{Microsoft,Google,Packages}
+    /// is app state in a filesystem-metadata walk, but it is ALSO where the Edge and Chrome profiles,
+    /// PSReadLine's console history and the Recent/LNK store live — so an unscoped path rule over it
+    /// would hide the browser and shell-history modules' own findings. Null keeps the original
+    /// every-artifact behaviour every shipped rule before it had.</summary>
+    [property: JsonPropertyName("sub")] string? Sub = null);
 
 /// <summary>The rule file's root object.</summary>
 public sealed record NoiseRuleSet(
@@ -52,6 +60,14 @@ public static class NoiseClassifier
     /// <summary>Value of <c>noise_class</c> for an event whose account is one Windows created for
     /// itself rather than a person — see <see cref="PrincipalNoiseReason"/>.</summary>
     public const string ClassServicePrincipal = "service-principal";
+
+    /// <summary>Value of <c>noise_class</c> for a timeline row that describes a FOLDER rather than a
+    /// file — see <see cref="DirectoryRecordNoiseReason"/>.</summary>
+    public const string ClassDirectoryRecord = "directory-record";
+
+    /// <summary>Value of <c>noise_class</c> for a record that is an engine's own lifecycle bookkeeping
+    /// rather than anything a person ran — see <see cref="EngineLifecycleNoiseReason"/>.</summary>
+    public const string ClassEngineLifecycle = "engine-lifecycle";
 
     public const string RuleFileName = "noise-rules.json";
     private const string ResourceName = "ForenSight.Modules.Resources.noise-rules.json";
@@ -106,6 +122,8 @@ public static class NoiseClassifier
         var churnCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var contentNoiseCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var principalCount = 0;
+        var directoryCount = 0;
+        var lifecycleCount = 0;
         var staleCount = 0;
 
         foreach (var fact in facts)
@@ -132,6 +150,22 @@ public static class NoiseClassifier
             {
                 principalCount++;
                 result.Add(WithNoise(fact, ClassServicePrincipal, principalReason));
+                continue;
+            }
+
+            var directoryReason = DirectoryRecordNoiseReason(fact);
+            if (directoryReason is not null)
+            {
+                directoryCount++;
+                result.Add(WithNoise(fact, ClassDirectoryRecord, directoryReason));
+                continue;
+            }
+
+            var lifecycleReason = EngineLifecycleNoiseReason(fact);
+            if (lifecycleReason is not null)
+            {
+                lifecycleCount++;
+                result.Add(WithNoise(fact, ClassEngineLifecycle, lifecycleReason));
                 continue;
             }
 
@@ -170,7 +204,7 @@ public static class NoiseClassifier
             result.Add(fact);
         }
 
-        Disclose(footprint, source, applicable.Count, churnCounts, contentNoiseCounts, principalCount, staleCount, staleBefore, facts.Count);
+        Disclose(footprint, source, applicable.Count, churnCounts, contentNoiseCounts, principalCount, directoryCount, lifecycleCount, staleCount, staleBefore, facts.Count);
         return result;
     }
 
@@ -352,6 +386,84 @@ public static class NoiseClassifier
             "one click away here, and a FAILED logon by such an account is never classified at all.";
     }
 
+    /// <summary>The $MFT super-timeline's sub-artifact name — matched rather than imported, the same
+    /// way <see cref="ContentExtractionModuleId"/> is, so this analyzer keeps no compile-time
+    /// dependency on a collector.</summary>
+    private const string TimelineSubArtifact = "File Activity Timeline";
+
+    /// <summary>
+    /// Step 9 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §6: 4,217 of the 10,142 File Activity Timeline
+    /// rows on the measured Windows 11 host describe a FOLDER, not a file. A directory's timestamps
+    /// move whenever anything inside it changes, so the row restates what its children already say.
+    ///
+    /// THE CARVE-OUT IS THE POINT. A folder inside a user's own profile — but not under AppData — stays
+    /// visible, because there the folder NAME is evidence in its own right: an emptied folder called
+    /// 'tax_2024' or 'seized_photos' has no children left to speak for it, and is exactly the row an
+    /// examiner needs. Everywhere else the folder is bookkeeping.
+    /// </summary>
+    private static string? DirectoryRecordNoiseReason(Fact fact)
+    {
+        if (!string.Equals(fact.SubArtifact, TimelineSubArtifact, StringComparison.Ordinal))
+            return null;
+        if (!string.Equals(fact.Fields.GetValueOrDefault("is_directory"), "true", StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (IsInsideUserProfile(fact.Fields.GetValueOrDefault("path")))
+            return null;
+
+        return "This row describes a FOLDER, not a file. A directory's timestamps move whenever anything " +
+            "inside it is created, renamed or deleted, so it restates what its own children already report " +
+            "in this same table. CLASSIFIED ONLY, never dropped: it is in facts.json in full and one click " +
+            "away here. A folder inside a user's own profile (outside AppData) is never classified at all — " +
+            "there the folder NAME is the evidence, and an emptied folder has no children left to speak for it.";
+    }
+
+    /// <summary>True for a volume-relative NTFS path inside a user profile but outside that profile's
+    /// AppData — <c>Users\alice\Desktop\case</c> yes, <c>Users\alice\AppData\Local\Packages</c> no.
+    /// A null/unresolved path is FALSE and the record is treated as located nowhere in particular.</summary>
+    private static bool IsInsideUserProfile(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+        var segments = path.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length >= 2
+               && segments[0].Equals("Users", StringComparison.OrdinalIgnoreCase)
+               && (segments.Length < 3 || !segments[2].Equals("AppData", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The classic <c>Windows PowerShell</c> channel's engine and provider lifecycle event
+    /// ids. 400/403 are "engine state changed" at start and stop; 600 is a provider starting.</summary>
+    private static readonly HashSet<string> PowerShellLifecycleEventIds = new(StringComparer.Ordinal) { "400", "403", "600" };
+
+    /// <summary>
+    /// Step 11 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §6, second half — the duplicate classic channel.
+    ///
+    /// The classic <c>Windows PowerShell</c> log records the SAME activity the modern
+    /// <c>Microsoft-Windows-PowerShell/Operational</c> channel records as 4103/4104, in an older and
+    /// far poorer format. Measured on the 2026-09-05 Windows 11 host: 1,080 of its 1,089 rows were
+    /// event 400, "engine state is changed from None to Available" — a PowerShell session opening —
+    /// and they carry no parsed EventData at all beyond an opaque blob. The command that was actually
+    /// run is in the 4104 script blocks, which this same run collects and reassembles in full.
+    ///
+    /// SCOPED DELIBERATELY NARROWLY. Only the ENGINE and PROVIDER lifecycle ids are classified — 800
+    /// (pipeline execution details) carries what ran and is never touched, nor is any 4103/4104. This
+    /// is not "the classic channel is redundant"; it is "an engine starting is not something a person
+    /// did", which is true whether or not the modern channel is enabled on the host.
+    /// </summary>
+    private static string? EngineLifecycleNoiseReason(Fact fact)
+    {
+        if (!string.Equals(fact.Fields.GetValueOrDefault("channel"), "Windows PowerShell", StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (!PowerShellLifecycleEventIds.Contains(fact.Fields.GetValueOrDefault("event_id") ?? string.Empty))
+            return null;
+
+        return "The classic 'Windows PowerShell' channel's engine/provider lifecycle: the host started or " +
+            "stopped a PowerShell engine, or loaded a provider. It records that a session EXISTED, never what " +
+            "was run in it - the commands are in the Microsoft-Windows-PowerShell/Operational channel's 4103/" +
+            "4104 script blocks, which this run collects and reassembles in full. CLASSIFIED ONLY, never " +
+            "dropped: it is in facts.json in full and one click away here. Event 800 (pipeline execution " +
+            "details), which DOES carry what ran, is never classified this way.";
+    }
+
     private static Fact WithNoise(Fact fact, string noiseClass, string reason)
     {
         var fields = new Dictionary<string, string?>(fact.Fields, StringComparer.Ordinal)
@@ -415,8 +527,13 @@ public static class NoiseClassifier
                 continue;
             var normalized = value.Replace('\\', '/');
             foreach (var rule in rules)
+            {
+                if (rule.Rule.Sub is { Length: > 0 } sub
+                    && !string.Equals(sub, fact.SubArtifact, StringComparison.OrdinalIgnoreCase))
+                    continue;
                 if (rule.Matches(normalized))
                     return rule;
+            }
         }
         return null;
     }
@@ -526,7 +643,7 @@ public static class NoiseClassifier
     private static void Disclose(
         FootprintLog footprint, string source, int ruleCount,
         Dictionary<string, int> churnCounts, Dictionary<string, int> contentNoiseCounts,
-        int principalCount, int staleCount, DateTimeOffset? staleBefore, int totalFacts)
+        int principalCount, int directoryCount, int lifecycleCount, int staleCount, DateTimeOffset? staleBefore, int totalFacts)
     {
         var churnTotal = churnCounts.Values.Sum();
         var perRule = churnCounts.Count == 0
@@ -544,6 +661,13 @@ public static class NoiseClassifier
             "Windows created for itself (a well-known service SID, a per-service or virtual account, the " +
             "desktop/font-driver session principals, or the computer account), never a person; a FAILED " +
             "logon is never classified this way whoever it names. " +
+            $"{directoryCount} file-activity row(s) classified '{ClassDirectoryRecord}' — the row describes a " +
+            "FOLDER, whose timestamps move whenever any child changes, so it restates what its children " +
+            "already report; a folder inside a user's own profile (outside AppData) is never classified " +
+            "this way, because there the folder NAME is the evidence. " +
+            $"{lifecycleCount} record(s) classified '{ClassEngineLifecycle}' — the classic 'Windows PowerShell' " +
+            "channel's engine/provider lifecycle (400/403/600), which records that a session existed and never " +
+            "what ran in it; event 800 and every 4103/4104 script block are never classified this way. " +
             $"{staleCount} classified '{ClassStale}'" +
             (staleBefore is null
                 ? " (recency filter OFF — --since was not supplied, so no fact was classified by age)."

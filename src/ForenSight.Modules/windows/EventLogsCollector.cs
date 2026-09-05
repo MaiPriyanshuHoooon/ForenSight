@@ -51,7 +51,7 @@ internal static class EventLogsCollector
                 curatedOnly: true, disclosedCap: LiveRecordCapPerChannel, dismissedByChannel: null, ct));
             context.Progress.ReportItems(facts.Count); // per channel, so the live view actually moves
         }
-        return ConsolidateLogonSessions(moduleId, context, facts);
+        return PostProcess(moduleId, context, facts);
     }
 
     /// <summary>
@@ -101,7 +101,7 @@ internal static class EventLogsCollector
         }
 
         DiscloseDismissed(moduleId, context, dismissedByChannel);
-        return ConsolidateLogonSessions(moduleId, context, facts);
+        return PostProcess(moduleId, context, facts);
     }
 
     /// <summary>Gateway #19 §6.3 constraint 2 — the dismissal is counted and disclosed for the
@@ -290,6 +290,16 @@ internal static class EventLogsCollector
             });
     }
 
+    /// <summary>The three §2c aggregations this collector applies to its own facts, in the only order
+    /// they compose: session lifecycle first (so a stacked row is a stacked SESSION, not a stacked
+    /// 4624), then repetition stacking, then script-block reassembly.</summary>
+    private static IReadOnlyList<Fact> PostProcess(string moduleId, CollectionContext context, List<Fact> facts)
+    {
+        var sessions = ConsolidateLogonSessions(moduleId, context, facts);
+        var stacked = StackRepeatedLogons(moduleId, context.Footprint, sessions);
+        return ConsolidateScriptBlocks(moduleId, context.Footprint, stacked);
+    }
+
     /// <summary>Event ids that are steps in ONE logon session's lifecycle, and the EventData field
     /// that names that session for each. Windows keys 4672 on SubjectLogonId and the rest on
     /// TargetLogonId — using one field for all four merged nothing, because every 4672 record on the
@@ -382,6 +392,241 @@ internal static class EventLogsCollector
                 "it absorbed, lists them in session_events, brackets the session with first/last_event_utc and " +
                 "carries record_count. 4625 (FAILED logon) and 4648 (explicit-credential logon) are NOT merged: " +
                 "a failed logon opens no session, and a run-as inside a session is a separate act.");
+
+        return result;
+    }
+
+    /// <summary>
+    /// Step 10 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §6 — repetition stacking for Logon Events, the
+    /// same CLAUDE.md §2c rule as UsnJrnlCollector's folder bursts, keyed on repetition instead of a
+    /// folder. Measured on the 2026-09-05 Windows 11 host: 3,314 rows describing 517 distinct shapes,
+    /// and 2,146 of those rows were TWO shapes repeated ~1,073 times each — the same sshd account
+    /// logging in from the same process, over and over. An examiner reading that table is scrolling
+    /// past a thousand copies of one sentence.
+    ///
+    /// The key is what makes two rows the same act repeated: the event(s), WHO (account name and SID),
+    /// the logon TYPE, the process that asked, and where from (workstation and IP). Change any one of
+    /// those and it is a different act and a different row — never stacked across accounts, never
+    /// across logon types, never across source addresses.
+    ///
+    /// NEVER STACKED: a FAILED logon (4625, or any record Windows marked Audit Failure). Ten failures
+    /// then a success IS the brute-force signature, and stacking it would erase exactly the cadence
+    /// that proves it. Every absorbed timestamp is kept in occurrence_times_utc for the same reason —
+    /// the count answers "how often", the list answers "when", and the second question is the one that
+    /// separates a nightly scheduled job from someone working at 03:00.
+    /// </summary>
+    internal static IReadOnlyList<Fact> StackRepeatedLogons(
+        string moduleId, FootprintLog footprint, IReadOnlyList<Fact> facts)
+    {
+        var stacks = new Dictionary<string, int>(StringComparer.Ordinal);
+        var times = new Dictionary<int, List<string>>();
+        var result = new List<Fact>(facts.Count);
+        var absorbed = 0;
+
+        foreach (var fact in facts)
+        {
+            if (RepetitionKey(fact) is not { } key)
+            {
+                result.Add(fact);
+                continue;
+            }
+
+            var at = fact.Fields.GetValueOrDefault("time_created_utc");
+            if (!stacks.TryGetValue(key, out var index))
+            {
+                stacks[key] = result.Count;
+                times[result.Count] = at is { Length: > 0 } ? new List<string> { at } : new List<string>();
+                result.Add(fact with
+                {
+                    Fields = new Dictionary<string, string?>(fact.Fields)
+                    {
+                        ["occurrence_count"] = "1",
+                        ["first_event_utc"] = fact.Fields.GetValueOrDefault("first_event_utc") ?? at,
+                        ["last_event_utc"] = fact.Fields.GetValueOrDefault("last_event_utc") ?? at,
+                    },
+                });
+                continue;
+            }
+
+            absorbed++;
+            var into = new Dictionary<string, string?>(result[index].Fields);
+            // First non-null wins, exactly as in ConsolidateLogonSessions: a later sparse record must
+            // never blank a field an earlier richer one established.
+            foreach (var (k, v) in fact.Fields)
+                if (!string.IsNullOrEmpty(v) && string.IsNullOrEmpty(into.GetValueOrDefault(k)))
+                    into[k] = v;
+
+            into["occurrence_count"] = (int.Parse(into["occurrence_count"]!) + 1).ToString();
+            // record_count stays truthful across both merges: it counts EVTX records, not rows.
+            if (into.GetValueOrDefault("record_count") is { Length: > 0 } rc
+                && fact.Fields.GetValueOrDefault("record_count") is { Length: > 0 } add)
+                into["record_count"] = (int.Parse(rc) + int.Parse(add)).ToString();
+
+            var first = fact.Fields.GetValueOrDefault("first_event_utc") ?? at;
+            var last = fact.Fields.GetValueOrDefault("last_event_utc") ?? at;
+            if (first is { Length: > 0 } && string.CompareOrdinal(first, into.GetValueOrDefault("first_event_utc")) < 0)
+                into["first_event_utc"] = first;
+            if (last is { Length: > 0 } && string.CompareOrdinal(last, into.GetValueOrDefault("last_event_utc")) > 0)
+                into["last_event_utc"] = last;
+            if (at is { Length: > 0 })
+                times[index].Add(at);
+
+            result[index] = result[index] with { Fields = into };
+        }
+
+        foreach (var (index, stampList) in times)
+        {
+            var fields = new Dictionary<string, string?>(result[index].Fields);
+            if (fields.GetValueOrDefault("occurrence_count") == "1")
+            {
+                // A shape that happened once is not a stack. Drop the bookkeeping so the column does
+                // not appear on rows it says nothing about.
+                fields.Remove("occurrence_count");
+                result[index] = result[index] with { Fields = fields };
+                continue;
+            }
+            stampList.Sort(StringComparer.Ordinal);
+            fields["occurrence_times_utc"] = string.Join(", ", stampList);
+            result[index] = result[index] with { Fields = fields };
+        }
+
+        if (absorbed > 0)
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"Logon Events: {absorbed:N0} row(s) repeated a shape another row already carries and were " +
+                $"STACKED into it — {facts.Count:N0} row(s) became {result.Count:N0}. Two rows are the same " +
+                "shape only when the event(s), the target account name AND SID, the logon type, the source " +
+                "process and the workstation/IP are all identical; change any one and it stays its own row. " +
+                "The stacked row carries occurrence_count, brackets the repetitions with first/last_event_utc, " +
+                "and lists EVERY absorbed timestamp in occurrence_times_utc, so the cadence survives in full. " +
+                "A FAILED logon (4625, or any record Windows marked Audit Failure) is NEVER stacked: ten " +
+                "failures followed by a success is the brute-force signature, and stacking would erase it.");
+
+        return result;
+    }
+
+    /// <summary>The repetition key for one Logon Events row, or null when the row must never be
+    /// stacked — anything that is not a logon row, and every failed logon. Newline-joined because no
+    /// account name, SID, process path, workstation or IP can contain one, so two different shapes
+    /// can never collide on a key.</summary>
+    private static string? RepetitionKey(Fact fact)
+    {
+        if (!string.Equals(fact.SubArtifact, "Logon Events", StringComparison.Ordinal))
+            return null;
+
+        var ids = fact.Fields.GetValueOrDefault("session_events") ?? fact.Fields.GetValueOrDefault("event_id");
+        if (ids is null || ids.Split(',').Contains("4625"))
+            return null;
+        if (string.Equals(fact.Fields.GetValueOrDefault("audit_result"), "Audit Failure", StringComparison.Ordinal))
+            return null;
+
+        return string.Join("\n", ids,
+            fact.Fields.GetValueOrDefault("data_TargetUserName"),
+            fact.Fields.GetValueOrDefault("data_TargetUserSid"),
+            fact.Fields.GetValueOrDefault("logon_type"),
+            fact.Fields.GetValueOrDefault("data_ProcessName"),
+            fact.Fields.GetValueOrDefault("data_WorkstationName"),
+            fact.Fields.GetValueOrDefault("data_IpAddress"));
+    }
+
+    /// <summary>
+    /// Step 11 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §6 — reassemble PowerShell script blocks. This
+    /// is an EVIDENCE fix that happens to reduce volume, not a noise rule.
+    ///
+    /// Windows splits ONE script across up to 50 4104 records, and says so itself in the record:
+    /// ScriptBlockId names the script, MessageNumber the fragment's position and MessageTotal how many
+    /// there are. Measured on the 2026-09-05 host: 836 fragments carrying 101 distinct scripts, one of
+    /// them split 27 ways. The report showed 836 rows of truncated PowerShell nobody could read.
+    ///
+    /// Merged in MessageNumber order into one script_text. A script whose fragments are INCOMPLETE —
+    /// the log wrapped and took some away — is still emitted, with fragments_missing naming exactly
+    /// which numbers are absent, because a partial script is evidence and silently presenting it as
+    /// whole would not be.
+    /// </summary>
+    internal static IReadOnlyList<Fact> ConsolidateScriptBlocks(
+        string moduleId, FootprintLog footprint, IReadOnlyList<Fact> facts)
+    {
+        var blocks = new Dictionary<(string Sub, string Id), int>();
+        var fragments = new Dictionary<int, List<(int Number, string Text)>>();
+        var result = new List<Fact>(facts.Count);
+        var absorbed = 0;
+
+        foreach (var fact in facts)
+        {
+            if (fact.Fields.GetValueOrDefault("event_id") != "4104"
+                || fact.Fields.GetValueOrDefault("data_ScriptBlockId") is not { Length: > 0 } id)
+            {
+                result.Add(fact);
+                continue;
+            }
+
+            var number = int.TryParse(fact.Fields.GetValueOrDefault("data_MessageNumber"), out var n) ? n : 1;
+            var text = fact.Fields.GetValueOrDefault("data_ScriptBlockText") ?? string.Empty;
+            var key = (fact.SubArtifact, id);
+
+            if (!blocks.TryGetValue(key, out var index))
+            {
+                blocks[key] = result.Count;
+                fragments[result.Count] = new List<(int, string)> { (number, text) };
+                result.Add(fact with
+                {
+                    Fields = new Dictionary<string, string?>(fact.Fields)
+                    {
+                        ["first_event_utc"] = fact.Fields.GetValueOrDefault("time_created_utc"),
+                        ["last_event_utc"] = fact.Fields.GetValueOrDefault("time_created_utc"),
+                        ["record_count"] = "1",
+                    },
+                });
+                continue;
+            }
+
+            absorbed++;
+            var into = new Dictionary<string, string?>(result[index].Fields);
+            foreach (var (k, v) in fact.Fields)
+                if (!string.IsNullOrEmpty(v) && string.IsNullOrEmpty(into.GetValueOrDefault(k)))
+                    into[k] = v;
+            var at = fact.Fields.GetValueOrDefault("time_created_utc");
+            if (at is { Length: > 0 })
+            {
+                if (string.CompareOrdinal(at, into.GetValueOrDefault("first_event_utc")) < 0) into["first_event_utc"] = at;
+                if (string.CompareOrdinal(at, into.GetValueOrDefault("last_event_utc")) > 0) into["last_event_utc"] = at;
+            }
+            into["record_count"] = (int.Parse(into["record_count"]!) + 1).ToString();
+            fragments[index].Add((number, text));
+            result[index] = result[index] with { Fields = into };
+        }
+
+        foreach (var (index, parts) in fragments)
+        {
+            parts.Sort((a, b) => a.Number.CompareTo(b.Number));
+            var fields = new Dictionary<string, string?>(result[index].Fields);
+            fields["script_text"] = string.Concat(parts.Select(x => x.Text));
+            fields["fragment_count"] = parts.Count.ToString();
+            // The fragment's own position is meaningless on a merged row and actively misleading
+            // ("1 of 27" beside the whole script), so it goes; the id stays as the join key.
+            fields.Remove("data_MessageNumber");
+            fields.Remove("data_ScriptBlockText");
+
+            if (int.TryParse(fields.GetValueOrDefault("data_MessageTotal"), out var total) && total > parts.Count)
+            {
+                var present = parts.Select(x => x.Number).ToHashSet();
+                fields["fragments_missing"] = string.Join(", ",
+                    Enumerable.Range(1, total).Where(i => !present.Contains(i)));
+            }
+            result[index] = result[index] with { Fields = fields };
+        }
+
+        if (absorbed > 0)
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"Process Execution: {absorbed + fragments.Count:N0} PowerShell '4104' script-block record(s) " +
+                $"are {fragments.Count:N0} script(s) and are reported as one row each. Windows splits a single " +
+                "script across up to 50 records and names the split itself — ScriptBlockId identifies the " +
+                "script, MessageNumber the fragment's place in it, MessageTotal how many there are — so the " +
+                "fragments are reassembled in MessageNumber order into one readable script_text, keyed on the " +
+                "OS's own identifier rather than a heuristic. The merged row carries fragment_count and " +
+                "record_count, brackets the script with first/last_event_utc, and keeps every other field of " +
+                "every record it absorbed. Where the log had already wrapped and fragments are GONE, the row " +
+                "is still reported and fragments_missing names exactly which numbers are absent — a partial " +
+                "script is evidence, and presenting it as whole would not be.");
 
         return result;
     }

@@ -59,10 +59,12 @@ public sealed class NtfsCollectionScopeTests : IDisposable
     [InlineData("Program Files\\App\\app.exe")]
     [InlineData("Windows\\Prefetch\\CMD.EXE-12345678.pf")]
     [InlineData("Windows\\System32\\config\\SYSTEM")]
-    [InlineData("Windows\\System32\\winevt\\Logs\\Security.evtx")]
     [InlineData("Windows\\System32\\Tasks\\EvilTask")]
     [InlineData("Windows\\System32\\drivers\\etc\\hosts")]
     [InlineData("Windows\\INF\\setupapi.dev.log")]
+    // Step 8 narrowed the two service accounts' AppData, NOT the \ServiceProfiles NTUSER hives above
+    // it — those are a real persistence surface.
+    [InlineData("Windows\\ServiceProfiles\\LocalService\\NTUSER.DAT")]
     public void In_scope_paths_are_collected(string path) =>
         Assert.True(OsVolume().Contains(path), path);
 
@@ -73,6 +75,15 @@ public sealed class NtfsCollectionScopeTests : IDisposable
     [InlineData("Windows\\assembly\\GAC_MSIL\\x.dll")]
     [InlineData("Windows\\servicing\\Packages\\x.txt")]
     [InlineData("Windows")]                                    // the \Windows directory record itself
+    // Step 8 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §6. The event-log and SRUM files themselves are
+    // read properly by the modules that own them; a metadata row about the OS rewriting its own log
+    // is the machine talking to itself. \ServiceProfiles keeps its NTUSER hives (below), but the two
+    // service accounts' AppData is state no person can reach.
+    [InlineData("Windows\\System32\\winevt\\Logs\\Security.evtx")]
+    [InlineData("Windows\\System32\\sru\\SRUDB.dat")]
+    [InlineData("Windows\\ServiceProfiles\\LocalService\\AppData\\Local\\x.dat")]
+    [InlineData("Windows\\ServiceProfiles\\NetworkService\\AppData\\Roaming\\y.dat")]
+    [InlineData("ProgramData\\USOPrivate\\UpdateStore\\store.db")]
     public void Vendor_payload_is_outside_the_scope(string path) =>
         Assert.False(OsVolume().Contains(path), path);
 

@@ -205,8 +205,17 @@ Full Lab sweep (`full-forensic-sweep --lab`), Windows 11 Pro ARM64 10.0.26100:
 deleted-record walk is no longer reached, so that artifact finally reports user content instead of
 spending its whole budget on `.cat`/`.manifest`/`.mum` before the first user document.
 
+**Two further passes on the same host since** (`docs/PLAN-SYSTEM-NOISE-FILTERING.md`, its own
+programme rather than this checklist's): steps 1-7 took 63,886 → 29,304 facts on 2026-09-05, and
+steps 8-11 took 29,304 → **26,087 facts and 9,924 visible rows** on 2026-09-06. The two numbers
+diverge because steps 8b/9/11b CLASSIFY rather than drop — the evidentiary record in `facts.json`
+stays complete and the report hides the rows behind its toggle. Per-artifact figures and the survival
+checks are in `docs/WINDOWS-VM-PROGRESS.md`.
+
 **Evidence re-verified on the final sweep**, all present: the seeded `svchost-update.exe` scheduled
-task, `\ForenSightSeedLogon` running `whoami`, the `nosuchuser1-4` failed-logon spray from `::1`,
+task, `\ForenSightSeedLogon` running `whoami`, the `nosuchuser1-4` failed-logon spray from `::1`
+(NOTE, 2026-09-06: this has since aged out of `Security.evtx` — the 2026-09-05 and 2026-09-06 sweeps
+both carry ZERO 4625 records. Reseed before using this host to verify anything about failed logons),
 the `evidence2` account (244 facts), Tor Browser and qBittorrent, `Documents\kyc-pack`, the Google
 Drive folder, the crypto wallet, and 1,635 PowerShell execution events.
 

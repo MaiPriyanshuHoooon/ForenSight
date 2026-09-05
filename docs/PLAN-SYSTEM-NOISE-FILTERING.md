@@ -155,10 +155,59 @@ footprint, one module per commit with the measured before/after in the message.
 
 ## 6. Windows volume, part two — steps 8–11
 
-**Designed 2026-09-06. NOT built.** Steps 1–7 cut the sweep from 63,886 facts to 29,304, but they hit
-the deleted-file walk hardest. Four tables now carry ~70% of what remains, and none of them has had
-its own per-artifact reasoning yet (§2b). Everything below is measured on
-`vm-results/windows/verify/full-forensic-sweep-20260905T215708Z`.
+**Designed 2026-09-06. BUILT and verified the same day.** Steps 1–7 cut the sweep from 63,886 facts
+to 29,304, but they hit the deleted-file walk hardest. Four tables carried ~70% of what remained, and
+none of them had had its own per-artifact reasoning yet (§2b). The composition table below is
+measured on `full-forensic-sweep-20260905T215708Z` (kept as
+`vm-results/windows/baseline-20260905T215708Z`); the result is measured on
+`vm-results/windows/verify/full-forensic-sweep-20260905T225315Z`, the same machine.
+
+**29,304 facts → 26,087, and the rows an examiner actually reads went 22,376 → 9,924 (−56%).**
+
+| Step | Where | Measured on the real host |
+|---|---|---|
+| 8a. App-state HARD-EXCLUDE | `NtfsCollectionScope.VendorPayloadTrees` | 0 metadata-walk rows remain under `winevt`, `sru`, `USOPrivate` or either service account's `AppData`; the `\ServiceProfiles` NTUSER hives above them stay in scope (29 rows) |
+| 8b. App-state CLASSIFY-AND-HIDE | `noise-rules.json` + the new `NoiseRule.Sub` | `system-churn` 938 → 7,456. Timeline visible rows 9,830 → 1,982; `$UsnJrnl` 2,408 → 1,724 |
+| 9. Directory records | `NoiseClassifier.DirectoryRecordNoiseReason` | 4,002 of 4,097 folder rows hidden; 95 of the 98 folders inside a user profile stay visible (the 3 hidden are the `AppData` folder records themselves) |
+| 10. Logon repetition stacking | `EventLogsCollector.StackRepeatedLogons` | 3,314 → 1,066 rows. 124 stacks absorbed 2,356 rows; the largest holds 556 logons and carries all 556 timestamps |
+| 11a. Script-block reassembly | `EventLogsCollector.ConsolidateScriptBlocks` | 866 fragment records → 204 rows carrying 102 distinct scripts. Deepest reassembly 50 fragments / 533,660 characters; 2 wrapped scripts flagged with `fragments_missing`. All 44 `4688` rows untouched |
+| 11b. Classic-channel lifecycle | `NoiseClassifier.EngineLifecycleNoiseReason` | 1,087 event-400 rows hidden; all 9 event-800 rows (which carry what ran) stay visible |
+
+**What had to survive, and did.** All 48 `File Activity Timeline` user-document paths are present and
+visible — byte-identical set to the baseline, nothing lost and nothing hidden, including the seeded
+`Users\Priyanshu\Documents\counterparty-agreement.docx` and `kyc-pack\payout-ledger.xlsx`. All 80
+`$UsnJrnl` Desktop operations visible. All 102 distinct `ScriptBlockId`s present. Zero failed logons
+stacked (the host has none to stack, so the constraint is proven by test, not by this sweep).
+
+### Three deviations from the design, all narrower on purpose
+
+**Step 10 yields 124 stacks, not "2,716 → ~30".** The estimate counted the two dominant shapes and
+ignored the tail. Keyed honestly on (events, target account name AND SID, logon type, source process,
+workstation, IP) the host carries 124 repeated shapes; four of them hold 2,218 rows between them and
+the rest are small. A looser key would have merged acts that are not the same act, which is the one
+thing §2c forbids.
+
+**Step 11's second half hides less than "delegate the classic channel".** Only the engine/provider
+LIFECYCLE ids (400/403/600) are classified — records that say a PowerShell session existed and carry
+no command at all (measured: no parsed EventData beyond an opaque blob). Event 800 carries what ran
+and is untouched, as is every 4103/4104. This needs no cross-channel overlap proof, which the design
+itself said to establish before dropping anything.
+
+**`NoiseRule` gained an optional `sub` field.** The app-state globs
+(`AppData/Local/{Packages,Microsoft,Google}`) had to be scoped to the two metadata walks: those same
+directories hold the Edge and Chrome profiles, PSReadLine's console history and the Recent/LNK store.
+Unscoped, the rules would have hidden the browser and shell-history modules' own findings — the
+modules whose entire job is that data. A rule with no `sub` behaves exactly as before.
+
+### Found while verifying, NOT caused by this work — the event-log tiers duplicate each other
+
+`full-forensic-sweep` runs `windows.eventlogs` AND `windows.eventlogs.lab`, and each emits the same
+facts: 533 + 533 `Logon Events`, 124 + 124 `Process Execution`. Present identically in the
+2026-09-05 baseline (1,657 + 1,657 and 440 + 440), so it predates steps 8–11 — but it doubles every
+event-log row in the report and is the "one artifact = one module" rule being broken by a template.
+Fix belongs with the template/registry, not here.
+
+### What is left in the four big tables — the composition steps 8-11 were designed against
 
 ### What is actually left in the four big tables
 
@@ -218,12 +267,23 @@ describe the same activity — the same call the Linux pass made when it skipped
 of journald. Verify the overlap on the real host before dropping anything; a classic-channel record
 with no 4104 sibling stays.
 
-### Verification
+### Verification — DONE
 
-One combined `full-forensic-sweep --lab` on the Windows VM, per `CLAUDE.md`'s gate. The specific
-things that must be proven present afterwards, because each is what the corresponding rule could
-wrongly eat: the 227 user-document timeline rows, the 80 Desktop journal operations, every 4625
-failed logon, the `evidence2` account activity, and all 101 distinct scripts.
+One combined `full-forensic-sweep --lab` on the Windows VM per `CLAUDE.md`'s gate, 2026-09-06 →
+`vm-results/windows/verify/full-forensic-sweep-20260905T225315Z`. Every survival check above passed;
+the numbers are in the status table at the top of this section.
 
-**Projected: 29,304 → ~12–13k facts.** `Document Content` (2,938) is deliberately out of scope here —
-it belongs to Phase 4 of `docs/MODULE-INTELLIGENCE-PASS.md`.
+Two corrections to what this section originally asked for, both because the design's figures were
+counted loosely:
+
+- **"the 227 user-document timeline rows"** — the timeline carries **48** distinct paths under
+  Desktop/Documents/Downloads/Pictures, not 227, and the check that matters is that the set is
+  IDENTICAL before and after. It is: 48 → 48, nothing lost, nothing hidden.
+- **"every 4625 failed logon"** — this host has **zero**. The constraint is real and is proven by
+  `EventVolumeAndAppStateNoiseTests.Failed_logons_are_never_stacked`, not by this sweep. Do not read
+  the sweep as evidence for it.
+
+**Result: 29,304 → 26,087 facts; 22,376 → 9,924 visible rows.** The projection of ~12–13k *facts*
+conflated facts with visible rows — steps 8b, 9 and 11b classify rather than drop, by design, so the
+fact count falls only by what 8a excludes and 10/11a merge. `Document Content` (2,936) is
+deliberately out of scope here — it belongs to Phase 4 of `docs/MODULE-INTELLIGENCE-PASS.md`.

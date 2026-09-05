@@ -677,3 +677,55 @@ the 2026-09-03 baseline sweep of the same machine.
       call one `AnalysisPostPass.Apply`. This is the divergent-code-path class CLAUDE.md forbids, and
       no test caught it: the classifier is optional by signature, so its absence is silent.
 - [x] Suite green before and after: 2,341/2,341.
+
+---
+
+## noise-8to11 — system-noise filtering steps 8-11, verified 6 Sep
+
+One combined real-host sweep, `full-forensic-sweep --lab` on the Windows 11 arm64 VM →
+`vm-results/windows/verify/full-forensic-sweep-20260905T225315Z`. **26,087 facts and 9,924 visible
+rows**, against 29,304 facts / 22,376 visible rows on the 2026-09-05 sweep of the same machine
+(kept as `vm-results/windows/baseline-20260905T215708Z` — the verify runner deletes
+`verify/full-forensic-sweep-*` before it pulls, so the baseline had to be moved out of that path).
+
+- [x] **Step 8a — application-state hard-exclude** (`NtfsCollectionScope.VendorPayloadTrees`).
+      ZERO metadata-walk rows remain under `Windows\System32\winevt`, `Windows\System32\sru`,
+      `ProgramData\USOPrivate`, or either service account's `AppData`. `\ServiceProfiles` itself
+      stays in scope for the NTUSER hives above them — 29 rows, which is the check that the exclusion
+      is a subtree and not the whole tree. The 14 remaining `ServiceProfiles\*\AppData` rows in
+      `facts.json` come from `crossplatform.contentextraction` and `analyzers.keywordhash`, which walk
+      `--target` themselves and are not governed by the NTFS scope; that is Phase 4's problem.
+- [x] **Step 8b — application-state classify-and-hide.** `system-churn` 938 → 7,456.
+      `File Activity Timeline` visible rows 9,830 → 1,982; `NTFS $UsnJrnl` 2,408 → 1,724 (the journal
+      itself GREW, 2,990 → 3,185 rows, because it is live and the machine kept working between sweeps
+      — comparing raw row counts across two sweeps of a running host would be misleading here).
+- [x] **Step 9 — directory records.** 4,002 of 4,097 folder rows hidden. 95 of the 98 folders inside a
+      user profile stay visible; the 3 that do not are the `Users\*\AppData` folder records themselves,
+      which is the rule working as written.
+- [x] **Step 10 — logon repetition stacking.** 3,314 → 1,066 rows. 124 stacks absorbed 2,356 rows; the
+      largest holds 556 logons and carries all 556 timestamps in `occurrence_times_utc`. The design
+      predicted ~30 stacks by counting only the two dominant shapes; the honest key finds 124.
+- [x] **Step 11a — PowerShell script-block reassembly.** 866 fragment records became 204 rows carrying
+      102 distinct scripts. Deepest reassembly: 50 fragments into 533,660 characters of readable
+      PowerShell that previously could not be read at all. 2 scripts the log had wrapped are still
+      reported, with `fragments_missing` naming exactly which numbers are gone. All 44 `4688` process-
+      creation rows untouched.
+- [x] **Step 11b — classic-channel lifecycle.** 1,087 event-400 rows hidden; all 9 event-800 rows,
+      which carry what actually ran, stay visible.
+- [x] **Survival checks.** All 48 `File Activity Timeline` user-document paths present and visible —
+      a byte-identical set to the baseline, including the seeded
+      `Users\Priyanshu\Documents\counterparty-agreement.docx` and `kyc-pack\payout-ledger.xlsx`. All 80
+      `$UsnJrnl` Desktop operations visible. All 102 distinct `ScriptBlockId`s present.
+- [!] **Two of the section's own verification targets were wrong, and are corrected in the plan.** The
+      "227 user-document timeline rows" is 48 (the 227 was counted loosely); and this host has ZERO
+      4625 failed logons, so "every 4625 failed logon survives" is proven by
+      `EventVolumeAndAppStateNoiseTests.Failed_logons_are_never_stacked`, NOT by this sweep. A sweep
+      cannot verify a constraint against data the host does not contain, and reading it as if it could
+      is exactly the failure mode the Real-Host Verification Gate exists to stop.
+- [!] **Defect found while verifying, NOT caused by this work:** `full-forensic-sweep` runs both
+      `windows.eventlogs` and `windows.eventlogs.lab`, and each emits the same facts — 533 + 533
+      `Logon Events`, 124 + 124 `Process Execution`. The 2026-09-05 baseline has it identically
+      (1,657 + 1,657 and 440 + 440), so it predates steps 8-11. It doubles every event-log row in the
+      report. The fix belongs to the template/registry, not to this pass.
+- [x] Suite green before and after: 2,341 → 2,369 (28 new tests in
+      `tests/ForenSight.Tests/Functional/EventVolumeAndAppStateNoiseTests.cs`).

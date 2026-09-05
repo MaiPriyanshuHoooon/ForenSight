@@ -1,6 +1,6 @@
 {
   "_comment": "Gateway #19 \u00a75 Q2. High-churn OS directories where the operating system itself creates and deletes files constantly, so their presence in a triage exhibit is volume without signal. These rules CLASSIFY ONLY: a matched fact is still collected, still written to facts.json in full, and still shown in the report behind a one-click toggle. Nothing here excludes anything from collection. Every rule carries a 'reason' that is printed next to the fact \u2014 never a bare boolean. Override this file by placing your own 'noise-rules.json' in the tool's sidecar directory; the sidecar copy REPLACES this one wholesale and its use is disclosed in the footprint log.",
-  "version": 2,
+  "version": 3,
   "rules": [
     {
       "id": "win-winsxs",
@@ -55,6 +55,48 @@
       "os": "Windows",
       "glob": "**/AppData/Local/Microsoft/Windows/Explorer/**",
       "reason": "Explorer thumbnail and icon caches, rebuilt automatically. NOTE: thumbcache files can themselves be evidence of a deleted picture \u2014 this rule hides the churn from the exhibit, it does not stop the deleted-file modules from reporting a thumbnail hit."
+    },
+    {
+      "id": "appstate-uwp-packages-timeline",
+      "os": "Windows",
+      "sub": "File Activity Timeline",
+      "glob": "**/AppData/Local/Packages/**",
+      "reason": "Per-user UWP/MSIX application state (LocalCache, LocalState, Settings, AC). The app writes here continuously on its own \u2014 2,883 File Activity Timeline rows on the measured Windows 11 host. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+    },
+    {
+      "id": "appstate-uwp-packages-usnjrnl",
+      "os": "Windows",
+      "sub": "NTFS $UsnJrnl",
+      "glob": "**/AppData/Local/Packages/**",
+      "reason": "Per-user UWP/MSIX application state (LocalCache, LocalState, Settings, AC). The app writes here continuously on its own \u2014 2,883 File Activity Timeline rows on the measured Windows 11 host. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+    },
+    {
+      "id": "appstate-local-microsoft-timeline",
+      "os": "Windows",
+      "sub": "File Activity Timeline",
+      "glob": "**/AppData/Local/Microsoft/**",
+      "reason": "Per-user Microsoft application state \u2014 2,460 File Activity Timeline rows on the measured Windows 11 host, written by the OS's own components rather than by a person. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+    },
+    {
+      "id": "appstate-local-microsoft-usnjrnl",
+      "os": "Windows",
+      "sub": "NTFS $UsnJrnl",
+      "glob": "**/AppData/Local/Microsoft/**",
+      "reason": "Per-user Microsoft application state \u2014 2,460 File Activity Timeline rows on the measured Windows 11 host, written by the OS's own components rather than by a person. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+    },
+    {
+      "id": "appstate-local-google-timeline",
+      "os": "Windows",
+      "sub": "File Activity Timeline",
+      "glob": "**/AppData/Local/Google/**",
+      "reason": "Per-user Google application state \u2014 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+    },
+    {
+      "id": "appstate-local-google-usnjrnl",
+      "os": "Windows",
+      "sub": "NTFS $UsnJrnl",
+      "glob": "**/AppData/Local/Google/**",
+      "reason": "Per-user Google application state \u2014 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
       "id": "mac-caches",
