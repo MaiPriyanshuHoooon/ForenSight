@@ -336,6 +336,9 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     store: _factStore,
                     caseNumber: caseNumber,
                     recoverFileVaultSnapshots: recoverFileVaultSnapshots,
+                    // The same post-analysis pass the CLI runs. Omitting it here was a real defect: a
+                    // GUI-run scan produced a report with no noise classification at all.
+                    noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
                     hashAll: _session.HashAll,
                     wifiPasswords: _session.WifiPasswords,
                     templateId: _session.TemplateId),

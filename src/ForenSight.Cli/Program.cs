@@ -639,7 +639,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             encryptionFileTriage, bitlockerKey, wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
             indexExporter, carveUnallocated, caseNumber: caseNumber, recoverFileVaultSnapshots: recoverFileVaultSnapshots,
             carveFreeSpaceOnly: carveFreeSpaceOnly, templateId: resolvedTemplate?.Id, externalIp: externalIp,
-            noiseClassifier: ForenSight.Modules.Analyzers.NoiseClassifier.Classify,
+            noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
             staleBefore: sinceDays is > 0 ? DateTimeOffset.UtcNow.AddDays(-sinceDays.Value) : null,
             reportFactCap: reportFactCap,
             hashAll: hashAll,
