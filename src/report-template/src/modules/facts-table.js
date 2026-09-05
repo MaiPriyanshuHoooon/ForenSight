@@ -9,6 +9,25 @@ import { structuredContentView, CONTENT_VIEWER_FIELDS } from "./content-viewer.j
 import { fieldLabelFor, fieldValueFor } from "./field-labels.js";
 import { onViewLifecycle, isViewVisible } from "./view-lifecycle.js";
 
+// Temporal clustering (docs/PLAN-SYSTEM-NOISE-FILTERING.md §4, step 6). A quiet hour is where one
+// sitting at the machine ends and the next begins, so that is where the table gets a visible break.
+// Purely presentational: it hides nothing, drops nothing and reorders nothing.
+const CLUSTER_GAP_MS = 60 * 60 * 1000;
+
+/** A "nothing happened for this long" marker between two activity clusters. */
+function clusterBreakRow(gapMs, colSpan) {
+  const hours = gapMs / 3600000;
+  const gap = hours >= 48 ? `${Math.round(hours / 24)} days`
+    : hours >= 1.5 ? `${Math.round(hours)} hours`
+    : `${Math.round(gapMs / 60000)} minutes`;
+  const cell = el("td", { class: "px-3 py-1 text-[11px] uppercase tracking-[0.5px] text-text-muted", colspan: String(colSpan) },
+    [el("span", { class: "inline-flex items-center gap-2" }, [
+      el("span", { class: "inline-block h-px w-6 bg-border-rest" }),
+      `no recorded activity for ${gap}`,
+    ])]);
+  return el("tr", { class: "cluster-break bg-bg-tertiary/20 border-b border-border-rest/60" }, [cell]);
+}
+
 // Gateway #19 — the field NoiseClassifier stamps on a fact it classed as OS churn or stale.
 const NOISE_CLASS_FIELD = "noise_class";
 
@@ -613,10 +632,22 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   const tbody = el("tbody", {}, []);
 
   /** Replaces the tbody with freshly-built DOM for exactly these entries, in one fragment so the
-   * table reflows once rather than per row. */
+   * table reflows once rather than per row.
+   *
+   * Temporal clustering (docs/PLAN-SYSTEM-NOISE-FILTERING.md §4, step 6) is applied here and ONLY
+   * here: it is a browsing aid, not a filter. Nothing is hidden, no row is reordered, and facts.json
+   * is untouched — a marker row is drawn where consecutive rows are separated by more than
+   * CLUSTER_GAP_MS, so a wall of timestamps reads as the handful of activity sessions it actually is.
+   * The table is sorted newest-first, so the gap runs from the row above to the row below. */
   function renderRows(entries) {
     const frag = document.createDocumentFragment();
-    for (const entry of entries) for (const node of buildRowNodes(entry)) frag.appendChild(node);
+    let previousTs = null;
+    for (const entry of entries) {
+      if (previousTs != null && entry.ts != null && previousTs - entry.ts >= CLUSTER_GAP_MS)
+        frag.appendChild(clusterBreakRow(previousTs - entry.ts, columns.length));
+      if (entry.ts != null) previousTs = entry.ts;
+      for (const node of buildRowNodes(entry)) frag.appendChild(node);
+    }
     tbody.replaceChildren(frag);
   }
 
