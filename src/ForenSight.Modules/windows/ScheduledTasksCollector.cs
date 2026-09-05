@@ -1,6 +1,8 @@
 using System.Xml.Linq;
 using ForenSight.Core;
 
+using ForenSight.Modules.Common;
+
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
@@ -149,8 +151,11 @@ internal static class ScheduledTasksCollector
     private static Fact BuildFact(
         string moduleId, string filePath, string taskName, string arch,
         string? author, string? registrationDate, string? description, string? enabled, string triggerSummary,
-        string? command, string? arguments, string? workingDirectory) =>
-        new(moduleId, Sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+        string? command, string? arguments, string? workingDirectory)
+    {
+        var taskExe = AuthenticodeVerifier.ExtractExecutablePath(command);
+        var taskSignature = AuthenticodeVerifier.Verify(taskExe);
+        return new Fact(moduleId, Sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
         {
             ["task_name"] = taskName,
             ["task_file"] = filePath,
@@ -161,7 +166,18 @@ internal static class ScheduledTasksCollector
             ["enabled"] = enabled,
             ["trigger_summary"] = string.IsNullOrEmpty(triggerSummary) ? null : triggerSummary,
             ["exec_command"] = command,
+            // Same signal as the Run keys: an unsigned binary behind a scheduled task is a finding,
+            // and a stock Windows one validates through its catalog rather than an embedded cert.
+            ["executable"] = taskExe,
+            ["signature_status"] = taskSignature.Status.ToString(),
+            ["signature_signer"] = taskSignature.Signer,
+            ["signature_detail"] = taskSignature.Detail,
+            // Decoded risk indicator (§4B): a VALID signature is not the whole answer — a genuine signed
+            // Microsoft binary copied into a user-writable path keeps its signature and is exactly what
+            // masquerading looks like. Stated as a fact; scoring stays with the analyzers.
+            ["risk_indicator"] = AuthenticodeVerifier.RiskIndicator(taskExe, taskSignature.Status),
             ["exec_arguments"] = arguments,
             ["exec_working_directory"] = workingDirectory,
         });
+    }
 }

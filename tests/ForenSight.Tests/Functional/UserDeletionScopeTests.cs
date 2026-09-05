@@ -107,14 +107,28 @@ eport_2024.pdf", true)]
     [Fact]
     public void A_vendor_text_file_survives_in_a_folder_the_user_keeps_their_work_in()
     {
-        // Dropped as package payload wherever an app put it...
+        // Boilerplate an app shipped, dropped wherever the app put it...
         Assert.Equal(UserDeletionScope.Verdict.Drop,
-            UserDeletionScope.Classify("credits.txt", @"Users\Priyanshu\AppData\Local\App\credits.txt"));
-        // ...but a person can save a file by that name to their own Desktop, and that one is evidence.
-        Assert.Equal(UserDeletionScope.Verdict.Keep,
-            UserDeletionScope.Classify("credits.txt", @"Users\Priyanshu\Desktop\credits.txt"));
+            UserDeletionScope.Classify("ThirdPartyNotice.txt", @"Users\Priyanshu\AppData\Local\App\ThirdPartyNotice.txt"));
+        // ...but kept in a folder the person keeps their own work in.
         Assert.Equal(UserDeletionScope.Verdict.Keep,
             UserDeletionScope.Classify("NOTICE.txt", @"Users\Priyanshu\Documents\NOTICE.txt"));
+    }
+
+    [Theory]
+    // Operator judgement 2026-09-06: LICENSE.txt and credits.txt are names a PERSON genuinely uses,
+    // so they survive everywhere -- a licence a suspect saved is evidence. Keeping a handful of rows
+    // costs nothing next to losing a real deleted user file.
+    [InlineData(@"Users\Priyanshu\AppData\Local\App\LICENSE.txt")]
+    // NOTE: 'Program Files\Vendor\LICENSE.txt' is deliberately NOT here. It is dropped, but by the
+    // system-tree rule rather than by any name rule -- nothing under Program Files is a user deletion.
+    [InlineData(@"Work\LICENSE.txt")]
+    [InlineData(@"Users\Priyanshu\Desktop\LICENSE.txt")]
+    [InlineData(@"Users\Priyanshu\AppData\Local\App\credits.txt")]
+    public void A_licence_or_credits_file_is_never_dropped(string path)
+    {
+        var name = path[(path.LastIndexOf('\\') + 1)..];
+        Assert.NotEqual(UserDeletionScope.Verdict.Drop, UserDeletionScope.Classify(name, path));
     }
 
     [Theory]

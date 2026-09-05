@@ -114,7 +114,11 @@ public static class UserDeletionScope
     /// called <c>credits.txt</c> to their Desktop, and that one is evidence.</summary>
     private static readonly HashSet<string> VendorTextFiles =
         new(StringComparer.OrdinalIgnoreCase)
-        { "NOTICE.txt", "REVISION.txt", "ThirdPartyNotice.txt", "ThirdPartyNotices.txt", "credits.txt", "LICENSE.txt" };
+        { "NOTICE.txt", "REVISION.txt", "ThirdPartyNotice.txt", "ThirdPartyNotices.txt" };
+    // LICENSE.txt and credits.txt were on this list and were REMOVED on operator judgement 2026-09-06:
+    // both are names a person genuinely uses, and a licence a suspect saved is evidence. They now
+    // survive wherever they sit. The cost of keeping them is a handful of rows; the cost of the other
+    // mistake is a deleted user file that never appears. Same call as rejecting 'Dog.png'.
 
     /// <summary>The folders a person keeps their own work in — where a vendor-shaped name is still
     /// treated as theirs.</summary>

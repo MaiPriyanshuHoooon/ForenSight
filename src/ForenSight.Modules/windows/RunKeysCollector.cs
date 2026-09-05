@@ -1,6 +1,8 @@
 using ForenSight.Core;
 using Registry;
 
+using ForenSight.Modules.Common;
+
 namespace ForenSight.Modules.Windows;
 
 /// <summary>
@@ -122,6 +124,8 @@ internal static class RunKeysCollector
 
         foreach (var value in key.Values)
         {
+            var exePath = AuthenticodeVerifier.ExtractExecutablePath(value.ValueData);
+            var signature = AuthenticodeVerifier.Verify(exePath);
             facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
@@ -129,6 +133,18 @@ internal static class RunKeysCollector
                     ["key"] = keyPath,
                     ["name"] = value.ValueName,
                     ["command"] = value.ValueData,
+                    // The binary this autostart actually runs, and whether Windows trusts it. An
+                    // UNSIGNED executable on a Run key is the finding this signal exists to surface;
+                    // a stock Windows binary comes back trusted THROUGH A CATALOG, which is why the
+                    // OS trust provider is asked rather than the PE's embedded certificate.
+                    ["executable"] = exePath,
+                    ["signature_status"] = signature.Status.ToString(),
+                    ["signature_signer"] = signature.Signer,
+                    ["signature_detail"] = signature.Detail,
+                    // Decoded risk indicator (§4B): a VALID signature is not the whole answer — a genuine signed
+                    // Microsoft binary copied into a user-writable path keeps its signature and is exactly what
+                    // masquerading looks like. Stated as a fact; scoring stays with the analyzers.
+                    ["risk_indicator"] = AuthenticodeVerifier.RiskIndicator(exePath, signature.Status),
                     ["key_last_write_utc"] = key.LastWriteTime?.UtcDateTime.ToString("o"),
                 }));
         }
