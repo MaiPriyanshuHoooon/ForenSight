@@ -49,6 +49,10 @@ public static class NoiseClassifier
     /// entity/PII/keyword/regex hit at all — see <see cref="ContentNoiseReason"/>.</summary>
     public const string ClassSystemNoise = "system-noise";
 
+    /// <summary>Value of <c>noise_class</c> for an event whose account is one Windows created for
+    /// itself rather than a person — see <see cref="PrincipalNoiseReason"/>.</summary>
+    public const string ClassServicePrincipal = "service-principal";
+
     public const string RuleFileName = "noise-rules.json";
     private const string ResourceName = "ForenSight.Modules.Resources.noise-rules.json";
 
@@ -101,6 +105,7 @@ public static class NoiseClassifier
         var result = new List<Fact>(facts.Count);
         var churnCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var contentNoiseCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var principalCount = 0;
         var staleCount = 0;
 
         foreach (var fact in facts)
@@ -119,6 +124,14 @@ public static class NoiseClassifier
             {
                 churnCounts[matched.Rule.Id] = churnCounts.GetValueOrDefault(matched.Rule.Id) + 1;
                 result.Add(WithNoise(fact, ClassSystemChurn, matched.Reason));
+                continue;
+            }
+
+            var principalReason = PrincipalNoiseReason(fact);
+            if (principalReason is not null)
+            {
+                principalCount++;
+                result.Add(WithNoise(fact, ClassServicePrincipal, principalReason));
                 continue;
             }
 
@@ -157,7 +170,7 @@ public static class NoiseClassifier
             result.Add(fact);
         }
 
-        Disclose(footprint, source, applicable.Count, churnCounts, contentNoiseCounts, staleCount, staleBefore, facts.Count);
+        Disclose(footprint, source, applicable.Count, churnCounts, contentNoiseCounts, principalCount, staleCount, staleBefore, facts.Count);
         return result;
     }
 
@@ -300,6 +313,44 @@ public static class NoiseClassifier
     /// misread characters are spread across enough real text to read past them. Below it there is
     /// nothing to read AND no reason to trust it.</summary>
     private const int MinCharsToKeepLowConfidenceOcr = 120;
+
+    /// <summary>
+    /// Why an event's account is OS background rather than a person, or null if it is not.
+    /// docs/PLAN-SYSTEM-NOISE-FILTERING.md §4 "SID / principal filtering" and "logon-type scoping",
+    /// both of which that plan requires be built as CLASSIFY, never as an exclude — a service
+    /// installed by an ATTACKER also runs as SYSTEM, and a type-3 network logon can be lateral
+    /// movement. Everything here stays in facts.json and is one click away in the report.
+    ///
+    /// The test is the PRINCIPAL, not the logon type. Type-based hiding was the obvious rule and it
+    /// is wrong on real data: on the measured host all 2,062 type-3 (network) rows were the human
+    /// user's own SSH sessions — the exact rows an examiner wants — while every one of the 1,035
+    /// type-5 (service) rows already had an OS-created target account, so the principal test hides
+    /// them without a type rule at all. The decoded logon type still rides along in the reason so the
+    /// examiner reading a hidden row sees what kind of logon it was.
+    ///
+    /// A FAILED logon is never classified, whoever it names: a service account failing to authenticate
+    /// is an anomaly, not background.
+    /// </summary>
+    private static string? PrincipalNoiseReason(Fact fact)
+    {
+        var sid = fact.Fields.GetValueOrDefault("data_TargetUserSid");
+        var name = fact.Fields.GetValueOrDefault("data_TargetUserName");
+        if (sid is null && name is null)
+            return null;
+        if (string.Equals(fact.Fields.GetValueOrDefault("audit_result"), "Audit Failure", StringComparison.Ordinal))
+            return null;
+        if (!Common.WindowsPrincipals.IsOsCreated(sid, name))
+            return null;
+
+        var kind = fact.Fields.GetValueOrDefault("account_type") ?? "an account Windows created for itself";
+        var type = fact.Fields.GetValueOrDefault("logon_type");
+        return $"The account this event names ({name ?? sid}) is {kind}" +
+            (type is { Length: > 0 } ? $", logon type {type}" : string.Empty) +
+            ". Windows creates these accounts and signs them in on its own - they record the machine talking " +
+            "to itself, not a person using it. CLASSIFIED ONLY, never dropped: a service an ATTACKER " +
+            "installed also runs under an account like this one, so the row is in facts.json in full and " +
+            "one click away here, and a FAILED logon by such an account is never classified at all.";
+    }
 
     private static Fact WithNoise(Fact fact, string noiseClass, string reason)
     {
@@ -475,7 +526,7 @@ public static class NoiseClassifier
     private static void Disclose(
         FootprintLog footprint, string source, int ruleCount,
         Dictionary<string, int> churnCounts, Dictionary<string, int> contentNoiseCounts,
-        int staleCount, DateTimeOffset? staleBefore, int totalFacts)
+        int principalCount, int staleCount, DateTimeOffset? staleBefore, int totalFacts)
     {
         var churnTotal = churnCounts.Values.Sum();
         var perRule = churnCounts.Count == 0
@@ -489,6 +540,10 @@ public static class NoiseClassifier
             $"(per reason: {(contentNoiseCounts.Count == 0 ? "none" : string.Join("; ", contentNoiseCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}")))}) " +
             "— each of those was read successfully and matched NOTHING: no entity, PII, keyword or regex hit " +
             $"of any kind (they also carry '{EntityHitsField}=none', which the report offers as a filter chip). " +
+            $"{principalCount} event(s) classified '{ClassServicePrincipal}' — the account they name is one " +
+            "Windows created for itself (a well-known service SID, a per-service or virtual account, the " +
+            "desktop/font-driver session principals, or the computer account), never a person; a FAILED " +
+            "logon is never classified this way whoever it names. " +
             $"{staleCount} classified '{ClassStale}'" +
             (staleBefore is null
                 ? " (recency filter OFF — --since was not supplied, so no fact was classified by age)."

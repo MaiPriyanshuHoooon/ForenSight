@@ -415,8 +415,39 @@ internal static class EventLogsCollector
         foreach (var (k, v) in r.EventData)
             fields[$"data_{k}"] = v;
 
+        // §4A: the two fields that answer "did a PERSON log on here?" ship as a bare number and a raw
+        // SID. Both are fixed, documented Windows values, so decode them rather than making the reader
+        // know that 5 means a service and S-1-5-96-0-1 is the font driver host. The decoded account
+        // kind is also what NoiseClassifier hides OS-created principals on.
+        if (fields.GetValueOrDefault("data_LogonType") is { Length: > 0 } logonType)
+            fields["logon_type"] = DecodeLogonType(logonType);
+        if (Common.WindowsPrincipals.Describe(
+                fields.GetValueOrDefault("data_TargetUserSid"),
+                fields.GetValueOrDefault("data_TargetUserName")) is { } accountKind)
+            fields["account_type"] = accountKind;
+
         return new Fact(moduleId, subArtifact, FactClassification.SystemContextMetric, fields);
     }
+
+    /// <summary>Windows' fixed logon types, decoded with the raw number kept alongside (§4A). Type 3
+    /// and 10 carry the note an examiner needs: they are the remote ones, and 3 is what lateral
+    /// movement looks like. An unknown value is reported verbatim rather than guessed at.</summary>
+    private static string DecodeLogonType(string raw) => raw switch
+    {
+        "0" => "0 - System (the OS itself, at boot)",
+        "2" => "2 - Interactive (a person at this machine's keyboard)",
+        "3" => "3 - Network (remote access to a share or service; also the lateral-movement type)",
+        "4" => "4 - Batch (a scheduled task)",
+        "5" => "5 - Service (a service starting under its own account)",
+        "7" => "7 - Unlock (a person unlocking the screen)",
+        "8" => "8 - Network with cleartext credentials",
+        "9" => "9 - New credentials (runas /netonly)",
+        "10" => "10 - Remote interactive (RDP)",
+        "11" => "11 - Cached interactive (a person, authenticated from cached credentials)",
+        "12" => "12 - Cached remote interactive (RDP, cached credentials)",
+        "13" => "13 - Cached unlock",
+        _ => raw,
+    };
 
     /// <summary>The Windows event level, by its documented fixed meaning. Unknown values are reported
     /// verbatim rather than guessed at or blanked.</summary>
