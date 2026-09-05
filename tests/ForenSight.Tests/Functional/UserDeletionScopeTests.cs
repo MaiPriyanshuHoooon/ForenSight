@@ -70,6 +70,54 @@ eport_2024.pdf", true)]
         Assert.Equal(kept, UserDeletionScope.IsUserDeletion(name, path: null));
 
     [Theory]
+    // Every one of these is a real name from the 2026-09-06 real-host run.
+    [InlineData("prnmngr.vbs")]              // System32\Printing_Admin_Scripts
+    [InlineData("prnport.vbs")]
+    [InlineData("pubprn.vbs")]
+    [InlineData("It.Tests.ps1")]             // Pester -- 137 of 774 visible rows
+    [InlineData("ContainExactly.Tests.ps1")]
+    [InlineData("Pester.psm1")]
+    [InlineData("express.psf.cix.xml")]      // Windows Update payload -- 91 rows
+    [InlineData("DesktopBaselessCompDB_ar-SA.CompDB.xml")]
+    [InlineData("StoreLogo.png")]            // AppX tile art
+    [InlineData("DefaultIcon.png")]
+    public void Stock_framework_payload_is_dropped_from_the_human_view(string name) =>
+        Assert.Equal(UserDeletionScope.Verdict.Drop, UserDeletionScope.Classify(name, path: null));
+
+    [Theory]
+    // The near-misses. Each would be lost by a looser version of the rules above.
+    [InlineData("MicrophonePage.png")]       // *Page.png was proposed and REJECTED as too broad
+    [InlineData("FrontPage.png")]            // a screenshot a person saved
+    [InlineData("Invoke-Mimikatz.ps1")]      // a script, not a .Tests.ps1
+    public void The_near_misses_are_not_swept_up(string name) =>
+        Assert.NotEqual(UserDeletionScope.Verdict.Drop, UserDeletionScope.Classify(name, path: null));
+
+    [Fact]
+    public void A_plain_xml_in_a_user_folder_is_not_taken_for_an_update_manifest()
+    {
+        // The CompDB/cix rule keys on those tokens, never on the .xml extension itself. (An UNLOCATED
+        // .xml is dropped regardless, because .xml is not a user-document extension -- that is the
+        // pre-existing unlocated rule, not this one.)
+        Assert.Equal(UserDeletionScope.Verdict.Keep,
+            UserDeletionScope.Classify("inventory.xml", @"Users\Priyanshu\Documents\inventory.xml"));
+        Assert.Equal(UserDeletionScope.Verdict.Drop,
+            UserDeletionScope.Classify("express.psf.cix.xml", @"Users\Priyanshu\Documents\express.psf.cix.xml"));
+    }
+
+    [Fact]
+    public void A_vendor_text_file_survives_in_a_folder_the_user_keeps_their_work_in()
+    {
+        // Dropped as package payload wherever an app put it...
+        Assert.Equal(UserDeletionScope.Verdict.Drop,
+            UserDeletionScope.Classify("credits.txt", @"Users\Priyanshu\AppData\Local\App\credits.txt"));
+        // ...but a person can save a file by that name to their own Desktop, and that one is evidence.
+        Assert.Equal(UserDeletionScope.Verdict.Keep,
+            UserDeletionScope.Classify("credits.txt", @"Users\Priyanshu\Desktop\credits.txt"));
+        Assert.Equal(UserDeletionScope.Verdict.Keep,
+            UserDeletionScope.Classify("NOTICE.txt", @"Users\Priyanshu\Documents\NOTICE.txt"));
+    }
+
+    [Theory]
     // Route, don't drop: an unallocated executable is HIDDEN, never discarded. It is either a stock
     // binary an update replaced or an intruder's payload, and the name cannot tell them apart.
     [InlineData("reg.exe", UserDeletionScope.Verdict.Hide)]

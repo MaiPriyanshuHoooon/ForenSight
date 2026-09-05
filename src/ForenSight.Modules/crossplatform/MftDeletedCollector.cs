@@ -131,7 +131,9 @@ internal static class MftDeletedCollector
         //
         // Resolution runs AFTER the walk, not inline: a parent directory's FILE record can sit
         // anywhere in the table, so a chain resolved mid-walk would fail purely on record ordering.
-        var directories = new Dictionary<long, (string Name, long? Parent)>();
+        // Sequence is carried so a child naming this record as its parent can be checked against the
+        // record's CURRENT incarnation — see ResolveDirectory.
+        var directories = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)>();
         var firstFact = facts.Count;
 
         long scanned = 0;
@@ -158,7 +160,8 @@ internal static class MftDeletedCollector
                 // usually a live directory, so filtering first would discard exactly the records the
                 // parent chain needs.
                 if (rec.IsDirectory && rec.FileName is not null)
-                    directories.TryAdd(rec.RecordNumber, (rec.FileName, rec.ParentRecord));
+                    directories.TryAdd(rec.RecordNumber,
+                        (rec.FileName, rec.ParentRecord, rec.SequenceNumber, rec.ParentSequence));
 
                 if (rec.InUse || rec.FileName is null)
                     continue; // only DELETED records with a name are reported here
@@ -202,7 +205,8 @@ internal static class MftDeletedCollector
     /// walk. Rewrites only the facts this walk added (<paramref name="firstFact"/> onward), never the
     /// trash tier's.</summary>
     private static void ResolvePaths(string moduleId, CollectionContext context, List<Fact> facts,
-        int firstFact, Dictionary<long, (string Name, long? Parent)> directories, NtfsCollectionScope scope,
+        int firstFact, Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)> directories,
+        NtfsCollectionScope scope,
         ServicingArtifactFilter.Tally tally, bool filterServicing, bool userDeletionsOnly)
     {
         var systemDeletions = 0;
@@ -222,7 +226,8 @@ internal static class MftDeletedCollector
             var fields = new Dictionary<string, string?>(facts[i].Fields);
             string? path = null;
             var hasParent = long.TryParse(fields.GetValueOrDefault("parent_record"), out var parent);
-            if (hasParent && ResolveDirectory(parent, directories, memo) is { } parentPath
+            var parentSeq = ushort.TryParse(fields.GetValueOrDefault("parent_sequence"), out var ps) ? ps : (ushort?)null;
+            if (hasParent && ResolveDirectory(parent, directories, memo, parentSeq) is { } parentPath
                 && fields.GetValueOrDefault("file_name") is { Length: > 0 } name)
                 path = parentPath.Length == 0 ? name : parentPath + "\\" + name;
 
@@ -373,9 +378,21 @@ internal static class MftDeletedCollector
     /// a crafted $MFT can point a directory at itself, or build a chain with no root. Returns null
     /// when the chain does not reach the volume root — never a partial path, which would place a
     /// recovered file somewhere it never was.</summary>
-    internal static string? ResolveDirectory(long entry, Dictionary<long, (string Name, long? Parent)> directories,
-        Dictionary<long, string?> memo)
+    internal static string? ResolveDirectory(long entry,
+        Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)> directories,
+        Dictionary<long, string?> memo, ushort? expectedSequence = null)
     {
+        // The record number alone is not an identity. NTFS reuses a freed record for an unrelated
+        // file and bumps its sequence number when it does, so a deleted file's stored parent number
+        // may now point at a directory that has nothing to do with it. Without this check the walk
+        // produced a full, confident, WRONG path — 387 Windows Update files reported inside this
+        // tool's own deployment folder on the 2026-09-06 host, because that folder had been deleted
+        // and recreated often enough to inherit the record. Returning null here makes the record
+        // UNLOCATED, which is the honest answer: its parent is gone, not somewhere else.
+        if (expectedSequence is { } want && directories.TryGetValue(entry, out var target)
+            && target.Sequence != want)
+            return null;
+
         if (memo.TryGetValue(entry, out var cached))
             return cached;
 
@@ -389,6 +406,11 @@ internal static class MftDeletedCollector
             if (!directories.TryGetValue(current, out var dir)) break;      // parent not in the table
             chain.Add(current);
             if (dir.Parent is not { } next || next == current) break;
+            // Same identity check one level up: a directory whose OWN parent record has been recycled
+            // cannot contribute a trustworthy path segment either, so the chain stops here rather
+            // than continuing into an unrelated tree.
+            if (directories.TryGetValue(next, out var up) && up.Sequence != dir.ParentSequence)
+                break;
             current = next;
         }
 
@@ -431,6 +453,7 @@ internal static class MftDeletedCollector
                 ["original_size_bytes"] = null,
                 ["deleted_utc"] = null,
                 ["parent_record"] = rec.ParentRecord?.ToString(),
+                ["parent_sequence"] = rec.ParentSequence.ToString(),
                 ["size_bytes"] = rec.RealSize?.ToString(),
                 ["allocated_bytes"] = rec.AllocatedSize?.ToString(),
                 ["si_created_utc"] = FileTimeIso(rec.SiCreated),
@@ -468,6 +491,8 @@ internal static class MftDeletedCollector
         public string? FileName { get; set; }
         public byte FileNameNamespace { get; set; } = 255; // pick the best name across attributes
         public long? ParentRecord { get; set; }
+        public ushort ParentSequence { get; set; }
+        public ushort SequenceNumber { get; init; }
         public long SiCreated { get; set; }
         public long SiModified { get; set; }
         public long SiMftChanged { get; set; }
@@ -494,10 +519,15 @@ internal static class MftDeletedCollector
 
         int firstAttr = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x14));
         ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x16));
+        // NTFS bumps this every time the record is REUSED for a different file. Comparing it against
+        // the sequence a child's $FILE_NAME recorded for its parent is the filesystem's own way of
+        // telling a live parent from a recycled one — see ResolveDirectory.
+        ushort sequence = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x10));
 
         var result = new MftRecord
         {
             RecordNumber = recordNumber,
+            SequenceNumber = sequence,
             InUse = (flags & 0x01) != 0,
             IsDirectory = (flags & 0x02) != 0,
         };
@@ -547,7 +577,15 @@ internal static class MftDeletedCollector
     {
         if (avail < 66)
             return;
-        long parentRef = BinaryPrimitives.ReadInt64LittleEndian(fn) & 0x0000_FFFF_FFFF_FFFF; // low 48 bits
+        long rawParentRef = BinaryPrimitives.ReadInt64LittleEndian(fn);
+        long parentRef = rawParentRef & 0x0000_FFFF_FFFF_FFFF;          // low 48 bits: the record number
+        // The TOP 16 bits are the parent's sequence number at the time this name was written. They
+        // were being masked away and thrown out, which is why a deleted file whose parent directory
+        // record had since been REUSED still resolved to a full, confident, WRONG path: measured on
+        // the 2026-09-06 host, 387 Windows Update files were reported inside 'forensight\bin\zh-Hant'
+        // because that directory record had been recycled by this tool's own deployment. Keeping the
+        // sequence lets ResolveDirectory reject exactly that case.
+        ushort parentSeq = (ushort)((rawParentRef >> 48) & 0xFFFF);
         int nameLenChars = fn[64];
         byte ns = fn[65];
         if (66 + nameLenChars * 2 > avail)
@@ -561,6 +599,7 @@ internal static class MftDeletedCollector
             result.FileName = name;
             result.FileNameNamespace = ns;
             result.ParentRecord = parentRef;
+            result.ParentSequence = parentSeq;
         }
         // $FILE_NAME also carries a size, but $DATA's is authoritative; use FN only as a fallback.
         result.RealSize ??= BinaryPrimitives.ReadInt64LittleEndian(fn[48..]);

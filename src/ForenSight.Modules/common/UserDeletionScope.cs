@@ -72,6 +72,61 @@ public static class UserDeletionScope
         return !segments.Any(x => x.Equals("LocalState", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>Stock OS and framework payload identified by NAME, for records whose path is gone.
+    /// Every pattern here was taken from the 2026-09-06 real-host run, not guessed:
+    ///
+    ///  - <c>prn*.vbs</c>/<c>pubprn.vbs</c> — the printer administration scripts Windows ships in
+    ///    <c>System32\Printing_Admin_Scripts</c> (prnmngr, prnqctl, prnport, prndrvr, prnjobs seen).
+    ///  - <c>*.Tests.ps1</c> and the Pester harness files — the PowerShell unit-testing framework
+    ///    shipped under <c>WindowsPowerShell\Modules\Pester</c>. This was 137 of the 774 visible rows,
+    ///    and it is worth naming the mistake: these were assumed to be PowerShell's own start-up
+    ///    policy probes until the names were actually read.
+    ///  - <c>*CompDB*.xml</c> / <c>*.cix.xml</c> — Windows Update component-database manifests
+    ///    (<c>express.psf.cix.xml</c> alone was 91 rows).
+    ///  - <c>StoreLogo*</c>/<c>DefaultIcon*</c> — AppX package tile art.
+    ///
+    /// NOT INCLUDED, though proposed: <c>*Page.png</c> and <c>*Connector.png</c>. Those would match a
+    /// screenshot a person saved as <c>FrontPage.png</c>, and this list is applied to records that have
+    /// no path to disambiguate them with. A rule that cannot tell a user's picture from an app's icon
+    /// does not belong in a filter whose whole purpose is finding user files.</summary>
+    /// Split from <see cref="AuthorableName"/> deliberately. Nothing here collides with a name a
+    /// person would choose, so it is stock payload WHEREVER it sits and needs no user-folder escape.
+    private static readonly System.Text.RegularExpressions.Regex StockFrameworkName = new(
+        @"^(prn[a-z]*\.vbs|pubprn\.vbs)$"
+        + @"|CompDB[^\\/]*\.xml$|\.cix\.xml$"
+        + @"|^(StoreLogo|DefaultIcon)[^\\/]*\.(png|jpg)$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase
+        | System.Text.RegularExpressions.RegexOptions.Compiled
+        | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>Framework payload whose names a PERSON could plausibly have written — a developer
+    /// writing PowerShell tests produces <c>*.Tests.ps1</c> exactly like Pester ships them. Dropped as
+    /// shipped payload wherever an app put it, but kept when it sits in a folder the user keeps their
+    /// own work in.</summary>
+    private static readonly System.Text.RegularExpressions.Regex AuthorableFrameworkName = new(
+        @"\.Tests\.ps1$|^(Pester[^\\/]*\.psm1|SetupTeardown\.ps1|Coverage\.ps1)$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase
+        | System.Text.RegularExpressions.RegexOptions.Compiled
+        | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>Vendor compliance texts that ship inside a package. Dropped ONLY when the record is
+    /// not in a folder the user keeps their own work in — a person can perfectly well save a file
+    /// called <c>credits.txt</c> to their Desktop, and that one is evidence.</summary>
+    private static readonly HashSet<string> VendorTextFiles =
+        new(StringComparer.OrdinalIgnoreCase)
+        { "NOTICE.txt", "REVISION.txt", "ThirdPartyNotice.txt", "ThirdPartyNotices.txt", "credits.txt", "LICENSE.txt" };
+
+    /// <summary>The folders a person keeps their own work in — where a vendor-shaped name is still
+    /// treated as theirs.</summary>
+    private static readonly HashSet<string> UserWorkFolders =
+        new(StringComparer.OrdinalIgnoreCase)
+        { "Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music" };
+
+    private static bool IsInUserWorkFolder(string[] segments) =>
+        segments.Length > 2
+        && segments[0].Equals("Users", StringComparison.OrdinalIgnoreCase)
+        && UserWorkFolders.Contains(segments[2]);
+
     /// <summary>Scratch files a runtime creates and removes as part of simply starting up.
     /// <c>__PSScriptPolicyTest_*.ps1</c> is the probe PowerShell writes to test its own execution
     /// policy on every launch — it carries a script extension, so nothing else here would stop it.
@@ -152,6 +207,9 @@ public static class UserDeletionScope
             if (dot < 0)
                 return Verdict.Drop;
             var ext = fileName![dot..];
+            if (StockFrameworkName.IsMatch(fileName) || AuthorableFrameworkName.IsMatch(fileName)
+                || VendorTextFiles.Contains(fileName))
+                return Verdict.Drop;
             if (UserDocumentExtensions.Contains(ext))
                 return Verdict.Keep;
             return ExecutableExtensions.Contains(ext) ? Verdict.Hide : Verdict.Drop;
@@ -171,6 +229,11 @@ public static class UserDeletionScope
         if (IsPackageState(segments))
             return Verdict.Drop;
         if (fileName is not null && (CacheBlobName.IsMatch(fileName) || RuntimeScratchName.IsMatch(fileName)))
+            return Verdict.Drop;
+        if (fileName is not null && StockFrameworkName.IsMatch(fileName))
+            return Verdict.Drop;
+        if (fileName is not null && !IsInUserWorkFolder(segments)
+            && (AuthorableFrameworkName.IsMatch(fileName) || VendorTextFiles.Contains(fileName)))
             return Verdict.Drop;
 
         return Verdict.Keep;
