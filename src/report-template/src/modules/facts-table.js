@@ -6,6 +6,7 @@ import { renderFactsBar, renderCategoryDonut, renderCategoryTreemap } from "./ch
 import { categoricalColorMap, categoricalColorFor, severityBadge, highestSeverityTier } from "./theme.js";
 import { makeColumnsResizable, estimateColumnWidth } from "./resizable-table.js";
 import { structuredContentView, CONTENT_VIEWER_FIELDS } from "./content-viewer.js";
+import { fieldLabelFor, fieldValueFor } from "./field-labels.js";
 import { onViewLifecycle, isViewVisible } from "./view-lifecycle.js";
 
 // Gateway #19 — the field NoiseClassifier stamps on a fact it classed as OS churn or stale.
@@ -59,7 +60,7 @@ function truncatedCell(children) {
 
 function fieldCell(key, value) {
   if (value == null || value === "") return el("td", { class: "px-3 py-1.5 text-text-muted" }, [truncatedCell("—")]);
-  return el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary" }, [truncatedCell(fmtInstant(value))]);
+  return el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary" }, [truncatedCell(fmtInstant(fieldValueFor(key, value)))]);
 }
 
 /** The click-to-expand detail row (UI.md §4 v2.4 item 8): every field, full
@@ -79,13 +80,13 @@ function detailRow(fact, columns, colspan) {
     const value = fact.Fields?.[col];
     const valueNode = value == null || value === ""
       ? el("span", { class: "text-text-muted" }, "—")
-      : el("span", { class: "mono text-text-secondary break-all whitespace-pre-wrap" }, fmtInstant(value));
+      : el("span", { class: "mono text-text-secondary break-all whitespace-pre-wrap" }, fmtInstant(fieldValueFor(col, value)));
     // The expanded row is the un-truncated view of the RECORD, so a re-rendered instant always
     // shows the collected UTC string alongside it — the display toggle can never hide the value
     // that is actually in facts.json.
     const rawNode = isInstant(value) ? el("span", { class: "mono text-[11px] text-text-muted ml-2" }, `(collected: ${value})`) : null;
     return el("div", { class: "grid grid-cols-[160px_1fr] gap-3 py-1.5 border-b border-border-rest/40 last:border-0" }, [
-      el("span", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted pt-0.5 truncate" }, col),
+      el("span", { class: "text-[11px] uppercase tracking-[0.5px] text-text-muted pt-0.5 truncate" }, fieldLabelFor(col)),
       el("div", { class: "text-[13px]" }, rawNode ? [valueNode, rawNode] : [valueNode]),
     ]);
   });
@@ -559,7 +560,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   const theadRow = el(
     "tr",
     { class: "text-left border-b border-border-rest" },
-    columns.map((c) => el("th", { class: "px-3 py-2 text-[12px] uppercase tracking-[0.5px] text-text-muted font-medium" }, [truncatedCell(c)]))
+    columns.map((c) => el("th", { class: "px-3 py-2 text-[12px] uppercase tracking-[0.5px] text-text-muted font-medium" }, [truncatedCell(fieldLabelFor(c))]))
   );
   const thead = el("thead", {}, [theadRow]);
 
@@ -723,7 +724,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   }
 
   if (constantColumns.length > 0) {
-    const shown = constantColumns.map((c) => `${c.replace(/_/g, " ")} = ${facts[0].Fields?.[c]}`);
+    const shown = constantColumns.map((c) => `${fieldLabelFor(c)} = ${fieldValueFor(c, facts[0].Fields?.[c])}`);
     container.appendChild(el(
       "p",
       { class: "text-[11px] text-text-muted mt-2" },

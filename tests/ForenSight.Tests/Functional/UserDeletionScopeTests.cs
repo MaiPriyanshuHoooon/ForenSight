@@ -58,7 +58,9 @@ eport_2024.pdf", true)]
     [InlineData("photo.jpg", true)]
     [InlineData("backup.zip", true)]
     [InlineData("Invoke-Thing.ps1", true)]
-    [InlineData("payload.exe", true)]
+    // An executable is no longer KEPT in the human view — it is HIDDEN, never dropped. See
+    // An_unlocated_executable_is_hidden_never_dropped for the verdict that actually governs it.
+    [InlineData("payload.exe", false)]
     [InlineData("USBSTOR.SYS", false)]
     [InlineData("imageres.dll.mun", false)]
     [InlineData("cmbatt.inf", false)]
@@ -66,6 +68,31 @@ eport_2024.pdf", true)]
     [InlineData("noextension", false)]
     public void An_unlocated_record_survives_only_on_a_user_document_name(string name, bool kept) =>
         Assert.Equal(kept, UserDeletionScope.IsUserDeletion(name, path: null));
+
+    [Theory]
+    // Route, don't drop: an unallocated executable is HIDDEN, never discarded. It is either a stock
+    // binary an update replaced or an intruder's payload, and the name cannot tell them apart.
+    [InlineData("reg.exe", UserDeletionScope.Verdict.Hide)]
+    [InlineData("USBSTOR.SYS", UserDeletionScope.Verdict.Hide)]
+    [InlineData("msvcp140.dll", UserDeletionScope.Verdict.Hide)]
+    [InlineData("evil.scr", UserDeletionScope.Verdict.Hide)]
+    // A person's document with no resolved path is still reported.
+    [InlineData("contract.docx", UserDeletionScope.Verdict.Keep)]
+    [InlineData("Invoke-Thing.ps1", UserDeletionScope.Verdict.Keep)]
+    // Neither: OS payload with no evidentiary name. The COLLECTOR still rescues it if bytes survive.
+    [InlineData("imageres.dll.mun", UserDeletionScope.Verdict.Drop)]
+    [InlineData("noextension", UserDeletionScope.Verdict.Drop)]
+    public void An_unlocated_executable_is_hidden_never_dropped(string name, UserDeletionScope.Verdict expected) =>
+        Assert.Equal(expected, UserDeletionScope.Classify(name, path: null));
+
+    [Fact]
+    public void A_located_system_tree_record_is_dropped_and_a_user_one_kept()
+    {
+        Assert.Equal(UserDeletionScope.Verdict.Drop,
+            UserDeletionScope.Classify("msvcp140.dll", @"Windows\System32\msvcp140.dll"));
+        Assert.Equal(UserDeletionScope.Verdict.Keep,
+            UserDeletionScope.Classify("statement.pdf", @"Users\Priyanshu\Desktop\statement.pdf"));
+    }
 
     [Theory]
     [InlineData(@"Users\Priyanshu\Desktop\a.txt", "Priyanshu")]

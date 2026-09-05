@@ -1,0 +1,78 @@
+/**
+ * Plain-language column headers and decoded cell values (CLAUDE.md §4A).
+ *
+ * §4A is explicit: "No raw OS field names or cryptic acronyms — never dwFileAttributes,
+ * mft_record_number... Use File Path, Execution Time, User Account, File Size, Source Folder.
+ * Decode hex flags, bitmasks and raw epoch timestamps into human-readable values."
+ *
+ * Every facts table rendered the raw snake_case key as its header, so an examiner read
+ * `si_mft_changed_utc` and `is_directory`. That last one was a reported defect and not a cosmetic
+ * one: a deleted DIRECTORY record showed a bare name with a `true`/`false` column nobody reads, so
+ * a folder was indistinguishable from a file whose extension was missing — a real operator asked
+ * what a row called `desktop` with no extension meant, and the answer was "it is a folder".
+ *
+ * Deliberately presentation-only. `is_directory` is emitted by six collectors across Windows, macOS
+ * and Linux; renaming the FIELD would be a data-contract change rippling through all of them and
+ * their tests, to fix something that is purely how a header is drawn. facts.json keeps its stable
+ * machine-readable keys; only the rendering is human.
+ */
+
+/** Explicit headers where prettifying the key is not good enough. */
+const FIELD_LABELS = {
+  is_directory: "Item Type",
+  file_name: "File Name",
+  path: "File Path",
+  size_bytes: "File Size",
+  allocated_bytes: "Allocated Size",
+  record_number: "Record #",
+  parent_record: "Parent Record #",
+  parent_record_number: "Parent Record #",
+  user_account: "User Account",
+  original_path: "Original Path",
+  original_size_bytes: "Original Size",
+  deleted_utc: "Deleted",
+  resident_data: "Content In Record",
+  resident_content_base64: "Recovered Content",
+  content_clusters: "Content Location",
+  si_created_utc: "Created",
+  si_modified_utc: "Modified",
+  si_mft_changed_utc: "Record Changed",
+  si_accessed_utc: "Accessed",
+  noise_class: "Noise Class",
+  noise_reason: "Why Hidden",
+  change_types: "Change Types",
+  record_count: "Records Merged",
+};
+
+/** Per-field value decoding. A bare true/false says nothing; Folder/File says what the row IS. */
+const VALUE_LABELS = {
+  is_directory: { true: "Folder", false: "File" },
+  resident_data: { true: "Yes — stored in the record", false: "No — stored in clusters" },
+};
+
+/** Title-case a snake_case key, keeping short all-caps tokens (id, utc, sid) readable. */
+function prettify(key) {
+  return key
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((w) => {
+      if (/^(utc|id|sid|uid|gid|ip|os|pid|url|usn|mft|pe)$/i.test(w)) return w.toUpperCase();
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    })
+    .join(" ");
+}
+
+/** The column header for a field key. */
+export function fieldLabelFor(key) {
+  if (!key) return "";
+  return FIELD_LABELS[key] ?? prettify(key);
+}
+
+/** The displayed value for a field, decoded where the raw form is not human-readable.
+ *  Returns the value unchanged when there is no decoding for it. */
+export function fieldValueFor(key, value) {
+  if (value == null || value === "") return value;
+  const map = VALUE_LABELS[key];
+  if (!map) return value;
+  return map[String(value).toLowerCase()] ?? value;
+}

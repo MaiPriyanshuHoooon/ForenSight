@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using ForenSight.Core;
+using ForenSight.Modules.Analyzers;
 using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Crossplatform;
@@ -205,6 +206,7 @@ internal static class MftDeletedCollector
         ServicingArtifactFilter.Tally tally, bool filterServicing, bool userDeletionsOnly)
     {
         var systemDeletions = 0;
+        var hiddenSystem = 0;
         var memo = new Dictionary<long, string?> { [RootDirectoryEntry] = string.Empty };
         // The two causes are counted apart because they mean different things, and because a walk that
         // simply MISSED directory records would otherwise look identical to a volume whose deleted
@@ -233,11 +235,32 @@ internal static class MftDeletedCollector
             // The user-deleted-only posture (operator decision 2026-09-05): report what a PERSON
             // deleted, not what the OS deleted while maintaining itself. Off with
             // --include-system-deletions; the dropped count is disclosed below either way.
-            if (userDeletionsOnly
-                && !UserDeletionScope.IsUserDeletion(fields.GetValueOrDefault("file_name"), path))
+            if (userDeletionsOnly)
             {
-                systemDeletions++;
-                continue;
+                var verdict = UserDeletionScope.Classify(fields.GetValueOrDefault("file_name"), path);
+                // ROUTE, DON'T DROP. A record whose bytes are still addressable — resident in the MFT
+                // record, or reachable through its cluster runs — is NEVER destroyed by a noise
+                // decision, whatever the verdict says. The malware pipeline (carving -> KFF -> YARA)
+                // is a SEPARATE pipeline with its own exclusion list, and a row deleted here is a row
+                // it can never examine. Hiding costs one toggle click; dropping is unrecoverable.
+                if (verdict is UserDeletionScope.Verdict.Hide || (verdict is UserDeletionScope.Verdict.Drop
+                        && (fields.GetValueOrDefault("resident_content_base64") is { Length: > 0 }
+                            || fields.GetValueOrDefault("content_clusters") is { Length: > 0 })))
+                {
+                    fields[NoiseClassifier.NoiseClassField] = NoiseClassifier.ClassSystemNoise;
+                    fields[NoiseClassifier.NoiseReasonField] =
+                        "the operating system deleted this while maintaining itself, not a person. The " +
+                        "record is KEPT and its content is still addressable, so the malware pipeline can " +
+                        "examine it; it is only hidden from the human-activity view. An unallocated " +
+                        "executable with no resolved path cannot be told apart from a planted one by name " +
+                        "alone — an Authenticode or execution-artifact signal is what promotes it back.";
+                    hiddenSystem++;
+                }
+                else if (verdict is UserDeletionScope.Verdict.Drop)
+                {
+                    systemDeletions++;
+                    continue;
+                }
             }
             fields["user_account"] = UserDeletionScope.AccountFromPath(path);
 
@@ -269,6 +292,17 @@ internal static class MftDeletedCollector
                 "scope, including one at the volume root such as \\Work or \\cases — the mode drops the " +
                 "five named vendor trees, it does not keep only a blessed list. Re-run with " +
                 "--include-system-deletions to report every deleted record regardless of who deleted it.");
+
+        if (hiddenSystem > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: a further {hiddenSystem:N0} record(s) were KEPT IN FULL but stamped as system " +
+                "noise, so the report hides them behind its one-click toggle rather than listing them as " +
+                "human activity. These are records the OS deleted while maintaining itself whose CONTENT " +
+                "IS STILL ADDRESSABLE — resident in the MFT record, or reachable through its cluster runs " +
+                "— plus every unallocated executable, which with no resolved path cannot be told apart " +
+                "from a planted binary by its name. Nothing here is removed from facts.json: the malware " +
+                "pipeline keeps its own separate exclusion list and must be able to reach every one of " +
+                "them, and a row dropped at collection is one it could never examine.");
 
         if (parentGone + ancestryBroken > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,

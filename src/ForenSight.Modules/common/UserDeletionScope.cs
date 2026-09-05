@@ -104,36 +104,76 @@ public static class UserDeletionScope
             ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".pdf", ".rtf", ".txt", ".csv",
             ".zip", ".rar", ".7z",
             ".png", ".jpg", ".jpeg",
-            ".exe", ".ps1", ".psm1", ".py", ".vbs", ".bat", ".cmd",
+            ".ps1", ".psm1", ".py", ".vbs", ".bat", ".cmd",
         };
+
+    /// <summary>Loadable code. An unlocated one of these is the hardest case in this whole module: it
+    /// is either a stock OS binary a Windows update replaced (916 of them on the 2026-09-05 host) or
+    /// an intruder's payload, and with no resolved path there is nothing in the NAME that separates
+    /// the two. So it is neither kept in the human view nor destroyed — it is HIDDEN
+    /// (<see cref="Verdict.Hide"/>), which keeps the row in facts.json for the malware pipeline while
+    /// keeping it out of a timeline that is supposed to show what a person did. A content signal
+    /// (Authenticode) or an execution signal (Prefetch/Amcache correlation) is what promotes one back
+    /// into view; until then, one click on the report's noise toggle shows them all.</summary>
+    private static readonly HashSet<string> ExecutableExtensions =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".exe", ".dll", ".sys", ".ocx", ".scr", ".drv", ".efi", ".cpl", ".tlb", ".msi",
+        };
+
+    /// <summary>What the user-deleted-only posture does with a record.</summary>
+    public enum Verdict
+    {
+        /// <summary>Report it: this is what a person did.</summary>
+        Keep,
+
+        /// <summary>Keep the fact, stamp it as noise, let the report hide it behind its toggle. For
+        /// anything a SUSPECT COULD HAVE PLANTED — CLAUDE.md §2a draws exactly this line, and an
+        /// unallocated executable is its clearest case. Never used to make a row disappear.</summary>
+        Hide,
+
+        /// <summary>Do not emit. Reserved for records that are provably the OS talking to itself and
+        /// carry no recoverable bytes — the caller checks the bytes, because a record whose content is
+        /// still addressable must never be destroyed by a NOISE decision.</summary>
+        Drop,
+    }
 
     /// <summary>Whether a record survives the user-deleted-only posture. <paramref name="path"/> null
     /// means the parent chain did not resolve — those are judged on the name alone.</summary>
-    public static bool IsUserDeletion(string? fileName, string? path)
+    public static bool IsUserDeletion(string? fileName, string? path) =>
+        Classify(fileName, path) == Verdict.Keep;
+
+    /// <summary>The three-way judgement. See <see cref="Verdict"/>.</summary>
+    public static Verdict Classify(string? fileName, string? path)
     {
         if (string.IsNullOrEmpty(path))
         {
             var dot = fileName is null ? -1 : fileName.LastIndexOf('.');
-            return dot >= 0 && UserDocumentExtensions.Contains(fileName![dot..]);
+            if (dot < 0)
+                return Verdict.Drop;
+            var ext = fileName![dot..];
+            if (UserDocumentExtensions.Contains(ext))
+                return Verdict.Keep;
+            return ExecutableExtensions.Contains(ext) ? Verdict.Hide : Verdict.Drop;
         }
 
         foreach (var tree in SystemTrees)
         {
             if (path.StartsWith(tree, StringComparison.OrdinalIgnoreCase)
                 && (path.Length == tree.Length || path[tree.Length] == '\\'))
-                return false;
+                return Verdict.Drop;
         }
 
         var segments = path.Split('\\', StringSplitOptions.RemoveEmptyEntries);
         // A file sitting at the volume root that the OS itself wrote there.
         if (segments.Length == 1 && SystemRootFiles.Contains(segments[0]))
-            return false;
+            return Verdict.Drop;
         if (IsPackageState(segments))
-            return false;
+            return Verdict.Drop;
         if (fileName is not null && (CacheBlobName.IsMatch(fileName) || RuntimeScratchName.IsMatch(fileName)))
-            return false;
+            return Verdict.Drop;
 
-        return true;
+        return Verdict.Keep;
     }
 
     /// <summary>The account a deleted record belonged to, read from the path Windows itself lays out:
