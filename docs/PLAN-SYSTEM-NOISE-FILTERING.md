@@ -111,7 +111,33 @@ against real output before adding.
 | **Process tree & lineage normalisation** | **BUILD (operator requested).** Real technique. Scoped to *execution* artifacts (Process Snapshot, Prefetch/Amcache chains), not the `$MFT`/journal families this document otherwise covers. |
 | **Temporal windowing & activity clustering** | **BUILD (operator requested).** Note this is a **report/UI** feature, not a collection-time filter — it changes how a human browses legitimate rows, and reduces nothing in `facts.json`. Owner: `report-frontend`. |
 
-## 5. Build order
+## 5. Build order — STATUS
+
+All seven steps are BUILT and verified in one combined real-host sweep on the Windows 11 VM,
+`vm-results/windows/verify/full-forensic-sweep-20260905T215708Z` (2026-09-05). **63,886 facts on the
+2026-09-03 baseline sweep → 29,304 on the same machine after steps 1-7.**
+
+| Step | Where | Measured on the real host |
+|---|---|---|
+| 1. Extension/name rules | `MetadataNoiseRules` | `$UsnJrnl` 31,568 → 2,990 rows; `File Activity Timeline` 17,320 → 10,142 |
+| 2. GUID / machine-generated names | `MetadataNoiseRules` | folded into the above |
+| 3. Logon type + principal | `WindowsPrincipals`, `EventLogsCollector`, `NoiseClassifier` | 3,314 logon rows, **598 classified `service-principal`**; every one of the 2,716 human-account rows stays visible |
+| 4. Burst/churn collapse | `UsnJrnlCollector.CollapseBursts` | 6 folder bursts absorbing 159 operations *after* steps 1-2 had already removed the framework churn; deletes and renames never collapsed |
+| 5. Authenticode verification | `PersistenceCollector` | signature + masquerading indicator on every autostart binary |
+| 6. Process lineage / temporal clustering | `ProcessLineage`, `facts-table.js` | 146 of 146 live processes carry a resolved chain; the table draws an activity break after an hour of silence |
+| 7. Frequency stacking | `FrequencyStacker` | 2,154 execution rows stacked — 1,036 named by ONE artifact, 1,118 corroborated by two or more |
+
+**Step 3 rejected the obvious rule.** Hiding by logon TYPE (2/10 human, 3/5 machine) is standard DFIR
+advice and it is wrong here: on this host all 1,076 type-3 (network) rows were the human user's own
+SSH sessions, and every type-5 row already had an OS-created target account. The test is the
+PRINCIPAL, and the type rides along in the reason text.
+
+**Step 7 also rejected its own obvious rule.** True LFO flags the rare; measured, 291 of 487 distinct
+executables appeared exactly once, so a rarity flag fires on 60% of them and means nothing without a
+fleet baseline. It stacks CORROBORATION instead — which artifacts name this binary — and stays a
+flag, never a filter.
+
+### Original build order
 
 1. **Windows extension/name rules** (§3) — biggest measured win, cheapest, no I/O. Verify on the
    real host that user documents survive.

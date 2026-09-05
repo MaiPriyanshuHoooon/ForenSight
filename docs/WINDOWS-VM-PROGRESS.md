@@ -646,3 +646,34 @@ These are `crossplatform.*` — a Windows tick only clears half. Not done until 
 - [x] Windows-only tripwire test run directly ON the VM (not just skip-checked on the dev Mac):
       `EvtxParserTests.At_least_one_curated_live_channel_path_resolves_on_a_real_windows_host` passes.
 - [x] Full `dotnet test` suite green on the VM both before and after the fix: 1297/1297.
+
+## noise-3467 — system-noise filtering steps 3, 4, 6, 7, verified 5 Sep
+
+One combined real-host sweep, `full-forensic-sweep --lab` on the Windows 11 arm64 VM →
+`vm-results/windows/verify/full-forensic-sweep-20260905T215708Z`. **29,304 facts**, against 63,886 on
+the 2026-09-03 baseline sweep of the same machine.
+
+- [x] **Step 3 — logon type + principal classification.** 3,314 `Logon Events` rows. `logon_type`
+      decoded on all 1,670 rows that carry one (1,076 type 3, 544 type 5, 50 type 2); `account_type`
+      decoded on all 3,314. **598 classified `service-principal`** and hidden behind the report
+      toggle: 538 sshd per-session virtual accounts (`S-1-5-111-*`), 28 DWM, 26 UMFD, 6 well-known
+      service SIDs. All 2,716 human-account rows stay visible, including every type-3 SSH session —
+      which is exactly what a logon-TYPE rule would have hidden.
+- [x] **Step 4 — folder-churn burst collapse.** 6 burst rows absorbing 159 file operations. Small
+      *because* steps 1-2 already cut `$UsnJrnl` from 31,568 rows to 2,990 — measured against the
+      2026-09-03 sweep the same rule absorbed 4,151. Every burst row names each file it stands for.
+      No deletion or rename burst was collapsed, by construction.
+- [x] **Step 6 — process lineage.** 146 of 146 `Process Snapshot` rows carry `process_lineage`,
+      including a seven-deep chain (`wininit.exe > services.exe > svchost.exe > backgroundTaskHost.exe
+      > M365Copilot.exe > msedgewebview2.exe`) whose already-exited root is reported as
+      `[pid 604, not in this snapshot]` rather than guessed at.
+- [x] **Step 6 — temporal clustering.** Report-side only; the built `template.html` in this run's
+      `report.html` carries the cluster-break renderer. Changes no fact.
+- [x] **Step 7 — frequency stacking.** 2,154 execution/persistence rows stamped: 1,036 executables
+      named by exactly ONE artifact, 1,118 by two or more, the deepest corroborated by six.
+- [!] **Defect found while wiring step 7, unrelated to it:** the GUI never passed a
+      `noiseClassifierDelegate` to `ScanRunner`, so every GUI-run scan produced a report with NO
+      Gateway #19 noise classification at all — the CLI passed it and the GUI passed nothing. Both now
+      call one `AnalysisPostPass.Apply`. This is the divergent-code-path class CLAUDE.md forbids, and
+      no test caught it: the classifier is optional by signature, so its absence is silent.
+- [x] Suite green before and after: 2,341/2,341.
