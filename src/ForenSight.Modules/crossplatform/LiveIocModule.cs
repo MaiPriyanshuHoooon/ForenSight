@@ -65,6 +65,10 @@ public sealed class LiveIocModule : ICollectorModule
 
         var facts = await CollectSnapshotAsync(context, cancellationToken);
 
+        // "What launched this?" is a chain, not a ppid. Resolved once here, so all three OS
+        // collectors get the same lineage column from one implementation.
+        facts = Common.ProcessLineage.Apply(facts);
+
         // Socket rows arrive as protocol + endpoints + PID. The owning command, its parent, and any
         // attribution for the remote address are joins over what this same run already collected
         // (plus an optional offline GeoIP table) — done once here rather than three times per OS.
