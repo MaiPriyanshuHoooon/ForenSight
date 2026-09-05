@@ -55,9 +55,9 @@ eport_2024.pdf", true)]
     [Theory]
     // Unlocated: judged on the name alone, because there is nothing else.
     [InlineData("contract.docx", true)]
-    [InlineData("photo.jpg", true)]
+    [InlineData("photo.jpg", false)]      // now HIDE — an unlocated image is app art far more often than a photo
     [InlineData("backup.zip", true)]
-    [InlineData("Invoke-Thing.ps1", true)]
+    [InlineData("Invoke-Thing.ps1", false)]   // now HIDE, see An_unlocated_executable_is_hidden_never_dropped
     // An executable is no longer KEPT in the human view — it is HIDDEN, never dropped. See
     // An_unlocated_executable_is_hidden_never_dropped for the verdict that actually governs it.
     [InlineData("payload.exe", false)]
@@ -126,7 +126,10 @@ eport_2024.pdf", true)]
     [InlineData("evil.scr", UserDeletionScope.Verdict.Hide)]
     // A person's document with no resolved path is still reported.
     [InlineData("contract.docx", UserDeletionScope.Verdict.Keep)]
-    [InlineData("Invoke-Thing.ps1", UserDeletionScope.Verdict.Keep)]
+    // A script with no resolved path joins them: measured 2026-09-06, all 99 unlocated .ps1/.psm1 on
+    // a stock machine were Pester assertions and shipped Windows modules. Hidden, never dropped.
+    [InlineData("Invoke-Thing.ps1", UserDeletionScope.Verdict.Hide)]
+    [InlineData("holiday.png", UserDeletionScope.Verdict.Hide)]
     // Neither: OS payload with no evidentiary name. The COLLECTOR still rescues it if bytes survive.
     [InlineData("imageres.dll.mun", UserDeletionScope.Verdict.Drop)]
     [InlineData("noextension", UserDeletionScope.Verdict.Drop)]

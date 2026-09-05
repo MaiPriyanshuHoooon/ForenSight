@@ -158,8 +158,10 @@ public static class UserDeletionScope
         {
             ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".pdf", ".rtf", ".txt", ".csv",
             ".zip", ".rar", ".7z",
-            ".png", ".jpg", ".jpeg",
-            ".ps1", ".psm1", ".py", ".vbs", ".bat", ".cmd",
+            // Images are NOT here: they moved to the hide-when-unlocated set below, because on a stock
+            // machine an unlocated image is overwhelmingly shipped app art. A picture deleted from a
+            // resolvable path is still reported in full.
+            ".py", ".vbs", ".bat", ".cmd",
         };
 
     /// <summary>Loadable code. An unlocated one of these is the hardest case in this whole module: it
@@ -174,6 +176,21 @@ public static class UserDeletionScope
         new(StringComparer.OrdinalIgnoreCase)
         {
             ".exe", ".dll", ".sys", ".ocx", ".scr", ".drv", ".efi", ".cpl", ".tlb", ".msi",
+            // Images and PowerShell code join them for the SAME reason, measured 2026-09-06: of 133
+            // unlocated images on a machine nobody had deleted a picture on, every one was shipped app
+            // art, and all 99 unlocated .ps1/.psm1 were Pester's assertion functions and stock Windows
+            // modules. On a stock machine this type is dominated by package payload, and with no path
+            // there is nothing to tell an app icon from a holiday photo.
+            //
+            // WHY NOT AN EXACT-NAME LIST, which was proposed as "zero false positive": those 133 rows
+            // carry 105 DISTINCT names, specific to this machine's installed apps, so the list rots on
+            // the next disk. And it would have to contain 'Dog.png', 'Cat.png', 'Bike.png' and
+            // 'Backpack.png' (Paint's sample assets) plus 'Mock.ps1', 'Match.ps1' and 'Utility.psm1' —
+            // names a real person's photos and scripts genuinely have. A list like that silently eats
+            // a suspect's pet photos on the next machine. Hiding by TYPE-WHEN-UNLOCATED costs one
+            // toggle click, needs no list, and cannot rot.
+            ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".webp",
+            ".ps1", ".psm1", ".ps1xml",
         };
 
     /// <summary>What the user-deleted-only posture does with a record.</summary>
