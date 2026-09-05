@@ -150,3 +150,80 @@ flag, never a filter.
 
 Every step: real-host verify per `CLAUDE.md`'s gate, count and disclose every dropped fact in the
 footprint, one module per commit with the measured before/after in the message.
+
+---
+
+## 6. Windows volume, part two — steps 8–11
+
+**Designed 2026-09-06. NOT built.** Steps 1–7 cut the sweep from 63,886 facts to 29,304, but they hit
+the deleted-file walk hardest. Four tables now carry ~70% of what remains, and none of them has had
+its own per-artifact reasoning yet (§2b). Everything below is measured on
+`vm-results/windows/verify/full-forensic-sweep-20260905T215708Z`.
+
+### What is actually left in the four big tables
+
+| Artifact | Rows | Composition |
+|---|---:|---|
+| `File Activity Timeline` | 10,142 | **7,035 AppData** — 2,883 `Local\Packages` (UWP app state), 2,460 `Local\Microsoft`, 358 `Local\Google`, 690 under `Windows\ServiceProfiles\*\AppData`. **4,217 are directory records.** In Desktop/Documents/Downloads/Pictures: **227** |
+| `Logon Events` | 3,314 | 598 already hidden (step 3). Of the 2,716 visible, **2,152 are two shapes repeated 1,076 times each**: sshd 4648 + 4624, same account, same process |
+| `NTFS $UsnJrnl` | 2,990 | 1,341 AppData, 566 unlocated, 183 `Windows\System32\winevt`, 73 `sru`, 50 USO update store, **80 on the Desktop** |
+| `Process Execution` | 880 | **836 are 4104 PowerShell script blocks — only 101 distinct `ScriptBlockId`s.** One script is split across up to 50 events |
+| `Event Record` | 1,089 | 100% the classic `Windows PowerShell` channel — the same activity as the 4104 rows, in a second format |
+
+### Step 8 — application-state path rules for the two metadata walks
+
+Applies to `File Activity Timeline` and `NTFS $UsnJrnl`. The §2a dividing question decides the
+mechanism per path, and it splits them:
+
+- **HARD-EXCLUDE** — `Windows\ServiceProfiles\{LocalService,NetworkService}\AppData\**`,
+  `Windows\System32\winevt\**`, `Windows\System32\sru\**`, `ProgramData\USOPrivate\UpdateStore\**`.
+  These are the OS's own service accounts and its own logging/telemetry stores. No person has a way
+  to put anything there through normal use, and the machine writes them constantly.
+- **CLASSIFY-AND-HIDE** — `Users\*\AppData\Local\Packages\*\{LocalCache,LocalState,Settings,AC}\**`,
+  `Users\*\AppData\Local\Microsoft\**`, `Users\*\AppData\Local\Google\**`. A suspect CAN drop a file
+  in their own AppData, so dropping it at collection is indefensible; hiding it is not.
+
+Never touches `Users\*\{Desktop,Documents,Downloads,Pictures,Videos,Music}` — the 227 rows that are
+the actual point of the table. ~6,700 timeline + ~1,400 journal rows move behind the toggle or out.
+
+### Step 9 — directory records in the timeline
+
+4,217 of 10,142 timeline rows describe a FOLDER, not a file. A directory's timestamps move whenever
+anything inside it changes, so the row restates what its children already say.
+
+**CLASSIFY-AND-HIDE, with one carve-out that matters:** a folder directly under a user's own roots is
+kept visible, because the folder NAME is evidence in its own right — an emptied folder with an
+incriminating name is exactly the row an examiner needs, and it has no children left to speak for it.
+
+### Step 10 — repetition stacking for `Logon Events`
+
+The same §2c rule as step 4's folder bursts, keyed on repetition instead of a folder: collapse rows
+sharing (event id, target account, logon type, source process, workstation/IP) into one row carrying
+`occurrence_count`, first/last time, and every absorbed timestamp. 2,716 visible rows → ~30.
+
+**Constraints, same shape as step 4's:** never stack a FAILED logon (4625) — ten failures then a
+success is the brute-force signature, and stacking would erase it; never stack across accounts or
+across logon types; keep every timestamp so the cadence survives.
+
+### Step 11 — reassemble PowerShell script blocks, then delegate the duplicate channel
+
+Not noise reduction — an evidence fix that happens to reduce volume. 4104 events carry
+`ScriptBlockId`, `MessageNumber` and `MessageTotal`: Windows splits one script across up to 50
+events, and the report currently shows 836 fragments no one can read. Merge on `ScriptBlockId`,
+order by `MessageNumber`, concatenate into one `script_text`, and carry `record_count` plus the
+fragment count. 880 → ~145 rows, each a complete script.
+
+Then delegate the classic `Windows PowerShell` channel (1,089 rows) to the 4104 set where they
+describe the same activity — the same call the Linux pass made when it skipped `auth.log` in favour
+of journald. Verify the overlap on the real host before dropping anything; a classic-channel record
+with no 4104 sibling stays.
+
+### Verification
+
+One combined `full-forensic-sweep --lab` on the Windows VM, per `CLAUDE.md`'s gate. The specific
+things that must be proven present afterwards, because each is what the corresponding rule could
+wrongly eat: the 227 user-document timeline rows, the 80 Desktop journal operations, every 4625
+failed logon, the `evidence2` account activity, and all 101 distinct scripts.
+
+**Projected: 29,304 → ~12–13k facts.** `Document Content` (2,938) is deliberately out of scope here —
+it belongs to Phase 4 of `docs/MODULE-INTELLIGENCE-PASS.md`.
