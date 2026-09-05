@@ -185,6 +185,9 @@ internal static class UsnJrnlCollector
                 var path = ResolvePath(e, byEntry, directoryPaths);
                 if (!scope.Contains(path))
                     continue;
+                // Second half of the name/extension rules — needs the resolved path (see the tally).
+                if (tally.ShouldSuppressAsset(e.FileName, path, filterServicing))
+                    continue;
                 kept.Add((e, path));
             }
 

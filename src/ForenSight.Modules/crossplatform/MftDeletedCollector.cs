@@ -171,6 +171,10 @@ internal static class MftDeletedCollector
                 // rejected. Suppressed counts are disclosed below; --keep-servicing-artifacts opts out.
                 if (tally.ShouldSuppress(rec.FileName, filterServicing))
                     continue;
+                // Directory flag and size are only available here, so this walk is the only one that can
+                // ask it — an empty machine-made directory has no content to recover and no name to read.
+                if (tally.ShouldSuppressScratchDirectory(rec.FileName, rec.IsDirectory, rec.RealSize, filterServicing))
+                    continue;
 
                 facts.Add(ToFact(moduleId, rec));
             }
@@ -185,7 +189,8 @@ internal static class MftDeletedCollector
         // chain needs the directory index the scan itself builds — but only records resolving INSIDE
         // the declared scope survive into the fact set.
         var scope = NtfsCollectionScope.For(context, RawVolume.DriveLetter(context.TargetPath) is { } d ? d + ":\\" : null);
-        ResolvePaths(moduleId, context, facts, firstFact, directories, scope);
+        ResolvePaths(moduleId, context, facts, firstFact, directories, scope, tally, filterServicing,
+            userDeletionsOnly: !context.IncludeSystemDeletionsOptIn);
 
         var disclosure = tally.Describe(Sub, facts.Count);
         if (disclosure is not null)
@@ -196,8 +201,10 @@ internal static class MftDeletedCollector
     /// walk. Rewrites only the facts this walk added (<paramref name="firstFact"/> onward), never the
     /// trash tier's.</summary>
     private static void ResolvePaths(string moduleId, CollectionContext context, List<Fact> facts,
-        int firstFact, Dictionary<long, (string Name, long? Parent)> directories, NtfsCollectionScope scope)
+        int firstFact, Dictionary<long, (string Name, long? Parent)> directories, NtfsCollectionScope scope,
+        ServicingArtifactFilter.Tally tally, bool filterServicing, bool userDeletionsOnly)
     {
+        var systemDeletions = 0;
         var memo = new Dictionary<long, string?> { [RootDirectoryEntry] = string.Empty };
         // The two causes are counted apart because they mean different things, and because a walk that
         // simply MISSED directory records would otherwise look identical to a volume whose deleted
@@ -219,6 +226,20 @@ internal static class MftDeletedCollector
 
             if (!scope.Contains(path))
                 continue;
+            // The path-dependent half of the name/extension rules — it can only be asked here, once
+            // the parent chain is resolved. An unlocated record has no path and is therefore kept.
+            if (tally.ShouldSuppressAsset(fields.GetValueOrDefault("file_name"), path, filterServicing))
+                continue;
+            // The user-deleted-only posture (operator decision 2026-09-05): report what a PERSON
+            // deleted, not what the OS deleted while maintaining itself. Off with
+            // --include-system-deletions; the dropped count is disclosed below either way.
+            if (userDeletionsOnly
+                && !UserDeletionScope.IsUserDeletion(fields.GetValueOrDefault("file_name"), path))
+            {
+                systemDeletions++;
+                continue;
+            }
+            fields["user_account"] = UserDeletionScope.AccountFromPath(path);
 
             if (path is null)
             {
@@ -230,8 +251,25 @@ internal static class MftDeletedCollector
             fields["path"] = path;
             kept.Add(facts[i] with { Fields = fields });
         }
+        PairRecycleBinRecords(kept);
+
         facts.RemoveRange(firstFact, facts.Count - firstFact);
         facts.AddRange(kept);
+
+        if (systemDeletions > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: {systemDeletions:N0} deleted record(s) were NOT reported because they are the " +
+                "operating system deleting its own files — records resolving under \\Windows, " +
+                "\\Program Files, \\Program Files (x86), \\ProgramData or \\System Volume Information, " +
+                "plus unlocated records whose name is not a user document, script or archive type. This " +
+                "walk is running in USER-DELETED-ONLY mode, which reports what a PERSON deleted and not " +
+                "what Windows Update, the component store or an application removed while maintaining " +
+                "itself. The trade is stated plainly: a payload an intruder staged and deleted inside a " +
+                "system tree is NOT reported in this mode. Every folder a person created is still in " +
+                "scope, including one at the volume root such as \\Work or \\cases — the mode drops the " +
+                "five named vendor trees, it does not keep only a blessed list. Re-run with " +
+                "--include-system-deletions to report every deleted record regardless of who deleted it.");
+
         if (parentGone + ancestryBroken > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: {parentGone + ancestryBroken:N0} of {kept.Count:N0} collected record(s) carry NO resolved " +
@@ -245,6 +283,52 @@ internal static class MftDeletedCollector
 
         // §7.2: the roots walked are listed verbatim, always.
         context.Footprint.Record(FootprintKind.Other, moduleId, scope.Describe(Sub, kept.Count));
+    }
+
+    /// <summary>Fill each recycled payload record from its metadata twin. Emptying the recycle bin
+    /// leaves a pair — <c>$R7X2K9A.txt</c> holding the content and <c>$I7X2K9A.txt</c> holding what it
+    /// USED to be — and the payload record's own name says nothing at all. The $I body is 544 bytes,
+    /// so it is resident inside the MFT record this walk already read: the original full path, the
+    /// original size and the moment of deletion cost no extra I/O.
+    ///
+    /// The metadata is written onto BOTH rows of the pair, and neither row is removed: the $I record is
+    /// itself evidence that a deletion happened, and dropping it to "tidy" the table would discard the
+    /// only proof of where the metadata came from.</summary>
+    private static void PairRecycleBinRecords(List<Fact> kept)
+    {
+        var metadata = new Dictionary<string, UserDeletionScope.RecycleMetadata>(StringComparer.OrdinalIgnoreCase);
+        foreach (var fact in kept)
+        {
+            var name = fact.Fields.GetValueOrDefault("file_name");
+            if (name is null || name.Length < 3 || (name[1] is not ('I' or 'i'))|| name[0] != '$')
+                continue;
+            if (UserDeletionScope.RecycleTag(name) is not { Length: > 0 } tag)
+                continue;
+            if (fact.Fields.GetValueOrDefault("resident_content_base64") is not { Length: > 0 } b64)
+                continue;
+            try
+            {
+                if (UserDeletionScope.ParseRecycleMetadata(Convert.FromBase64String(b64)) is { } meta)
+                    metadata[tag] = meta;
+            }
+            catch (FormatException) { /* a malformed body is "no metadata", never a failed walk */ }
+        }
+        if (metadata.Count == 0)
+            return;
+
+        for (var i = 0; i < kept.Count; i++)
+        {
+            var name = kept[i].Fields.GetValueOrDefault("file_name");
+            if (UserDeletionScope.RecycleTag(name) is not { } tag || !metadata.TryGetValue(tag, out var meta))
+                continue;
+            var fields = new Dictionary<string, string?>(kept[i].Fields)
+            {
+                ["original_path"] = meta.OriginalPath,
+                ["original_size_bytes"] = meta.OriginalSize.ToString(),
+                ["deleted_utc"] = meta.DeletedUtc?.ToString("O"),
+            };
+            kept[i] = kept[i] with { Fields = fields };
+        }
     }
 
     /// <summary>Entry number of the NTFS volume root directory.</summary>
@@ -306,6 +390,12 @@ internal static class MftDeletedCollector
                 // Filled by ResolvePaths after the walk — the directory index is only complete then.
                 ["path"] = null,
                 ["is_directory"] = rec.IsDirectory ? "true" : "false",
+                // All four filled by ResolvePaths once the parent chain is known: the account from the
+                // path Windows lays out, and the recycle triple from the paired $I stub's resident body.
+                ["user_account"] = null,
+                ["original_path"] = null,
+                ["original_size_bytes"] = null,
+                ["deleted_utc"] = null,
                 ["parent_record"] = rec.ParentRecord?.ToString(),
                 ["size_bytes"] = rec.RealSize?.ToString(),
                 ["allocated_bytes"] = rec.AllocatedSize?.ToString(),

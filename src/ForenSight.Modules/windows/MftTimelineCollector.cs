@@ -133,6 +133,10 @@ internal static class MftTimelineCollector
                 {
                     if (!scope.Contains(fact.Fields["path"]))
                         continue;
+                    // Second half of the name/extension rules, asked only now: an asset extension is
+                    // application payload or a user's own file depending on the resolved path.
+                    if (tally.ShouldSuppressAsset(FileNameOf(record), fact.Fields["path"], filterServicing))
+                        continue;
                     if (fact.Fields["path"] is null)
                         unresolvedPaths++;
                     facts.Add(fact);

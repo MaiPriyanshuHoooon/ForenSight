@@ -143,12 +143,15 @@ public sealed class CollectionContext
     /// (CLI <c>--hash-all</c>, requires <see cref="LabMode"/>).</summary>
     public bool HashAllOptIn { get; init; }
 
-    /// <summary>Opt-OUT for the Windows component-store/servicing suppression the three whole-volume
-    /// NTFS walks apply (<c>ForenSight.Modules.Common.ServicingArtifactFilter</c>). FALSE by default,
-    /// i.e. servicing artifacts are suppressed: measured on a real sweep they were 99.97% of the
-    /// deleted-record walk, consuming its entire 200,000 cap before it reached a single user
-    /// document. Set true (CLI <c>--keep-servicing-artifacts</c>) to report them, when the servicing
-    /// stack itself is the subject of the examination.</summary>
+    /// <summary>Opt-OUT for the name-based machine-generated-file suppression the three whole-volume
+    /// NTFS walks apply — Windows component-store/servicing artifacts
+    /// (<c>ForenSight.Modules.Common.ServicingArtifactFilter</c>) plus framework/build payload and
+    /// installed-application assets (<c>ForenSight.Modules.Common.MetadataNoiseRules</c>). FALSE by
+    /// default, i.e. all three are suppressed: measured on a real sweep the servicing artifacts alone
+    /// were 99.97% of the deleted-record walk, consuming its entire 200,000 cap before it reached a
+    /// single user document, and the framework/asset families were a further 46% of what remained.
+    /// Set true (CLI <c>--keep-servicing-artifacts</c>) to report them all, when the servicing stack
+    /// or an application's own payload is itself the subject of the examination.</summary>
     public bool KeepServicingArtifactsOptIn { get; init; }
 
     /// <summary>Opt-OUT for the Gateway #24 §7 collection scope the three NTFS record walks apply
@@ -160,6 +163,18 @@ public sealed class CollectionContext
     /// (CLI <c>--all-filesystem-records</c>) to enumerate every record on the volume. The roots actually
     /// walked are always listed verbatim in the footprint log (§7.2).</summary>
     public bool AllFilesystemRecordsOptIn { get; init; }
+
+    /// <summary>Opt-OUT for the USER-DELETED-ONLY posture of the $MFT deleted-record walk
+    /// (<c>ForenSight.Modules.Common.UserDeletionScope</c>, operator decision 2026-09-05). FALSE by
+    /// default, i.e. the walk reports what a PERSON deleted: records under \Windows, \Program Files,
+    /// \Program Files (x86), \ProgramData and \System Volume Information are dropped, and an
+    /// unlocated record survives only when its name is a user document, script or archive type.
+    /// Measured on a real Windows 11 host, an untouched machine still produced tens of thousands of
+    /// deleted records that were purely Windows Update and the component store removing their own
+    /// files. Set true (CLI <c>--include-system-deletions</c>) to report every deleted record whoever
+    /// deleted it — necessary when an intruder's staging inside a system tree is the subject of the
+    /// examination, because this mode does NOT report that.</summary>
+    public bool IncludeSystemDeletionsOptIn { get; init; }
 
     /// <summary>Opt-OUT for the container-log security-indicator ruleset
     /// (<c>ForenSight.Modules.Linux.ContainerLogRules</c>), which formally supersedes Gateway #21 §7

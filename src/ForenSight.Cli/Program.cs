@@ -216,14 +216,39 @@ var allLogRecordsOption = new Option<bool>("--all-log-records")
 };
 var keepServicingOption = new Option<bool>("--keep-servicing-artifacts")
 {
-    Description = "OPT-OUT: report Windows component-store/servicing artifacts (.cat/.manifest/.mum/" +
-                  ".mui/.cdf-ms, and vendor component identities like '~31bf3856ad364e35~arm64~~10.0.26100') " +
-                  "in the three whole-volume NTFS walks. They are suppressed by default: measured on a real " +
-                  "Windows sweep they were 99.97% of the deleted-record walk, consuming its entire 200,000 " +
-                  "cap before it reached a single user document, plus 62% of the $MFT timeline and 54% of " +
-                  "the $UsnJrnl. Suppression is by what the file provably IS (a vendor-signed servicing " +
-                  "artifact), never by where it sits, and the exact suppressed count is always disclosed in " +
-                  "the footprint log. Use this when the servicing stack itself is the subject of the exam.",
+    Description = "OPT-OUT: report the machine-generated files the three whole-volume NTFS walks suppress " +
+                  "by default — (a) Windows component-store/servicing artifacts (.cat/.manifest/.mum/.mui/" +
+                  ".cdf-ms, and vendor component identities like '~31bf3856ad364e35~arm64~~10.0.26100'), " +
+                  "(b) framework and build payload (.dll/.winmd/.pdb/.pckgdep/.metadata/.pri/.pak/" +
+                  ".regtrans-ms/.log1/.log2, and machine-generated temp names like 'APPX1A2B.tmp'), and " +
+                  "(c) an installed application's own assets (.js/.css/.svg/.xml/.json/.png resolving under " +
+                  "Program Files, ProgramData, a walked \\Windows subtree or a profile's AppData — never " +
+                  "under a user's own folders). Measured on real Windows sweeps: (a) alone was 99.97% of the " +
+                  "deleted-record walk, consuming its entire 200,000 cap before it reached a single user " +
+                  "document, plus 62% of the $MFT timeline and 54% of the $UsnJrnl; (b) and (c) were a " +
+                  "further 46% of the deleted records and roughly a third of the timeline. Suppression is by " +
+                  "what the file provably IS, never by where it sits alone and never by whether the record's " +
+                  "path resolved — an unlocated record is always kept. The application's PRESENCE is still " +
+                  "reported in full by Installed Applications, and files hidden here are still hashed and " +
+                  "scanned for malware. Exact suppressed counts are always disclosed in the footprint log.",
+};
+
+var includeSystemDeletionsOption = new Option<bool>("--include-system-deletions")
+{
+    Description = "OPT-OUT: report EVERY deleted $MFT record, including the ones the operating system " +
+                  "deleted while maintaining itself. By default the deleted-record walk runs in " +
+                  "USER-DELETED-ONLY mode and reports what a PERSON deleted: it drops records resolving " +
+                  "under \\Windows, \\Program Files, \\Program Files (x86), \\ProgramData and " +
+                  "\\System Volume Information, and keeps an UNLOCATED record (one whose parent chain " +
+                  "no longer resolves) only when its name is a user document, script or archive type. " +
+                  "Measured on a real Windows 11 host that nobody had deleted anything on, the walk " +
+                  "still produced tens of thousands of records that were purely Windows Update and the " +
+                  "component store removing their own files. Every folder a person made is still in " +
+                  "scope, including one at the volume root such as \\Work — the mode drops the five " +
+                  "named vendor trees rather than keeping only a blessed list. USE THIS FLAG when an " +
+                  "intruder staging and deleting payload inside a system tree is the subject of the " +
+                  "examination: the default mode does NOT report that. Dropped counts are always " +
+                  "disclosed in the footprint log.",
 };
 
 var allFilesystemRecordsOption = new Option<bool>("--all-filesystem-records")
@@ -361,6 +386,7 @@ scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(hashAllOption);
 scanCommand.Options.Add(keepServicingOption);
 scanCommand.Options.Add(allFilesystemRecordsOption);
+scanCommand.Options.Add(includeSystemDeletionsOption);
 scanCommand.Options.Add(allContainerLogsOption);
 scanCommand.Options.Add(allEventIdsOption);
 scanCommand.Options.Add(allLogRecordsOption);
@@ -398,6 +424,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var hashAll = parseResult.GetValue(hashAllOption);
         var keepServicing = parseResult.GetValue(keepServicingOption);
         var allFilesystemRecords = parseResult.GetValue(allFilesystemRecordsOption);
+        var includeSystemDeletions = parseResult.GetValue(includeSystemDeletionsOption);
         var allContainerLogs = parseResult.GetValue(allContainerLogsOption);
         var allEventIds = parseResult.GetValue(allEventIdsOption);
         var allLogRecords = parseResult.GetValue(allLogRecordsOption);
@@ -618,6 +645,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             hashAll: hashAll,
             keepServicingArtifacts: keepServicing,
             allFilesystemRecords: allFilesystemRecords,
+            includeSystemDeletions: includeSystemDeletions,
             allContainerLogs: allContainerLogs,
             allEventIds: allEventIds,
             allLogRecords: allLogRecords,

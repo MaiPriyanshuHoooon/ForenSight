@@ -39,12 +39,20 @@ public static class ServicingArtifactFilter
     /// <summary>The component-store name shape: <c>...~&lt;16-hex public key token&gt;~&lt;arch&gt;~~&lt;version&gt;</c>.
     /// The token is the publisher's strong-name key (Microsoft's is 31bf3856ad364e35), so this matches
     /// a vendor-signed component identity rather than a directory.</summary>
+    /// The arch segment may be DOTTED for a cross-architecture package —
+    /// <c>Microsoft-Windows-MediaPlayer-Package~31bf3856ad364e35~arm64.x86~~</c> — so the character
+    /// class has to admit '.'; without it those names leaked into the deleted-record walk as
+    /// recovered "evidence" on the 2026-09-05 host.
     private static readonly Regex ComponentIdentity = new(
-        @"~[0-9a-f]{16}~[a-z0-9]+~", RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        @"~[0-9a-f]{16}~[a-z0-9.]+~", RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>Side-by-side store folder identities, e.g. <c>amd64_microsoft-windows-...</c>.</summary>
+    /// The architecture prefix may be DOTTED for a cross-architecture component —
+    /// <c>arm64.x86_microsoft-windows-onecore-ras-base-vpn_31bf3856ad364e35_10.0.26100.9168_none_5dd9…</c>
+    /// — which the single-arch anchor missed entirely: measured on the 2026-09-05 host those names were
+    /// a large share of what survived this filter and reached the deleted-record walk as "evidence".
     private static readonly Regex SxsIdentity = new(
-        @"^(amd64|arm64|wow64|x86|msil)_[a-z0-9\.\-]+_[0-9a-f]{16}_", RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        @"^(amd64|arm64|wow64|x86|msil)(\.(amd64|arm64|wow64|x86|msil))?_[a-z0-9._\-]+_[0-9a-f]{16}_", RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>Scratch directories THIS tool creates while extracting document/attachment bodies.
     /// They showed up in the deleted-record walk of the measured sweep as recovered "evidence" —
@@ -73,11 +81,17 @@ public static class ServicingArtifactFilter
     {
         public int Servicing { get; private set; }
         public int OwnArtifacts { get; private set; }
-        public int Suppressed => Servicing + OwnArtifacts;
+        public int Framework { get; private set; }
+        public int MachineNamed { get; private set; }
+        public int AppAsset { get; private set; }
+        public int ScratchDirectories { get; private set; }
+        public int Suppressed => Servicing + OwnArtifacts + Framework + MachineNamed + AppAsset + ScratchDirectories;
 
-        /// <summary>True when this record should NOT become a fact. <paramref name="filterServicing"/>
-        /// false keeps servicing artifacts (the <c>--keep-servicing-artifacts</c> opt-out); this tool's
-        /// own scratch is dropped either way.</summary>
+        /// <summary>True when this record should NOT become a fact, decided on the NAME alone — so it
+        /// can be asked before a parent chain has been resolved, and applies to an unlocated record
+        /// exactly as to a located one. <paramref name="filterServicing"/> false keeps both the
+        /// servicing artifacts and the framework payload (the <c>--keep-servicing-artifacts</c>
+        /// opt-out); this tool's own scratch is dropped either way.</summary>
         public bool ShouldSuppress(string? fileName, bool filterServicing)
         {
             if (IsOwnArtifact(fileName))
@@ -85,12 +99,47 @@ public static class ServicingArtifactFilter
                 OwnArtifacts++;
                 return true;
             }
-            if (filterServicing && IsServicingArtifact(fileName))
+            if (!filterServicing)
+                return false;
+            if (IsServicingArtifact(fileName))
             {
                 Servicing++;
                 return true;
             }
+            if (MetadataNoiseRules.IsFrameworkArtifact(fileName))
+            {
+                Framework++;
+                return true;
+            }
+            if (MetadataNoiseRules.IsMachineGeneratedName(fileName))
+            {
+                MachineNamed++;
+                return true;
+            }
             return false;
+        }
+
+        /// <summary>A deleted DIRECTORY record that holds nothing and is named nothing — see
+        /// <see cref="MetadataNoiseRules.IsEmptyScratchDirectory"/>. Only the deleted-record walk asks
+        /// this: it is the only one of the three that carries a record's directory flag and size.</summary>
+        public bool ShouldSuppressScratchDirectory(string? fileName, bool isDirectory, long? sizeBytes, bool filterServicing)
+        {
+            if (!filterServicing || !MetadataNoiseRules.IsEmptyScratchDirectory(fileName, isDirectory, sizeBytes))
+                return false;
+            ScratchDirectories++;
+            return true;
+        }
+
+        /// <summary>The second, PATH-DEPENDENT half of the check, asked once a record's parent chain
+        /// has been resolved: an asset extension is application payload under a vendor/app root and
+        /// evidence under a user folder, so it cannot be decided from the name. An unresolved path
+        /// keeps the record. See <see cref="MetadataNoiseRules.IsApplicationAsset"/>.</summary>
+        public bool ShouldSuppressAsset(string? fileName, string? path, bool filterServicing)
+        {
+            if (!filterServicing || !MetadataNoiseRules.IsApplicationAsset(fileName, path))
+                return false;
+            AppAsset++;
+            return true;
         }
 
         /// <summary>The footprint sentence for this walk, or null when nothing was suppressed —
@@ -105,14 +154,39 @@ public static class ServicingArtifactFilter
                 parts.Add($"{Servicing:N0} Windows component-store/servicing artifact(s) " +
                           "(.cat/.manifest/.mum/.mui/.cdf-ms, or a vendor component identity such as " +
                           "'~31bf3856ad364e35~arm64~~10.0.26100.1742' in the name)");
+            if (Framework > 0)
+                parts.Add($"{Framework:N0} framework/build artifact(s) (.dll/.winmd/.pdb/.pckgdep/.metadata/" +
+                          ".pri/.pak/.regtrans-ms/.log1/.log2, or a machine-generated temp name such as " +
+                          "'APPX1A2B.tmp' or '~0123456789abcdef.tmp')");
+            if (MachineNamed > 0)
+                parts.Add($"{MachineNamed:N0} machine-named artifact(s) (an MSIX/MRT resource qualifier such as " +
+                          "'Square150x150Logo.scale-200.png' or 'AppList.targetsize-96_altform-unplated.png', a " +
+                          "bare BCP-47 language-tag resource folder such as 'zh-TW', a hex cache-shard identity " +
+                          "such as '51574BC0', a numbered bundler chunk such as '24.js', or a Windows Update " +
+                          "component-database cabinet such as 'DesktopTargetCompDB_sk-SK.xml.cab')");
+            if (ScratchDirectories > 0)
+                parts.Add($"{ScratchDirectories:N0} empty machine-made directory record(s) — a DIRECTORY of zero " +
+                          "bytes whose whole name is one or two characters ('f', 'r', 'n'). A directory has no " +
+                          "$DATA stream, so nothing can be recovered from one; the only evidence a deleted " +
+                          "directory carries is its NAME, and a folder a person named is longer than two " +
+                          "characters and is always kept");
+            if (AppAsset > 0)
+                parts.Add($"{AppAsset:N0} installed-application asset file(s) (.js/.css/.svg/.xml/.json/.png " +
+                          "resolving under Program Files, ProgramData, a walked \\Windows subtree, or a " +
+                          "profile's AppData — never under a user's own folders)");
             if (OwnArtifacts > 0)
                 parts.Add($"{OwnArtifacts:N0} scratch item(s) created by ForenSight itself during this run");
 
             return $"{subArtifact}: {kept:N0} record(s) reported; {Suppressed:N0} suppressed — " +
-                   string.Join(" and ", parts) + ". Suppression is by WHAT the file provably is (a " +
-                   "vendor-signed servicing artifact), never by where it sits — the tier-one known-good " +
-                   "posture (FTK/EnCase KFF), not a path denylist. Re-run with --keep-servicing-artifacts " +
-                   "to report them.";
+                   string.Join("; ", parts) + ". Suppression is by WHAT the file provably is — a " +
+                   "vendor-signed servicing artifact, a compiled library or build output, a name the machine " +
+                   "generated by its own convention, an empty machine-made directory, or an installed " +
+                   "application's own asset — never by where it sits alone, and never by whether the record's " +
+                   "path resolved: an unlocated record is always kept. The application's PRESENCE is reported " +
+                   "in full by Installed Applications, the module whose job that is; this walk reports " +
+                   "documents and user artifacts, not the framework files an app shipped with. Files hidden " +
+                   "here are still hashed and scanned for malware in full — that pipeline keeps a separate " +
+                   "exclusion list. Re-run with --keep-servicing-artifacts to report them.";
         }
     }
 }

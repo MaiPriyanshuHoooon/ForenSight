@@ -55,6 +55,28 @@ public sealed class NtfsCollectionScope
     private static readonly string[] VendorPayloadTrees =
     {
         "Program Files\\WindowsApps",  // MSIX/APPX package store — Microsoft Store app payload
+        // NTFS's OWN metadata tree. $Extend\$Deleted is the deferred-delete holding area the filesystem
+        // moves a file into when it is unlinked while a handle is still open — 2,972 records on the
+        // 2026-09-05 host, every one of them an installer or update deleting its own payload. No user,
+        // and no process a user drives, can place anything there: it is the filesystem talking to
+        // itself, which is the §2a hard-exclude test. $Recycle.Bin is NOT here and never will be — it
+        // is user-reachable and is exactly what the deleted tiers exist to read.
+        "$Extend",
+
+        // Measured on the 2026-09-05 host as the trees still leaking into the File Activity Timeline
+        // after the name rules ran. Each fails the §2a question "could a suspect have put something
+        // here?" — they are state the OS keeps about itself, and each is a question some OTHER module
+        // already answers properly.
+        "ProgramData\\Microsoft\\Windows\\AppRepository",     // MSIX package-state DB — Installed Applications owns this
+        "ProgramData\\Microsoft\\Diagnosis",                   // DiagTrack telemetry cache (CLAUDE.md §2 names these)
+        "ProgramData\\Microsoft\\NetFramework",                // .NET breadcrumb/telemetry store
+        "ProgramData\\USOShared",                               // Update Session Orchestrator .etl logs
+        // AV ENGINE binaries only. \Scans and the quarantine store are NOT excluded — a Defender
+        // detection is evidence, and is often the first thing an investigator looks for.
+        "ProgramData\\Microsoft\\Windows Defender\\Platform",
+        // ETW trace payload. NOT \wbem\Repository, which is a real WMI persistence vector.
+        "Windows\\System32\\LogFiles\\WMI",
+        "Program Files\\Common Files\\microsoft shared\\ink", // handwriting-recognition payload
     };
 
     /// <summary>The <c>\Windows</c> subtrees that DO record an actor's actions, so are collected.
@@ -207,12 +229,16 @@ public sealed class NtfsCollectionScope
                $@"present on the volume when the walk ran; any OTHER top-level directory is in scope too, " +
                $@"including one that has itself been deleted and survives only as an $MFT record — the trees " +
                $@"narrowed are \{OsPayloadTree}, and only to the subtrees listed above, plus the vendor payload " +
-               $"tree(s) {string.Join(", ", VendorPayloadTrees.Select(t => "\\" + t))}, which are excluded " +
-               $"outright (which packages are installed is reported by Installed Applications instead). " +
+               $"and filesystem-metadata tree(s) {string.Join(", ", VendorPayloadTrees.Select(t => "\\" + t))}, " +
+               $"which are excluded outright (which packages are installed is reported by Installed " +
+               $"Applications instead; \\$Extend is NTFS's own metadata tree, including the \\$Extend\\$Deleted " +
+               $"deferred-delete holding area a file is moved into when it is unlinked with a handle still " +
+               $"open — the filesystem talking to itself, where no user can place anything. \\$Recycle.Bin is " +
+               $"NOT excluded: it is user-reachable and is exactly what the deleted tiers exist to read). " +
                $"{kept:N0} record(s) " +
                $"collected. {OutOfScope:N0} record(s) resolved to a path inside one of those narrowed " +
                $@"trees — the \{OsPayloadTree} vendor payload (component store, driver store, servicing and " +
-               "update caches) or the Store package payload — and were NOT collected: they are not in facts.json and not in the report. That is a DECLARED " +
+               "update caches), the Store package payload, or NTFS's own $Extend metadata tree — and were NOT collected: they are not in facts.json and not in the report. That is a DECLARED " +
                "COLLECTION SCOPE, not a suppression rule: it was fixed before the volume was read, it is " +
                "reproducible, and it is listed above in full so an examiner can state exactly what was and was " +
                "not looked at. Re-run with --all-filesystem-records to enumerate the whole volume." +
