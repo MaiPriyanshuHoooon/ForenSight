@@ -548,6 +548,9 @@ public sealed class MacArtifactsTests
         Assert.Equal("com.apple.Safari", f.Fields["responsible_app_bundle_id"]);
         Assert.Equal("https://evil.example/payload.dmg", f.Fields["downloaded_from_url"]);
         Assert.Equal("https://evil.example/", f.Fields["origin_url"]);
+        // §10.6: sender_name pruned — confirmed 100% null on two independent real hosts, a dead
+        // column, not a defect. Every populated field above is untouched.
+        Assert.False(f.Fields.ContainsKey("sender_name"));
     }
 
     [Fact]

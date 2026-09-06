@@ -270,7 +270,7 @@ internal static class MacExecutionUsageCollector
         cmd.CommandText =
             $"""
             SELECT LSQuarantineTimeStamp, LSQuarantineAgentBundleIdentifier, LSQuarantineAgentName,
-                   LSQuarantineDataURLString, LSQuarantineOriginURLString, LSQuarantineSenderName
+                   LSQuarantineDataURLString, LSQuarantineOriginURLString
             FROM LSQuarantineEvent
             ORDER BY LSQuarantineTimeStamp DESC
             LIMIT {RowCap};
@@ -283,7 +283,6 @@ internal static class MacExecutionUsageCollector
             var bundleId = reader.IsDBNull(1) ? null : reader.GetString(1);
             var quarantinedUtc = reader.IsDBNull(0) ? null : BrowserSqliteAcquisition.FromMacAbsoluteTime(reader.GetDouble(0))?.ToString("O");
             var appName = reader.IsDBNull(2) ? null : reader.GetString(2);
-            var senderName = reader.IsDBNull(5) ? null : reader.GetString(5);
 
             if (string.IsNullOrEmpty(dataUrl) && string.IsNullOrEmpty(originUrl))
             {
@@ -297,7 +296,6 @@ internal static class MacExecutionUsageCollector
                         ["responsible_app_bundle_id"] = bundleId,
                         ["responsible_app_name"] = appName,
                         ["responsible_app"] = BundleIdNames.FriendlyName(bundleId),
-                        ["sender_name"] = senderName,
                     }));
                 continue;
             }
@@ -314,7 +312,6 @@ internal static class MacExecutionUsageCollector
                     ["responsible_app"] = BundleIdNames.FriendlyName(bundleId),
                     ["downloaded_from_url"] = dataUrl,
                     ["origin_url"] = originUrl,
-                    ["sender_name"] = senderName,
                     // Derived from the URLs above purely so the report can group and count. Never
                     // inferred from another column, and never filled in with a guess.
                     ["file_name"] = fileName,
