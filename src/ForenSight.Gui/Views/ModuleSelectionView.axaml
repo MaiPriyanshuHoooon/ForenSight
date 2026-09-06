@@ -3,6 +3,59 @@
              xmlns:vm="using:ForenSight.Gui.ViewModels"
              x:Class="ForenSight.Gui.Views.ModuleSelectionView"
              x:DataType="vm:ModuleSelectionViewModel">
+  <UserControl.Resources>
+    <!-- ONE template for both lists. A module's own options live in a drawer under its row, not on
+         a separate screen and not in a global list at the bottom: every option in the product
+         already belongs to a specific module in the code, and showing it anywhere else makes the
+         operator carry "which module does this even change?" across a navigation step. -->
+    <DataTemplate x:Key="ModuleCard" x:DataType="vm:ModuleToggleItem">
+      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsEnabled}"
+              Padding="18,14" Cursor="Hand" Tapped="OnModuleCardTapped">
+        <StackPanel Spacing="0">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <StackPanel Grid.Column="0" Spacing="4">
+              <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
+              <TextBlock Text="{Binding Id}" Classes="mono caption" />
+              <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" />
+            </StackPanel>
+            <!-- Count and disclosure are the same control, so there is one affordance to find.
+                 A module with no options renders nothing here and stays a plain row. -->
+            <Button Grid.Column="1" Classes="ghost" Content="{Binding OptionToggleLabel}"
+                    IsVisible="{Binding HasOptions}" VerticalAlignment="Center" Margin="0,0,12,0"
+                    Click="OnOptionsToggleClick" Tapped="OnCheckBoxTapped" />
+            <CheckBox Grid.Column="2" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center"
+                      HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
+          </Grid>
+
+          <Border Classes="optionDrawer" IsVisible="{Binding IsExpanded}" Tapped="OnCheckBoxTapped">
+            <ItemsControl ItemsSource="{Binding Options}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="12" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ModuleOptionItem">
+                  <StackPanel Spacing="4">
+                    <CheckBox IsChecked="{Binding IsOn}" Tapped="OnCheckBoxTapped">
+                      <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Flag}" Classes="mono caption" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </CheckBox>
+                    <!-- Tone carries meaning: amber costs serious scan time, rose leaves the machine. -->
+                    <TextBlock Text="{Binding Cost}" Classes="caption" TextWrapping="Wrap" Margin="28,0,0,0"
+                               Classes.slowCost="{Binding IsSlow}" Classes.offHostCost="{Binding IsOffHost}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+
   <!-- Padding leaves room for the 2px hover lift + card border; without it the first card's top
        edge is clipped by the ScrollViewer's own bounds the moment it lifts or is selected. -->
   <ScrollViewer Padding="2,6,8,6">
@@ -28,142 +81,55 @@
           <TextBlock Text="LAB MODULES" Classes="microLabel" Foreground="{StaticResource AccentCyanBrush}" />
           <TextBlock Text="Deep analysis — slower, and only available in Lab Mode." Classes="caption" TextWrapping="Wrap" />
         </StackPanel>
-        <ItemsControl ItemsSource="{Binding LabModules}">
+        <ItemsControl ItemsSource="{Binding LabModules}" ItemTemplate="{StaticResource ModuleCard}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <StackPanel Spacing="10" />
             </ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate>
-              <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsEnabled}"
-                      Padding="18,14" Cursor="Hand" Tapped="OnModuleCardTapped">
-                <Grid ColumnDefinitions="*,Auto">
-                  <StackPanel Grid.Column="0" Spacing="4">
-                    <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
-                    <TextBlock Text="{Binding Id}" Classes="mono caption" />
-                    <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" />
-                  </StackPanel>
-                  <CheckBox Grid.Column="1" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center"
-                             HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
-                </Grid>
-              </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
         </ItemsControl>
       </StackPanel>
 
       <StackPanel Spacing="8">
         <TextBlock Text="{Binding LiveSectionHeading}" Classes="microLabel" />
-        <ItemsControl ItemsSource="{Binding LiveModules}">
+        <ItemsControl ItemsSource="{Binding LiveModules}" ItemTemplate="{StaticResource ModuleCard}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <StackPanel Spacing="10" />
             </ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate>
-              <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsEnabled}"
-                      Padding="18,14" Cursor="Hand" Tapped="OnModuleCardTapped">
-                <Grid ColumnDefinitions="*,Auto">
-                  <StackPanel Grid.Column="0" Spacing="4">
-                    <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
-                    <TextBlock Text="{Binding Id}" Classes="mono caption" />
-                    <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" />
-                  </StackPanel>
-                  <CheckBox Grid.Column="1" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center"
-                             HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
-                </Grid>
-              </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
         </ItemsControl>
       </StackPanel>
 
-      <!-- Optional extras get the SAME hoverGlow + whole-card tap treatment as the module rows
-           above — previously these were the one place in the app where you had to hit the
-           checkbox exactly. Tag names which flag OnOptionCardTapped should flip. -->
-      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding CaptureRam}"
-              Padding="18,14" Cursor="Hand" Tag="ram" Tapped="OnOptionCardTapped">
-        <StackPanel Spacing="6">
-          <CheckBox Content="Capture memory (RAM)" IsChecked="{Binding CaptureRam}" Tapped="OnCheckBoxTapped" />
-          <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="Saves a copy of what the computer is holding in memory right now — running programs, open files, and passwords that vanish the moment it powers down. Produces a very large file and is saved only to your report folder. On Mac, a full memory image is not possible, so live system activity is recorded instead. Off unless you tick it." />
-        </StackPanel>
-      </Border>
+      <!-- The nine option cards that used to sit here are gone: each now renders inside the module
+           it belongs to (ModuleSelectionViewModel.OptionsFor). They were a global list an operator
+           had to map back to a module themselves, and it listed every flag whether or not the
+           module that reads it was even enabled. The saved-search-index card below stays standalone
+           because it is not a plain checkbox — it carries a key choice and a passphrase field. -->
 
-      <!-- Not Lab-gated, same posture as the RAM card above: a disclosure decision, not heavy analysis. -->
-      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding WifiPasswords}"
-              Padding="18,14" Cursor="Hand" Tag="wifi" Tapped="OnOptionCardTapped">
-        <StackPanel Spacing="6">
-          <CheckBox Content="Read saved Wi-Fi passwords" IsChecked="{Binding WifiPasswords}" Tapped="OnCheckBoxTapped" />
+      <!-- The only two settings that belong to no single module, so the only two outside a module
+           row. Blank means "leave it alone" — a limit nobody set should never look like one that was
+           applied and honoured. -->
+      <Border Classes="glassCard" Padding="18,14">
+        <StackPanel Spacing="10">
+          <TextBlock Text="SCAN LIMITS" Classes="microLabel" />
+          <WrapPanel Orientation="Horizontal">
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,28,6" VerticalAlignment="Center">
+              <TextBlock Text="Only activity from the last" Classes="body" VerticalAlignment="Center" />
+              <TextBox Text="{Binding StaleAfterDays}" Watermark="all" Width="72" Classes="mono" />
+              <TextBlock Text="days" Classes="body" VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6" VerticalAlignment="Center">
+              <TextBlock Text="Cap each table at" Classes="body" VerticalAlignment="Center" />
+              <TextBox Text="{Binding ReportFactCap}" Watermark="default" Width="90" Classes="mono" />
+              <TextBlock Text="rows" Classes="body" VerticalAlignment="Center" />
+            </StackPanel>
+          </WrapPanel>
           <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="Reads the wireless passwords this computer has stored, in readable form, and puts them in the report. Network names, security type and when each was last joined are always collected — this adds the passwords themselves. Needs administrator rights. Off unless you tick it." />
-        </StackPanel>
-      </Border>
-
-      <!-- Not Lab-gated, same posture as the RAM card above. -->
-      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding RecoverFileVaultSnapshots}"
-              Padding="18,14" Cursor="Hand" Tag="filevault" Tapped="OnOptionCardTapped">
-        <StackPanel Spacing="6">
-          <CheckBox Content="Recover deleted files from an unlocked FileVault Mac" IsChecked="{Binding RecoverFileVaultSnapshots}" Tapped="OnCheckBoxTapped" />
-          <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="Mounts a local Time Machine snapshot read-only to look for files deleted since it was taken, but only if the faster method above found nothing. This briefly adds one mount entry to the machine's mount table (removed automatically when done) — never writes to the disk itself. Off unless you tick it." />
-        </StackPanel>
-      </Border>
-
-      <!-- Lab-only opt-in flags — only reachable in Lab Mode. IsLabMode is set by
-           MainWindowViewModel from TemplateSelectorViewModel.IsLabMode right before ApplyTemplate
-           runs; SetLabMode also zeroes these four the moment mode flips back to Live, so hiding
-           the checkbox isn't the only guard — the underlying value can't survive the switch either
-           (closes the gap a Live-mode run smuggling a Lab-only flag through would otherwise be). -->
-      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding ContentExtraction}"
-              Padding="18,14" Cursor="Hand" Tag="content" Tapped="OnOptionCardTapped"
-              IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
-        <StackPanel Spacing="6">
-          <CheckBox Content="Read inside documents and images" IsChecked="{Binding ContentExtraction}" Tapped="OnCheckBoxTapped" />
-          <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="Opens documents, PDFs and pictures to pull out the text inside them, so their contents become searchable. Considerably slower — intended for lab work, not the scene." />
-        </StackPanel>
-      </Border>
-
-      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding CarveUnallocated}"
-              Padding="18,14" Cursor="Hand" Tag="carve" Tapped="OnOptionCardTapped"
-              IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
-        <StackPanel Spacing="6">
-          <CheckBox Content="Recover deleted files from free space" IsChecked="{Binding CarveUnallocated}" Tapped="OnCheckBoxTapped" />
-          <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="Searches the parts of the disk marked as empty for files that were deleted but not yet overwritten. The slowest option here — intended for lab work, not the scene." />
-        </StackPanel>
-      </Border>
-
-      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding EncryptionFileTriage}"
-              Padding="18,14" Cursor="Hand" Tag="encryption" Tapped="OnOptionCardTapped"
-              IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
-        <StackPanel Spacing="6">
-          <CheckBox Content="Find encrypted files and drives" IsChecked="{Binding EncryptionFileTriage}" Tapped="OnCheckBoxTapped" />
-          <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="Flags locked drives, encrypted containers and password-protected files so you know what will need a key before you seize it." />
-        </StackPanel>
-      </Border>
-
-      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding HashAll}"
-              IsVisible="{Binding IsLabMode}"
-              Padding="18,14" Cursor="Hand" Tag="hashall" Tapped="OnOptionCardTapped">
-        <StackPanel Spacing="6">
-          <CheckBox Content="Fingerprint every file, whatever its size" IsChecked="{Binding HashAll}" Tapped="OnCheckBoxTapped" />
-          <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="Normally files above 500 MB are too big to fingerprint quickly and are skipped, and the Downloads/Desktop/removable-media sweep is only checked against lists that record file sizes. This removes both limits, so large files and every known-bad list are included. Noticeably slower. Off unless you tick it." />
-        </StackPanel>
-      </Border>
-
-      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding BitlockerRecoveryKey}"
-              Padding="18,14" Cursor="Hand" Tag="bitlocker" Tapped="OnOptionCardTapped"
-              IsVisible="{Binding IsLabMode}" IsEnabled="{Binding IsLabMode}">
-        <StackPanel Spacing="6">
-          <CheckBox Content="Search for BitLocker recovery keys" IsChecked="{Binding BitlockerRecoveryKey}" Tapped="OnCheckBoxTapped" />
-          <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="Looks for saved BitLocker recovery keys that would unlock a locked Windows drive. Windows only — it is simply skipped on Mac and Linux." />
+                     Text="Older activity is never deleted — it moves behind the report's &quot;show hidden&quot; toggle and stays in the data file in full." />
+          <TextBlock Text="{Binding LimitsError}" Classes="caption"
+                     Foreground="{StaticResource HighRoseBrush}" TextWrapping="Wrap"
+                     IsVisible="{Binding HasLimitsError}" />
         </StackPanel>
       </Border>
 

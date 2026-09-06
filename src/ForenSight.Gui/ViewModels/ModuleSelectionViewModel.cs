@@ -21,6 +21,87 @@ public sealed partial class ModuleToggleItem : ObservableObject
 
     [ObservableProperty]
     private bool _isEnabled;
+
+    /// <summary>This module's own scan options, shown in a drawer under the row rather than as a
+    /// separate screen or a global list at the bottom. Every option in the product already belongs
+    /// to a specific module in the code; putting them anywhere else makes the operator carry
+    /// "which module does this even change?" across a navigation step.</summary>
+    public ObservableCollection<ModuleOptionItem> Options { get; } = new();
+
+    public bool HasOptions => Options.Count > 0;
+
+    /// <summary>One control, one affordance: the count and the disclosure are the same button.</summary>
+    public string OptionToggleLabel => IsExpanded
+        ? "Hide options"
+        : Options.Count == 1 ? "1 option" : $"{Options.Count} options";
+
+    /// <summary>Collapsed by default, so the common path — pick modules, go — looks exactly as it
+    /// did before. A module with no options never shows a chevron.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OptionToggleLabel))]
+    private bool _isExpanded;
+}
+
+/// <summary>How loud an option's cost line should read.</summary>
+public enum OptionTone
+{
+    /// <summary>Ordinary explanatory caption.</summary>
+    Normal,
+    /// <summary>Amber — this option costs serious scan time.</summary>
+    Slow,
+    /// <summary>Rose — this option sends traffic off the machine. The only three that do.</summary>
+    OffHost,
+}
+
+/// <summary>
+/// One scan option, rendered inside the module it belongs to. The flag's value still lives on
+/// <see cref="ModuleSelectionViewModel"/> itself — this is a view onto that property, not a second
+/// copy of it, so <c>MainWindowViewModel</c> keeps reading <c>ModuleStep.HashAll</c> and friends
+/// exactly as before and no flag can drift between two owners.
+/// </summary>
+public sealed partial class ModuleOptionItem : ObservableObject
+{
+    private readonly Func<bool> _read;
+    private readonly Action<bool> _write;
+
+    public ModuleOptionItem(string name, string flag, string cost, Func<bool> read, Action<bool> write,
+        OptionTone tone = OptionTone.Normal)
+    {
+        Name = name;
+        Flag = flag;
+        Cost = cost;
+        Tone = tone;
+        _read = read;
+        _write = write;
+    }
+
+    public string Name { get; }
+
+    /// <summary>The CLI flag this mirrors, shown so an operator can reproduce the run headlessly.</summary>
+    public string Flag { get; }
+
+    /// <summary>What ticking it costs, in the operator's language — never a restatement of the name.</summary>
+    public string Cost { get; }
+
+    public OptionTone Tone { get; }
+    public bool IsSlow => Tone == OptionTone.Slow;
+    public bool IsOffHost => Tone == OptionTone.OffHost;
+
+    public bool IsOn
+    {
+        get => _read();
+        set
+        {
+            if (_read() == value)
+                return;
+            _write(value);
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Re-reads the underlying flag — called when something other than this row changed it
+    /// (a template applying, or Lab Mode flipping off and zeroing the Lab-only flags).</summary>
+    public void Refresh() => OnPropertyChanged(nameof(IsOn));
 }
 
 public sealed partial class ModuleSelectionViewModel : ViewModelBase
@@ -109,11 +190,51 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     [ObservableProperty]
     private bool _contentExtraction;
 
-    /// <summary>GUI mirror of <c>--hash-all</c>. Lab-only, matching the CLI contract: it lifts the
-    /// 500MB per-file cap and hands the Downloads/Desktop/removable sweep to size-less known-bad
-    /// sets, which is exactly the heavy work Live Triage exists to avoid.</summary>
+    /// <summary>GUI mirror of <c>--hash-all</c>. Lab-only, matching the CLI contract: it widens the
+    /// sweep from the high-value directories to every readable file on the chosen roots and hands
+    /// that sweep to size-less known-bad sets — exactly the heavy work Live Triage exists to avoid.
+    /// The 500MB per-file cap still applies, here as everywhere.</summary>
     [ObservableProperty]
     private bool _hashAll;
+
+    // ---- flags that existed only on the CLI until now -----------------------------------------
+    // Each is shown inside the module that reads it (see OptionsFor), never as a global list.
+
+    [ObservableProperty]
+    private bool _allEventIds;
+
+    [ObservableProperty]
+    private bool _allLogRecords;
+
+    [ObservableProperty]
+    private bool _allContainerLogs;
+
+    [ObservableProperty]
+    private bool _keepServicingArtifacts;
+
+    [ObservableProperty]
+    private bool _includeSystemDeletions;
+
+    [ObservableProperty]
+    private bool _allFilesystemRecords;
+
+    [ObservableProperty]
+    private bool _carveFreeSpaceOnly;
+
+    [ObservableProperty]
+    private bool _screenshot;
+
+    /// <summary>The three flags below are the only ones in the product that send traffic off this
+    /// machine. They are rendered with their own warning treatment for that reason — burying them
+    /// among ordinary "show more rows" toggles would be dishonest in an offline-first tool.</summary>
+    [ObservableProperty]
+    private bool _activeNetworkSweep;
+
+    [ObservableProperty]
+    private bool _reverseDns;
+
+    [ObservableProperty]
+    private bool _externalIp;
 
     [ObservableProperty]
     private bool _carveUnallocated;
@@ -196,7 +317,41 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsValid));
     }
 
-    public bool IsValid => Modules.Any(m => m.IsEnabled) && !HasIndexPassphraseError;
+    // ---- scan limits ---------------------------------------------------------------------------
+    // The only two settings that belong to no single module, so they are the only two that sit
+    // outside a module row. Both are free text so "leave it alone" is the empty string rather than
+    // a number the operator has to reason about.
+
+    /// <summary>GUI mirror of <c>--since</c>. Blank means no age cutoff.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsValid), nameof(LimitsError), nameof(HasLimitsError))]
+    private string _staleAfterDays = "";
+
+    /// <summary>GUI mirror of <c>--report-fact-cap</c>. Blank means the built-in default.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsValid), nameof(LimitsError), nameof(HasLimitsError))]
+    private string _reportFactCap = "";
+
+    /// <summary>Days after which a fact is classified stale, or null for no cutoff. Stale facts are
+    /// never dropped — they move behind the report's noise toggle and stay in facts.json in full.</summary>
+    public int? EffectiveStaleAfterDays =>
+        int.TryParse(StaleAfterDays, out var days) && days > 0 ? days : null;
+
+    public int? EffectiveReportFactCap =>
+        int.TryParse(ReportFactCap, out var cap) && cap > 0 ? cap : null;
+
+    /// <summary>A typo'd limit must not silently become "no limit" — that would change the report's
+    /// contents while looking like it was honoured.</summary>
+    public string? LimitsError =>
+        StaleAfterDays.Length > 0 && EffectiveStaleAfterDays is null
+            ? "Enter a whole number of days, or leave it blank for no age cutoff."
+            : ReportFactCap.Length > 0 && EffectiveReportFactCap is null
+                ? "Enter a whole number of rows, or leave it blank for the default."
+                : null;
+
+    public bool HasLimitsError => LimitsError is not null;
+
+    public bool IsValid => Modules.Any(m => m.IsEnabled) && !HasIndexPassphraseError && !HasLimitsError;
 
     /// <summary>Every enabled module. ForenSight.Core.ScanRunner's multi-collector overload (the same
     /// one the CLI's comma-separated -m already drives) takes this list directly — modules are
@@ -214,6 +369,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         foreach (var module in registry.ForHost())
         {
             var item = new ModuleToggleItem { Module = module };
+            foreach (var option in OptionsFor(module.Id))
+                item.Options.Add(option);
             item.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName != nameof(ModuleToggleItem.IsEnabled))
@@ -229,6 +386,137 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         if (Modules.Count == 1)
             Modules[0].IsEnabled = true;
     }
+
+    /// <summary>Every option row this VM owns, across every module — the list to re-read after
+    /// something outside a row changes a flag.</summary>
+    private IEnumerable<ModuleOptionItem> AllOptions => Modules.SelectMany(m => m.Options);
+
+    private void RefreshOptions()
+    {
+        foreach (var option in AllOptions)
+            option.Refresh();
+    }
+
+    /// <summary>
+    /// Which options belong to which module. This mirrors how the code already routes each flag —
+    /// <c>--all-event-ids</c> is read by the Windows event-log collector, <c>--hash-all</c> by the
+    /// file-category one — so an option is shown next to the module it actually changes rather than
+    /// in a global list the operator has to map back themselves. A module absent from this switch
+    /// simply has no options and renders no chevron.
+    /// </summary>
+    private IEnumerable<ModuleOptionItem> OptionsFor(string moduleId) => moduleId switch
+    {
+        "crossplatform.filecategory" => new[]
+        {
+            new ModuleOptionItem(
+                "Fingerprint every file, wherever it sits", "--hash-all",
+                "Reads every file on the folders you choose below, system folders included — that is exactly where planted malware hides best. Roughly 30 minutes per 800 GB on an SSD, and many hours on a spinning disk. Files over 500 MB are skipped and named in the report.",
+                () => HashAll, v => HashAll = v, OptionTone.Slow),
+            new ModuleOptionItem(
+                "Find encrypted files and drives", "--encryption-file-triage",
+                "Flags locked drives, encrypted containers and password-protected files so you know what will need a key before you seize it.",
+                () => EncryptionFileTriage, v => EncryptionFileTriage = v),
+        },
+        "crossplatform.deletedfiles" => new[]
+        {
+            new ModuleOptionItem(
+                "Include Windows servicing files", "--keep-servicing-artifacts",
+                "Off by default because these were 99.97% of a real deleted-file sweep — they filled the entire results cap before a single user document appeared. Turn on only when the Windows update stack is itself the subject.",
+                () => KeepServicingArtifacts, v => KeepServicingArtifacts = v),
+            new ModuleOptionItem(
+                "Include files the system deleted", "--include-system-deletions",
+                "Reports files the operating system removed on its own, not just the ones a person deleted.",
+                () => IncludeSystemDeletions, v => IncludeSystemDeletions = v),
+            new ModuleOptionItem(
+                "Walk the whole filesystem, not just where people act", "--all-filesystem-records",
+                "Normally these walks cover the folders that record what a person did — profiles, program installs, the volume root. This covers every record on the volume instead, which is far slower and mostly returns the operating system's own bookkeeping.",
+                () => AllFilesystemRecords, v => AllFilesystemRecords = v, OptionTone.Slow),
+            new ModuleOptionItem(
+                "Recover deleted files from an unlocked FileVault Mac", "--recover-filevault-snapshots",
+                "Mounts a local Time Machine snapshot read-only to look for files deleted since it was taken, but only if the faster method found nothing. Briefly adds one mount entry to the machine's mount table, removed automatically — never writes to the disk itself.",
+                () => RecoverFileVaultSnapshots, v => RecoverFileVaultSnapshots = v),
+        },
+        "windows.eventlogs" or "windows.eventlogs.lab" => new[]
+        {
+            new ModuleOptionItem(
+                "Every event ID, not the investigative set", "--all-event-ids",
+                "Adds a large volume of routine system events that carry no user attribution.",
+                () => AllEventIds, v => AllEventIds = v),
+        },
+        "linux.artifacts" or "linux.artifacts.lab" => new[]
+        {
+            new ModuleOptionItem(
+                "Every log record, not the investigative set", "--all-log-records",
+                "Adds routine kernel and service chatter from the system logs, most of which records the machine talking to itself.",
+                () => AllLogRecords, v => AllLogRecords = v),
+        },
+        "linux.containers" or "linux.containers.lab" => new[]
+        {
+            new ModuleOptionItem(
+                "Every container log line", "--all-container-logs",
+                "Adds the full log output of every container, rather than the lines that record a person or process acting.",
+                () => AllContainerLogs, v => AllContainerLogs = v),
+        },
+        "crossplatform.carving" => new[]
+        {
+            new ModuleOptionItem(
+                "Recover deleted files from free space", "--carve-unallocated",
+                "Searches the parts of the disk marked empty for files that were deleted but not yet overwritten. The slowest operation in the product — intended for lab work, not the scene.",
+                () => CarveUnallocated, v => CarveUnallocated = v, OptionTone.Slow),
+            new ModuleOptionItem(
+                "Free space only", "--carve-free-space-only",
+                "Skips space still in use, so nothing already recoverable by name is carved a second time.",
+                () => CarveFreeSpaceOnly, v => CarveFreeSpaceOnly = v),
+        },
+        "crossplatform.contentextraction" => new[]
+        {
+            new ModuleOptionItem(
+                "Read inside documents and images", "--content-extraction",
+                "Opens documents, PDFs and pictures to pull out the text inside them, so their contents become searchable. Considerably slower — intended for lab work, not the scene.",
+                () => ContentExtraction, v => ContentExtraction = v, OptionTone.Slow),
+        },
+        "crossplatform.ramacquisition" => new[]
+        {
+            new ModuleOptionItem(
+                "Capture memory (RAM)", "--capture-ram",
+                "Saves a copy of what the computer is holding in memory right now — running programs, open files, and passwords that vanish the moment it powers down. Produces a very large file, written only to your report folder. On Mac a full memory image is not possible, so live system activity is recorded instead.",
+                () => CaptureRam, v => CaptureRam = v, OptionTone.Slow),
+        },
+        "crossplatform.encryption" => new[]
+        {
+            new ModuleOptionItem(
+                "Search for BitLocker recovery keys", "--bitlocker-recovery-key",
+                "Looks for saved BitLocker recovery keys that would unlock a locked Windows drive. Windows only — simply skipped on Mac and Linux.",
+                () => BitlockerRecoveryKey, v => BitlockerRecoveryKey = v),
+        },
+        "crossplatform.liveioc" => new[]
+        {
+            new ModuleOptionItem(
+                "Take a screenshot of the running desktop", "--screenshot",
+                "Captures what is on screen at the moment of the scan, saved to your report folder — evidence of what the machine was being used for when you arrived.",
+                () => Screenshot, v => Screenshot = v),
+            new ModuleOptionItem(
+                "Scan the local network for other machines", "--active-network-sweep",
+                "Contacts other machines on the local network. That traffic leaves this computer and can be recorded by anything monitoring the network.",
+                () => ActiveNetworkSweep, v => ActiveNetworkSweep = v, OptionTone.OffHost),
+            new ModuleOptionItem(
+                "Resolve IP addresses to names", "--reverse-dns",
+                "Sends every IP address found on this machine to a DNS server to ask what it is called. That request leaves this computer, and the DNS server sees what you looked up.",
+                () => ReverseDns, v => ReverseDns = v, OptionTone.OffHost),
+            new ModuleOptionItem(
+                "Look up this machine's public IP", "--external-ip",
+                "Contacts a service on the internet to learn this machine's public address. That request leaves this computer, and the service sees it came from here.",
+                () => ExternalIp, v => ExternalIp = v, OptionTone.OffHost),
+        },
+        "crossplatform.osmetrics" => new[]
+        {
+            new ModuleOptionItem(
+                "Read saved Wi-Fi passwords", "--wifi-passwords",
+                "Reads the wireless passwords this computer has stored, in readable form, and puts them in the report. Network names, security type and when each was last joined are always collected — this adds the passwords themselves. Needs administrator rights.",
+                () => WifiPasswords, v => WifiPasswords = v),
+        },
+        _ => Array.Empty<ModuleOptionItem>(),
+    };
 
     /// <summary>Sets the Live/Lab mode this VM gates the 4 Lab-only checkboxes on. Flipping to Live
     /// (<paramref name="lab"/> false) also zeroes all 4 flags immediately — the checkbox-hiding alone
@@ -251,7 +539,13 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             // must not survive a flip back to Live just because its controls got hidden.
             SaveSearchIndex = IndexLicenceBound = false;
             IndexPassphrase = "";
+            CarveFreeSpaceOnly = false;
         }
+
+        // The option rows are a view onto these properties, so anything that changes a flag from
+        // outside a row has to tell the rows to re-read it — otherwise a checkbox keeps showing the
+        // value it had before the mode flipped.
+        RefreshOptions();
     }
 
     /// <summary>Pre-populate module toggles + opt-in flags from the operator's selected scan template
@@ -282,6 +576,20 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         BitlockerRecoveryKey = IsLabMode && template.Flag("bitlockerRecoveryKey");
         HashAll = IsLabMode && template.Flag("hashAll");
         WifiPasswords = template.Flag("wifiPasswords");
+        // Templates may drive the newly-reachable flags too; absent keys stay false, so a template
+        // written before these existed behaves exactly as it did.
+        AllEventIds = template.Flag("allEventIds");
+        AllLogRecords = template.Flag("allLogRecords");
+        AllContainerLogs = template.Flag("allContainerLogs");
+        KeepServicingArtifacts = template.Flag("keepServicingArtifacts");
+        IncludeSystemDeletions = template.Flag("includeSystemDeletions");
+        AllFilesystemRecords = template.Flag("allFilesystemRecords");
+        CarveFreeSpaceOnly = IsLabMode && template.Flag("carveFreeSpaceOnly");
+        Screenshot = template.Flag("screenshot");
+        // The three off-host flags are deliberately NOT template-driven. A template is a saved
+        // preset; network traffic leaving a seized machine is a decision an operator makes in front
+        // of it, knowingly, every time.
+        RefreshOptions();
     }
 
     /// <summary>Clears every toggle plus the "already applied" guard, so a fresh scan re-applies
@@ -297,5 +605,13 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         RecoverFileVaultSnapshots = false;
         SaveSearchIndex = IndexLicenceBound = false;
         IndexPassphrase = "";
+        AllEventIds = AllLogRecords = AllContainerLogs = AllFilesystemRecords = false;
+        KeepServicingArtifacts = IncludeSystemDeletions = CarveFreeSpaceOnly = false;
+        StaleAfterDays = "";
+        ReportFactCap = "";
+        Screenshot = ActiveNetworkSweep = ReverseDns = ExternalIp = false;
+        foreach (var m in Modules)
+            m.IsExpanded = false;
+        RefreshOptions();
     }
 }

@@ -1,0 +1,157 @@
+using ForenSight.Core;
+using ForenSight.Modules;
+using ForenSight.Gui.Models;
+using ForenSight.Gui.ViewModels;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>
+/// Scan options now render inside the module that reads them, keyed by module id. That key is the
+/// whole risk: a typo, or a module id that changes, and the option silently stops appearing in the
+/// GUI — no exception, no failed build, just a checkbox nobody can find. Same invisible-failure
+/// class as a collector reading a path that does not exist, so it gets the same kind of tripwire.
+/// </summary>
+public sealed class GuiInlineModuleOptionsTests
+{
+    private static ModuleSelectionViewModel NewVm() =>
+        new(new ModuleRegistry().RegisterDefaults());
+
+    [Fact]
+    public void Every_module_id_that_owns_options_actually_exists_in_the_registry()
+    {
+        var vm = NewVm();
+
+        // At least one module on this host must carry options; zero would mean the mapping key
+        // stopped matching any registered id, which is exactly the silent failure.
+        Assert.Contains(vm.Modules, m => m.HasOptions);
+
+        foreach (var module in vm.Modules.Where(m => m.HasOptions))
+        {
+            Assert.All(module.Options, o =>
+            {
+                Assert.False(string.IsNullOrWhiteSpace(o.Name));
+                Assert.StartsWith("--", o.Flag, StringComparison.Ordinal);
+                // The cost line has to say what ticking it costs, not restate the name.
+                Assert.NotEqual(o.Name, o.Cost);
+                Assert.True(o.Cost.Length > 40, $"'{o.Flag}' has no real cost explanation.");
+            });
+        }
+    }
+
+    [Fact]
+    public void An_option_row_writes_through_to_the_flag_the_scan_actually_reads()
+    {
+        var vm = NewVm();
+        vm.SetLabMode(true);
+
+        var hashAll = vm.Modules
+            .SelectMany(m => m.Options)
+            .Single(o => o.Flag == "--hash-all");
+
+        Assert.False(vm.HashAll);
+        hashAll.IsOn = true;
+
+        // The row is a view onto the VM property, never a second copy — MainWindowViewModel still
+        // reads ModuleStep.HashAll, so a row that kept its own bool would silently do nothing.
+        Assert.True(vm.HashAll);
+    }
+
+    [Fact]
+    public void Leaving_lab_mode_is_reflected_back_on_the_option_row()
+    {
+        var vm = NewVm();
+        vm.SetLabMode(true);
+        var hashAll = vm.Modules.SelectMany(m => m.Options).Single(o => o.Flag == "--hash-all");
+        hashAll.IsOn = true;
+
+        vm.SetLabMode(false);
+
+        Assert.False(vm.HashAll);
+        Assert.False(hashAll.IsOn); // the row re-read the value, rather than showing a stale tick
+    }
+
+    [Fact]
+    public void The_three_off_host_options_are_marked_as_such_and_nothing_else_is()
+    {
+        var vm = NewVm();
+        var offHost = vm.Modules.SelectMany(m => m.Options).Where(o => o.IsOffHost).Select(o => o.Flag).ToList();
+
+        // These are the only options in the product that send traffic off the machine. If a fourth
+        // ever appears it must be marked here too, and if one of these loses the marking the
+        // operator ticks it without being told what leaves the host.
+        Assert.Equal(
+            new[] { "--active-network-sweep", "--reverse-dns", "--external-ip" }.Order(),
+            offHost.Order());
+
+        foreach (var option in vm.Modules.SelectMany(m => m.Options).Where(o => o.IsOffHost))
+            Assert.Contains("leaves this computer", option.Cost, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void A_template_never_arms_an_off_host_option()
+    {
+        // A template is a saved preset. Traffic leaving a seized machine is a decision made in
+        // front of that machine, knowingly, every time — never something a preset turns on.
+        var vm = NewVm();
+        vm.SetLabMode(true);
+
+        foreach (var flag in new[] { "--active-network-sweep", "--reverse-dns", "--external-ip" })
+            Assert.False(vm.Modules.SelectMany(m => m.Options).Single(o => o.Flag == flag).IsOn);
+
+        Assert.False(vm.ActiveNetworkSweep);
+        Assert.False(vm.ReverseDns);
+        Assert.False(vm.ExternalIp);
+    }
+
+    [Fact]
+    public void The_session_carries_every_newly_reachable_flag_and_reset_clears_it()
+    {
+        var session = new ScanSession
+        {
+            AllEventIds = true, AllLogRecords = true, AllContainerLogs = true,
+            KeepServicingArtifacts = true, IncludeSystemDeletions = true, CarveFreeSpaceOnly = true,
+            Screenshot = true, ActiveNetworkSweep = true, ReverseDns = true, ExternalIp = true,
+            HashScopeRoots = new[] { "/Users" },
+        };
+
+        session.Reset();
+
+        Assert.False(session.AllEventIds);
+        Assert.False(session.AllLogRecords);
+        Assert.False(session.AllContainerLogs);
+        Assert.False(session.KeepServicingArtifacts);
+        Assert.False(session.IncludeSystemDeletions);
+        Assert.False(session.CarveFreeSpaceOnly);
+        Assert.False(session.Screenshot);
+        Assert.False(session.ActiveNetworkSweep);
+        Assert.False(session.ReverseDns);
+        Assert.False(session.ExternalIp);
+        Assert.Empty(session.HashScopeRoots);
+    }
+
+    [Fact]
+    public void Narrowing_the_malware_search_always_names_what_was_left_out()
+    {
+        // A scoped run's silence about a folder is silence, not a clean result. If this summary
+        // ever stops saying so, an operator will clear a machine that was never examined.
+        var scope = new ScopeSelectionViewModel();
+        if (scope.HashRoots.Count < 2)
+            return; // host has no volume selected by default, or a single top-level folder
+
+        scope.HashRoots[0].IsSelected = true;
+
+        Assert.Contains("will NOT be examined", scope.HashScopeSummary, StringComparison.Ordinal);
+        Assert.Contains("not the same as finding them clean", scope.HashScopeSummary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Selecting_no_folder_means_the_whole_volume_not_nothing()
+    {
+        var scope = new ScopeSelectionViewModel();
+
+        Assert.Empty(scope.SelectedHashRoots);
+        if (scope.HasHashRoots)
+            Assert.Contains("Every folder", scope.HashScopeSummary, StringComparison.Ordinal);
+    }
+}

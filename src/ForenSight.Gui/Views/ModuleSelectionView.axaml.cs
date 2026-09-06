@@ -16,25 +16,22 @@ public partial class ModuleSelectionView : UserControl
             item.IsEnabled = !item.IsEnabled;
     }
 
-    // The optional-extras cards bind flags on the VM itself rather than a per-row item, so the
-    // card's Tag names which one to flip — one handler instead of five near-identical ones.
+    // Opens/closes a module's own option drawer. Deliberately does NOT enable the module: an
+    // operator reading what an option costs before deciding is a different act from turning the
+    // module on, and conflating them would arm modules by curiosity.
+    private void OnOptionsToggleClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ModuleToggleItem item })
+            item.IsExpanded = !item.IsExpanded;
+        e.Handled = true;
+    }
+
+    // The saved-search-index card is the one option that isn't a plain checkbox — it carries a key
+    // choice and a passphrase field, so it stays a standalone card with its own tap target.
     private void OnOptionCardTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is not Border border || DataContext is not ModuleSelectionViewModel vm)
-            return;
-
-        switch (border.Tag as string)
-        {
-            case "ram": vm.CaptureRam = !vm.CaptureRam; break;
-            case "filevault": vm.RecoverFileVaultSnapshots = !vm.RecoverFileVaultSnapshots; break;
-            case "content": vm.ContentExtraction = !vm.ContentExtraction; break;
-            case "carve": vm.CarveUnallocated = !vm.CarveUnallocated; break;
-            case "encryption": vm.EncryptionFileTriage = !vm.EncryptionFileTriage; break;
-            case "bitlocker": vm.BitlockerRecoveryKey = !vm.BitlockerRecoveryKey; break;
-            case "wifi": vm.WifiPasswords = !vm.WifiPasswords; break;
-            case "hashall": vm.HashAll = !vm.HashAll; break;
-            case "index": vm.SaveSearchIndex = !vm.SaveSearchIndex; break;
-        }
+        if (sender is Border { Tag: "index" } && DataContext is ModuleSelectionViewModel vm)
+            vm.SaveSearchIndex = !vm.SaveSearchIndex;
     }
 
     // A tap on the CheckBox itself already toggled IsEnabled via its own two-way IsChecked binding —

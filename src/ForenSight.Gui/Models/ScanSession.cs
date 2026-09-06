@@ -114,6 +114,36 @@ public sealed class ScanSession
     /// <summary>GUI mirror of <c>--recover-filevault-snapshots</c> (Gateway #11 amendment).</summary>
     public bool RecoverFileVaultSnapshots { get; set; }
 
+    // ---- flags the GUI could not reach until the per-module options drawer existed -------------
+    // The comment above explains why the three network opt-ins were withheld: a GUI scan had to
+    // emit nothing onto the network. They are carried now, but ONLY because the operator has to
+    // tick them next to a plain statement of what leaves the machine — the default is still off,
+    // and the withholding-by-omission was itself a problem (an operator could not turn them on at
+    // all, and nothing said why).
+    public bool AllEventIds { get; set; }
+    public bool AllLogRecords { get; set; }
+    public bool AllContainerLogs { get; set; }
+    public bool KeepServicingArtifacts { get; set; }
+    public bool IncludeSystemDeletions { get; set; }
+    public bool AllFilesystemRecords { get; set; }
+    public bool CarveFreeSpaceOnly { get; set; }
+
+    /// <summary>Days after which a fact is classified stale (GUI mirror of <c>--since</c>), or null
+    /// for no cutoff. Stale facts are hidden behind the report's noise toggle, never dropped.</summary>
+    public int? StaleAfterDays { get; set; }
+
+    /// <summary>Per-sub-artifact row cap for the report (<c>--report-fact-cap</c>), or null for the
+    /// built-in default.</summary>
+    public int? ReportFactCap { get; set; }
+    public bool Screenshot { get; set; }
+    public bool ActiveNetworkSweep { get; set; }
+    public bool ReverseDns { get; set; }
+    public bool ExternalIp { get; set; }
+
+    /// <summary>GUI mirror of <c>--hash-scope</c>: which roots the widened malware sweep may walk.
+    /// Empty means every fixed volume.</summary>
+    public IReadOnlyList<string> HashScopeRoots { get; set; } = Array.Empty<string>();
+
     /// <summary>Passphrase for a saved search index, or null for no passphrase-keyed index. The
     /// index lands in <see cref="OutputDirectory"/> beside report.html so the Search screen can
     /// open it from the folder the operator already has.</summary>
@@ -150,6 +180,20 @@ public sealed class ScanSession
         HashAll = false;
         WifiPasswords = false;
         RecoverFileVaultSnapshots = false;
+        AllEventIds = false;
+        AllLogRecords = false;
+        AllContainerLogs = false;
+        KeepServicingArtifacts = false;
+        IncludeSystemDeletions = false;
+        AllFilesystemRecords = false;
+        CarveFreeSpaceOnly = false;
+        StaleAfterDays = null;
+        ReportFactCap = null;
+        Screenshot = false;
+        ActiveNetworkSweep = false;
+        ReverseDns = false;
+        ExternalIp = false;
+        HashScopeRoots = Array.Empty<string>();
         IndexPassphrase = null;
         IndexLicenceBound = false;
         Result = null;

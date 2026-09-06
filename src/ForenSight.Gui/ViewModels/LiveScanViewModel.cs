@@ -340,7 +340,21 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     // GUI-run scan produced a report with no noise classification at all.
                     noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
                     hashAll: _session.HashAll,
+                    hashScopeRoots: _session.HashScopeRoots,
                     wifiPasswords: _session.WifiPasswords,
+                    allEventIds: _session.AllEventIds,
+                    allLogRecords: _session.AllLogRecords,
+                    allContainerLogs: _session.AllContainerLogs,
+                    keepServicingArtifacts: _session.KeepServicingArtifacts,
+                    includeSystemDeletions: _session.IncludeSystemDeletions,
+                    allFilesystemRecords: _session.AllFilesystemRecords,
+                    carveFreeSpaceOnly: _session.CarveFreeSpaceOnly,
+                    staleBefore: _session.StaleAfterDays is > 0 ? DateTimeOffset.UtcNow.AddDays(-_session.StaleAfterDays.Value) : null,
+                    reportFactCap: _session.ReportFactCap ?? ForenSight.Core.ReportBudget.DefaultPerSubArtifactCap,
+                    screenshot: _session.Screenshot,
+                    activeNetworkSweep: _session.ActiveNetworkSweep,
+                    reverseDns: _session.ReverseDns,
+                    externalIp: _session.ExternalIp,
                     templateId: _session.TemplateId),
                 token);
             _session.Result = result;

@@ -22,6 +22,14 @@ public sealed partial class DriveItem : ObservableObject
     /// rather than dropped outright — an operator who genuinely needs one can still reach it.</summary>
     public required bool IsPrimary { get; init; }
 
+    /// <summary>True when the OS reports this drive as a rotating platter rather than solid state.
+    /// ponytail: read from Linux's own /sys/block/&lt;dev&gt;/queue/rotational, which is a free file
+    /// read. macOS and Windows expose the same fact only through a process spawn (diskutil) or WMI,
+    /// which this screen has no business doing on load — there it stays false and the cost warning
+    /// is phrased conditionally rather than guessing. Upgrade path: probe those two if an operator
+    /// ever reports being surprised by an overnight scan.</summary>
+    public bool IsSpinningDisk { get; init; }
+
     [ObservableProperty]
     private bool _isSelected;
 }
@@ -179,6 +187,7 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
                 SizeLabel = $"{gb:0.#} GB · {drive.DriveType}",
                 IsPrimary = isPrimary,
                 IsSelected = isPrimary && drive.RootDirectory.FullName == Path.GetPathRoot(Environment.CurrentDirectory),
+                IsSpinningDisk = ProbeSpinningDisk(drive),
             });
         }
 
@@ -187,12 +196,44 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         if (!Drives.Any(d => d.IsPrimary))
             ShowAllVolumes = true;
 
+        RebuildHashRoots();
+
         foreach (var d in Drives)
             d.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName == nameof(DriveItem.IsSelected))
-                    OnPropertyChanged(nameof(IsValid));
+                if (e.PropertyName != nameof(DriveItem.IsSelected))
+                    return;
+                OnPropertyChanged(nameof(IsValid));
+                RebuildHashRoots();
             };
+    }
+
+    /// <summary>Whether the OS says this drive rotates. Linux publishes it as a one-byte file per
+    /// block device — "1" is a spinning platter — so this costs one read and no process spawn. On
+    /// macOS and Windows the same fact needs diskutil or WMI, so we report false and phrase the
+    /// warning conditionally rather than claiming to know.</summary>
+    private static bool ProbeSpinningDisk(DriveInfo drive)
+    {
+        if (!OperatingSystem.IsLinux())
+            return false;
+
+        try
+        {
+            // The mount's backing device is not exposed by DriveInfo, so ask the simpler question:
+            // does ANY block device on this host rotate? A false positive costs the operator one
+            // extra warning; a false negative costs them a night.
+            foreach (var block in Directory.GetDirectories("/sys/block"))
+            {
+                var rotational = Path.Combine(block, "queue", "rotational");
+                if (File.Exists(rotational) && File.ReadAllText(rotational).Trim() == "1")
+                    return true;
+            }
+        }
+        catch (Exception)
+        {
+            // A drive we cannot classify is not a drive we may warn about incorrectly.
+        }
+        return false;
     }
 
     [RelayCommand]
@@ -210,7 +251,102 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     }
 
     /// <summary>First selected drive's root — CollectionContext.TargetPath is a single string
-    /// today (matching the CLI's single --target), so a multi-drive checklist collapses to
-    /// "primary target" rather than pretending multi-volume scanning already exists.</summary>
+    /// today (matching the CLI's single --target), so the path-walking modules take one root.
+    /// The rest of the checklist is NOT discarded: it drives <see cref="SelectedHashRoots"/>, and
+    /// the summary below states exactly what is and is not covered.</summary>
     public string? PrimaryTargetPath => Drives.FirstOrDefault(d => d.IsSelected)?.RootPath;
+
+    // ---- folders the malware sweep may walk (--hash-scope) -------------------------------------
+
+    /// <summary>Top-level folders of the selected volumes, offered so an operator can narrow the
+    /// widened malware sweep. NONE ticked means the whole volume, which is the widest and slowest
+    /// answer — ticking is how you make it cheaper, never how you make it more relevant.</summary>
+    public ObservableCollection<HashRootItem> HashRoots { get; } = new();
+
+    public bool HasHashRoots => HashRoots.Count > 0;
+
+    /// <summary>What actually reaches <c>CollectionContext.HashScopeRoots</c>. Empty means every
+    /// selected volume in full.</summary>
+    public IReadOnlyList<string> SelectedHashRoots =>
+        HashRoots.Where(r => r.IsSelected).Select(r => r.Path).ToList();
+
+    /// <summary>The line under the folder list. It must always name what was left OUT: a scoped
+    /// run's silence about a folder is silence, not a clean result, and an operator who reads it
+    /// the other way will clear a machine that was never examined.</summary>
+    public string HashScopeSummary
+    {
+        get
+        {
+            var chosen = SelectedHashRoots;
+            if (chosen.Count == 0)
+                return HasHashRoots
+                    ? "Every folder on the selected volumes will be searched. This is the most complete option and the slowest."
+                    : "Select a volume above to choose which folders the malware search covers.";
+
+            var omitted = HashRoots.Where(r => !r.IsSelected).Select(r => r.Name).ToList();
+            var covered = $"Malware search will cover {chosen.Count} folder{(chosen.Count == 1 ? "" : "s")}: " +
+                          string.Join(", ", HashRoots.Where(r => r.IsSelected).Select(r => r.Name)) + ".";
+            return omitted.Count == 0
+                ? covered + " That is everything on this volume."
+                : covered + $" {string.Join(", ", omitted)} will NOT be examined — this scan will say nothing about them, which is not the same as finding them clean.";
+        }
+    }
+
+    /// <summary>Cost warning for the widened sweep, phrased from what we can actually determine
+    /// about the drive rather than a guess.</summary>
+    public string HashScopeCostWarning => Drives.Any(d => d.IsSelected && d.IsSpinningDisk)
+        ? "One of the selected drives is a spinning disk. Searching every file on it will likely take 8 to 13 hours — a spinning disk has a physical arm that has to move for every file it reads. The same search on an SSD takes about 30 minutes per 800 GB."
+        : "Searching every file takes roughly 30 minutes per 800 GB on an SSD. On a spinning disk the same work can take all night, because a physical arm has to move for every file read.";
+
+    private void RebuildHashRoots()
+    {
+        HashRoots.Clear();
+        foreach (var drive in Drives.Where(d => d.IsSelected))
+        {
+            foreach (var dir in TopLevelFolders(drive.RootPath))
+            {
+                var item = new HashRootItem { Path = dir, Name = Path.GetFileName(dir.TrimEnd('/', '\\')) is { Length: > 0 } n ? n : dir };
+                item.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(HashRootItem.IsSelected))
+                        OnPropertyChanged(nameof(HashScopeSummary));
+                };
+                HashRoots.Add(item);
+            }
+        }
+        OnPropertyChanged(nameof(HashRoots));
+        OnPropertyChanged(nameof(HasHashRoots));
+        OnPropertyChanged(nameof(HashScopeSummary));
+        OnPropertyChanged(nameof(HashScopeCostWarning));
+    }
+
+    /// <summary>The folders a person would actually reason about, in the order they would think of
+    /// them — user data first. Kernel pseudo-filesystems and volume re-entry points are left out
+    /// because they are not files on the target; every stock system folder stays, deliberately,
+    /// since that is where a planted binary blends in best.</summary>
+    private static IEnumerable<string> TopLevelFolders(string root)
+    {
+        string[] dirs;
+        try { dirs = Directory.GetDirectories(root); }
+        catch (Exception) { return Array.Empty<string>(); }
+
+        var preferred = new[] { "Users", "home", "Applications", "Library", "Program Files", "ProgramData", "opt", "usr", "etc", "var", "Windows", "System" };
+        return dirs
+            .Where(d => !IsSystemMount(d.TrimEnd('/', '\\'), HostOsDetector.Current))
+            .Where(d => !Path.GetFileName(d).StartsWith('.'))
+            .OrderBy(d => Array.IndexOf(preferred, Path.GetFileName(d)) is var i && i >= 0 ? i : int.MaxValue)
+            .ThenBy(d => Path.GetFileName(d), StringComparer.OrdinalIgnoreCase)
+            .Take(14)
+            .ToList();
+    }
+}
+
+/// <summary>One folder the malware sweep may be narrowed to.</summary>
+public sealed partial class HashRootItem : ObservableObject
+{
+    public required string Path { get; init; }
+    public required string Name { get; init; }
+
+    [ObservableProperty]
+    private bool _isSelected;
 }

@@ -61,6 +61,37 @@
                 IsVisible="{Binding HasSecondaryVolumes}"
                 HorizontalAlignment="Left" />
       </StackPanel>
+
+      <!-- Narrowing the malware search. Ticking nothing here means the whole volume, which is the
+           complete and slow answer; ticking is how the operator buys time back, never how they make
+           the result more relevant. The summary line under it always names what was left OUT. -->
+      <StackPanel Spacing="10" IsVisible="{Binding HasHashRoots}">
+        <StackPanel Spacing="2">
+          <TextBlock Text="Folders to search for malware" Classes="cardHeading" />
+          <TextBlock Text="{Binding HashScopeCostWarning}" Classes="caption slowCost" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Border Classes="glassCard" Padding="14,12">
+          <StackPanel Spacing="10">
+            <ItemsControl ItemsSource="{Binding HashRoots}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:HashRootItem">
+                  <CheckBox IsChecked="{Binding IsSelected}" Margin="0,0,18,4">
+                    <TextBlock Text="{Binding Name}" Classes="mono" VerticalAlignment="Center" />
+                  </CheckBox>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Text="{Binding HashScopeSummary}" Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

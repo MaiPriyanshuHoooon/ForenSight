@@ -128,6 +128,32 @@
     <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
   </Style>
 
+  <!-- Cost lines on a module's own options. Tone is meaning, not decoration: amber = this costs
+       serious scan time; rose = this sends traffic off the machine. Severity colours stay reserved
+       for severity, so these two reuse the same tokens rather than inventing new ones. -->
+  <Style Selector="TextBlock.caption.slowCost">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+
+  <Style Selector="TextBlock.caption.offHostCost">
+    <Setter Property="Foreground" Value="{StaticResource HighRoseBrush}" />
+  </Style>
+
+  <!-- The pill on a module row that has options, and the chevron that opens them. -->
+  <Style Selector="Border.optionPill">
+    <Setter Property="Background" Value="#1A06B6D4" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="9,2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="Border.optionDrawer">
+    <Setter Property="Margin" Value="0,10,0,0" />
+    <Setter Property="Padding" Value="0,12,0,0" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderRestBrush}" />
+  </Style>
+
   <Style Selector="TextBlock.microLabel">
     <Setter Property="FontSize" Value="12" />
     <Setter Property="FontWeight" Value="Medium" />
