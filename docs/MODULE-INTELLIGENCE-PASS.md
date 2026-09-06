@@ -133,6 +133,33 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 
 ---
 
+### Phase 1 round one — system-noise pass, VERIFIED on the real host 2026-09-06
+
+Seven steps built per `docs/PLAN-SYSTEM-NOISE-FILTERING.md` §8, then re-measured on the real Ubuntu
+26.04 aarch64 host: **18,540 → 11,570 facts (−37.6%)**, visible 18,429 → 11,459, hidden unchanged at
+111. Survival gate passed with `lost: []` on the user-document set; every seeded attack artifact
+present and visible. Full account, including the two defects the premise checks caught before any
+code was written, in `docs/LINUX-VM-PROGRESS.md`.
+
+**Only ~1,600 of the ~7,000 removed rows were "noise" in the hide-it sense.** The rest was
+aggregation (`CLAUDE.md` §2c — one act, one row) and two collectors re-reporting artifacts another
+module already owned. This round added **zero** classify-and-hide rules.
+
+**The round's most valuable finding was not a filter.** The survival gate's set comparison caught a
+pre-existing defect in `ContentExtractionModule`: one `IOException` from a routine procfs race
+aborted the entire lazy `/` walk, silently costing 44 user documents including seeded case evidence.
+Fixed in `a6b041d`. A green suite cannot distinguish that from a legitimately thin result — which is
+the whole premise of the Real-Host Verification Gate.
+
+**Still the two giants after round one:** `Audit Log (auditd)` 4,348 and `Auth / Logons (journald)`
+3,480 remain 68% of the exhibit. A round two would have to reason about the SSH principal (per
+Windows step 12 and the playbook's "the test is the PRINCIPAL, not the type"), not add a filter.
+
+**Declined, with reasons:** the cron/autostart schema overlap between `crossplatform.liveioc` and
+`LinuxPersistenceCollector` — real duplication, but the schemas genuinely differ and the counts do
+not agree (19 vs 2 for autostart), so it needs its own design pass rather than a mechanical
+delegation.
+
 ## Phase 2 — Windows
 
 Real host: Windows 11 Pro ARM64 10.0.26100, `tools/vm-seed/verify-windows-module.sh`.

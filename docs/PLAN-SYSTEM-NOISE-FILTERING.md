@@ -1212,12 +1212,34 @@ sweep pending the next VM run.
   directory sets with byte-identical error handling, so presence-based delegation is sound for that
   specific pair without needing a fact-aware mechanism this codebase does not have.
 
-### 8.10 Projected totals
+### 8.10 Projected totals — and the MEASURED result
+
+**VERIFIED on the real host 2026-09-06** (`vm-results/linux/round1-20260906T103015Z/facts.json`,
+elevated `full-forensic-sweep --lab`, Ubuntu 26.04 aarch64). Projections kept alongside the measured
+figures, since the gap between them is the useful part.
 
 | | Auditd | Journald Auth | Podman Baseline | Podman Upper | Persistence LS | Sys. Journal | **Total (these 6)** |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Before | 6,400 | 6,298 | 1,335 | 144 | 374 | 979 | **15,530** |
-| After | 3,569 | 3,082 | 0 | 0 | 37 | 692 | **7,380** |
+| Projected after | 3,569 | 3,082 | 0 | 0 | 37 | 692 | **7,380** |
+| **MEASURED after** | **4,348** | **3,480** | **0** | **0** | **37** | **716** | **8,581** |
+
+Steps 4–7 landed on their projections exactly. Steps 1 and 2 came in ~780 and ~400 rows **above**
+projection: both replays approximated "one login phase" from the already-consolidated `facts.json`
+rather than the raw pre-merge audit lines the collector actually reads, which the build session
+flagged as unverified at the time. The projections were optimistic, the direction was right, and the
+survival gate is unaffected — the merge is lossless either way (`record_count` sums to 10,804
+underlying auditd records across 4,348 rows, with `raw_line` present on 4,348/4,348).
+
+**Measured whole-exhibit result: 18,540 → 11,570 facts (−37.6%)**, visible 18,429 → 11,459, hidden
+unchanged at 111 — this round added **zero** classify-and-hide rules, every reduction being lossless
+aggregation or hard-exclude of zero-suspect-surface content. Survival gate PASSED with `lost: []` on
+the user-document set; full table in `docs/LINUX-VM-PROGRESS.md`.
+
+**The gate caught a pre-existing defect unrelated to these seven steps** — a single `IOException`
+from a procfs race aborted the entire `ContentExtraction` walk of `/`, costing 44 user documents
+including seeded case evidence. Fixed in `a6b041d`; see `docs/LINUX-VM-PROGRESS.md` for the full
+account. That finding, not the row counts, is this round's most valuable output.
 
 **Facts.json falls from 18,540 to roughly 10,390 (−44%)**, entirely from these six sub-artifacts,
 with step 3 (the AUID defect fix) adding no row-count change of its own. Two of the six deltas

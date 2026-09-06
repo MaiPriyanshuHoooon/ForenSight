@@ -737,3 +737,93 @@ this round is called verified rather than built. No step here depends on host-sp
 would make that sweep surprising, but "the test suite is green" and "the real collector was run
 against the real file" remain different claims, per this document's own founding lesson
 (`FsEventsCollector`, `806e86d`).
+
+### Real-host verification — DONE, main session, 2026-09-06
+
+Two elevated `full-forensic-sweep --lab` sweeps on the real Ubuntu 26.04 aarch64 host, against
+`vm-results/linux/baseline-20260906T082740Z/facts.json` (18,540 facts). The first sweep FAILED the
+survival gate and is kept below because the failure is the most valuable thing this round produced.
+
+**Final result — `vm-results/linux/round1-20260906T103015Z/facts.json`:**
+
+| Sub-artifact | baseline | round one | Δ |
+|---|---:|---:|---:|
+| Audit Log (auditd) | 6,400 | 4,348 | −2,052 |
+| Auth / Logons (journald) | 6,298 | 3,480 | −2,818 |
+| Podman Image Baseline | 1,335 | 0 | −1,335 |
+| System Journal (journald) | 979 | 716 | −263 |
+| Persistence (Live Snapshot) | 374 | 37 | −337 |
+| Podman Upper Layer | 144 | 0 | −144 |
+| **Total facts** | **18,540** | **11,570** | **−6,970 (−37.6%)** |
+| Visible | 18,429 | 11,459 | −6,970 |
+| Hidden | 111 | 111 | 0 |
+
+Steps 1 and 2 landed above their projections (3,480 vs 3,082; 4,348 vs 3,569) — the plan's Python
+replay approximated "login-phase record" from already-consolidated facts rather than the raw pre-merge
+audit lines the collector actually sees, exactly the discrepancy the build session flagged as
+unverified. Steps 4–7 landed on their projections precisely. **Zero classify-and-hide rules were
+added this round**: every reduction is lossless aggregation or hard-exclude of zero-suspect-surface
+content, which is why the hidden count is unchanged at 111.
+
+**Survival gate — PASSED:**
+
+| Check | Result |
+|---|---|
+| User documents, set comparison | 83 → 83, **`lost: []`**, gained 0 |
+| `Document Content` | 218 → 218 |
+| `PII Hit` | 718 → 719 |
+| Failed logons (`login_failure`) | 2 → 2, visible |
+| Persistence (Live Snapshot) non-systemd rows | Autostart 19 / Cron 12 / Shell Profile Hook 6 — all survive |
+| `Podman Container Changes` / Whiteout / Volume Content | 138 / 6 / 3 — untouched |
+| Unlocated deleted records (no filename) | 333 of 337 kept — no rule keys on path resolution |
+| auditd record preservation | 4,348 rows carrying `record_count` = 10,804 underlying records, `raw_line` present on 4,348/4,348 |
+| Seeded attack artifacts | `forensight-seed.service`, `/etc/cron.d/forensight-seed`, `updater.desktop`, `evil.sh`, `payload.sh` — **all present, all visible, 0 hidden** |
+
+`forensight-seed.service` correctly drops 2 → 1 row: step 7's delegation, reporting it once from
+`Persistence (systemd units)` (which carries `description`/`exec_start`/`exec_stop`/`wanted_by`)
+instead of twice.
+
+Deltas NOT caused by this round, each chased to a cause rather than waved off: `Binary Integrity`
+−13 and `Process Snapshot` +25 (different daemons running between sweeps), `System Log` −31 (the log
+rotated, plus step 5 correctly dropping auditd lifecycle lines), `Package History` 0 → +92 (dpkg log
+rotation), `ext4 Journal (Deleted)` −95 with **zero distinct filenames lost** (deleted-inode churn).
+
+### The gate caught a pre-existing defect the test suite never could — `a6b041d`
+
+**Sweep one lost 44 user documents.** The set comparison, not the count, is what found it:
+`lost` contained `/home/priyanshu/Documents/kyc-pack/customers.csv`, `.../payout-ledger.xlsx`, the
+same two under `/home/evidence2`, and every `~/.local/share/Trash/files/trash-me-*.txt` — seeded
+case evidence and deleted user files. `Document Content` 218 → 57, distinct user-document paths
+83 → 39, `PII Hit` 718 → 594 downstream of the same files.
+
+**Not caused by any of the seven steps.** `ContentExtractionModule.EnumerateCandidates` wrapped a
+*lazy* `Directory.EnumerateFiles(targetPath, "*", options)` with `RecurseSubdirectories = true`
+inside ONE `try/catch`, so an `IOException` raised anywhere mid-traversal escaped the enumerator and
+abandoned every file not yet yielded. `EnumerationOptions.IgnoreInaccessible` covers
+`UnauthorizedAccessException`, **not** `IOException`. The trigger was in the footprint:
+
+```
+Content Extraction: could not enumerate '/' — IOException: Invalid argument : '/proc/1785/net'.
+```
+
+`/proc/<pid>/net` returns `EINVAL` when the owning process is exiting and its network namespace is
+already gone — a routine race on any live system. The per-entry `IsStockSystemPath` filter runs on
+entries the enumerator has **already yielded**, so it could never stop the walk descending into
+`/proc` in the first place. Corroborating evidence in the footprint: stock-OS files skipped fell
+**53,376 → 256**, i.e. the walk died early and kept only what it had.
+
+**This is exactly the class of bug `CLAUDE.md`'s Real-Host Verification Gate exists to catch.** It is
+non-deterministic, it degrades to a thin-but-legal result, and its only trace is one footprint line
+whose wording ("could not enumerate") reads like a minor skip rather than "I abandoned the walk and
+dropped most of the exhibit's user documents". Two sweeps 1.5 hours apart on an unchanged filesystem
+are what exposed it; a green suite never would have.
+
+Fixed in `a6b041d`: the walk now proceeds one directory at a time with its own `try/catch` per
+listing, so a failing subtree costs that subtree and the footprint names which one and states the
+walk continued; and `/proc`, `/sys`, `/dev`, `/run` are pruned **before** descent on Linux (runtime
+OS-gated, honouring an explicit `--target` pointed at one of them). The other nine
+`RecurseSubdirectories = true` sites were checked and share the shape, but each walks a small fixed
+application directory rather than an operator-supplied `/`, so a failure there is bounded and cannot
+reach procfs — reported, deliberately not changed.
+
+**Suite: 2,514 → 2,551, 0 failures.**
