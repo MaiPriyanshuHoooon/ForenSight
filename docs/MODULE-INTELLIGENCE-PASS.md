@@ -94,6 +94,7 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 | | Sub-artifact | Collector | Notes |
 |---|---|---|---|
 | ☑ | Auth/Logons + Auth/Sudo | `LinuxAuthCollector` | **22,152 → 5,837 verified.** sudo parser fixed (0 → 1,373 commands); auth.log skipped when journald yields events; machine-generated session pairs and teardown chatter dropped |
+| ☑ | Auth/Logons (journald) round-one addendum | `LinuxAuthCollector` | 2026-09-06: sshd-session login_success/session_opened/session_closed lifecycle merged into one row per connection (state machine anchored on login_success, not a timer) — 6,298 → 3,082 on the round-one baseline. See `PLAN-SYSTEM-NOISE-FILTERING.md` §8.3/§8.9 step 1. |
 | ☐ | Shell History | `LinuxShellHistoryCollector` | bash/zsh/python history |
 | ☐ | Persistence | `LinuxPersistenceCollector` | systemd units, cron, rc.local, XDG autostart |
 | ☐ | SSH | `LinuxSshCollector` | authorized_keys, known_hosts, identity files |
@@ -107,6 +108,7 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 | ☑ | journald | `JournaldCollector` | **18,315 → 1,040 verified.** Auth delegated to the Live sibling; message-level rules for cron/snapd/container/logger chatter; 5 columns pruned, `user_account` added |
 | ☑ | syslog/messages | `LinuxSyslogCollector` | **174 → 14 verified.** Shares journald's message-level ruleset |
 | ☐ | audit.log | `LinuxAuditCollector` | keep user-attributed events, drop kernel background |
+| ☑ | audit.log round-one addendum | `LinuxAuditCollector` | 2026-09-06: login-phase records chained by pid+30s gap (the (phase,pid,ses) key could never join a login's own steps — ses is unset until USER_START); enriched AUID=/UID= parser fix (defect, not noise) — 6,400 → ~3,569 projected. See `PLAN-SYSTEM-NOISE-FILTERING.md` §8.1/§8.2/§8.9 steps 2–3. |
 
 ### `linux.containers` / `linux.containers.lab`
 
@@ -115,6 +117,7 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 | ☐ | Docker | `LinuxDockerCollector` | log lines already ruleset-scoped (Gateway #21 amendment) |
 | ☐ | Podman (rootful) | `LinuxPodmanCollector` | |
 | ☑ | Podman (rootful, full layers) | `LinuxPodmanLabCollector` | **Split 1,473 → 138 container changes + 1,335 image baseline.** Gateway #21's lower-layer walk still runs and still hashes; it is reported separately, not dropped |
+| ☑ | Podman round-one addendum | `LinuxPodmanLabCollector` / `LinuxPodmanCollector` | 2026-09-06: the 1,335-row image baseline is now hard-excluded as a display fact (walk+hash unchanged, verified by a known-bad-hash regression test) — 1,335 → 0. Live-tier Podman Upper Layer (144 rows) now delegates to this tier's split when both ran in the same scan. See `PLAN-SYSTEM-NOISE-FILTERING.md` §8.4/§8.5/§8.9 steps 4 and 6. |
 
 ### Linux paths inside cross-platform modules
 
@@ -123,7 +126,7 @@ no desktop entry: libraries, fonts, icon themes, kernel modules).
 | ☑ | Deleted-file recovery | `LinuxDeletedCollector` | **389 → 361 verified.** The 62% fill-block bug was already fixed by `0c8ba2e` (my audit read a capture from six hours before it); this pass adds a deletion-time plausibility bound and collapses 3 constant columns |
 | ☐ | Trash | `RecycleTrashCollector` | Linux branch only |
 | ☑ | PII Hit (analyzer) | `KeywordHashAnalyzerModule` | **10,312 → 747, of which 733 move to Document Extraction, leaving 14.** systemd_unit false positives gone; pairwise field/type exemption added |
-| ☐ | Live IOC | `LinuxLiveIocCollector` | |
+| ☐ | Live IOC | `LinuxLiveIocCollector` | Not a full pass. 2026-09-06 addendum: Persistence (Live Snapshot)'s systemd-unit rows (337 of 374) now delegate to `linux.artifacts`' dedicated collector when it ran in the same scan — 374 → 37. See `PLAN-SYSTEM-NOISE-FILTERING.md` §8.6/§8.9 step 7. |
 | ☑ | OS metrics — Installed Applications | `LinuxOsMetricsCollector` | **DONE and verified on the real host (1,573 → 88).** Hard-excludes distro plumbing and Debian base system; adds `install_type` + `installed_on`; drops 2 constant columns |
 | ☑ | Content extraction (Document Content) | `ContentExtractionModule` | **4,825 → 667 verified, OCR runs 1,348 → 50.** Shared stock-OS path exclusions, dependency caches, and the tool's own prior output |
 | ☐ | OS metrics — remaining sub-artifacts | `LinuxOsMetricsCollector` | OS Install Info, Hardware Footprint, USB Device History, Saved Wi-Fi |

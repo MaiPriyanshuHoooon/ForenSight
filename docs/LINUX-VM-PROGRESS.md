@@ -678,3 +678,62 @@ the defects it exposed. Host: same Ubuntu 26.04 / aarch64 VM.
 - [ ] ⚠️ **The Windows bundle has never been executed.** A structural PE check proves its imports
       resolve, not that the process starts. Run `tesseract.exe --version` on the Windows VM before
       any stick ships.
+
+## Session 2026-09-06 — Linux system-noise pass, round one (steps 1–7)
+
+Built against `vm-results/linux/baseline-20260906T082740Z/facts.json` (real elevated
+`full-forensic-sweep --lab`, Ubuntu 26.04 aarch64, 18,540 facts) per `docs/PLAN-SYSTEM-NOISE-
+FILTERING.md` §8. **This session did NOT run the VM script** — per the build brief, the main
+session owns the VM and one sweep at a time; the preserved baseline is `python3`-replayed instead.
+**All 7 steps built; none rejected.** Every premise check (below) either confirmed the plan's
+assumption or found a real defect that got fixed as part of the same step, not filed for later.
+
+| Step | Sub-artifact | Change | Measured |
+|---|---|---|---|
+| 1 | Auth / Logons (journald) | `login_success`-anchored pid state machine | 6,298 → 3,082 |
+| 2 | Audit Log (auditd) | Chained pid-gap (≤30s) login-phase merge | 6,400 → ~3,569 (projected/replayed, see below) |
+| 3 | Audit Log (auditd) | Enriched AUID=/UID= parser fix, prefer over local passwd | 0 row-count change; 16/20 null-account rows recovered |
+| 4 | Podman Image Baseline | Hard-exclude display fact, keep walk+hash | 1,335 → 0 |
+| 5 | System Journal (journald) | Extended `LinuxLogTargets` message rules | 979 → 692 |
+| 6 | Podman Upper Layer | Delegate to Lab tier via `ModuleIdsInRun` | 144 → 0 (combined sweeps only) |
+| 7 | Persistence (Live Snapshot) | Delegate systemd-unit rows to `linux.artifacts` | 374 → 37 |
+
+**Two corrections to the plan itself, found by the mandated premise checks and built, not just
+reported:**
+
+- **Step 2's own root-cause line was imprecise.** The plan attributed the observed U+FFFD in
+  `raw_line` to "0x1D read back as UTF-8 replacement" — verified in Python that a lone ASCII 0x1D
+  byte decodes CLEANLY to U+001D via UTF-8, never U+FFFD. The true separator byte on this host is
+  something outside the ASCII range (unrecoverable from `raw_line` as currently decoded — a
+  read-encoding question the session could not resolve without a real-host hexdump, disclosed as an
+  open item rather than claimed fixed). This did not change the fix that mattered: regardless of the
+  exact byte value, the parser was tokenizing the raw and enriched blocks in ONE pass and letting an
+  unquoted value glued to the separator swallow the whole enriched block — fixed by splitting the
+  line at the separator BEFORE the key=value scan, independent of what the byte's true identity is.
+- **Step 6's delegation had the exact failure shape the build brief warned about, for real.**
+  `LinuxPodmanLabCollector.ListLayerIds` reads `overlay-layers/layers.json` — a file SEPARATE from
+  `containers.json` — and an empty/malformed read there emptied the Lab tier's ENTIRE per-layer walk
+  (Podman Container Changes AND the image baseline), while the Live tier's `InventoryUpperLayer`
+  resolves a container's layer straight from `containers.json` and never touches `layers.json` at
+  all. `linux.containers.lab` being scheduled therefore did NOT guarantee it covered a given
+  container's upper layer. Fixed at the root — `LinuxPodmanLabCollector.CollectAsync` now unions
+  each container's own upper-layer id into the set it walks, so its coverage of upper layers never
+  depends on `layers.json` succeeding — before building the delegation on top of it. Covered by a
+  regression test with `layers.json` deliberately absent.
+
+**Steps 1 and 7's premises held exactly as stated**, verified against the real baseline: `login_success`
+never repeated within the 25 real pid-reuse pairs (each fired exactly twice, always two distinct
+connections); `LinuxPersistenceCollector.ScanSystemdDir` and `LinuxLiveIocCollector.ScanUnitLikeFiles`
+read byte-identical directory sets with byte-identical error handling, so "scheduled" and "covers this"
+cannot come apart for that specific pair the way they could for Podman.
+
+**Not independently verified this session (stated plainly, per the Real-Host Verification Gate):**
+step 2's exact projected count (3,569) comes from replaying the rule in Python against the
+Windows-round-style plan projection, corroborated by this session's own independent Python replay
+landing at 3,558 — close but not identical, likely a difference in how "login-phase record" is
+approximated from the already-consolidated `facts.json` versus the raw pre-merge audit lines the
+real collector sees. **The next real VM sweep must re-measure all seven steps' actual output** before
+this round is called verified rather than built. No step here depends on host-specific state that
+would make that sweep surprising, but "the test suite is green" and "the real collector was run
+against the real file" remain different claims, per this document's own founding lesson
+(`FsEventsCollector`, `806e86d`).

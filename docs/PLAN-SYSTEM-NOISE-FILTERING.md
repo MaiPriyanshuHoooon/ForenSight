@@ -1170,15 +1170,47 @@ def is_noise(d):
 
 ### 8.9 Build order
 
-| Step | Target | Change | Where | Measured win |
-|---|---|---|---|---|
-| 1 | Auth / Logons (journald) | State-machine session merge, anchored on `login_success`, keyed on pid | `LinuxAuthCollector.CollectJournaldLogons` (new pass alongside `AggregateSudoSessions`) | 6,298 → 3,082 |
-| 2 | Audit Log (auditd) | Chained pid-gap (≤30s) merge for the login-phase record family | `LinuxAuditCollector.RegroupSessionEvents` (relax the `ses`-unset passthrough for login-phase records specifically) | 6,400 → 3,569 |
-| 3 | Audit Log (auditd) | Prefer auditd's own enriched `AUID=`/`UID=` fields over local `/etc/passwd` resolution | `LinuxAuditCollector.ToConsolidatedFact`/`Pick` | Defect fix — 16 rows recover a name today; Lab-mode portability fix for every future run |
-| 4 | Podman Image Baseline | Hard-exclude the per-file display Fact; keep the walk and the hash-candidate list unchanged | `LinuxPodmanLabCollector.ClassifyLayerEntry` | 1,335 → 0 |
-| 5 | System Journal (journald) | Message-shape hard-exclude ruleset (anacron/snapd-go-tag/docker-probe/auditd-lifecycle) | New method beside `ContainerLogRules`, reusing its idiom | 979 → 692 |
-| 6 | Podman Upper Layer | Delegate to the Lab tier's Container Changes + Whiteout split when `linux.containers.lab` ran in the same scan | `LinuxPodmanCollector.InventoryUpperLayer` + `CollectionContext.ModuleIdsInRun` | 144 → 0 (combined sweeps only) |
-| 7 | Persistence (Live Snapshot) | Suppress the `type == "Systemd Unit"` rows when `linux.artifacts` ran in the same scan | `crossplatform.liveioc` Persistence collector + `ModuleIdsInRun` | 374 → 37 |
+**All seven steps BUILT 2026-09-06** (Sonnet, `collector-dev`), one commit each, against the
+preserved baseline. Suite: 2,514 → 2,547 (33 new tests), 0 failures throughout. The VM was not
+re-run this round (per the build brief, the main session owns it) — see
+`docs/LINUX-VM-PROGRESS.md`'s 2026-09-06 session entry for the two premise-check corrections (step
+2's root-cause line, step 6's `layers.json` fragility) and what remains unverified against a real
+sweep pending the next VM run.
+
+| Step | Target | Change | Where | Status | Measured win |
+|---|---|---|---|---|---|
+| 1 | Auth / Logons (journald) | State-machine session merge, anchored on `login_success`, keyed on pid | `LinuxAuthCollector.AggregateSshSessionLifecycle` (new pass alongside `AggregateSudoSessions`) | **BUILT** | 6,298 → 3,082 |
+| 2 | Audit Log (auditd) | Chained pid-gap (≤30s) merge for the login-phase record family | `LinuxAuditCollector.RegroupSessionEvents` (login branch no longer gated on `ses` at all, chained unconditionally on pid+time) | **BUILT** | 6,400 → ~3,569 (projected/replayed; this session's own independent replay landed at 3,558 — see progress doc) |
+| 3 | Audit Log (auditd) | Prefer auditd's own enriched `AUID=`/`UID=` fields over local `/etc/passwd` resolution | `LinuxAuditCollector.ParseKvInto` (new: splits the enriched block out before tokenizing) + `ToConsolidatedFact`'s account resolution | **BUILT** | Defect fix — 16 rows recover a name today; Lab-mode portability fix for every future run. The PROCTITLE half of the brief's suspicion was checked and found NOT a defect: it already decodes on 100% (1,177/1,177) of rows carrying one. |
+| 4 | Podman Image Baseline | Hard-exclude the per-file display Fact; keep the walk and the hash-candidate list unchanged | `LinuxPodmanLabCollector.ClassifyLayerEntry` (now returns whether it suppressed a fact, for tallying) | **BUILT** | 1,335 → 0, disclosed with the layer id(s) and count still hashed |
+| 5 | System Journal (journald) | Message-shape hard-exclude ruleset (anacron/snapd-go-tag/docker-probe/auditd-lifecycle) | `LinuxLogTargets.IsHighValueLogMessage` — extended IN PLACE, not a new method beside `ContainerLogRules` as originally proposed (see 8.9.1) | **BUILT** | 979 → 692 |
+| 6 | Podman Upper Layer | Delegate to the Lab tier's Container Changes + Whiteout split when `linux.containers.lab` ran in the same scan | `LinuxPodmanCollector.CollectLiveAsync` + `ModuleIdsInRun`, PLUS a root-cause fix in `LinuxPodmanLabCollector.CollectAsync` (union upper-layer ids so Lab coverage never depends on `layers.json`) | **BUILT**, with a correction (see 8.9.1) | 144 → 0 (combined sweeps only) |
+| 7 | Persistence (Live Snapshot) | Suppress the `type == "Systemd Unit"` rows when `linux.artifacts` ran in the same scan | `LinuxLiveIocCollector.CollectPersistence` + `ModuleIdsInRun` | **BUILT** | 374 → 37 |
+
+#### 8.9.1 Corrections found by the mandated premise checks
+
+- **Step 5's proposed "new method beside `ContainerLogRules`" was the wrong reuse target.**
+  `LinuxLogTargets.IsHighValueLogMessage` already exists, already runs over this exact sub-artifact
+  (`System Journal (journald)`), and already has cases for cron/snapd/container-runtime/journald-
+  tamper message shapes — the same job this step needed, one call away. `ContainerLogRules` solves a
+  structurally different problem (container stdout/stderr has no producer identity at all to key
+  on). Extended the existing switch in place instead of forking a second mechanism, per CLAUDE.md's
+  "extend the cross-OS mechanisms, never fork them." Also found the existing snapd prefix list was
+  already stale (missing `session_agent.go`/`fdo.go`, both seen on the real host) and replaced it
+  with a regex over the Go compiler's own file:line: tagging convention.
+- **Step 6's delegation had a real version of the exact failure the build brief warned about.**
+  Traced before writing any delegation code, as instructed: `LinuxPodmanLabCollector.ListLayerIds`
+  depends on `overlay-layers/layers.json`, a file SEPARATE from `containers.json`; a failure there
+  emptied the Lab tier's entire per-layer walk while the Live tier's own upper-layer resolution never
+  touches that file. Fixed the root cause (union the containers' own upper-layer ids into the walked
+  set) before building the delegation, so "Lab tier scheduled" and "Lab tier covers this upper layer"
+  cannot come apart for the specific thing being delegated. Covered by a regression test with
+  `layers.json` absent.
+- **Steps 1 and 7's premises held exactly as written**, re-derived against the real baseline rather
+  than assumed: `login_success` never repeated within a live session in any of the 25 real pid-reuse
+  pairs on this host, and the two systemd-unit-scanning collectors in step 7 read byte-identical
+  directory sets with byte-identical error handling, so presence-based delegation is sound for that
+  specific pair without needing a fact-aware mechanism this codebase does not have.
 
 ### 8.10 Projected totals
 
