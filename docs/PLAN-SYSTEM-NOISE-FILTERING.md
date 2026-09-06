@@ -1853,6 +1853,36 @@ changes to the report frontend that touch no `facts.json` field at all.
 
 ## 10. macOS — round one
 
+> **STATUS: BUILT AND REAL-HOST VERIFIED, 2026-09-07.** All nine steps of §10.14 shipped
+> (`2cb26e4`, `47cfd7d`, `299747c`, `3c8842c`, `78af23c`, `4a67cf9`, `204f820`, `d28f30c`,
+> `9d05aaf`). Suite 2,551 → 2,614 passing, 0 failed. Verified against a second elevated sweep on the
+> same real Mac (`vm-results/macos/verify-20260906T203641Z`); the survival gate passed with
+> **`lost: []`** on user documents (3,215, of which 2,403 visible, both unchanged) and TCC grants
+> (304). Measured results, before → after:
+>
+> | | Before | After |
+> |---|---:|---:|
+> | Total facts | 162,067 | **305,765** |
+> | `facts.json` | 388 MB | 334 MB |
+> | **macOS FSEvents** | **0** | **199,290** |
+> | Spotlight Store | 100,874 | 50,006 |
+> | `other_properties` | 192.3 MB | 40.4 MB |
+> | OS Install Log | 5,000 (cap) | 257 |
+> | Document Content visible | 12,705 | 8,294 |
+>
+> **The total went UP on purpose** — step 1 fixed a collector that had returned zero facts on every
+> real Mac since it was written. Report size still fell 14%.
+>
+> Full write-up, the survival gate, the host-drift analysis and what was carried forward:
+> **`docs/MACOS-VM-PROGRESS.md`**.
+>
+> Two per-step notes for anyone reading the detail below:
+> - **§10.8's per-rule table is wrong in its attribution** (e.g. NGL 185 where two independent
+>   replays both measure 619). Rules overlap, and a row lands on whichever matches first. The
+>   AGGREGATE is exactly right and was confirmed independently: 4,413 newly hidden, 8,292 visible.
+> - **§10.3 (parent-chain) stayed declined, as planned**, and therefore **§10.4 (N2) was not built** —
+>   the Xcode-toolchain filter still has no location signal to rest on.
+
 **Planned 2026-09-06** against `vm-results/macos/baseline-20260906T160425Z/MACBASE-20260906/facts.json`
 — the first-ever real elevated `full-forensic-sweep --lab --target /` on a real Apple Silicon Mac,
 macOS 26.2 (25C56), **162,067 facts, 388 MB**. `facts.json` will not survive `json.load`; every count

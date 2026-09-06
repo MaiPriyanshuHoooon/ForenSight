@@ -192,7 +192,22 @@ there are not any. Look instead for:
 rows that read as a complete attacker playbook. Volume and value are not correlated, and this
 programme should stop treating them as if they were.
 
-## Phase 3 — macOS: FIRST REAL-MAC BASELINE TAKEN 2026-09-06
+## Phase 3 — macOS: ROUND ONE BUILT AND VERIFIED 2026-09-07
+
+> **Round one is done.** Nine steps, `PLAN-SYSTEM-NOISE-FILTERING.md` §10, real-host verified against
+> a second elevated sweep. Suite 2,551 → 2,614. **162,067 → 305,765 facts** — the total went UP
+> because `FSEvents` had returned **zero** facts on every real Mac since it was written and now
+> returns 199,290; every other artifact shrank and the report still got 14% smaller. Spotlight
+> 100,874 → 50,006 (it was 100% duplicated across two store generations), `other_properties`
+> 192.3 MB → 40.4 MB, OS Install Log 5,000 → 257. Survival gate passed, `lost: []`.
+> **Full write-up: `docs/MACOS-VM-PROGRESS.md`.**
+>
+> **Still open for round two:** FSEvents is now the largest artifact — 199,290 facts, 115,136 still
+> visible, of which 90,040 are `~/Library` application churn. Classify-and-hide (§2a), not
+> hard-exclude. Spotlight's parent-chain reconstruction stays declined on a falsified premise, which
+> continues to block the Xcode-toolchain `content_type` filter (73% of Spotlight).
+
+### The baseline this round was planned against (2026-09-06)
 
 **The baseline exists now.** `vm-results/macos/baseline-20260906T160425Z/MACBASE-20260906/` —
 elevated `full-forensic-sweep --lab --target /` on a real Apple Silicon Mac, macOS 26.2 (25C56),
