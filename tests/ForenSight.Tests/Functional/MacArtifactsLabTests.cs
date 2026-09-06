@@ -146,6 +146,64 @@ public sealed class MacArtifactsLabTests
         Assert.Equal(new[] { "/a", "/b", "/c" }, results.Select(r => r.Path));
     }
 
+    /// <summary>DLS3 24-byte trailer — event id (8) + flags (4) + node id (8) + 4 reserved bytes
+    /// (read zero on every sampled real record; skipped, never validated — see class doc).</summary>
+    private static byte[] BuildRecordV3(string path, ulong eventId, uint flags, ulong nodeId, uint reserved = 0)
+    {
+        var pathBytes = Encoding.UTF8.GetBytes(path);
+        var buf = new byte[pathBytes.Length + 1 + 24];
+        pathBytes.CopyTo(buf, 0);
+        buf[pathBytes.Length] = 0;
+        int cursor = pathBytes.Length + 1;
+        BitConverter.GetBytes(eventId).CopyTo(buf, cursor);
+        BitConverter.GetBytes(flags).CopyTo(buf, cursor + 8);
+        BitConverter.GetBytes(nodeId).CopyTo(buf, cursor + 12);
+        BitConverter.GetBytes(reserved).CopyTo(buf, cursor + 20);
+        return buf;
+    }
+
+    // ================================================================================================
+    // FsEventsParser — DLS3 (macOS 13 Ventura+), added against a real root-probed page/trailer
+    // layout (docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.1) — magic "3SLD", page header unchanged,
+    // 24-byte trailer (V2's 20 plus 4 reserved).
+    // ================================================================================================
+
+    [Fact]
+    public void Parse_DLS3_page_decodes_nodeid_and_skips_reserved_bytes()
+    {
+        var rec = BuildRecordV3("/Users/test/Documents/exfil.zip", eventId: 73940190, flags: 0x00800002, nodeId: 0x0AB05843);
+        var page = BuildPage("3SLD", new[] { rec });
+        var stream = GzipRoundTrip(page);
+
+        var results = FsEventsParser.Parse(stream, out int skipped, out bool truncated);
+
+        Assert.Equal(0, skipped);
+        Assert.False(truncated);
+        var single = Assert.Single(results);
+        Assert.Equal("/Users/test/Documents/exfil.zip", single.Path);
+        Assert.Equal(73940190ul, single.EventId);
+        Assert.Equal(0x00800002u, single.EventFlags);
+        Assert.Equal(0x0AB05843ul, single.NodeId);
+        Assert.Equal(FsEventsParser.DlsVersion.V3, single.Version);
+    }
+
+    [Fact]
+    public void Parse_DLS3_multiple_records_use_the_full_24_byte_trailer_to_advance()
+    {
+        // A 20-byte (V2-shaped) trailer would misalign record 2's path onto record 1's own
+        // reserved bytes — this proves the cursor advances by the full V3 trailer size.
+        var r1 = BuildRecordV3("/a", 1, 0x1, 10);
+        var r2 = BuildRecordV3("/b", 2, 0x2, 20, reserved: 0xDEADBEEF);
+        var page = BuildPage("3SLD", new[] { r1, r2 });
+
+        var results = FsEventsParser.Parse(page, out int skipped, out bool truncated);
+
+        Assert.Equal(0, skipped);
+        Assert.False(truncated);
+        Assert.Equal(new[] { "/a", "/b" }, results.Select(r => r.Path));
+        Assert.Equal(20ul, results[1].NodeId);
+    }
+
     [Fact]
     public void Parse_multiple_pages_back_to_back()
     {
@@ -370,5 +428,62 @@ public sealed class MacArtifactsLabTests
             .ToList();
         Assert.NotEmpty(dataSplitCandidates); // the actual fix: something beyond the stale root constant was resolved
         Assert.Contains(dataSplitCandidates, Directory.Exists);
+    }
+
+    /// <summary>
+    /// Fact-count tripwire (CLAUDE.md's Real-Host Verification Gate, mandatory per
+    /// docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.1). This collector has already shipped TWO silent
+    /// zero-facts bugs on a real Mac with a fully green synthetic-fixture suite: the hardcoded
+    /// "/.fseventsd"-only path (absent since Catalina) and, discovered this round, a fail-closed
+    /// rejection of the DLS3 page format macOS 13+ actually writes. A fixture test cannot catch
+    /// either — "zero records" is a legitimate result for an empty/rotated directory too. This
+    /// asserts against the real host's actual bytes: if the real directory resolves AND holds at
+    /// least one file this process can actually read, the parse must yield at least one record.
+    /// Skips cleanly (no assertion) when unelevated, on another OS, or legitimately empty/absent —
+    /// never fails on those, only on "resolved real data but decoded nothing from it".
+    /// </summary>
+    [Fact]
+    public async Task Collect_yields_at_least_one_record_against_real_readable_fseventsd_files_on_this_host()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return;
+
+        const string dir = "/System/Volumes/Data/.fseventsd";
+        if (!Directory.Exists(dir))
+            return; // legitimately absent on this host's mount layout
+
+        List<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(dir).Take(1).ToList();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return; // unelevated — directory listing itself denied, expected, not a bug
+        }
+        if (files.Count == 0)
+            return; // exists but empty — legitimate
+
+        try
+        {
+            using var probe = new FileStream(files[0], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return; // files are mode 0600 root:wheel — unelevated denial is expected, not this bug
+        }
+
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.MacOS,
+        };
+
+        var facts = await FsEventsCollector.Collect("macos.artifacts.lab", ctx);
+
+        Assert.NotEmpty(facts);
     }
 }

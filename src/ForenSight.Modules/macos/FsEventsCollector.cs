@@ -232,7 +232,12 @@ internal static class FsEventsCollector
                 ["path"] = r.Path,
                 ["event_id"] = r.EventId.ToString(),
                 ["node_id"] = r.NodeId?.ToString(),
-                ["dls_version"] = r.Version == FsEventsParser.DlsVersion.V2 ? "DLS2" : "DLS1",
+                ["dls_version"] = r.Version switch
+                {
+                    FsEventsParser.DlsVersion.V3 => "DLS3",
+                    FsEventsParser.DlsVersion.V2 => "DLS2",
+                    _ => "DLS1",
+                },
                 ["event_flags_raw"] = "0x" + r.EventFlags.ToString("x8"),
                 ["event_flags_decoded"] = FsEventsParser.DecodeFlags(r.EventFlags),
                 ["source_file"] = sourceFile,

@@ -19,8 +19,11 @@ namespace ForenSight.Modules.MacOS;
 /// long-maintained open-source FSEventsParser (dlcowen/mac4n6/nicoleibrahim) and mac_apt tools:
 ///
 /// A decompressed stream is a SEQUENCE of pages. Each page:
-///   Offset 0, 4 bytes: signature — ASCII "1SLD" (DLS1, macOS 10.5–10.12) or "2SLD" (DLS2,
-///                      10.13+). Anything else is FAIL CLOSED — an unrecognized/future page
+///   Offset 0, 4 bytes: signature — ASCII "1SLD" (DLS1, macOS 10.5–10.12), "2SLD" (DLS2,
+///                      10.13+) or "3SLD" (DLS3, macOS 13 Ventura+ — confirmed 2026-09-06 by a
+///                      root probe of three real <c>/System/Volumes/Data/.fseventsd/*</c> files
+///                      on a real Apple Silicon host; see docs/PLAN-SYSTEM-NOISE-FILTERING.md
+///                      §10.1). Anything else is FAIL CLOSED — an unrecognized/future page
 ///                      format is not guessed at, same discipline <c>ShimcacheParser</c> already
 ///                      applies to an unrecognized AppCompatCache header.
 ///   Offset 4, 4 bytes: unknown/padding — not interpreted.
@@ -29,7 +32,10 @@ namespace ForenSight.Modules.MacOS;
 ///   - path: UTF-8, null-terminated, variable length.
 ///   - event id ("wd"): uint64 LE (8 bytes).
 ///   - event flags: uint32 LE (4 bytes).
-///   - node id: uint64 LE (8 bytes) — DLS2 ONLY, not present in DLS1 records.
+///   - node id: uint64 LE (8 bytes) — DLS2 and DLS3 only, not present in DLS1 records.
+///   - 4 reserved bytes — DLS3 only. Read zero on all three sampled records; skipped, never
+///     validated as zero (a non-zero reserved byte is not a reason to reject the record — see
+///     §10.1's "flag, don't fix" list).
 ///
 /// Event-flag names below are decoded on a BEST-EFFORT basis (§0's "no scoring" — this is
 /// classification of the raw bits, not a severity judgment). The five data-bearing low flags
@@ -48,10 +54,12 @@ internal static class FsEventsParser
 {
     private static ReadOnlySpan<byte> MagicDls1 => "1SLD"u8;
     private static ReadOnlySpan<byte> MagicDls2 => "2SLD"u8;
+    private static ReadOnlySpan<byte> MagicDls3 => "3SLD"u8;
 
     private const int PageHeaderSize = 12;
     private const int TrailerSizeV1 = 12; // event id (8) + flags (4)
     private const int TrailerSizeV2 = 20; // + node id (8)
+    private const int TrailerSizeV3 = 24; // V2's 20 + 4 reserved bytes (read zero, never validated)
 
     // Defensive cap on records decoded from ONE stream — mirrors UsnJrnlCollector.MaxRecords'
     // "bounded regardless of any attacker-controlled length field" discipline. FSEvents records
@@ -59,7 +67,7 @@ internal static class FsEventsParser
     // so the cap is set higher.
     internal const int MaxRecords = 2_000_000;
 
-    internal enum DlsVersion { V1 = 1, V2 = 2 }
+    internal enum DlsVersion { V1 = 1, V2 = 2, V3 = 3 }
 
     /// <summary>One decoded FSEvents record. <see cref="NodeId"/> is null for DLS1 (v1) — the
     /// field simply does not exist in that record layout, not a parse failure.</summary>
@@ -109,6 +117,7 @@ internal static class FsEventsParser
             var magic = all.Slice(pos, 4);
             DlsVersion? version = magic.SequenceEqual(MagicDls1) ? DlsVersion.V1
                 : magic.SequenceEqual(MagicDls2) ? DlsVersion.V2
+                : magic.SequenceEqual(MagicDls3) ? DlsVersion.V3
                 : null;
             if (version is null)
             {
@@ -136,7 +145,12 @@ internal static class FsEventsParser
                 truncated = true; // final page's declared size runs past what we actually have
 
             int cursor = pos + PageHeaderSize;
-            int trailerSize = version == DlsVersion.V2 ? TrailerSizeV2 : TrailerSizeV1;
+            int trailerSize = version switch
+            {
+                DlsVersion.V2 => TrailerSizeV2,
+                DlsVersion.V3 => TrailerSizeV3,
+                _ => TrailerSizeV1,
+            };
 
             while (cursor < pageEnd && results.Count < MaxRecords)
             {
@@ -172,12 +186,11 @@ internal static class FsEventsParser
                 ulong eventId = BinaryPrimitives.ReadUInt64LittleEndian(all.Slice(trailerStart, 8));
                 uint flags = BinaryPrimitives.ReadUInt32LittleEndian(all.Slice(trailerStart + 8, 4));
                 ulong? nodeId = null;
-                int recordEnd = trailerStart + TrailerSizeV1;
-                if (version == DlsVersion.V2)
-                {
+                if (version == DlsVersion.V2 || version == DlsVersion.V3)
                     nodeId = BinaryPrimitives.ReadUInt64LittleEndian(all.Slice(trailerStart + 12, 8));
-                    recordEnd = trailerStart + TrailerSizeV2;
-                }
+                // V3's trailing 4 reserved bytes are covered by trailerSize/recordEnd below —
+                // skipped, never read or validated (see class doc).
+                int recordEnd = trailerStart + trailerSize;
 
                 results.Add(new FsEventRecord(path, eventId, flags, nodeId, version.Value));
                 cursor = recordEnd;
