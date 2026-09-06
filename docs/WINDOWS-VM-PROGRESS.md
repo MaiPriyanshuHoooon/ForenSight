@@ -729,3 +729,48 @@ rows**, against 29,304 facts / 22,376 visible rows on the 2026-09-05 sweep of th
       report. The fix belongs to the template/registry, not to this pass.
 - [x] Suite green before and after: 2,341 → 2,369 (28 new tests in
       `tests/ForenSight.Tests/Functional/EventVolumeAndAppStateNoiseTests.cs`).
+
+---
+
+## report-fixes — six defects found by reading the report, verified 6 Sep
+
+`full-forensic-sweep --lab` → `vm-results/windows/verify/full-forensic-sweep-20260906T002414Z`.
+**25,697 facts / 9,277 visible rows**, against 26,087 / 9,924 on the sweep two hours earlier
+(kept as `vm-results/windows/baseline-20260905T225315Z`). All six were invisible to a green suite
+and visible on the first real report an operator read.
+
+- [x] **Event-log tier duplication.** Every event-log sub-artifact is now single-tier. Logon Events
+      533 + 533 → 547 from `windows.eventlogs.lab` alone; RDP Sessions, Service Installs and Device
+      Events likewise. `windows.eventlogs` is skipped and says so in the footprint. Deliberately NOT a
+      blanket "Lab supersedes Live" rule: `windows.artifacts` and `windows.artifacts.lab` are DISJOINT
+      on this host (Prefetch/Amcache/Shimcache vs. the $MFT walks), so a blanket rule would have
+      silently dropped twelve artifacts. `SupersededBy` is declared per module, from measurement.
+- [x] **OpenSSH virtual accounts (plan §7 step 12).** Logon Events 528 → **10 visible, every one of
+      them `Priyanshu`**. All 522 `sshd_<pid>` rows classified, carrying the decoded account kind.
+      Tightened past what §7.3 proposed: the name-based branch now fires ONLY when the record carries
+      no SID, so an attacker who creates a real local account named `sshd_666` cannot name themselves
+      into the hidden set — their S-1-5-21-* SID wins.
+- [x] **Phone false positives.** 109 → 59 hits. Every dotted build version (40), every Windows Update
+      log id range and GUID fragment (9) and the one match spanning a newline are gone. All 28
+      international hits and the seeded `9876543210` survive untouched.
+- [x] **Temporal-clustering break.** The File Activity Timeline now dates its rows from
+      `si_modified_utc` (1,799 rows) instead of `si_created_utc`, and the break names the column it
+      measured. A long gap can still appear — a file shipped in the OS image was genuinely last
+      modified at build time — but it now reads "432 days gap in modified" instead of the false
+      "no recorded activity for 431 days" on a machine one month old.
+- [x] **Single-fact sub-artifacts.** 9 of them in this sweep (Machine Posture, FDE Volume State,
+      Hardware Footprint, RAM Capture Manifest, Saved Wi-Fi Networks, OS Install Info, Recently
+      Logged-On Users, Dark-Web Apps, Duplicate MAC Address). Every one rendered with NO columns
+      before, because with a single row every column is constant and the §4C prune ate all of them.
+- [x] **File-type filter facet.** 82 types on the deleted-record walk (`.exe` 894, `.xml` 809,
+      `.json` 632), 229 on the timeline, 47 on the journal.
+- [!] **Left open, and it is a decision rather than a bug:** 30 of the 59 surviving phone hits are
+      bare unseparated 10-digit runs that are really HRESULTs and 32-bit integers out of Defender and
+      telemetry logs (`2147519003`, `2684354572`). They CANNOT be separated by shape — `2147519003`
+      parses as NANP area code 214 (Dallas), exchange 751, a structurally valid number — and every one
+      of the 30 falls in the 2.09e9-4.25e9 band that NANP area codes 209-429 also occupy. Requiring a
+      leading 6-9 (Indian mobile ranges, and the higher NANP area codes) kills all 30 and keeps the
+      seeded `9876543210`, at the cost of US numbers in area codes 200-599 written with NO separator
+      at all. Awaiting an operator decision; it is one character either way.
+- [x] Suite green: 2,341 → 2,397 (28 new tests in `PhoneGroupingAndPrincipalTests`, every literal
+      taken from this host's own report).
