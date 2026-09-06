@@ -99,6 +99,258 @@
       "reason": "Per-user Google application state \u2014 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
+      "id": "stock-path-shimcache",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/winsxs/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.5: Shimcache lists every AppCompatCache entry Windows itself cached, with no filtering at all — the same 'list what the OS shipped' failure CLAUDE.md names for Linux's installed-applications folder. This entry and its siblings reuse the exact stock-directory fragment list SystemPathExclusions.WindowsFragments already enumerates for content sweeps, applied here as CLASSIFY-AND-HIDE rather than hard-exclude: a LOLBin (powershell.exe, mshta.exe, certutil.exe) run from one of these directories is exactly what an attacker-abuse hunt lives on, so the row stays in facts.json in full and one click away. Deliberately NOT Program Files/Program Files (x86) — real, launchable, possibly-used software (Edge, OneDrive, Office components) is kept visible unconditionally."
+    },
+    {
+      "id": "stock-path-shimcache-system32",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/system32/**",
+      "reason": "See stock-path-shimcache. Stock Windows binary directory."
+    },
+    {
+      "id": "stock-path-shimcache-syswow64",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/syswow64/**",
+      "reason": "See stock-path-shimcache. Stock Windows binary directory (32-bit-on-64-bit)."
+    },
+    {
+      "id": "stock-path-shimcache-installer",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/installer/**",
+      "reason": "See stock-path-shimcache. MSI installer cache."
+    },
+    {
+      "id": "stock-path-shimcache-assembly",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/assembly/**",
+      "reason": "See stock-path-shimcache. .NET Framework global assembly cache."
+    },
+    {
+      "id": "stock-path-shimcache-softwaredistribution",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/softwaredistribution/**",
+      "reason": "See stock-path-shimcache. Windows Update staging area."
+    },
+    {
+      "id": "stock-path-shimcache-servicing",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/servicing/**",
+      "reason": "See stock-path-shimcache. Windows servicing stack working area."
+    },
+    {
+      "id": "stock-path-shimcache-fonts",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/fonts/**",
+      "reason": "See stock-path-shimcache. Stock font directory."
+    },
+    {
+      "id": "stock-path-shimcache-package-cache",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/programdata/package cache/**",
+      "reason": "See stock-path-shimcache. Installer package cache for redistributables."
+    },
+    {
+      "id": "stock-path-shimcache-globalization",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/globalization/**",
+      "reason": "See stock-path-shimcache. Locale/sorting tables every process loads."
+    },
+    {
+      "id": "stock-path-shimcache-dotnet",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/microsoft.net/**",
+      "reason": "See stock-path-shimcache. .NET Framework install."
+    },
+    {
+      "id": "stock-path-shimcache-apppatch",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/apppatch/**",
+      "reason": "See stock-path-shimcache. Application-compatibility shim databases."
+    },
+    {
+      "id": "stock-path-shimcache-systemapps",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/systemapps/**",
+      "reason": "See stock-path-shimcache. Inbox UWP shell components."
+    },
+    {
+      "id": "stock-path-shimcache-uus",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/uus/**",
+      "reason": "See stock-path-shimcache. Windows Update update-stack packages."
+    },
+    {
+      "id": "stock-path-shimcache-xtacache",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/xtacache/**",
+      "reason": "See stock-path-shimcache. ARM64 x86-emulation translation cache."
+    },
+    {
+      "id": "stock-path-shimcache-sychpe32",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/sychpe32/**",
+      "reason": "See stock-path-shimcache. ARM64 x86-compatible syscall thunks."
+    },
+    {
+      "id": "stock-path-shimcache-syschpe32",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/windows/syschpe32/**",
+      "reason": "See stock-path-shimcache. ARM64 x86-compatible syscall thunks (alternate name)."
+    },
+    {
+      "id": "stock-path-shimcache-windowsapps",
+      "os": "Windows",
+      "sub": "Shimcache",
+      "glob": "**/program files/windowsapps/**",
+      "reason": "See stock-path-shimcache. MSIX/APPX vendor payload — the tree NtfsCollectionScope narrows elsewhere for the same reason: it is Microsoft Store app payload, not something a person installed by choice of location."
+    },
+    {
+      "id": "stock-path-amcache",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/winsxs/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.5: Amcache lists every entry Windows itself cached, with no filtering at all — the same 'list what the OS shipped' failure CLAUDE.md names for Linux's installed-applications folder. This entry and its siblings reuse the exact stock-directory fragment list SystemPathExclusions.WindowsFragments already enumerates for content sweeps, applied here as CLASSIFY-AND-HIDE rather than hard-exclude: a LOLBin (powershell.exe, mshta.exe, certutil.exe) run from one of these directories is exactly what an attacker-abuse hunt lives on, so the row stays in facts.json in full and one click away. Deliberately NOT Program Files/Program Files (x86) — real, launchable, possibly-used software (Edge, OneDrive, Office components) is kept visible unconditionally."
+    },
+    {
+      "id": "stock-path-amcache-system32",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/system32/**",
+      "reason": "See stock-path-amcache. Stock Windows binary directory."
+    },
+    {
+      "id": "stock-path-amcache-syswow64",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/syswow64/**",
+      "reason": "See stock-path-amcache. Stock Windows binary directory (32-bit-on-64-bit)."
+    },
+    {
+      "id": "stock-path-amcache-installer",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/installer/**",
+      "reason": "See stock-path-amcache. MSI installer cache."
+    },
+    {
+      "id": "stock-path-amcache-assembly",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/assembly/**",
+      "reason": "See stock-path-amcache. .NET Framework global assembly cache."
+    },
+    {
+      "id": "stock-path-amcache-softwaredistribution",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/softwaredistribution/**",
+      "reason": "See stock-path-amcache. Windows Update staging area."
+    },
+    {
+      "id": "stock-path-amcache-servicing",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/servicing/**",
+      "reason": "See stock-path-amcache. Windows servicing stack working area."
+    },
+    {
+      "id": "stock-path-amcache-fonts",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/fonts/**",
+      "reason": "See stock-path-amcache. Stock font directory."
+    },
+    {
+      "id": "stock-path-amcache-package-cache",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/programdata/package cache/**",
+      "reason": "See stock-path-amcache. Installer package cache for redistributables."
+    },
+    {
+      "id": "stock-path-amcache-globalization",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/globalization/**",
+      "reason": "See stock-path-amcache. Locale/sorting tables every process loads."
+    },
+    {
+      "id": "stock-path-amcache-dotnet",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/microsoft.net/**",
+      "reason": "See stock-path-amcache. .NET Framework install."
+    },
+    {
+      "id": "stock-path-amcache-apppatch",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/apppatch/**",
+      "reason": "See stock-path-amcache. Application-compatibility shim databases."
+    },
+    {
+      "id": "stock-path-amcache-systemapps",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/systemapps/**",
+      "reason": "See stock-path-amcache. Inbox UWP shell components."
+    },
+    {
+      "id": "stock-path-amcache-uus",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/uus/**",
+      "reason": "See stock-path-amcache. Windows Update update-stack packages."
+    },
+    {
+      "id": "stock-path-amcache-xtacache",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/xtacache/**",
+      "reason": "See stock-path-amcache. ARM64 x86-emulation translation cache."
+    },
+    {
+      "id": "stock-path-amcache-sychpe32",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/sychpe32/**",
+      "reason": "See stock-path-amcache. ARM64 x86-compatible syscall thunks."
+    },
+    {
+      "id": "stock-path-amcache-syschpe32",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/windows/syschpe32/**",
+      "reason": "See stock-path-amcache. ARM64 x86-compatible syscall thunks (alternate name)."
+    },
+    {
+      "id": "stock-path-amcache-windowsapps",
+      "os": "Windows",
+      "sub": "Amcache",
+      "glob": "**/program files/windowsapps/**",
+      "reason": "See stock-path-amcache. MSIX/APPX vendor payload — the tree NtfsCollectionScope narrows elsewhere for the same reason: it is Microsoft Store app payload, not something a person installed by choice of location."
+    },
+    {
       "id": "mac-caches",
       "os": "MacOS",
       "glob": "**/Library/Caches/**",
