@@ -351,6 +351,83 @@
       "reason": "See stock-path-amcache. MSIX/APPX vendor payload — the tree NtfsCollectionScope narrows elsewhere for the same reason: it is Microsoft Store app payload, not something a person installed by choice of location."
     },
     {
+      "id": "step17-prefetch-usnjrnl",
+      "os": "Windows",
+      "sub": "NTFS $UsnJrnl",
+      "glob": "**/Windows/Prefetch/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: journal churn of the exact .pf files the dedicated Prefetch collector already parses properly (run count, last-run times, trigger, exec command, signature status). This row adds only 'this file's own bytes changed', redundant with what the artifact that owns this data reports. CLASSIFIED, not excluded: an attacker can touch any of these files too."
+    },
+    {
+      "id": "step17-prefetch-timeline",
+      "os": "Windows",
+      "sub": "File Activity Timeline",
+      "glob": "**/Windows/Prefetch/**",
+      "reason": "See step17-prefetch-usnjrnl."
+    },
+    {
+      "id": "step17-systasks-usnjrnl",
+      "os": "Windows",
+      "sub": "NTFS $UsnJrnl",
+      "glob": "**/Windows/System32/Tasks/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: journal churn of the exact task XML files the dedicated Scheduled Tasks collector already parses into name/trigger/exec/signature. CLASSIFIED, not excluded: an attacker can drop a task file here too."
+    },
+    {
+      "id": "step17-systasks-timeline",
+      "os": "Windows",
+      "sub": "File Activity Timeline",
+      "glob": "**/Windows/System32/Tasks/**",
+      "reason": "See step17-systasks-usnjrnl."
+    },
+    {
+      "id": "step17-appcompat-usnjrnl",
+      "os": "Windows",
+      "sub": "NTFS $UsnJrnl",
+      "glob": "**/Windows/appcompat/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: journal churn of the Amcache.hve store the dedicated Amcache collector already parses. CLASSIFIED, not excluded."
+    },
+    {
+      "id": "step17-appcompat-timeline",
+      "os": "Windows",
+      "sub": "File Activity Timeline",
+      "glob": "**/Windows/appcompat/**",
+      "reason": "See step17-appcompat-usnjrnl."
+    },
+    {
+      "id": "step17-search-usnjrnl",
+      "os": "Windows",
+      "sub": "NTFS $UsnJrnl",
+      "glob": "**/ProgramData/Microsoft/Search/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: Windows Search's own background indexer, rewriting itself continuously. CLASSIFIED, not excluded: a suspect can write into ProgramData too."
+    },
+    {
+      "id": "step17-search-timeline",
+      "os": "Windows",
+      "sub": "File Activity Timeline",
+      "glob": "**/ProgramData/Microsoft/Search/**",
+      "reason": "See step17-search-usnjrnl."
+    },
+    {
+      "id": "step17-edgeupdate-usnjrnl",
+      "os": "Windows",
+      "sub": "NTFS $UsnJrnl",
+      "glob": "**/ProgramData/Microsoft/EdgeUpdate/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: Edge's own browser auto-updater churn. CLASSIFIED, not excluded."
+    },
+    {
+      "id": "step17-edgeupdate-timeline",
+      "os": "Windows",
+      "sub": "File Activity Timeline",
+      "glob": "**/ProgramData/Microsoft/EdgeUpdate/**",
+      "reason": "See step17-edgeupdate-usnjrnl."
+    },
+    {
+      "id": "step17-cloudstore-usnjrnl",
+      "os": "Windows",
+      "sub": "NTFS $UsnJrnl",
+      "glob": "**/AppData/Roaming/Microsoft/Windows/CloudStore/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: Windows' Content Delivery Manager/Start-menu-suggestion cache, rewriting itself in the background — 95 rows on the measured host, one file inside it hit 95 times. Scoped to this ONE sub-artifact and to the CloudStore leaf specifically: the sibling 'Roaming\\Microsoft\\Windows\\Recent' and 'Start Menu' directories in the SAME parent are real shell-activity artifacts, and scoping by the full path including CloudStore keeps them out of reach of this rule automatically. Not applied to File Activity Timeline — not measured as a problem there."
+    },
+    {
       "id": "mac-caches",
       "os": "MacOS",
       "glob": "**/Library/Caches/**",
