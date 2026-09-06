@@ -28,7 +28,13 @@ internal static class ShimcacheParser
     /// entry's opaque trailing data blob compared to 1, a heuristic Mandiant/EZ both document as
     /// unreliable in practice (real trailing values observed include 0x0000, 0x0100, 0x0200,
     /// 0x014C, 0x8664). Null means the data blob was too short to read the heuristic at all.</summary>
-    public sealed record Entry(string Path, DateTimeOffset? LastModifiedUtc, bool? ExecutedHeuristic);
+    /// <param name="Path">The file path, or NULL when the entry names a packaged app instead — see
+    /// <paramref name="Package"/>. Null is the honest answer there: a package descriptor is not a
+    /// path, and reporting one in a path column is what this parser used to do wrong.</param>
+    /// <param name="Package">Set instead of <paramref name="Path"/> when the entry describes an
+    /// MSIX/APPX package rather than a file on disk.</param>
+    public sealed record Entry(
+        string? Path, DateTimeOffset? LastModifiedUtc, bool? ExecutedHeuristic, PackagedApp? Package = null);
 
     // Defensive cap on the number of entries decoded from one blob. Deliberately NOT driven by any
     // attacker-controlled "count" field in the blob (same discipline as the phase-0 $MFT/data-run
@@ -116,12 +122,99 @@ internal static class ShimcacheParser
                 : null;
             cursor += dataSize;
 
-            entries.Add(new Entry(path, lastModified, executed));
+            entries.Add(TryReadPackagedApp(path, out var package)
+                ? new Entry(null, lastModified, executed, package)
+                : new Entry(path, lastModified, executed));
             pos = cursor;
         }
 
         return entries;
     }
+
+    /// <summary>
+    /// A PACKAGED (MSIX/APPX) application's identity, decoded from an AppCompatCache entry whose
+    /// "path" slot holds a package descriptor rather than a filesystem path. Every field here was
+    /// read out of the descriptor; nothing is inferred.
+    /// </summary>
+    public sealed record PackagedApp(
+        string PackageFamilyName, string PublisherId, string? PackageVersion,
+        string? TargetOsVersion, string? Architecture, string RawDescriptor);
+
+    /// <summary>
+    /// True when an AppCompatCache "path" is really a PACKAGED-APP DESCRIPTOR — six tab-separated
+    /// fields, not a filesystem path — and out-parameters the decode.
+    ///
+    /// WHY THIS EXISTS. Measured on the real Windows 11 ARM64 host
+    /// (full-forensic-sweep-20260906T011724Z): 194 of 442 Shimcache rows, 44%, carried a raw
+    /// tab-separated byte string in the column an examiner reads as the file path —
+    /// <c>0000000c\t00130a3180fd0000\t000a000065f40000\taa64\tMicrosoft.MicrosoftOfficeHub\t8wekyb3d8bbwe\t</c>.
+    /// That is not a parse failure: the string is decoded correctly, it simply is not a path, and the
+    /// collector filed it under one anyway. This is the same class of defect as the NTFS sparse-run
+    /// sentinel <c>MftDeletedCollector</c> fixed — an internal marker escaping into a column an
+    /// examiner acts on.
+    ///
+    /// HOW THE LAYOUT WAS ESTABLISHED, rather than guessed. The decode is confirmed by
+    /// CROSS-REFERENCE against this same host's ordinary path rows: descriptor
+    /// <c>...\t11.2607.14.0-shaped version\taa64\tMicrosoft.WindowsNotepad\t8wekyb3d8bbwe</c> matches,
+    /// field for field, the plain path row
+    /// <c>C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11.2607.14.0_arm64__8wekyb3d8bbwe\...</c>
+    /// — same package, same version, same architecture, same publisher. Field 2 decodes to
+    /// <c>10.0.26100.0</c> and <c>10.0.22621.0</c> across the corpus, which are Windows build numbers,
+    /// and field 3 holds only <c>aa64</c>/<c>014c</c>, which are the PE machine types for ARM64 and
+    /// x86 on an ARM64 host that runs both.
+    ///
+    /// Fields, in order: a schema tag; the package version; the target OS version; the PE machine
+    /// type; the package family name; the publisher id; and an optional architecture qualifier.
+    /// </summary>
+    internal static bool TryReadPackagedApp(string value, out PackagedApp? app)
+    {
+        app = null;
+        // A real path never contains a tab. Requiring the exact field count as well means a stray
+        // tab inside some other string shape can never be mistaken for this one.
+        var f = value.Split('\t');
+        if (f.Length is < 6 or > 7 || string.IsNullOrEmpty(f[4]))
+            return false;
+
+        app = new PackagedApp(
+            PackageFamilyName: f[4],
+            PublisherId: f[5],
+            PackageVersion: DecodeQuadVersion(f[1]),
+            TargetOsVersion: DecodeQuadVersion(f[2]),
+            Architecture: DecodeMachineType(f[3]),
+            RawDescriptor: value);
+        return true;
+    }
+
+    /// <summary>Four 16-bit components packed into one 16-character hex string, most significant
+    /// first: <c>000a000065f40000</c> is 10.0.26100.0. Null when the field is not that shape, which
+    /// keeps a malformed descriptor from inventing a version number.</summary>
+    private static string? DecodeQuadVersion(string hex)
+    {
+        if (hex.Length != 16)
+            return null;
+        var parts = new int[4];
+        for (var i = 0; i < 4; i++)
+        {
+            if (!int.TryParse(hex.AsSpan(i * 4, 4), System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture, out parts[i]))
+                return null;
+        }
+        return string.Join('.', parts);
+    }
+
+    /// <summary>The PE machine type, decoded to the architecture name an examiner reads (CLAUDE.md
+    /// §4A). An unknown value is reported VERBATIM rather than dropped or guessed at — a machine type
+    /// this table has not seen is still evidence about what the package shipped for.</summary>
+    private static string? DecodeMachineType(string hex) => hex.ToLowerInvariant() switch
+    {
+        "014c" => "x86",
+        "8664" => "x64",
+        "aa64" => "ARM64",
+        "01c4" => "ARM (Thumb-2)",
+        "0200" => "Itanium",
+        "" => null,
+        _ => hex,
+    };
 
     private static string StripNtPathPrefix(string path) =>
         path.StartsWith(@"\??\", StringComparison.Ordinal) ? path[4..] : path;

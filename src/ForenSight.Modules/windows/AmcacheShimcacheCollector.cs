@@ -186,10 +186,32 @@ internal static class AmcacheShimcacheCollector
                 new Dictionary<string, string?>
                 {
                     ["path"] = entry.Path,
+                    // A PACKAGED (MSIX/APPX) app has no path in this artifact — Windows writes a package
+                    // descriptor into the same slot. Those fields are decoded into their own columns
+                    // (CLAUDE.md §4A) instead of being dumped into `path`, which is what 194 of this
+                    // host's 442 rows used to do. The raw descriptor is carried verbatim so 100% of the
+                    // evidentiary record survives the decode.
+                    ["package_name"] = entry.Package?.PackageFamilyName,
+                    ["package_version"] = entry.Package?.PackageVersion,
+                    ["package_publisher_id"] = entry.Package?.PublisherId,
+                    ["architecture"] = entry.Package?.Architecture,
+                    ["target_os_version"] = entry.Package?.TargetOsVersion,
+                    ["raw_entry"] = entry.Package?.RawDescriptor,
                     ["last_modified_utc"] = entry.LastModifiedUtc?.UtcDateTime.ToString("o"),
                     ["executed_heuristic"] = entry.ExecutedHeuristic?.ToString(),
                 }));
         }
+
+        var packaged = entries.Take(FactCap).Count(e => e.Package is not null);
+        if (packaged > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{ShimcacheSub}: {packaged:N0} of {facts.Count:N0} entries describe a PACKAGED (MSIX/APPX) " +
+                "application rather than a file on disk. Windows writes a tab-separated package descriptor " +
+                "into the same slot it otherwise uses for a path, so those rows carry NO path — they report " +
+                "package_name, package_version, package_publisher_id, architecture and target_os_version " +
+                "instead, with the descriptor kept verbatim in raw_entry. Until this build those rows printed " +
+                "the undecoded descriptor in the path column, which read as a corrupt path rather than as the " +
+                "package identity it is; nothing was lost then and nothing is added now beyond the decode.");
 
         if (facts.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
