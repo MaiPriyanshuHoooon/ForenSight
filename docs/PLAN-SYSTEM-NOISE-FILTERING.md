@@ -1,6 +1,8 @@
 # Plan — system-noise filtering for the metadata artifacts
 
-**Status:** Windows is DONE through step 18 (§§3-7). Linux and macOS are next.
+**Status:** Windows is DONE through step 18 (§§3-7). Linux round one is PLANNED, not built (§8) —
+7 steps against the 2026-09-06 baseline, projecting the 6 sub-artifacts it targets from 15,530 to
+7,380 facts. macOS has not started.
 **Read first:** `CLAUDE.md` §"The Forensic Relevance Standard" (§2, §2a, §2b, §2c), then this file.
 **Running a new OS pass?** `docs/NOISE-REDUCTION-PLAYBOOK.md` is the procedure — who plans, who
 builds, and the rules each Windows round cost a round to learn.
@@ -757,3 +759,464 @@ row of evidence gets eaten:**
    document's §2a exists to keep reversible. All of them are classify, not exclude, which is the
    safety margin — but that margin depends on the report's toggle actually being checked by whoever
    reviews the case.
+
+---
+
+## 8. Linux — round one
+
+**Planned 2026-09-06** against `vm-results/linux/baseline-20260906T082740Z/facts.json` — a real
+elevated `full-forensic-sweep --lab` on Ubuntu 26.04 aarch64, **18,540 facts, 18,429 visible, 111
+hidden**. Every number below is a `python3` pass over that exact file; the scripts are inline.
+Two sub-artifacts — `Audit Log (auditd)` (6,400) and `Auth / Logons (journald)` (6,298) — are 68.5%
+of the whole exhibit and carry zero hidden rows between them. That is where this round lives.
+`Document Content` and `PII Hit` are out of scope (Phase 4). Nothing below needs a Gateway Review —
+all seven steps are filtering/aggregation/schema changes to modules whose gateways are already
+approved.
+
+**This round found zero cases needing classify-and-hide.** Every proposal is either lossless
+aggregation (one act, one row, `record_count` + every `raw_line` carried) or hard-exclude of content
+with no suspect-reachable surface at all (a vendor's own image layer, a daemon's own startup banner).
+Unlike the Windows round, nothing here rests on a location a suspect could plausibly have written to
+— stated plainly because CLAUDE.md §2a's dividing question is supposed to produce this answer
+sometimes, not just supply cover for hiding things.
+
+### 8.1 Audit Log (auditd) — 6,400 rows, the single biggest target
+
+**Measured composition.** `LinuxAuditCollector`'s own aggregation (`RegroupSessionEvents`, keyed on
+`phase|pid|ses`) is real and partly working, but the login family is mostly NOT merging:
+
+```python
+import json, collections
+audit = [d for d in json.load(open(p)) if d["SubArtifact"] == "Audit Log (auditd)"]
+rt = collections.Counter(d["Fields"].get("record_types") for d in audit)
+for k, c in rt.most_common(10): print(c, k)
+```
+```
+967 USER_START
+933 USER_ACCT
+932 CRED_ACQ
+743 USER_END, CRED_DISP
+742 USER_LOGIN
+704 CRED_ACQ, LOGIN, SYSCALL, PROCTITLE
+320 USER_END
+228 AVC, SYSCALL, PROCTITLE
+176 LOGIN, SYSCALL, PROCTITLE
+133 USER_ACCT, USER_START
+```
+
+**Root cause, traced not guessed.** `RegroupSessionEvents` refuses to merge a record whose `ses`
+(session id) is the `4294967295` unset sentinel — correct in general, since thousands of unrelated
+records share that sentinel. But tracing one pid end to end shows *why* that guard defeats the
+merge for exactly the records CLAUDE.md §2c names:
+
+```python
+pid, rows = "17067", sorted((d for d in audit if d["Fields"].get("pid")=="17067"),
+                             key=lambda x: x["Fields"]["timestamp_utc"])
+for r in rows:
+    f = r["Fields"]; print(f["timestamp_utc"], f["record_types"], "ses=", f["session_id"])
+```
+```
+14:47:29.092  USER_LOGIN                          ses= 4294967295
+14:47:29.111  USER_ACCT                           ses= 4294967295
+14:47:29.112  CRED_ACQ, LOGIN, SYSCALL, PROCTITLE  ses= 4294967295
+14:47:29.199  USER_START                          ses= 26
+14:47:29.215  USER_END, CRED_DISP                  ses= 26
+```
+auditd assigns the real session id only once PAM opens it (`USER_START`); everything BEFORE that
+carries the unset sentinel by construction, on every login, always. `ses` can therefore never be the
+join key across the whole login — the passthrough guard fires on exactly the records that most need
+merging, every time. This is why the login family sits mostly unmerged (933/967/932 solo) while a
+completely different mechanism — records landing in the SAME millisecond, merged by the *first* pass
+on `(timestamp, serial)` — accounts for the `CRED_ACQ, LOGIN, SYSCALL, PROCTITLE` ×704 group. Two
+different merge paths are both real, and the second one just isn't reaching the login family at all.
+
+**Mechanism, and why.** Aggregate, not filter — this is CLAUDE.md §2c's own worked example
+(`USER_ACCT + CRED_ACQ + LOGIN + USER_START` = ONE login) verified on real Linux data, not asserted.
+The safe key is **pid, chained by a short time gap**, not pid+day: two real logins reuse the same
+kernel pid on this host, hours apart:
+
+```python
+by_pid = collections.defaultdict(list)
+for d in login_phase_rows: by_pid[d["Fields"]["pid"]].append(d)
+# pid 1831, 2026-09-02: two COMPLETE clean triplets, 10h24m apart, sharing the pid
+#   04:35:10  USER_ACCT / CRED_ACQ,LOGIN,SYSCALL,PROCTITLE / USER_START  (ses=3)
+#   14:58:43  USER_ACCT / CRED_ACQ / LOGIN,SYSCALL,PROCTITLE            (ses=3, same ses too!)
+```
+A naive "pid + calendar day" bucket (the idiom `AggregateSudoSessions` already uses) would silently
+fuse these into one fabricated session. A **30-second chained-gap rule** (join consecutive records
+for the same pid only while the gap to the next one is ≤30s) does not: every real login's internal
+span tops out at **6.16s** across the whole host, and the two pid-reuse collisions are separated by
+**37,413s** and **51,884s** — three orders of magnitude clear of the threshold. 1,997 of 1,999
+resulting groups already fall out of a naive day-bucket; the 30s rule only changes the 2 buckets a
+day-bucket would have gotten wrong, splitting them correctly. This is the premise check the build
+prompt must run before writing any code: **trace at least one reused pid on the real host and confirm
+the gap, don't assume pid uniqueness.**
+
+**What must survive, named.**
+- The seeded backdoor's own login records — `pid`/`account`/`executable` unchanged by a row-count
+  change; verify by name (`/tmp/.systemd-helper` does not log in via auditd itself, but every SSH
+  session that reaches it must remain fully attributed).
+- **364 "other" rows** — `AVC, SYSCALL, PROCTITLE` (228, apparmor denials-with-context),
+  `ANOM_PROMISCUOUS, SYSCALL, PROCTITLE` (22), `USER_AVC` (19), `SECCOMP` (17), `TRUSTED_APP` (13),
+  and the already-merged `USER_START, USER_END` (11) / `USER_ACCT, USER_START, USER_END` (5) shapes —
+  none of these match the login-phase type set and this step must not touch them.
+- **1,209 logout-phase rows** (`USER_END`/`CRED_DISP`) — measured separately (below) and left alone:
+  a naive pid+day bucket only saves 1,209 → 1,196, because logout records already carry a real `ses`
+  and are largely pre-merged by the existing first pass. Not worth the same rework; declined.
+- Both pid-reuse collisions, split correctly into 2 rows each, not fused into 1.
+- Every `raw_line` (5 per merged login, in the sample above) and a `record_count` on the surviving row.
+
+**Projected before/after**, replaying the rule over the real file:
+```python
+login = [d for d in audit if types_of(d) & LOGIN_TYPES and types_of(d) <= LOGIN_TYPES | {"SYSCALL","PROCTITLE"}]
+logout = [d for d in audit if types_of(d) & LOGOUT_TYPES and types_of(d) <= LOGOUT_TYPES | {"SYSCALL","PROCTITLE"}]
+other = [d for d in audit if d not in login and d not in logout]
+# len(login)=4,827  len(logout)=1,209  len(other)=364  (sums to 6,400 exactly)
+# login, chained on pid with a 30s gap -> 1,996 groups
+```
+**6,400 → 3,569 (−44%)**, entirely by fixing a merge that CLAUDE.md §2c already mandated and the
+collector's own docstring already intended. Zero rows filtered.
+
+### 8.2 Audit Log (auditd) — defect: the OS's own resolved username is parsed and discarded
+
+Not noise. auditd runs in `format=enriched` on this host (`auditd.conf` says so verbatim), which
+appends a second field block after an ASCII 0x1D group separator carrying auditd's OWN uid→name
+resolution, done at record time on the record's own host:
+
+```python
+fffd_rows = sum(1 for d in audit if "�" in (d["Fields"].get("raw_line") or ""))
+# 6,399 of 6,400 rows carry U+FFFD (0x1D read back as UTF-8 replacement); one sample:
+# ...res=success'�UID="root" AUID="priyanshu"
+```
+The collector's separator-cut logic (`LinuxAuditCollector.cs:138`) already stops the enriched suffix
+from corrupting the value it's parsing — that part is correct and verified clean (`outcome` resolves
+on 6,346 of 6,400 rows; no garbage leaks into a decoded column). **The actual bug: the same
+`KvRe.Matches` pass that parses the line ALSO matches `AUID="priyanshu"` and `UID="root"` as their
+own key=value tokens**, immediately after the separator, and adds them to the fields dictionary under
+the literal keys `"AUID"`/`"UID"` — a plain `Dictionary<string,string>` is case-sensitive by default,
+so these never collide with the lowercase `auid=1000`/`uid=0` keys already populated from earlier in
+the same line, and `Pick("auid")`/`Pick("uid")` never look at the uppercase pair. auditd has already
+told the collector who this uid resolves to, on the correct host, at record time — CLAUDE.md §4B's
+own "prefer a signal the OS already maintains" — and the collector throws it away over a case
+mismatch.
+
+**Measured impact today: small but real** — `user_account` already fills on 6,380/6,400 (99.7%) via
+the existing `/etc/passwd`-on-the-scanning-host fallback, and **16 rows have a null `user_account`
+with a resolvable `AUID="<name>"` sitting unused in their own `raw_line`.** The bug matters more than
+16 rows suggests: `ResolveAccount` reads the SCANNING machine's `/etc/passwd`, which is only correct
+because this is a live, same-host scan. A Lab-mode audit.log pulled from a **different** seized
+machine and analysed on a workstation would resolve every uid against the wrong passwd file (or
+fail outright) — while the enriched `AUID=`/`UID=` fields, read directly, are correct regardless of
+what machine is doing the analysis. **Fix:** prefer `Pick("AUID")`/`Pick("UID")` over the local
+`/etc/passwd` lookup (case-insensitive key lookup, or add the two keys explicitly) — a small change,
+not a new mechanism, and it strictly increases correctness with no volume change to argue about.
+Flagging this as a defect, not a noise rule: hiding it behind `noise_class` would bury a decode bug.
+
+### 8.3 Auth / Logons (journald) — 6,298 rows, the second giant
+
+**Measured composition:**
+```python
+auth = [d for d in json.load(open(p)) if d["SubArtifact"] == "Auth / Logons (journald)"]
+collections.Counter(d["Fields"].get("event_type") for d in auth).most_common()
+```
+```
+session_opened  1,613     session_closed  1,612     login_success  1,604
+sudo            1,411     None               56     login_failure       2
+```
+`record_count` fills on exactly 1,411 rows — precisely the sudo count. `AggregateSudoSessions` and
+`AggregateSameInstantEvents` are both real and both working, but neither ever reaches the
+session_opened/login_success/session_closed triplet, because those three do not happen at the same
+instant (`AggregateSameInstantEvents` needs an exact `(timestamp, pid)` match) and are not a sudo
+elevation. **No mechanism in this file currently merges an SSH session's own lifecycle at all** —
+6,298 counts 1,613 real sessions three-to-four times over.
+
+**Root cause and the correlating key.** `pid` is present on every lifecycle row (sshd forks one
+child per connection) and correlates the whole session:
+```python
+by_pid = collections.defaultdict(list)
+for d in [x for x in auth if x["Fields"].get("process")=="sshd-session"]: by_pid[d["Fields"]["pid"]].append(d)
+# 1,596 distinct pids: 1,552 hold EXACTLY 3 rows (median span 0.15s — an automated ssh <cmd>
+# connect/run/disconnect), 25 hold EXACTLY 6 rows.
+```
+Sampling all 25 size-6 buckets: **every single one is two complete, clean, back-to-back triplets**
+(`login_success, session_opened, session_closed` × 2), never a malformed single session — confirmed
+by checking the exact type sequence, not just the count. One pair is 10+ hours apart, another 17+
+days. This is pid reuse across separate connections over the scan's multi-week span, identical in
+shape to §8.1's auditd finding. **A time-gap threshold is the wrong tool here and would actively
+hurt**: 59 of the 1,552 real single-session triplets span more than 30 seconds (up to 12.7 minutes —
+a real interactive session held open before disconnecting), so a gap rule would wrongly split live
+evidence. The correct rule instead uses the event semantics: **`login_success` is auditd's own
+unambiguous marker for the start of a new session** (it never repeats mid-session), so walking each
+pid's rows in time order and starting a fresh group at every `login_success` cannot confuse a long
+idle session with two reused-pid connections, because the semantics — not a timer — decide the
+boundary.
+
+**Mechanism, and why.** Aggregate (§2c: one connection's login+session-open+session-close is one
+act). This reuses the exact idiom `AggregateSudoSessions` already established (a distinguished
+anchor record collects its siblings), extended with a state-machine walk instead of a bucket key.
+
+**What must survive, named.**
+- The **2 `login_failure` rows** — a different `event_type`, never touched by this merge, and the
+  highest-value negative-space evidence in the artifact.
+- The **56 `None` rows** — messages the classifier didn't recognise, correctly kept raw per the
+  collector's own stated policy; untouched because they don't carry a lifecycle `event_type` either.
+- The **1,411 already-merged sudo rows** — a disjoint event_type, never entered into this merge.
+- **9 orphan `session_opened`+`session_closed` pairs with no preceding `login_success`** in view (a
+  polkit/su session that never logs a distinct login_success, or one truncated at the log's start) —
+  kept as their own row per the state machine's own fallback, exactly like `AggregateSudoSessions`'s
+  documented "an orphan open or close is KEPT... the more interesting case, not less."
+- **1 `login_success`+`session_opened` pair with no close** — the log ends mid-session; kept as an
+  open row, not silently completed or dropped.
+
+**Projected before/after**, replaying the state machine over the real file:
+```python
+# lifecycle rows (session_opened/session_closed/login_success): 4,829
+# state-machine groups (new group at every login_success, per pid): 1,613
+#   shapes: 1,603 complete triplets, 9 orphan open+close, 1 orphan open-only
+# total = 1,613 (merged) + 1,411 (sudo, untouched) + 56 (None) + 2 (login_failure) = 3,082
+```
+**6,298 → 3,082 (−51%)**, again entirely by aggregation. Zero rows filtered.
+
+### 8.4 Podman Image Baseline — 1,335 rows, 100% visible, 0 hidden
+
+**Measured composition:**
+```python
+pib = [d for d in json.load(open(p)) if d["SubArtifact"] == "Podman Image Baseline"]
+# 1,335 rows, ALL from ONE layer_id, ALL under /var/lib/containers/storage/overlay/<id>/diff/**
+# entry_kind: 1,278 file + 57 directory. Sample paths: etc/network/if-up.d, var/spool/mail —
+# a Debian base image's own shipped file tree, verbatim.
+```
+This is already a *separated* artifact — commit `dff56cf` split it from `Podman Container Changes`
+(what the container itself wrote, 138 rows) specifically because the image baseline was 91% of the
+combined walk and buried the container's own acts. That separation is correct and stays. The
+question this round asks is whether the baseline should be a VISIBLE fact at all, per §2a's own
+example ("An image baseline is the vendor's manifest, not the suspect's act").
+
+**Mechanism, and why: HARD-EXCLUDE, not classify.** §2a's dividing question — *could a suspect have
+put something here?* — has an unusually clean NO for this specific artifact, cleaner than the
+Windows `Program Files` case it superficially resembles: overlayfs's **lower** layer is mounted
+read-only to the running container by the kernel itself. Nothing inside the container, and no local
+user action short of rebuilding the image from a Dockerfile, can write here — the layer only ever
+changes at `podman pull`/`podman build` time, before the container that "did" anything even starts.
+The one edge case (a suspect who builds their own malicious image locally) is exactly what the
+**existing** known-bad-hash pipeline is for: `LinuxPodmanLabCollector.WalkLayerAsync` already adds
+every non-directory entry to the `candidates` list regardless of whether it emits a display Fact, and
+`HashCandidates` (Gateway #21's own requirement — "a poisoned base image is exactly what it exists to
+find") runs unconditionally on that list. **Hard-excluding the per-file display Fact changes nothing
+about detection** — it only stops re-typing the vendor's own file tree into the exhibit.
+
+**What must survive, named.** The walk itself (`Directory.EnumerateFileSystemEntries` over the diff
+dir) and the `candidates.Add` call are untouched — only the `facts.Add(...SubImageBaseline...)` call
+is removed. `Podman Container Changes` (138) and `Podman Deleted File (Whiteout)` (6) are a different
+`isUpper` branch in the same function and are never touched by this change. Any known-bad hash match
+against a file inside this same layer must still surface as its own Fact — verified by reading
+`HashCandidates`: it is a separate code path keyed off `candidates`, not off the display Fact, so
+removing the latter cannot silently disable the former.
+
+**Projected before/after:** **1,335 → 0** (hard-excluded at emission), disclosed via one
+`ServicingArtifactFilter.Tally`-style footprint line naming the layer id and the entry count still
+walked and hashed.
+
+### 8.5 Defect: `Podman Upper Layer` (Live) duplicates `Podman Container Changes` + Whiteout (Lab), byte for byte
+
+Not noise — the same cross-tier duplication class the Windows pass found for Scheduled Tasks
+(`crossplatform.liveioc` vs `windows.artifacts`, 236 tasks, 100% overlap). `linux.containers`' Live
+tier (`LinuxPodmanCollector.InventoryUpperLayer`) and `linux.containers.lab`'s Lab tier
+(`LinuxPodmanLabCollector.WalkLayerAsync`, `isUpper` branch) walk the **identical** `diff` directory
+of the **identical** upper layer independently, in the same `full-forensic-sweep --lab` run:
+
+```python
+upper = {d["Fields"]["path"] for d in data if d["SubArtifact"]=="Podman Upper Layer"}      # 144
+changes = {d["Fields"]["path"] for d in data if d["SubArtifact"]=="Podman Container Changes"}  # 138
+# overlap = 138 (100% of Container Changes); upper - changes = exactly the 6 rows that are
+# Podman Deleted File (Whiteout) in the Lab tier's classification
+```
+`Podman Upper Layer` is a strict superset of `Podman Container Changes` (138) + `Podman Deleted File
+(Whiteout)` (6) = 144, an exact match. Zero unique content in the Live-tier version once the Lab tier
+has also run.
+
+**Mechanism, and why.** Delegate, don't drop unconditionally — reuse `CollectionContext.ModuleIdsInRun`
+exactly as the Windows fix did: when `linux.containers.lab` ran in the same scan, suppress
+`InventoryUpperLayer`'s own Fact emission (the Lab tier's richer classification, which separates
+whiteouts, already covers it); when Live runs alone (no Lab tier — the common case for an on-scene
+Live Triage), `Podman Upper Layer` remains the ONLY source and must emit in full.
+
+**What must survive, named.** The full 144-row set in every scan where `linux.containers.lab` did
+NOT also run — this is a conditional suppression, not a deletion of the collector's own capability.
+
+**Projected before/after:** **144 → 0** in a combined Live+Lab sweep (this baseline's own
+configuration); unchanged (144) in a Live-only scan.
+
+### 8.6 Defect: `Persistence (Live Snapshot)` re-reports every systemd unit `linux.artifacts` already owns
+
+Same class of finding as §8.5, in a different pair of modules. `crossplatform.liveioc`'s Persistence
+sub-artifact and `linux.artifacts`' dedicated `Persistence (systemd units)` collector both enumerate
+the same unit files:
+
+```python
+pls = {d["Fields"]["name"] for d in data
+       if d["SubArtifact"]=="Persistence (Live Snapshot)" and d["Fields"].get("type")=="Systemd Unit"}
+pss = {d["Fields"]["unit_name"] for d in data if d["SubArtifact"]=="Persistence (systemd units)"}
+# len(pls)=335, len(pss)=335, overlap=335 — 100%, in both directions
+```
+337 of 374 Persistence (Live Snapshot) rows (90%) are `type: Systemd Unit`, and every one of the 335
+distinct unit names matches `Persistence (systemd units)` exactly — a plainer duplicate than §8.5's,
+since `linux.artifacts` (not `.lab`) runs on **every** scan, Live Triage included, so there is no
+"only in combined sweeps" caveat here. The other 37 Live Snapshot rows (`Autostart .desktop` 19,
+`Cron` 12, `Shell Profile Hook` 6) are **not** exact duplicates of `LinuxPersistenceCollector`'s own
+`Persistence (cron)` (12) / `Persistence (XDG autostart)` (2) sub-artifacts — the schemas differ
+(Live Snapshot dumps raw config-file lines; the dedicated collector emits parsed per-entry fields),
+and the row counts don't even match (19 vs 2 for autostart — Live Snapshot appears to scan a wider
+set of desktop-entry locations). **Not proposed for a fix this round** — reconciling two different
+schemas describing the same underlying cron/autostart data needs its own design pass, not a
+mechanical delegation; declining is the honest call here, not a gap.
+
+**Mechanism, and why.** Delegate the systemd-unit rows only, same `ModuleIdsInRun` pattern as §8.5.
+`linux.artifacts`'s own sub-artifact carries strictly more fields (`description`, `exec_start`,
+`exec_stop`, `wanted_by`) than Live Snapshot's four generic ones, so nothing is lost by preferring it.
+
+**What must survive, named.** The 37 non-systemd-unit rows (`Autostart .desktop`, `Cron`, `Shell
+Profile Hook`) are untouched — this fix only suppresses the `type == "Systemd Unit"` branch, and only
+when `linux.artifacts` ran in the same scan (it always does in `full-forensic-sweep`, but a
+hypothetical scan invoking only `crossplatform.liveioc` must still emit the full 337).
+
+**Projected before/after:** **374 → 37** in every scan where `linux.artifacts` also ran.
+
+### 8.7 System Journal (journald) — 979 rows: still worth one narrow step, not a re-plan
+
+The Phase 1 audit's own note ("priority alone is too blunt... 979 rows may not be worth a step any
+more") is checked against the current file rather than assumed. It is still worth one step, because
+the noise-to-signal ratio *inside* the biggest buckets is severe, not because the total is large:
+
+```python
+sj = [d for d in data if d["SubArtifact"] == "System Journal (journald)"]
+collections.Counter(d["Fields"].get("systemd_unit") or d["Fields"].get("syslog_identifier") for d in sj).most_common(8)
+```
+```
+cron.service 179   anacron.service 146   snapd.service 117   user@1000.service 116
+user@1001.service 91   CRON 84   session-23.scope 84   docker.service 50
+```
+Sampling messages inside the two biggest buckets: **`cron.service`'s 179 rows include 62 hits of
+`(root) CMD (/tmp/.systemd-helper 3)` — the seeded backdoor's own execution record — sitting beside
+100 rows of `CMD (/usr/bin/env true)`**, a literal no-op heartbeat cron entry. `user@1000.service`
+carries `pam_unix(polkit-1:session): session opened for user root...` and
+`priyanshu: Executing command [USER=root]...` — genuine privilege-escalation evidence. **A rule that
+hides by unit name would eat the two most important lines in the whole sub-artifact.** The real
+noise sits in `anacron.service` (`Normal exit (0 jobs run)`, `Will run job...`, `Anacron 2.3 started
+on...` — pure scheduler bookkeeping), `snapd.service` (internal `<file>.go:<line>:` tagged log lines —
+snapd's own source-tag convention, a vendor-maintained signal per the "prefer the OS's own signal"
+rule, not a hand-built list), and `docker.service` (`failed to determine if container is already
+mounted` — a periodic internal health probe, 50/50 rows identical in shape).
+
+**Mechanism, and why.** Hard-exclude, reusing `ContainerLogRules`' message-level-ruleset idiom as the
+Phase 1 audit itself recommended, rather than a new mechanism. Every rule matches on **message shape**
+scoped to its **specific unit**, never on unit name alone — the opposite of what would eat the
+backdoor and the polkit line.
+
+```python
+gore = re.compile(r'^[A-Za-z_]+\.go:\d+:')
+def is_noise(d):
+    u = unit(d); m = msg(d)
+    if gore.match(m): return True                                              # any vendor go-tagged line
+    if u in ("anacron.service","anacron") and m.startswith(("Normal exit","Will run job",
+              "Jobs will be executed","Anacron 2.3 started on")): return True
+    if u == "docker.service" and "failed to determine if container is already mounted" in m: return True
+    if u == "auditd.service" and m.startswith(("No plugins found","Init complete","The audit daemon is exiting")): return True
+    return False
+```
+
+**What must survive, verified by name, not just by count.**
+- All **261** `CMD (` lines (cron/anacron job executions) — **including all 110** occurrences of
+  `.systemd-helper` (62 under `cron.service` + 48 under `CRON`) — the seeded backdoor's execution
+  trail, checked individually, not sampled.
+- All **62** polkit/`Executing command` lines under `user@*.service`.
+- The go-tag regex incidentally also catches 6 `session_agent.go:332`/`fdo.go:203` lines filed under
+  `user@1000.service`/`user@1001.service` (snapd's own per-user D-Bus session-agent plumbing:
+  "closed network connection", "context canceled") — read individually and confirmed non-evidentiary,
+  not assumed safe because they matched a regex.
+- `cron.service`, `CRON`, and `user@*.service` are **never named by unit** anywhere in this ruleset —
+  every one of their rows survives unless it independently matches a message-shape rule, which none
+  of the surviving 692 do.
+
+**Projected before/after:**
+```python
+# 979 total -> 287 matched -> 692 remain
+```
+**979 → 692 (−29%)**, hard-excluded at collection.
+
+### 8.8 Reasoned about, declined — no step this round
+
+- **`Auth / Logons (wtmp/btmp/utmp)` (15 rows)** — sparse by design on this systemd 258+ host (per
+  `LINUX-VM-PROGRESS.md`); too small to be worth a step, and every row is graphical-console evidence
+  journald doesn't otherwise carry.
+- **`ext4 Journal (Deleted)`'s one hidden row and `Binary Integrity`'s one hidden row** — both already
+  correctly stamped `system-churn` by the existing `linux-var-tmp` rule and a `dev-build-bin-release`
+  rule respectively, with clear, specific reasons. Trivial; no action.
+- **The three existing Linux `noise-rules.json` entries (`linux-var-cache`, `linux-var-tmp`,
+  `linux-proc-sys`)** — confirmed to fire **zero** times on this baseline's 111 hidden rows except
+  the one `linux-var-tmp` hit above. Not a defect: they are correctly scoped for hosts where
+  `/var/cache`, `/var/tmp` or `/proc` actually surface in a scanned artifact, which this particular
+  sweep's surviving modules mostly don't touch. No change proposed.
+- **`ProcessLineage` and `FrequencyStacker`** — confirmed OS-agnostic and already firing on Linux:
+  `process_lineage` fills on 259/259 `Process Snapshot` rows, and `execution_sources` /
+  `execution_source_count` / `times_seen_in_scan` (the `FrequencyStacker` fields) are present on the
+  same rows. Not re-planned, per the brief.
+- **`Podman Container Changes` (138), `Podman Volume Content` (3), `Podman Container` (15) and
+  neighbours** — each under 150 rows, already reasoned about via `dff56cf`'s split. Left alone.
+- **Cron/autostart schema overlap between `crossplatform.liveioc` and `LinuxPersistenceCollector`**
+  (§8.6) — real, but declined this round: the schemas genuinely differ and the row counts don't even
+  agree (19 vs 2 for autostart), so a mechanical delegation would either lose fields or double-report
+  under a merged schema neither module currently produces. Needs its own design pass.
+
+### 8.9 Build order
+
+| Step | Target | Change | Where | Measured win |
+|---|---|---|---|---|
+| 1 | Auth / Logons (journald) | State-machine session merge, anchored on `login_success`, keyed on pid | `LinuxAuthCollector.CollectJournaldLogons` (new pass alongside `AggregateSudoSessions`) | 6,298 → 3,082 |
+| 2 | Audit Log (auditd) | Chained pid-gap (≤30s) merge for the login-phase record family | `LinuxAuditCollector.RegroupSessionEvents` (relax the `ses`-unset passthrough for login-phase records specifically) | 6,400 → 3,569 |
+| 3 | Audit Log (auditd) | Prefer auditd's own enriched `AUID=`/`UID=` fields over local `/etc/passwd` resolution | `LinuxAuditCollector.ToConsolidatedFact`/`Pick` | Defect fix — 16 rows recover a name today; Lab-mode portability fix for every future run |
+| 4 | Podman Image Baseline | Hard-exclude the per-file display Fact; keep the walk and the hash-candidate list unchanged | `LinuxPodmanLabCollector.ClassifyLayerEntry` | 1,335 → 0 |
+| 5 | System Journal (journald) | Message-shape hard-exclude ruleset (anacron/snapd-go-tag/docker-probe/auditd-lifecycle) | New method beside `ContainerLogRules`, reusing its idiom | 979 → 692 |
+| 6 | Podman Upper Layer | Delegate to the Lab tier's Container Changes + Whiteout split when `linux.containers.lab` ran in the same scan | `LinuxPodmanCollector.InventoryUpperLayer` + `CollectionContext.ModuleIdsInRun` | 144 → 0 (combined sweeps only) |
+| 7 | Persistence (Live Snapshot) | Suppress the `type == "Systemd Unit"` rows when `linux.artifacts` ran in the same scan | `crossplatform.liveioc` Persistence collector + `ModuleIdsInRun` | 374 → 37 |
+
+### 8.10 Projected totals
+
+| | Auditd | Journald Auth | Podman Baseline | Podman Upper | Persistence LS | Sys. Journal | **Total (these 6)** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Before | 6,400 | 6,298 | 1,335 | 144 | 374 | 979 | **15,530** |
+| After | 3,569 | 3,082 | 0 | 0 | 37 | 692 | **7,380** |
+
+**Facts.json falls from 18,540 to roughly 10,390 (−44%)**, entirely from these six sub-artifacts,
+with step 3 (the AUID defect fix) adding no row-count change of its own. Two of the six deltas
+(Podman Upper Layer, Persistence Live Snapshot) apply only when their Lab/full-sweep sibling module
+ran in the same scan — a Live-Triage-only invocation keeps those two at their current counts, which
+is correct: the sibling that would otherwise cover them didn't run.
+
+**The three riskiest proposals, ranked for a human to check first:**
+
+1. **Step 2, the auditd chained pid-gap merge.** The single biggest cut (−2,831 rows) and the only
+   step introducing a genuinely new grouping primitive (a time-window chain) rather than reusing an
+   exact-match key. The 30s threshold is derived from one host's measured 6.16s worst-case real-login
+   span and a >37,000s worst-case pid-reuse gap — comfortable margin here, but a busier server with
+   faster pid recycling (a high-connection-rate bastion host, say) could compress that margin. Verify
+   on the next real sweep that the chosen threshold still cleanly separates real sessions from reused
+   pids before trusting it unattended.
+2. **Step 1, the journald `login_success`-anchored state machine.** Second-biggest cut (−3,216 rows)
+   and structurally the safer of the two big merges (no timer at all, decided by event semantics),
+   but it rests on the assumption that `login_success` never fires twice for the same live session —
+   true in every one of the 1,596 pids checked here, unverified against a host running a different
+   PAM/sshd configuration that might re-authenticate mid-session (e.g., pubkey-then-2FA flows some
+   deployments use). Confirm the assumption holds on the next OS variant tested, not just Ubuntu.
+3. **Steps 6 and 7, the cross-module delegation via `ModuleIdsInRun`.** Mechanically simple and
+   verified as exact 100%/100% path-and-name overlaps on this host, but both depend on
+   `ModuleIdsInRun` correctly reporting sibling presence in every invocation shape (module toggled
+   off by entitlement, a custom `--module` list that includes one tier but not the other). Get this
+   wrong and the fallback must still be "emit the full set," never "emit nothing" — the same
+   Live-tier-alone case both steps' own survival clauses already require.
+
+Steps 3, 4 and 5 are lower-risk in that order: step 3 changes no row count at all (pure correctness),
+step 4 rests on an unusually clean structural argument (overlayfs's lower layer is kernel-enforced
+read-only to the running container, not merely a permissions convention), and step 5's rules are all
+narrowly scoped to specific units and message shapes with every survival case checked by name rather
+than by count.
