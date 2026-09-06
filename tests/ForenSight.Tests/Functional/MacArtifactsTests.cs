@@ -575,10 +575,16 @@ public sealed class MacArtifactsTests
         var facts = await MacExecutionUsageCollector.ReadKnowledgeCAsync(conn, "test.mac", CancellationToken.None);
 
         var f = Assert.Single(facts);
-        Assert.Equal("/app/usage", f.Fields["stream"]);
-        Assert.Equal("com.apple.finder", f.Fields["value"]);
+        // §10.9: stream ("/app/usage", constant on every row) and value (raw bundle id, duplicating
+        // app's own identity) are pruned — app/vendor are the promoted, deduplicated replacement.
+        Assert.False(f.Fields.ContainsKey("stream"));
+        Assert.False(f.Fields.ContainsKey("value"));
+        Assert.Equal("Finder", f.Fields["app"]);
         Assert.Equal(BrowserSqliteAcquisition.FromMacAbsoluteTime(700000000.5)!.Value.ToString("O"), f.Fields["start_utc"]);
         Assert.Equal(BrowserSqliteAcquisition.FromMacAbsoluteTime(700000060.5)!.Value.ToString("O"), f.Fields["end_utc"]);
+        // §10.9: duration_seconds kept (sortable numeric); duration (the "60s" string) dropped.
+        Assert.Equal("60", f.Fields["duration_seconds"]);
+        Assert.False(f.Fields.ContainsKey("duration"));
     }
 
     [Fact]

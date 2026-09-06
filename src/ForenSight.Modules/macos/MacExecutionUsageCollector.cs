@@ -158,19 +158,27 @@ internal static class MacExecutionUsageCollector
 
     private static Dictionary<string, string?> ToFields(UsageSession s)
     {
+        // §10.9 schema cleanup: "stream" (constant "/app/usage" on 5,989/5,989 rows — §4C) and
+        // "value" (duplicates "app"'s own identity on every sampled row — the raw bundle id is kept
+        // verbatim there already) are dropped. s.Stream/s.Value themselves are untouched — Sessionise
+        // still groups on them and the FriendlyName/Vendor lookups below still read s.Value; only the
+        // redundant DISPLAY fields are gone.
         var duration = s.Start is { } st && s.End is { } en && en >= st ? en - st : (TimeSpan?)null;
         return new Dictionary<string, string?>
         {
-            ["stream"] = s.Stream,
-            ["value"] = s.Value,
-            // Friendly name is a lookup over the raw identifier, which is kept verbatim above —
-            // never a replacement for it. Unrecognised identifiers stay null rather than guessed.
+            // Friendly name is a lookup over the raw identifier s.Value (kept internally, never
+            // displayed directly — see the note above). Unrecognised identifiers stay null rather
+            // than guessed.
             ["app"] = BundleIdNames.FriendlyName(s.Value),
             ["vendor"] = BundleIdNames.Vendor(s.Value),
             ["start_utc"] = s.Start?.ToString("O"),
             ["end_utc"] = s.End?.ToString("O"),
+            // §10.9: keeps the sortable numeric form; the "10s"/"2m 30s" string (Humanise, now
+            // removed) was the same number twice (§4C). The report has no seconds->human-string
+            // formatter today, so this trades a friendlier label for a sortable column — a report-
+            // frontend formatter for this field is a fair follow-up, not something this schema
+            // cleanup does.
             ["duration_seconds"] = duration is { } d ? ((long)d.TotalSeconds).ToString() : null,
-            ["duration"] = duration is { } h ? Humanise(h) : null,
             // Local to the TARGET machine's own time zone: "unusual hours" is a statement about the
             // person who used this Mac, and is meaningless expressed in UTC.
             ["start_local_hour"] = s.Start is { } lh
@@ -187,13 +195,6 @@ internal static class MacExecutionUsageCollector
                 : null,
         };
     }
-
-    private static string Humanise(TimeSpan d) => d.TotalSeconds switch
-    {
-        < 60 => $"{(int)d.TotalSeconds}s",
-        < 3600 => $"{(int)d.TotalMinutes}m {d.Seconds}s",
-        _ => $"{(int)d.TotalHours}h {d.Minutes}m",
-    };
 
     // ---- QuarantineEventsV2 (LSQuarantineEvent, Core Data / same Mac-absolute epoch as above) -------
 
