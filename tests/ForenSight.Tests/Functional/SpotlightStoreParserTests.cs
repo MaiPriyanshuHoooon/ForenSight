@@ -518,4 +518,102 @@ public sealed class MacSpotlightCollectorTests
         Assert.Contains("/.Spotlight-V100", candidates); // kept — still correct pre-Catalina/non-split
         Assert.Contains(candidates, Directory.Exists); // the actual tripwire: SOMETHING resolves on this real host
     }
+
+    // ================================================================================================
+    // §10.2: MergeGenerationsIntoFacts — store.db/.store.db generation merge. Pure/synthetic: no
+    // real store fixture needed, since the function takes already-parsed SpotlightRecord values.
+    // ================================================================================================
+
+    private static SpotlightStoreParser.SpotlightRecord MakeRecord(
+        long itemId, long parentId, params (string Key, string Value)[] props) =>
+        new(itemId, 0, parentId, null, props.ToDictionary(p => p.Key, p => p.Value));
+
+    [Fact]
+    public void MergeGenerationsIntoFacts_merges_an_item_present_in_both_generations_into_one_row()
+    {
+        var live = MakeRecord(0x100, 0, ("_kMDItemFileName", "evidence.docx"), ("kMDItemContentType", "public.data"));
+        var shadow = MakeRecord(0x100, 0, ("_kMDItemFileName", "evidence.docx"), ("kMDItemContentType", "public.data"));
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            ("store.db", new[] { live }),
+            (".store.db", new[] { shadow }),
+        };
+
+        var facts = MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/", "/store", generations);
+
+        var f = Assert.Single(facts);
+        Assert.Equal("store.db, .store.db", f.Fields["source_generation"]);
+        Assert.Equal("2", f.Fields["record_count"]);
+        Assert.Equal("evidence.docx", f.Fields["file_name"]);
+    }
+
+    [Fact]
+    public void MergeGenerationsIntoFacts_keeps_an_item_present_in_only_the_shadow_generation_as_its_own_row()
+    {
+        // §10.2's own worked case: the shadow (.store.db) generation can hold an item already
+        // evicted from the live one — deleted-file evidence — and must not be dropped for lacking
+        // a live pair. This is the assertion that would fail if the merge ever required a pair.
+        var shadowOnly = MakeRecord(0x200, 0, ("_kMDItemFileName", "deleted_from_live.txt"));
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            ("store.db", Array.Empty<SpotlightStoreParser.SpotlightRecord>()),
+            (".store.db", new[] { shadowOnly }),
+        };
+
+        var facts = MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/", "/store", generations);
+
+        var f = Assert.Single(facts);
+        Assert.Equal(".store.db", f.Fields["source_generation"]);
+        Assert.Equal("1", f.Fields["record_count"]);
+        Assert.Equal("deleted_from_live.txt", f.Fields["file_name"]);
+    }
+
+    [Fact]
+    public void MergeGenerationsIntoFacts_keeps_an_item_present_in_only_the_live_generation_as_its_own_row()
+    {
+        var liveOnly = MakeRecord(0x300, 0, ("_kMDItemFileName", "new_since_last_shadow.txt"));
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            ("store.db", new[] { liveOnly }),
+            (".store.db", Array.Empty<SpotlightStoreParser.SpotlightRecord>()),
+        };
+
+        var facts = MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/", "/store", generations);
+
+        var f = Assert.Single(facts);
+        Assert.Equal("store.db", f.Fields["source_generation"]);
+        Assert.Equal("1", f.Fields["record_count"]);
+    }
+
+    [Fact]
+    public void MergeGenerationsIntoFacts_prefers_the_live_generations_value_on_a_property_conflict()
+    {
+        var live = MakeRecord(0x400, 0, ("_kMDItemFileName", "live_name.txt"));
+        var shadow = MakeRecord(0x400, 0, ("_kMDItemFileName", "shadow_name.txt"));
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            (".store.db", new[] { shadow }), // listed first deliberately — precedence must not depend on list order
+            ("store.db", new[] { live }),
+        };
+
+        var facts = MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/", "/store", generations);
+
+        var f = Assert.Single(facts);
+        Assert.Equal("live_name.txt", f.Fields["file_name"]);
+        Assert.Equal("2", f.Fields["record_count"]);
+    }
+
+    [Fact]
+    public void MergeGenerationsIntoFacts_drops_a_zero_property_record_same_as_before_the_merge()
+    {
+        var empty = new SpotlightStoreParser.SpotlightRecord(0x500, 0, 0, null, new Dictionary<string, string>());
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            ("store.db", new[] { empty }),
+        };
+
+        var facts = MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/", "/store", generations);
+
+        Assert.Empty(facts);
+    }
 }

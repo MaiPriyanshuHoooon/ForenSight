@@ -172,20 +172,32 @@ internal static class MacSpotlightCollector
             return;
         }
 
-        // Gateway §8 ceiling #4: store.db and .store.db are two generations of the same index; both
-        // are read and every fact records which one it came from.
+        // §10.2: store.db and .store.db are two on-disk GENERATIONS of the SAME index (confirmed on
+        // a real host: identical file sizes, different mtimes). Parse both fully first, THEN merge
+        // on ItemId — emitting one fact per generation independently counted every real item twice.
+        var generations = new List<(string Generation, IReadOnlyList<SpotlightStoreParser.SpotlightRecord> Records)>();
         foreach (var (fileName, generation) in new[] { ("store.db", "store.db"), (".store.db", ".store.db") })
-            CollectOneGeneration(moduleId, context, spotlightRoot, storeDir, fileName, generation, attrTable, catTable, facts);
+        {
+            var records = ParseOneGeneration(moduleId, context, storeDir, fileName, generation, attrTable, catTable);
+            if (records is not null)
+                generations.Add((generation, records));
+        }
+        facts.AddRange(MergeGenerationsIntoFacts(moduleId, spotlightRoot, storeDir, generations));
     }
 
-    private static void CollectOneGeneration(
-        string moduleId, CollectionContext context, string spotlightRoot, string storeDir, string fileName,
-        string generation, IReadOnlyDictionary<long, SpotlightStoreParser.AttributeInfo> attrTable,
-        IReadOnlyDictionary<long, string> catTable, List<Fact> facts)
+    /// <summary>Reads and parses ONE generation file, firing every disclosure this used to fire
+    /// inline before the §10.2 merge existed (parse stats, size cap, malformed store, zero-property
+    /// store) — only the fact-building step moved out, into <see cref="MergeGenerationsIntoFacts"/>.
+    /// Returns null when the file is absent/denied/unreadable/malformed (already disclosed by
+    /// <see cref="ReadCapped"/> or the catch block below).</summary>
+    private static IReadOnlyList<SpotlightStoreParser.SpotlightRecord>? ParseOneGeneration(
+        string moduleId, CollectionContext context, string storeDir, string fileName, string generation,
+        IReadOnlyDictionary<long, SpotlightStoreParser.AttributeInfo> attrTable,
+        IReadOnlyDictionary<long, string> catTable)
     {
         var path = Path.Combine(storeDir, fileName);
         var bytes = ReadCapped(path, moduleId, context);
-        if (bytes is null) return; // already disclosed by ReadCapped (absent/denied/failed)
+        if (bytes is null) return null; // already disclosed by ReadCapped (absent/denied/failed)
 
         SpotlightStoreParser.ParseStats stats;
         IReadOnlyList<SpotlightStoreParser.SpotlightRecord> records;
@@ -199,7 +211,7 @@ internal static class MacSpotlightCollector
             // generation and every other store directory are unaffected.
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: parsing '{path}' aborted on a malformed/hostile store ({ex.GetType().Name}) — isolated; other sources unaffected.");
-            return;
+            return null;
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -217,36 +229,79 @@ internal static class MacSpotlightCollector
                 $"{Sub}: '{path}' is at least {MaxStoreFileBytes / (1024 * 1024):N0}MB — only that much of the file " +
                 "was read and parsed (per-file size cap); records past that point in the file are NOT represented.");
 
-        // Build the item→(parent,name) map for parent-chain path reconstruction (gateway §4),
-        // structurally identical to LinuxDeletedCollector's ext4 approach: item id is the record's own
-        // id, parent id is its containing directory's item id. NOT reused verbatim from
-        // MacDeletedCollector.BuildPath — that helper's completion check is hardcoded to the fixed
-        // APFS root inode (2), which has no meaning in Spotlight's own item-id space.
-        var byItem = new Dictionary<long, (long ParentId, string Name)>();
-        foreach (var r in records)
-            if (r.Properties.TryGetValue("_kMDItemFileName", out var fn) && fn.Length > 0)
-                byItem[r.ItemId] = (r.ParentId, fn);
+        if (records.Count > 0 && !records.Any(r => r.Properties.Count > 0))
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: '{path}' decoded {records.Count:N0} record(s) but none carried any recognizable " +
+                "property (every property loop stopped on its very first entry) — no facts emitted from this file.");
 
-        int emitted = 0;
-        foreach (var r in records)
+        return records;
+    }
+
+    /// <summary>
+    /// §10.2: merges every generation's property-bearing records on ItemId into ONE fact per item —
+    /// CLAUDE.md §2c's own "one act, one row" rule applied to a macOS-specific shape (the same item
+    /// indexed twice, once per on-disk generation, is one act of indexing). An item present in only
+    /// ONE generation is kept as its own single-generation row (empty on this measured host — the
+    /// multiplicity histogram has no "1:" bucket — but NOT assumed away): the shadow (.store.db)
+    /// generation can hold an item already evicted from the live one, which is deleted-file evidence
+    /// and the evidentially interesting half of a divergence, never silently required to pair up.
+    /// Pure/no I/O — unit-testable directly against synthetic <see cref="SpotlightStoreParser.SpotlightRecord"/>
+    /// values, no real store fixture needed.
+    /// </summary>
+    internal static IReadOnlyList<Fact> MergeGenerationsIntoFacts(
+        string moduleId, string spotlightRoot, string storeDir,
+        IReadOnlyList<(string Generation, IReadOnlyList<SpotlightStoreParser.SpotlightRecord> Records)> generations)
+    {
+        var facts = new List<Fact>();
+
+        // Path reconstruction (gateway §4, declined separately at §10.3 — behavior unchanged by
+        // this merge) draws from the UNION of every generation's name records: the same file is the
+        // same file regardless of which generation's copy of the index still names it.
+        var byItem = new Dictionary<long, (long ParentId, string Name)>();
+        foreach (var (_, records) in generations)
+            foreach (var r in records)
+                if (r.Properties.TryGetValue("_kMDItemFileName", out var fn) && fn.Length > 0)
+                    byItem[r.ItemId] = (r.ParentId, fn);
+
+        // Group every property-bearing record (§ same "nothing recoverable" skip as before merge
+        // existed) across ALL generations by item id.
+        var byItemId = new Dictionary<long, List<(string Generation, SpotlightStoreParser.SpotlightRecord Record)>>();
+        foreach (var (generation, records) in generations)
+            foreach (var r in records)
+            {
+                if (r.Properties.Count == 0) continue; // nothing recoverable — not worth a fact
+                if (!byItemId.TryGetValue(r.ItemId, out var list))
+                    byItemId[r.ItemId] = list = new List<(string, SpotlightStoreParser.SpotlightRecord)>();
+                list.Add((generation, r));
+            }
+
+        // store.db is the LIVE generation; its values win when both generations disagree on a
+        // property for the same item — an explicit, disclosed precedence rather than "whichever the
+        // dictionary iterated last". .store.db's own values are never lost: the item still carries
+        // BOTH generation names and the true record_count either way.
+        static int GenerationRank(string g) => g == "store.db" ? 0 : 1;
+
+        foreach (var (itemId, entries) in byItemId)
         {
-            if (r.Properties.Count == 0) continue; // nothing recoverable — not worth a fact
+            var canonical = entries.OrderBy(e => GenerationRank(e.Generation)).First().Record;
+            var sourceGenerations = entries.Select(e => e.Generation).Distinct().OrderBy(GenerationRank);
 
             var fields = new Dictionary<string, string?>
             {
-                ["item_id"] = "0x" + r.ItemId.ToString("x"),
-                ["parent_id"] = r.ParentId.ToString(),
-                ["last_updated_utc"] = r.LastUpdatedUtc?.ToString("O"),
-                ["source_generation"] = generation,
+                ["item_id"] = "0x" + itemId.ToString("x"),
+                ["parent_id"] = canonical.ParentId.ToString(),
+                ["last_updated_utc"] = canonical.LastUpdatedUtc?.ToString("O"),
+                ["source_generation"] = string.Join(", ", sourceGenerations),
+                ["record_count"] = entries.Count.ToString(),
                 ["source_store_dir"] = storeDir,
                 ["volume"] = spotlightRoot,
             };
 
-            if (r.Properties.TryGetValue("_kMDItemFileName", out var fileNameVal))
+            if (canonical.Properties.TryGetValue("_kMDItemFileName", out var fileNameVal))
                 fields["file_name"] = fileNameVal;
-            if (r.Properties.TryGetValue("kMDItemContentType", out var contentType))
+            if (canonical.Properties.TryGetValue("kMDItemContentType", out var contentType))
                 fields["content_type"] = contentType;
-            if (r.Properties.TryGetValue("kMDItemWhereFroms", out var whereFroms))
+            if (canonical.Properties.TryGetValue("kMDItemWhereFroms", out var whereFroms))
             {
                 fields["where_froms"] = whereFroms;
                 fields["where_froms_fidelity"] = "Decoded from the Spotlight metadata store, verified against a " +
@@ -255,9 +310,9 @@ internal static class MacSpotlightCollector
                     "performed the download, and the store is a cache whose entries are evicted over time.";
             }
 
-            if (byItem.TryGetValue(r.ItemId, out var self))
+            if (byItem.ContainsKey(itemId))
             {
-                var (path2, complete) = BuildItemPath(r.ItemId, byItem);
+                var (path2, complete) = BuildItemPath(itemId, byItem);
                 fields["path_complete"] = complete.ToString();
                 // Only emitted when the chain actually resolved. An unresolved chain yields "/name", which
                 // reads as "this file sat at the volume root" — a claim about where evidence lived that the
@@ -293,20 +348,16 @@ internal static class MacSpotlightCollector
                 }
             }
 
-            var otherProps = r.Properties
+            var otherProps = canonical.Properties
                 .Where(kv => kv.Key is not ("_kMDItemFileName" or "kMDItemContentType" or "kMDItemWhereFroms"))
                 .Select(kv => $"{kv.Key}={kv.Value}");
             var otherJoined = string.Join(" | ", otherProps);
             if (otherJoined.Length > 0) fields["other_properties"] = otherJoined;
 
             facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric, fields));
-            emitted++;
         }
 
-        if (emitted == 0 && records.Count > 0)
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: '{path}' decoded {records.Count:N0} record(s) but none carried any recognizable " +
-                "property (every property loop stopped on its very first entry) — no facts emitted from this file.");
+        return facts;
     }
 
     /// <summary>Rebuilds a path from the parent chain built out of THIS run's own parsed records —
