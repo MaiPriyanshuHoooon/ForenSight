@@ -247,12 +247,33 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
                     : "Select a volume above to choose which folders the malware search covers.";
 
             var omitted = HashRoots.Where(r => !r.IsSelected).Select(r => r.Name).ToList();
+            if (omitted.Count == 0)
+                return "Every folder on the selected volumes will be searched. This is the most complete option and the slowest.";
+
             var covered = $"Malware search will cover {chosen.Count} folder{(chosen.Count == 1 ? "" : "s")}: " +
                           string.Join(", ", HashRoots.Where(r => r.IsSelected).Select(r => r.Name)) + ".";
             return omitted.Count == 0
                 ? covered + " That is everything on this volume."
                 : covered + $" {string.Join(", ", omitted)} will NOT be examined — this scan will say nothing about them, which is not the same as finding them clean.";
         }
+    }
+
+    /// <summary>True when every offered folder is ticked. Note that ticking ALL of them and ticking
+    /// NONE of them cover the same ground — both mean the whole volume — so the summary line says
+    /// the same thing either way rather than pretending one is narrower.</summary>
+    public bool AllHashRootsSelected => HasHashRoots && HashRoots.All(r => r.IsSelected);
+
+    public string HashRootsSelectAllLabel => AllHashRootsSelected ? "Clear all" : "Select all";
+
+    [RelayCommand]
+    private void ToggleAllHashRoots()
+    {
+        var turnOn = !AllHashRootsSelected;
+        foreach (var root in HashRoots)
+            root.IsSelected = turnOn;
+        OnPropertyChanged(nameof(HashScopeSummary));
+        OnPropertyChanged(nameof(AllHashRootsSelected));
+        OnPropertyChanged(nameof(HashRootsSelectAllLabel));
     }
 
     private void RebuildHashRoots()
@@ -265,8 +286,11 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
                 var item = new HashRootItem { Path = dir, Name = Path.GetFileName(dir.TrimEnd('/', '\\')) is { Length: > 0 } n ? n : dir };
                 item.PropertyChanged += (_, e) =>
                 {
-                    if (e.PropertyName == nameof(HashRootItem.IsSelected))
-                        OnPropertyChanged(nameof(HashScopeSummary));
+                    if (e.PropertyName != nameof(HashRootItem.IsSelected))
+                        return;
+                    OnPropertyChanged(nameof(HashScopeSummary));
+                    OnPropertyChanged(nameof(AllHashRootsSelected));
+                    OnPropertyChanged(nameof(HashRootsSelectAllLabel));
                 };
                 HashRoots.Add(item);
             }
@@ -274,6 +298,8 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         OnPropertyChanged(nameof(HashRoots));
         OnPropertyChanged(nameof(HasHashRoots));
         OnPropertyChanged(nameof(HashScopeSummary));
+        OnPropertyChanged(nameof(AllHashRootsSelected));
+        OnPropertyChanged(nameof(HashRootsSelectAllLabel));
     }
 
     /// <summary>The folders a person would actually reason about, in the order they would think of

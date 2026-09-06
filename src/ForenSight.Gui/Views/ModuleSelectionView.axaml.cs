@@ -26,12 +26,19 @@ public partial class ModuleSelectionView : UserControl
         e.Handled = true;
     }
 
-    // The saved-search-index card is the one option that isn't a plain checkbox — it carries a key
-    // choice and a passphrase field, so it stays a standalone card with its own tap target.
+    // The two cards that aren't rows in the module list: malware detection (a capability that runs
+    // on File Types, not a module of its own) and the saved search index (a key choice plus a
+    // passphrase field, not a plain checkbox).
     private void OnOptionCardTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is Border { Tag: "index" } && DataContext is ModuleSelectionViewModel vm)
-            vm.SaveSearchIndex = !vm.SaveSearchIndex;
+        if (DataContext is not ModuleSelectionViewModel vm)
+            return;
+
+        switch ((sender as Border)?.Tag as string)
+        {
+            case "index": vm.SaveSearchIndex = !vm.SaveSearchIndex; break;
+            case "malware": vm.MalwareDetection = !vm.MalwareDetection; break;
+        }
     }
 
     // A tap on the CheckBox itself already toggled IsEnabled via its own two-way IsChecked binding —

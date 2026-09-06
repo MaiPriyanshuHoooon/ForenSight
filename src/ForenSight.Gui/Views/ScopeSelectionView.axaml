@@ -66,7 +66,11 @@
            complete and slow answer; ticking is how the operator buys time back, never how they make
            the result more relevant. The summary line under it always names what was left OUT. -->
       <StackPanel Spacing="10" IsVisible="{Binding HasHashRoots}">
-        <TextBlock Text="Folders to search for malware" Classes="cardHeading" />
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0" Text="Folders to search for malware" Classes="cardHeading" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="ghost" Content="{Binding HashRootsSelectAllLabel}"
+                  Command="{Binding ToggleAllHashRootsCommand}" />
+        </Grid>
 
         <Border Classes="glassCard" Padding="14,12">
           <StackPanel Spacing="10">

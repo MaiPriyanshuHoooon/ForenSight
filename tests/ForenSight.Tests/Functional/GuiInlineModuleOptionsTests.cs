@@ -18,6 +18,43 @@ public sealed class GuiInlineModuleOptionsTests
         new(new ModuleRegistry().RegisterDefaults());
 
     [Fact]
+    public void Turning_on_malware_detection_switches_on_the_module_that_does_the_work()
+    {
+        // It is a capability, not a module — a second collector would hash every file twice. The
+        // card says File Types is switched on automatically; this is that promise.
+        var vm = NewVm();
+        var fileTypes = vm.Modules.Single(m => m.Id == "crossplatform.filecategory");
+        Assert.False(fileTypes.IsEnabled);
+
+        vm.MalwareDetection = true;
+
+        Assert.True(fileTypes.IsEnabled);
+        Assert.Contains(vm.SelectedModules, m => m.Id == "crossplatform.filecategory");
+    }
+
+    [Fact]
+    public void Turning_malware_detection_off_cannot_leave_a_whole_volume_read_armed()
+    {
+        var vm = NewVm();
+        vm.SetLabMode(true);
+        vm.MalwareDetection = true;
+        vm.HashAll = true;
+
+        vm.MalwareDetection = false;
+
+        // Leaving this set would run a whole-volume read the operator believes they switched off.
+        Assert.False(vm.HashAll);
+    }
+
+    [Fact]
+    public void The_off_note_says_it_cannot_answer_the_question_either_way()
+    {
+        // "No malware found" and "nothing was ever fingerprinted" must never read the same.
+        var vm = NewVm();
+        Assert.Contains("either way", vm.MalwareDetectionNote, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Every_module_id_that_owns_options_actually_exists_in_the_registry()
     {
         var vm = NewVm();
@@ -45,9 +82,7 @@ public sealed class GuiInlineModuleOptionsTests
         var vm = NewVm();
         vm.SetLabMode(true);
 
-        var hashAll = vm.Modules
-            .SelectMany(m => m.Options)
-            .Single(o => o.Flag == "--hash-all");
+        var hashAll = vm.MalwareOptions.Single(o => o.Flag == "--hash-all");
 
         Assert.False(vm.HashAll);
         hashAll.IsOn = true;
@@ -62,7 +97,7 @@ public sealed class GuiInlineModuleOptionsTests
     {
         var vm = NewVm();
         vm.SetLabMode(true);
-        var hashAll = vm.Modules.SelectMany(m => m.Options).Single(o => o.Flag == "--hash-all");
+        var hashAll = vm.MalwareOptions.Single(o => o.Flag == "--hash-all");
         hashAll.IsOn = true;
 
         vm.SetLabMode(false);

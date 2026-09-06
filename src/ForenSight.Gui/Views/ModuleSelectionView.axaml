@@ -74,6 +74,52 @@
            happily and says so only in footprint.json, which nobody reads before starting. -->
       <TextBlock Text="{Binding SidecarSummary}" Classes="caption" TextWrapping="Wrap" />
 
+      <!-- Malware detection leads the screen. It is what an investigator arrives looking for, and
+           it used to be reachable only as a checkbox called "fingerprint every file" inside a module
+           called File Types — our language, not theirs. Rendered as its own card rather than a row
+           in the module list because it is NOT a module: it runs on File Types, which is why the
+           card says so out loud instead of switching something on off-screen. -->
+      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding MalwareDetection}"
+              Padding="18,14" Cursor="Hand" Tag="malware" Tapped="OnOptionCardTapped">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="3">
+              <TextBlock Text="Malware detection" Classes="cardHeading" />
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="Fingerprints files, clears the ones a known-good list recognises as ordinary system files, then checks the rest against known-bad lists and YARA rules. Also flags files whose contents do not match their name — a picture that is really a program. Results appear together under Malware Detection in the report." />
+            </StackPanel>
+            <CheckBox Grid.Column="1" IsChecked="{Binding MalwareDetection}" VerticalAlignment="Top"
+                      HorizontalAlignment="Right" Tapped="OnCheckBoxTapped" />
+          </Grid>
+
+          <TextBlock Text="{Binding MalwareDetectionNote}" Classes="caption" TextWrapping="Wrap" />
+
+          <Border Classes="optionDrawer" IsVisible="{Binding MalwareDetection}" Tapped="OnCheckBoxTapped">
+            <ItemsControl ItemsSource="{Binding MalwareOptions}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="12" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ModuleOptionItem">
+                  <StackPanel Spacing="4" IsVisible="{Binding $parent[UserControl].((vm:ModuleSelectionViewModel)DataContext).IsLabMode}">
+                    <CheckBox IsChecked="{Binding IsOn}" Tapped="OnCheckBoxTapped">
+                      <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Flag}" Classes="mono caption" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </CheckBox>
+                    <TextBlock Text="{Binding Cost}" Classes="caption" TextWrapping="Wrap" Margin="28,0,0,0"
+                               Classes.slowCost="{Binding IsSlow}" Classes.offHostCost="{Binding IsOffHost}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+        </StackPanel>
+      </Border>
+
       <!-- LAB MODULES FIRST in Lab Mode — the operator picked Lab Mode, so the deep-analysis
            modules lead. Hidden entirely in Live Triage, where they collect nothing. -->
       <StackPanel Spacing="8" IsVisible="{Binding ShowLabSection}">

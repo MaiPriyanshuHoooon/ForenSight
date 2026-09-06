@@ -144,6 +144,49 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
 
     public string SelectAllLabel => AllVisibleSelected ? "Clear all" : "Select all";
 
+    // ---- Malware detection ---------------------------------------------------------------------
+    // An investigator looks for "malware detection", not for "fingerprint every file" buried inside
+    // a module called File Types. That checkbox was developer language: we knew it fed the malware
+    // pipeline, nobody else would.
+    //
+    // It is not a module of its own, and must not become one — a second collector would hash every
+    // file a second time. Same call as the report's Malware Detection view: present the capability
+    // by name, run it on the module that already does the work. File Types is switched on
+    // automatically and the card says so, so nothing happens off-screen.
+
+    private const string FileCategoryModuleId = "crossplatform.filecategory";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MalwareDetectionNote))]
+    private bool _malwareDetection;
+
+    partial void OnMalwareDetectionChanged(bool value)
+    {
+        var fileTypes = Modules.FirstOrDefault(m => m.Id == FileCategoryModuleId);
+        if (value && fileTypes is not null)
+            fileTypes.IsEnabled = true;
+
+        // Widening the sweep is meaningless with the pipeline off; leaving it set would arm a
+        // whole-volume read the operator thinks they switched off.
+        if (!value)
+            HashAll = false;
+
+        OnPropertyChanged(nameof(IsValid));
+        OnPropertyChanged(nameof(SelectedModules));
+        RefreshOptions();
+    }
+
+    /// <summary>What the operator needs to know before this can find anything. Two states are easy
+    /// to confuse and both look like "no malware found": the sidecar carrying no known-bad set at
+    /// all, and a scan that simply matched nothing.</summary>
+    public string MalwareDetectionNote => !MalwareDetection
+        ? "Off. No file will be fingerprinted, so this scan will not be able to say anything about malware either way."
+        : "File Types is switched on automatically — it is the module that reads and fingerprints the files. Choose which folders to search on the previous screen. This needs a known-bad hashset on the sidecar; without one, nothing is fingerprinted and the report will say so rather than reporting a clean result.";
+
+    /// <summary>The malware pipeline's own options. Same rows as any module's, so they read and
+    /// behave identically.</summary>
+    public IReadOnlyList<ModuleOptionItem> MalwareOptions { get; }
+
     /// <summary>Everything currently rendered — in Live Triage that excludes the lab modules, so
     /// "Select all" can never silently arm a module the operator cannot see.</summary>
     private IEnumerable<ModuleToggleItem> VisibleModules => LabModules.Concat(LiveModules);
@@ -383,13 +426,21 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             Modules.Add(item);
         }
 
+        MalwareOptions = new[]
+        {
+            new ModuleOptionItem(
+                "Search every file, not just the usual places", "--hash-all",
+                "Without this, only files in Downloads, Desktop, removable media and the categories File Types already recognises are fingerprinted. With it, every readable file on the folders you chose is — system folders included, deliberately, because that is exactly where planted malware hides best. The slowest option on this screen. Files over 500 MB are skipped and named in the report.",
+                () => HashAll, v => HashAll = v, OptionTone.Slow),
+        };
+
         if (Modules.Count == 1)
             Modules[0].IsEnabled = true;
     }
 
     /// <summary>Every option row this VM owns, across every module — the list to re-read after
     /// something outside a row changes a flag.</summary>
-    private IEnumerable<ModuleOptionItem> AllOptions => Modules.SelectMany(m => m.Options);
+    private IEnumerable<ModuleOptionItem> AllOptions => Modules.SelectMany(m => m.Options).Concat(MalwareOptions);
 
     private void RefreshOptions()
     {
@@ -408,10 +459,6 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     {
         "crossplatform.filecategory" => new[]
         {
-            new ModuleOptionItem(
-                "Fingerprint every file, wherever it sits", "--hash-all",
-                "Reads every file on the folders you choose, system folders included — that is exactly where planted malware hides best. The slowest option on this screen. Files over 500 MB are skipped and named in the report.",
-                () => HashAll, v => HashAll = v, OptionTone.Slow),
             new ModuleOptionItem(
                 "Find encrypted files and drives", "--encryption-file-triage",
                 "Flags locked drives, encrypted containers and password-protected files so you know what will need a key before you seize it.",
@@ -610,6 +657,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         StaleAfterDays = "";
         ReportFactCap = "";
         Screenshot = ActiveNetworkSweep = ReverseDns = ExternalIp = false;
+        MalwareDetection = false;
         foreach (var m in Modules)
             m.IsExpanded = false;
         RefreshOptions();
