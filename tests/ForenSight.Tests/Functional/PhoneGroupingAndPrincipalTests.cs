@@ -58,6 +58,36 @@ public sealed class PhoneGroupingAndPrincipalTests
         Assert.Equal(expected, phone.MatchedValue);
     }
 
+    /// <summary>
+    /// A bare unseparated run carries no grouping, so its leading digit is the only evidence about it.
+    /// Every value here is a 32-bit integer or HRESULT that reached the report as a "phone number" on
+    /// the measured host — out of Defender's Detections.log, DiagTrack, StructuredQuery.log and a font
+    /// cache. None can be told from a real number by shape: 2147519003 parses as NANP area code 214
+    /// (Dallas), exchange 751. Operator decision 2026-09-06: bare runs are read only in 6-9.
+    /// </summary>
+    [Theory]
+    [InlineData("HRESULT 2147519003 reported")]
+    [InlineData("0x80000000 decimal 2147483658 here")]
+    [InlineData("value 2684354572 logged")]
+    [InlineData("fontset entry 3364409389")]
+    [InlineData("telemetry 2147942974 utc")]
+    [InlineData("forecast 2135486742 json")]
+    public void A_bare_run_below_the_mobile_range_is_a_number_not_a_phone(string text) =>
+        Assert.DoesNotContain(PiiEngine.FindMatches("content", text), h => h.Kind == PiiKind.Phone);
+
+    /// <summary>The stated ceiling of that decision, pinned so it is a KNOWN limit rather than a
+    /// surprise: a NANP number in the low area codes, written with no separator at all, is not read by
+    /// the bare pattern. Give it any separator or a country code and it is read in full — which the
+    /// second case here proves, so the ceiling is bounded exactly where it is claimed to be.</summary>
+    [Fact]
+    public void The_bare_range_has_a_stated_ceiling_and_a_separator_lifts_it()
+    {
+        Assert.DoesNotContain(PiiEngine.FindMatches("content", "call 4155550142 now"), h => h.Kind == PiiKind.Phone);
+
+        var written = Assert.Single(PiiEngine.FindMatches("content", "call 415-555-0142 now"), h => h.Kind == PiiKind.Phone);
+        Assert.Equal("415-555-0142", written.MatchedValue);
+    }
+
     // ---- OpenSSH per-connection virtual accounts ----
 
     /// <summary>Its SID form (S-1-5-111-*) was already recognised; a 4648 explicit-credential record

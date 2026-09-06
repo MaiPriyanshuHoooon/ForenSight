@@ -338,14 +338,30 @@ internal static class PiiEngine
     // and spreadsheets. The national pattern requires at least one separator, so every one of these
     // was missed.
     //
-    // The reason it is safe to add NOW and was not before: a bare unseparated 10-digit run is also
-    // the shape of a Unix epoch-seconds timestamp, which is everywhere in forensic artefacts. Every
-    // epoch-seconds value from 2001 to 2033 begins with '1' — and no national subscriber number
-    // does, because the NANP forbids an area code starting 0 or 1 and Indian mobile ranges start
-    // 6-9. Requiring a leading 2-9 separates the two populations cleanly. The surrounding
-    // token-boundary guards keep it from firing on a digit run embedded in an identifier or path.
+    // A bare run carries NO grouping, so the leading digit is the only evidence there is about it, and
+    // the range it is allowed to start in is the whole rule. It began as 2-9, to separate subscriber
+    // numbers from Unix epoch-seconds values (every epoch second from 2001 to 2033 begins with '1').
+    //
+    // NARROWED TO 6-9, operator decision 2026-09-06, measured. On the real Windows 11 host
+    // (full-forensic-sweep-20260906T002414Z) 30 of the 59 surviving PHONE_NUMBER hits were bare runs
+    // that are really 32-bit integers and HRESULTs out of Defender, DiagTrack and font-cache files:
+    // 2147519003, 2684354572, 3364409389, 2212646478, 2809506189, 3686976822, 2147942974. Not one can
+    // be separated from a real number BY SHAPE — 2147519003 parses as NANP area code 214 (Dallas),
+    // exchange 751, a structurally valid number — and every one of the 30 falls in the 2.09e9-4.25e9
+    // band, which is exactly where a 32-bit integer lives AND where NANP area codes 209-429 live. The
+    // two populations overlap; shape cannot tell them apart, and pretending otherwise would be a
+    // guess presented as a finding.
+    //
+    // 6-9 is the range where a bare run is least ambiguous: Indian mobile ranges are 6-9 (TRAI), and
+    // it is above the entire 32-bit band bar its top sliver. It kept every real number on the measured
+    // host and removed all 30 false ones.
+    //
+    // THE CEILING, stated rather than hidden: a NANP number in area codes 200-599 written with NO
+    // separator at all is not matched by this pattern. Write it with ANY separator (555-0142 style),
+    // any grouping, or a country code, and PhonePattern or InternationalPhonePattern reads it — this
+    // pattern exists only for the weakest form of all, and a weak form deserves the narrow range.
     private static readonly Regex BareTenDigitPhonePattern = new(
-        @"(?<![A-Za-z0-9._+-])[2-9]\d{9}(?![A-Za-z0-9._-])",
+        @"(?<![A-Za-z0-9._+-])[6-9]\d{9}(?![A-Za-z0-9._-])",
         RegexOptions.Compiled | RegexOptions.CultureInvariant, MatchTimeout);
 
     // 13-19 total digits across up to 4 grouped runs — the shape of every major card network.
