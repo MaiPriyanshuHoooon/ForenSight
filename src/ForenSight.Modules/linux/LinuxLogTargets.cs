@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace ForenSight.Modules.Linux;
 
@@ -105,43 +106,59 @@ internal static class LinuxLogTargets
         {
             // cron brackets EVERY job with a PAM session pair. The CMD line records what actually
             // ran; the pair around it is implied by that line, exactly like dpkg's status lines.
+            // anacron additionally narrates its own scheduler bookkeeping ("Normal exit (0 jobs
+            // run)", "Will run job...", "Anacron 2.3 started on...") -- pure self-talk, never a job
+            // a person scheduled (the job itself is still the CMD line, unaffected).
             case "cron":
             case "crond":
             case "anacron":
-                // The CMD line records what ran. The PAM pair around it and cron's own status
-                // chatter ("(CRON) info (No MTA installed, discarding output)") record nothing a
-                // person did -- that one is cron complaining it could not mail the output.
                 return !message.Contains("pam_unix(cron:session)", StringComparison.Ordinal)
                        && !message.Contains("pam_unix(crond:session)", StringComparison.Ordinal)
                        && !message.StartsWith("(CRON) info", StringComparison.Ordinal)
                        && !message.StartsWith("(CRON) STARTUP", StringComparison.Ordinal)
-                       && !message.StartsWith("(CRON) INFO", StringComparison.Ordinal);
+                       && !message.StartsWith("(CRON) INFO", StringComparison.Ordinal)
+                       && !message.StartsWith("Normal exit", StringComparison.Ordinal)
+                       && !message.StartsWith("Will run job", StringComparison.Ordinal)
+                       && !message.StartsWith("Jobs will be executed", StringComparison.Ordinal)
+                       && !message.StartsWith("Anacron ", StringComparison.Ordinal);
 
-            // snapd logs its own Go source positions at info level. Nothing a person did.
+            // snapd tags its own log lines with the Go source file and line that emitted them -- a
+            // convention the Go compiler/logger maintains, not a name this tool invented, so a
+            // shape match (CLAUDE.md §4B "prefer a signal the OS already maintains") replaces the
+            // hand-kept prefix list this used to be: that list was already missing real snapd
+            // source files seen on a real host (session_agent.go, fdo.go) the day it was written,
+            // which is exactly how a denylist rots.
             case "snapd":
             case "snap":
-                return !SnapdTracePrefixes.Any(t => message.Contains(t, StringComparison.Ordinal));
+                return !SnapdGoSourceTag.IsMatch(message);
 
-            // Container-runtime daemons narrate startup/shutdown at level=info. Real container
-            // activity is the linux.containers module's subject, not this artifact's.
+            // Container-runtime daemons narrate startup/shutdown at level=info, plus a periodic
+            // internal health probe with no level= tag at all (docker.service polling whether a
+            // container's mount is already in place -- identical in shape on every occurrence, a
+            // machine talking to itself, never an actor). Real container activity is the
+            // linux.containers module's subject, not this artifact's.
             case "dockerd":
             case "docker":
             case "containerd":
             case "runc":
             case "crio":
             case "podman":
-                return !message.Contains("level=info", StringComparison.Ordinal);
+                return !message.Contains("level=info", StringComparison.Ordinal)
+                       && !message.Contains("failed to determine if container is already mounted", StringComparison.Ordinal);
 
             // The tamper trail, narrowed. Keeping these producers UNCONDITIONALLY meant keeping
-            // "Journal started"/"Journal stopped" at every boot, which is not evidence that evidence
-            // was removed. The anomaly words below are: a journal being vacuumed or truncated, a
-            // corrupt file, records the logger admits it dropped or suppressed, and a clock that
-            // moved -- the ways a log stops being a faithful record.
+            // "Journal started"/"Journal stopped" at every boot (or auditd's own "Init complete"/
+            // "No plugins found"/"The audit daemon is exiting" startup-shutdown banner), none of
+            // which is evidence that evidence was removed. The anomaly words below are: a journal
+            // being vacuumed or truncated, a corrupt file, records the logger admits it dropped or
+            // suppressed, and a clock that moved -- the ways a log stops being a faithful record.
             case "systemd-journald":
             case "rsyslogd":
             case "syslog-ng":
             case "journalctl":
             case "logrotate":
+            case "auditd":
+            case "audit":
                 return IntegrityAnomalyWords.Any(w => message.Contains(w, StringComparison.OrdinalIgnoreCase));
 
             default:
@@ -149,11 +166,10 @@ internal static class LinuxLogTargets
         }
     }
 
-    private static readonly string[] SnapdTracePrefixes =
-    {
-        "cache.go:", "overlord.go:", "autorepair.go:", "standby.go:", "seclog.go:", "daemon.go:",
-        "backend.go:", "storehelpers.go:", "handlers.go:", "stateengine.go:", "taskrunner.go:",
-    };
+    // S5-style bounded match timeout, same discipline every other regex in this codebase's Linux
+    // tier applies to a suspect-controlled string.
+    private static readonly Regex SnapdGoSourceTag = new(
+        @"^\w+\.go:\d+:", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     /// <summary>The only reason to keep a logger's own record: it is reporting that the log itself
     /// is no longer complete or truthful. Substrings, not whole words -- "truncat" catches

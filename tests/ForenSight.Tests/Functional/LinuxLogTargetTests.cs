@@ -97,6 +97,8 @@ public sealed class LinuxLogTargetTests
     // container daemons narrate startup/shutdown at info level.
     [InlineData("containerd", "time=\"2026-08-23T01:30:00\" level=info msg=\"Stop CRI service\"", false)]
     [InlineData("dockerd", "time=\"2026-08-23T01:30:00\" level=error msg=\"container died unexpectedly\"", true)]
+    // docker.service's own periodic internal health probe, no level= tag at all.
+    [InlineData("dockerd", "failed to determine if container is already mounted", false)]
     // the tamper trail, narrowed to records saying the log is no longer faithful.
     [InlineData("systemd-journald", "Journal started", false)]
     [InlineData("systemd-journald", "Journal stopped", false)]
@@ -105,6 +107,21 @@ public sealed class LinuxLogTargetTests
     [InlineData("systemd-journald", "Suppressed 1420 messages from /system.slice", true)]
     [InlineData("rsyslogd", "rsyslogd's groupid changed to 101", false)]
     [InlineData("rsyslogd", "imuxsock: 512 messages dropped due to rate-limiting", true)]
+    // auditd's own startup/shutdown banner carries no integrity-anomaly word and is dropped;
+    // a real anomaly from the same producer (rate limiting dropping records) is kept.
+    [InlineData("auditd", "No plugins found, not dispatching events", false)]
+    [InlineData("auditd", "Init complete, auditd 4.1.2 listening for events", false)]
+    [InlineData("auditd", "The audit daemon is exiting", false)]
+    [InlineData("auditd", "audit: rate limit exceeded, dropped 12 records", true)]
+    // anacron's own scheduler bookkeeping -- the job itself is still the CMD line, unaffected.
+    [InlineData("anacron", "Normal exit (0 jobs run)", false)]
+    [InlineData("anacron", "Will run job `cron.daily' in 5 min.", false)]
+    [InlineData("anacron", "Jobs will be executed sequentially", false)]
+    [InlineData("anacron", "Anacron 2.3 started on 2026-09-02", false)]
+    [InlineData("anacron", "(root) CMD (/usr/bin/env true)", true)]
+    // snapd's own per-user D-Bus session-agent plumbing -- same go-tag shape, different file.
+    [InlineData("snapd", "session_agent.go:332: closed network connection", false)]
+    [InlineData("snapd", "fdo.go:203: context canceled", false)]
     // a producer with no rule of its own is untouched.
     [InlineData("pkexec", "priyanshu: Executing command [USER=root]", true)]
     public void Message_level_rules_separate_actor_events_from_daemon_chatter(string identifier, string message, bool kept)
