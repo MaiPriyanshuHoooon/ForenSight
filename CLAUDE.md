@@ -85,6 +85,12 @@ sub-module, one OS at a time, applying the rules below. **`docs/MODULE-INTELLIGE
 the live checklist — read it at the start of any session that touches a collector, and update it
 as modules are done.** Order: Linux → Windows → macOS.
 
+**`docs/NOISE-REDUCTION-PLAYBOOK.md` is the PROCEDURE** — how the Windows pass was actually run,
+and the one to follow for Linux and macOS. Fable 5 plans (a section appended to
+`docs/PLAN-SYSTEM-NOISE-FILTERING.md`, measured against a real sweep); Sonnet builds; the main
+session owns the VM sweep, the survival gate and the calls a subagent must not make alone. Read it
+before starting a new OS pass — it carries the rules each round cost a round to learn.
+
 **No Gateway Review is required for this work.** These are modifications to modules whose gateways
 are already approved — filtering, schema and intelligence changes, not new artifact families. A
 genuinely new artifact family still needs its gateway. If a module is already clean, say so and

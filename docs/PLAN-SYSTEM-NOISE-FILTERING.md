@@ -1,7 +1,9 @@
 # Plan — system-noise filtering for the metadata artifacts
 
-**Status:** designed 2026-09-04, NOT yet built. Windows first, then Linux, then macOS.
+**Status:** Windows is DONE through step 18 (§§3-7). Linux and macOS are next.
 **Read first:** `CLAUDE.md` §"The Forensic Relevance Standard" (§2, §2a, §2b, §2c), then this file.
+**Running a new OS pass?** `docs/NOISE-REDUCTION-PLAYBOOK.md` is the procedure — who plans, who
+builds, and the rules each Windows round cost a round to learn.
 **Sibling:** `docs/PLAN-MALWARE-DETECTION-PIPELINE.md` — a **separate pipeline with a separate
 exclusion list**. See §0.
 
