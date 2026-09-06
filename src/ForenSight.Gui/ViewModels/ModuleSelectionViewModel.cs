@@ -410,7 +410,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         {
             new ModuleOptionItem(
                 "Fingerprint every file, wherever it sits", "--hash-all",
-                "Reads every file on the folders you choose below, system folders included — that is exactly where planted malware hides best. Roughly 30 minutes per 800 GB on an SSD, and many hours on a spinning disk. Files over 500 MB are skipped and named in the report.",
+                "Reads every file on the folders you choose, system folders included — that is exactly where planted malware hides best. The slowest option on this screen. Files over 500 MB are skipped and named in the report.",
                 () => HashAll, v => HashAll = v, OptionTone.Slow),
             new ModuleOptionItem(
                 "Find encrypted files and drives", "--encryption-file-triage",

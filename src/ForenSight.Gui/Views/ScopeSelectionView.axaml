@@ -66,10 +66,7 @@
            complete and slow answer; ticking is how the operator buys time back, never how they make
            the result more relevant. The summary line under it always names what was left OUT. -->
       <StackPanel Spacing="10" IsVisible="{Binding HasHashRoots}">
-        <StackPanel Spacing="2">
-          <TextBlock Text="Folders to search for malware" Classes="cardHeading" />
-          <TextBlock Text="{Binding HashScopeCostWarning}" Classes="caption slowCost" TextWrapping="Wrap" />
-        </StackPanel>
+        <TextBlock Text="Folders to search for malware" Classes="cardHeading" />
 
         <Border Classes="glassCard" Padding="14,12">
           <StackPanel Spacing="10">

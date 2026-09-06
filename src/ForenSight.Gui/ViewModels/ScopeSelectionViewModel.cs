@@ -255,12 +255,6 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Cost warning for the widened sweep. Deliberately conditional: we do not ask the OS
-    /// whether the drive spins, so we never claim to know — we state both costs and let the operator
-    /// apply the one that matches the drive in front of them.</summary>
-    public string HashScopeCostWarning =>
-        "Searching every file takes roughly 30 minutes per 800 GB on an SSD. On a spinning disk the same work can take all night, because a physical arm has to move for every file read.";
-
     private void RebuildHashRoots()
     {
         HashRoots.Clear();
@@ -280,7 +274,6 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         OnPropertyChanged(nameof(HashRoots));
         OnPropertyChanged(nameof(HasHashRoots));
         OnPropertyChanged(nameof(HashScopeSummary));
-        OnPropertyChanged(nameof(HashScopeCostWarning));
     }
 
     /// <summary>The folders a person would actually reason about, in the order they would think of

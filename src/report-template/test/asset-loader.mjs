@@ -1,0 +1,12 @@
+// Vite resolves `import logo from "../assets/*.png"` to a URL string at build time. Plain Node has
+// no idea what a .png module is and throws ERR_UNKNOWN_FILE_EXTENSION, so any test that reaches
+// topbar.js (which imports the brand mark) died on import before asserting anything.
+//
+// This hook stands in for Vite's asset handling with the one thing the modules under test actually
+// use: a string. Deliberately not a real image — no test asserts on the bytes, only that an <img>
+// gets a src at all.
+export async function load(url, context, next) {
+  if (/\.(png|jpe?g|svg|gif|webp|woff2?)$/i.test(url))
+    return { format: "module", shortCircuit: true, source: 'export default "asset:stub";' };
+  return next(url, context);
+}

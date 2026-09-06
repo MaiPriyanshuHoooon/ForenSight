@@ -231,8 +231,7 @@ internal static class HighValueHashTargets
             $"readable file, at full depth, on {scopeText}. This pipeline applies NO path exclusions by design — " +
             "stock system directories are included, because that is where a planted binary blends in best. Only " +
             "pseudo-filesystems, mounted volume re-entry points and this scan's own output folder are skipped, none " +
-            "of which are files on the target. Expect this pass to dominate the scan: roughly 20-35 minutes per " +
-            "800GB on NVMe or SSD, and potentially many hours on a spinning disk." +
+            "of which are files on the target. Expect this pass to dominate the scan." +
             (omitted.Length > 0
                 ? $" THE FOLLOWING FIXED VOLUME(S) WERE DELIBERATELY NOT SWEPT: {string.Join(", ", omitted)} — no " +
                   "file on them was hashed or matched against any hashset, so this run says NOTHING about them. " +
