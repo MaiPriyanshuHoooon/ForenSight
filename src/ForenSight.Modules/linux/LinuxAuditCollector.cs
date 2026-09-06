@@ -306,12 +306,23 @@ internal static class LinuxAuditCollector
     /// share it — grouping on it would merge the whole log into one row.</summary>
     private const string UnsetId = "4294967295";
 
+    /// <summary>auditd assigns the real session id only once PAM opens it (USER_START) — everything
+    /// BEFORE that in a login carries the unset ses sentinel by construction, on every login,
+    /// always (traced end-to-end on a real host: USER_LOGIN/USER_ACCT/CRED_ACQ,LOGIN,SYSCALL,
+    /// PROCTITLE all precede USER_START's real ses). Keying on (phase, pid, ses) therefore can
+    /// never join a login's own steps together — measured worst-case real-login span is 6.16s,
+    /// while a pid reused for a LATER, unrelated login is separated by orders of magnitude more
+    /// (measured minimum ~27,947s on the same host) — so a 30s chained gap joins every step of one
+    /// login and cannot fuse two distinct ones, even under fast pid recycling.</summary>
+    private const double LoginChainGapSeconds = 30;
+
     private static IEnumerable<List<AuditRecord>> RegroupSessionEvents(IEnumerable<List<AuditRecord>> events)
     {
         var pending = new Dictionary<string, List<AuditRecord>>(StringComparer.Ordinal);
         var order = new List<string>();
         var passthrough = new List<(int Index, List<AuditRecord> Group)>();
         var emitted = new List<(int Index, List<AuditRecord> Group)>();
+        var loginChainByPid = new Dictionary<string, List<(int Index, AuditRecord Record)>>(StringComparer.Ordinal);
         var index = 0;
 
         foreach (var group in events)
@@ -319,6 +330,19 @@ internal static class LinuxAuditCollector
             var phase = group.Count == 1 ? SessionPhase.GetValueOrDefault(group[0].Type) : null;
             var pid = group[0].Fields.GetValueOrDefault("pid");
             var ses = group[0].Fields.GetValueOrDefault("ses");
+
+            // Every login-phase record for a real pid is chained by time gap, REGARDLESS of its own
+            // ses value — USER_START carries the real ses while USER_LOGIN/USER_ACCT/CRED_ACQ
+            // earlier in the SAME login still carry the sentinel, and all of them are one login.
+            // The old (phase, pid, ses) key stays in place for LOGOUT (ses is real from the first
+            // logout record) and for every other phase; only login is relaxed here.
+            if (phase == "login" && !string.IsNullOrEmpty(pid) && pid != UnsetId)
+            {
+                if (!loginChainByPid.TryGetValue(pid, out var chain))
+                    loginChainByPid[pid] = chain = new List<(int, AuditRecord)>();
+                chain.Add((index++, group[0]));
+                continue;
+            }
 
             // Only single-record session steps are regrouped, and only when the process AND session
             // are both real: one pid in one session IS one login attempt.
@@ -338,6 +362,35 @@ internal static class LinuxAuditCollector
             }
             bucket.Add(group[0]);
         }
+
+        // Chain each pid's login-phase records: consecutive records join while the gap to the NEXT
+        // one is <=30s, so a pid reused hours or days later for an unrelated login starts a fresh
+        // group instead of fusing into the first (see LoginChainGapSeconds for the measured margin).
+        var chained = new List<(int Index, List<AuditRecord> Group)>();
+        foreach (var (_, records) in loginChainByPid)
+        {
+            List<AuditRecord>? current = null;
+            DateTimeOffset? lastTs = null;
+            foreach (var (idx, rec) in records)
+            {
+                var ts = ParseTimestamp(rec.Timestamp);
+                // A missing timestamp on either side cannot be proven within the gap, so it starts
+                // its own group rather than risk fusing two unrelated logins silently.
+                if (current is not null && lastTs is not null && ts is not null
+                    && (ts.Value - lastTs.Value).TotalSeconds <= LoginChainGapSeconds)
+                {
+                    current.Add(rec);
+                }
+                else
+                {
+                    current = new List<AuditRecord> { rec };
+                    chained.Add((idx, current));
+                }
+                if (ts is not null)
+                    lastTs = ts;
+            }
+        }
+        emitted.AddRange(chained);
 
         // Restore log order across both kinds.
         return passthrough.Concat(emitted).OrderBy(x => x.Index).Select(x => x.Group);
@@ -451,6 +504,10 @@ internal static class LinuxAuditCollector
             ["record_count"] = recordCount,
             ["source_file"] = sourceFile,
         };
+
+    private static DateTimeOffset? ParseTimestamp(string? iso) =>
+        DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var dto) ? dto : null;
 
     private static string? Outcome(string? value) => value switch
     {

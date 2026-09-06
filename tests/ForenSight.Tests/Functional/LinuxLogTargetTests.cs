@@ -583,6 +583,85 @@ public sealed class LinuxLogTargetTests
         Assert.Single(LinuxAuditCollector.ParseLines("m", lines, "/var/log/audit/audit.log"));
     }
 
+    /// <summary>A real login's steps carry the unset ses sentinel right up until USER_START opens
+    /// the real session — the (phase, pid, ses) key can never join them, so this chains on pid and a
+    /// short time gap instead. Reproduces the exact real-host shape from the plan's own trace.</summary>
+    [Fact]
+    public void A_full_login_sequence_with_a_late_real_session_id_merges_into_one_row()
+    {
+        var lines = new[]
+        {
+            "type=USER_LOGIN msg=audit(1788187649.092:1000): pid=17067 uid=0 auid=1000 ses=4294967295 acct=\"priyanshu\" res=success",
+            "type=USER_ACCT msg=audit(1788187649.111:1001): pid=17067 uid=0 auid=1000 ses=4294967295 acct=\"priyanshu\" res=success",
+            "type=CRED_ACQ msg=audit(1788187649.112:1002): pid=17067 uid=0 auid=1000 ses=4294967295 res=success",
+            "type=USER_START msg=audit(1788187649.199:1003): pid=17067 uid=0 auid=1000 ses=26 acct=\"priyanshu\" res=success",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("m", lines, "/var/log/audit/audit.log");
+
+        var f = Assert.Single(facts).Fields;
+        Assert.Equal("login", f["event_type"]);
+        Assert.Equal("priyanshu", f["user_account"]);
+        Assert.Equal("4", f["record_count"]);
+        Assert.Equal(4, f["raw_line"]!.Split('\n').Length);
+    }
+
+    /// <summary>A pid reused hours later by a completely different login must split into two rows,
+    /// never fuse into one just because the pid matches.</summary>
+    [Fact]
+    public void A_pid_reused_for_a_later_login_is_not_fused_into_the_earlier_one()
+    {
+        var lines = new[]
+        {
+            "type=USER_ACCT msg=audit(1788187510.000:2000): pid=1831 uid=0 auid=1000 ses=4294967295 acct=\"a\" res=success",
+            "type=USER_START msg=audit(1788187510.199:2001): pid=1831 uid=0 auid=1000 ses=3 acct=\"a\" res=success",
+            // ~10 hours later, same pid, unrelated login.
+            "type=USER_ACCT msg=audit(1788224923.000:2100): pid=1831 uid=0 auid=1000 ses=4294967295 acct=\"b\" res=success",
+            "type=USER_START msg=audit(1788224923.199:2101): pid=1831 uid=0 auid=1000 ses=9 acct=\"b\" res=success",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("m", lines, "/var/log/audit/audit.log");
+
+        Assert.Equal(2, facts.Count);
+        Assert.Equal("a", facts[0].Fields["user_account"]);
+        Assert.Equal("b", facts[1].Fields["user_account"]);
+        Assert.Equal("2", facts[0].Fields["record_count"]);
+        Assert.Equal("2", facts[1].Fields["record_count"]);
+    }
+
+    /// <summary>Logout-phase records already carry a real ses from their first record and are left
+    /// on the existing (phase, pid, ses) key — this step touches login only.</summary>
+    [Fact]
+    public void Logout_phase_records_are_untouched_by_the_login_chain()
+    {
+        var lines = new[]
+        {
+            "type=USER_END msg=audit(1788187650.000:3000): pid=17067 uid=0 auid=1000 ses=26 acct=\"priyanshu\" res=success",
+            "type=CRED_DISP msg=audit(1788187650.010:3001): pid=17067 uid=0 auid=1000 ses=26 acct=\"priyanshu\" res=success",
+        };
+
+        var f = Assert.Single(LinuxAuditCollector.ParseLines("m", lines, "/var/log/audit/audit.log")).Fields;
+        Assert.Equal("logout", f["event_type"]);
+        Assert.Equal("2", f["record_count"]);
+    }
+
+    /// <summary>A gap far past the 30s chain window starts a fresh group even with no ses change at
+    /// all -- the boundary is purely time, once the phase is login.</summary>
+    [Fact]
+    public void A_login_phase_record_more_than_30_seconds_later_starts_a_new_group()
+    {
+        var lines = new[]
+        {
+            "type=USER_ACCT msg=audit(1788187510.000:4000): pid=555 uid=0 auid=1000 ses=4294967295 acct=\"c\" res=success",
+            "type=USER_ACCT msg=audit(1788187541.000:4001): pid=555 uid=0 auid=1000 ses=4294967295 acct=\"c\" res=success",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("m", lines, "/var/log/audit/audit.log");
+
+        Assert.Equal(2, facts.Count);
+        Assert.All(facts, f => Assert.Equal("1", f.Fields["record_count"]));
+    }
+
     /// <summary>--all-log-records reverses the filter, per Gateway #19 6.3.</summary>
     [Fact]
     public void The_operator_can_ask_for_every_record_back()
