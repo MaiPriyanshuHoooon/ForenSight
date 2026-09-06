@@ -80,7 +80,8 @@
            in the module list because it is NOT a module: it runs on File Types, which is why the
            card says so out loud instead of switching something on off-screen. -->
       <Border Classes="glassCard hoverGlow" Classes.selected="{Binding MalwareDetection}"
-              Padding="18,14" Cursor="Hand" Tag="malware" Tapped="OnOptionCardTapped">
+              Padding="18,14" Cursor="Hand" Tag="malware" Tapped="OnOptionCardTapped"
+              IsVisible="{Binding ShowMalwareDetection}" IsEnabled="{Binding ShowMalwareDetection}">
         <StackPanel Spacing="8">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" Spacing="3">

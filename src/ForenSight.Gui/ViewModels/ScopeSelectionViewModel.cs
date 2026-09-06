@@ -36,6 +36,13 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     /// is exactly the "runtime OS gating, never build-time assumptions" rule.</summary>
     public HostOs DetectedOs { get; } = HostOsDetector.Current;
 
+    /// <summary>Set by the shell from the Template step, same as the Modules step's own SetLabMode.
+    /// The malware folder picker narrows a Lab-only sweep, so outside Lab Mode there is nothing for
+    /// it to narrow and showing it would offer a control that changes nothing.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowHashRoots))]
+    private bool _isLabMode;
+
     /// <summary>Every ready volume, primary-first. The view binds to <see cref="VisibleDrives"/>.</summary>
     public ObservableCollection<DriveItem> Drives { get; } = new();
 
@@ -228,10 +235,14 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
 
     public bool HasHashRoots => HashRoots.Count > 0;
 
+    /// <summary>Lab-only, matching the sweep it scopes.</summary>
+    public bool ShowHashRoots => IsLabMode && HasHashRoots;
+
     /// <summary>What actually reaches <c>CollectionContext.HashScopeRoots</c>. Empty means every
     /// selected volume in full.</summary>
-    public IReadOnlyList<string> SelectedHashRoots =>
-        HashRoots.Where(r => r.IsSelected).Select(r => r.Path).ToList();
+    public IReadOnlyList<string> SelectedHashRoots => IsLabMode
+        ? HashRoots.Where(r => r.IsSelected).Select(r => r.Path).ToList()
+        : Array.Empty<string>();
 
     /// <summary>The line under the folder list. It must always name what was left OUT: a scoped
     /// run's silence about a folder is silence, not a clean result, and an operator who reads it
@@ -297,6 +308,7 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         }
         OnPropertyChanged(nameof(HashRoots));
         OnPropertyChanged(nameof(HasHashRoots));
+        OnPropertyChanged(nameof(ShowHashRoots));
         OnPropertyChanged(nameof(HashScopeSummary));
         OnPropertyChanged(nameof(AllHashRootsSelected));
         OnPropertyChanged(nameof(HashRootsSelectAllLabel));

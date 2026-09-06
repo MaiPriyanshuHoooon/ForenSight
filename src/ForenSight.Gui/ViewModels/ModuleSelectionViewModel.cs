@@ -160,6 +160,10 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(MalwareDetectionNote))]
     private bool _malwareDetection;
 
+    /// <summary>Lab-only. The pipeline reads and fingerprints file bodies wherever the operator
+    /// points it — that is the deep work Live Triage exists to avoid on-scene.</summary>
+    public bool ShowMalwareDetection => IsLabMode;
+
     partial void OnMalwareDetectionChanged(bool value)
     {
         var fileTypes = Modules.FirstOrDefault(m => m.Id == FileCategoryModuleId);
@@ -297,6 +301,8 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowIndexOptions), nameof(IsValid), nameof(IndexPassphraseError), nameof(HasIndexPassphraseError))]
     private bool _isLabMode;
+
+    partial void OnIsLabModeChanged(bool value) => OnPropertyChanged(nameof(ShowMalwareDetection));
 
     // ---- Saved search index -------------------------------------------------------------------
     // Without this the GUI's Search screen had nothing to open: only the CLI ever constructed a
@@ -587,6 +593,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             SaveSearchIndex = IndexLicenceBound = false;
             IndexPassphrase = "";
             CarveFreeSpaceOnly = false;
+            MalwareDetection = false;
         }
 
         // The option rows are a view onto these properties, so anything that changes a flag from

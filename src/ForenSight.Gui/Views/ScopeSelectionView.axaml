@@ -65,7 +65,7 @@
       <!-- Narrowing the malware search. Ticking nothing here means the whole volume, which is the
            complete and slow answer; ticking is how the operator buys time back, never how they make
            the result more relevant. The summary line under it always names what was left OUT. -->
-      <StackPanel Spacing="10" IsVisible="{Binding HasHashRoots}">
+      <StackPanel Spacing="10" IsVisible="{Binding ShowHashRoots}">
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock Grid.Column="0" Text="Folders to search for malware" Classes="cardHeading" VerticalAlignment="Center" />
           <Button Grid.Column="1" Classes="ghost" Content="{Binding HashRootsSelectAllLabel}"

@@ -170,7 +170,7 @@ public sealed class GuiInlineModuleOptionsTests
     {
         // A scoped run's silence about a folder is silence, not a clean result. If this summary
         // ever stops saying so, an operator will clear a machine that was never examined.
-        var scope = new ScopeSelectionViewModel();
+        var scope = new ScopeSelectionViewModel { IsLabMode = true };
         if (scope.HashRoots.Count < 2)
             return; // host has no volume selected by default, or a single top-level folder
 
@@ -183,7 +183,7 @@ public sealed class GuiInlineModuleOptionsTests
     [Fact]
     public void Selecting_no_folder_means_the_whole_volume_not_nothing()
     {
-        var scope = new ScopeSelectionViewModel();
+        var scope = new ScopeSelectionViewModel { IsLabMode = true };
 
         Assert.Empty(scope.SelectedHashRoots);
         if (scope.HasHashRoots)

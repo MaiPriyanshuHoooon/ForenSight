@@ -198,6 +198,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// selections, and re-entering Live Scan would start a second scan over a finished one.</summary>
     private void ApplyForwardTransition(WizardStep target)
     {
+        if (target == WizardStep.Scope)
+            ScopeStep.IsLabMode = TemplateStep.IsLabMode;
+
         if (target == WizardStep.Modules)
         {
             // Mode-first flow: Live/Lab is decided upstream on the Template step, never derived
