@@ -300,6 +300,153 @@ public sealed class LinuxLogTargetTests
         Assert.Equal(0, merged);
     }
 
+    /// <summary>One SSH connection, one row. sshd-session writes login_success, session_opened and
+    /// session_closed as three journal entries sharing a pid; the merge collapses them and keeps
+    /// every raw line.</summary>
+    [Fact]
+    public void An_ssh_connections_lifecycle_collapses_into_one_row()
+    {
+        var facts = new List<ForenSight.Core.Fact>
+        {
+            SshFact("login_success", "4242", "2026-09-02T10:00:00Z", "Accepted publickey for priyanshu from 10.0.0.1 port 22"),
+            SshFact("session_opened", "4242", "2026-09-02T10:00:00Z", "pam_unix(sshd:session): session opened for user priyanshu"),
+            SshFact("session_closed", "4242", "2026-09-02T10:00:05Z", "pam_unix(sshd:session): session closed for user priyanshu"),
+        };
+
+        var result = LinuxAuthCollector.AggregateSshSessionLifecycle(facts, out var merged);
+
+        var f = Assert.Single(result).Fields;
+        Assert.Equal(2, merged);
+        Assert.Equal("login_success", f["event_type"]);
+        Assert.Equal("Login → Session Opened → Session Closed", f["session_state"]);
+        Assert.Equal("3", f["record_count"]);
+        Assert.Equal(3, f["raw_line"]!.Split('\n').Length);
+    }
+
+    /// <summary>auditd's own session-start marker never repeats mid-session, so a pid reused hours
+    /// later by an unrelated connection must start a brand new group, never fuse into the first.</summary>
+    [Fact]
+    public void A_reused_pid_starts_a_new_ssh_session_at_the_next_login_success()
+    {
+        var facts = new List<ForenSight.Core.Fact>
+        {
+            SshFact("login_success", "4242", "2026-09-02T04:35:10Z", "Accepted publickey for a from 10.0.0.1 port 22"),
+            SshFact("session_opened", "4242", "2026-09-02T04:35:10Z", "session opened for user a"),
+            SshFact("session_closed", "4242", "2026-09-02T04:35:12Z", "session closed for user a"),
+            // same pid, ~10 hours later — a different connection entirely.
+            SshFact("login_success", "4242", "2026-09-02T14:58:43Z", "Accepted publickey for b from 10.0.0.2 port 22"),
+            SshFact("session_opened", "4242", "2026-09-02T14:58:43Z", "session opened for user b"),
+            SshFact("session_closed", "4242", "2026-09-02T14:58:44Z", "session closed for user b"),
+        };
+
+        var result = LinuxAuthCollector.AggregateSshSessionLifecycle(facts, out var merged);
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(4, merged);
+        Assert.All(result, f => Assert.Equal("Login → Session Opened → Session Closed", f.Fields["session_state"]));
+    }
+
+    /// <summary>A session interactively held open for minutes must not be split by a time window —
+    /// the boundary here is 'login_success' itself, never a gap threshold.</summary>
+    [Fact]
+    public void A_long_held_open_session_is_not_split()
+    {
+        var facts = new List<ForenSight.Core.Fact>
+        {
+            SshFact("login_success", "5000", "2026-09-02T10:00:00Z", "Accepted publickey for priyanshu from 10.0.0.1 port 22"),
+            SshFact("session_opened", "5000", "2026-09-02T10:00:00Z", "session opened for user priyanshu"),
+            SshFact("session_closed", "5000", "2026-09-02T10:12:42Z", "session closed for user priyanshu"), // 12m42s later
+        };
+
+        var result = LinuxAuthCollector.AggregateSshSessionLifecycle(facts, out var merged);
+
+        Assert.Single(result);
+        Assert.Equal(2, merged);
+    }
+
+    /// <summary>An orphan session_opened+session_closed with no preceding login_success in view (a
+    /// truncated log, or a session that predates the capture window) is kept, not silently dropped.</summary>
+    [Fact]
+    public void An_orphan_ssh_session_pair_with_no_login_success_is_kept()
+    {
+        var facts = new List<ForenSight.Core.Fact>
+        {
+            SshFact("session_opened", "6000", "2026-09-02T10:00:00Z", "session opened for user priyanshu"),
+            SshFact("session_closed", "6000", "2026-09-02T10:00:05Z", "session closed for user priyanshu"),
+        };
+
+        var result = LinuxAuthCollector.AggregateSshSessionLifecycle(facts, out var merged);
+
+        var f = Assert.Single(result).Fields;
+        Assert.Equal(1, merged);
+        Assert.Equal("Session Opened → Closed (no preceding login record in this log)", f["session_state"]);
+    }
+
+    /// <summary>A login with no close because the log ends mid-session is kept open, not silently
+    /// completed.</summary>
+    [Fact]
+    public void A_login_with_no_close_because_the_log_ended_is_kept_open()
+    {
+        var facts = new List<ForenSight.Core.Fact>
+        {
+            SshFact("login_success", "7000", "2026-09-02T10:00:00Z", "Accepted publickey for priyanshu from 10.0.0.1 port 22"),
+            SshFact("session_opened", "7000", "2026-09-02T10:00:00Z", "session opened for user priyanshu"),
+        };
+
+        var result = LinuxAuthCollector.AggregateSshSessionLifecycle(facts, out var merged);
+
+        var f = Assert.Single(result).Fields;
+        Assert.Equal(1, merged);
+        Assert.Equal("Login → Session Opened (not closed in this log)", f["session_state"]);
+    }
+
+    /// <summary>login_failure is a different event_type entirely and must never be touched by this
+    /// merge — it is the highest-value negative-space evidence in the artifact.</summary>
+    [Fact]
+    public void A_login_failure_row_is_never_absorbed()
+    {
+        var facts = new List<ForenSight.Core.Fact>
+        {
+            SshFact("login_failure", "8000", "2026-09-02T10:00:00Z", "Failed password for invalid user admin from 10.0.0.9 port 22"),
+            SshFact("login_success", "4242", "2026-09-02T10:00:00Z", "Accepted publickey for priyanshu from 10.0.0.1 port 22"),
+            SshFact("session_opened", "4242", "2026-09-02T10:00:00Z", "session opened for user priyanshu"),
+            SshFact("session_closed", "4242", "2026-09-02T10:00:02Z", "session closed for user priyanshu"),
+        };
+
+        var result = LinuxAuthCollector.AggregateSshSessionLifecycle(facts, out _);
+
+        Assert.Equal(2, result.Count);
+        Assert.Contains(result, f => f.Fields["event_type"] == "login_failure");
+    }
+
+    /// <summary>sudo's own session pair shares the event_type spelling but a different process, and
+    /// must be left untouched by this merge — AggregateSudoSessions owns it.</summary>
+    [Fact]
+    public void A_sudo_session_pair_is_not_touched_by_the_ssh_lifecycle_merge()
+    {
+        var facts = new List<ForenSight.Core.Fact>
+        {
+            SudoFact("session_opened", "priyanshu", "9000", "2026-09-02T10:00:00Z", "pam_unix(sudo:session): session opened"),
+            SudoFact("session_closed", "priyanshu", "9000", "2026-09-02T10:00:02Z", "pam_unix(sudo:session): session closed"),
+        };
+
+        var result = LinuxAuthCollector.AggregateSshSessionLifecycle(facts, out var merged);
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(0, merged);
+    }
+
+    private static ForenSight.Core.Fact SshFact(string eventType, string pid, string ts, string raw) =>
+        new("linux.artifacts", "Auth / Logons (journald)", ForenSight.Core.FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["event_type"] = eventType,
+                ["process"] = "sshd-session",
+                ["pid"] = pid,
+                ["timestamp_utc"] = ts,
+                ["raw_line"] = raw,
+            });
+
     private static ForenSight.Core.Fact SudoFact(string eventType, string user, string pid, string ts, string raw) =>
         new("linux.artifacts", "Auth / Logons (journald)", ForenSight.Core.FactClassification.SystemContextMetric,
             new Dictionary<string, string?>

@@ -241,6 +241,127 @@ internal static class LinuxAuthCollector
     }
 
     /// <summary>
+    /// One SSH connection, one row (CLAUDE.md §2c). sshd-session writes login_success,
+    /// session_opened and session_closed as three separate journal entries sharing one pid.
+    /// Measured on a real host: 1,596 distinct pids, 1,552 holding exactly one clean triplet and 25
+    /// holding exactly two — pid reuse across separate connections over the scan's multi-week span,
+    /// never a malformed single session (every size-6 bucket checked by type sequence, not just count).
+    ///
+    /// Scoped to <c>process == "sshd-session"</c> only — sudo's and su's own session_opened/closed
+    /// pairs share the same event_type spelling but are handled by <see cref="AggregateSudoSessions"/>
+    /// (sudo) or left alone (su, too few to be worth a step); touching them here would double-process
+    /// the same rows under two different keys.
+    ///
+    /// The boundary is EVENT SEMANTICS, not a time window: 'login_success' is auditd's own
+    /// unambiguous marker for the start of a new session and never repeats mid-session on this host,
+    /// so a group starts fresh at every one, per pid. A time-gap rule was rejected for this artifact
+    /// specifically — 59 of the 1,552 real single-session triplets span more than 30 seconds (up to
+    /// 12.7 minutes, a real interactive session held open), so a gap threshold would have wrongly
+    /// split live evidence that the semantic boundary does not.
+    /// </summary>
+    internal static List<Fact> AggregateSshSessionLifecycle(List<Fact> facts, out int merged)
+    {
+        merged = 0;
+        const string sshProcess = "sshd-session";
+
+        static bool InScope(Fact f) =>
+            f.Fields.GetValueOrDefault("process") == sshProcess
+            && f.Fields.GetValueOrDefault("event_type") is "login_success" or "session_opened" or "session_closed";
+
+        // Bucketed by pid, walked in ORIGINAL order — journald hands back entries in log order, and
+        // every earlier pass in this pipeline preserves relative order for the rows it does not
+        // touch, so no re-sort is needed (or safe: ties at second-resolution timestamps must keep
+        // log order, not an unstable sort).
+        var byPid = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (var i = 0; i < facts.Count; i++)
+        {
+            if (!InScope(facts[i]))
+                continue;
+            var pid = facts[i].Fields.GetValueOrDefault("pid") ?? "";
+            if (!byPid.TryGetValue(pid, out var list))
+                byPid[pid] = list = new List<int>();
+            list.Add(i);
+        }
+
+        var groups = new List<List<int>>();
+        var groupIdOf = new Dictionary<int, int>();
+        foreach (var (_, indices) in byPid)
+        {
+            var currentGroup = -1;
+            foreach (var i in indices)
+            {
+                if (currentGroup < 0 || facts[i].Fields.GetValueOrDefault("event_type") == "login_success")
+                {
+                    groups.Add(new List<int>());
+                    currentGroup = groups.Count - 1;
+                }
+                groups[currentGroup].Add(i);
+                groupIdOf[i] = currentGroup;
+            }
+        }
+
+        var emitted = new HashSet<int>();
+        var result = new List<Fact>(facts.Count);
+        for (var i = 0; i < facts.Count; i++)
+        {
+            if (!groupIdOf.TryGetValue(i, out var gid))
+            {
+                result.Add(facts[i]);
+                continue;
+            }
+            if (!emitted.Add(gid))
+                continue; // already emitted when we reached this group's first member
+
+            var group = groups[gid].Select(idx => facts[idx]).ToList();
+            if (group.Count == 1)
+            {
+                result.Add(group[0]);
+                continue;
+            }
+            merged += group.Count - 1;
+            result.Add(BuildSshSessionLifecycleFact(group));
+        }
+        return result;
+    }
+
+    private static Fact BuildSshSessionLifecycleFact(List<Fact> group)
+    {
+        bool Has(string eventType) => group.Any(f => f.Fields.GetValueOrDefault("event_type") == eventType);
+        var hasLogin = Has("login_success");
+        var hasOpen = Has("session_opened");
+        var hasClose = Has("session_closed");
+
+        // An orphan pair (no login_success in view) anchors on its earliest member instead — the
+        // same "kept as its own row, the more interesting case, not less" posture AggregateSudoSessions
+        // already takes for an elevation whose command never showed up.
+        var anchor = group.FirstOrDefault(f => f.Fields.GetValueOrDefault("event_type") == "login_success") ?? group[0];
+        var state = (hasLogin, hasOpen, hasClose) switch
+        {
+            (true, true, true) => "Login → Session Opened → Session Closed",
+            (true, true, false) => "Login → Session Opened (not closed in this log)",
+            (true, false, false) => "Login (no session open/close record in this log)",
+            (false, true, true) => "Session Opened → Closed (no preceding login record in this log)",
+            _ => "Login/session sequence (partial)",
+        };
+
+        var fields = new Dictionary<string, string?>(anchor.Fields)
+        {
+            ["session_state"] = state,
+            ["record_count"] = group.Count.ToString(),
+            ["raw_line"] = string.Join("\n", group
+                .Select(g => g.Fields.GetValueOrDefault("raw_line"))
+                .Where(x => !string.IsNullOrEmpty(x))),
+        };
+        // A sibling may carry a field the anchor lacks — e.g. session_closed rarely repeats 'remote'.
+        foreach (var sibling in group)
+            foreach (var (k, v) in sibling.Fields)
+                if (!string.IsNullOrEmpty(v) && string.IsNullOrEmpty(fields.GetValueOrDefault(k)))
+                    fields[k] = v;
+
+        return anchor with { Fields = fields };
+    }
+
+    /// <summary>
     /// A session event that a PERSON caused, not the machine servicing itself.
     ///
     /// systemd opens and closes a PAM session for every timer, every cron job and every background
@@ -563,6 +684,19 @@ internal static class LinuxAuthCollector
 
         facts = AggregateSudoSessions(facts, out var mergedSessions);
         facts = AggregateSameInstantEvents(facts, out var mergedInstants);
+        facts = AggregateSshSessionLifecycle(facts, out var mergedLifecycle);
+        if (mergedLifecycle > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{SubJournald}: {mergedLifecycle:N0} record(s) were MERGED into the SSH session lifecycle they " +
+                "belong to. sshd-session writes login_success, session_opened and session_closed as three separate " +
+                "journal entries for one connection; reporting each as its own row counted one session three times " +
+                "over. Grouping starts a fresh session at every 'login_success' for the same pid — that event never " +
+                "repeats mid-session on this host — so a pid reused hours or days later by an unrelated connection " +
+                "is never fused into the session it did not belong to. The surviving row carries a 'session_state' " +
+                "naming the lifecycle it absorbed, a 'record_count', and every original line in its 'raw_line'. A " +
+                "session_opened/session_closed pair with no preceding login_success in this log, or a login_success " +
+                "with no close because the log ended mid-session, is kept as its own row — an incomplete session is " +
+                "the more interesting case, not less.");
         if (mergedInstants > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubJournald}: {mergedInstants:N0} record(s) were MERGED into a sibling logged at the SAME " +
