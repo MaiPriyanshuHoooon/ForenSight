@@ -426,61 +426,122 @@ public sealed class MacArtifactsTests
         Assert.Null(facts[1].Fields["timestamp_utc"]);
     }
 
-    // ---- MacInstallLogCollector.ParseInstallLogText -------------------------------------------
+    // ---- MacInstallLogCollector.IsInstallOrRemoveAction (§10.5 content ruleset) ----------------
+
+    [Theory]
+    [InlineData("Preparing to install package com.example.foo", true)]
+    [InlineData("PackageKit: Installing file:///tmp/Foo.pkg", true)]
+    [InlineData("installd: Wrote receipt for 'com.example.foo' to /private/var/db/receipts", true)]
+    [InlineData("Removing package com.example.old", true)]
+    [InlineData("Extracted pkg receipt at /private/var/db/receipts/com.example.foo.plist", true)]
+    [InlineData("Configuring volume at /Volumes/Macintosh HD", true)]
+    // The exact real-host noise this rule exists to reject (§10.5): the single largest contributor
+    // to the OLD 5,000-row window (840/5,000, 16.8%) was this literal error line, which contains the
+    // word "install" but names no completed action.
+    [InlineData("Package Authoring: error running install", false)]
+    [InlineData("installd: Starting", false)]
+    [InlineData("installd: uid=0, euid=0", false)]
+    [InlineData("Failed to get bridge device", false)]
+    [InlineData("SUOSULoginCredentialPolicy: some internal chatter", false)]
+    public void IsInstallOrRemoveAction_matches_only_a_named_install_or_remove_verb(string message, bool expected) =>
+        Assert.Equal(expected, MacInstallLogCollector.IsInstallOrRemoveAction(message));
+
+    // ---- MacInstallLogCollector.DecodeTimestamp (§10.5) ------------------------------------------
+
+    [Fact]
+    public void DecodeTimestamp_parses_the_verified_real_host_format()
+    {
+        var decoded = MacInstallLogCollector.DecodeTimestamp("2026-07-30 15:51:52+05:30");
+
+        Assert.NotNull(decoded);
+        Assert.Equal(new DateTimeOffset(2026, 7, 30, 15, 51, 52, TimeSpan.FromHours(5.5)).ToUniversalTime().ToString("O"), decoded);
+    }
+
+    [Fact]
+    public void DecodeTimestamp_returns_null_undecoded_on_anything_else() =>
+        Assert.Null(MacInstallLogCollector.DecodeTimestamp("not a timestamp"));
+
+    // ---- MacInstallLogCollector.ParseInstallLogLines --------------------------------------------
 
     /// <summary>A log grows at the end, so its cap has to bite at the START. Measured on a real Mac:
     /// the collector reported install history to 2026-07-17 while /var/log/install.log ran to
     /// 2026-09-02 — the most recent six and a half weeks of installs silently absent, because the
-    /// walk stopped at the cap instead of keeping the newest entries.</summary>
+    /// walk stopped at the cap instead of keeping the newest entries. Uses verb-matching lines
+    /// (§10.5 — a non-matching line like the old "entry N" fixture would never reach the cap at
+    /// all now, since content classification runs first).</summary>
     [Fact]
-    public void ParseInstallLogText_keeps_the_newest_entries_when_it_hits_the_cap()
+    public void ParseInstallLogLines_keeps_the_newest_matches_when_it_hits_the_cap()
     {
-        var lines = new System.Text.StringBuilder();
+        var lines = new List<string>();
         for (var i = 0; i < 5_200; i++)
-            lines.Append($"2026-07-{(i % 28) + 1:00} 10:00:00+05:30 Mac installd[1]: entry {i}\n");
+            lines.Add($"2026-07-{(i % 28) + 1:00} 10:00:00+05:30 Mac installd[1]: Installing package entry {i}");
 
-        var facts = MacInstallLogCollector.ParseInstallLogText(
-            "test.mac", lines.ToString(), "/var/log/install.log", skipFirstLine: false, out var droppedOldest);
+        var facts = MacInstallLogCollector.ParseInstallLogLines(
+            "test.mac", lines, "/var/log/install.log", out var totalMatched, out var droppedOldest);
 
+        Assert.Equal(5_200, totalMatched);
         Assert.Equal(5_000, facts.Count);
         Assert.Equal(200, droppedOldest);
-        Assert.Equal("entry 5199", facts[^1].Fields["message"]);  // the newest survives
-        Assert.Equal("entry 200", facts[0].Fields["message"]);    // the oldest 200 are what fell off
+        Assert.Equal("Installing package entry 5199", facts[^1].Fields["message"]); // the newest survives
+        Assert.Equal("Installing package entry 200", facts[0].Fields["message"]);   // the oldest 200 fell off
     }
 
     [Fact]
-    public void ParseInstallLogText_parses_real_format_line()
+    public void ParseInstallLogLines_parses_a_real_install_action_line_with_decoded_timestamp()
     {
-        const string text =
-            "2026-07-30 15:51:52+05:30 Priyanshus-MacBook-Air installd[36883]: installd: Starting\n" +
-            "2026-07-30 15:51:52+05:30 Priyanshus-MacBook-Air system_installd[36881]: installd: uid=0, euid=0\n";
+        var lines = new List<string>
+        {
+            "2026-07-30 15:51:52+05:30 Priyanshus-MacBook-Air installd[36883]: Preparing to install package com.example.foo",
+        };
 
-        var facts = MacInstallLogCollector.ParseInstallLogText("test.mac", text, "/var/log/install.log", skipFirstLine: false);
+        var facts = MacInstallLogCollector.ParseInstallLogLines("test.mac", lines, "/var/log/install.log");
 
-        Assert.Equal(2, facts.Count);
-        Assert.Equal("installd", facts[0].Fields["process"]);
-        Assert.Equal("36883", facts[0].Fields["pid"]);
-        Assert.Equal("installd: Starting", facts[0].Fields["message"]);
+        var f = Assert.Single(facts);
+        Assert.Equal("installd", f.Fields["process"]);
+        Assert.Equal("36883", f.Fields["pid"]);
+        Assert.Equal("Preparing to install package com.example.foo", f.Fields["message"]);
+        Assert.Equal("2026-07-30 15:51:52+05:30", f.Fields["timestamp_raw"]);
+        Assert.NotNull(f.Fields["timestamp_utc"]);
+    }
+
+    /// <summary>Regression guard for the actual §10.5 defect: real background-service chatter that
+    /// dominated the OLD recency-based cap (installd's own startup/debug lines, an install ERROR
+    /// naming the word "install" without completing one) must never become a fact, regardless of
+    /// how few lines are in the window.</summary>
+    [Fact]
+    public void ParseInstallLogLines_drops_structured_lines_that_name_no_install_or_remove_action()
+    {
+        var lines = new List<string>
+        {
+            "2026-07-30 15:51:52+05:30 Priyanshus-MacBook-Air installd[36883]: installd: Starting",
+            "2026-07-30 15:51:52+05:30 Priyanshus-MacBook-Air system_installd[36881]: installd: uid=0, euid=0",
+            "2026-07-30 15:51:53+05:30 Priyanshus-MacBook-Air installd[36883]: Package Authoring: error running install",
+        };
+
+        var facts = MacInstallLogCollector.ParseInstallLogLines("test.mac", lines, "/var/log/install.log");
+
+        Assert.Empty(facts);
     }
 
     [Fact]
-    public void ParseInstallLogText_skips_first_line_when_tailed_and_skips_unmatched_continuations()
+    public void ParseInstallLogLines_skips_unmatched_continuation_lines()
     {
-        const string text =
-            "ncated fragment from a tail-read\n" + // simulates a truncated first line from a byte-offset tail
-            "2026-07-30 15:51:52+05:30 host proc[1]: real entry\n" +
-            "   a wrapped continuation line with no header\n";
+        var lines = new List<string>
+        {
+            "2026-07-30 15:51:52+05:30 host proc[1]: Installing real entry",
+            "   a wrapped continuation line with no header",
+        };
 
-        var facts = MacInstallLogCollector.ParseInstallLogText("test.mac", text, "/var/log/install.log", skipFirstLine: true);
+        var facts = MacInstallLogCollector.ParseInstallLogLines("test.mac", lines, "/var/log/install.log");
 
-        var f = Assert.Single(facts); // the truncated first line AND the headerless continuation are both dropped
-        Assert.Equal("real entry", f.Fields["message"]);
+        var f = Assert.Single(facts);
+        Assert.Equal("Installing real entry", f.Fields["message"]);
     }
 
     [Fact]
-    public void ParseInstallLogText_empty_text_yields_no_facts()
+    public void ParseInstallLogLines_empty_input_yields_no_facts()
     {
-        var facts = MacInstallLogCollector.ParseInstallLogText("test.mac", "", "/var/log/install.log", skipFirstLine: false);
+        var facts = MacInstallLogCollector.ParseInstallLogLines("test.mac", Array.Empty<string>(), "/var/log/install.log");
         Assert.Empty(facts);
     }
 

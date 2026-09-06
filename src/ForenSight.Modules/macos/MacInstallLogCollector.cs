@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
@@ -16,9 +17,21 @@ namespace ForenSight.Modules.MacOS;
 ///
 /// <c>install.log</c> is a plain-text, timestamped line format (verified on this dev host:
 /// <c>&lt;date&gt;&lt;tz&gt; &lt;host&gt; &lt;process&gt;[&lt;pid&gt;]: &lt;message&gt;</c>) that can legitimately
-/// grow into the tens of megabytes — read as a bounded TAIL (the most recent bytes only), matching
-/// the "recent, bounded" Live-tier posture the rest of this suite already uses (LNK "Recent",
-/// Prefetch last-run window), not a full-file parse.
+/// grow into the tens of megabytes.
+///
+/// §10.5 CORRECTION (docs/PLAN-SYSTEM-NOISE-FILTERING.md): this used to read a fixed 5MB byte-TAIL,
+/// then cap by fact count within that tail — both caps selecting on RECENCY alone. Measured on a
+/// real host: of the 5,000 rows that recency-only cap kept, only 10 (0.2%) named an actual
+/// install/remove action; the single most common line (840/5,000, 16.8%) was
+/// "Package Authoring: error running install" — a repeated ERROR, not a completed action. Recency
+/// is a bad proxy for relevance in THIS log (unlike Prefetch/LNK, where recency of use genuinely
+/// tracks intent), because the noise-dominated recent tail can bury the genuine events further
+/// back. Fixed: a full-bounded read (no more byte-tail, no more truncated-first-line handling) feeds
+/// a content ruleset — modeled on <c>Linux.ContainerLogRules</c>'s own "classify every line, cap
+/// what MATCHED" shape — that keeps only lines naming an install/remove verb, BEFORE the fact cap
+/// bites. Both disclosure fields (<c>FootprintKind.Other</c> at the byte-tail read and at the
+/// fact-cap queue) already existed and are UNCHANGED in intent; only the content-relevance rule
+/// ahead of the cap and the read primitive are new.
 ///
 /// <c>SystemPolicyConfiguration</c> (<c>/var/db/SystemPolicyConfiguration</c>) was inspected on
 /// this dev host: the per-app Gatekeeper assessment/exec-policy databases
@@ -39,7 +52,6 @@ internal static class MacInstallLogCollector
 {
     private const string SubInstallLog = "OS Install Log";
     private const string SubGatekeeper = "Gatekeeper Configuration";
-    private const long InstallLogTailBytes = 5 * 1024 * 1024; // most-recent-5MB — bounded, not a full-file parse
     private const int MaxInstallLogFacts = 5_000;
 
     // S5 hardening: matchTimeout bounds worst-case regex time on an attacker-crafted line (defense in
@@ -74,60 +86,96 @@ internal static class MacInstallLogCollector
             return Array.Empty<Fact>();
         }
 
-        string text;
-        try
-        {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var tailStart = Math.Max(0, stream.Length - InstallLogTailBytes);
-            stream.Seek(tailStart, SeekOrigin.Begin);
-            var buffer = new byte[stream.Length - tailStart];
-            stream.ReadExactly(buffer);
-            text = System.Text.Encoding.UTF8.GetString(buffer);
-            if (tailStart > 0)
-                context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{SubInstallLog}: '{path}' is {stream.Length:N0} bytes — read only the most recent " +
-                    $"{InstallLogTailBytes / (1024 * 1024)}MB (bounded Live-tier tail, not a full-file parse).");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubInstallLog}: '{path}' unreadable ({ex.GetType().Name}) — likely unprivileged. Skipped.");
-            return Array.Empty<Fact>();
-        }
+        // §10.5: full-bounded read (was a fixed 5MB byte-TAIL) — the content ruleset below needs to
+        // see the WHOLE readable window, not just its newest 5MB, since the events it looks for can
+        // sit anywhere in the file. Reuses Linux.LinuxTextLogReader rather than re-deriving the same
+        // read+cap+disclose plumbing a fifth time (already shared across auth.log/syslog/audit.log/
+        // dpkg.log) — the same cross-namespace internal-static reuse this codebase already
+        // established for Mac/Linux shell-history parsing (see LinuxShellHistoryCollector's own
+        // class doc: "the pure line-parsing logic already lives in [the other OS's collector]... so
+        // this collector calls them directly rather than re-deriving it a second time"). maxLines:
+        // int.MaxValue means ITS OWN newest-N-LINES cap never engages — the fact cap below is
+        // applied to CLASSIFIED matches instead, per §10.5's "cap applied to what matched, not the
+        // raw file" requirement. Reading from byte 0 also retires the old truncated-first-line
+        // handling entirely: there is no more byte-offset tail to land mid-line on.
+        var lines = Linux.LinuxTextLogReader.ReadLinesCapped(
+            moduleId, context, path, SubInstallLog, maxLines: int.MaxValue,
+            maxFileBytes: Linux.LinuxTextLogReader.DefaultMaxBytes);
+        if (lines is null)
+            return Array.Empty<Fact>(); // already disclosed by ReadLinesCapped (unreadable/over-size-cap)
 
-        var facts = ParseInstallLogText(moduleId, text, path, skipFirstLine: true, out var droppedOldest);
-        if (droppedOldest > 0)
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{SubInstallLog}: the read window held {facts.Count + droppedOldest:N0} parseable entries and the " +
-                $"cap is {MaxInstallLogFacts:N0} — the OLDEST {droppedOldest:N0} were dropped, so this timeline is " +
-                "truncated at its START, not its end. The most recent entries are always the ones kept.");
+        var facts = ParseInstallLogLines(moduleId, lines, path, out var totalMatched, out var droppedOldest);
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{SubInstallLog}: {totalMatched:N0} of {lines.Count:N0} line(s) read matched an install/remove " +
+            "action verb (Preparing/Installing/Configuring/receipt-write — see IsInstallOrRemoveAction); a " +
+            "structured line naming no such verb is not emitted as a fact, same content-classify-before-cap " +
+            "shape as Linux.ContainerLogRules. " +
+            (droppedOldest > 0
+                ? $"The fact cap is {MaxInstallLogFacts:N0} and the OLDEST {droppedOldest:N0} MATCHING line(s) " +
+                  "were dropped, so this timeline is truncated at its START, not its end — the most recent " +
+                  "install/remove activity is always kept."
+                : "Every matching line fit under the fact cap."));
         return facts;
     }
 
-    /// <summary>Pure line-parsing logic (no I/O) — unit-testable against synthetic/malformed
-    /// install.log text. <paramref name="skipFirstLine"/> mirrors the caller's real usage: a
-    /// byte-offset tail read's first line is very likely a truncated mid-line fragment.</summary>
-    internal static IReadOnlyList<Fact> ParseInstallLogText(string moduleId, string text, string sourcePath, bool skipFirstLine) =>
-        ParseInstallLogText(moduleId, text, sourcePath, skipFirstLine, out _);
-
-    /// <param name="droppedOldest">How many parsed entries fell off the START of the window at the
-    /// fact cap, so the caller can disclose the truncation rather than let it pass silently.</param>
-    internal static IReadOnlyList<Fact> ParseInstallLogText(
-        string moduleId, string text, string sourcePath, bool skipFirstLine, out int droppedOldest)
+    /// <summary>
+    /// §10.5: the content-relevance rule — modeled on <c>Linux.ContainerLogRules</c>'s own "classify
+    /// every line, cap what matched" shape, applied here to install.log's own verb vocabulary
+    /// instead of a security-indicator allowlist (there is no equivalent "attacker action" concept
+    /// for an OS installer log; the equivalent triage question is "did anything actually get
+    /// installed or removed"). This exact verb set is what the plan's own measurement — 10 of 5,000
+    /// rows kept under the OLD recency-only cap named an install/remove action — was computed
+    /// against. Deliberately NOT a bare substring match on "install": the single largest contributor
+    /// to that 5,000-row window, "Package Authoring: error running install" (840/5,000, 16.8%), is an
+    /// ERROR message, not a completed action, and must not match.
+    /// </summary>
+    internal static bool IsInstallOrRemoveAction(string message)
     {
-        // Keeps the LAST MaxInstallLogFacts, not the first. Stopping at the cap read the OLDEST end
-        // of an already-tail-bounded window and dropped everything newer: measured on a real Mac the
+        var m = message.ToLowerInvariant();
+        return m.Contains("installing", StringComparison.Ordinal) ||
+               m.Contains("installed package", StringComparison.Ordinal) ||
+               m.Contains("preparing to install", StringComparison.Ordinal) ||
+               m.Contains("removing package", StringComparison.Ordinal) ||
+               m.Contains("pkg receipt", StringComparison.Ordinal) ||
+               m.Contains("wrote receipt", StringComparison.Ordinal) ||
+               m.Contains("configuring", StringComparison.Ordinal);
+    }
+
+    /// <summary>§10.5: decodes <c>timestamp_raw</c> into an ISO-8601 UTC string ALONGSIDE the raw
+    /// value (§4A — never replaces it). The format is fixed: <see cref="InstallLogLine"/>'s own "ts"
+    /// group is this collector's verified real-host shape, "yyyy-MM-dd HH:mm:sszzz" (e.g.
+    /// "2026-07-30 15:51:52+05:30"). Returns null — undecoded, not guessed — on anything else.</summary>
+    internal static string? DecodeTimestamp(string raw) =>
+        DateTimeOffset.TryParseExact(raw, "yyyy-MM-dd HH:mm:sszzz", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var dto)
+            ? dto.ToUniversalTime().ToString("O")
+            : null;
+
+    /// <summary>Pure line-parsing + content-classification logic (no I/O) — unit-testable against
+    /// synthetic/malformed install.log lines. No <c>skipFirstLine</c> parameter any more: the read is
+    /// now full-bounded from byte 0 (§10.5), so there is no byte-offset tail to land mid-line on.</summary>
+    internal static IReadOnlyList<Fact> ParseInstallLogLines(string moduleId, IReadOnlyList<string> lines, string sourcePath) =>
+        ParseInstallLogLines(moduleId, lines, sourcePath, out _, out _);
+
+    /// <param name="totalMatched">How many lines named an install/remove action, before the fact cap
+    /// (so the caller can disclose the ruleset's own yield, not just what survived the cap).</param>
+    /// <param name="droppedOldest">How many MATCHED entries fell off the START of the window at the
+    /// fact cap, so the caller can disclose the truncation rather than let it pass silently.</param>
+    internal static IReadOnlyList<Fact> ParseInstallLogLines(
+        string moduleId, IReadOnlyList<string> lines, string sourcePath, out int totalMatched, out int droppedOldest)
+    {
+        // Keeps the LAST MaxInstallLogFacts MATCHES, not the first. Stopping at the cap read the
+        // OLDEST end of the window and dropped everything newer: measured on a real Mac the
         // collector reported install history to 2026-07-17 while /var/log/install.log ran to
         // 2026-09-02 — the most recent six and a half weeks of installs, silently absent, which on an
         // on-scene triage is precisely the part that matters. A log grows at the end, so a cap has to
         // bite at the START; same rule UsnJrnlCollector.ReadCapped already states for the change
-        // journal ("the tail is read, not the head"). A queue rather than List.RemoveAt(0), which
-        // would shift the whole buffer once per surplus line.
+        // journal ("the tail is read, not the head"), and the same "cap applied to what MATCHED, not
+        // the raw file" rule Linux.ContainerLogRules.Apply already applies to container log lines. A
+        // queue rather than List.RemoveAt(0), which would shift the whole buffer once per surplus line.
         var kept = new Queue<Fact>(MaxInstallLogFacts);
+        totalMatched = 0;
         droppedOldest = 0;
-        var lines = text.Split('\n').AsEnumerable();
-        if (skipFirstLine)
-            lines = lines.Skip(1);
 
         foreach (var raw in lines)
         {
@@ -141,19 +189,29 @@ internal static class MacInstallLogCollector
             if (!m.Success)
                 continue; // wrapped continuation of a prior entry — not itself a structured fact (documented scope)
 
+            var message = EncryptionScan.Sanitize(m.Groups["msg"].Value);
+            // §10.5: content classification BEFORE the cap — a structured entry that names no
+            // install/remove verb is not emitted as a fact at all, so the fact-count budget is spent
+            // on relevant output instead of whatever happens to sit in the most recent window.
+            if (!IsInstallOrRemoveAction(message))
+                continue;
+            totalMatched++;
+
             if (kept.Count >= MaxInstallLogFacts)
             {
                 kept.Dequeue();
                 droppedOldest++;
             }
+            var tsRaw = m.Groups["ts"].Value;
             kept.Enqueue(new Fact(moduleId, SubInstallLog, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
-                    ["timestamp_raw"] = m.Groups["ts"].Value,
+                    ["timestamp_raw"] = tsRaw,
+                    ["timestamp_utc"] = DecodeTimestamp(tsRaw),
                     ["host"] = m.Groups["host"].Value,
                     ["process"] = m.Groups["proc"].Value,
                     ["pid"] = m.Groups["pid"].Value,
-                    ["message"] = EncryptionScan.Sanitize(m.Groups["msg"].Value),
+                    ["message"] = message,
                     ["source_file"] = sourcePath,
                 }));
         }
