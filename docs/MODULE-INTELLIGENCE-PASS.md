@@ -160,6 +160,100 @@ Windows step 12 and the playbook's "the test is the PRINCIPAL, not the type"), n
 not agree (19 vs 2 for autostart), so it needs its own design pass rather than a mechanical
 delegation.
 
+### Phase 1 round two — PLANNED, not built. Linux noise is largely GONE; the remaining work is enrichment and defects.
+
+`docs/PLAN-SYSTEM-NOISE-FILTERING.md` §9 was planned against
+`vm-results/linux/round1-20260906T103015Z/facts.json` (11,570 facts) and reached a conclusion worth
+recording prominently, because it changes what later rounds should even look for:
+
+**Round two's 11 steps change the total fact count by ZERO — 11,570 → 11,570 — and reduce visible
+rows by exactly 162.** After round one there is no meaningful system noise left in the Linux exhibit
+to filter. Nine of the eleven steps are pure enrichment, one is a single classify rule (sudo rows
+invoking ForenSight's own build/test harness), and one is a defect fix.
+
+**So the Linux programme's centre of gravity has moved from NOISE REDUCTION to ENRICHMENT AND
+DEFECTS.** Do not open a Linux round three looking for rows to hide; the measured answer is that
+there are not any. Look instead for:
+
+- **Missing time signal.** `Package History (dpkg/apt)` carries no timestamp despite being named
+  "History"; `Persistence (systemd units)` — the home of the seeded backdoor — has zero time signal
+  on all 337 rows; `Binary Integrity` (122) and `Podman Container` (15) likewise.
+- **Cross-OS mechanism vocabularies that are Windows-shaped** (§9.4's parity matrix):
+  `FrequencyStacker.ExecutionArtifacts` excludes both Linux giants and two macOS sub-artifacts;
+  `ExecutableFields` is missing `command`, which breaks `Shell Command History` on Linux AND macOS
+  identically, since it is shared code.
+- **Defects.** `ext4 Journal (Deleted)` reports a false 17.7-year span because the plausibility guard
+  already applied to `Dtime` was never applied to `Mtime`/`Atime`/`Ctime` (13 of 337 rows carry
+  garbage, including a date 8 years in the future).
+- **Column intelligence (`CLAUDE.md` §4).** Explicitly scoped as its own future round rather than
+  crammed into §9.
+
+`Shell Command History` is flagged there as the highest-value/lowest-volume artifact on the host — 23
+rows that read as a complete attacker playbook. Volume and value are not correlated, and this
+programme should stop treating them as if they were.
+
+## Phase 3 — macOS: FIRST REAL-MAC BASELINE TAKEN 2026-09-06
+
+**The baseline exists now.** `vm-results/macos/baseline-20260906T160425Z/MACBASE-20260906/` —
+elevated `full-forensic-sweep --lab --target /` on a real Apple Silicon Mac, macOS 26.2 (25C56),
+arm64. All 11 modules registered for macOS ran. **162,067 facts, 388 MB `facts.json`, 63 MB
+`report.html`** — against Linux's 11,570 facts and 18 MB. `vm-results/` is gitignored; the files are
+root-owned and local only.
+
+| Sub-artifact | facts | share |
+|---|---:|---:|
+| **Spotlight Store** | **100,874** | **62%** |
+| Document Content | 19,501 | 12% |
+| PII Hit | 9,082 | 6% |
+| Browsing History | 7,446 | 5% |
+| App Usage | 5,989 | 4% |
+| OS Install Log | **5,000 — a cap, hit exactly** | |
+| Cookies (Metadata) | 2,696 | |
+| Search Terms | 2,470 | |
+| Downloads Without Source URL | 1,211 | |
+| Shell Command History | 1,128 | |
+
+### Findings from the baseline — measured, not assumed
+
+**1. Spotlight path reconstruction succeeds on ZERO rows. This is a DEFECT, not a filtering question.**
+
+```
+path_complete False : 100,868
+path_complete True  :       0
+```
+
+Every record carries `path_fidelity: "NOT RECONSTRUCTED — the parent chain did not resolve, so no
+path is claimed for this record."` `CLAUDE.md` forbids keying any rule on whether a path resolved,
+and that rule exists to protect genuine unlocated evidence — but 0-of-100,874 is not "some records
+lacked a parent", it is reconstruction that never works at all. **Filtering these rows would bury the
+bug**, which is precisely the Windows Shimcache lesson: never classify a parser defect as noise. Fix
+the parent-chain reconstruction BEFORE deciding what macOS should filter — the filtering question
+cannot be answered honestly until the rows say where the files were.
+
+**2. 73% of Spotlight Store is developer toolchain, not user intent.** `content_type` distribution:
+`public.c-header` 48,668 · `public.folder` 24,964 · `com.netscape.javascript-source` 4,904 ·
+`public.data` 3,066 · `public.json` 2,738. Xcode SDK headers and directories.
+
+**3. `other_properties` is a raw dump — `CLAUDE.md` §4A and §4B violated in one column.** Each row
+carries ~40 undecoded Spotlight internals concatenated into a single string:
+`_kMDItemContentCreationDateWeekdayOrdinal=4 | _kMDItemFinderFlags=0 | _kMDItemTypeCode=0 | ...`.
+Raw OS field names, dumped rather than synthesised, and the bulk of the 388 MB.
+
+**4. `OS Install Log` is exactly 5,000 — a cap hit precisely.** Determine which end it truncates
+before anything else; `ContainerLogRules` already documents the correct pattern (rules applied to
+every readable line, cap applied to what MATCHED, oldest matches dropped, `dropped_over_cap`
+disclosed).
+
+### What Phase 3 must do first
+
+Per `CLAUDE.md`'s Real-Host Verification Gate and the macOS System/Data volume split: **assert every
+macOS collector's candidate paths actually resolve on this host.** The founding example of that gate
+is a macOS bug — `FsEventsCollector` read `/.fseventsd`, which does not exist on any Catalina+ Mac
+because the store lives on the Data volume and is not firmlinked to `/`; it returned zero facts for a
+week and passed all three review gates. Note this baseline's Spotlight rows resolve
+`/System/Volumes/Data/.Spotlight-V100`, i.e. the Data volume — so that collector got it right, and
+the others must each be checked rather than assumed.
+
 ## Phase 2 — Windows
 
 Real host: Windows 11 Pro ARM64 10.0.26100, `tools/vm-seed/verify-windows-module.sh`.
