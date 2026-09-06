@@ -508,6 +508,47 @@ public sealed class LinuxLogTargetTests
         Assert.Equal("apt", f["process_name"]);
     }
 
+    /// <summary>auditd's own enriched AUID= resolution (done at record time, on the record's OWN
+    /// host) is preferred over the local scanning machine's /etc/passwd lookup — the exact shape
+    /// measured on the real baseline, where a bare USER_END has no 'acct' field of its own.</summary>
+    [Fact]
+    public void The_enriched_AUID_name_resolves_the_account_when_acct_is_absent()
+    {
+        var line = "type=USER_END msg=audit(1788187633.632:1014): pid=16733 uid=0 auid=1000 ses=23 subj=unconfined " +
+            "msg='op=PAM:session_close res=success'UID=\"root\" AUID=\"priyanshu\"";
+
+        var f = Assert.Single(LinuxAuditCollector.ParseLines("m", new[] { line }, "/var/log/audit/audit.log")).Fields;
+
+        Assert.Equal("priyanshu", f["user_account"]);
+    }
+
+    /// <summary>auditd spells an unresolved enriched name as the literal "unset" — carrying that
+    /// through would put the word "unset" in the account column instead of leaving it null.</summary>
+    [Fact]
+    public void The_enriched_unset_placeholder_never_becomes_the_account_name()
+    {
+        var line = "type=USER_ACCT msg=audit(1788369756.119:2956): auid=4294967295 pid=955 uid=4294967295 ses=4294967295 " +
+            "res=successAUID=\"unset\" UID=\"unset\"";
+
+        var f = Assert.Single(LinuxAuditCollector.ParseLines("m", new[] { line }, "/var/log/audit/audit.log")).Fields;
+
+        Assert.True(string.IsNullOrEmpty(f["user_account"]));
+    }
+
+    /// <summary>An unquoted value glued directly to the separator (no space) used to swallow the
+    /// WHOLE enriched block into that value, so UID= never became its own field at all.</summary>
+    [Fact]
+    public void An_enriched_field_glued_to_the_preceding_unquoted_value_is_still_parsed()
+    {
+        var line = "type=USER_END msg=audit(1788187633.632:1014): pid=1 uid=0 auid=1000 ses=1 res=success'UID=\"root\" AUID=\"priyanshu\" GID=\"root\"";
+
+        var f = Assert.Single(LinuxAuditCollector.ParseLines("m", new[] { line }, "/var/log/audit/audit.log")).Fields;
+
+        // res still resolves clean (the swallow bug did not corrupt outcome before either).
+        Assert.Equal("Success", f["outcome"]);
+        Assert.Equal("priyanshu", f["user_account"]);
+    }
+
     /// <summary>auditd spells "no value" as the literal (null); carrying it through renders a column
     /// full of the word rather than an empty cell.</summary>
     [Fact]

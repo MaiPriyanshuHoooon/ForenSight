@@ -42,6 +42,41 @@ internal static class LinuxAuditCollector
     private static readonly Regex KvRe = new(
         @"(\S+?)=(""[^""]*""|\S*)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
+    // auditd's format=enriched separator between the raw and interpreted field blocks — U+001D is
+    // the documented ASCII byte, U+FFFD is what it decodes to on this host (see the split point
+    // inside ParseLines for why).
+    private static readonly char[] EnrichedSeparators = { '', '�' };
+
+    /// <summary>Runs <see cref="KvRe"/> over one half of an audit line (already split clear of the
+    /// enriched separator) and writes each key=value pair into <paramref name="fields"/>, applying
+    /// the same value-cleaning every field on this artifact gets: quote stripping, auditd's literal
+    /// "no value" placeholders collapsed to empty, and the msg='...' trailing-apostrophe fix.</summary>
+    private static void ParseKvInto(string text, Dictionary<string, string> fields)
+    {
+        foreach (Match kv in KvRe.Matches(text))
+        {
+            var val = kv.Groups[2].Value;
+            // Defense in depth: the line is already split at the first separator, but a value
+            // still carrying one (an unanticipated second occurrence) is cut rather than kept.
+            var separator = val.IndexOfAny(EnrichedSeparators);
+            if (separator >= 0)
+                val = val[..separator];
+            if (val.Length >= 2 && val[0] == '"' && val[^1] == '"')
+                val = val[1..^1];
+            // auditd spells "no value" as the literal (null); carrying it through renders a
+            // column full of the word rather than an empty cell. "unset" is the same idea for the
+            // enriched AUID/UID name fields when the underlying id is the sentinel.
+            if (val is "(null)" or "?" or "(none)" or "unset")
+                val = "";
+            // USER_* records wrap their payload in msg='...', so the LAST field on the line
+            // carries the closing apostrophe into its value -- "res=success'" never matched
+            // the outcome map and every login reported no outcome at all.
+            else if (val.Length > 1 && val[^1] == '\'')
+                val = val[..^1];
+            fields.TryAdd(kv.Groups[1].Value, val);
+        }
+    }
+
     public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context)
     {
         if (context.HostOs != HostOs.Linux)
@@ -123,34 +158,25 @@ internal static class LinuxAuditCollector
             var fields = new Dictionary<string, string>();
             try
             {
-                foreach (Match kv in KvRe.Matches(rest))
-                {
-                    var val = kv.Groups[2].Value;
-                    // auditd's ENRICHED records append a second field block after an ASCII group
-                    // separator (0x1D). Without cutting there, the separator and everything after it
-                    // landed inside the value -- 2,534 rows on the measured host carried an
-                    // audit_key of "(null)<sep>ARCH=aarch64".
-                    //
-                    // Cut on U+FFFD too, not only on 0x1D: the file is read as UTF-8 and the raw
-                    // control byte has ALREADY become a replacement character by the time it gets
-                    // here, so a test for 0x1D alone never fired. Either way the meaning is the
-                    // same -- a byte that cannot be part of a value, so the value ended before it.
-                    var separator = val.IndexOfAny(new[] { '\u001D', '\uFFFD' });
-                    if (separator >= 0)
-                        val = val[..separator];
-                    if (val.Length >= 2 && val[0] == '"' && val[^1] == '"')
-                        val = val[1..^1];
-                    // auditd spells "no value" as the literal (null); carrying it through renders a
-                    // column full of the word rather than an empty cell.
-                    if (val is "(null)" or "?" or "(none)")
-                        val = "";
-                    // USER_* records wrap their payload in msg='...', so the LAST field on the line
-                    // carries the closing apostrophe into its value -- "res=success'" never matched
-                    // the outcome map and every login reported no outcome at all.
-                    else if (val.Length > 1 && val[^1] == '\'')
-                        val = val[..^1];
-                    fields.TryAdd(kv.Groups[1].Value, val);
-                }
+                // auditd's ENRICHED records append a second field block -- auditd's OWN uid/gid
+                // name resolution, done at record time on the record's own host -- after a
+                // separator byte that decodes as U+001D (plain ASCII 0x1D) or U+FFFD (invalid
+                // UTF-8, observed on this host's real audit.log). Splitting the line HERE, before
+                // the token scan, matters for two reasons a per-value cut alone cannot fix: (1) an
+                // unquoted value glued directly to the separator with no space (`res=success'`
+                // immediately followed by the enriched block) swallowed the WHOLE interpreted
+                // block into that value's own match, so `UID=` never became its own token at all;
+                // (2) the separator glued to the START of the next key (after a cleanly-quoted
+                // value like `exe="..."`) made the first interpreted key read as the separator
+                // plus the name, not the name alone. Splitting first means every enriched
+                // key/value pair is parsed clean, on its own.
+                var sepIndex = rest.IndexOfAny(EnrichedSeparators);
+                var primary = sepIndex >= 0 ? rest[..sepIndex] : rest;
+                var enriched = sepIndex >= 0 ? rest[(sepIndex + 1)..] : null;
+
+                ParseKvInto(primary, fields);
+                if (enriched is not null)
+                    ParseKvInto(enriched, fields);
             }
             catch (RegexMatchTimeoutException)
             {
@@ -417,7 +443,13 @@ internal static class LinuxAuditCollector
         // exactly what an investigator wants and what `uid` loses. acct is what USER_* records name.
         var auid = Pick("auid");
         var uid = Pick("uid");
-        var account = Pick("acct") ?? ResolveAccount(auid) ?? ResolveAccount(uid);
+        // auditd's own enriched AUID=/UID= resolution (done at record time, on the record's OWN
+        // host) is preferred over a local /etc/passwd lookup: ResolveAccount reads the SCANNING
+        // machine's passwd file, which is only correct because this is a live, same-host scan. A
+        // Lab-mode audit.log pulled from a DIFFERENT seized machine would resolve every uid against
+        // the wrong file, or fail outright, while the enriched fields are correct regardless of
+        // what machine is doing the analysis.
+        var account = Pick("acct") ?? Pick("AUID") ?? Pick("UID") ?? ResolveAccount(auid) ?? ResolveAccount(uid);
 
         // res=success/failed on USER_* records; success=yes/no on SYSCALL. One plain-language column.
         // res= is spelled success/failed on USER_* records and 1/0 on CONFIG_CHANGE; success= is
