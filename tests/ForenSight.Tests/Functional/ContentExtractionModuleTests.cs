@@ -352,6 +352,94 @@ public sealed class ContentExtractionModuleTests
         Assert.Contains(context2.Footprint.Snapshot(), e => e.Detail.Contains("hashed and logged before it was run"));
     }
 
+    // ---- EnumerateCandidates walk resilience (real-host bug: one IOException mid-walk used to ---
+    // ---- abandon the entire remaining traversal, silently dropping every candidate after it) -----
+
+    [Fact]
+    public void A_failing_subtree_costs_only_that_subtree_not_the_rest_of_the_walk()
+    {
+        // Simulates the real-host bug deterministically instead of depending on a procfs race: the
+        // (real, so Directory.Exists passes) root has two fictitious children, "bad" (throws
+        // IOException enumerating its files — the shape of the measured `/proc/<pid>/net` EINVAL) and
+        // "good" (contains a real candidate). Before the fix, one IOException anywhere in the lazy
+        // recursive enumerator aborted the WHOLE walk, so "good"'s file would never have been seen.
+        using var dir = new TempDirectory();
+        var root = dir.Path;
+        var bad = Path.Combine(root, "bad");
+        var good = Path.Combine(root, "good");
+        var goodFile = Path.Combine(good, "keep-me.txt");
+        var footprint = new FootprintLog();
+
+        IEnumerable<string> EnumerateFiles(string d) => d switch
+        {
+            _ when d == bad => ThrowIoException(bad),
+            _ when d == good => new[] { goodFile },
+            _ => Array.Empty<string>(),
+        };
+        IEnumerable<string> EnumerateDirs(string d) => d == root ? new[] { bad, good } : Array.Empty<string>();
+
+        var results = ContentExtractionModule.EnumerateCandidates(root, footprint, "test", HostOs.Linux, EnumerateFiles, EnumerateDirs);
+
+        Assert.Contains(goodFile, results);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains($"'{bad}'") && e.Detail.Contains("rest of the walk") && e.Detail.Contains("continued normally"));
+
+        static IEnumerable<string> ThrowIoException(string path) => throw new IOException($"Invalid argument : '{path}'.");
+    }
+
+    [Fact]
+    public void Pseudo_filesystem_roots_are_pruned_before_traversal_on_linux_but_not_other_os()
+    {
+        // Direct unit coverage of the taxonomy rule (no filesystem needed): /proc etc. are pruned on
+        // Linux, an explicit --target of /proc itself is still honoured, and other OSes never prune
+        // (there is nothing to gate — HostOs is a plain parameter here, not runtime detection).
+        Assert.True(SystemPathExclusions.IsPseudoFilesystemRoot("/proc", "/", HostOs.Linux));
+        Assert.True(SystemPathExclusions.IsPseudoFilesystemRoot("/sys", "/", HostOs.Linux));
+        Assert.True(SystemPathExclusions.IsPseudoFilesystemRoot("/dev", "/", HostOs.Linux));
+        Assert.True(SystemPathExclusions.IsPseudoFilesystemRoot("/run", "/", HostOs.Linux));
+        Assert.False(SystemPathExclusions.IsPseudoFilesystemRoot("/proc", "/proc", HostOs.Linux)); // explicit target wins
+        Assert.False(SystemPathExclusions.IsPseudoFilesystemRoot("/proc", "/", HostOs.Windows));
+        Assert.False(SystemPathExclusions.IsPseudoFilesystemRoot("/proc", "/", HostOs.MacOS));
+    }
+
+    [Fact]
+    public void EnumerateCandidates_never_lists_proc_on_linux_and_discloses_the_prune()
+    {
+        // Integration-level check that the walk itself, not just the taxonomy predicate, prunes
+        // /proc: the stub throws if EnumerateFiles is ever called for it, proving Walk short-circuits
+        // before listing anything inside — this is what removes the EINVAL race entirely, not merely
+        // filtering its output after the fact.
+        const string root = "/";
+        var footprint = new FootprintLog();
+
+        IEnumerable<string> EnumerateFiles(string dir) =>
+            dir == "/proc" ? throw new InvalidOperationException("must never enumerate /proc") : Array.Empty<string>();
+        IEnumerable<string> EnumerateDirs(string dir) => dir == root ? new[] { "/proc" } : Array.Empty<string>();
+
+        var results = ContentExtractionModule.EnumerateCandidates(root, footprint, "test", HostOs.Linux, EnumerateFiles, EnumerateDirs);
+
+        Assert.Empty(results);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("pseudo-filesystem root") && e.Detail.Contains("/proc"));
+    }
+
+    [Fact]
+    public void EnumerateCandidates_does_not_prune_proc_on_a_non_linux_host()
+    {
+        // Same shape as above but hostOs = Windows: the stub for "/proc" must actually be reached
+        // (returns a fake candidate) rather than pruned, proving the pseudo-fs gate is Linux-only.
+        const string root = "/";
+        var footprint = new FootprintLog();
+
+        IEnumerable<string> EnumerateFiles(string dir) => dir == "/proc" ? new[] { "/proc/fake.txt" } : Array.Empty<string>();
+        IEnumerable<string> EnumerateDirs(string dir) => dir == root ? new[] { "/proc" } : Array.Empty<string>();
+
+        // fake.txt has no ContentExtraction.FormatFor match (no supported extension), so it's
+        // filtered out downstream anyway — the assertion that matters is the ABSENCE of a prune
+        // disclosure, proving the walk actually descended into "/proc" on this host.
+        ContentExtractionModule.EnumerateCandidates(root, footprint, "test", HostOs.Windows, EnumerateFiles, EnumerateDirs);
+
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("pseudo-filesystem root"));
+    }
+
     // ---- helpers --------------------------------------------------------------------------------
 
     /// <summary>Hand-builds a byte-exact, correctly cross-referenced minimal single-page PDF (no

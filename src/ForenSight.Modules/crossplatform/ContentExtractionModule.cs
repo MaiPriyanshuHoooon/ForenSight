@@ -55,6 +55,12 @@ public sealed class ContentExtractionModule : ICollectorModule
     /// keep one worker thread/core busy until process exit (documented residual, not hidden).</summary>
     private static readonly TimeSpan PerFileExtractionDeadline = TimeSpan.FromSeconds(120);
 
+    // Applied to each single-directory (non-recursive) enumerate call in EnumerateCandidates' manual
+    // walk — IgnoreInaccessible keeps the prior UnauthorizedAccessException-is-silently-skipped
+    // posture; recursion depth is tracked by hand, not by this options object.
+    private static readonly EnumerationOptions PerDirectoryEnumOptions =
+        new() { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+
     public async Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
     {
         if (!SupportedOs.Contains(context.HostOs))
@@ -308,11 +314,34 @@ public sealed class ContentExtractionModule : ICollectorModule
     /// never a sequential full-disk crawl (CLAUDE.md). A single supported FILE path is accepted
     /// directly (useful for a one-document Lab-Mode run); a directory is walked with the same
     /// IgnoreInaccessible/no-reparse-point posture <c>FileCategoryEngine</c> already uses.
+    ///
+    /// BUG FIX (real-host Linux sweep, two runs 1.5h apart): this used to be one
+    /// <c>Directory.EnumerateFiles(targetPath, "*", RecurseSubdirectories: true)</c> call wrapped in a
+    /// single try/catch. That enumerator is LAZY, so the try wraps the ENTIRE recursive traversal —
+    /// one IOException raised anywhere mid-walk (measured: `/proc/&lt;pid&gt;/net` throwing EINVAL for
+    /// an exiting process, a routine procfs race) escaped the enumerator and abandoned every remaining
+    /// file, silently keeping only what had been gathered before that point. On the real host this
+    /// dropped 44 user documents (seeded case evidence included) between two otherwise-identical
+    /// sweeps, with one footprint line reading like a minor skip. The walk below enumerates one
+    /// directory at a time so a failure costs that subtree, never the rest of the walk.
+    ///
+    /// <paramref name="enumerateFiles"/>/<paramref name="enumerateDirectories"/> are a pure test seam
+    /// (default to the real filesystem) — internal so a test can inject a stub that throws for one
+    /// directory to prove the walk survives it, without depending on a real procfs race.
     /// </summary>
-    private static List<string> EnumerateCandidates(string targetPath, FootprintLog footprint, string moduleId, HostOs hostOs)
+    internal static List<string> EnumerateCandidates(
+        string targetPath, FootprintLog footprint, string moduleId, HostOs hostOs,
+        Func<string, IEnumerable<string>>? enumerateFiles = null,
+        Func<string, IEnumerable<string>>? enumerateDirectories = null)
     {
+        enumerateFiles ??= dir => Directory.EnumerateFiles(dir, "*", PerDirectoryEnumOptions);
+        enumerateDirectories ??= dir => Directory.EnumerateDirectories(dir, "*", PerDirectoryEnumOptions);
+
         var results = new List<string>();
         var skippedSystem = 0;
+        var prunedPseudoFs = new List<string>();
+        var failedSubtrees = new List<(string Dir, string Reason)>();
+        var capHit = false;
 
         if (File.Exists(targetPath))
         {
@@ -324,50 +353,99 @@ public sealed class ContentExtractionModule : ICollectorModule
         if (!Directory.Exists(targetPath))
             return results;
 
-        var options = new EnumerationOptions
-        {
-            IgnoreInaccessible = true,
-            RecurseSubdirectories = true,
-            AttributesToSkip = FileAttributes.ReparsePoint,
-            MaxRecursionDepth = MaxRecursionDepth,
-        };
-
-        try
-        {
-            foreach (var entry in Directory.EnumerateFiles(targetPath, "*", options))
-            {
-                if (ContentExtraction.FormatFor(entry) is null)
-                    continue;
-                // CLAUDE.md §3.1 — stock OS trees are skipped before any read, so the cost is never
-                // paid rather than paid and then filtered. On the measured host this is what stopped
-                // 1,340 OCR runs against Ubuntu's icon theme.
-                if (SystemPathExclusions.IsStockSystemPath(entry, targetPath, hostOs)
-                    // Config and state trees another collector already parses properly. A generic
-                    // text sweep over them only ever produced rows with nothing in them.
-                    || SystemPathExclusions.IsDelegatedConfigTree(entry, targetPath, hostOs))
-                {
-                    skippedSystem++;
-                    continue;
-                }
-                if (results.Count >= MaxCandidates)
-                {
-                    footprint.Record(FootprintKind.Other, moduleId,
-                        $"Content Extraction: '{targetPath}' hit the {MaxCandidates}-candidate cap — remaining files NOT content-extracted this run.");
-                    break;
-                }
-                results.Add(entry);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            footprint.Record(FootprintKind.Other, moduleId,
-                $"Content Extraction: could not enumerate '{targetPath}' — {ex.GetType().Name}: {ex.Message}.");
-        }
+        Walk(targetPath, depth: 0);
 
         if (skippedSystem > 0)
             footprint.Record(FootprintKind.Other, moduleId,
                 SystemPathExclusions.DisclosureFor("Content Extraction", skippedSystem, targetPath, hostOs));
 
+        if (prunedPseudoFs.Count > 0)
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: kernel pseudo-filesystem root(s) under '{targetPath}' were NOT traversed " +
+                $"at all — {string.Join(", ", prunedPseudoFs)}. These are synthetic, process-generated on every " +
+                "read, contain no user documents by construction, and enumerating a live PID's transient entries " +
+                "can race the kernel (this is what caused the IOException below on a prior run). Point --target " +
+                "directly at one of them to override.");
+
+        if (failedSubtrees.Count > 0)
+        {
+            var shown = string.Join("; ", failedSubtrees.Take(20).Select(t => $"'{t.Dir}' ({t.Reason})"));
+            var more = failedSubtrees.Count > 20 ? $", and {failedSubtrees.Count - 20} more" : "";
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: {failedSubtrees.Count} subtree(s) under '{targetPath}' could not be fully " +
+                $"enumerated and were skipped from that point down — {shown}{more}. The rest of the walk under " +
+                "'" + targetPath + "' continued normally; only files inside the named subtree(s) are missing " +
+                "from this run's candidates.");
+        }
+
         return results;
+
+        // One directory at a time, deliberately non-recursive at the API level: a failure enumerating
+        // `dir` itself, or one of its immediate children, is contained to `dir`'s own subtree — it can
+        // no longer unwind past every directory already queued to be walked.
+        void Walk(string dir, int depth)
+        {
+            if (capHit || depth > MaxRecursionDepth)
+                return;
+
+            if (SystemPathExclusions.IsPseudoFilesystemRoot(dir, targetPath, hostOs))
+            {
+                prunedPseudoFs.Add(dir);
+                return;
+            }
+
+            try
+            {
+                foreach (var entry in enumerateFiles(dir))
+                {
+                    if (capHit)
+                        return;
+                    if (ContentExtraction.FormatFor(entry) is null)
+                        continue;
+                    // CLAUDE.md §3.1 — stock OS trees are skipped before any read, so the cost is never
+                    // paid rather than paid and then filtered. On the measured host this is what stopped
+                    // 1,340 OCR runs against Ubuntu's icon theme.
+                    if (SystemPathExclusions.IsStockSystemPath(entry, targetPath, hostOs)
+                        // Config and state trees another collector already parses properly. A generic
+                        // text sweep over them only ever produced rows with nothing in them.
+                        || SystemPathExclusions.IsDelegatedConfigTree(entry, targetPath, hostOs))
+                    {
+                        skippedSystem++;
+                        continue;
+                    }
+                    if (results.Count >= MaxCandidates)
+                    {
+                        footprint.Record(FootprintKind.Other, moduleId,
+                            $"Content Extraction: '{targetPath}' hit the {MaxCandidates}-candidate cap — remaining files NOT content-extracted this run.");
+                        capHit = true;
+                        return;
+                    }
+                    results.Add(entry);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failedSubtrees.Add((dir, $"{ex.GetType().Name}: {ex.Message}"));
+                return;
+            }
+
+            IEnumerable<string> subdirs;
+            try
+            {
+                subdirs = enumerateDirectories(dir);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failedSubtrees.Add((dir, $"{ex.GetType().Name}: {ex.Message}"));
+                return;
+            }
+
+            foreach (var subdir in subdirs)
+            {
+                if (capHit)
+                    return;
+                Walk(subdir, depth + 1);
+            }
+        }
     }
 }

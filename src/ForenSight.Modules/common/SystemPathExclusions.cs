@@ -248,6 +248,23 @@ public static class SystemPathExclusions
         _ => false,
     };
 
+    /// <summary>Kernel pseudo-filesystem roots — synthetic, process-generated on every read, contain
+    /// no user documents by construction (noise-rules.json "linux-proc-sys"). A caller that recurses
+    /// an operator-supplied target (e.g. `/`) must prune these BEFORE descending, not merely filter
+    /// their entries after the fact: enumerating a live PID's transient files (e.g. /proc/&lt;pid&gt;/net)
+    /// races the kernel and can throw IOException mid-walk, and walking them at all is pure cost with
+    /// zero forensic yield.</summary>
+    private static readonly string[] LinuxPseudoFsRoots = { "/proc", "/sys", "/dev", "/run" };
+
+    /// <summary>True when <paramref name="dir"/> IS one of the pseudo-filesystem roots (not merely
+    /// somewhere under one — the caller should never even list what's inside). Only applies on Linux
+    /// (CLAUDE.md: runtime OS gating) and never fires against a path the operator explicitly targeted
+    /// (rule 1 above) — `dir == targetPath` means the operator named it, so honour that.</summary>
+    public static bool IsPseudoFilesystemRoot(string dir, string targetPath, HostOs os) =>
+        os == HostOs.Linux
+        && !string.Equals(dir.TrimEnd('/'), targetPath.TrimEnd('/'), StringComparison.Ordinal)
+        && LinuxPseudoFsRoots.Contains(dir.TrimEnd('/'), StringComparer.Ordinal);
+
     /// <summary>The disclosure a caller records once it knows how many paths it skipped. Never
     /// silent: an operator reading a thin result must be able to see the scope that produced it.</summary>
     public static string DisclosureFor(string subArtifact, int skipped, string targetPath, HostOs os)
