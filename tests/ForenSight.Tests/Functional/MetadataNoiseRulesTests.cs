@@ -162,4 +162,82 @@ public sealed class MetadataNoiseRulesTests
         Assert.Contains("1 installed-application asset file", disclosure);
         Assert.Contains("--keep-servicing-artifacts", disclosure);
     }
+
+    // ---- Step 16 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7 ----
+
+    [Theory]
+    // The 9 vendor signature-database/config-blob/font/media shapes measured on the real host's
+    // Program Files (x86) bucket (330 rows), minus the two declined below.
+    [InlineData("update.data", @"Program Files (x86)\Vendor\update.data")]
+    [InlineData("scan.sig", @"Program Files (x86)\Vendor\scan.sig")]
+    [InlineData("policy.sccd", @"Program Files (x86)\Vendor\policy.sccd")]
+    [InlineData("lookup.table", @"Program Files (x86)\Vendor\lookup.table")]
+    [InlineData("model.pb", @"Program Files (x86)\Vendor\model.pb")]
+    [InlineData("glyph.ttf", @"Program Files (x86)\Vendor\fonts\glyph.ttf")]
+    [InlineData("chime.wav", @"Program Files (x86)\Vendor\sounds\chime.wav")]
+    public void Step16_vendor_asset_extensions_are_suppressed_under_an_application_root(string name, string path) =>
+        Assert.True(MetadataNoiseRules.IsApplicationAsset(name, path), path);
+
+    /// <summary>DECLINED from the plan's own proposed nine: <c>.mof</c> is a MOF file mofcomp.exe
+    /// compiles into WMI persistence — this file's own framework-extension comment already refuses
+    /// this exact extension as noise, and <c>.dat</c> is the canonical extension of a cryptocurrency
+    /// wallet file (<c>AppData\Roaming\Bitcoin\wallet.dat</c>). Both would otherwise be reachable
+    /// through <see cref="MetadataNoiseRules.IsApplicationAsset"/>'s AppData branch.</summary>
+    [Theory]
+    [InlineData("persistence.mof", @"ProgramData\Vendor\persistence.mof")]
+    [InlineData("wallet.dat", @"Users\Priyanshu\AppData\Roaming\Bitcoin\wallet.dat")]
+    public void Step16_declined_extensions_are_never_suppressed_as_assets(string name, string path) =>
+        Assert.False(MetadataNoiseRules.IsApplicationAsset(name, path), path);
+
+    [Theory]
+    [InlineData("DesktopTargetCompDB_ar-sa.xml")]                     // 360 of 375 unlocated $UsnJrnl .xml names
+    [InlineData("DesktopBaselessCompDB_FOD_el-GR.CompDB.xml")]
+    public void Step16_component_database_xml_is_suppressed_alongside_the_cab_form(string name) =>
+        Assert.True(MetadataNoiseRules.IsMachineGeneratedName(name), name);
+
+    [Theory]
+    [InlineData("accounts.xml")]      // a person's own .xml is not a component-database file
+    [InlineData("config.xml.bak")]
+    public void A_users_own_xml_survives_the_component_database_rule(string name) =>
+        Assert.False(MetadataNoiseRules.IsMachineGeneratedName(name), name);
+
+    [Theory]
+    // The exact 13 Windows Update per-language resource-folder codes measured on the real host,
+    // each appearing exactly 25 times as an unlocated, extension-less $UsnJrnl name.
+    [InlineData("cs")]
+    [InlineData("da")]
+    [InlineData("de")]
+    [InlineData("es")]
+    [InlineData("fr")]
+    [InlineData("it")]
+    [InlineData("ja")]
+    [InlineData("ko")]
+    [InlineData("nl")]
+    [InlineData("pl")]
+    [InlineData("pt")]
+    [InlineData("ru")]
+    [InlineData("tr")]
+    [InlineData("DE")]   // case-insensitive, same as the hyphenated form
+    public void Step16_the_measured_bare_language_codes_are_suppressed(string name) =>
+        Assert.True(MetadataNoiseRules.IsMachineGeneratedName(name), name);
+
+    /// <summary>The regression this set exists to prevent. An earlier draft used
+    /// <c>^[a-z]{2,3}$</c> and matched 'SAM' and 'BBI' — real files under
+    /// <c>Windows\System32\config</c> this codebase elsewhere keeps visible on purpose (registry hive
+    /// writes are "exactly the persistence surface"). A narrower <c>^[a-z]{2}$</c> still matched 'go',
+    /// which <see cref="Human_chosen_names_survive_the_machine_name_rules"/> already documents as a
+    /// name a person could choose, and matches strings ('js') that are not even a real language code.
+    /// The closed set catches none of these.</summary>
+    [Theory]
+    [InlineData("SAM")]        // Security Account Manager hive
+    [InlineData("BBI")]
+    [InlineData("SECURITY")]
+    [InlineData("SOFTWARE")]
+    [InlineData("SYSTEM")]
+    [InlineData("DEFAULT")]
+    [InlineData("go")]         // a real ISO 639-1 code (Konkani) but also an ordinary word
+    [InlineData("js")]         // two letters, not a language code at all
+    [InlineData("bin")]
+    public void Registry_hives_and_ordinary_short_words_are_never_treated_as_a_bare_language_code(string name) =>
+        Assert.False(MetadataNoiseRules.IsMachineGeneratedName(name), name);
 }

@@ -87,9 +87,26 @@ public static class MetadataNoiseRules
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>Extensions that are application payload under a vendor/app root and EVIDENCE under a
-    /// user document folder. Never suppressed on name alone.</summary>
+    /// user document folder. Never suppressed on name alone.
+    ///
+    /// Step 16 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7 added the second row, measured on the
+    /// 2026-09-05 host's Program Files (x86) bucket (.data 123, .sig 13, .sccd 4, .table 4, .pb 3,
+    /// .ttf 2, .wav 4 — 153 of 330 rows) as vendor signature-database/config-blob/font/media shapes.
+    /// TWO of the plan's nine proposed extensions are DELIBERATELY NOT here, both because this set is
+    /// evaluated under a vendor root INCLUDING every user's own AppData (see <see cref="IsApplicationAsset"/>
+    /// below): `.mof` is a MOF file mofcomp.exe compiles into WMI persistence — the exact attacker-
+    /// writable shape `FrameworkExtensions`' own doc comment above already refuses to file as noise, and
+    /// `MetadataNoiseRulesTests.User_content_is_never_suppressed_on_name` already asserts it stays
+    /// visible; `.dat` is the canonical extension of a cryptocurrency wallet file
+    /// (`AppData\Roaming\Bitcoin\wallet.dat`), and this codebase runs its own crypto-wallet detection
+    /// elsewhere in the pipeline — hard-excluding every `.dat` under AppData at collection would make a
+    /// wallet file permanently unrecoverable evidence, not noise.</summary>
     private static readonly HashSet<string> AssetExtensions =
-        new(StringComparer.OrdinalIgnoreCase) { ".js", ".css", ".svg", ".xml", ".json", ".png" };
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".js", ".css", ".svg", ".xml", ".json", ".png",
+            ".data", ".sig", ".sccd", ".table", ".pb", ".ttf", ".wav",
+        };
 
     /// <summary>Volume-relative top-level trees that hold installed-application payload rather than
     /// anything a person authored. \Windows is here for the subtrees the collection scope still walks
@@ -114,6 +131,36 @@ public static class MetadataNoiseRules
         @"^[a-z]{2,3}(-[a-z0-9]{2,8}){1,3}$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    /// <summary>Step 16 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1: Windows Update ships the same
+    /// per-language resource convention <see cref="LanguageTagName"/> matches ('zh-TW') in its BARE,
+    /// non-regional form too — 'de', 'fr', 'ja'. Measured on the real host: 325 of 342 unlocated,
+    /// extension-less $UsnJrnl names were exactly this shape, a closed set of 13 two-letter codes each
+    /// appearing exactly 25 times.
+    ///
+    /// A CLOSED SET, DELIBERATELY, unlike every other rule in this file. Two broader shapes were tried
+    /// and rejected against this same host before landing here:
+    ///   1. A regex allowing a THREE-letter bare code matched 'SAM' and 'BBI' under
+    ///      'Windows\System32\config' — the registry hive files §7.1 explicitly keeps visible
+    ///      ("Registry hive writes are exactly the persistence surface... left visible on purpose") —
+    ///      plus this tool's own 'forensight\bin' build tree.
+    ///   2. Narrowing to exactly two letters still matched 'go' — a real ISO 639-1 code (Konkani) but
+    ///      also an ordinary English word, and
+    ///      `MetadataNoiseRulesTests.Human_chosen_names_survive_the_machine_name_rules` already
+    ///      documents it as a name a person could choose. An unconstrained `[a-z]{2}` also matches
+    ///      strings that are not even valid language codes at all ('js', for one) — broader than the
+    ///      convention it claims to represent, not narrower.
+    /// CLAUDE.md's own hard rule for this pass is "hard-exclude ONLY where no suspect could have
+    /// planted anything... if unsure, classify instead" — and an unbounded two-letter class leaves
+    /// real doubt. This set is exactly the 13 strings measured on the real host, each confirmed
+    /// Windows Update's own per-language resource-folder convention (25 occurrences apiece, no
+    /// resident content, no path). Narrower than a genuinely different target machine's language pack
+    /// might justify, and disclosed as such rather than generalised past what was actually verified.</summary>
+    private static readonly HashSet<string> BareLanguageCodes =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "cs", "da", "de", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "ru", "tr",
+        };
+
     /// <summary>An extension-less name that is nothing but hex and contains at least one DIGIT:
     /// <c>51574BC0</c>, <c>00010000000219494BF12371</c> — a cache-shard or handle identity. The digit
     /// requirement is what keeps a user file called 'deadbeef' or 'facade' out of it.</summary>
@@ -127,11 +174,15 @@ public static class MetadataNoiseRules
         @"^\d{1,5}\.(js|mjs|css)(\.map)?$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    /// <summary>Windows Update component-database cabinets: <c>DesktopTargetCompDB_sk-SK.xml.cab</c>,
-    /// <c>DesktopBaselessCompDB_FOD_el-GR.CompDB.xml.cab</c>. Matched on the CompDB token rather than
-    /// on .cab, because a .cab a person downloaded is evidence.</summary>
+    /// <summary>Windows Update component-database cabinets AND their uncompressed sibling:
+    /// <c>DesktopTargetCompDB_sk-SK.xml.cab</c>, <c>DesktopBaselessCompDB_FOD_el-GR.CompDB.xml.cab</c>,
+    /// and — step 16 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.1 — plain
+    /// <c>DesktopTargetCompDB_ar-sa.xml</c>: Windows Update ships the SAME component-database payload
+    /// as bare .xml too. Measured: 360 of 375 unlocated .xml names in $UsnJrnl on the real host.
+    /// Matched on the CompDB token rather than on the extension, because a .cab or .xml a person
+    /// downloaded is evidence.</summary>
     private static readonly Regex ComponentDatabaseCab = new(
-        @"CompDB[^\\/]*\.cab$",
+        @"CompDB[^\\/]*\.(cab|xml)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>True when the NAME is one the machine generated by convention rather than one a person
@@ -149,7 +200,7 @@ public static class MetadataNoiseRules
                || MsixPackageIdentity.IsMatch(fileName)
                || NumberedChunk.IsMatch(fileName)
                || ComponentDatabaseCab.IsMatch(fileName)
-               || (!fileName.Contains('.') && (LanguageTagName.IsMatch(fileName) || HexIdentityName.IsMatch(fileName)));
+               || (!fileName.Contains('.') && (LanguageTagName.IsMatch(fileName) || BareLanguageCodes.Contains(fileName) || HexIdentityName.IsMatch(fileName)));
     }
 
     /// <summary>True for a deleted DIRECTORY record that holds nothing and whose name carries no human
