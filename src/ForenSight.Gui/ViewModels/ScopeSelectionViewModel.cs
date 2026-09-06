@@ -22,14 +22,6 @@ public sealed partial class DriveItem : ObservableObject
     /// rather than dropped outright — an operator who genuinely needs one can still reach it.</summary>
     public required bool IsPrimary { get; init; }
 
-    /// <summary>True when the OS reports this drive as a rotating platter rather than solid state.
-    /// ponytail: read from Linux's own /sys/block/&lt;dev&gt;/queue/rotational, which is a free file
-    /// read. macOS and Windows expose the same fact only through a process spawn (diskutil) or WMI,
-    /// which this screen has no business doing on load — there it stays false and the cost warning
-    /// is phrased conditionally rather than guessing. Upgrade path: probe those two if an operator
-    /// ever reports being surprised by an overnight scan.</summary>
-    public bool IsSpinningDisk { get; init; }
-
     [ObservableProperty]
     private bool _isSelected;
 }
@@ -187,7 +179,6 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
                 SizeLabel = $"{gb:0.#} GB · {drive.DriveType}",
                 IsPrimary = isPrimary,
                 IsSelected = isPrimary && drive.RootDirectory.FullName == Path.GetPathRoot(Environment.CurrentDirectory),
-                IsSpinningDisk = ProbeSpinningDisk(drive),
             });
         }
 
@@ -206,34 +197,6 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
                 OnPropertyChanged(nameof(IsValid));
                 RebuildHashRoots();
             };
-    }
-
-    /// <summary>Whether the OS says this drive rotates. Linux publishes it as a one-byte file per
-    /// block device — "1" is a spinning platter — so this costs one read and no process spawn. On
-    /// macOS and Windows the same fact needs diskutil or WMI, so we report false and phrase the
-    /// warning conditionally rather than claiming to know.</summary>
-    private static bool ProbeSpinningDisk(DriveInfo drive)
-    {
-        if (!OperatingSystem.IsLinux())
-            return false;
-
-        try
-        {
-            // The mount's backing device is not exposed by DriveInfo, so ask the simpler question:
-            // does ANY block device on this host rotate? A false positive costs the operator one
-            // extra warning; a false negative costs them a night.
-            foreach (var block in Directory.GetDirectories("/sys/block"))
-            {
-                var rotational = Path.Combine(block, "queue", "rotational");
-                if (File.Exists(rotational) && File.ReadAllText(rotational).Trim() == "1")
-                    return true;
-            }
-        }
-        catch (Exception)
-        {
-            // A drive we cannot classify is not a drive we may warn about incorrectly.
-        }
-        return false;
     }
 
     [RelayCommand]
@@ -292,11 +255,11 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Cost warning for the widened sweep, phrased from what we can actually determine
-    /// about the drive rather than a guess.</summary>
-    public string HashScopeCostWarning => Drives.Any(d => d.IsSelected && d.IsSpinningDisk)
-        ? "One of the selected drives is a spinning disk. Searching every file on it will likely take 8 to 13 hours — a spinning disk has a physical arm that has to move for every file it reads. The same search on an SSD takes about 30 minutes per 800 GB."
-        : "Searching every file takes roughly 30 minutes per 800 GB on an SSD. On a spinning disk the same work can take all night, because a physical arm has to move for every file read.";
+    /// <summary>Cost warning for the widened sweep. Deliberately conditional: we do not ask the OS
+    /// whether the drive spins, so we never claim to know — we state both costs and let the operator
+    /// apply the one that matches the drive in front of them.</summary>
+    public string HashScopeCostWarning =>
+        "Searching every file takes roughly 30 minutes per 800 GB on an SSD. On a spinning disk the same work can take all night, because a physical arm has to move for every file read.";
 
     private void RebuildHashRoots()
     {

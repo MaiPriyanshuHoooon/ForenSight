@@ -13,12 +13,37 @@ which is what makes it viable as an exhibit handed to someone else.
 | **Top bar** | Case number, host OS, scan start |
 | **Dashboard** | Fact counts, severity distribution, module coverage |
 | **Findings** | Everything scored, severity-ranked |
+| **Critical Hits** | Every High/Critical finding, gathered across modules |
+| **Malware Detection** | The malware pipeline read end to end — see below |
 | **Artefacts** | Three-level navigation: module → sub-artifact → facts |
 | **Scan metadata** | Tool version, case number, start/end, duration, fact count, `facts.json` SHA-256 |
 | **Footprint log** | Every side effect, and every capability deliberately not used |
 
 The artefact navigation is **generated from the data**. A module that emits a new sub-artifact name
 appears automatically — nothing is hardcoded.
+
+### Malware Detection
+
+The malware pipeline's results are produced by two different modules — File Types computes the
+fingerprints and flags extension/content mismatches, the keyword/hash analyzer resolves those
+fingerprints against known-good and known-bad sets and runs YARA. Filed only that way, an
+investigator asking *"did you find malware?"* had to already know to look under a section called
+Keyword Hits.
+
+This view gathers them and reads in pipeline order: how many files were fingerprinted, how many
+known-good cleared, what matched known-bad, what YARA caught, and which files' contents contradicted
+their names. It **selects** facts, it never duplicates or re-files them — every row still names the
+module that collected it, and the same fact still appears under that module's own tables.
+
+Two things it is careful about, both of which decide whether an empty result means anything:
+
+- **"No file was fingerprinted" is shown differently from "nothing matched."** Hashing only runs when
+  a known-bad set is loaded on the sidecar; a known-good set alone never promotes a file to a full
+  read. A scan that hashed nothing cannot have found anything, and says so in those words.
+- **The scope disclosures are reproduced from the footprint log verbatim**, not paraphrased. A folder
+  outside the sweep, a file above the 500 MB cap, or a format skipped as inert was never examined —
+  and an operator relying on that statement must read the scan's own words, not this view's summary
+  of them.
 
 ---
 

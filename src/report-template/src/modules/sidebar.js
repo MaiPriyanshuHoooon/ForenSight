@@ -255,6 +255,19 @@ export function renderSidebar(container, { modules, factsByModule }) {
   );
   nav.appendChild(criticalHitsLink);
 
+  // --- Malware Detection: a top-level nav entry beside Critical Hits. Same kind of view — it
+  // selects across modules rather than owning facts of its own. ---
+  const malwareLink = el(
+    "a",
+    {
+      href: "#malware-detection",
+      class: `nav-flat-link flex items-center gap-2 mx-2 px-3 py-2 rounded-lg transition-colors duration-200 shrink-0 ${NAV_ROW_TEXT}`,
+      dataset: { role: "view-link", view: "malware-detection" },
+    },
+    [el("span", { class: "nav-label" }, "Malware Detection")]
+  );
+  nav.appendChild(malwareLink);
+
   // --- Filter Search (Gateway #13): a top-level nav entry — the cross-module
   // "filter every collected fact by term" view, distinct from each sub-table's
   // own local search box. Plain flat link, same treatment as Scan Integrity. ---
