@@ -711,6 +711,36 @@ public sealed class MacDeletedRecoveryTests
     public void ContainerRefFromDevicePath_extracts_only_from_a_dev_prefixed_string(string rawDevice, string? expected) =>
         Assert.Equal(expected, MacDeletedCollector.ContainerRefFromDevicePath(rawDevice));
 
+    // ---- §10.13: block device -> character device swap, open call site only -------------------------
+
+    [Theory]
+    [InlineData("/dev/disk3", "/dev/rdisk3")]
+    [InlineData("/dev/disk0", "/dev/rdisk0")]
+    public void ToCharacterDevice_inserts_r_for_a_valid_diskN_container_ref(string device, string expected) =>
+        Assert.Equal(expected, MacDeletedCollector.ToCharacterDevice(device));
+
+    [Theory]
+    [InlineData("/some/image.dd")] // operator-typed raw image file — not a BSD disk device at all
+    [InlineData("not-a-dev-path")]
+    [InlineData("/dev/disk3s1")] // a slice, not the bare container id ContainerRefPattern validates
+    public void ToCharacterDevice_leaves_anything_not_shaped_like_a_bare_diskN_container_unchanged(string device) =>
+        Assert.Equal(device, MacDeletedCollector.ToCharacterDevice(device));
+
+    [Fact]
+    public void ToCharacterDevice_does_not_change_what_ContainerRefFromDevicePath_would_extract_from_the_original()
+    {
+        // The F7 output-vs-target container collision check compares
+        // ContainerRefFromDevicePath(resolved.RawDevice) against an independently-resolved
+        // container ref that never gains an "r" prefix. If the "r" swap ever leaked into
+        // resolved.RawDevice itself (rather than staying a transform at the FileStream open call
+        // site only), this comparison would silently break — "rdisk3" != "disk3" even though it's
+        // the same container. This test pins that the two helpers stay decoupled.
+        const string rawDevice = "/dev/disk3";
+        var opened = MacDeletedCollector.ToCharacterDevice(rawDevice);
+        Assert.Equal("disk3", MacDeletedCollector.ContainerRefFromDevicePath(rawDevice));
+        Assert.Equal("/dev/rdisk3", opened);
+    }
+
     // ---- F8: RelativeTargetSubPath validates BOTH branches, not just the firmlink one ----------------
 
     [Fact]

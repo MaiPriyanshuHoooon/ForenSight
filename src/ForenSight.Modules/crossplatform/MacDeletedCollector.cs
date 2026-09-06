@@ -56,10 +56,20 @@ internal static class MacDeletedCollector
             return Array.Empty<Fact>();
         }
         var device = resolved.Value.RawDevice;
+        // §10.13: open the CHARACTER device (/dev/rdiskN), not the buffered BLOCK device
+        // (/dev/diskN) resolved.RawDevice otherwise names. This is a transform at the open call
+        // site only — resolved.RawDevice itself (used below by RunMountTierAsync's
+        // ContainerRefFromDevicePath F7 comparison, and in every disclosure string) stays in its
+        // original "/dev/diskN" form throughout. On macOS/BSD, the block device is exclusively
+        // held by the kernel while any volume on it is mounted — opening it is the textbook EBUSY
+        // ("Resource busy") cause; the character-device sibling is the raw/unbuffered interface
+        // meant for exactly this read and does not hit EBUSY merely because the volume is mounted.
+        var openDevice = ToCharacterDevice(device);
 
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
-            $"APFS recovery: opening RAW device '{device}' (read-only). Raw reads bypass the FS layer — no " +
-            "atime/mtime/ctime mutation. No write is ever issued.");
+            $"APFS recovery: opening RAW device '{openDevice}' (read-only, the character/unbuffered device — " +
+            "avoids the buffered block device's EBUSY-while-mounted failure). Raw reads bypass the FS layer — " +
+            "no atime/mtime/ctime mutation. No write is ever issued.");
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "APFS recovery CEILING (disclosed, not faked): if this volume is FileVault-encrypted, its metadata " +
             "is unreadable without the key — recovery returns nothing rather than pretending. APFS deleted-file " +
@@ -68,15 +78,21 @@ internal static class MacDeletedCollector
         var facts = new List<Fact>();
         try
         {
-            using var dev = new FileStream(device, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var dev = new FileStream(openDevice, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             SurfaceRecoveryState(moduleId, dev, context, facts);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // §10.13 CORRECTED disclosure: the open now uses the character device, so a failure
+            // here is no longer the block-device EBUSY case (that misattribution named FileVault
+            // for an error that had nothing to do with encryption). An open failure at this point
+            // is a genuine access/device problem; unreadable-but-successfully-opened FileVault
+            // ciphertext surfaces downstream instead, in SurfaceRecoveryState's own parse-failure path.
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"APFS recovery: raw device read failed ({ex.GetType().Name}: {ex.Message}) — likely FileVault " +
-                "encryption or a non-APFS device. Other tiers unaffected.");
+                $"APFS recovery: raw device read failed ({ex.GetType().Name}: {ex.Message}) — the device could " +
+                "not be opened for a raw read. This is NOT the FileVault case (a successful open of encrypted " +
+                "metadata reads as ciphertext, it does not fail to open). Other tiers unaffected.");
         }
 
         facts.AddRange(await RunMountTierAsync(moduleId, context, resolved.Value, facts, ct));
@@ -254,6 +270,22 @@ internal static class MacDeletedCollector
     // internal (not private): lets a test pin the F7 container-id extraction directly.
     internal static string? ContainerRefFromDevicePath(string rawDevice) =>
         rawDevice.StartsWith("/dev/", StringComparison.Ordinal) ? rawDevice["/dev/".Length..] : null;
+
+    // §10.13: block device ("/dev/diskN") → character/raw device ("/dev/rdiskN") for the open call
+    // ONLY — never mutates what's stored/compared elsewhere (ContainerRefFromDevicePath above,
+    // every disclosure string) which all still expect the plain "/dev/diskN" shape. Only applies
+    // to the exact "diskN" container-ref shape F4's ContainerRefPattern already validates — an
+    // operator-typed raw image file path (ResolveTargetAsync's File.Exists passthrough) is not a
+    // BSD disk device at all and must be opened completely unchanged.
+    // internal (not private): lets a test pin the transform without a real device node.
+    internal static string ToCharacterDevice(string device)
+    {
+        const string prefix = "/dev/";
+        if (!device.StartsWith(prefix, StringComparison.Ordinal))
+            return device;
+        var rest = device[prefix.Length..];
+        return IsValidContainerRef(rest) ? prefix + "r" + rest : device;
+    }
 
     // ---- orchestration: container → container-omap → volume superblock summary -------------------
 
