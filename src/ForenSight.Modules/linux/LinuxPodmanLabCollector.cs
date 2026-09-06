@@ -57,15 +57,32 @@ internal static class LinuxPodmanLabCollector
                 "'Containers' module under the Gateway #21 amendment's security-indicator ruleset (2026-09-02).");
 
         var candidates = new List<(string Path, long? SizeBytes)>();
+        var suppressedImageBaseline = 0;
+        var imageBaselineLayerIds = new List<string>();
         foreach (var layerId in ListLayerIds(moduleId, storageRoot, context))
         {
             ct.ThrowIfCancellationRequested();
             var diffDir = Path.Combine(storageRoot, "overlay", layerId, "diff");
             var isUpper = upperLayerIds.Contains(layerId);
-            var (layerFacts, layerCandidates) = await WalkLayerAsync(moduleId, context, diffDir, layerId, isUpper, ct);
+            var (layerFacts, layerCandidates, layerSuppressed) = await WalkLayerAsync(moduleId, context, diffDir, layerId, isUpper, ct);
             facts.AddRange(layerFacts);
             candidates.AddRange(layerCandidates);
+            if (layerSuppressed > 0)
+            {
+                suppressedImageBaseline += layerSuppressed;
+                imageBaselineLayerIds.Add(layerId);
+            }
         }
+
+        if (suppressedImageBaseline > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{SubImageBaseline}: {suppressedImageBaseline:N0} entrie(s) across layer(s) " +
+                $"{string.Join(", ", imageBaselineLayerIds)} were NOT reported as '{SubImageBaseline}' facts — " +
+                "overlayfs's lower (image) layer is mounted read-only to the running container by the kernel " +
+                "itself, so nothing short of rebuilding the image can write here; it is the vendor's own file " +
+                "tree, not the suspect's act. Every one of these entries is STILL walked and STILL hashed against " +
+                "the known-bad sets exactly as before — this only stops re-typing the vendor's manifest into the " +
+                "exhibit. A poisoned base image still surfaces as its own File Hash fact.");
 
         var (volumeFacts, volumeCandidates) = CollectVolumeContent(moduleId, storageRoot, context);
         facts.AddRange(volumeFacts);
@@ -98,13 +115,13 @@ internal static class LinuxPodmanLabCollector
         }
     }
 
-    private static async Task<(List<Fact> Facts, List<(string, long?)> Candidates)> WalkLayerAsync(
+    private static async Task<(List<Fact> Facts, List<(string, long?)> Candidates, int SuppressedImageBaseline)> WalkLayerAsync(
         string moduleId, CollectionContext context, string diffDir, string layerId, bool isUpper, CancellationToken ct)
     {
         var facts = new ConcurrentBag<Fact>();
         var candidates = new ConcurrentBag<(string, long?)>();
         if (!Directory.Exists(diffDir))
-            return (new List<Fact>(), new List<(string, long?)>());
+            return (new List<Fact>(), new List<(string, long?)>(), 0);
 
         List<string> entries;
         try
@@ -116,23 +133,29 @@ internal static class LinuxPodmanLabCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubLayerContent}: walking '{diffDir}' failed ({ex.GetType().Name}) — skipped.");
-            return (new List<Fact>(), new List<(string, long?)>());
+            return (new List<Fact>(), new List<(string, long?)>(), 0);
         }
 
+        var suppressed = 0;
         await Parallel.ForEachAsync(entries, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Environment.ProcessorCount }, (path, _) =>
         {
-            ClassifyLayerEntry(moduleId, layerId, isUpper, path, facts, candidates);
+            if (ClassifyLayerEntry(moduleId, layerId, isUpper, path, facts, candidates))
+                Interlocked.Increment(ref suppressed);
             return ValueTask.CompletedTask;
         });
 
-        return (facts.ToList(), candidates.ToList());
+        return (facts.ToList(), candidates.ToList(), suppressed);
     }
 
-    private static void ClassifyLayerEntry(string moduleId, string layerId, bool isUpper, string path, ConcurrentBag<Fact> facts, ConcurrentBag<(string, long?)> candidates)
+    /// <summary>Classifies one layer entry, adding it to <paramref name="facts"/>/<paramref name="candidates"/>
+    /// as appropriate. Returns true when the entry was HARD-EXCLUDED as a display fact (image-baseline
+    /// content) while still being added to <paramref name="candidates"/> for hashing — so the caller can
+    /// tally and disclose the suppression without re-walking anything.</summary>
+    private static bool ClassifyLayerEntry(string moduleId, string layerId, bool isUpper, string path, ConcurrentBag<Fact> facts, ConcurrentBag<(string, long?)> candidates)
     {
         bool isDir;
         try { isDir = File.GetAttributes(path).HasFlag(FileAttributes.Directory); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
 
         // Q3: whiteout check only makes sense for non-directory entries — see LinuxWhiteoutDetector.
         if (!isDir && isUpper && LinuxWhiteoutDetector.LooksLikeWhiteout(path))
@@ -147,7 +170,7 @@ internal static class LinuxPodmanLabCollector
                                  "device (major/minor 0/0) has no registered driver to dispatch open() to. " +
                                  "No lstat P/Invoke (Gateway #21 §7 Q3).",
             }));
-            return;
+            return false;
         }
 
         long? size = null;
@@ -159,17 +182,28 @@ internal static class LinuxPodmanLabCollector
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
-        facts.Add(new Fact(moduleId, isUpper ? SubLayerContent : SubImageBaseline, FactClassification.SystemContextMetric, new Dictionary<string, string?>
-        {
-            ["layer_id"] = layerId,
-            ["path"] = path,
-            ["entry_kind"] = isDir ? "directory" : "file",
-            ["size_bytes"] = size?.ToString(),
-            ["mtime_utc"] = mtime,
-        }));
+        // Gateway #21 / CLAUDE.md §2a hard-exclude (2026-09-06): overlayfs's lower (image) layer is
+        // mounted read-only to the running container by the KERNEL itself -- nothing short of
+        // rebuilding the image can write here, so it is the vendor's manifest, never the suspect's
+        // act. Measured on a real host: 1,335 of 1,473 layer rows (91%) were base-image files,
+        // re-typing a Debian image's own shipped tree into the exhibit. Only the display Fact is
+        // dropped for a lower-layer (!isUpper) entry -- candidates.Add below is UNCHANGED and
+        // unconditional, so the walk and the known-bad-hash pipeline see every entry exactly as
+        // before; a poisoned base image still surfaces as its own File Hash fact.
+        if (isUpper)
+            facts.Add(new Fact(moduleId, SubLayerContent, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            {
+                ["layer_id"] = layerId,
+                ["path"] = path,
+                ["entry_kind"] = isDir ? "directory" : "file",
+                ["size_bytes"] = size?.ToString(),
+                ["mtime_utc"] = mtime,
+            }));
 
         if (!isDir)
             candidates.Add((path, size));
+
+        return !isUpper;
     }
 
     private static (List<Fact> Facts, List<(string, long?)> Candidates) CollectVolumeContent(string moduleId, string storageRoot, CollectionContext context)

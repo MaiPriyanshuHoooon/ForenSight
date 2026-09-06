@@ -400,4 +400,66 @@ public sealed class LinuxContainersTests
         Assert.True(state.Value.Exited);
         Assert.Equal(1234, state.Value.Pid);
     }
+
+    // ---- Lab tier: Podman Image Baseline hard-exclude (CLAUDE.md §2a, 2026-09-06) -------------------
+    // overlayfs's lower (image) layer is kernel-enforced read-only to the running container, so its
+    // per-file display Fact is dropped -- but the walk and the known-bad-hash pipeline must be
+    // completely unaffected, proven here by seeding a real known-bad hash inside the excluded layer.
+
+    [Fact]
+    public async Task Lab_tier_hard_excludes_the_image_baseline_display_fact_but_still_walks_and_hashes_it()
+    {
+        using var storage = new TempDirectory();
+        using var sidecar = new TempDirectory();
+
+        File.WriteAllText(Path.Combine(EnsureDir(storage.Path, "overlay-containers"), "containers.json"), """
+            [ {"id":"c1","names":["evidence"],"image":"debian:latest","layer":"layer-upper","created":"2026-08-22T00:00:00Z"} ]
+            """);
+        File.WriteAllText(Path.Combine(EnsureDir(storage.Path, "overlay-layers"), "layers.json"), """
+            [ {"id":"layer-upper"}, {"id":"layer-lower"} ]
+            """);
+
+        var upperDiff = EnsureDir(storage.Path, "overlay", "layer-upper", "diff");
+        File.WriteAllText(Path.Combine(upperDiff, "dropped.sh"), "#!/bin/sh\necho pwned\n");
+
+        var lowerDiff = EnsureDir(storage.Path, "overlay", "layer-lower", "diff", "etc", "network", "if-up.d");
+        var maliciousContent = "vendor-shipped-but-actually-malware";
+        File.WriteAllText(Path.Combine(lowerDiff, "base-file"), maliciousContent);
+        var knownBadHash = Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(maliciousContent)));
+        File.WriteAllText(Path.Combine(EnsureDir(sidecar.Path, "hashsets", "known-bad"), "watchlist.txt"), knownBadHash + "\n");
+
+        var footprint = new FootprintLog();
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/tmp",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            HostOs = HostOs.Linux,
+            SidecarBaseDirectory = sidecar.Path,
+        };
+
+        var facts = await LinuxPodmanLabCollector.CollectAsync("linux.containers.lab", storage.Path, ctx, CancellationToken.None);
+
+        // Hard-excluded: the vendor's own file tree is never re-typed into the exhibit.
+        Assert.DoesNotContain(facts, f => f.SubArtifact == "Podman Image Baseline");
+        // Untouched: the container's OWN change is still reported in full.
+        Assert.Contains(facts, f => f.SubArtifact == "Podman Container Changes"
+            && f.Fields["path"]!.EndsWith("dropped.sh"));
+        // The whole point: a known-bad hash INSIDE the excluded layer still surfaces as its own fact.
+        Assert.Contains(facts, f => f.SubArtifact == "File Hash"
+            && f.Fields["path"]!.EndsWith(Path.Combine("if-up.d", "base-file")));
+        // Every hard-exclude is disclosed and counted (CLAUDE.md: "An undisclosed hard-exclude is not
+        // acceptable"), naming the layer it came from.
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Podman Image Baseline")
+            && e.Detail.Contains("layer-lower") && e.Detail.Contains("NOT reported"));
+    }
+
+    private static string EnsureDir(params string[] segments)
+    {
+        var path = Path.Combine(segments);
+        Directory.CreateDirectory(path);
+        return path;
+    }
 }
