@@ -739,12 +739,49 @@ Stated explicitly rather than left as an inference:
 
 Two effects, both opt-in:
 
-1. Hands the Downloads/Desktop/removable-media sweep to **size-less** known-bad sets. A size-less
-   list (a plain hash-per-line export) cannot prefilter on size, so every candidate handed to it is
-   opened — measured at 3,688 files and 6.12 GB on a real host. A **sized** set already receives
-   that sweep in Live Triage at no read cost, because it rejects non-candidates from directory
-   metadata alone.
-2. Lifts the 500 MB per-file hashing cap.
+1. **Widens the sweep from the high-value directories to every readable file, at full depth, on the
+   fixed volume(s)** — stock system directories included, deliberately. This pipeline applies no
+   path exclusions and shares nothing with the system-noise pipeline: `\Windows\System32` and the
+   servicing store are the single most common place a real attacker plants a binary *because* they
+   blend into noise. Only pseudo-filesystems, volume re-entry points and this scan's own output
+   folder are skipped, none of which are files on the target.
+2. Hands that sweep to **size-less** known-bad sets. A size-less list (a plain hash-per-line export)
+   cannot prefilter on size, so every candidate handed to it is opened — measured at 3,688 files and
+   6.12 GB across the three high-value directories on a real host. A **sized** set already receives
+   the high-value sweep in Live Triage at no read cost, because it rejects non-candidates from
+   directory metadata alone.
+
+**The 500 MB per-file cap still applies**, on this run as on every other. `--hash-all` widens *where*
+we look, never how big one file may be — an uncapped whole-volume pass would spend hours streaming
+VM disk images, pagefiles and hibernation files whose hash answers no triage question. Anything
+larger is named individually in the footprint log as not read and therefore not matched.
+
+Files still reach a hash only after Stages 1–2 of the malware pipeline
+(`docs/PLAN-MALWARE-DETECTION-PIPELINE.md`): a file whose extension claims a flat, non-container
+format **and** whose 32-byte header confirms it is skipped without being hashed, and the count is
+disclosed. Nothing executable, no archive/Office/PDF/LNK container and no `.tmp` is ever eligible for
+that skip.
+
+### `--hash-scope` — narrowing the sweep
+
+Repeatable. Narrows the widened sweep to the named root(s) — a mounted volume **or** any directory:
+
+```bash
+triage scan -m crossplatform.filecategory --lab --hash-all \
+  --hash-scope /Users --hash-scope /Applications \
+  --target / --output ./report --case-number 2026-CF-0042 --license ./license.forensight
+```
+
+Omit it and every fixed volume is swept. This is a **cost control, never a relevance filter**: a root
+left out is simply not examined. Every omitted fixed volume is named in the footprint log, in those
+words, so a scoped run's silence about a volume is never read as a clean result.
 
 When the sweep is withheld, the footprint names how many candidates were held back, why, and that
 a non-match for them is **not** a clearance.
+
+## Extension/content mismatch
+
+Stage 2 produces a second result for free: a file whose name claims a flat format but whose header is
+an executable or a container (`holiday.jpg` opening with `MZ`). Every tier-1 tool reports this —
+X-Ways calls it file-type verification. It is a decoded **fact** about the artifact, carried as a
+`Risk Indicator` on the file's own row, never a score; severity stays with the analyzers.

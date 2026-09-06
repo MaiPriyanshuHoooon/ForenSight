@@ -75,14 +75,15 @@ public static class ScanRunner
         bool allContainerLogs = false,
         bool allEventIds = false,
         bool allLogRecords = false,
-        bool reverseDns = false)
+        bool reverseDns = false,
+        IReadOnlyList<string>? hashScopeRoots = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -126,7 +127,8 @@ public static class ScanRunner
         bool allContainerLogs = false,
         bool allEventIds = false,
         bool allLogRecords = false,
-        bool reverseDns = false)
+        bool reverseDns = false,
+        IReadOnlyList<string>? hashScopeRoots = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -227,6 +229,7 @@ public static class ScanRunner
                 CarveUnallocatedOptIn = carveUnallocated,
                 CarveFreeSpaceOnly = carveFreeSpaceOnly,
                 HashAllOptIn = hashAll,
+                HashScopeRoots = hashScopeRoots ?? Array.Empty<string>(),
                 KeepServicingArtifactsOptIn = keepServicingArtifacts,
                 AllFilesystemRecordsOptIn = allFilesystemRecords,
                 IncludeSystemDeletionsOptIn = includeSystemDeletions,

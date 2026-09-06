@@ -22,14 +22,29 @@ internal static class HighValueHashTargets
     private const int MaxCandidatesPerRoot = 5000;
     private const int MaxRecursionDepth = 3;
 
+    // Lab Mode --hash-all (docs/PLAN-MALWARE-DETECTION-PIPELINE.md §3): hash everything that
+    // survives Stages 1-2, wherever it sits, and let KFF/YARA judge. Measured cost on a real
+    // 800GB-used target is ~20-35 min on NVMe and up to ~13 hrs on a spinning disk — the deliberate
+    // "scan time for stronger facts" trade every tier-1 lab tool makes.
+    // ponytail: still a flat per-root candidate cap rather than a streaming enumeration, so a
+    // multi-million-file root truncates (and says so) instead of building an unbounded list.
+    // Upgrade path: make Resolve stream if a real target ever exceeds this.
+    private const int WideMaxCandidatesPerRoot = 1_000_000;
+    private const int WideMaxRecursionDepth = 64;
+
     public static IReadOnlyList<(string Path, long? SizeBytes)> Resolve(
         string moduleId, CollectionContext context, IReadOnlyCollection<string> removableRoots)
     {
+        var wide = context.HashAllOptIn && context.LabMode;
         var candidates = new List<(string, long?)>();
         var searched = new List<string>();
         var truncated = new List<string>();
+        var perRootCap = wide ? WideMaxCandidatesPerRoot : MaxCandidatesPerRoot;
 
-        foreach (var root in Roots(moduleId, context, removableRoots))
+        if (wide)
+            RecordWideScopeDisclosure(moduleId, context);
+
+        foreach (var (root, recursive) in Roots(moduleId, context, removableRoots, wide))
         {
             if (!Directory.Exists(root))
                 continue;
@@ -40,17 +55,22 @@ internal static class HighValueHashTargets
             {
                 foreach (var file in Directory.EnumerateFiles(root, "*", new EnumerationOptions
                          {
-                             RecurseSubdirectories = true,
+                             RecurseSubdirectories = recursive,
                              IgnoreInaccessible = true,
                              AttributesToSkip = FileAttributes.ReparsePoint,
-                             MaxRecursionDepth = MaxRecursionDepth,
+                             MaxRecursionDepth = wide ? WideMaxRecursionDepth : MaxRecursionDepth,
                          }))
                 {
-                    if (candidates.Count - before >= MaxCandidatesPerRoot)
+                    if (candidates.Count - before >= perRootCap)
                     {
                         truncated.Add(root);
                         break;
                     }
+
+                    // Never hash what this scan itself just wrote — the report folder is our output,
+                    // not the target's evidence.
+                    if (wide && SystemPathExclusions.IsOwnReportOutput(file))
+                        continue;
 
                     // Size comes from the directory entry, so a candidate that the MAG24 prefilter
                     // rejects costs no file open at all.
@@ -73,8 +93,8 @@ internal static class HighValueHashTargets
               "so hashing covered CATEGORY-MATCHED files only. Anything outside the catalog's categories was NOT hashed " +
               "and therefore could not be matched against any loaded hashset."
             : $"File Hash: high-value directory sweep covered {searched.Count} root(s) — {string.Join(", ", searched)} — " +
-              $"contributing {candidates.Count:N0} hash candidate(s) beyond the catalog's own matches (depth {MaxRecursionDepth}, " +
-              $"{MaxCandidatesPerRoot:N0} files per root)." +
+              $"contributing {candidates.Count:N0} hash candidate(s) beyond the catalog's own matches (depth " +
+              $"{(wide ? WideMaxRecursionDepth : MaxRecursionDepth)}, {perRootCap:N0} files per root)." +
               (truncated.Count > 0
                   ? $" THE FOLLOWING ROOT(S) HIT THAT CAP AND WERE ONLY PARTIALLY COVERED: {string.Join(", ", truncated)} — " +
                     "files past the cap were NOT hashed, so a non-match for this run is not a clearance for them."
@@ -84,9 +104,20 @@ internal static class HighValueHashTargets
         return candidates;
     }
 
-    private static IEnumerable<string> Roots(
-        string moduleId, CollectionContext context, IReadOnlyCollection<string> removableRoots)
+    private static IEnumerable<(string Dir, bool Recursive)> Roots(
+        string moduleId, CollectionContext context, IReadOnlyCollection<string> removableRoots, bool wide)
     {
+        if (wide)
+        {
+            foreach (var root in WideRoots(context.HostOs, context.HashScopeRoots))
+                yield return root;
+
+            foreach (var removable in removableRoots)
+                yield return (removable, true);
+
+            yield break;
+        }
+
         // Every other collector in this stage resolves homes through BrowserHomes, which handles
         // the elevated multi-user case. Reading SpecialFolder directly here swept only the running
         // user's Downloads/Desktop — under the elevated-only posture that silently skipped every
@@ -95,11 +126,123 @@ internal static class HighValueHashTargets
         {
             // .NET exposes no SpecialFolder for Downloads on Unix, and both names are stable
             // XDG/Windows conventions under the profile on all three platforms.
-            yield return Path.Combine(home, "Downloads");
-            yield return Path.Combine(home, "Desktop");
+            yield return (Path.Combine(home, "Downloads"), true);
+            yield return (Path.Combine(home, "Desktop"), true);
         }
 
         foreach (var removable in removableRoots)
-            yield return removable;
+            yield return (removable, true);
+    }
+
+    // The whole fixed-volume tree, expressed as its top-level subdirectories so the entries that
+    // are NOT a real file tree can be dropped before recursion starts (EnumerateFiles cannot prune
+    // a subtree mid-walk). These are NOT noise exclusions and must never grow into one: every entry
+    // here is either a kernel pseudo-filesystem, a re-entry point onto a volume already being
+    // walked, or backing store for RAM. Stock OS directories stay firmly IN scope — plan §0.
+    /// <summary>Internal for the blind-spot test: stock system trees MUST stay in scope (plan §0).
+    /// <paramref name="scopeRoots"/> empty means every fixed volume.</summary>
+    internal static IEnumerable<(string Dir, bool Recursive)> WideRoots(
+        HostOs os, IReadOnlyList<string>? scopeRoots = null)
+    {
+        var skip = os switch
+        {
+            HostOs.Linux => new[] { "/proc", "/sys", "/dev", "/run", "/media", "/mnt" },
+            HostOs.MacOS => new[] { "/dev", "/Volumes", "/System/Volumes", "/.vol", "/private/var/vm" },
+            _ => Array.Empty<string>(),
+        };
+
+        foreach (var volume in ScopedVolumeRoots(os, scopeRoots))
+        {
+            if (!Directory.Exists(volume))
+                continue;
+
+            // The volume root contributes its OWN loose files only; recursing from here would
+            // re-enter the very subtrees the skip list exists to prune.
+            yield return (volume, false);
+
+            IEnumerable<string> children;
+            try { children = Directory.EnumerateDirectories(volume); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+
+            foreach (var child in children)
+            {
+                if (os == HostOs.MacOS && child.StartsWith("/System", StringComparison.Ordinal))
+                {
+                    // /System holds the Data-volume re-entry point; walk its siblings, not the
+                    // mount that would re-walk everything already covered via the firmlinks at /.
+                    foreach (var grandchild in SafeChildren(child))
+                    {
+                        if (!skip.Contains(grandchild, StringComparer.Ordinal))
+                            yield return (grandchild, true);
+                    }
+                    continue;
+                }
+
+                if (!skip.Contains(child.TrimEnd(Path.DirectorySeparatorChar), StringComparer.Ordinal))
+                    yield return (child, true);
+            }
+        }
+    }
+
+    private static IEnumerable<string> SafeChildren(string dir)
+    {
+        try { return Directory.EnumerateDirectories(dir).ToList(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Array.Empty<string>(); }
+    }
+
+    // An operator-chosen subset, or every fixed volume when they chose none. A chosen root may be a
+    // volume mount point or any directory (/Users, /Applications). Scoping is a COST decision, never
+    // a relevance one — the disclosure below names what was left out.
+    private static IEnumerable<string> ScopedVolumeRoots(HostOs os, IReadOnlyList<string>? scopeRoots)
+        => scopeRoots is { Count: > 0 } ? scopeRoots : VolumeRoots(os);
+
+    // No hardcoded absolute paths (§4): Windows resolves its fixed drives from the runtime, and the
+    // Unix filesystem root is "/" by definition, not a guess about a particular install.
+    private static IEnumerable<string> VolumeRoots(HostOs os)
+    {
+        if (os != HostOs.Windows)
+        {
+            yield return "/";
+            yield break;
+        }
+
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            var name = TryDriveName(drive);
+            if (name is not null)
+                yield return name;
+        }
+    }
+
+    private static void RecordWideScopeDisclosure(string moduleId, CollectionContext context)
+    {
+        var all = VolumeRoots(context.HostOs).ToList();
+        var scoped = context.HashScopeRoots;
+        var scopeText = scoped.Count == 0
+            ? $"every fixed volume on this host ({(all.Count == 0 ? "none resolved" : string.Join(", ", all))})"
+            : $"the {scoped.Count} operator-selected root(s): {string.Join(", ", scoped)}";
+
+        var omitted = scoped.Count == 0
+            ? Array.Empty<string>()
+            : all.Where(v => !scoped.Contains(v, StringComparer.OrdinalIgnoreCase)).ToArray();
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"File Hash: Lab Mode --hash-all widened the hash sweep from the high-value directories to EVERY " +
+            $"readable file, at full depth, on {scopeText}. This pipeline applies NO path exclusions by design — " +
+            "stock system directories are included, because that is where a planted binary blends in best. Only " +
+            "pseudo-filesystems, mounted volume re-entry points and this scan's own output folder are skipped, none " +
+            "of which are files on the target. Expect this pass to dominate the scan: roughly 20-35 minutes per " +
+            "800GB on NVMe or SSD, and potentially many hours on a spinning disk." +
+            (omitted.Length > 0
+                ? $" THE FOLLOWING FIXED VOLUME(S) WERE DELIBERATELY NOT SWEPT: {string.Join(", ", omitted)} — no " +
+                  "file on them was hashed or matched against any hashset, so this run says NOTHING about them. " +
+                  "That is a scope decision, not a clean result."
+                : string.Empty));
+    }
+
+    private static string? TryDriveName(DriveInfo drive)
+    {
+        try { return drive.DriveType == DriveType.Fixed && drive.IsReady ? drive.RootDirectory.FullName : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 }

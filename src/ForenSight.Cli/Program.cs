@@ -287,13 +287,26 @@ var allContainerLogsOption = new Option<bool>("--all-container-logs")
 
 var hashAllOption = new Option<bool>("--hash-all")
 {
-    Description = "OPT-IN: widen collection-time hashing. Requires --lab too. Does two things: (1) lifts " +
-                  "the 500MB per-file cap, and (2) hands the Downloads/Desktop/removable-media sweep to " +
-                  "SIZE-LESS known-bad sets as well. Without it, a size-less set (a plain hash-per-line " +
+    Description = "OPT-IN: widen collection-time hashing. Requires --lab too. Does two things: (1) widens " +
+                  "the sweep from Downloads/Desktop/removable media to EVERY readable file on the fixed " +
+                  "volume(s) — stock system directories included, deliberately, since that is where a " +
+                  "planted binary blends in best — narrowable with --hash-scope; and (2) hands that sweep to " +
+                  "SIZE-LESS known-bad sets as well. The 500MB per-file cap still applies: this widens WHERE " +
+                  "we look, never how big one file may be. Without it, a size-less set (a plain hash-per-line " +
                   "list, e.g. the abuse.ch export) is scoped to catalog-matched files only — because it " +
                   "cannot prefilter, so every candidate given to it is opened, measured at 6.12GB across " +
                   "three directories on a real host. A SIZED set always gets the full sweep in both modes: " +
                   "it rejects non-candidates from directory metadata alone, at zero read cost.",
+};
+var hashScopeOption = new Option<string[]>("--hash-scope")
+{
+    Description = "Repeatable. Narrows the --hash-all malware sweep to the named root(s) — a mounted " +
+                  "volume OR any directory, e.g. --hash-scope /Users --hash-scope /Applications, or " +
+                  "--hash-scope /Volumes/EVIDENCE. Omit it and every fixed volume on the host is swept. " +
+                  "This is a COST control, never a relevance filter: a root left out is simply not " +
+                  "examined, and every omitted fixed volume is named in the footprint log so its silence " +
+                  "is never read as a clean result. Inert without --hash-all.",
+    AllowMultipleArgumentsPerToken = true,
 };
 var carveUnallocatedOption = new Option<bool>("--carve-unallocated")
 {
@@ -384,6 +397,7 @@ scanCommand.Options.Add(screenshotOption);
 scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(hashAllOption);
+scanCommand.Options.Add(hashScopeOption);
 scanCommand.Options.Add(keepServicingOption);
 scanCommand.Options.Add(allFilesystemRecordsOption);
 scanCommand.Options.Add(includeSystemDeletionsOption);
@@ -422,6 +436,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var captureRam = parseResult.GetValue(captureRamOption);
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var hashAll = parseResult.GetValue(hashAllOption);
+        var hashScopeRoots = parseResult.GetValue(hashScopeOption) ?? Array.Empty<string>();
         var keepServicing = parseResult.GetValue(keepServicingOption);
         var allFilesystemRecords = parseResult.GetValue(allFilesystemRecordsOption);
         var includeSystemDeletions = parseResult.GetValue(includeSystemDeletionsOption);
@@ -649,7 +664,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             allContainerLogs: allContainerLogs,
             allEventIds: allEventIds,
             allLogRecords: allLogRecords,
-            reverseDns: reverseDns);
+            reverseDns: reverseDns,
+            hashScopeRoots: hashScopeRoots);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

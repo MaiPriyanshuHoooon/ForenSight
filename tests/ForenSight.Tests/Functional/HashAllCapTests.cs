@@ -58,10 +58,14 @@ public sealed class HashAllCapTests
     }
 
     [Fact]
-    public void On_note_does_not_claim_every_file_was_hashed()
+    public void On_note_states_the_widened_scope_and_the_one_thing_still_skipped()
     {
-        // A size cap lifted is NOT a scope widened — an operator who reads it that way would
-        // wrongly conclude an unhashed file had been checked and cleared.
-        Assert.Contains("not a hash of every file on the target", Row(hashAll: true, lab: true).Note);
+        // The malware pipeline's scope widening (docs/PLAN-MALWARE-DETECTION-PIPELINE.md §3): the
+        // note must say the sweep now covers the whole volume INCLUDING stock system directories,
+        // and must not let the Stage-1/2 inert skip read as "everything was hashed".
+        var note = Row(hashAll: true, lab: true).Note;
+        Assert.Contains("EVERY readable file", note);
+        Assert.Contains("never excludes", note);
+        Assert.Contains("skipped without being hashed", note);
     }
 }

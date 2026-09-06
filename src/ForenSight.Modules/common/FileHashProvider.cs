@@ -19,15 +19,13 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 internal static class FileHashProvider
 {
-    // A safety backstop independent of the size-prefilter itself — even a legitimate known-bad
-    // hashset entry's declared size should never justify hashing something absurd; Lab Mode's
-    // `--hash-all` (gateway §5 #6) is the intentional escape hatch for anything bigger.
+    // The per-file cap, in force for EVERY run including Lab Mode --hash-all
+    // (docs/PLAN-MALWARE-DETECTION-PIPELINE.md §3 — independently the same number AXIOM Process
+    // uses). --hash-all used to lift it, which was survivable while the sweep was three bounded
+    // directories; now that it covers whole volumes, an uncapped pass would spend hours streaming
+    // VM disk images, pagefiles and hibernation files whose hash answers no triage question.
+    // --hash-all widens WHERE we look, never how big a single file may be.
     private const long MaxHashBytes = 500L * 1024 * 1024;
-
-    /// <summary>The per-file cap in force for this run: the Live Triage backstop, or uncapped under
-    /// Lab Mode <c>--hash-all</c>.</summary>
-    private static long CapFor(CollectionContext context) =>
-        context.HashAllOptIn ? long.MaxValue : MaxHashBytes;
 
     /// <summary>
     /// Computes MD5 and SHA256 in a single streamed pass for the candidates that clear the
@@ -51,6 +49,8 @@ internal static class FileHashProvider
         CollectionContext context)
     {
         var results = new List<Fact>();
+        var inertSkipped = 0;
+        var mismatches = 0;
         foreach (var (path, declaredSize) in candidates)
         {
             if (sizeIndex is not null && (declaredSize is not { } prefilterSize || !sizeIndex.Contains(prefilterSize)))
@@ -60,11 +60,23 @@ internal static class FileHashProvider
             if (actualSize is not { } size)
                 continue; // vanished/inaccessible before we ever opened it — skip, never throw
 
-            if (size > CapFor(context))
+            if (size > MaxHashBytes)
             {
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"File Hash: '{path}' ({size:N0} bytes) exceeds the {MaxHashBytes / (1024 * 1024)}MB " +
-                    "Live Triage hashing cap — not read. Lab Mode --hash-all is the intended path for larger files.");
+                    "per-file hashing cap — NOT read, and therefore NOT matched against any hashset. This cap " +
+                    "applies to every run, --hash-all included: that flag widens which files are considered, it " +
+                    "does not raise the size limit. Its absence from the hash results is not a clearance.");
+                continue;
+            }
+
+            // Stages 1-2 of the malware pipeline (docs/PLAN-MALWARE-DETECTION-PIPELINE.md): a
+            // 32-byte header read decides whether this file can be skipped without hashing it.
+            // Format-based only — it consults no path list, so nothing is skipped for WHERE it sits.
+            var verdict = InertFormatFilter.Classify(path);
+            if (verdict == FormatVerdict.Inert)
+            {
+                inertSkipped++;
                 continue;
             }
 
@@ -72,19 +84,43 @@ internal static class FileHashProvider
             if (hashes is null)
                 continue; // vanished/permission-denied between enumerate and read — skip this one candidate
 
-            results.Add(new Fact(moduleId, "File Hash", FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            var fields = new Dictionary<string, string?>
             {
                 ["path"] = path,
                 ["size_bytes"] = size.ToString(),
                 ["md5"] = hashes.Value.Md5,
                 ["sha256"] = hashes.Value.Sha256,
-            }));
+            };
+            if (verdict == FormatVerdict.ExtensionMismatch)
+            {
+                // A decoded FACT about the artifact, never a score (CLAUDE.md §4B) — severity is
+                // still the analyzers' call.
+                fields["risk_indicator"] = InertFormatFilter.MismatchRiskIndicator;
+                mismatches++;
+            }
+            results.Add(new Fact(moduleId, "File Hash", FactClassification.SystemContextMetric, fields));
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"File Hash: promoted '{path}' ({size:N0} bytes) to a full-content read for MD5/SHA256 " +
                 $"— {(sizeIndex is not null ? "a size-prefiltered candidate" : "a size-less known-bad fallback")}.");
             context.Progress.ReportItems(1);
         }
+
+        if (inertSkipped > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"File Hash: {inertSkipped:N0} candidate(s) were NOT hashed — their extension claims a flat, " +
+                "non-container format (plain text, .xml/.ini/.csv/.log/.mum/.cat, or a raster image) AND a 32-byte " +
+                "header read confirmed it. Nothing executable, no archive/Office/PDF/LNK container and no .tmp is " +
+                "ever eligible for this skip; a file whose header could not be read is hashed, not skipped. Those " +
+                $"{inertSkipped:N0} file(s) were therefore never matched against any hashset — their absence from " +
+                "the hash results is NOT a clearance.");
+
+        if (mismatches > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"File Hash: {mismatches:N0} file(s) carry an EXTENSION/CONTENT MISMATCH — the name claims a flat " +
+                "format but the header is an executable or a container. Each is hashed and flagged with a Risk " +
+                "Indicator on its own row.");
+
         return results;
     }
 

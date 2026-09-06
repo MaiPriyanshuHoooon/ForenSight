@@ -45,24 +45,39 @@ internal static class FileSignatures
         if (!Magic.TryGetValue(signatureId, out var candidates))
             return null;
 
+        var header = TryReadHeader(path);
+        if (header is null)
+            return null;
+
+        foreach (var magic in candidates)
+        {
+            if (header.Length >= magic.Length && header.AsSpan(0, magic.Length).SequenceEqual(magic))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Bounded (<see cref="HeaderReadBytes"/>-byte) read-only header read, shared by
+    /// <see cref="Verify"/> and by the malware pipeline's Stage-2 format triage
+    /// (<see cref="InertFormatFilter"/>). Returns the bytes actually read (shorter than
+    /// <see cref="HeaderReadBytes"/> for a small file), or null when the file is locked,
+    /// permission-denied or vanished — callers treat null as "not verified", never as
+    /// "verification failed".
+    /// </summary>
+    public static byte[]? TryReadHeader(string path)
+    {
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            Span<byte> buffer = stackalloc byte[HeaderReadBytes];
+            var buffer = new byte[HeaderReadBytes];
             // A6: a single Stream.Read is only guaranteed to return AT LEAST 1 byte, not up to
             // HeaderReadBytes — a legal short read (buffering, a slow/virtual filesystem) would
             // otherwise flip a genuine match to a false "signatureVerified=false". ReadAtLeast
             // loops until the buffer is full or the stream genuinely ends; throwOnEndOfStream:
-            // false so a real short file (fewer than HeaderReadBytes total) still returns its
-            // actual byte count instead of throwing — same "false, not an exception" contract
-            // the zero-byte/truncated-file case already relies on.
+            // false so a real short file still returns its actual byte count instead of throwing.
             var read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-            foreach (var magic in candidates)
-            {
-                if (read >= magic.Length && buffer[..magic.Length].SequenceEqual(magic))
-                    return true;
-            }
-            return false;
+            return read == buffer.Length ? buffer : buffer[..read];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

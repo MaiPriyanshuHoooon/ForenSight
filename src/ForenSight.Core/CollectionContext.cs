@@ -143,6 +143,24 @@ public sealed class CollectionContext
     /// (CLI <c>--hash-all</c>, requires <see cref="LabMode"/>).</summary>
     public bool HashAllOptIn { get; init; }
 
+    /// <summary>
+    /// Which roots the Lab-Mode <c>--hash-all</c> malware sweep may walk
+    /// (docs/PLAN-MALWARE-DETECTION-PIPELINE.md §3). EMPTY (the default) means every fixed volume
+    /// on the host — the widest, slowest, most complete answer.
+    ///
+    /// A root is any directory, not only a volume mount point: <c>/Users</c> and <c>/Applications</c>
+    /// are the useful unit on macOS, where they are ordinary top-level directories rather than
+    /// separate volumes. Whatever is listed here is walked at full depth.
+    ///
+    /// Scoping exists because the realistic on-scene case is a seized drive attached to the
+    /// examiner's own machine, or a suspicion that only ever concerned user space: sweeping the
+    /// whole host alongside it is pure cost. It is NOT a relevance filter, and it must never be
+    /// described as one — a scoped run's silence about an unscanned root is silence, not a
+    /// clearance, which is why <c>ForenSight.Modules.Common.HighValueHashTargets</c> names every
+    /// root it did and did not sweep in the footprint log.
+    /// </summary>
+    public IReadOnlyList<string> HashScopeRoots { get; init; } = Array.Empty<string>();
+
     /// <summary>Opt-OUT for the name-based machine-generated-file suppression the three whole-volume
     /// NTFS walks apply — Windows component-store/servicing artifacts
     /// (<c>ForenSight.Modules.Common.ServicingArtifactFilter</c>) plus framework/build payload and

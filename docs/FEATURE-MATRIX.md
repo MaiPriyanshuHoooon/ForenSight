@@ -94,7 +94,10 @@ Twelve functional groups spanning 19 collector modules and 4 analyzer modules.
 | File Category | Wallet deep parse `Lab` | Berkeley DB `wallet.dat`, Electrum JSON, Ethereum V3 keystores, MetaMask LevelDB decoded in-process | Extracts addresses (never key material) which then flow into checksum-validated PII scoring |
 | File Category | Archive Contents | Entry-name enumeration with **double-extension** and **nested-archive** flags | Detects name *shapes* (`invoice.pdf.exe`) a keyword list cannot express |
 | File Category | File Hash | MD5 + SHA-256, demand-driven — no known-bad hashset means no file is hashed; sized sets widen to Downloads/Desktop/removable at no read cost | Hashing cost is paid only when there is something to compare against |
-| File Category | `--hash-all` `Lab` `Opt-in` | Hands the wide sweep to size-less sets and lifts the 500 MB per-file cap | Full coverage when needed; withheld sweeps are disclosed as **not a clearance** |
+| File Category | `--hash-all` `Lab` `Opt-in` | Widens the sweep from the high-value directories to every readable file on the fixed volume(s), stock system directories included, and hands it to size-less sets. The 500 MB per-file cap still applies | Full coverage when needed; withheld sweeps are disclosed as **not a clearance** |
+| File Category | `--hash-scope` `Lab` `Opt-in` | Narrows the widened sweep to named roots (a volume or any directory) | A cost control, never a relevance filter — every omitted fixed volume is named in the footprint |
+| File Category | Format triage (Stages 1–2) | Skips a file only when its extension claims a flat, non-container format **and** a 32-byte header read confirms it; never an executable, container or `.tmp` | Cuts hashing cost without creating a blind spot; skips are counted and disclosed |
+| File Category | Extension/content mismatch | Header is an executable or container under a flat extension | `Risk Indicator` on the file's row — X-Ways-style file-type verification |
 | File Category | Catalog override `Lab` | `FORENSIGHT_FILECATEGORY_CATALOG_OVERRIDE`, unioned onto the embedded set, 8 MB cap, degrades to embedded on error | Points the walk at a mounted image or custom path without losing built-in coverage |
 
 ### D. Encryption & Anti-Forensics — `crossplatform.encryption` + `analyzers.encryption`
