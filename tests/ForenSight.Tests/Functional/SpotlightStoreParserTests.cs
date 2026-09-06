@@ -604,6 +604,24 @@ public sealed class MacSpotlightCollectorTests
     }
 
     [Fact]
+    public void MergeGenerationsIntoFacts_renders_item_id_in_decimal_matching_parent_ids_base()
+    {
+        // §10.3: item_id used to render hex ("0x...") while parent_id rendered decimal on every
+        // row — a reader could never join the two columns by eye. Both must share a base now.
+        var record = MakeRecord(178_956_371, 14_740, ("_kMDItemFileName", "x"));
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            ("store.db", new[] { record }),
+        };
+
+        var facts = MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/", "/store", generations);
+
+        var f = Assert.Single(facts);
+        Assert.Equal("178956371", f.Fields["item_id"]);
+        Assert.Equal("14740", f.Fields["parent_id"]);
+    }
+
+    [Fact]
     public void MergeGenerationsIntoFacts_drops_a_zero_property_record_same_as_before_the_merge()
     {
         var empty = new SpotlightStoreParser.SpotlightRecord(0x500, 0, 0, null, new Dictionary<string, string>());

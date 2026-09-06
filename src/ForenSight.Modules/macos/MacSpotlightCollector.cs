@@ -288,7 +288,13 @@ internal static class MacSpotlightCollector
 
             var fields = new Dictionary<string, string?>
             {
-                ["item_id"] = "0x" + itemId.ToString("x"),
+                // §10.3: decimal, matching parent_id's own base — item_id used to render hex
+                // ("0x6850464") while parent_id rendered decimal ("14740") on every one of
+                // 100,874/100,874 rows, so a reader could never join the two columns by eye even
+                // where an overlap exists. Decimal chosen over hex: item_id's old "0x" prefix
+                // implied an address/hash it structurally is not (see §10.3 for why the two IDs
+                // don't actually share a namespace — that finding is unaffected by this cosmetic fix).
+                ["item_id"] = itemId.ToString(),
                 ["parent_id"] = canonical.ParentId.ToString(),
                 ["last_updated_utc"] = canonical.LastUpdatedUtc?.ToString("O"),
                 ["source_generation"] = string.Join(", ", sourceGenerations),
