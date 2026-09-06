@@ -325,6 +325,64 @@ public sealed class LinuxContainersTests
         Assert.Contains(facts, f => f.Fields["path"]!.EndsWith(Path.Combine("tmp", "evil.sh")));
     }
 
+    // ---- Live-tier Upper Layer delegates to the Lab tier when it also ran (step 6, 2026-09-06) ------
+
+    [Fact]
+    public async Task Upper_layer_inventory_stands_down_when_the_lab_tier_also_ran()
+    {
+        using var dir = new TempDirectory();
+        File.WriteAllText(Path.Combine(EnsureDir(dir.Path, "overlay-containers"), "containers.json"), """
+            [ {"id":"c1","names":["x"],"image":"y","layer":"layer-abc","created":"2026-08-22T00:00:00Z"} ]
+            """);
+        var diffDir = EnsureDir(dir.Path, "overlay", "layer-abc", "diff");
+        File.WriteAllText(Path.Combine(diffDir, "evil.sh"), "#!/bin/sh\necho pwned\n");
+
+        var footprint = new FootprintLog();
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/tmp",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            HostOs = HostOs.Linux,
+            ModuleIdsInRun = new HashSet<string> { "linux.containers", "linux.containers.lab" },
+        };
+
+        var facts = await LinuxPodmanCollector.CollectLiveAsync("linux.containers", dir.Path, rootless: false, dir.Path, ctx, CancellationToken.None);
+
+        Assert.DoesNotContain(facts, f => f.SubArtifact == LinuxPodmanCollector.SubUpperLayer);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains(LinuxPodmanCollector.SubUpperLayer)
+            && e.Detail.Contains("linux.containers.lab"));
+    }
+
+    /// <summary>The fallback is ALWAYS "emit the full set", never "emit nothing" -- a Live-Triage-only
+    /// scan (no --lab) is the common on-scene case and must not lose upper-layer evidence.</summary>
+    [Fact]
+    public async Task Upper_layer_inventory_is_collected_in_full_when_the_lab_tier_did_not_run()
+    {
+        using var dir = new TempDirectory();
+        File.WriteAllText(Path.Combine(EnsureDir(dir.Path, "overlay-containers"), "containers.json"), """
+            [ {"id":"c1","names":["x"],"image":"y","layer":"layer-abc","created":"2026-08-22T00:00:00Z"} ]
+            """);
+        var diffDir = EnsureDir(dir.Path, "overlay", "layer-abc", "diff");
+        File.WriteAllText(Path.Combine(diffDir, "evil.sh"), "#!/bin/sh\necho pwned\n");
+
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/tmp",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.Linux,
+            ModuleIdsInRun = new HashSet<string> { "linux.containers" }, // no .lab sibling this run
+        };
+
+        var facts = await LinuxPodmanCollector.CollectLiveAsync("linux.containers", dir.Path, rootless: false, dir.Path, ctx, CancellationToken.None);
+
+        Assert.Contains(facts, f => f.SubArtifact == LinuxPodmanCollector.SubUpperLayer
+            && f.Fields["path"]!.EndsWith("evil.sh"));
+    }
+
     // ---- no-runtime-present disclosure ---------------------------------------------------------------
 
     [Fact]
@@ -454,6 +512,29 @@ public sealed class LinuxContainersTests
         // acceptable"), naming the layer it came from.
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Podman Image Baseline")
             && e.Detail.Contains("layer-lower") && e.Detail.Contains("NOT reported"));
+    }
+
+    /// <summary>Premise check for step 6's delegation: the Lab tier's OWN coverage of a container's
+    /// upper layer must not depend on overlay-layers/layers.json parsing, because the Live tier
+    /// stands down whenever the Lab tier is merely SCHEDULED, not proven to have covered anything.
+    /// Before this fix, a missing/malformed layers.json (a separate file from containers.json, which
+    /// resolves fine here) made ListLayerIds return empty, silently dropping Podman Container Changes
+    /// and Podman Deleted File (Whiteout) for every container even though nothing else failed.</summary>
+    [Fact]
+    public async Task Lab_tier_still_walks_the_upper_layer_when_layers_json_is_missing()
+    {
+        using var storage = new TempDirectory();
+        File.WriteAllText(Path.Combine(EnsureDir(storage.Path, "overlay-containers"), "containers.json"), """
+            [ {"id":"c1","names":["evidence"],"image":"debian:latest","layer":"layer-upper","created":"2026-08-22T00:00:00Z"} ]
+            """);
+        // overlay-layers/layers.json deliberately NOT written.
+        var upperDiff = EnsureDir(storage.Path, "overlay", "layer-upper", "diff");
+        File.WriteAllText(Path.Combine(upperDiff, "dropped.sh"), "#!/bin/sh\necho pwned\n");
+
+        var facts = await LinuxPodmanLabCollector.CollectAsync("linux.containers.lab", storage.Path, Ctx(), CancellationToken.None);
+
+        Assert.Contains(facts, f => f.SubArtifact == "Podman Container Changes"
+            && f.Fields["path"]!.EndsWith("dropped.sh"));
     }
 
     private static string EnsureDir(params string[] segments)

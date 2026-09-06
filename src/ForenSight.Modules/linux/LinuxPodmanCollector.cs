@@ -27,12 +27,42 @@ internal static class LinuxPodmanCollector
 
     public static bool RootExists(string storageRoot) => Directory.Exists(storageRoot);
 
+    /// <summary>The module whose Lab-tier layer walk (<c>LinuxPodmanLabCollector</c>) separates a
+    /// container's upper-layer changes from its image baseline and its deletions (whiteouts). When
+    /// it is in the run, this Live-tier upper-layer inventory stands down — see the delegation note
+    /// in <see cref="CollectLiveAsync"/>.</summary>
+    internal const string ContainersLabOwnerModule = "linux.containers.lab";
+
     public static async Task<IReadOnlyList<Fact>> CollectLiveAsync(
         string moduleId, string storageRoot, bool rootless, string scratchDir, CollectionContext context, CancellationToken ct)
     {
         var facts = new List<Fact>();
         var records = ListContainers(moduleId, storageRoot, context);
         var states = await QueryContainerStatesAsync(moduleId, storageRoot, scratchDir, context, ct);
+
+        // One artifact, one module. Measured on the real host: this Live-tier walk and the Lab
+        // tier's own upper-layer walk (Podman Container Changes + Podman Deleted File (Whiteout))
+        // report the IDENTICAL diff directory of the IDENTICAL upper layer — a 100% overlap in both
+        // directions, with the Lab tier's split classification (separating whiteouts) strictly
+        // richer. Conditional on the run's composition, never unconditional: an operator who selects
+        // ONLY linux.containers (no --lab) still gets the full upper-layer inventory, just from this
+        // thinner source — this is the ONLY invocation shape where it has anything to report.
+        //
+        // Safe against the Lab tier's own layers.json dependency: LinuxPodmanLabCollector unions
+        // each container's upper layer into the set it walks regardless of whether layers.json
+        // parsed, so "the Lab module is in this run" and "the Lab module covers every upper layer"
+        // cannot come apart the way they could for a module whose coverage depended on a second,
+        // independently-fragile file.
+        var delegateToLab = context.ModuleIdsInRun.Contains(ContainersLabOwnerModule);
+        if (delegateToLab && records.Count > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{SubUpperLayer}: NOT collected here this run — '{ContainersLabOwnerModule}' is also in this " +
+                "scan and reports the identical upper-layer content, split into 'Podman Container Changes' (what " +
+                "the container wrote) and 'Podman Deleted File (Whiteout)' (what it deleted) rather than one " +
+                "undifferentiated list. On a measured host both surfaces returned an identical set of entries. " +
+                $"Run this module WITHOUT '{ContainersLabOwnerModule}' (Live Triage without --lab) and the " +
+                "upper-layer surface is collected here instead — nothing is lost, only de-duplicated.");
+
         foreach (var rec in records)
         {
             states.TryGetValue(rec.Id, out var state);
@@ -41,8 +71,11 @@ internal static class LinuxPodmanCollector
             var logPath = Path.Combine(storageRoot, "overlay-containers", rec.Id, "userdata", "ctr.log");
             facts.AddRange(ReadCriLog(moduleId, context, logPath, rec.Id, LogScanLines));
 
-            var diffDir = Path.Combine(storageRoot, "overlay", rec.Layer, "diff");
-            facts.AddRange(InventoryUpperLayer(moduleId, context, diffDir, rec.Id, rec.Layer));
+            if (!delegateToLab)
+            {
+                var diffDir = Path.Combine(storageRoot, "overlay", rec.Layer, "diff");
+                facts.AddRange(InventoryUpperLayer(moduleId, context, diffDir, rec.Id, rec.Layer));
+            }
         }
 
         facts.AddRange(CollectVolumesInventory(moduleId, storageRoot, context));

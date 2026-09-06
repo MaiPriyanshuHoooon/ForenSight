@@ -59,7 +59,17 @@ internal static class LinuxPodmanLabCollector
         var candidates = new List<(string Path, long? SizeBytes)>();
         var suppressedImageBaseline = 0;
         var imageBaselineLayerIds = new List<string>();
-        foreach (var layerId in ListLayerIds(moduleId, storageRoot, context))
+        // Every container's OWN upper layer is walked regardless of whether layers.json parsed —
+        // ListLayerIds' failure/malformed-file path (below) returns an empty list, which would
+        // otherwise silently drop Podman Container Changes and Podman Deleted File (Whiteout) for
+        // EVERY container even though containers.json (a separate file) resolved fine. This union
+        // matters beyond this tier's own completeness: the Live tier's Podman Upper Layer delegates
+        // to this walk (see LinuxPodmanCollector.InventoryUpperLayer) whenever this module also ran,
+        // so a fragile layers.json must never be the one file standing between an operator and the
+        // upper-layer evidence both tiers exist to report.
+        var layerIds = ListLayerIds(moduleId, storageRoot, context).ToHashSet(StringComparer.Ordinal);
+        layerIds.UnionWith(upperLayerIds);
+        foreach (var layerId in layerIds)
         {
             ct.ThrowIfCancellationRequested();
             var diffDir = Path.Combine(storageRoot, "overlay", layerId, "diff");
