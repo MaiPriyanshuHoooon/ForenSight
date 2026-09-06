@@ -84,6 +84,10 @@ public sealed class NtfsCollectionScopeTests : IDisposable
     [InlineData("Windows\\ServiceProfiles\\LocalService\\AppData\\Local\\x.dat")]
     [InlineData("Windows\\ServiceProfiles\\NetworkService\\AppData\\Roaming\\y.dat")]
     [InlineData("ProgramData\\USOPrivate\\UpdateStore\\store.db")]
+    // Step 18 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7: two more top-level trees, ACL-restricted to
+    // SYSTEM, that measured leaking into the File Activity Timeline.
+    [InlineData("$WinREAgent\\Logs\\setup.log")]
+    [InlineData("System Volume Information\\_restore{ABC}\\RP1\\change.log")]
     public void Vendor_payload_is_outside_the_scope(string path) =>
         Assert.False(OsVolume().Contains(path), path);
 

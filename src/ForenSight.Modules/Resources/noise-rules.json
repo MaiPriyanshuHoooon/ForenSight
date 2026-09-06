@@ -99,6 +99,27 @@
       "reason": "Per-user Google application state \u2014 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
+      "id": "appstate-local-microsoft-mftdeleted",
+      "os": "Windows",
+      "sub": "NTFS $MFT (Deleted)",
+      "glob": "**/AppData/Local/Microsoft/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a77.4: the same per-user Microsoft application state already classified in the Timeline/$UsnJrnl walks (see appstate-local-microsoft-timeline) leaked past UserDeletionScope in the deleted-record walk too \u2014 9 TokenBroker\\Cache\\*.tbres account-broker cache entries and 3 Edge cache/lockfile rows on the measured host. CLASSIFIED ONLY, never dropped, and sub-scoped for the SAME reason as its Timeline/$UsnJrnl siblings: a suspect CAN write into their own AppData, and the same directory holds real evidence this rule must never reach."
+    },
+    {
+      "id": "appstate-local-google-mftdeleted",
+      "os": "Windows",
+      "sub": "NTFS $MFT (Deleted)",
+      "glob": "**/AppData/Local/Google/**",
+      "reason": "See appstate-local-microsoft-mftdeleted. Per-user Google application state leaking into the deleted-record walk the same way."
+    },
+    {
+      "id": "step18-users-default-timeline",
+      "os": "Windows",
+      "sub": "File Activity Timeline",
+      "glob": "**/Users/Default/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a77.2: the OS's profile TEMPLATE, copied to stamp out a new account \u2014 never logged into by a person. CLASSIFIED, not excluded: 'Default Profile hijacking' (planting a payload in C:\\Users\\Default so every future account inherits it) is a documented technique, so a suspect CAN have put something here."
+    },
+    {
       "id": "stock-path-shimcache",
       "os": "Windows",
       "sub": "Shimcache",

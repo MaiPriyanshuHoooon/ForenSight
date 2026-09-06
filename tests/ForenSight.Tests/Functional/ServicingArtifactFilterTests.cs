@@ -52,6 +52,24 @@ public sealed class ServicingArtifactFilterTests
         Assert.Equal(1, tally.OwnArtifacts);
     }
 
+    /// <summary>Step 18 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7: the tool's own CLI binary leaves
+    /// USN journal churn on itself once extracted/executed on a target — 17 rows on the measured host,
+    /// always paired 1:1 with createdump.exe. Only the exact own-binary name is excluded;
+    /// createdump.exe is generic .NET crash-dump evidence that could point at any managed process,
+    /// including a malicious one, and must never be swept up by this rule.</summary>
+    [Fact]
+    public void The_tools_own_cli_binary_is_suppressed_but_createdump_is_not()
+    {
+        Assert.True(ServicingArtifactFilter.IsOwnArtifact("triage.exe"));
+        Assert.True(ServicingArtifactFilter.IsOwnArtifact("TRIAGE.EXE"));
+        Assert.False(ServicingArtifactFilter.IsOwnArtifact("createdump.exe"));
+        Assert.False(ServicingArtifactFilter.IsOwnArtifact("triage.exe.config"));
+
+        var tally = new ServicingArtifactFilter.Tally();
+        Assert.True(tally.ShouldSuppress("triage.exe", filterServicing: false));
+        Assert.False(tally.ShouldSuppress("createdump.exe", filterServicing: false));
+    }
+
     [Fact]
     public void The_opt_out_keeps_servicing_artifacts_and_the_disclosure_states_the_count()
     {

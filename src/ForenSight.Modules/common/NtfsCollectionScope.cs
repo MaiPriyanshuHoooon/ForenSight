@@ -87,6 +87,16 @@ public sealed class NtfsCollectionScope
         "Windows\\ServiceProfiles\\LocalService\\AppData",
         "Windows\\ServiceProfiles\\NetworkService\\AppData",
         "ProgramData\\USOPrivate",
+
+        // Step 18 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7 — two more top-level trees measured
+        // leaking into Timeline (8 + 4 rows) after everything above. Both are ACL-restricted to
+        // SYSTEM, hold no user-reachable surface, and are the SAME class of "filesystem talking to
+        // itself" $Extend already covers above — closing a gap in an existing rule, not adding a new
+        // philosophical category.
+        "$WinREAgent",                 // Windows Recovery Environment staging area
+        "System Volume Information",   // VSS/System Restore's own bookkeeping. Already hard-dropped
+                                        // for NTFS $MFT (Deleted) via UserDeletionScope.SystemTrees;
+                                        // this brings Timeline/$UsnJrnl into line with that.
     };
 
     /// <summary>The <c>\Windows</c> subtrees that DO record an actor's actions, so are collected.

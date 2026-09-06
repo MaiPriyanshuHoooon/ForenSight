@@ -59,9 +59,21 @@ public static class ServicingArtifactFilter
     /// self-contamination, and excluded regardless of whether the servicing filter is on.</summary>
     private const string OwnScratchPrefix = "forensight-content-scratch-";
 
+    /// <summary>Step 18 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7. The tool's own CLI binary, once
+    /// extracted/executed on a target, leaves USN journal churn on itself: 17 <c>$UsnJrnl</c> rows on
+    /// the measured host, always paired 1:1 with <c>createdump.exe</c> (the generic .NET crash-dump
+    /// helper). Only this exact name is excluded — <c>createdump.exe</c> stays fully in scope, since it
+    /// is generic evidence that could point at ANY managed process, including a malicious one, on a
+    /// real target. This is portable, not a VM-specific patch: any real deployment leaves the same
+    /// self-contamination on its own extracted/executed binary, so a customer's real case hits the
+    /// identical shape this VM did.</summary>
+    private const string OwnBinaryName = "triage.exe";
+
     /// <summary>True when this tool created the artifact itself. Never reportable as evidence.</summary>
     public static bool IsOwnArtifact(string? fileName) =>
-        fileName is not null && fileName.StartsWith(OwnScratchPrefix, StringComparison.OrdinalIgnoreCase);
+        fileName is not null
+        && (fileName.StartsWith(OwnScratchPrefix, StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals(OwnBinaryName, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>True when the name identifies a Windows servicing/component-store artifact.</summary>
     public static bool IsServicingArtifact(string? fileName)
@@ -171,11 +183,14 @@ public static class ServicingArtifactFilter
                           "directory carries is its NAME, and a folder a person named is longer than two " +
                           "characters and is always kept");
             if (AppAsset > 0)
-                parts.Add($"{AppAsset:N0} installed-application asset file(s) (.js/.css/.svg/.xml/.json/.png " +
-                          "resolving under Program Files, ProgramData, a walked \\Windows subtree, or a " +
-                          "profile's AppData — never under a user's own folders)");
+                parts.Add($"{AppAsset:N0} installed-application asset file(s) (.js/.css/.svg/.xml/.json/.png/" +
+                          ".data/.sig/.sccd/.table/.pb/.ttf/.wav resolving under Program Files, ProgramData, " +
+                          "a walked \\Windows subtree, or a profile's AppData — never under a user's own folders)");
             if (OwnArtifacts > 0)
-                parts.Add($"{OwnArtifacts:N0} scratch item(s) created by ForenSight itself during this run");
+                parts.Add($"{OwnArtifacts:N0} scratch item(s) created by ForenSight itself during this run " +
+                          "(its own extracted content-scratch directories, or the tool's own triage.exe binary " +
+                          "— generic .NET crash-dump helpers such as createdump.exe are NOT suppressed here, " +
+                          "since they could point at any managed process on a real target)");
 
             return $"{subArtifact}: {kept:N0} record(s) reported; {Suppressed:N0} suppressed — " +
                    string.Join("; ", parts) + ". Suppression is by WHAT the file provably is — a " +
