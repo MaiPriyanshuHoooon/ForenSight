@@ -87,6 +87,73 @@ public sealed class NoiseAndBudgetTests
         Assert.False(onMac[0].Fields.ContainsKey(NoiseClassifier.NoiseClassField));
     }
 
+    // ---- §10.8: the 13 new macOS "Document Content"-scoped vendor-path rules -------------------
+
+    [Theory]
+    [InlineData(@"/Users/x/Library/Containers/com.macosgame.iwallpaper/Data/Documents/Images/a.png")]
+    [InlineData(@"/Library/Audio/Plug-Ins/VST3/mvMeter2.vst3/Contents/Resources/x.png")]
+    [InlineData(@"/Library/Application Support/Avid/Audio/Plug-Ins/LALA.aaxplugin/Contents/Resources/x.png")]
+    [InlineData(@"/Library/Application Support/MeldaProduction/LICENCE.TXT")]
+    [InlineData(@"/Library/Application Support/Line 6/Helix Native/res/HX_ModelCatalog.json")]
+    [InlineData(@"/Library/Application Support/GForce/Axxess/Patches/Sad Sax.xml")]
+    [InlineData(@"/Users/x/Library/Containers/com.apple.AMPArtworkAgent/Data/Documents/artwork/a.jpeg")]
+    [InlineData(@"/Library/Application Support/iZotope/RX 11 Audio Editor/Presets/x.xml")]
+    [InlineData(@"/Users/x/Library/Logs/NGL/NGLClient_CCLibrary13.14 2021-12-01.log")]
+    [InlineData(@"/Library/Application Support/iLifeMediaBrowser/Plug-Ins/x.ilmbplugin/Contents/Resources/x.tiff")]
+    [InlineData(@"/Users/x/Library/Application Support/com.apple.wallpaper/aerials/thumbnails/a.png")]
+    [InlineData(@"/Users/x/Library/Safari/Touch Icons Cache/Images/a.png")]
+    [InlineData(@"/Users/x/Library/Logs/com.spitfireaudio/spitfireaudio2025-05-14.log")]
+    public void Document_content_vendor_rules_classify_on_macos(string path)
+    {
+        var facts = new[] { Fact("Document Content", path) };
+        var result = NoiseClassifier.Classify(facts, HostOs.MacOS, null, "/nope", new FootprintLog());
+
+        Assert.True(result[0].Fields.ContainsKey(NoiseClassifier.NoiseClassField), $"expected '{path}' to classify");
+        Assert.Equal(NoiseClassifier.ClassSystemChurn, result[0].Fields[NoiseClassifier.NoiseClassField]);
+    }
+
+    [Fact]
+    public void Document_content_vendor_rules_never_drop_the_fact()
+    {
+        var facts = new[] { Fact("Document Content", "/Library/Application Support/GForce/Axxess/Patches/x.xml") };
+        var result = NoiseClassifier.Classify(facts, HostOs.MacOS, null, "/nope", new FootprintLog());
+        Assert.Single(result); // classified, never removed — the one invariant this whole file defends
+    }
+
+    [Fact]
+    public void Document_content_vendor_rules_are_sub_scoped_not_applied_to_other_artifacts()
+    {
+        // §10.8: these are the FIRST "sub"-scoped macOS rules. A path shaped like a vendor plugin
+        // tree must not be hidden on some OTHER sub-artifact that happens to share the same path
+        // field — only Document Content is in scope.
+        var facts = new[] { Fact("Persistence", "/Library/Application Support/GForce/Axxess/Patches/x.xml") };
+        var result = NoiseClassifier.Classify(facts, HostOs.MacOS, null, "/nope", new FootprintLog());
+        Assert.False(result[0].Fields.ContainsKey(NoiseClassifier.NoiseClassField));
+    }
+
+    [Fact]
+    public void Document_content_vendor_rules_are_os_gated_to_macos()
+    {
+        var facts = new[] { Fact("Document Content", "/Library/Application Support/GForce/Axxess/Patches/x.xml") };
+        var result = NoiseClassifier.Classify(facts, HostOs.Windows, null, "/nope", new FootprintLog());
+        Assert.False(result[0].Fields.ContainsKey(NoiseClassifier.NoiseClassField));
+    }
+
+    [Theory]
+    [InlineData(@"/Users/x/Dropbox/Mac/Downloads/report.pdf")]
+    [InlineData(@"/Users/x/Dropbox/Mac/Desktop/Me/Stolen memories/Mishri/photo.jpg")]
+    [InlineData(@"/Users/x/Library/Mobile Documents/com~apple~CloudDocs/Mishri/note.txt")]
+    [InlineData(@"/Users/x/Desktop/Me/College Memories/Photos/img.jpg")]
+    [InlineData(@"/Users/x/Downloads/invoice.pdf")]
+    public void Document_content_vendor_rules_never_touch_a_genuine_user_content_path(string path)
+    {
+        // §10.8's own false-positive check, pinned as a regression test: every one of these markers
+        // was explicitly verified to have zero overlap with the 13 rules on the real baseline host.
+        var facts = new[] { Fact("Document Content", path) };
+        var result = NoiseClassifier.Classify(facts, HostOs.MacOS, null, "/nope", new FootprintLog());
+        Assert.False(result[0].Fields.ContainsKey(NoiseClassifier.NoiseClassField), $"'{path}' must never classify as noise");
+    }
+
     [Theory]
     [InlineData("**/Windows/Temp/**", "c:/windows/temp/a.txt", true)]
     [InlineData("**/Windows/Temp/**", "c:/windows/temporary/a.txt", false)]

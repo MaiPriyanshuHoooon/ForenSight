@@ -461,6 +461,97 @@
       "reason": "Per-user darwin temp/cache containers, high churn and machine-generated names."
     },
     {
+      "id": "mac-doc-iwallpaper",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Library/Containers/com.macosgame.iwallpaper/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: a sandboxed wallpaper app's own image cache under its Containers/Data folder — vendor-shipped/downloaded artwork, not a user-authored document. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own container tree, so it stays in facts.json in full and one click away. False-positive-checked against every user-content marker in the baseline this rule was measured against (Dropbox, Mobile Documents, Desktop, Downloads) — zero overlap."
+    },
+    {
+      "id": "mac-doc-audio-plugins",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Library/Audio/Plug-Ins/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: the standard macOS system-wide audio-plugin install location (VST3/Components/VST/HAL/Vamp format subfolders) — vendor plugin bundles' own resource files (icons, presets, help text), never something a person authored here directly. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+    },
+    {
+      "id": "mac-doc-avid",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Application Support/Avid/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Avid's own AAX plugin format tree under Application Support — vendor plugin resource files, not user-authored material. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+    },
+    {
+      "id": "mac-doc-meldaproduction",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Application Support/MeldaProduction/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: MeldaProduction's own plugin/instrument sample-library tree under Application Support — vendor-shipped resource files, not user-authored material. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+    },
+    {
+      "id": "mac-doc-helix-native",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Application Support/Line 6/Helix Native/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Line 6's Helix Native plugin's own resource tree (icons, JSON model catalogs, a bundled PDF guide) under Application Support — vendor-shipped, not user-authored material. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+    },
+    {
+      "id": "mac-doc-gforce",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Application Support/GForce/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: GForce Software's synth-plugin patch/preset library under Application Support — vendor-shipped factory presets, not user-authored material. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+    },
+    {
+      "id": "mac-doc-artwork-agent",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Library/Containers/com.apple.AMPArtworkAgent/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Apple's own Media Player artwork-cache agent — downloaded album/media artwork under its sandboxed Containers/Data folder, not a user-authored document. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+    },
+    {
+      "id": "mac-doc-izotope",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Application Support/iZotope/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: iZotope's own plugin help/preset/crash-reporter tree under Application Support — vendor-shipped resource files, not user-authored material. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+    },
+    {
+      "id": "mac-doc-ngl-logs",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Library/Logs/NGL/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Adobe's Next-Generation Licensing client's own log directory — licensing-service chatter, not a user-authored document. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+    },
+    {
+      "id": "mac-doc-ilifemediabrowser",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Application Support/iLifeMediaBrowser/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: the legacy iLife Media Browser plugin framework's own resource tree under Application Support — vendor-shipped icons/resources, not user-authored material. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+    },
+    {
+      "id": "mac-doc-wallpaper-aerials",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Application Support/com.apple.wallpaper/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: macOS's own aerial-screensaver/wallpaper cache (manifest plus downloaded thumbnail images) under Application Support — OS-downloaded media, not a user-authored document. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+    },
+    {
+      "id": "mac-doc-touch-icons",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Library/Safari/Touch Icons Cache/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Safari's own favicon-style touch-icon cache — site-icon images fetched automatically while browsing, not a user-authored document. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+    },
+    {
+      "id": "mac-doc-spitfireaudio",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Library/Logs/com.spitfireaudio/**",
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Spitfire Audio's own sample-library-manager log directory — application logging, not a user-authored document. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+    },
+    {
       "id": "linux-var-cache",
       "os": "Linux",
       "glob": "**/var/cache/**",
