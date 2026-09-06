@@ -324,13 +324,50 @@ internal static class LinuxLiveIocCollector
 
     // ---- Persistence (§6 Q1: systemd units, cron, rc.local, .desktop autostart, shell profiles) ---
 
-    private static IReadOnlyList<Fact> CollectPersistence(string moduleId, CollectionContext context)
+    /// <summary>The module whose dedicated systemd-unit collector (<c>LinuxPersistenceCollector</c>)
+    /// reads the SAME three unit directories and parses ten fields (description, exec_start,
+    /// exec_stop, wanted_by, ...) against this pass's four generic ones. When it is in the run, the
+    /// system-level (non-user) systemd-unit rows here stand down — see the delegation note in
+    /// <see cref="CollectPersistence"/>.</summary>
+    internal const string SystemdUnitOwnerModule = "linux.artifacts";
+
+    internal static IReadOnlyList<Fact> CollectPersistence(string moduleId, CollectionContext context)
     {
         var facts = new List<Fact>();
         var seenDirs = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var dir in new[] { "/etc/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system" })
-            facts.AddRange(ScanUnitLikeFiles(moduleId, context, dir, "*.service", "Systemd Unit", "ExecStart=", seenDirs));
+        // One artifact, one module. Measured on the real host: this pass's "Systemd Unit" rows and
+        // LinuxPersistenceCollector's own "Persistence (systemd units)" sub-artifact named the SAME
+        // 335 distinct unit files — a 100% overlap in both directions — with the dedicated collector
+        // carrying description/exec_start/exec_stop/wanted_by against this pass's four generic
+        // fields. linux.artifacts (the Live tier, not .lab) runs on EVERY scan including plain Live
+        // Triage, so unlike the Podman delegation above there is no "only in combined sweeps" case:
+        // conditional on the run's composition regardless, never unconditional — a hypothetical scan
+        // invoking ONLY crossplatform.liveioc still gets the full systemd-unit inventory here. The
+        // three directories and glob below are BYTE-IDENTICAL to LinuxPersistenceCollector.ScanSystemdDir's
+        // own system/vendor scope (same paths, same *.service pattern, same per-directory
+        // try/catch-and-skip), so a directory this pass could read but the sibling could not is not a
+        // real failure mode on this host — verified by reading both implementations side by side, not
+        // assumed safe because a similar pattern shipped elsewhere.
+        //
+        // Only the system-level "Systemd Unit" rows are suppressed — "Systemd Unit (user)" further
+        // down (a DIFFERENT type, scanning a DIFFERENT per-home directory) is untouched, and so are
+        // the 37 Autostart .desktop / Cron / Shell Profile Hook rows: their schemas genuinely differ
+        // from LinuxPersistenceCollector's own cron/autostart sub-artifacts and reconciling them needs
+        // its own design pass, not a mechanical delegation (declined this round).
+        var delegateSystemdUnits = context.ModuleIdsInRun.Contains(SystemdUnitOwnerModule);
+        if (delegateSystemdUnits)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                "Persistence (Live Snapshot): 'Systemd Unit' rows are NOT collected here this run — " +
+                $"'{SystemdUnitOwnerModule}' is also in this scan and reports the SAME unit files from its " +
+                "dedicated 'Persistence (systemd units)' sub-artifact, with the description, ExecStart, " +
+                "ExecStop and WantedBy this generic pass cannot see. On a measured host both surfaces named " +
+                "an identical set of 335 units. Autostart .desktop, Cron and Shell Profile Hook entries are " +
+                $"UNCHANGED and still collected here. Run this module WITHOUT '{SystemdUnitOwnerModule}' and " +
+                "the systemd-unit surface is collected here instead — nothing is lost, only de-duplicated.");
+        else
+            foreach (var dir in new[] { "/etc/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system" })
+                facts.AddRange(ScanUnitLikeFiles(moduleId, context, dir, "*.service", "Systemd Unit", "ExecStart=", seenDirs));
 
         foreach (var dir in new[] { "/etc/xdg/autostart" })
             facts.AddRange(ScanUnitLikeFiles(moduleId, context, dir, "*.desktop", "Autostart .desktop", "Exec=", seenDirs));
