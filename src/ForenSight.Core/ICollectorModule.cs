@@ -31,6 +31,23 @@ public interface ICollectorModule
     bool LabOnly => false;
 
     /// <summary>
+    /// The id of another module that collects EVERYTHING this one does, and more — so when both are
+    /// selected for the same run, this one is redundant and <see cref="ScanRunner"/> skips it.
+    /// Null (the default) for every module that has no such sibling.
+    ///
+    /// This is a claim about measured coverage, not about tiers, and it must be verified before it is
+    /// declared. The two Windows tiers are the worked example of why: <c>windows.eventlogs.lab</c> IS
+    /// a strict superset of <c>windows.eventlogs</c> — measured on the real host, every Live
+    /// sub-artifact came back with an identical count from Lab (Logon Events 533/533, Process
+    /// Execution 124/124, RDP Sessions 37/37, Service Installs 19/19) — so running both wrote 721
+    /// duplicate facts into every full sweep. But <c>windows.artifacts</c> and
+    /// <c>windows.artifacts.lab</c> are DISJOINT on the same host (Prefetch/Amcache/Shimcache vs.
+    /// the $MFT walks), so a blanket "Lab supersedes Live" rule would have been wrong and would have
+    /// silently dropped twelve artifacts. Declare it per module, from measurement.
+    /// </summary>
+    string? SupersededBy => null;
+
+    /// <summary>
     /// Collect facts from the target. MUST be read-only toward the target and MUST return
     /// an empty result set cleanly on an unsupported OS — never throw, never blindly execute
     /// a wrong-OS code path (§4 runtime OS gating). Report real telemetry and any side effects

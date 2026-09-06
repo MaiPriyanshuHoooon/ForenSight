@@ -30,6 +30,13 @@ public sealed class WindowsEventLogsModule : ICollectorModule
 
     public IReadOnlySet<HostOs> SupportedOs { get; } = new HashSet<HostOs> { HostOs.Windows };
 
+    /// <summary>The Lab tier reads every channel present and every record in it, so everything this
+    /// curated tier finds, it finds too. Measured on the real Windows 11 host
+    /// (full-forensic-sweep-20260905T225315Z): with both selected, Logon Events came back 533 and 533,
+    /// Process Execution 124 and 124, RDP Sessions 37 and 37, Service Installs 19 and 19 — 721
+    /// duplicate facts in one sweep, every event-log row in the report drawn twice.</summary>
+    public string? SupersededBy => "windows.eventlogs.lab";
+
     public Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
     {
         if (!SupportedOs.Contains(context.HostOs))

@@ -14,19 +14,47 @@ import { onViewLifecycle, isViewVisible } from "./view-lifecycle.js";
 // Purely presentational: it hides nothing, drops nothing and reorders nothing.
 const CLUSTER_GAP_MS = 60 * 60 * 1000;
 
-/** A "nothing happened for this long" marker between two activity clusters. */
-function clusterBreakRow(gapMs, colSpan) {
+/** A "nothing here for this long" marker between two clusters.
+ *
+ * It NAMES THE COLUMN it measured, and that is not cosmetic. It used to read "no recorded activity
+ * for 431 days" — on a VM barely a month old, because the column it had silently landed on for the
+ * File Activity Timeline was si_created_utc, and the gap it found was between the date Microsoft
+ * built the Windows image and the date of the first cumulative update. Nothing about that is
+ * "activity", and a break that claims to measure activity while measuring file creation is a false
+ * statement in an evidence document. It says which timestamp it read, so the reader can judge it. */
+function clusterBreakRow(gapMs, colSpan, timeField) {
   const hours = gapMs / 3600000;
   const gap = hours >= 48 ? `${Math.round(hours / 24)} days`
     : hours >= 1.5 ? `${Math.round(hours)} hours`
     : `${Math.round(gapMs / 60000)} minutes`;
+  const what = timeField ? fieldLabelFor(timeField).toLowerCase() : "timestamp";
   const cell = el("td", { class: "px-3 py-1 text-[11px] uppercase tracking-[0.5px] text-text-muted", colspan: String(colSpan) },
     [el("span", { class: "inline-flex items-center gap-2" }, [
       el("span", { class: "inline-block h-px w-6 bg-border-rest" }),
-      `no recorded activity for ${gap}`,
+      `${gap} gap in ${what}`,
     ])]);
   return el("tr", { class: "cluster-break bg-bg-tertiary/20 border-b border-border-rest/60" }, [cell]);
 }
+
+/** Which `*_utc` field speaks for a row, most authoritative first.
+ *
+ * This list is the point. Recency used to be "the first key ending in _utc, in whatever order the
+ * collector happened to emit them" — arbitrary, and on the File Activity Timeline it landed on
+ * si_created_utc, so a file created with the OS image in 2024 and modified yesterday sorted as 2024.
+ * WHEN something happened is its modification/event time; when it was CREATED is a different
+ * question and a much weaker answer to "what was done here". Mirrors the same ordering, and the same
+ * reasoning, as NoiseClassifier.TimeFields on the C# side. */
+const RECENCY_FIELD_ORDER = [
+  "si_modified_utc", "modified_utc", "last_modified_utc", "last_modified", "mtime",
+  "time_created_utc", "event_time", "timestamp_utc", "timestamp",
+  "last_change_utc", "first_change_utc",
+  "last_run_utc", "start_time_utc", "start_utc",
+  "visit_time_utc", "last_visit_utc", "visit_utc",
+  "deletion_time_utc", "deleted_utc",
+  "si_mft_changed_utc", "key_last_write_utc",
+  "date_added_utc", "date_created_utc", "created_utc", "si_created_utc",
+  "si_accessed_utc", "accessed_utc",
+];
 
 // Gateway #19 — the field NoiseClassifier stamps on a fact it classed as OS churn or stale.
 const NOISE_CLASS_FIELD = "noise_class";
@@ -474,7 +502,11 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   // deleted inode) and `recoverable`, and every artifact's `source_file` where it read one file.
   // Nothing is hidden: the value is stated once under the table and every constant stays in the
   // expanded detail row.
-  const constantColumns = populatedColumns.filter((c) => {
+  // ...but only once there is more than one row to compare. With a single fact EVERY column holds
+  // "the same value in every row" by definition, so the rule dropped all of them and the table
+  // rendered with no columns at all — a sub-artifact that found exactly one thing showed nothing.
+  // Reported by an operator, and the reason a one-row artifact looked broken rather than sparse.
+  const constantColumns = facts.length < 2 ? [] : populatedColumns.filter((c) => {
     const seen = new Set();
     for (const fact of facts) {
       const value = fact.Fields?.[c];
@@ -512,13 +544,24 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   // to need this (Safari filed visits under `visit_utc`, Chromium under `last_visit_utc`, so a single
   // picked column scored every Safari row undated); the collectors now normalize that to
   // `visit_time_utc`, but any table fed by more than one collector can hit the same mismatch.
-  const recencyOf = (fact) => {
-    for (const [key, value] of Object.entries(fact.Fields ?? {})) {
-      if (!/_utc$/i.test(key) || value == null || value === "") continue;
-      const t = new Date(value).getTime();
-      if (!Number.isNaN(t)) return t;
-    }
+  const parseAt = (fields, key) => {
+    const value = fields?.[key];
+    if (value == null || value === "") return null;
+    const t = new Date(value).getTime();
+    return Number.isNaN(t) ? null : t;
+  };
+  // Priority order first; only then fall back to whatever `*_utc` the fact carries, so a field this
+  // list has never heard of still dates its row rather than sorting to the end as undated.
+  const recencyFieldOf = (fact) => {
+    for (const key of RECENCY_FIELD_ORDER)
+      if (parseAt(fact.Fields, key) != null) return key;
+    for (const key of Object.keys(fact.Fields ?? {}))
+      if (/_utc$/i.test(key) && parseAt(fact.Fields, key) != null) return key;
     return null;
+  };
+  const recencyOf = (fact) => {
+    const key = recencyFieldOf(fact);
+    return key == null ? null : parseAt(fact.Fields, key);
   };
 
   const anyDated = facts.some((f) => recencyOf(f) != null);
@@ -594,6 +637,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   const rowEntries = facts.map((fact) => ({
     fact,
     ts: recencyOf(fact),
+    tsField: recencyFieldOf(fact),
     // Instants are indexed in BOTH spellings so a date typed in local time still finds a row
     // currently displayed in UTC, and vice versa — the display toggle never hides a row from search.
     searchText: [subArtifact, ...detailColumns.flatMap((c) => {
@@ -643,9 +687,12 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     const frag = document.createDocumentFragment();
     let previousTs = null;
     for (const entry of entries) {
-      if (previousTs != null && entry.ts != null && previousTs - entry.ts >= CLUSTER_GAP_MS)
-        frag.appendChild(clusterBreakRow(previousTs - entry.ts, columns.length));
-      if (entry.ts != null) previousTs = entry.ts;
+      // Only break between two rows dated by the SAME field. Two rows read from different columns
+      // are not a gap in anything an examiner can name, and drawing one would restate the old bug.
+      if (previousTs != null && entry.ts != null && previousTs.ts - entry.ts >= CLUSTER_GAP_MS
+          && previousTs.field === entry.tsField)
+        frag.appendChild(clusterBreakRow(previousTs.ts - entry.ts, columns.length, entry.tsField));
+      if (entry.ts != null) previousTs = { ts: entry.ts, field: entry.tsField };
       for (const node of buildRowNodes(entry)) frag.appendChild(node);
     }
     tbody.replaceChildren(frag);

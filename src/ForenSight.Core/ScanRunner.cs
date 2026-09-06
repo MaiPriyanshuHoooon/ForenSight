@@ -247,6 +247,21 @@ public static class ScanRunner
             // run (mirrors the per-analyzer M3 containment below): footprint-log it, drop its (absent)
             // facts, keep going; a genuine cancellation still propagates. A failed collector is not
             // credited in ModulesRun, exactly like a failed analyzer.
+            // A module whose declared superset is ALSO in this run collects nothing the other will not,
+            // so running it only writes the same facts twice. Disclosed, never silent: a module the
+            // operator asked for and did not get must say so and say why.
+            var selectedIds = modules.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+            var superseded = modules
+                .Where(m => m.SupersededBy is { Length: > 0 } by && selectedIds.Contains(by))
+                .ToList();
+            foreach (var module in superseded)
+                footprint.Record(FootprintKind.Other, module.Id,
+                    $"'{module.Id}' was selected for this run and SKIPPED: '{module.SupersededBy}' was also " +
+                    "selected and collects everything it does. Running both writes every one of this module's " +
+                    "facts into the report twice. Nothing is missing — the superset module's facts are in " +
+                    $"this report in full. Run '{module.Id}' on its own to collect it as its own module.");
+            modules = modules.Except(superseded).ToList();
+
             var modulesRun = new List<ModuleRun>();
             foreach (var module in modules)
             {

@@ -657,6 +657,18 @@ internal static class PiiEngine
             return false;
         }
 
+        // A separator that crossed a LINE BREAK never joined two halves of one phone number - it
+        // joined two unrelated lines. Measured: '02321\n00077', two adjacent SHA-256 hashes in a
+        // malware hashset, reported as one phone number because the pattern's \s class matches '\n'.
+        if (value.AsSpan().IndexOfAny('\n', '\r') >= 0)
+            return false;
+
+        // A national candidate is judged on its GROUPING, which is the only evidence it carries.
+        // Bare unseparated runs are excluded here - they have no grouping, and BareTenDigitPhonePattern
+        // already carries their own leading-digit rule.
+        if (!international && value.Any(c => !char.IsAsciiDigit(c)) && !HasNationalPhoneGrouping(value))
+            return false;
+
         if (IsDottedIpShaped(value))   // "150.223.108"-style IP octet run, not a phone
             return false;
         if (IsVersionShaped(value))    // "26100.8972"-style build number, not a phone
@@ -669,6 +681,74 @@ internal static class PiiEngine
             return false;
 
         return true;
+    }
+
+    /// <summary>
+    /// The digit groupings a NATIONAL (no country code) phone number is actually written in, and the
+    /// leading digits each plan reserves. Everything else that happens to be digits-with-separators is
+    /// a version string, an id range or a fragment of something longer.
+    ///
+    /// MEASURED, real Windows 11 host (full-forensic-sweep-20260905T225315Z), 109 PHONE_NUMBER hits —
+    /// every single non-international, non-bare hit was a false positive, and each had a grouping no
+    /// dialing plan uses:
+    ///   - 40 dotted BUILD VERSIONS: 5001.373.1736 [4,3,4], 153.0809.0004 [3,4,4],
+    ///     2026.818.100 [4,3,3], 1023.201.1012 [4,3,4].
+    ///   - 5 Windows Update LOG-FILE ID RANGES: 10164-10168, 10680-10404 — [5,5], which IS the Indian
+    ///     mobile grouping, and separated from it only by the leading digit (Indian mobile ranges are
+    ///     6-9; these start with 1).
+    ///   - 2 fragments of a GUID in a hex preview: 361-1670-4569 [3,4,4], 083-8403-807 [3,4,3].
+    ///
+    /// THE CEILING, stated rather than hidden: a national number written in a grouping not listed here
+    /// is not reported by this pass. That is deliberate — a national number carries no country code, so
+    /// its shape is ALL the evidence there is, and a shape shared with build numbers is not evidence.
+    /// Any number written in international form (a leading '+') is read by
+    /// <see cref="InternationalPhonePattern"/> instead, which is exactly where a non-NANP, non-Indian
+    /// number belongs and where it is not subject to this table.
+    /// </summary>
+    private static readonly (int[] Groups, char MinLead, char MaxLead)[] NationalPhoneGroupings =
+    {
+        ([3, 3, 4], '2', '9'),      // NANP: an area code never starts 0 or 1
+        ([1, 3, 3, 4], '1', '1'),   // NANP with the long-distance trunk prefix: 1-415-555-0142
+        ([5, 5], '6', '9'),         // Indian mobile: 98765 43210, and the ranges are 6-9
+        ([4, 4], '2', '9'),         // 8-digit national schemes written as a pair (HK, SG, DK, NO)
+        // A LEADING ZERO is the national trunk prefix across Europe and much of Asia, and it is a real
+        // signal rather than a shape: no build number, id range or GUID fragment in the measured set
+        // began with one. It admits the groupings those plans are written in, and only with that zero.
+        ([3, 4, 4], '0', '0'),      // UK London: 020 7946 0958
+        ([4, 3, 4], '0', '0'),      // UK geographic: 0161 496 0000
+        ([5, 6], '0', '0'),         // UK mobile: 07700 900123
+    };
+
+    /// <summary>
+    /// True when a national candidate's digit GROUPING is one a dialing plan actually uses. Only asked
+    /// of separated national candidates: an international number declares itself with a '+' and a bare
+    /// unseparated run has no grouping to judge.
+    /// </summary>
+    private static bool HasNationalPhoneGrouping(string value)
+    {
+        var groups = new List<int>();
+        var run = 0;
+        char? firstDigit = null;
+        foreach (var c in value)
+        {
+            if (char.IsAsciiDigit(c))
+            {
+                firstDigit ??= c;
+                run++;
+            }
+            else if (run > 0)
+            {
+                groups.Add(run);
+                run = 0;
+            }
+        }
+        if (run > 0) groups.Add(run);
+        if (firstDigit is not { } lead) return false;
+
+        foreach (var (shape, min, max) in NationalPhoneGroupings)
+            if (shape.Length == groups.Count && shape.SequenceEqual(groups) && lead >= min && lead <= max)
+                return true;
+        return false;
     }
 
     /// <summary>

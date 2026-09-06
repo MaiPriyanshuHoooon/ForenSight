@@ -287,3 +287,471 @@ counted loosely:
 conflated facts with visible rows — steps 8b, 9 and 11b classify rather than drop, by design, so the
 fact count falls only by what 8a excludes and 10/11a merge. `Document Content` (2,936) is
 deliberately out of scope here — it belongs to Phase 4 of `docs/MODULE-INTELLIGENCE-PASS.md`.
+
+---
+
+## 7. Windows volume, part three — steps 12–18
+
+**Designed 2026-09-06. Step 12 is BUILT; steps 13-18 are not.** Steps 8–11 took visible rows from 22,376 to 9,924. This
+section measures what is *still* visible in the ten highest-volume tables on the same real host —
+`vm-results/windows/verify/full-forensic-sweep-20260905T225315Z/facts.json` (26,087 facts), compared
+against `vm-results/windows/baseline-20260905T215708Z/facts.json` where noted. Every count below is a
+`python3` pass over that exact file, not an estimate. `Document Content` and `PII Hit` are out of
+scope — someone else owns those.
+
+Current visible/hidden split, measured:
+
+| Artifact | Total | Visible | Hidden |
+|---|---:|---:|---:|
+| File Activity Timeline | 9,626 | 1,982 | 7,644 |
+| NTFS `$MFT` (Deleted) | 4,496 | 27 | 4,469 |
+| NTFS `$UsnJrnl` | 3,185 | 1,724 | 1,461 |
+| Logon Events | 1,066 | 528 | 538 |
+| Persistence (Live Snapshot) | 587 | 587 | 0 |
+| Shimcache | 442 | 427 | 15 |
+| Amcache | 415 | 410 | 5 |
+| Prefetch | 358 | 358 | 0 |
+| Scheduled Tasks | 238 | 238 | 0 |
+| Log Integrity | 188 | 188 | 0 |
+
+**Correction to the brief this section was scoped against.** `NTFS $MFT (Deleted)` was flagged as
+"NOT yet touched by any of steps 1–11, likely the biggest remaining win." Measured, that is wrong: a
+*sibling* mechanism — `UserDeletionScope` (`src/ForenSight.Modules/common/UserDeletionScope.cs`,
+operator decision 2026-09-05, predates this plan's step numbering but ships in the same binary) —
+already carries it from 4,496 to 27 visible. It is not the biggest remaining win; §7.4 below measures
+the small, real gap left in it instead. Stating this plainly matches this document's own habit (§6
+did the same to two of its own targets) — a plan that cannot correct its own scoping is not
+trustworthy about anyone else's numbers either.
+
+### 7.1 (A) NTFS `$UsnJrnl` — 1,724 visible
+
+**Composition, measured** (`Fields.path`, grouped by prefix; a null path is UNLOCATED):
+
+| Bucket | Rows |
+|---|---:|
+| UNLOCATED | 1,013 |
+| `Windows\Prefetch` | 261 |
+| `Users\...\AppData\Roaming\Microsoft` | 95 |
+| `forensight\*` (this VM's own dev/test tree — see note below) | 86 |
+| `ProgramData` | 80 |
+| `Users\...\Desktop` | 80 |
+| `Windows\System32` | 66 |
+| `Windows\appcompat` | 22 |
+| `Users\...\NTUSER.DAT` | 11 |
+| `Users\...\AppData\LocalLow\Microsoft` | 8 |
+
+The 1,013 UNLOCATED rows, broken down by name (§2 forbids filtering on path resolution, so this has
+to be a name judgement):
+
+- **360 of 375 unlocated `.xml` files are `CompDB[...].xml`** — `DesktopTargetCompDB_ar-sa.xml`,
+  `DesktopTargetCompDB_bg-bg.xml`, one per shipped locale. `MetadataNoiseRules.ComponentDatabaseCab`
+  (`src/ForenSight.Modules/common/MetadataNoiseRules.cs:133`) already recognizes this exact token for
+  `.cab` — `CompDB[^\\/]*\.cab$` — but Windows Update ships the SAME component-database payload as
+  `.xml` too, and the regex's `\.cab$` anchor misses it. This is a **gap in an already-approved
+  hard-exclude**, not a new category.
+- **325 of the 342 unlocated, extension-less names are a closed set of 13 strings — `cs`, `da`,
+  `de`, `es`, `fr`, `it`, `ja`, `ko`, `nl`, `pl`, `pt`, `ru`, `tr` — each appearing exactly 25 times.**
+  These are Windows Update's per-language resource folders, the bare (non-regional) form of the same
+  convention `MetadataNoiseRules.LanguageTagName` already matches when it carries a hyphenated region
+  (`zh-TW`). `^[a-z]{2,3}(-[a-z0-9]{2,8}){1,3}$` requires the hyphen; a bare `de` never matches.
+- 34 `.exe`: **17 `createdump.exe` + 17 `triage.exe`, always paired** (a 1:1 correlation — see §7.6
+  defect 1). `triage.exe` is this tool's own CLI binary; `createdump.exe` is the generic .NET
+  crash-dump helper any managed process leaves behind when it dies. Only the first is safe to name —
+  see below.
+- Residual, not proposed for a rule (too small, too specific to this run): `LocalFoDEnum` (4),
+  `HistoryCix` (2), `Metadata` (1), a bare numeric pair (1). ~$8 rows, left alone.
+
+**Mechanism, per bucket:**
+
+- **CompDB `.xml` and the bare language codes: HARD-EXCLUDE.** Not a new category — both extend a
+  mechanism CLAUDE.md's own Forensic Relevance Standard already accepted for the hyphenated/`.cab`
+  forms: a name Windows Update itself generates by a fixed convention, checked before any path exists
+  to reason about. No suspect chooses a folder named `de` as a Windows Update artifact; a suspect
+  *naming their own folder* `de` is indistinguishable from this at the UNLOCATED tier regardless — the
+  same tradeoff `LanguageTagName` already accepted for `zh-TW`. Reuses
+  `MetadataNoiseRules.ComponentDatabaseCab`/`LanguageTagName` — one regex edit and one new small regex
+  respectively, not a new mechanism.
+- **`triage.exe`: HARD-EXCLUDE**, by extending `ServicingArtifactFilter.IsOwnArtifact`
+  (`src/ForenSight.Modules/common/ServicingArtifactFilter.cs:63`) to also match this tool's own binary
+  name. This is portable, not a VM-specific patch: **any** real deployment leaves USN churn on its own
+  extracted/executed `triage.exe`, so a customer's real case gets the same self-contamination this VM
+  shows. `createdump.exe` is NOT touched — it is generic .NET crash evidence that could point at any
+  managed process, including a malicious one, on a real target.
+- **`Windows\Prefetch` (261), `Windows\System32\Tasks` (21 of the System32 66), `Windows\appcompat`
+  (22): CLASSIFY-AND-HIDE.** These are journal churn of the exact files the dedicated Prefetch,
+  Scheduled Tasks and Amcache collectors already parse properly (run count, last-run times, trigger,
+  exec command, signature status) — the journal row adds only "this file's own bytes changed," which
+  is redundant with what the artifact that owns this data reports. Suspect-reachable (an attacker can
+  touch any of these three), so classify, never drop.
+- **`Roaming\Microsoft\Windows\CloudStore` (95, one path, one file inside it hit 95 times):
+  CLASSIFY-AND-HIDE.** Windows' Content Delivery Manager/Start-menu-suggestion cache, rewriting itself
+  in the background. New sub-scoped `noise-rules.json` entry, `"sub": "NTFS $UsnJrnl"` only — the
+  sibling `Roaming\Microsoft\Windows\Recent` (21 rows) and `Start Menu` (23) in the SAME parent
+  directory are real shell-activity artifacts and must not be touched; scoping by the full path
+  including `CloudStore` keeps them out of reach of this rule automatically.
+- **`ProgramData\Microsoft\Search` (29) and `ProgramData\Microsoft\EdgeUpdate` (11):
+  CLASSIFY-AND-HIDE.** Background indexer and browser auto-updater churn. `ProgramData\Microsoft\
+  Windows Defender` (34, folded into the 80) is deliberately NOT touched — `NtfsCollectionScope`
+  already carves out `\Scans`/`\Support` on the stated ground that "a Defender detection is evidence,"
+  and this section has no new information that overrides that.
+- **`Windows\System32\config` (45) and `Users\...\NTUSER.DAT` (11): NO CHANGE.** Registry hive
+  writes are exactly the persistence surface `NtfsCollectionScope`'s own comment names them as. Left
+  visible on purpose.
+- **`forensight\*` (86 rows): NOT a rule target.** This is ForenSight's own build/test tree on the
+  *dev* VM — `forensight\bin`, `forensight\out\*`, `forensight\seed.ps1`. Per the standing "VM is not
+  the target spec" rule, no real customer target will ever have a `forensight\` directory unless the
+  investigator's own toolkit sits there; building a rule around it would be overfitting to this one
+  VM. Left alone, disclosed here as VM noise, not proposed for any mechanism.
+
+**What must survive, verified:** all 80 Desktop `$UsnJrnl` operations (untouched — none of the new
+rules glob `\Desktop\`); the 11 NTUSER.DAT writes; every `Windows\System32\config` hive write; the 4
+Windows Defender `\Scans`/`\Support` rows.
+
+**Before/after:** 1,724 → 583 visible (removing 360 CompDB-`.xml` + 325 bare-language-code +
+17 `triage.exe` at collection, and classifying 95 CloudStore + 304 Prefetch/Tasks/appcompat + 40
+Search/EdgeUpdate behind the toggle).
+
+### 7.2 (B) File Activity Timeline — 1,982 visible
+
+Timeline resolves a path for essentially every allocated record (0 UNLOCATED among the 1,982 — every
+allocated file has a live parent), so this table's problem is entirely about resolved paths, not
+names on their own.
+
+**Composition:**
+
+| Bucket | Rows |
+|---|---:|
+| `Windows` (Prefetch 364, System32\Tasks 233, System32\config 39, INF n/a¹, appcompat 8, other 25) | 868 |
+| `Program Files (x86)` | 330 |
+| `ProgramData` | 175 |
+| `forensight\*` (VM-only, not a rule target — same reasoning as §7.1) | 145 |
+| `Users\...\AppData\Roaming\Microsoft` | 118 |
+| `Program Files` | 40 |
+| `Users\...\Documents` / `Downloads` / `Desktop` | 28 / 14 / 13 |
+| `Users\...\AppData\LocalLow\Microsoft` | 28 |
+| `Users\Default\...` | 40 |
+| `$WinREAgent` | 8 |
+| `System Volume Information` | 4 |
+
+¹ `Windows\INF` carries 169 rows — deliberately excluded from every proposal below.
+`NtfsCollectionScope`'s own comment names it explicitly: "USB device first-insert" evidence. Left
+alone.
+
+**`Program Files (x86)`, by extension (330 rows):** `.data` 123, `.exe` 82, `(none)` 60, `.dat` 15,
+`.sig` 13, `.psm1` 5, `.bat` 5, `.sccd` 4, `.wav` 4, `.table` 4, `.bin` 4, `.pb` 3, `.mof` 2, `.ttf` 2.
+`.data`/`.dat`/`.sig`/`.sccd`/`.table`/`.pb`/`.mof`/`.ttf`/`.wav` (170 rows) are vendor
+signature-database/config-blob shapes (this VM's is an AV/VMware payload; the shape generalizes). NOT
+proposed: `.exe`, `.bat`, `.psm1` — `MetadataNoiseRules`'s own comment says it plainly for `.ps1`
+("a script is exactly what an investigator wants"), and `Program Files` is a documented real-world
+persistence target for an attacker running elevated. `(none)` (60 rows) is left as an unexamined
+residual — mixed, no single safe pattern found.
+
+**`Windows\System32\Tasks` (233) — the SAME redundancy as §7.1's 21, at Timeline's larger scale.**
+Every one of these is a raw task-XML file the dedicated Scheduled Tasks collector already parses into
+name/trigger/exec/signature. `Windows\Prefetch` (364) and `Windows\appcompat` (8) are the same story.
+
+**`Users\Default\...` (40 rows, Timeline only — 0 in `$UsnJrnl`, 0 in `$MFT` (Deleted)).** This is
+the OS's **profile template** — copied to stamp out a new account, never logged into by a person.
+CLASSIFY-AND-HIDE, not hard-exclude: "Default Profile hijacking" (planting a payload in
+`C:\Users\Default` so every future account inherits it) is a documented technique, so a suspect
+*can* have put something here — this is exactly the §2a line, decided the safe way rather than the
+fast way.
+
+**`$WinREAgent` (8) and `System Volume Information` (4, Timeline only): HARD-EXCLUDE**, extending
+`NtfsCollectionScope.VendorPayloadTrees` (`src/ForenSight.Modules/common/NtfsCollectionScope.cs:55`)
+with two more entries. Both are ACL-restricted to SYSTEM, hold no user-reachable surface (Windows
+Recovery Environment staging; VSS/System Restore's own bookkeeping), and are the *same* class of
+"filesystem talking to itself" the existing `$Extend` entry already covers — this is closing a gap in
+an existing rule, not adding a new philosophical category. Note `System Volume Information` is
+**already** hard-dropped for `$MFT` (Deleted) via `UserDeletionScope.SystemTrees` — this brings
+Timeline/`$UsnJrnl` into line with what that sibling mechanism already assumed.
+
+**`ProgramData\Microsoft\Search` (24): CLASSIFY-AND-HIDE**, same rule as §7.1's 29.
+
+**Mechanism summary and what must survive:** `Program Files (x86)\Microsoft` (real, launchable,
+possibly-used software — Edge, OneDrive, Office components — is deliberately NOT touched, the exact
+§2b call the Linux pass made about pre-installed-but-usable packages), all 28+14+13 Documents/
+Downloads/Desktop rows, `Users\Priyanshu\AppData\Local\qBittorrent` (12, a real installed app's own
+data), `Windows Defender\Scans`/`Support`, `Windows\INF`, `Windows\System32\config`.
+
+**Before/after:** 1,982 → 1,131 (170 asset-extension hard-exclude + 12 `$WinREAgent`/SVI hard-exclude,
+plus 605 Prefetch/Tasks/appcompat + 40 `Users\Default` + 24 Search classified behind the toggle).
+
+### 7.3 (C) Logon Events — 528 visible
+
+**This is a correctness bug, not a missing noise rule**, and it is this section's single highest-value
+finding.
+
+`Logon Events` totals 1,066 = 533 from `windows.eventlogs` + 533 from `windows.eventlogs.lab`, exactly
+— the already-disclosed event-log tier duplication from §6 ("Found while verifying, NOT caused by
+this work"). Every count below is against that duplicated 1,066/528; fixing the duplication (owned by
+the template/registry per §6) will halve these numbers again, independently of this fix.
+
+Of the 528 visible rows, 470 are single (unstacked) and 58 are already-built repetition stacks
+(§6 step 10) representing 2,336 individual logons. **508 of the 528 visible rows — 96% — name a
+target account matching `sshd_<digits>`**, OpenSSH's own per-connection privilege-separation virtual
+account, and every one of them is event **4648** ("a logon was attempted using explicit
+credentials") fired by `DESKTOP-69AG4NE$` (the machine account, SID `S-1-5-18`) via
+`C:\Windows\System32\OpenSSH\sshd.exe` targeting `localhost`. This is sshd authenticating *itself*
+internally for every incoming SSH connection — not a human logging on.
+
+**Why it isn't already classified, when the exact same accounts' 4624/4634 records already are**:
+`total sshd_* target rows` across ALL Logon Events = 1,016; of those, 508 are hidden correctly (4624/
+4634, which carry `data_TargetUserSid = S-1-5-111-...` — the per-session virtual-account SID prefix
+`WindowsPrincipals.ServiceSidPrefixes` already matches) and **508 are visible** — every one of them
+event 4648, and 4648's own Microsoft-documented schema **has no `TargetUserSid` field at all**. With
+no SID, `WindowsPrincipals.Describe` (`src/ForenSight.Modules/common/WindowsPrincipals.cs:57`) falls
+through its whole SID-based ladder to the last rule — `name is {Length: > 0} → "user account"` — and
+reports OpenSSH's own bookkeeping as a person logging on 508 times.
+
+The fix already has a precedent in the SAME file: `IsSessionPrincipalName` exists *specifically*
+because DWM's and UMFD's 4648 records ALSO carry no SID ("Their 4648 records carry no SID at all on
+the measured host, so the name is the only signal left"). `sshd_<pid>` is the third member of that
+exact family — OpenSSH's own, externally documented naming convention for its per-session virtual
+accounts, the same "prefer the vendor's own convention" reasoning §2b asks for. Add one regex
+(`^sshd_\d+$`, case-insensitive) to the name-based branch of `Describe`.
+
+**What must survive:** the 4 genuine `4624` type-2 interactive logons (Priyanshu at the console) and
+2 `4647` logoffs stay visible — they carry no `sshd_` target name and are untouched by this change.
+Any FAILED logon (`audit_result = "Audit Failure"`) is never classified regardless of account, per the
+existing `PrincipalNoiseReason` guard — unaffected by this fix, verified by reading the guard, not
+just by this sweep (this host has no failed sshd 4648s to test against).
+
+**Before/after:** 528 → 20 visible.
+
+### 7.4 (D) NTFS `$MFT` (Deleted) — 27 visible, not 4,496
+
+As corrected above, `UserDeletionScope` already carries this from 4,496 to 27 visible (4,463 stamped
+`system-noise` via its `Verdict.Hide` path, 6 via the ordinary `system-churn` temp-directory rule).
+Spot-checking the hidden 4,463: 4,459 are UNLOCATED, and of those, every one carrying a non-executable,
+non-document extension (`.xml`, `.json`, `.js`, `.svg`, `.inf`, `.cab`, `.ttf`, `.cti`, `.yaml`,
+`.html` — 894 `.exe` and 338 `.sys` too) is present specifically because it still carries recoverable
+bytes (`resident_content_base64` or `content_clusters`) and got ROUTED from `Drop` to `Hide` by the
+code at `MftDeletedCollector.cs:251` rather than actually dropped — confirming the "route, don't drop"
+comment there is not just a comment; nothing addressable is destroyed.
+
+**The real gap: 14 of the 27 visible rows are `AppData\Local\Microsoft` noise that leaked past
+`UserDeletionScope` entirely.** `IsPackageState` only recognizes the `AppData\Local\Packages` tree;
+these 14 sit in sibling Microsoft-owned AppData trees `UserDeletionScope` never checks, and none of
+its other rules (`CacheBlobName`, `RuntimeScratchName`, `StockFrameworkName`, `VendorTextFiles`) match
+their shapes either:
+
+- 9 `TokenBroker\Cache\*.tbres` (Windows account-broker cache, two names duplicated: the same file
+  deleted-and-recreated)
+- 3 Edge (`Cache\No_Vary_Search\journal.baj`, `User Data\lockfile`)
+- 1 OneDrive setup log (`OneDrive\setup\logs\Update_...log`)
+
+**Mechanism: CLASSIFY-AND-HIDE, reusing the mechanism already built for the OTHER two NTFS walks —
+not `UserDeletionScope`'s C#.** `noise-rules.json` already carries `appstate-local-microsoft-timeline`
+and `appstate-local-microsoft-usnjrnl` for exactly this path shape
+(`src/ForenSight.Modules/Resources/noise-rules.json:74`), each `"sub"`-scoped so it cannot reach the
+browser/shell-history modules that legitimately read the same directory. `NTFS $MFT (Deleted)` facts
+carry a `path` field too (`PathFields` in `NoiseClassifier.cs` already includes it), so the fix is two
+more sub-scoped rule entries (`appstate-local-microsoft-mftdeleted`, `appstate-local-google-mftdeleted`)
+pointed at `"NTFS $MFT (Deleted)"` — no new C#, no touch to `UserDeletionScope` at all.
+
+**What must survive, and does today:** `Users\Priyanshu\Desktop\file8.txt`/`file9.txt`/`file10.txt`
+(the genuinely-deleted user documents) sit in the SAME 27-row visible set and are untouched by this
+glob (they are under `Desktop`, not `AppData`). The 7 unlocated `.txt`/`.cmd` rows of uncertain
+provenance (`credits.txt`, `hpatchmonTask.cmd`, etc.) are left alone — matching the existing accepted
+tradeoff that an unlocated document extension is kept because there is no path to disambiguate it, the
+same call already made and documented for `.txt`/`.cmd` generally.
+
+**Before/after:** 27 → 13 visible.
+
+### 7.5 (E) The Lab-tier volume modules
+
+Each asked its own §2b question — what would an investigator actually use from *this* artifact.
+
+**Shimcache (427 visible) and Amcache (410 visible).** Both list *every* AppCompatCache/Amcache
+entry Windows itself cached, with no filtering at all — the same "list what the OS shipped" failure
+CLAUDE.md names for Linux's installed-applications folder, and directly named in CLAUDE.md's own §1:
+"Amcache/Shimcache (filtered to non-standard/user binaries)."
+
+Measured, once the `path` field is normalized and grouped by the SAME stock-directory fragments
+`SystemPathExclusions.WindowsFragments` already enumerates (`src/ForenSight.Modules/common/
+SystemPathExclusions.cs:39` — `system32`, `syswow64`, `windowsapps`, `microsoft.net`, `systemapps`,
+`uus`, plus `ProgramData\Microsoft`):
+
+| | Visible | Stock-path (proposed classify) | Genuinely informative |
+|---|---:|---:|---:|
+| Shimcache | 427 | 176 | 57, **plus 194 unparsed (§7.6 defect)** |
+| Amcache | 410 | 255 | 155 |
+
+**Mechanism: CLASSIFY-AND-HIDE, not hard-exclude, and NOT `SystemPathExclusions.IsStockSystemPath`
+itself** — that function is wired for hard-exclude content sweeps the operator can re-target with
+`--target`, and Shimcache/Amcache have no such re-targeting concept. This is execution evidence: a
+LOLBin (`powershell.exe`, `mshta.exe`, `certutil.exe`) run from `System32` is exactly what an
+attacker-abuse hunt lives on, so hard-exclude is wrong here — the same reasoning that already keeps
+`Windows\INF` and Defender's `\Scans` in scope elsewhere in this document. Both facts carry a `path`
+field, so this is two new sub-scoped `noise-rules.json` entries (`"sub": "Shimcache"` /
+`"sub": "Amcache"`) reusing `WindowsFragments`' fragment list as the glob source — no new C#.
+
+**What must survive:** `Program Files (x86)\Microsoft` (21 Shimcache / 115 Amcache — real,
+launchable, possibly-used software, the same §2b call as §7.2) is deliberately excluded from the
+glob; `Users\Priyanshu` (13/16 — actual user-run executables); the one seeded `Program Files\Seed
+App` row (Amcache) that stands in for "a suspect installed something"; VMware/Defender's own
+binaries.
+
+**Prefetch (358 visible, 0 hidden): reasoned about, NO CHANGE.** Each `.pf` file is naturally one row
+per distinct executed program (Windows itself caps the count near ~1,024 and self-manages eviction —
+there is no inflation to correct), and `PrefetchCollector` already computes `non_system_files_count`/
+`non_system_files_sample` through the shared `SystemPathExclusions` exclusion set
+(`src/ForenSight.Modules/windows/PrefetchCollector.cs:101`) — the exact filtered-referenced-files
+intelligence CLAUDE.md asks for is already there. Clean; moved on.
+
+**Log Integrity (188 visible, 0 hidden): reasoned about, NO CHANGE.** One row per `.evtx` channel
+file, carrying chunk counts / CRC validity / dirty flags / malformed-span counts — chain-of-custody
+documentation proving the parse was sound, not a signal about user intent. Its entire evidentiary
+value is being EXHAUSTIVE (every channel, parsed-or-not, accounted for); hiding any of it would
+undermine the one thing this artifact exists to prove. Clean; moved on.
+
+**Scheduled Tasks (238 visible, 0 hidden).** **231 (233 counted precisely by task-name prefix) of 238
+tasks sit under `\Microsoft\...`** — Task Scheduler's own reserved namespace for Windows' built-in
+maintenance tasks, the same "distro-shipped, not user-installed" shape the Linux Installed
+Applications rewrite already solved, transplanted onto Windows' task-path convention (a native,
+OS-maintained signal, not a hand-built name list — the §2b standard).
+
+Of those 233, `signature_status` (already computed per task by `AuthenticodeVerifier`,
+`src/ForenSight.Modules/windows/ScheduledTasksCollector.cs:156`) is `Trusted` for 90, `NotApplicable`
+(no `Exec` action to check — a COM-handler-only maintenance task) for 142, and `Unreadable` for 1.
+**Critically, `risk_indicator` (the masquerading signal, same file, line 178) is already non-null on
+4 of the 90 `Trusted` rows** — a genuinely Microsoft-signed binary invoked from a user-writable
+location, which is exactly what masquerading looks like even with a valid signature. Excluding
+those 4 by signature status alone would have wrongly hidden the one thing this collector already
+flags as suspicious.
+
+**Mechanism: CLASSIFY-AND-HIDE.** A new `NoiseClassifier` method (the same shape as
+`PrincipalNoiseReason`/`EngineLifecycleNoiseReason` — a `Fact`-field check, not a path glob, since the
+rule depends on `task_name` prefix AND `signature_status` AND the ABSENCE of `risk_indicator`
+together): hide a `\Microsoft\...` task when `signature_status` is `Trusted` or `NotApplicable` AND
+`risk_indicator` is null. That is 232 of the 233 `\Microsoft` tasks (excluding the 4 flagged and the 1
+`Unreadable`), 228 once the 4 masquerading candidates are held back.
+
+**What must survive:** the 1 `Unreadable`-signature `\Microsoft` task; the 4 `\Microsoft` tasks
+already flagged `risk_indicator`; all 5 non-`\Microsoft` tasks (2 seeded test fixtures, 3 real
+OneDrive tasks — user-installed software's own scheduling, correctly kept).
+
+**Before/after:** 238 → 10 visible.
+
+**Persistence (Live Snapshot) (587 visible, 0 hidden).** **581 of 587 rows are `type: Service`**; only
+6 are `Registry Run Key` (the classically high-signal autostart entries). Grouping the 581 services by
+resolved binary directory: 189 + 129 + 81 + 14 = 413 sit in `C:\WINDOWS\system32` /
+`\SystemRoot\System32` (case variants of the same path), a further ~15 in `DriverStore`/
+`drivers\*.sys`/`drivers\wd` — this is, plainly, **the entire stock Windows service list**, the exact
+"every service is technically persistence" version of the Linux canonical failure.
+
+The collector, unasked, **already computes the exact discriminator needed**:
+`binary_path_outside_system_dirs` (`true`/`false`) is present on every `Service` row today. Measured:
+**577 of 581 are `False`; only 4 are `True`.** Reading those 4: three are Windows Defender's own
+platform executables (`ProgramData\Microsoft\Windows Defender\Platform\...\MpDefenderCoreService.exe`,
+`NisSrv.exe`, `MsMpEng.exe`) and the fourth is a seeded attack simulation —
+`SeedOutsideSvc → C:\Users\Public\svchost-update.exe`, a service masquerading as `svchost` from a
+world-writable directory. This is precisely the row a location-based rule must never eat, and it
+survives automatically because the field this rule keys on is already `True` for it.
+
+**Mechanism: CLASSIFY-AND-HIDE, zero new parsing.** A new `NoiseClassifier` method reading the
+already-collected `binary_path_outside_system_dirs` field directly: hide a `Service`-type row when it
+is `False`. `Registry Run Key` rows are never touched by this rule at all — they are a different
+`type` value and the rule only matches `type == "Service"`.
+
+**What must survive, and is verified by name:** all 6 `Registry Run Key` rows, including the two
+seeded malicious ones (`SeedMachineTask → C:\Users\Public\svchost-update.exe`, `SeedUpdater →
+C:\Users\...\AppData\Local\Temp\svchost-helper.exe`) and the legitimate `OneDrive` and
+`MicrosoftEdgeAutoLaunch` entries; the 4 `binary_path_outside_system_dirs = True` services (3
+Defender, 1 seeded attack).
+
+**Before/after:** 587 → 10 visible.
+
+### 7.6 Found while measuring — defects, not noise
+
+**1. Logon Events: a real classification bug, covered in full in §7.3.** `WindowsPrincipals.Describe`
+has a name-based fallback for exactly two account families (`DWM-`/`UMFD-`) because their 4648 records
+carry no SID, but is missing the third member of that same family — OpenSSH's `sshd_<pid>` — so 508
+of 528 visible Logon Events rows report a machine authenticating to itself as if a person logged on
+508 times. This is not a missing noise rule; it is the SAME already-approved classify-and-hide
+mechanism failing to fire because of an incomplete name match, on data this codebase's own comments
+already anticipated ("the name is the only signal left").
+
+**2. Shimcache: 194 of 427 visible rows (45%) carry a raw, unparsed, tab-separated byte blob in the
+`path` field instead of a resolved path** — e.g.
+`0000000c\t00130a3180fd0000\t0000000000000000\taa64\tMicrosoft.MicrosoftOfficeHub\t8wekyb3d8bbwe\t`.
+This is `ShimcacheParser` (`src/ForenSight.Modules/windows/ShimcacheParser.cs`) emitting an entry
+shape it does not fully decode — almost certainly a newer MSIX/package-identity AppCompatCache record
+format distinct from the plain-path entries the parser was built against — and letting the
+undecoded bytes stand in for `path` rather than reporting `path = null` with a disclosed reason, which
+is what every other collector in this codebase does with a shape it cannot decode (the NTFS sparse-run
+sentinel fix in `MftDeletedCollector` is the precedent: "same class of defect... an internal marker
+escaping into a column an examiner acts on"). **Not proposed as a noise rule** — classifying it as
+noise would hide a parser defect rather than surface it. This needs its own investigation (what
+AppCompatCache entry shape this is, whether Windows 10 vs 11 changed the record layout Mandiant/EZ
+documented) before anything is done to it; flagged here so it is not silently swept behind the toggle
+by a future rule that matches on "path contains a tab."
+
+**3. Not a defect, verified clean:** `MftDeletedCollector`'s `Drop`-with-addressable-content routing
+(`MftDeletedCollector.cs:251`) was checked directly against the 4,459 unlocated hidden rows in §7.4 —
+every non-document, non-executable extension present there (`.xml`/`.json`/`.js`/`.svg`/etc.) carries
+either `resident_content_base64` or `content_clusters`, confirming the "route, don't drop" comment is
+enforced in practice, not just asserted in a comment.
+
+### 7.7 Build order, steps 12–18
+
+Ordered by measured win per unit of risk — bugfixes and already-computed-field reuse first (near-zero
+risk of eating evidence, since the discriminating signal already exists and was checked against real
+seeded-attack rows), broad path-glob additions last. Each step is independently buildable and
+verifiable on the real host per `CLAUDE.md`'s gate; none needs a Gateway Review (all are filtering/
+classification changes to modules whose gateways are already approved).
+
+| Step | Targets | Change | Where | Measured win |
+|---|---|---|---|---|
+| 12 | Logon Events (§7.3) | **BUILT 2026-09-06.** `sshd_<pid>` added to `WindowsPrincipals`' name-based branch, and that whole branch now fires ONLY when the record carries no SID — otherwise an attacker who names a real local account `sshd_666` would have named themselves into the hidden set | `WindowsPrincipals.cs` | 528 → 20 visible |
+| 13 | Persistence (§7.5) | New `NoiseClassifier` method: hide `Service` rows where `binary_path_outside_system_dirs == "False"` | `NoiseClassifier.cs` (new method) | 587 → 10 visible |
+| 14 | Scheduled Tasks (§7.5) | New `NoiseClassifier` method: hide `\Microsoft\` tasks with `signature_status` Trusted/NotApplicable AND no `risk_indicator` | `NoiseClassifier.cs` (new method) | 238 → 10 visible |
+| 15 | Shimcache, Amcache (§7.5) | Two new sub-scoped `noise-rules.json` entries reusing `SystemPathExclusions.WindowsFragments`' path list | `noise-rules.json` (data only) | 427→251 (+194 unaddressed defect), 410→155 |
+| 16 | `$UsnJrnl`, Timeline (§7.1, §7.2) | Extend `ComponentDatabaseCab` to `.xml`; new bare-ISO-639-1-code regex in `LanguageTagName`; extend `AssetExtensions` with 9 vendor-payload extensions | `MetadataNoiseRules.cs` (regex/set edits) | UsnJrnl −685 (hard-exclude), Timeline −170 (hard-exclude) |
+| 17 | `$UsnJrnl`, Timeline (§7.1, §7.2) | Sub-scoped `noise-rules.json` entries for `Windows\Prefetch`, `Windows\System32\Tasks`, `Windows\appcompat`, `ProgramData\Microsoft\Search`(+`EdgeUpdate`), `CloudStore` | `noise-rules.json` (data only) | UsnJrnl −344, Timeline −629 |
+| 18 | `$UsnJrnl`/Timeline (self+vendor), `$MFT` (Deleted) (§7.1, §7.2, §7.4) | Extend `ServicingArtifactFilter.IsOwnArtifact` with `triage.exe`; extend `NtfsCollectionScope.VendorPayloadTrees` with `$WinREAgent`, `System Volume Information`; extend `Users\Default` as a new classify glob; two new sub-scoped app-state rules for `$MFT` (Deleted) | `ServicingArtifactFilter.cs`, `NtfsCollectionScope.cs`, `noise-rules.json` | UsnJrnl −17, Timeline −52, MFT Deleted −14 |
+
+### 7.8 Projected totals
+
+Summed across the ten artifacts measured in this section, current visible total **6,469**:
+
+| | A `$UsnJrnl` | B Timeline | C Logon | D MFT Del. | E (6 modules) | **Total** |
+|---|---:|---:|---:|---:|---:|---:|
+| Before | 1,724 | 1,982 | 528 | 27 | 2,208 | **6,469** |
+| After | 583 | 1,131 | 20 | 13 | 972 | **2,719** |
+
+**Visible rows fall ~58%, from 6,469 to about 2,719.** Of the reduction, **884 rows are HARD-EXCLUDE**
+(CompDB `.xml` 360, bare language codes 325, `triage.exe` 17, Timeline asset extensions 170,
+`$WinREAgent`/SVI 12 — `facts.json`'s total drops from 26,087 to roughly 25,203) and the remaining
+**~2,866 are CLASSIFY-AND-HIDE** (stay in `facts.json` in full, one click away in the report) plus the
+508-row Logon Events figure, which is a bugfix to an existing classify mechanism rather than a new
+rule at all. No proposal in this section drops a record on the strength of an unresolved path, and
+every hard-exclude here extends a mechanism CLAUDE.md's Forensic Relevance Standard or an earlier step
+in this document already approved — none introduces a new philosophical category.
+
+**The three riskiest proposals, for a human to check first, ranked by how plausible it is that a real
+row of evidence gets eaten:**
+
+1. **Step 13, Persistence `binary_path_outside_system_dirs == False`.** The single biggest cut (577
+   of 587 rows) resting on one boolean field this review did not itself re-derive from first
+   principles — it trusts a value `PersistenceCollector` already computes. If that field's own logic
+   has an edge case (a service whose binary path resolves oddly, a UNC path, a path with mixed
+   separators), a real malicious service could silently read as `False` and disappear from view. The
+   4-row sample checked here (3 Defender + 1 seeded attack) is reassuring but small; worth tracing
+   `binary_path_outside_system_dirs`'s own implementation before this ships.
+2. **Step 14, Scheduled Tasks `\Microsoft\` + signature.** Two independent conditions have to both
+   hold for a masquerading task to stay visible (`risk_indicator` non-null) — if `AuthenticodeVerifier`
+   ever fails to flag a masquerading binary sitting at a *stock-looking but not identical* path (a
+   typo-squatted `\Microsoft\Windows\` sibling folder, say), this rule would hide it purely on the path
+   prefix matching. The task-name check is a plain string prefix, not a verified namespace ownership
+   check.
+3. **Step 16/17's `noise-rules.json` glob additions (CloudStore, Search, EdgeUpdate, Prefetch/Tasks/
+   appcompat duplication).** Individually well-scoped and `"sub"`-restricted, but this step adds six-
+   plus new path-glob rules in one pass across three different sub-artifacts. The failure mode is not
+   any single rule being wrong — each was checked against a real seeded fixture set — but the
+   cumulative surface: a future path shape nobody has seeded yet (a user file that happens to land
+   inside `AppData\Local\Microsoft\...` some other way) is exactly the kind of thing this whole
+   document's §2a exists to keep reversible. All of them are classify, not exclude, which is the
+   safety margin — but that margin depends on the report's toggle actually being checked by whoever
+   reviews the case.

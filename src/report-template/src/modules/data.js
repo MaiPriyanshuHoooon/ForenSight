@@ -180,6 +180,29 @@ function parentDirectoryOf(value) {
   return value.slice(0, cut);
 }
 
+/** The FILE TYPE a row is about, taken from whichever of `file_name`/`path` the fact carries.
+ *
+ * Asked for by an operator working the deleted-files table: the first cut an examiner makes on a
+ * recovered-file list is "show me the documents" or "show me the executables", and nothing in the
+ * table offered it. `file_name` cannot be a facet on its own (85 distinct extensions across 4,496
+ * deleted records, but thousands of distinct NAMES), and the `(directory)` facet below only rescues
+ * columns that are unique per row — so this one had to be derived explicitly.
+ *
+ * Lower-cased, and only from a real extension: a leading dot ('.bashrc' is a name, not a type) and a
+ * segment longer than 12 characters or containing a separator are both rejected, so a dotted folder
+ * name in a path cannot masquerade as a file type. */
+function fileExtensionOf(fact) {
+  const raw = fact.Fields?.file_name ?? fact.Fields?.path ?? fact.Fields?.original_path;
+  if (typeof raw !== "string" || raw.length < 3) return null;
+  const cut = Math.max(raw.lastIndexOf("/"), raw.lastIndexOf("\\"));
+  const name = cut >= 0 ? raw.slice(cut + 1) : raw;
+  const dot = name.lastIndexOf(".");
+  if (dot < 1 || dot === name.length - 1) return null;
+  const ext = name.slice(dot + 1);
+  if (ext.length > 12 || /[\\/\s]/.test(ext)) return null;
+  return "." + ext.toLowerCase();
+}
+
 /** Tallies one accessor over `facts`, returning null unless the result is a usable facet. */
 function tally(facts, valueOf, ceiling) {
   const counts = new Map();
@@ -195,6 +218,17 @@ function tally(facts, valueOf, ceiling) {
 
 export function qualifyingCategoricalFields(facts, max = Infinity) {
   const out = [];
+  // File type leads, ahead of every named high-value field, because on any table that lists files it
+  // is the first cut an examiner makes. Top-N by count when there are more types than chips fit —
+  // the same treatment `directory` already gets, and the chip row states what it is not showing.
+  const byExtension = tally(facts, fileExtensionOf, HIGH_VALUE_FIELD_MAX_DISTINCT);
+  if (byExtension.counts.size >= 2 && byExtension.counts.size < byExtension.nonEmpty) {
+    const sorted = [...byExtension.counts.entries()].sort((a, b) => b[1] - a[1]);
+    out.push(byExtension.counts.size <= HIGH_VALUE_FIELD_MAX_DISTINCT
+      ? { field: "file_name", label: "file type", readValue: fileExtensionOf, counts: sorted }
+      : { field: "file_name", label: "file type", readValue: fileExtensionOf,
+          counts: sorted.slice(0, TOP_VALUE_CHIPS), omitted: byExtension.counts.size - TOP_VALUE_CHIPS });
+  }
   // Named high-value fields are offered first, ahead of whatever generically qualifies, so a scan
   // whose facts happen to carry some other low-cardinality column cannot crowd out the field the
   // investigator came to filter by.
