@@ -774,3 +774,60 @@ and visible on the first real report an operator read.
       at all. Awaiting an operator decision; it is one character either way.
 - [x] Suite green: 2,341 → 2,397 (28 new tests in `PhoneGroupingAndPrincipalTests`, every literal
       taken from this host's own report).
+
+---
+
+## noise-12to18 — system-noise filtering steps 12-18, verified 6 Sep
+
+`full-forensic-sweep --lab` → `vm-results/windows/verify/full-forensic-sweep-20260906T011724Z`.
+**24,566 facts / 6,091 visible rows**, against 25,697 / 9,277 on the sweep before it (kept as
+`vm-results/windows/baseline-20260906T002414Z`). Across the whole Windows programme the report an
+examiner reads has gone **22,376 → 6,091 visible rows** while `facts.json` still carries 24,566.
+
+| Artifact | Before (visible) | After (visible) |
+|---|---:|---:|
+| File Activity Timeline | 1,982 | **1,146** |
+| NTFS `$UsnJrnl` | 1,862 | **769** |
+| Persistence (Live Snapshot) | 587 | **10** |
+| Shimcache | 427 | **254** |
+| Amcache | 410 | **163** |
+| Scheduled Tasks | 238 | **12** |
+| NTFS `$MFT` (Deleted) | 28 | **13** |
+
+- [x] **Every projected figure landed on the real host.** New noise classes: `stock-service-binary`
+      577, `stock-scheduled-task` 226, on top of the existing five.
+- [x] **THE SURVIVAL GATE — nothing that matters was eaten.** The 10 Persistence rows still visible
+      are exactly the ones that should be: BOTH seeded `C:\Users\Public\svchost-update.exe` rows, the
+      seeded `AppData\Local\Temp\svchost-helper.exe`, the three Defender platform binaries, VMware
+      Tools, OneDrive, Edge and SecurityHealthSystray. The 12 visible Scheduled Tasks include both
+      seeded tasks (`\ForenSightSeedLogon`, `\ForenSightSeedTask`) and the four Defender tasks.
+      `evidence2` 103 visible facts, `kyc-pack` 62, crypto wallet 113, qBittorrent 22, Tor 4,004.
+- [x] **User documents: 48 timeline paths before, 48 after, none lost.** 45 visible; the 3 classified
+      are `Users\Default\Documents\My {Music,Pictures,Videos}` — the OS profile TEMPLATE that is
+      copied to stamp out a new account and that nobody logs into. All 10 `$UsnJrnl` and all 3
+      `$MFT (Deleted)` user-document rows stay visible.
+- [x] **Phone hits 59 → 36, and all six distinct values are real:** `+91 98765 43210`,
+      `+91 91234 56780`, `+91 70123 45678`, `+1 (415) 555-0142`, `+1 415 555-0142`, `9876543210`.
+      Every 32-bit integer and HRESULT is gone. PII Hit 517 → 494.
+- [!] **Two of the plan's own proposals were WRONG and were corrected before being built**, which is
+      the reason the premise checks existed:
+      - Step 13 would have hidden 577 Persistence rows on `binary_path_outside_system_dirs == False`
+        alone. That field only tests the WHOLE `\Windows` / `\Program Files` trees, so a service
+        registered at `C:\Windows\Temp\evil.exe` reads `False` and would have been hidden with no
+        further check. Now ANDed with `AuthenticodeVerifier.LooksUserWritable` — the same location
+        test the masquerading signal already uses, not a second one invented for this.
+      - Step 14's `\Microsoft\` task check was a plain `StartsWith`, so `\Microsoft\Windows \Defender\evil`
+        (trailing space) and `\Microsoft\Windows\Defender\..\evil` both satisfied it. Now every path
+        segment is verified individually. Naive-prefix and segment-verified counts are identical (231),
+        so tightening it rejected nothing genuine.
+- [!] **Three proposals were DECLINED rather than built**, each after being tested against real data:
+      `.mof` (the WMI-persistence vector `MetadataNoiseRules`' own comment already refuses to treat as
+      noise) and `.dat` (the `wallet.dat` extension — hard-excluding it under AppData would make a
+      cryptocurrency wallet permanently invisible); and two drafts of a bare-language-code regex,
+      `[a-z]{2,3}` which matched the registry hives `SAM`/`BBI` and `[a-z]{2}` which matched the word
+      `go`. Replaced with a closed set of the 13 codes actually measured.
+- [!] **STILL OPEN — a parser defect, not noise.** 194 of Shimcache's rows carry a raw tab-separated
+      byte blob in `path` instead of a resolved path (an MSIX package-identity AppCompatCache record
+      shape `ShimcacheParser` does not decode). Deliberately NOT classified as noise: hiding it would
+      bury a decoding bug. Needs its own investigation.
+- [x] Suite green: 2,397 → **2,502**.
