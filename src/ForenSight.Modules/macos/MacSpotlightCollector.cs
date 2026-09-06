@@ -38,6 +38,72 @@ internal static class MacSpotlightCollector
     private const int MaxRecordsPerFile = 50_000; // report-size sanity cap, well under SpotlightStoreParser.DefaultMaxRecords
     private static readonly TimeSpan ParseBudget = TimeSpan.FromMinutes(2);
 
+    /// <summary>
+    /// §10.7: 25 keys dropped from <c>other_properties</c> — reasoned per-key (§2b), not a blanket
+    /// rule. Confirmed present with these EXACT names on the real baseline host (192.3MB across
+    /// this one column, 100,874 rows) before being named here.
+    ///  - The 16-key calendar-decomposition family: derived arithmetic on the ONE already-useful
+    ///    kMDItemContentCreationDate/kMDItemContentModificationDate timestamp (which are NOT in
+    ///    this set — only their decompositions are), kept by Spotlight for its own internal
+    ///    search-ranking buckets. Answers no triage question a decoded date doesn't already answer.
+    ///  - kMDItemContentCreationDate_Ranking / kMDItemInterestingDate_Ranking: Spotlight relevance-
+    ///    ranking internals.
+    ///  - _kMDItemCreatorCode / _kMDItemTypeCode: 99.9% constant "0" — legacy Classic Mac OS
+    ///    four-char codes; the small nonzero tail needs an OSType lookup table this round doesn't
+    ///    build (§10.12, declined).
+    ///  - _kMDItemDisplayNameWithExtensions: redundant with the already-promoted file_name.
+    ///  - _kMDItemIsExtensionHidden: 99.94% constant "0".
+    ///  - _kMDItemPrescanCandidate / _kMDItemNodeCount / kMDItemDocumentIdentifier: internal indexer
+    ///    bookkeeping.
+    /// Dropping only removes a DISPLAY fact — the underlying bytes are still on disk and still
+    /// re-parsed on the next scan (Windows Podman-image-baseline precedent, §8.4).
+    /// </summary>
+    private static readonly HashSet<string> DroppedOtherPropertyKeys = new(StringComparer.Ordinal)
+    {
+        "_kMDItemContentCreationDateDay", "_kMDItemContentCreationDateHour", "_kMDItemContentCreationDateMonth",
+        "_kMDItemContentCreationDateWeekOfMonth", "_kMDItemContentCreationDateWeekOfYear",
+        "_kMDItemContentCreationDateWeekday", "_kMDItemContentCreationDateWeekdayOrdinal",
+        "_kMDItemContentCreationDateYear",
+        "_kMDItemContentModificationDateDay", "_kMDItemContentModificationDateHour",
+        "_kMDItemContentModificationDateMonth", "_kMDItemContentModificationDateWeekOfMonth",
+        "_kMDItemContentModificationDateWeekOfYear", "_kMDItemContentModificationDateWeekday",
+        "_kMDItemContentModificationDateWeekdayOrdinal", "_kMDItemContentModificationDateYear",
+        "kMDItemContentCreationDate_Ranking", "kMDItemInterestingDate_Ranking",
+        "_kMDItemCreatorCode", "_kMDItemTypeCode",
+        "_kMDItemDisplayNameWithExtensions",
+        "_kMDItemIsExtensionHidden",
+        "_kMDItemPrescanCandidate", "_kMDItemNodeCount", "kMDItemDocumentIdentifier",
+    };
+
+    /// <summary>§10.7: decodes a handful of UNIVERSAL, host-independent POSIX/macOS uid conventions
+    /// — never a guessed username. uid 0 is root on every Unix; uid 99 is the fixed "nobody" account;
+    /// UID 501+ is the documented Apple convention for the first human-created account on a Mac
+    /// (System Settings has assigned new local users starting at 501 since early Mac OS X). Anything
+    /// else (the low system/daemon range) is left undescribed — this pass has no confident mapping
+    /// for it, and inventing one would be exactly the "guess dressed as a fact" this codebase's own
+    /// gate exists to prevent.</summary>
+    internal static string? DescribeOwnerUid(string? rawUid) =>
+        rawUid switch
+        {
+            "0" => "root (system)",
+            "99" => "nobody (no owner)",
+            _ when int.TryParse(rawUid, out var uid) && uid >= 500 =>
+                "non-system user account (macOS assigns UID 501+ to human-created accounts, by convention)",
+            _ => null,
+        };
+
+    /// <summary>§10.7: Finder's documented label-index enum (0 = none, 1-7 = a fixed color order) —
+    /// the same convention AppleScript's own "label index" and Finder's Info panel both use. Returns
+    /// null — undecoded, not guessed — for anything outside 0-7 (see the CAUTION at this method's
+    /// one call site: the baseline host's only two nonzero values are out of this range).</summary>
+    internal static string? DecodeFinderLabel(string? raw) =>
+        raw switch
+        {
+            "0" => "None", "1" => "Gray", "2" => "Green", "3" => "Purple", "4" => "Blue",
+            "5" => "Yellow", "6" => "Red", "7" => "Orange",
+            _ => null,
+        };
+
     public static Task<IReadOnlyList<Fact>> Collect(string moduleId, CollectionContext context)
     {
         if (context.HostOs != HostOs.MacOS)
@@ -316,6 +382,30 @@ internal static class MacSpotlightCollector
                     "performed the download, and the store is a cache whose entries are evicted over time.";
             }
 
+            // §10.7: promoted out of other_properties — a plainer Finder-facing signal than the raw
+            // UTI (kind), and genuine "User Context" per §4B that instantly separates the human
+            // account's own files from system/container noise (owner_uid/owner_gid).
+            if (canonical.Properties.TryGetValue("kMDItemKind", out var kind))
+                fields["kind"] = kind;
+            if (canonical.Properties.TryGetValue("_kMDItemOwnerUserID", out var ownerUid))
+            {
+                fields["owner_uid"] = ownerUid;
+                fields["owner_uid_note"] = DescribeOwnerUid(ownerUid);
+            }
+            if (canonical.Properties.TryGetValue("_kMDItemOwnerGroupID", out var ownerGid))
+                fields["owner_gid"] = ownerGid;
+            // §10.7 CAUTION: promote the field so a genuine label is visible when the value IS in
+            // the documented 0-7 range, but do NOT trust the two anomalous non-zero values measured
+            // on the baseline host ("222545473", not a valid Finder label index) as a real color —
+            // the same undecoded-bitfield posture kMDItemWhereFroms's own class doc already
+            // discloses. The raw value is always kept even when undecoded.
+            if (canonical.Properties.TryGetValue("_kMDItemFinderLabel", out var finderLabelRaw))
+            {
+                fields["finder_label_raw"] = finderLabelRaw;
+                fields["finder_label"] = DecodeFinderLabel(finderLabelRaw) ??
+                    "Unrecognised value — not in Finder's documented 0-7 label range; reported raw, not interpreted";
+            }
+
             if (byItem.ContainsKey(itemId))
             {
                 var (path2, complete) = BuildItemPath(itemId, byItem);
@@ -355,7 +445,9 @@ internal static class MacSpotlightCollector
             }
 
             var otherProps = canonical.Properties
-                .Where(kv => kv.Key is not ("_kMDItemFileName" or "kMDItemContentType" or "kMDItemWhereFroms"))
+                .Where(kv => kv.Key is not ("_kMDItemFileName" or "kMDItemContentType" or "kMDItemWhereFroms"
+                    or "kMDItemKind" or "_kMDItemOwnerUserID" or "_kMDItemOwnerGroupID" or "_kMDItemFinderLabel")
+                    && !DroppedOtherPropertyKeys.Contains(kv.Key))
                 .Select(kv => $"{kv.Key}={kv.Value}");
             var otherJoined = string.Join(" | ", otherProps);
             if (otherJoined.Length > 0) fields["other_properties"] = otherJoined;

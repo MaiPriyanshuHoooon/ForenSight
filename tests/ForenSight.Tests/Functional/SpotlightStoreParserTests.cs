@@ -621,6 +621,109 @@ public sealed class MacSpotlightCollectorTests
         Assert.Equal("14740", f.Fields["parent_id"]);
     }
 
+    // ---- §10.7: other_properties promote (4 keys) / drop (25 keys) --------------------------------
+
+    [Fact]
+    public void MergeGenerationsIntoFacts_promotes_kind_owner_and_finder_label_out_of_other_properties()
+    {
+        var record = MakeRecord(0x600, 0,
+            ("_kMDItemFileName", "x"),
+            ("kMDItemKind", "com.apple.xcode.docset"),
+            ("_kMDItemOwnerUserID", "501"),
+            ("_kMDItemOwnerGroupID", "20"),
+            ("_kMDItemFinderLabel", "2"));
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            ("store.db", new[] { record }),
+        };
+
+        var facts = MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/", "/store", generations);
+
+        var f = Assert.Single(facts);
+        Assert.Equal("com.apple.xcode.docset", f.Fields["kind"]);
+        Assert.Equal("501", f.Fields["owner_uid"]);
+        Assert.Equal("non-system user account (macOS assigns UID 501+ to human-created accounts, by convention)", f.Fields["owner_uid_note"]);
+        Assert.Equal("20", f.Fields["owner_gid"]);
+        Assert.Equal("2", f.Fields["finder_label_raw"]);
+        Assert.Equal("Green", f.Fields["finder_label"]);
+        // None of the 4 promoted keys leak into other_properties in their raw kMDItem* form.
+        Assert.False(f.Fields.ContainsKey("other_properties") && f.Fields["other_properties"]!.Contains("kMDItemKind"));
+    }
+
+    [Fact]
+    public void MergeGenerationsIntoFacts_leaves_an_out_of_range_finder_label_undecoded_but_keeps_the_raw_value()
+    {
+        // §10.7 CAUTION: the baseline host's only two nonzero Finder-label values ("222545473") are
+        // not in Finder's documented 0-7 range — must not be interpreted as a real color.
+        var record = MakeRecord(0x700, 0, ("_kMDItemFileName", "x"), ("_kMDItemFinderLabel", "222545473"));
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            ("store.db", new[] { record }),
+        };
+
+        var facts = MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/", "/store", generations);
+
+        var f = Assert.Single(facts);
+        Assert.Equal("222545473", f.Fields["finder_label_raw"]);
+        Assert.Contains("Unrecognised value", f.Fields["finder_label"]);
+    }
+
+    [Fact]
+    public void MergeGenerationsIntoFacts_drops_the_25_named_low_value_keys_from_other_properties()
+    {
+        var props = new (string, string)[]
+        {
+            ("_kMDItemFileName", "x"),
+            ("_kMDItemContentCreationDateDay", "1"), ("_kMDItemContentCreationDateHour", "2"),
+            ("_kMDItemContentCreationDateMonth", "3"), ("_kMDItemContentCreationDateWeekOfMonth", "4"),
+            ("_kMDItemContentCreationDateWeekOfYear", "5"), ("_kMDItemContentCreationDateWeekday", "6"),
+            ("_kMDItemContentCreationDateWeekdayOrdinal", "7"), ("_kMDItemContentCreationDateYear", "8"),
+            ("_kMDItemContentModificationDateDay", "1"), ("_kMDItemContentModificationDateHour", "2"),
+            ("_kMDItemContentModificationDateMonth", "3"), ("_kMDItemContentModificationDateWeekOfMonth", "4"),
+            ("_kMDItemContentModificationDateWeekOfYear", "5"), ("_kMDItemContentModificationDateWeekday", "6"),
+            ("_kMDItemContentModificationDateWeekdayOrdinal", "7"), ("_kMDItemContentModificationDateYear", "8"),
+            ("kMDItemContentCreationDate_Ranking", "9"), ("kMDItemInterestingDate_Ranking", "9"),
+            ("_kMDItemCreatorCode", "0"), ("_kMDItemTypeCode", "0"),
+            ("_kMDItemDisplayNameWithExtensions", "x.txt"),
+            ("_kMDItemIsExtensionHidden", "0"),
+            ("_kMDItemPrescanCandidate", "1"), ("_kMDItemNodeCount", "1"), ("kMDItemDocumentIdentifier", "1"),
+            // Survivor: the base timestamp itself (NOT in the dropped set — only its decompositions are).
+            ("kMDItemContentCreationDate", "2026-01-01T00:00:00Z"),
+        };
+        var record = MakeRecord(0x800, 0, props);
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            ("store.db", new[] { record }),
+        };
+
+        var facts = MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/", "/store", generations);
+
+        var f = Assert.Single(facts);
+        var other = f.Fields.GetValueOrDefault("other_properties") ?? "";
+        Assert.Contains("kMDItemContentCreationDate=", other); // the base timestamp survives
+        foreach (var (key, _) in props)
+            if (key is not ("_kMDItemFileName" or "kMDItemContentCreationDate"))
+                Assert.DoesNotContain(key + "=", other);
+    }
+
+    [Theory]
+    [InlineData("0", "root (system)")]
+    [InlineData("99", "nobody (no owner)")]
+    [InlineData("501", "non-system user account (macOS assigns UID 501+ to human-created accounts, by convention)")]
+    [InlineData("41999", "non-system user account (macOS assigns UID 501+ to human-created accounts, by convention)")]
+    [InlineData("33", null)] // low system/daemon range — no confident mapping, left undescribed
+    public void DescribeOwnerUid_decodes_only_universal_conventions(string uid, string? expected) =>
+        Assert.Equal(expected, MacSpotlightCollector.DescribeOwnerUid(uid));
+
+    [Theory]
+    [InlineData("0", "None")]
+    [InlineData("2", "Green")]
+    [InlineData("7", "Orange")]
+    [InlineData("8", null)]
+    [InlineData("222545473", null)]
+    public void DecodeFinderLabel_decodes_only_the_documented_0_to_7_range(string raw, string? expected) =>
+        Assert.Equal(expected, MacSpotlightCollector.DecodeFinderLabel(raw));
+
     [Fact]
     public void MergeGenerationsIntoFacts_drops_a_zero_property_record_same_as_before_the_merge()
     {
