@@ -136,8 +136,11 @@ public static class AuthenticodeVerifier
 
     /// <summary>Whether the path sits somewhere an unprivileged user can write. Matched against the
     /// host's own resolved folders rather than hardcoded strings, so it holds on a machine whose
-    /// Windows or profile root is not in the usual place.</summary>
-    private static bool LooksUserWritable(string path)
+    /// Windows or profile root is not in the usual place. Internal (not private): step 13 of
+    /// docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7 reuses this exact test for
+    /// <c>NoiseClassifier.PersistenceServiceNoiseReason</c> rather than inventing a second
+    /// user-writable-location check.</summary>
+    internal static bool LooksUserWritable(string path)
     {
         foreach (var folder in new[]
                  {
@@ -152,8 +155,15 @@ public static class AuthenticodeVerifier
         }
         // The profile root of ANOTHER account, and the shared Public profile, are user-writable too but
         // are not reachable through this process's own special folders.
+        //
+        // \Windows\Tasks (the legacy Task Scheduler folder) is here for the same reason \Temp\ is:
+        // NtfsCollectionScope.WindowsSubtrees keeps BOTH in the collection scope explicitly because a
+        // suspect can write there despite the path sitting under \Windows — a binary nested under
+        // either subtree must never read as "inside a trusted system directory" just because the
+        // parent \Windows itself is a stock location.
         return path.Contains(@"\Users\", StringComparison.OrdinalIgnoreCase)
-               || path.Contains(@"\Temp\", StringComparison.OrdinalIgnoreCase);
+               || path.Contains(@"\Temp\", StringComparison.OrdinalIgnoreCase)
+               || path.Contains(@"\Windows\Tasks\", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Extensions that mark the end of the executable in an unquoted command line.</summary>

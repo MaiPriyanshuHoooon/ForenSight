@@ -69,6 +69,15 @@ public static class NoiseClassifier
     /// rather than anything a person ran — see <see cref="EngineLifecycleNoiseReason"/>.</summary>
     public const string ClassEngineLifecycle = "engine-lifecycle";
 
+    /// <summary>Value of <c>noise_class</c> for a Persistence (Live Snapshot) Service row whose binary
+    /// resolves inside a stock system directory — see <see cref="PersistenceServiceNoiseReason"/>.</summary>
+    public const string ClassStockServiceBinary = "stock-service-binary";
+
+    /// <summary>Value of <c>noise_class</c> for a Scheduled Tasks row genuinely inside Task
+    /// Scheduler's own <c>\Microsoft\</c> namespace with no masquerading signal — see
+    /// <see cref="ScheduledTaskMicrosoftNoiseReason"/>.</summary>
+    public const string ClassStockScheduledTask = "stock-scheduled-task";
+
     public const string RuleFileName = "noise-rules.json";
     private const string ResourceName = "ForenSight.Modules.Resources.noise-rules.json";
 
@@ -124,6 +133,8 @@ public static class NoiseClassifier
         var principalCount = 0;
         var directoryCount = 0;
         var lifecycleCount = 0;
+        var stockServiceCount = 0;
+        var stockScheduledTaskCount = 0;
         var staleCount = 0;
 
         foreach (var fact in facts)
@@ -169,6 +180,22 @@ public static class NoiseClassifier
                 continue;
             }
 
+            var stockServiceReason = PersistenceServiceNoiseReason(fact);
+            if (stockServiceReason is not null)
+            {
+                stockServiceCount++;
+                result.Add(WithNoise(fact, ClassStockServiceBinary, stockServiceReason));
+                continue;
+            }
+
+            var stockTaskReason = ScheduledTaskMicrosoftNoiseReason(fact);
+            if (stockTaskReason is not null)
+            {
+                stockScheduledTaskCount++;
+                result.Add(WithNoise(fact, ClassStockScheduledTask, stockTaskReason));
+                continue;
+            }
+
             // Content noise runs AFTER the path rules, and only ever looks at extracted document
             // bodies so it can never touch another module's facts. A path rule that names the
             // directory ("Android resource value tables — UI theme declarations") tells an examiner
@@ -204,7 +231,7 @@ public static class NoiseClassifier
             result.Add(fact);
         }
 
-        Disclose(footprint, source, applicable.Count, churnCounts, contentNoiseCounts, principalCount, directoryCount, lifecycleCount, staleCount, staleBefore, facts.Count);
+        Disclose(footprint, source, applicable.Count, churnCounts, contentNoiseCounts, principalCount, directoryCount, lifecycleCount, stockServiceCount, stockScheduledTaskCount, staleCount, staleBefore, facts.Count);
         return result;
     }
 
@@ -464,6 +491,124 @@ public static class NoiseClassifier
             "details), which DOES carry what ran, is never classified this way.";
     }
 
+    /// <summary>The Persistence (Live Snapshot) sub-artifact's own name — matched rather than
+    /// imported, the same way <see cref="TimelineSubArtifact"/> is.</summary>
+    private const string PersistenceSubArtifact = "Persistence (Live Snapshot)";
+
+    /// <summary>
+    /// Step 13 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7, CORRECTED from the plan's own draft.
+    ///
+    /// The draft proposed hiding every <c>type: Service</c> row where
+    /// <c>binary_path_outside_system_dirs == "False"</c> outright — 577 of 581 Service rows on the
+    /// measured host. Tracing <c>WindowsLiveIocParsers.IsOutsideSystemDirs</c> (the collector's own
+    /// implementation of that field) before implementing anything, per this task's own premise check:
+    /// the field only tests whether the binary sits under the WHOLE <c>\Windows</c>,
+    /// <c>\Program Files</c> or <c>\Program Files (x86)</c> trees. It does not know about the writable
+    /// SUBTREES <c>NtfsCollectionScope.WindowsSubtrees</c>' own comments already name as
+    /// suspect-reachable — <c>\Windows\Temp</c> and <c>\Windows\Tasks</c>. A service pointed at
+    /// <c>C:\Windows\Temp\evil.exe</c> reads <c>False</c> from that field TODAY, and the plan's draft
+    /// rule would have hidden it with no further check at all.
+    ///
+    /// This method reads the same field, but never hides a row whose target sits in one of those
+    /// writable subtrees — reusing <see cref="Common.AuthenticodeVerifier.LooksUserWritable"/>, the
+    /// SAME location test already applied to the masquerading risk_indicator signal elsewhere, rather
+    /// than inventing a second one. Corrected condition: <c>False</c> AND NOT user-writable-by-location.
+    /// On the measured host this changes nothing (none of the 577 "False" rows sit in a writable
+    /// subtree), but it closes the gap for a real target where one does — see
+    /// <c>PersistenceServiceNoiseTests.A_service_in_a_writable_Windows_subtree_is_never_classified</c>.
+    ///
+    /// <c>Registry Run Key</c> rows are never touched — a different <c>type</c> value entirely, and
+    /// this collector emits no signature/risk_indicator for them to weigh against.
+    /// </summary>
+    private static string? PersistenceServiceNoiseReason(Fact fact)
+    {
+        if (!string.Equals(fact.SubArtifact, PersistenceSubArtifact, StringComparison.Ordinal))
+            return null;
+        if (!string.Equals(fact.Fields.GetValueOrDefault("type"), "Service", StringComparison.Ordinal))
+            return null;
+        if (!string.Equals(fact.Fields.GetValueOrDefault("binary_path_outside_system_dirs"), "False", StringComparison.Ordinal))
+            return null;
+        if (Common.AuthenticodeVerifier.LooksUserWritable(fact.Fields.GetValueOrDefault("target") ?? string.Empty))
+            return null;
+
+        return "This service's binary resolves inside \\Windows, \\Program Files or \\Program Files " +
+            "(x86) — the stock install locations this Windows host itself uses for the entire service " +
+            "list, not something a person configured. CLASSIFIED ONLY, never dropped: it is in " +
+            "facts.json in full and one click away here. A binary this collector's own field marks " +
+            "OUTSIDE those trees, or one sitting in a user-writable subtree of \\Windows such as " +
+            "\\Windows\\Temp or \\Windows\\Tasks even though it is nested under \\Windows, is never " +
+            "classified this way — three Windows Defender platform binaries and one attack-simulation " +
+            "row on the measured host are exactly this shape, and Registry Run Key rows are a " +
+            "different type entirely and are never touched by this rule.";
+    }
+
+    /// <summary>True when every path segment of a Scheduled Tasks <c>task_name</c> is a genuine,
+    /// unmodified Task Scheduler folder name — the first segment is exactly (case-insensitively)
+    /// 'Microsoft', and no segment differs from its own trimmed form or is '.'/'..'.
+    ///
+    /// TIGHTENED from the plan's own draft, which proposed a plain
+    /// <c>task_name.StartsWith(@"\Microsoft\")</c> check — per this task's own premise check before
+    /// implementing anything. That check alone verifies nothing about Task Scheduler's OWN namespace
+    /// beyond the first eight characters. A task stored as <c>\Microsoft\Windows \Defender\evil</c>
+    /// (a trailing space on the 'Windows ' segment — NTFS permits a trailing-space directory name
+    /// created through an extended-length path, though Explorer will not show one) or one whose stored
+    /// name carries a literal '..' segment both satisfy a bare <c>StartsWith</c> and would have been
+    /// hidden by the plan's draft alongside every real Microsoft task, AS LONG AS the binary also
+    /// passed the signature/risk_indicator check below — this segment check is what stops the path
+    /// itself from being the weak link. Measured against the real host: naive-prefix and this
+    /// segment-verified count are IDENTICAL (231), so nothing genuine is rejected by tightening it.
+    /// </summary>
+    private static bool IsGenuineMicrosoftTaskPath(string? taskName)
+    {
+        if (string.IsNullOrEmpty(taskName))
+            return false;
+        var segments = taskName.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length < 2 || !string.Equals(segments[0], "Microsoft", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return segments.All(s => s.Trim() == s && s is not ("." or ".."));
+    }
+
+    private static readonly HashSet<string> TrustedOrNaSignatureStatuses =
+        new(StringComparer.Ordinal) { "Trusted", "NotApplicable" };
+
+    /// <summary>
+    /// Step 14 of docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.7. 231 of 238 Scheduled Tasks rows on the
+    /// measured host sit genuinely inside Task Scheduler's reserved <c>\Microsoft\</c> namespace — the
+    /// same "distro-shipped, not user-installed" shape the Linux Installed Applications rewrite solved,
+    /// transplanted onto Windows' own task-path convention.
+    ///
+    /// Two independent conditions must BOTH hold, and the second is why this is safe: a signature that
+    /// is Trusted or has no Exec action to check at all (COM-handler-only maintenance tasks legitimately
+    /// carry no binary), AND — critically — <c>risk_indicator</c> is null. <c>AuthenticodeVerifier</c>
+    /// already flags a genuinely Microsoft-signed binary invoked from a user-writable location as
+    /// masquerading even though it is validly signed (measured: 4 of the 90 Trusted \Microsoft\ tasks
+    /// carry exactly this), so excluding by signature status alone would have hidden the one thing this
+    /// collector already flags as suspicious. This rule only ever hides a Trusted/NotApplicable row that
+    /// carries NO risk_indicator at all.
+    /// </summary>
+    private static string? ScheduledTaskMicrosoftNoiseReason(Fact fact)
+    {
+        if (!string.Equals(fact.SubArtifact, "Scheduled Tasks", StringComparison.Ordinal))
+            return null;
+        if (!IsGenuineMicrosoftTaskPath(fact.Fields.GetValueOrDefault("task_name")))
+            return null;
+        var signature = fact.Fields.GetValueOrDefault("signature_status");
+        if (signature is null || !TrustedOrNaSignatureStatuses.Contains(signature))
+            return null;
+        if (!string.IsNullOrEmpty(fact.Fields.GetValueOrDefault("risk_indicator")))
+            return null;
+
+        return "This task's full path sits inside Task Scheduler's own reserved \\Microsoft\\ " +
+            "namespace — Windows' own maintenance-task convention, the same shape the Linux Installed " +
+            "Applications pass already solved for distro-shipped packages. Its binary signature is " +
+            "Trusted (or the task has no Exec action to check at all), and this collector's own " +
+            "masquerading check found nothing to flag. CLASSIFIED ONLY, never dropped: it is in " +
+            "facts.json in full and one click away here. A task with an Unreadable signature, or one " +
+            "carrying ANY risk_indicator — a genuinely signed binary invoked from a user-writable " +
+            "location is exactly what masquerading looks like even with a valid signature — is never " +
+            "classified this way, whatever its path.";
+    }
+
     private static Fact WithNoise(Fact fact, string noiseClass, string reason)
     {
         var fields = new Dictionary<string, string?>(fact.Fields, StringComparer.Ordinal)
@@ -643,7 +788,9 @@ public static class NoiseClassifier
     private static void Disclose(
         FootprintLog footprint, string source, int ruleCount,
         Dictionary<string, int> churnCounts, Dictionary<string, int> contentNoiseCounts,
-        int principalCount, int directoryCount, int lifecycleCount, int staleCount, DateTimeOffset? staleBefore, int totalFacts)
+        int principalCount, int directoryCount, int lifecycleCount,
+        int stockServiceCount, int stockScheduledTaskCount,
+        int staleCount, DateTimeOffset? staleBefore, int totalFacts)
     {
         var churnTotal = churnCounts.Values.Sum();
         var perRule = churnCounts.Count == 0
@@ -668,6 +815,16 @@ public static class NoiseClassifier
             $"{lifecycleCount} record(s) classified '{ClassEngineLifecycle}' — the classic 'Windows PowerShell' " +
             "channel's engine/provider lifecycle (400/403/600), which records that a session existed and never " +
             "what ran in it; event 800 and every 4103/4104 script block are never classified this way. " +
+            $"{stockServiceCount} Persistence (Live Snapshot) row(s) classified '{ClassStockServiceBinary}' — " +
+            "a Service whose binary the collector's own field marks INSIDE \\Windows, \\Program Files or " +
+            "\\Program Files (x86); a binary in a user-writable subtree of \\Windows such as \\Windows\\Temp " +
+            "or \\Windows\\Tasks is never classified this way even when nested under one of those trees, nor " +
+            "is any Registry Run Key row. " +
+            $"{stockScheduledTaskCount} Scheduled Tasks row(s) classified '{ClassStockScheduledTask}' — a task " +
+            "genuinely inside Task Scheduler's own reserved \\Microsoft\\ namespace (every path segment " +
+            "verified, not a bare string prefix) whose binary signature is Trusted or has no Exec action at " +
+            "all, AND carries no masquerading risk_indicator; a task with an Unreadable signature or any " +
+            "risk_indicator is never classified this way. " +
             $"{staleCount} classified '{ClassStale}'" +
             (staleBefore is null
                 ? " (recency filter OFF — --since was not supplied, so no fact was classified by age)."
