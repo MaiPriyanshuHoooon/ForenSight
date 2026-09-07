@@ -33,6 +33,30 @@ public sealed class GuiInlineModuleOptionsTests
     }
 
     [Fact]
+    public void A_module_switched_on_for_you_says_why_and_stays_visible()
+    {
+        // Tick one thing, two rows light up. Without the note that reads as a second choice the
+        // operator never made. The row stays visible and ticked on purpose: an investigator has to
+        // be able to see every module that is going to run.
+        var vm = NewVm();
+        vm.SetLabMode(true);
+        var fileTypes = vm.Modules.Single(m => m.Id == "crossplatform.filecategory");
+
+        Assert.False(fileTypes.HasRequiredByNote);
+
+        vm.MalwareDetection = true;
+
+        Assert.True(fileTypes.IsEnabled);
+        Assert.True(fileTypes.HasRequiredByNote);
+        Assert.Contains("Malware detection", fileTypes.RequiredByNote!, StringComparison.Ordinal);
+
+        vm.MalwareDetection = false;
+
+        // The note goes when the reason goes — a stale one would explain a state that no longer holds.
+        Assert.False(fileTypes.HasRequiredByNote);
+    }
+
+    [Fact]
     public void Turning_malware_detection_off_cannot_leave_a_whole_volume_read_armed()
     {
         var vm = NewVm();

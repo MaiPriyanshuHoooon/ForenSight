@@ -40,6 +40,18 @@ public sealed partial class ModuleToggleItem : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OptionToggleLabel))]
     private bool _isExpanded;
+
+    /// <summary>Why this module is on, when it is on because a capability above needs it rather
+    /// than because the operator picked it. Without it the row simply lights up alongside the
+    /// capability and reads as a second, independent choice they never made.
+    ///
+    /// The row stays VISIBLE and stays ticked — an investigator must be able to see every module
+    /// that is going to run. Hiding it would make the list shorter and the scan less accountable.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRequiredByNote))]
+    private string? _requiredByNote;
+
+    public bool HasRequiredByNote => !string.IsNullOrEmpty(RequiredByNote);
 }
 
 /// <summary>How loud an option's cost line should read.</summary>
@@ -167,8 +179,17 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     partial void OnMalwareDetectionChanged(bool value)
     {
         var fileTypes = Modules.FirstOrDefault(m => m.Id == FileCategoryModuleId);
-        if (value && fileTypes is not null)
-            fileTypes.IsEnabled = true;
+        if (fileTypes is not null)
+        {
+            if (value)
+                fileTypes.IsEnabled = true;
+
+            // The row lights up either way. This is what stops it reading as a second choice the
+            // operator did not make — it is left ticked and visible, and told to say why.
+            fileTypes.RequiredByNote = value
+                ? "On because Malware detection needs it — it is the module that reads and fingerprints the files."
+                : null;
+        }
 
         // Widening the sweep is meaningless with the pipeline off; leaving it set would arm a
         // whole-volume read the operator thinks they switched off.

@@ -17,6 +17,9 @@
               <TextBlock Text="{Binding DisplayName}" Classes="cardHeading" />
               <TextBlock Text="{Binding Id}" Classes="mono caption" />
               <TextBlock Text="{Binding SupportedOsLabel}" Classes="caption" />
+              <TextBlock Text="{Binding RequiredByNote}" Classes="caption" TextWrapping="Wrap"
+                         Foreground="{StaticResource AccentCyanBrush}"
+                         IsVisible="{Binding HasRequiredByNote}" />
             </StackPanel>
             <!-- Count and disclosure are the same control, so there is one affordance to find.
                  A module with no options renders nothing here and stays a plain row. -->
