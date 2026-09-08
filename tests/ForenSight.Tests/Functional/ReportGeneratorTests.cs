@@ -116,7 +116,7 @@ public sealed class ReportGeneratorTests
     {
         var settings = ScanSettings.Describe(SampleContext());
 
-        Assert.Equal(14, settings.Count); // 13th is the --hash-all per-file cap row, 14th the --reverse-dns row
+        Assert.Equal(15, settings.Count); // 13th --hash-all per-file cap, 14th --reverse-dns, 15th --recover-memory-swap-files
         Assert.All(settings, s => Assert.False(string.IsNullOrWhiteSpace(s.Name)));
         Assert.All(settings, s => Assert.False(string.IsNullOrWhiteSpace(s.Note)));
         Assert.Contains(settings, s => s.Name.Contains("Lab Mode", StringComparison.Ordinal));
@@ -172,7 +172,7 @@ public sealed class ReportGeneratorTests
         Assert.Equal(7, meta.GetProperty("Hits").GetInt64());
         Assert.Equal("/tmp/target", meta.GetProperty("TargetPath").GetString());
         Assert.Equal("quick-triage", meta.GetProperty("ScanTemplateId").GetString());
-        Assert.Equal(14, meta.GetProperty("Settings").GetArrayLength()); // 13th is the --hash-all per-file cap row, 14th the --reverse-dns row
+        Assert.Equal(15, meta.GetProperty("Settings").GetArrayLength()); // 13th --hash-all per-file cap, 14th --reverse-dns, 15th --recover-memory-swap-files
         Assert.Equal(ScanSettings.StateOff, meta.GetProperty("Settings")[0].GetProperty("State").GetString());
     }
 

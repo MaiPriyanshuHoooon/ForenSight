@@ -27,7 +27,14 @@ namespace ForenSight.Modules.Windows;
 ///  - <see cref="ShellBagsCollector"/> — NTUSER.DAT/UsrClass.dat BagMRU folder-open history
 ///    (<see cref="ShellItemParser"/> decodes the raw ITEMIDLIST shell items).
 ///
-/// All nine are bounded, no-full-volume-parse reads (Live tier, not the Lab-tier MFT/UsnJrnl/EVTX
+/// W8 (Gateway #15 amendment, docs/gateways/filesystem-system-artifacts-page-hibernation-amendment.md)
+/// adds one more:
+///
+///  - <see cref="PageHibernationFilesCollector"/> — presence/size/MACB (no content) for
+///    pagefile.sys/hiberfil.sys/swapfile.sys. The Lab-tier raw export lives in
+///    <see cref="WindowsArtifactsLabModule"/> (<see cref="PageHibernationExportCollector"/>), opt-in.
+///
+/// All ten are bounded, no-full-volume-parse reads (Live tier, not the Lab-tier MFT/UsnJrnl/EVTX
 /// timeline parsers — those are phase-1c). Windows-only; runtime-gated (§4), never throws, returns
 /// empty on any other host.
 ///
@@ -74,6 +81,7 @@ public sealed class WindowsArtifactsModule : ICollectorModule
         RunTier("UserAssist", () => UserAssistCollector.Collect(Id, context, raw, cancellationToken));
         RunTier("BAM/DAM", () => BamCollector.Collect(Id, context, raw, cancellationToken));
         RunTier("ShellBags", () => ShellBagsCollector.Collect(Id, context, raw, cancellationToken));
+        RunTier("Page & Hibernation Files", () => PageHibernationFilesCollector.Collect(Id, context, raw, cancellationToken));
 
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);

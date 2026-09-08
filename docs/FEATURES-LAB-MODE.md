@@ -286,6 +286,45 @@ in `ntifs.h`), with fail-closed bounds checking:
 A journal is exactly the kind of artefact an attacker can corrupt deliberately. Guessing at a
 malformed record produces confident, wrong evidence — which is worse than no evidence.
 
+### Memory & swap file export — `--recover-memory-swap-files`
+
+Streams `pagefile.sys`, `hiberfil.sys` and `swapfile.sys` off the raw volume into
+`--output/memory-artifacts/`, each with a SHA-256 computed while writing. Double-gated: `--lab` AND
+the explicit `--recover-memory-swap-files` opt-in, because this writes multi-gigabyte files (a real
+host measured 1.4 GB + 1.6 GB + 16 MB) and no fast on-scene pass should do that by accident.
+
+**Why it matters.** `pagefile.sys` holds paged-out virtual memory from any process that ever ran —
+chat text, decrypted document buffers, credentials, URLs. `hiberfil.sys` is a full physical-memory
+image written at hibernation. On a host where live RAM capture is blocked — which is the current
+Windows reality, since WinPmem's driver sits on Microsoft's vulnerable-driver blocklist — these are
+often the **only obtainable memory evidence**.
+
+All three are locked while Windows runs: `Copy-Item` fails `Access is denied` even elevated. They are
+reachable only through the raw-volume reader, which also satisfies the no-`atime`-mutation rule. The
+Live tier (`windows.artifacts`) reports existence, size and MACB from the `$MFT` without reading a
+byte of content; only this Lab tier reads the content.
+
+**`hiberfil.sys` is exported still compressed.** It uses Xpress-Huffman (MS-XCA), and `Lznt1.cs`
+implements LZNT1 — a different algorithm with no Huffman stage. Decoding one with the other yields
+garbage, so ForenSight does not attempt it. Decompress downstream with `hibr2bin`, Volatility3's
+`windows.hibernation` plugin, or by mounting via MemProcFS.
+
+**Two disclosed ceilings, both measured on a real host:**
+
+- **These files are not reproducible.** Across three consecutive exports with no reboot, `pagefile.sys`
+  hashed differently every time and `hiberfil.sys` was stable twice then changed on the third run
+  (Fast Startup rewrites the hibernation image). A differing SHA-256 across two acquisitions is
+  expected live-acquisition behaviour, **not** evidence of tampering.
+- **A string sweep of an exported pagefile will surface the victim machine's own antivirus
+  definitions.** A 32 MB slice of a real export carried 322 Windows Defender engine markers plus
+  Microsoft's threat taxonomy (`Backdoor:Win64/CobaltStrikeLoader.CT!dha`, `Behavior:Win32/Dexphot.F`)
+  and the malicious URLs those definitions contain by design. Any keyword/YARA/IOC hit against a
+  pagefile must be corroborated before being treated as evidence of user activity. ForenSight's own
+  analyzers do not scan `--output`, so this affects downstream tooling, not the report.
+
+Where `--output` sits on the same volume as the target, the footprint log records a warning: writing
+gigabytes onto the seized volume consumes unallocated space and can overwrite deleted-file evidence.
+
 ### Requirements
 
 Elevation, for the raw volume read. Raw sector reads are required anyway (`$MFT` is OS-locked) and

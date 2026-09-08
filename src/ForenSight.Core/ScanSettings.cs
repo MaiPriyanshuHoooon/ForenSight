@@ -152,6 +152,18 @@ public static class ScanSettings
                 (false, false) => Off("APFS FileVault snapshot recovery (mount and diff)",
                     $"NOT looked for, and not applicable on {os}: APFS FileVault snapshots are a macOS feature."),
             },
+
+            (context.RecoverMemorySwapFilesOptIn && context.LabMode, windows) switch
+            {
+                (true, true) => On("Page/hibernation file raw export (pagefile.sys/hiberfil.sys/swapfile.sys)",
+                    "Whichever of pagefile.sys/hiberfil.sys/swapfile.sys were present were streamed byte-for-byte to --output/memory-artifacts/, each hashed (SHA-256). hiberfil.sys was exported STILL Xpress-Huffman compressed — this pipeline does not decompress it. All three are LIVE OS-managed files the OS may rewrite at any time (pagefile.sys by the running memory manager, hiberfil.sys by Fast Startup/hibernation, swapfile.sys by suspended UWP apps), so NONE are reproducible: a differing SHA-256 across two acquisitions of the same file is expected live-acquisition behavior, not evidence of tampering. Measured on one VM across three consecutive runs: pagefile.sys hashed differently every run, hiberfil.sys was stable for two runs then changed on the third, and swapfile.sys was stable only because it was unused."),
+                (true, false) => Inert("Page/hibernation file raw export (pagefile.sys/hiberfil.sys/swapfile.sys)",
+                    $"The flag was accepted but is inert on {os}: this export is Windows-only. Nothing was exported."),
+                (false, true) => Off("Page/hibernation file raw export (pagefile.sys/hiberfil.sys/swapfile.sys)",
+                    "NOT exported. Presence/size/timestamp metadata was still reported by the Live tier; no file content was read."),
+                (false, false) => Off("Page/hibernation file raw export (pagefile.sys/hiberfil.sys/swapfile.sys)",
+                    $"NOT exported, and not applicable on {os}: this export is a Windows-only capability."),
+            },
         };
     }
 }

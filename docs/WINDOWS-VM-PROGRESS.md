@@ -831,3 +831,80 @@ examiner reads has gone **22,376 → 6,091 visible rows** while `facts.json` sti
       shape `ShimcacheParser` does not decode). Deliberately NOT classified as noise: hiding it would
       bury a decoding bug. Needs its own investigation.
 - [x] Suite green: 2,397 → **2,502**.
+
+## w8 — pagefile.sys / hiberfil.sys / swapfile.sys, Gateway #15 amendment, verified 8 Sep
+
+Live tier (`windows.artifacts`, metadata only) and Lab tier (`windows.artifacts.lab
+--recover-memory-swap-files`, raw export) both run through `verify-windows-module.sh` against the
+real host. Three full verification rounds: initial build, after six code-review findings, after six
+security-audit findings.
+
+- [x] **All three files present and reconciled EXACTLY against the OS's own reporting**, read off the
+      raw `$MFT` with no file-API open (all three are locked while Windows runs — `Copy-Item` on them
+      fails `Access is denied` even elevated, which is why the raw reader exists).
+
+      | File | `Get-ChildItem` truth | fact `size_bytes` |
+      |---|---|---|
+      | `pagefile.sys` | 1,476,395,008 | 1,476,395,008 |
+      | `hiberfil.sys` | 1,715,789,824 | 1,715,789,824 |
+      | `swapfile.sys` | 16,777,216 | 16,777,216 |
+
+      Creation and modification timestamps match to the second on all three.
+- [x] **The export is real data, not zeros — this is the check that actually proves the reader.**
+      Matching hashes alone would not: they would agree just as happily on 1.6 GB of zeros, which is
+      the `$UsnJrnl` sparse-run failure this repo already shipped once. `hiberfil.sys` begins with the
+      `RSTR` hibernation signature and carries ~3,600/4,096 non-zero bytes at both sampled offsets;
+      `pagefile.sys` ~3,000/4,096 at every offset past the first page. The sparse/boot-sector bug class
+      did NOT recur.
+- [x] **All three exported SHA-256 values reconcile against an independent `Get-FileHash` on the VM**,
+      in every round. No `.partial` file anywhere under `--output` — the partial-file guarantee holds
+      on the real host, not just in tests.
+- [x] `swapfile.sys` is all zeros at every sampled offset. Recorded as **consistent but UNPROVEN**:
+      16 MB preallocated and untouched is expected on an idle VM with no suspended UWP apps, and the
+      identical code path returned real data for the other two files, but "genuinely empty" cannot be
+      distinguished from "silently returned zeros" for this one file on this host.
+- [!] **Two real-host findings corrected the build before it shipped, neither visible to a green suite:**
+      - `PagingFiles` holds the literal placeholder `?:\pagefile.sys` — Windows' system-managed
+        notation, and the DEFAULT on a stock install. A naive drive-letter parse yields `?`.
+      - `HKLM\SYSTEM\CurrentControlSet\Control\Power\HibernateEnabled` **does not exist** on this host,
+        while `powercfg /a` reports Hibernate and Fast Startup available and a 1.7 GB `hiberfil.sys`
+        is present. Reading absent as "disabled" fires a false anomaly on a normal machine. Tri-stated
+        to "not confirmed". The inverse then bit the relevance field: keyed off `HibernateEnabled ==
+        true`, the Live tier's single most important sentence was silently omitted on this exact host.
+        Re-keyed to file presence and confirmed firing in live output.
+- [!] **`Win32_PageFileSetting` returns EMPTY on this host** — a system-managed pagefile has no setting
+      instance. `Win32_PageFileUsage` is the class that reports it (`C:\pagefile.sys`, 1408 MB). The
+      amendment's §8.4 step 1 named the wrong class; a verifier following it would have read the empty
+      class and wrongly failed a correct collector. Doc corrected.
+- [!] **NOT REPRODUCIBLE — measured across three consecutive runs, no reboot.** `pagefile.sys` hashed
+      differently every run (`9e4b304e…` → `f978f8d7…` → `b310061f…`). `hiberfil.sys` was byte-stable
+      across two runs and then **changed on the third** (`8a3548fe…` → `15328fca…`) — Fast Startup is
+      enabled on this host and rewrites the hibernation image. `swapfile.sys` stable, but only because
+      it is unused. A differing hash across two acquisitions is expected live-acquisition behavior,
+      not evidence of tampering, and the disclosure now covers all three rather than the pagefile alone.
+- [!] **The exported pagefile is an IOC false-positive minefield.** A 32 MB slice at ~45% into the
+      export yields strings that read exactly like C2 infrastructure — `45.93.20.61:5466/api/`,
+      `safa-hospital.com/wp-includes/file.exe`, `spoofer.sytes.net`,
+      `lbandugzcfg.deepinspectionsystem.online/x11`. They are **Windows Defender signature definitions
+      paged into memory**: the same slice carries 322 AV-engine markers (`mpengine`, `MpAsDesc`,
+      `mpasdesc.dll`, `mpevmsg.dll`) and Microsoft's threat taxonomy (`Backdoor:Win64/CobaltStrikeLoader
+      .CT!dha`, `Behavior:Win32/Dexphot.F`, `Backdoor:Win64/Bedep.B`). Defender's database contains
+      malicious URLs by design. Any keyword/YARA/IOC sweep over an exported pagefile will match the
+      VICTIM's own antivirus definitions and report them as findings. **We are not hitting this today**
+      — PII Hit stayed at 10 across both Lab runs despite 3.2 GB exported, so analyzers do not scan
+      `--output` — but it is now a disclosed ceiling.
+- [x] **What Lab mode actually recovers**, from the same 32 MB slice (84,770 UTF-16 strings): user
+      profile paths for both accounts including Desktop and Downloads (`C:\Users\Priyanshu\Downloa…`,
+      `C:\Users\evidence2\Desktop\n…`), and executables referenced in paged memory — `cmd.exe`,
+      `sshd.exe`, `svchost.exe`, `shell.exe`, `fqoofhrio.exe`. Process and path evidence that exists
+      nowhere on disk.
+- [x] **`hiberfil.sys` is exported still Xpress-Huffman compressed.** `Lznt1.cs` does not implement
+      that algorithm; in-process decompression is deferred, not attempted, and the fact names
+      `hibr2bin` / Volatility3 `windows.hibernation` / MemProcFS as the downstream path.
+- [x] Twelve defects were found and fixed by review and audit on top of the two real-host findings —
+      six correctness (partial file on cancel, `$MFT`-index failure reported as absence, no post-copy
+      length assertion, relevance field never firing, `bootDrive` = scanned drive, missing tests) and
+      six security (no same-volume disclosure on a 3.2 GB write to the seized volume, exported bytes
+      carrying no record of the registry-resolved source path, `EvaluateVolumeMatch` failing open,
+      swallowed `.partial` cleanup failure, unvalidated drive-letter character, untested write path).
+- [x] Suite green: 2,672 → **2,682**.

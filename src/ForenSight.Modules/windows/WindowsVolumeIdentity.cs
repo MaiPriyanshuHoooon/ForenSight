@@ -79,4 +79,19 @@ internal static class WindowsVolumeIdentity
         return volumeA is not null
             && string.Equals(volumeA, TryGetVolumeGuidPath(b), StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>Tri-state sibling of <see cref="OnSameVolume"/> for a caller that must DISCLOSE
+    /// "undeterminable" as its own state rather than collapse it into false (Gateway #15 W8 security
+    /// finding F1, modelled on <c>MemoryAcquirerRunner</c>'s private cross-platform same-volume check —
+    /// this is the Windows-only sibling, for Windows-only callers that don't need that class's Unix
+    /// mount-point fallback). null means either path's volume could not be resolved; true/false only
+    /// when BOTH resolve.</summary>
+    public static bool? OnSameVolumeOrNull(string? a, string? b)
+    {
+        var volumeA = TryGetVolumeGuidPath(a);
+        var volumeB = TryGetVolumeGuidPath(b);
+        return volumeA is null || volumeB is null
+            ? null
+            : string.Equals(volumeA, volumeB, StringComparison.OrdinalIgnoreCase);
+    }
 }

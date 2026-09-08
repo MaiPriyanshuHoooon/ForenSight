@@ -29,6 +29,14 @@ namespace ForenSight.Modules.Windows;
 /// Live Triage pass). Windows-only; runtime-gated (§4), never throws, returns empty on any other
 /// host or when Lab Mode is off.
 ///
+/// W8 (Gateway #15 amendment, docs/gateways/filesystem-system-artifacts-page-hibernation-amendment.md)
+/// adds a THIRD, separately opt-in sub-collector:
+///
+///  - <see cref="PageHibernationExportCollector"/> — raw byte-for-byte export of pagefile.sys/
+///    hiberfil.sys/swapfile.sys to <c>--output/memory-artifacts/</c>. Double-gated on Lab Mode AND
+///    <see cref="CollectionContext.RecoverMemorySwapFilesOptIn"/> (<c>--recover-memory-swap-files</c>)
+///    — never runs from Lab Mode alone, unlike the two timeline parsers above.
+///
 /// COLLECTOR-type: emits FACTS only — no scoring/severity (§6.1; the analyzer layer owns that,
 /// e.g. deciding what an $FN-vs-$SI timestamp mismatch MEANS).
 /// </summary>
@@ -77,6 +85,7 @@ public sealed class WindowsArtifactsLabModule : ICollectorModule
 
         RunTier("$MFT Timeline", () => MftTimelineCollector.Collect(Id, context, raw, cancellationToken));
         RunTier("$UsnJrnl", () => UsnJrnlCollector.Collect(Id, context, raw, cancellationToken));
+        RunTier("Page & Hibernation Files — Export", () => PageHibernationExportCollector.Collect(Id, context, raw, cancellationToken));
 
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);

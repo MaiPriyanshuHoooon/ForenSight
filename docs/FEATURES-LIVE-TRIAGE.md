@@ -792,6 +792,7 @@ recovers bodies with no names. Deleted-file recovery produces the cluster list; 
 | `LNK Files` | `%APPDATA%\...\Recent\*.lnk` | Files opened, incl. from removed media |
 | `JumpList (AutomaticDestinations)` | OLE2/CFB containers | Per-application recent files |
 | `JumpList (CustomDestinations)` | Concatenated shell-link records | Application-pinned items |
+| `Page & Hibernation Files` | `pagefile.sys` / `hiberfil.sys` / `swapfile.sys` via raw `$MFT` | Whether recoverable memory evidence exists on disk, and how much |
 
 ### In plain language
 
@@ -826,6 +827,34 @@ real location and says so, rather than silently "fixing" the brief.
 
 Feeds the analyzers. Pairs with `windows.artifacts.lab` (`$MFT` super-timeline, `$UsnJrnl`) — see
 the Lab document.
+
+---
+
+### Page & Hibernation Files
+
+Reports whether `pagefile.sys`, `hiberfil.sys` and `swapfile.sys` exist, their size, and their
+creation/modification times — read from the `$MFT` **without reading a byte of their content**, so
+this stays a fast on-scene answer to one question: *is there recoverable memory evidence on this
+disk, and how much?*
+
+All three are locked while Windows runs and are reachable only through the raw-volume reader; the
+raw route also satisfies the no-`atime`-mutation rule. `pagefile.sys`'s location comes from the
+`SYSTEM` hive's `PagingFiles` value, whose resolved path is recorded on the fact — a suspect can
+repoint that value, and the record makes the substitution visible rather than hiding it behind the
+filename. Note the value's default form on a stock install is the literal placeholder
+`?:\pagefile.sys`, meaning "boot volume, size managed by the OS".
+
+Where a hiberfil is present at a plausible size, the fact says so explicitly: if live RAM acquisition
+is unavailable on the host — the current Windows reality, with WinPmem's driver on Microsoft's
+vulnerable-driver blocklist — that file may be the only obtainable memory evidence.
+
+Presence is tri-stated. If the `$MFT` index cannot be built, the answer is **unknown**, never
+"absent": reporting three confident absences on a host where the files exist would read as "no memory
+evidence here" and end the enquiry. Likewise `HibernateEnabled` being missing from the registry is
+recorded as *not confirmed*, not *disabled* — measured on a real host with hibernation fully
+available, no registry value, and a 1.7 GB `hiberfil.sys` present.
+
+Extracting the actual content is a Lab-tier, opt-in operation — see `docs/FEATURES-LAB-MODE.md`.
 
 ---
 

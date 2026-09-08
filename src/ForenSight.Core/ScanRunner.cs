@@ -76,14 +76,15 @@ public static class ScanRunner
         bool allEventIds = false,
         bool allLogRecords = false,
         bool reverseDns = false,
-        IReadOnlyList<string>? hashScopeRoots = null)
+        IReadOnlyList<string>? hashScopeRoots = null,
+        bool recoverMemorySwapFiles = false)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, recoverMemorySwapFiles);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -128,7 +129,11 @@ public static class ScanRunner
         bool allEventIds = false,
         bool allLogRecords = false,
         bool reverseDns = false,
-        IReadOnlyList<string>? hashScopeRoots = null)
+        IReadOnlyList<string>? hashScopeRoots = null,
+        // Gateway #15 amendment W8 (docs/gateways/filesystem-system-artifacts-page-hibernation-
+        // amendment.md §8.1): opt-in raw export of pagefile.sys/hiberfil.sys/swapfile.sys. Needs
+        // labMode too — mirrors recoverFileVaultSnapshots's shape exactly.
+        bool recoverMemorySwapFiles = false)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -237,6 +242,7 @@ public static class ScanRunner
                 AllEventIdsOptIn = allEventIds,
                 AllLogRecordsOptIn = allLogRecords,
                 RecoverFileVaultSnapshotsOptIn = recoverFileVaultSnapshots,
+                RecoverMemorySwapFilesOptIn = recoverMemorySwapFiles,
             };
 
             progress.SetPhase("Initialization");

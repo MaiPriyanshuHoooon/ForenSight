@@ -53,6 +53,7 @@ Each row is a candidate **sub-artifact** under this suite's per-OS parent module
 | **LNK + JumpLists** | `Recent\*.lnk`, `AutomaticDestinations` | Live | File-access history + original path/volume even for removed media |
 | **Scheduled Tasks + Run keys** | `\Windows\System32\Tasks`, Run/RunOnce | Live | On-disk persistence |
 | **USB device history** | USBSTOR + `setupapi.dev.log` + MountedDevices | Live | Device serial ↔ first/last attach ↔ drive letter |
+| **Page/hibernation files** (Gateway #15 amendment W8) | `pagefile.sys` / `hiberfil.sys` / `swapfile.sys`, `$MFT` path/entry index + `SYSTEM` hive (`PagingFiles`, `HibernateEnabled`) | Live (metadata only) / Lab (raw export, opt-in `--recover-memory-swap-files`) | Presence/size/MACB always; raw memory content in Lab — `hiberfil.sys` may be the only memory evidence obtainable when live RAM acquisition (W5) is blocked |
 
 ### 1.2 macOS (`macos.artifacts`)
 | Sub-artifact | Source | Tier | Value |

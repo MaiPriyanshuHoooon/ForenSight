@@ -126,6 +126,14 @@ public sealed class CollectionContext
     /// into <see cref="LabMode"/> — mirrors <see cref="CaptureRamOptIn"/> (CLI <c>--recover-filevault-snapshots</c>).</summary>
     public bool RecoverFileVaultSnapshotsOptIn { get; init; }
 
+    /// <summary>Opt-in for the Gateway #15 amendment W8 raw export of pagefile.sys/hiberfil.sys/
+    /// swapfile.sys (docs/gateways/filesystem-system-artifacts-page-hibernation-amendment.md §8.1).
+    /// OFF by default, NOT folded into <see cref="LabMode"/> alone — mirrors
+    /// <see cref="RecoverFileVaultSnapshotsOptIn"/> (CLI <c>--recover-memory-swap-files</c>), needs
+    /// BOTH <see cref="LabMode"/> and this flag: a genuinely large, evidentially sensitive export of
+    /// every process's paged/hibernated memory content, never run without explicit request.</summary>
+    public bool RecoverMemorySwapFilesOptIn { get; init; }
+
     /// <summary>Home directory to resolve user-rooted artifacts under, instead of the live
     /// process's own. Null (the default) means "use the real host", which is what every shipped
     /// entry point does — there is no CLI or GUI switch for this.

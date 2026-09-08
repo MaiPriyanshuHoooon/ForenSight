@@ -333,6 +333,15 @@ var recoverFileVaultSnapshotsOption = new Option<bool>("--recover-filevault-snap
                   "tier — which always runs first — recovered nothing. NOT folded into --lab. Off by " +
                   "default; never runs in the default pass.",
 };
+var recoverMemorySwapFilesOption = new Option<bool>("--recover-memory-swap-files")
+{
+    Description = "OPT-IN: Windows Lab-Mode raw export of pagefile.sys/hiberfil.sys/swapfile.sys " +
+                  "(Gateway #15 amendment W8) to --output/memory-artifacts/, streamed via the raw-" +
+                  "volume route with a SHA-256 computed on write. Requires --lab too. hiberfil.sys is " +
+                  "exported STILL Xpress-Huffman COMPRESSED (not decompressed in-process). A genuinely " +
+                  "large, evidentially sensitive export of every process's paged/hibernated memory " +
+                  "content; off by default, never runs in the default pass.",
+};
 var caseNumberOption = new Option<string?>("--case-number")
 {
     // REQUIRED, matching the GUI: a forensic scan should never produce a report that cannot be
@@ -407,6 +416,7 @@ scanCommand.Options.Add(allLogRecordsOption);
 scanCommand.Options.Add(carveUnallocatedOption);
 scanCommand.Options.Add(carveFreeSpaceOnlyOption);
 scanCommand.Options.Add(recoverFileVaultSnapshotsOption);
+scanCommand.Options.Add(recoverMemorySwapFilesOption);
 scanCommand.Options.Add(caseNumberOption);
 scanCommand.Options.Add(licenseOption);
 scanCommand.Options.Add(exportIndexOption);
@@ -446,6 +456,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
         var carveFreeSpaceOnly = parseResult.GetValue(carveFreeSpaceOnlyOption);
         var recoverFileVaultSnapshots = parseResult.GetValue(recoverFileVaultSnapshotsOption);
+        var recoverMemorySwapFiles = parseResult.GetValue(recoverMemorySwapFilesOption);
         var caseNumber = parseResult.GetValue(caseNumberOption);
         // Same rule the GUI enforces, from the same place — a case number the GUI would reject must
         // not slip in through the CLI. `Required = true` above only guarantees the flag is present;
@@ -545,6 +556,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             hashAll = hashAll || resolvedTemplate.Flag("hashAll");
             carveUnallocated = carveUnallocated || resolvedTemplate.Flag("carveUnallocated");
             recoverFileVaultSnapshots = recoverFileVaultSnapshots || resolvedTemplate.Flag("recoverFileVaultSnapshots");
+            recoverMemorySwapFiles = recoverMemorySwapFiles || resolvedTemplate.Flag("recoverMemorySwapFiles");
             exportIndex = exportIndex || resolvedTemplate.Flag("exportIndex");
 
             // Keyword-rule handoff (§6.1 point 4 / project brief point 6): NOT consumed at scan
@@ -653,6 +665,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             modules, registry.Analyzers, target, output, lab, progress, footprint, cancellationToken, sidecar,
             encryptionFileTriage, bitlockerKey, wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
             indexExporter, carveUnallocated, caseNumber: caseNumber, recoverFileVaultSnapshots: recoverFileVaultSnapshots,
+            recoverMemorySwapFiles: recoverMemorySwapFiles,
             carveFreeSpaceOnly: carveFreeSpaceOnly, templateId: resolvedTemplate?.Id, externalIp: externalIp,
             noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
             staleBefore: sinceDays is > 0 ? DateTimeOffset.UtcNow.AddDays(-sinceDays.Value) : null,

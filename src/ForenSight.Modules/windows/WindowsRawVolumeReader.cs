@@ -60,7 +60,10 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// hand the caller <see cref="OpenRunStream"/> and let it stream instead of raising this number.</summary>
     public const long MaxFileBytes = 256L * 1024 * 1024;
 
-    private readonly FileStream _volume;
+    // Stream, not FileStream: the only reason this was ever FileStream is that TryOpen's real route
+    // constructs one — every actual use (RawVolume.ReadAt, RunStream's ctor, Dispose) is plain Stream
+    // API. Widened so ForTesting below can hand in a MemoryStream-backed synthetic volume.
+    private readonly Stream _volume;
     private readonly NtfsBootSector _geometry;
     private readonly string _volumePath;
 
@@ -77,12 +80,21 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     // The 16-cluster compression-unit assumption is disclosed once per scan, not once per artifact.
     private bool _compressionUnitDisclosed;
 
-    private WindowsRawVolumeReader(FileStream volume, NtfsBootSector geometry, string volumePath)
+    private WindowsRawVolumeReader(Stream volume, NtfsBootSector geometry, string volumePath)
     {
         _volume = volume;
         _geometry = geometry;
         _volumePath = volumePath;
     }
+
+    /// <summary>Test-only construction that bypasses the whole <see cref="TryOpen"/> degrade ladder
+    /// (OS gate, elevation, volume resolution, $Boot parse) so a unit test can drive
+    /// <see cref="OpenFileStream"/>/<see cref="TryResolveMetadata"/> against a synthetic in-memory
+    /// volume instead of a real elevated NTFS volume — the ONLY way to prove the &gt;256 MB streaming
+    /// path (Gateway #15 W8 §8.3) without a real host. Not reachable outside the test assembly
+    /// (<c>InternalsVisibleTo</c>); changes no behavior of the real <see cref="TryOpen"/> path.</summary>
+    internal static WindowsRawVolumeReader ForTesting(Stream volume, NtfsBootSector geometry) =>
+        new(volume, geometry, "test-volume");
 
     // ---- open: the degrade ladder ---------------------------------------------------------------
 
@@ -341,6 +353,157 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 $"reading its clusters off the raw volume failed ({ex.GetType().Name}: {ex.Message})");
             return null;
         }
+    }
+
+    // ---- arbitrary-path streaming (Gateway #15 W8, no MaxFileBytes cap) ---------------------------
+
+    /// <summary>
+    /// Open an absolute Windows path's unnamed $DATA as a seekable READ-ONLY STREAM over its raw
+    /// cluster runs — <see cref="OpenMftStream"/>'s streaming shape generalized to an ARBITRARY
+    /// resolved path, built for Gateway #15 W8 (docs/gateways/filesystem-system-artifacts-page-
+    /// hibernation-amendment.md §8.1): <c>pagefile.sys</c>/<c>hiberfil.sys</c> routinely exceed
+    /// <see cref="TryReadFile"/>'s 256 MB <see cref="MaxFileBytes"/> cap, and this streams instead of
+    /// materializing a multi-GB file in memory at all.
+    /// </summary>
+    /// <remarks>
+    /// Refusal posture on the SINGLE-record path below DIFFERS from <see cref="TryReadFile"/> on
+    /// purpose: Compressed or Encrypted $DATA is refused (disclosed) rather than guessed at — that
+    /// path exists to stream raw clusters directly, not to decompress, so it never attempts an LZNT1
+    /// decode even for a Compressed attribute (that decode fully materializes the file in memory,
+    /// which is exactly what this method exists to avoid for a large single-record file). Sparse is
+    /// ALLOWED — <c>pagefile.sys</c> is commonly sparse, and <see cref="RunStream"/> already
+    /// zero-fills a sparse run regardless of whether the $DATA attribute also carries the Sparse flag
+    /// (permitted explicitly below, unlike <c>TryReadFile</c>'s stricter "only Compressed alone"
+    /// allowance).
+    ///
+    /// A file whose attributes span an $ATTRIBUTE_LIST — NOT expected for any of pagefile.sys/
+    /// hiberfil.sys/swapfile.sys, plain root files with no alternate data streams — delegates to
+    /// <see cref="OpenNamedStream"/> instead of re-deriving its multi-fragment walk. That path does
+    /// NOT share this method's refusal posture: it DECODES a Compressed multi-fragment stream (bounded
+    /// to <see cref="MaxFileBytes"/> for that decode) rather than refusing it, since decoding onto a
+    /// single small named stream (its one real caller, <c>$UsnJrnl:$J</c>) is a fundamentally different
+    /// size class than an uncapped multi-GB stream. If one of these three files is ever found to
+    /// genuinely carry an $ATTRIBUTE_LIST, this delegation's behavior — and cap — is
+    /// <c>OpenNamedStream</c>'s, not this method's.
+    /// </remarks>
+    public Stream? OpenFileStream(string moduleId, CollectionContext context, string windowsAbsolutePath)
+    {
+        var index = PathIndex(moduleId, context);
+        if (index is null)
+            return null; // already disclosed once by PathIndex
+
+        var key = NormalizePath(windowsAbsolutePath);
+        if (key is null || !index.TryGetValue(key, out var record))
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                "no allocated $MFT record resolves to that path on this volume");
+            return null;
+        }
+
+        if (record.Attributes.Any(a => a.AttributeType == AttributeType.AttributeList))
+            return OpenNamedStream(moduleId, context, windowsAbsolutePath, streamName: string.Empty)?.Stream;
+
+        var data = record.Attributes.OfType<Data>().FirstOrDefault(a => string.IsNullOrEmpty(a.Name));
+        if (data is null)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath, "its $MFT record carries no unnamed $DATA attribute");
+            return null;
+        }
+
+        if (data.ResidentData is { Data: { } resident })
+            return new MemoryStream(resident, writable: false);
+
+        var nonResident = data.NonResidentData;
+        if (nonResident is null)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath, "its $DATA attribute is neither resident nor non-resident");
+            return null;
+        }
+
+        // Compressed or Encrypted refused (disclosed); Sparse explicitly allowed — see the class remarks
+        // above. RunStream zero-fills a sparse run regardless of this flag, so it is not checked here.
+        if ((data.AttributeDataFlag & (AttributeDataFlag.Compressed | AttributeDataFlag.Encrypted)) != 0)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                $"its $DATA is {data.AttributeDataFlag} — streaming raw clusters does not decompress or " +
+                "decrypt, and returning the raw clusters would be silently wrong");
+            return null;
+        }
+
+        if (nonResident.StartingVirtualClusterNumber != 0)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                $"its $DATA fragment starts at VCN {nonResident.StartingVirtualClusterNumber}, not 0 — " +
+                "this is a continuation fragment, so the bytes before it are in another FILE record");
+            return null;
+        }
+
+        var actualSize = (long)nonResident.ActualSize;
+        if (actualSize < 0)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath, "its $MFT record declares a negative $DATA size");
+            return null;
+        }
+
+        // Deliberately NO MaxFileBytes check here — the entire point of this method (§8.1) is to
+        // stream a file too large for TryReadFile's in-memory cap. RunStream itself never allocates
+        // more than one read-buffer's worth at a time.
+        var runs = AccumulateRuns(nonResident.DataRuns);
+        if (runs.Count == 0)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath, "its $DATA cluster-run list is empty or corrupt");
+            return null;
+        }
+
+        var stream = OpenRunStream(runs, actualSize, (long)nonResident.InitializedSize);
+        if (stream.Length < actualSize)
+        {
+            stream.Dispose();
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                $"its $DATA cluster runs cover only {stream.Length:N0} of the {actualSize:N0} bytes the " +
+                "record declares, so the raw route can only stream a TRUNCATED body");
+            return null;
+        }
+        return stream;
+    }
+
+    /// <summary>One resolved FILE record's metadata, with NO content read — the Live-tier fact for
+    /// <c>pagefile.sys</c>/<c>hiberfil.sys</c>/<c>swapfile.sys</c> (Gateway #15 W8 §Q2: "no content is
+    /// read for the Live-tier fact") comes from here, never from <see cref="OpenFileStream"/>.</summary>
+    /// <param name="SizeBytes">The file's $DATA size (0 for a record with no unnamed $DATA, e.g. a
+    /// directory — not expected for these three files but handled rather than thrown).</param>
+    public readonly record struct FileRecordMetadata(
+        long SizeBytes, DateTimeOffset? CreatedUtc, DateTimeOffset? ModifiedUtc);
+
+    /// <summary>Resolve <paramref name="windowsAbsolutePath"/> to its $MFT record's size ($DATA) and
+    /// $STANDARD_INFORMATION create/modify MACB — the same source <see cref="MftTimelineCollector"/>
+    /// reads, reused rather than re-derived. Returns null when the path does not resolve on this
+    /// volume (the file is absent, or this reader's $MFT index itself is unavailable — the caller
+    /// already knows which via <see cref="PathIndex"/>'s own disclosure/<see cref="EntryIndex"/>).</summary>
+    public FileRecordMetadata? TryResolveMetadata(string moduleId, CollectionContext context, string windowsAbsolutePath)
+    {
+        var index = PathIndex(moduleId, context);
+        if (index is null)
+            return null; // raw route unavailable this run — already disclosed by PathIndex
+
+        var key = NormalizePath(windowsAbsolutePath);
+        if (key is null || !index.TryGetValue(key, out var record))
+            return null; // no $MFT record resolves to that path — genuinely absent on this volume
+
+        return ToFileRecordMetadata(record);
+    }
+
+    /// <summary>The record → metadata mapping <see cref="TryResolveMetadata"/> applies, split out so
+    /// it is directly unit-testable against a synthetic <see cref="FileRecord"/> without a live volume
+    /// (mirrors <c>MftTimelineCollector.ToFact</c>'s identical testability rationale).</summary>
+    internal static FileRecordMetadata ToFileRecordMetadata(FileRecord record)
+    {
+        long size = 0;
+        try { size = record.IsDirectory() ? 0 : (long)record.GetFileSize(); }
+        catch { /* a hostile $DATA must not kill this lookup — size stays 0, same posture as MftTimelineCollector.SizeOrNull */ }
+
+        var si = record.Attributes.OfType<StandardInfo>().FirstOrDefault();
+        return new FileRecordMetadata(size, si?.CreatedOn, si?.ContentModifiedOn);
     }
 
     /// <summary>Read the body of a file whose attributes span extension FILE records. The unnamed
