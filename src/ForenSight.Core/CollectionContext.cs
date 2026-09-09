@@ -43,6 +43,24 @@ public sealed class CollectionContext
     /// report — duplicated evidence, never missing evidence, if this is ever wired up wrong.</summary>
     public IReadOnlySet<string> ModuleIdsInRun { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Publish facts to the run's store the moment they exist, instead of when the collector returns.
+    ///
+    /// A collector's return value reaches the store in one lump at the end of CollectAsync, so a
+    /// module that runs for half an hour contributes nothing to the live fact count for half an hour
+    /// and then adds tens of thousands at once. On the live scan screen that is indistinguishable
+    /// from a hung scan, which is the thing an operator standing over a seized machine most needs to
+    /// be able to rule out.
+    ///
+    /// Publishing is OPTIONAL and additive: a collector may publish, return, or both. ScanRunner
+    /// de-duplicates by reference identity, so a fact that was published and is then also returned in
+    /// the collector's list is stored exactly once. Publishing a REWRITTEN copy of an
+    /// already-published fact would store both — rewrite before you publish, not after.
+    ///
+    /// Never null in a real run; the no-op default keeps every direct-construction test working
+    /// unchanged.</summary>
+    public Action<IReadOnlyList<Fact>> PublishFacts { get; init; } = static _ => { };
+
     /// <summary>Base directory of the tool's own sidecar data (keywords/, hashsets/, yara/ …) —
     /// the USB-sidecar model, same default and meaning as <see cref="AnalysisContext.SidecarBaseDirectory"/>.
     /// A collector consults this ONLY for read-only tool-media lookups (e.g. the MAG24 size

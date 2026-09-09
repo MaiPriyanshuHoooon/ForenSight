@@ -101,7 +101,6 @@ public sealed class ContentExtractionModule : ICollectorModule
             return Array.Empty<Fact>();
         }
 
-        context.Progress.SetPhase("Content Extraction");
 
         var scratchDir = Path.Combine(Path.GetTempPath(), "forensight-content-scratch-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(scratchDir);
@@ -144,6 +143,10 @@ public sealed class ContentExtractionModule : ICollectorModule
                     if (seen.Add(candidate))
                         candidates.Add(candidate);
 
+            // Per-file, on the file actually being read — a Lab sweep opens tens of thousands of
+            // documents and OCRs the images among them, and "Content Extraction" on its own for two
+            // hours says nothing about whether it is moving.
+            var extracted = 0;
             var facts = new ConcurrentBag<Fact>();
             await Parallel.ForEachAsync(candidates,
                 new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = cancellationToken },
@@ -155,16 +158,25 @@ public sealed class ContentExtractionModule : ICollectorModule
                     // outer backstop for anything that still escapes it (e.g. an I/O race).
                     try
                     {
+                        context.Progress.SetActivity(
+                            $"{Path.GetFileName(path)} ({Interlocked.Increment(ref extracted):N0} of {candidates.Count:N0})");
                         var fileFacts = await ExtractWithDeadlineAsync(Id, path, PerFileExtractionDeadline, context.Footprint,
                             innerCt => ContentExtraction.ExtractAsync(Id, path, context, scratchDir, depth: 0, containerPath: null, innerCt), ct);
                         // Which document root this file came from, stamped once here rather than
                         // threaded through all seventeen BuildFact call sites — the module is the
                         // only layer that knows the sweep roots, and the label is pure provenance
                         // that no extractor needs.
-                        foreach (var fact in fileFacts)
-                            facts.Add(WithSourceRoot(fact, sweepRoots));
-                        if (fileFacts.Count > 0)
+                        // Rewritten BEFORE publishing, never after: ScanRunner de-duplicates published
+                        // facts by reference, so publishing the original and later returning a rewritten
+                        // copy would store both.
+                        var stamped = fileFacts.Select(f => WithSourceRoot(f, sweepRoots)).ToList();
+                        foreach (var fact in stamped)
+                            facts.Add(fact);
+                        if (stamped.Count > 0)
+                        {
+                            context.PublishFacts(stamped);
                             context.Progress.ReportItems(1);
+                        }
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {

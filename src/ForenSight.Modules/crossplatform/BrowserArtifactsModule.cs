@@ -25,7 +25,6 @@ public sealed class BrowserArtifactsModule : ICollectorModule
         if (!SupportedOs.Contains(context.HostOs))
             return Array.Empty<Fact>();
 
-        context.Progress.SetPhase("Command Execution");
 
         if (!context.LabMode)
         {

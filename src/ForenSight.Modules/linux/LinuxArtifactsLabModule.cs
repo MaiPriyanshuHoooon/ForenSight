@@ -55,7 +55,6 @@ public sealed class LinuxArtifactsLabModule : ICollectorModule
             return Array.Empty<Fact>();
         }
 
-        context.Progress.SetPhase("Linux Lab Artifacts");
 
         var facts = new List<Fact>();
 

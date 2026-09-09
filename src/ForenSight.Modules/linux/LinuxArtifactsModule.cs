@@ -34,7 +34,6 @@ public sealed class LinuxArtifactsModule : ICollectorModule
         if (!SupportedOs.Contains(context.HostOs))
             return Array.Empty<Fact>();
 
-        context.Progress.SetPhase("Linux Live Artifacts");
 
         // §4.2 honest footprint disclosure: every sub-collector below (Auth/Logons, Shell History,
         // Persistence, SSH, Package History, Recent/Mount) reads its wtmp/btmp/utmp/lastlog binary

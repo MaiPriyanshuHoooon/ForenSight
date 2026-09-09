@@ -17,7 +17,6 @@ public sealed class LinuxContainersModule : ICollectorModule
         if (!SupportedOs.Contains(context.HostOs))
             return Array.Empty<Fact>();
 
-        context.Progress.SetPhase("Containers");
 
         var facts = new List<Fact>();
         Task RunTier(string tier, Func<Task<IReadOnlyList<Fact>>> collect) =>

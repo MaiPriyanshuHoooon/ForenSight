@@ -612,8 +612,18 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         }
 
         var progress = new ProgressBroadcaster();
+        // Deduped on the whole line: a collector now reports its activity per sub-artifact, per walked
+        // directory and per carved object, so printing every event verbatim would be a scrolling wall
+        // of the same text. One line per genuine change is what makes a long module legible.
+        var lastProgressLine = "";
         progress.Updated += p =>
-            Console.Error.WriteLine($"[{p.Phase}] items={p.ItemsProcessed} hits={p.Hits}");
+        {
+            var line = p.Activity.Length > 0
+                ? $"[{p.Phase} — {p.Activity}] items={p.ItemsProcessed} hits={p.Hits}"
+                : $"[{p.Phase}] items={p.ItemsProcessed} hits={p.Hits}";
+            if (Interlocked.Exchange(ref lastProgressLine, line) != line)
+                Console.Error.WriteLine(line);
+        };
 
         foreach (var m in modules)
             if (!m.SupportedOs.Contains(HostOsDetector.Current))

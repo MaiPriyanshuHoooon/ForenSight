@@ -53,7 +53,6 @@ public sealed class WindowsArtifactsModule : ICollectorModule
         if (!SupportedOs.Contains(context.HostOs))
             return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
 
-        context.Progress.SetPhase("Windows Live Artifacts");
 
         var facts = new List<Fact>();
 

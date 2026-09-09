@@ -87,6 +87,18 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     private string _lastSeenPhase = "";
     private readonly object _phaseGate = new();
 
+    /// <summary>Activity transitions, same queue-and-dedupe treatment as phases. This is what keeps
+    /// the log moving during a long module: the log used to receive phase transitions only, so a
+    /// collector that ran for half an hour wrote nothing to it for half an hour.</summary>
+    private readonly ConcurrentQueue<string> _pendingActivities = new();
+    private string _lastSeenActivity = "";
+
+    /// <summary>Wall-clock gap between logged activity lines. A file-category walk changes activity
+    /// once per directory group and a content sweep once per FILE — tens of thousands of lines. The
+    /// headline still updates at the full poll rate; this only rations what is written to the log.</summary>
+    private static readonly TimeSpan ActivityLogInterval = TimeSpan.FromSeconds(3);
+    private DateTime _lastActivityLoggedAt = DateTime.MinValue;
+
     /// <summary>Live activity rows, indexed by (module, sub-artifact) so each poll UPDATES existing
     /// rows in place instead of clearing and rebuilding the collection (which would reset scroll
     /// position and fire a CollectionChanged storm every tick).</summary>
@@ -115,6 +127,17 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusHeadline))]
     private string _phase = "Idle";
+
+    /// <summary>What the running module is doing right now — the sub-artifact it is on, the directory
+    /// it is walking, how far into a carve surface it has read. Separate from <see cref="Phase"/>,
+    /// which names the MODULE and is ScanRunner's alone: collectors used to overwrite the phase with
+    /// their own label, so three of them announced "Artifact Carving" and an operator watching File
+    /// Types hash a home directory was told the scan was carving.</summary>
+    /// <summary>Named ActivityDetail, not Activity: <c>Activity</c> is already this VM's collection of
+    /// live per-sub-artifact COUNT rows.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusHeadline))]
+    private string _activityDetail = "";
 
     [ObservableProperty]
     private long _itemsProcessed;
@@ -156,7 +179,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// IsComplete and without an error is, by elimination, a cancelled run.</summary>
     public string StatusHeadline => (IsRunning, IsComplete, LicenceRefused, ErrorMessage) switch
     {
-        (true, _, _, _) => Phase,
+        (true, _, _, _) => ActivityDetail.Length > 0 ? $"{Phase} — {ActivityDetail}" : Phase,
         (false, true, _, _) => "Scan complete",
         (false, _, true, _) => LicenceRefusalHeadline,
         (false, false, false, { Length: > 0 }) => "Scan failed",
@@ -247,6 +270,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         var footprint = new FootprintLog();
         _progress = progress;
         progress.Updated += OnProgressUpdated;
+        progress.Updated += OnActivityUpdated;
 
         _cts = new CancellationTokenSource();
         var target = _session.TargetPath;
@@ -397,6 +421,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         finally
         {
             progress.Updated -= OnProgressUpdated;
+            progress.Updated -= OnActivityUpdated;
 
             // Stop polling and apply the final state in ONE marshaled callback, in that order:
             // PumpUi() first (so the last counters/phases/counts land — including anything produced
@@ -424,14 +449,15 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             item.State = ranIds.Contains(item.Id) ? ModuleChecklistState.Complete : ModuleChecklistState.Skipped;
     }
 
-    /// <summary>Phase strings ScanRunner.RunAsync itself sets AFTER the collection loop is done (never
-    /// a collector's own internal sub-phase) — the only non-"Collecting: "-prefixed phases that legally
-    /// mean "the previously-running module boundary has passed." A live collector routinely calls
-    /// <c>context.Progress.SetPhase(...)</c> with its OWN sub-phase text mid-collection (e.g.
-    /// OsMetricsModule/BrowserArtifactsModule → "Command Execution", DeletedFileRecoveryModule/
-    /// CarvingModule/FileCategoryModule → "Artifact Carving", MacArtifactsModule → "macOS Live
-    /// Artifacts") — those must NOT complete the row, or the checklist would flip a module to Complete
-    /// the instant it starts real work, long before <c>CollectAsync</c> actually returns.</summary>
+    /// <summary>Phase strings ScanRunner.RunAsync sets AFTER the collection loop is done — the only
+    /// non-"Collecting: "-prefixed phases that mean "the previously-running module boundary has
+    /// passed."
+    ///
+    /// Collectors can no longer reach this at all: what a module is doing mid-collection now goes to
+    /// <c>Progress.SetActivity</c>, a separate field. They used to call <c>SetPhase</c> with their own
+    /// label, so this set existed partly to stop a module flipping to Complete the instant it started
+    /// real work — and three of them announcing "Artifact Carving" meant the header lied about which
+    /// module was running.</summary>
     private static readonly HashSet<string> TerminalPhases = new(StringComparer.Ordinal)
     {
         "Analysis", "Content Index Export", "Report Generation", "Complete",
@@ -477,6 +503,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         {
             var snapshot = progress.Snapshot;
             Phase = snapshot.Phase;
+            ActivityDetail = snapshot.Activity;
             ItemsProcessed = snapshot.ItemsProcessed;
             Hits = snapshot.Hits;
         }
@@ -485,6 +512,18 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         {
             UpdateModuleChecklistPhase(phase);
             AppendLog($"[{DateTime.Now:HH:mm:ss}] {phase}");
+        }
+
+        // Rationed to one line per ActivityLogInterval, and the queue is DRAINED either way, so a
+        // content sweep changing activity once per file cannot flood the log or let a backlog build.
+        // The newest activity wins — an operator reading the log wants where the scan is now.
+        string? latestActivity = null;
+        while (_pendingActivities.TryDequeue(out var activity))
+            latestActivity = activity;
+        if (latestActivity is not null && DateTime.UtcNow - _lastActivityLoggedAt >= ActivityLogInterval)
+        {
+            _lastActivityLoggedAt = DateTime.UtcNow;
+            AppendLog($"[{DateTime.Now:HH:mm:ss}]   {latestActivity}");
         }
 
         RefreshActivity();
@@ -586,6 +625,26 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         }
 
         _pendingPhases.Enqueue(snapshot.Phase);
+    }
+
+    /// <summary>Same shape as <see cref="OnProgressUpdated"/>, for the activity line. Kept as its own
+    /// handler rather than folded into that one because a phase change and an activity change are
+    /// independent: a module's activity moves constantly while its phase never changes, which is the
+    /// whole reason the two are separate fields.</summary>
+    private void OnActivityUpdated(ScanProgress snapshot)
+    {
+        if (string.Equals(snapshot.Activity, _lastSeenActivity, StringComparison.Ordinal))
+            return;
+
+        lock (_phaseGate)
+        {
+            if (string.Equals(snapshot.Activity, _lastSeenActivity, StringComparison.Ordinal))
+                return;
+            _lastSeenActivity = snapshot.Activity;
+        }
+
+        if (snapshot.Activity.Length > 0)
+            _pendingActivities.Enqueue(snapshot.Activity);
     }
 
     [RelayCommand]

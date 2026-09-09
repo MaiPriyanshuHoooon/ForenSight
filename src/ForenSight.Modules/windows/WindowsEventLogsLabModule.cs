@@ -48,7 +48,6 @@ public sealed class WindowsEventLogsLabModule : ICollectorModule
             return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
         }
 
-        context.Progress.SetPhase("Event Lab");
 
         using var raw = WindowsRawVolumeReader.TryOpen(Id, context);
         var facts = EventLogsCollector.CollectLab(Id, context, raw, cancellationToken);

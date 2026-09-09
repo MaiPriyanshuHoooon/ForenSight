@@ -159,18 +159,28 @@ internal static class FileCategoryEngine
             if (fact is null)
                 continue;
             facts.Add(fact);
+            context.PublishFacts(new[] { fact });
             context.Progress.ReportItems(1);
         }
 
         // ---- filename/extension/directory-glob walks, single pass per target group ----------
+        // Progress is reported per COMPLETED TARGET, and with --hash-all one target can be a whole
+        // home tree — an hour of hashing during which the counters, the fact total and the activity
+        // line did not move at all, which reads as a hung scan. Each target now names itself as it
+        // starts and publishes its facts as it finishes, so the screen advances once per directory
+        // group rather than once per module.
+        var completedTargets = 0;
         await Parallel.ForEachAsync(targets, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Environment.ProcessorCount },
             (target, token) =>
             {
+                context.Progress.SetActivity(
+                    $"{EncryptionScan.Sanitize(target.Directory)} ({Interlocked.Increment(ref completedTargets)} of {targets.Count})");
                 var matched = WalkOne(moduleId, target, context, token, residueSink, zipBudget);
                 if (matched.Count > 0)
                 {
                     foreach (var fact in matched)
                         facts.Add(fact);
+                    context.PublishFacts(matched);
                     context.Progress.ReportItems(matched.Count);
                 }
                 return ValueTask.CompletedTask;

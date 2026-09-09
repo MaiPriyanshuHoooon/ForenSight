@@ -42,7 +42,6 @@ public sealed class WindowsEventLogsModule : ICollectorModule
         if (!SupportedOs.Contains(context.HostOs))
             return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
 
-        context.Progress.SetPhase("Event Logs");
 
         using var raw = WindowsRawVolumeReader.TryOpen(Id, context);
         var facts = EventLogsCollector.CollectLive(Id, context, raw, cancellationToken);

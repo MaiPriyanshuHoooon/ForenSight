@@ -73,7 +73,6 @@ public sealed class WindowsArtifactsLabModule : ICollectorModule
             return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
         }
 
-        context.Progress.SetPhase("Windows Lab Artifacts");
 
         var facts = new List<Fact>();
 

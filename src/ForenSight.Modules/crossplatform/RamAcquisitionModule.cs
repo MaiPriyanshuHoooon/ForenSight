@@ -66,7 +66,6 @@ public sealed class RamAcquisitionModule : ICollectorModule
             return Array.Empty<Fact>();
         }
 
-        context.Progress.SetPhase("RAM Acquisition");
         context.Footprint.Record(FootprintKind.Other, Id,
             $"RAM: capture attempt on {context.HostOs}, snapshot timestamp = {DateTimeOffset.UtcNow:O}. A memory " +
             "image is a POINT-IN-TIME snapshot of a live machine — not reproducible by design (non-repro note).");

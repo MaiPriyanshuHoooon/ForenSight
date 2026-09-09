@@ -25,7 +25,6 @@ public sealed class OsMetricsModule : ICollectorModule
         if (!SupportedOs.Contains(context.HostOs))
             return Array.Empty<Fact>();
 
-        context.Progress.SetPhase("Command Execution");
 
         // Route to exactly one per-OS sub-collector for the detected host. Each sub-collector
         // is itself defensively OS-gated (never blindly executes a wrong-OS code path) and

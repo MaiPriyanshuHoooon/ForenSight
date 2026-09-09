@@ -28,7 +28,6 @@ public sealed class LinuxContainersLabModule : ICollectorModule
             return Array.Empty<Fact>();
         }
 
-        context.Progress.SetPhase("Containers Lab");
 
         var facts = new List<Fact>();
         Task RunTier(string tier, Func<Task<IReadOnlyList<Fact>>> collect) =>

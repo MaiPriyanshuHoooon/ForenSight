@@ -68,7 +68,6 @@ public sealed class MacArtifactsLabModule : ICollectorModule
             return Array.Empty<Fact>();
         }
 
-        context.Progress.SetPhase("macOS Lab Artifacts");
 
         var facts = new List<Fact>();
 

@@ -37,7 +37,6 @@ public sealed class MacArtifactsModule : ICollectorModule
         if (!SupportedOs.Contains(context.HostOs))
             return Array.Empty<Fact>();
 
-        context.Progress.SetPhase("macOS Live Artifacts");
 
         // §4.2 honest footprint disclosure: every sub-collector below (Persistence,
         // Execution/Usage, TCC, Recent/MRU, Shell History, Install/Gatekeeper) reads its

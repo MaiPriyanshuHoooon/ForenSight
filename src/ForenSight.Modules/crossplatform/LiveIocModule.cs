@@ -37,7 +37,6 @@ public sealed class LiveIocModule : ICollectorModule
         if (!SupportedOs.Contains(context.HostOs))
             return Array.Empty<Fact>();
 
-        context.Progress.SetPhase("Live System Snapshot");
 
         // §0 framing: every process/socket/ARP read below is a snapshot of a running machine, not
         // a reproducible disk read — re-collecting a second later legitimately differs. Standard

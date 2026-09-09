@@ -32,7 +32,6 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         if (!SupportedOs.Contains(context.HostOs))
             return Array.Empty<Fact>();
 
-        context.Progress.SetPhase("Artifact Carving");
 
         // Both tiers are synchronous byte-parsing/filesystem walks — no genuine async work to await,
         // so run them inline and wrap the result (matches the ICollectorModule Task contract without
@@ -47,7 +46,20 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         // us; this just keeps sibling tiers independent (cancellation still propagates).
         void RunTier(string tier, Func<IEnumerable<Fact>> collect)
         {
-            try { facts.AddRange(collect()); }
+            // Named before the work and published after it, so a tier that walks a whole $MFT or an
+            // ext4 journal says which one it is and its facts land while it runs — the module used to
+            // announce itself once and then go silent for the entire recovery.
+            context.Progress.SetActivity(tier);
+            try
+            {
+                var recovered = collect().ToList();
+                facts.AddRange(recovered);
+                if (recovered.Count > 0)
+                {
+                    context.PublishFacts(recovered);
+                    context.Progress.ReportItems(recovered.Count);
+                }
+            }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
@@ -67,7 +79,14 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         // per-tier isolation as RunTier, just with an async try/catch since it truly awaits.
         try
         {
-            facts.AddRange(await MacDeletedCollector.CollectAsync(Id, context, cancellationToken));
+            context.Progress.SetActivity("APFS snapshots");
+            var apfs = await MacDeletedCollector.CollectAsync(Id, context, cancellationToken);
+            facts.AddRange(apfs);
+            if (apfs.Count > 0)
+            {
+                context.PublishFacts(apfs);
+                context.Progress.ReportItems(apfs.Count);
+            }
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)

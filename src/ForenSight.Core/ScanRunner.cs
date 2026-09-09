@@ -217,9 +217,27 @@ public static class ScanRunner
 
         try
         {
+            // Live fact publication (see CollectionContext.PublishFacts). Reference identity, not
+            // value equality: two genuinely distinct facts can compare equal — a record with the same
+            // fields — and dropping one of those would lose evidence. The set is per-module, cleared
+            // below, so it never grows past one collector's output.
+            var publishedThisModule = new HashSet<Fact>(ReferenceEqualityComparer.Instance);
+            var publishGate = new object();
+
             var context = new CollectionContext
             {
                 TargetPath = target,
+                PublishFacts = batch =>
+                {
+                    // Collectors publish from worker threads (Parallel.ForEachAsync walks), and both
+                    // the set and the store have to see a consistent view of what is already in.
+                    lock (publishGate)
+                    {
+                        var fresh = batch.Where(publishedThisModule.Add).ToList();
+                        if (fresh.Count > 0)
+                            factStore.AddRange(fresh);
+                    }
+                },
                 OutputDirectory = output,
                 LabMode = labMode,
                 Progress = progress,
@@ -297,7 +315,10 @@ public static class ScanRunner
                 try
                 {
                     IReadOnlyList<Fact>? facts = await module.CollectAsync(context, cancellationToken);
-                    factStore.AddRange(facts);
+                    // Whatever the collector already published live is in the store; add only the rest,
+                    // so a module may publish, return, or both without ever double-storing a fact.
+                    lock (publishGate)
+                        factStore.AddRange(facts.Where(f => !publishedThisModule.Contains(f)).ToList());
                     // Drop the collector's own list the moment it is stored. RunAsync is async, so
                     // every local that lives across an await is hoisted into the state machine as a
                     // FIELD — and fields are not liveness-tracked, so without this the previous
@@ -315,7 +336,14 @@ public static class ScanRunner
                     footprint.Record(FootprintKind.Other, module.Id,
                         $"Collector '{module.DisplayName}' failed and was skipped for the rest of this run — " +
                         $"{ex.GetType().Name}: {ex.Message}. Facts from other collectors are unaffected; " +
-                        "the report still generates.");
+                        "the report still generates. Anything it had already PUBLISHED live is kept — " +
+                        "partial evidence from a failed collector is still evidence.");
+                }
+                finally
+                {
+                    // Per-module, so the identity set never accumulates across the whole run.
+                    lock (publishGate)
+                        publishedThisModule.Clear();
                 }
             }
 

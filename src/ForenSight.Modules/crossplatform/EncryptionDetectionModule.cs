@@ -38,7 +38,7 @@ public sealed class EncryptionDetectionModule : ICollectorModule
             return Array.Empty<Fact>();
 
         // §9.1 fires BEFORE deep traversal — this module IS the pre-scan.
-        context.Progress.SetPhase("Encryption Pre-Scan");
+        context.Progress.SetActivity("Encryption Pre-Scan");
         var facts = new List<Fact>();
 
         // (1) per-OS FDE state — the mounted/unlocked-FDE half of §0.1.

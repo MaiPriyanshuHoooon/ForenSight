@@ -66,7 +66,6 @@ public sealed class CarvingModule : ICollectorModule
         }
         await using var _ = stream;
 
-        context.Progress.SetPhase("Artifact Carving");
 
         // Free-space-only is OPT-IN and FAILS OPEN to the full surface: an unreadable allocation map must
         // never quietly shrink the recovery surface, because a partial scan and a clean scan produce the
@@ -127,6 +126,11 @@ public sealed class CarvingModule : ICollectorModule
             var (sha, md5, written) = await ExtractAsync(stream, fragments, outPath, cancellationToken);
             carvedBytes += written;
             if (hit.IsReassembled) reassembled++;
+            // The carve position, not just a count: a surface scan can run for minutes between hits,
+            // and "how far in is it" is the only thing that distinguishes slow from stuck.
+            context.Progress.SetActivity(length > 0
+                ? $"{hit.Signature.Name} at 0x{hit.Offset:x} — {100.0 * hit.Offset / length:F1}% of the surface"
+                : $"{hit.Signature.Name} at 0x{hit.Offset:x}");
             context.Progress.ReportItems();
 
             if (written < hit.Length)
@@ -135,7 +139,7 @@ public sealed class CarvingModule : ICollectorModule
                     "readable before the surface ended. The carved body is INCOMPLETE and its hashes cover only " +
                     "the bytes actually recovered.");
 
-            facts.Add(new Fact(Id, Sub, FactClassification.SystemContextMetric,
+            var carvedFact = new Fact(Id, Sub, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
                     ["format"] = hit.Signature.Name,
@@ -160,7 +164,11 @@ public sealed class CarvingModule : ICollectorModule
                           "join can be independently re-derived from the source image."
                         : "signature carve of the target byte surface (metadata-free — no original " +
                           "name/timestamps; recovered contiguously by header/footer signature)",
-                }));
+                });
+            facts.Add(carvedFact);
+            // Straight to the store: a carve that finds one object every few minutes should show one
+            // more fact every few minutes, not nothing for an hour and then all of them.
+            context.PublishFacts(new[] { carvedFact });
         }
 
         bool cappedOut = facts.Count >= MaxFiles || carvedBytes >= MaxTotalBytes;
