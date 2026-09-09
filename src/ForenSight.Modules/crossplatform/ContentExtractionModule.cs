@@ -117,17 +117,31 @@ public sealed class ContentExtractionModule : ICollectorModule
         {
             // A home directory means "sweep this user's material" — the curated document roots —
             // rather than "walk every byte under here", which on a real home is dominated by
-            // ~/Library caches that hold no user documents. Any other target is walked exactly as
-            // given. Both shapes are disclosed.
-            var sweepRoots = DocumentRoots.IsHomeDirectory(context.TargetPath, context)
-                ? DocumentRoots.Resolve(context.TargetPath)
-                : new[] { context.TargetPath };
+            // ~/Library caches that hold no user documents. Any other target is walked in full, with
+            // the user document roots inside it enumerated first. Every shape is disclosed.
+            var sweepRoots = ResolveSweepRoots(context);
             if (sweepRoots.Count != 1 || !ReferenceEquals(sweepRoots[0], context.TargetPath))
                 DocumentRoots.Disclose(Id, context.TargetPath, sweepRoots, context);
 
+            // ORDER MATTERS, because of MaxCandidates. On a real macOS `--target /` sweep the cap was
+            // reached having read 3,345 files out of ~/Library/Application Support, 1,410 out of a
+            // vendor's shared image resources and 1,246 out of ~/Library/Logs — plug-in artwork and
+            // application logs — while the operator's own Downloads and Desktop pictures were cut off
+            // by the budget those consumed. Nothing here is excluded, and no policy call is made
+            // about which trees are worth reading; the user's document roots are simply enumerated
+            // FIRST, so when the cap does bite it bites the vendor artwork rather than the evidence.
+            // The de-dup is what makes that safe: a file under Downloads is not read twice when the
+            // whole-volume walk reaches it again.
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             var candidates = new List<string>();
             foreach (var root in sweepRoots)
-                candidates.AddRange(EnumerateCandidates(root, context.Footprint, Id, context.HostOs));
+            {
+                foreach (var candidate in EnumerateCandidates(root, context.Footprint, Id, context.HostOs, alreadyFound: candidates.Count))
+                    if (seen.Add(candidate))
+                        candidates.Add(candidate);
+                if (candidates.Count >= MaxCandidates)
+                    break;
+            }
 
             var facts = new ConcurrentBag<Fact>();
             await Parallel.ForEachAsync(candidates,
@@ -165,6 +179,56 @@ public sealed class ContentExtractionModule : ICollectorModule
             // Ephemeral scratch purge regardless of outcome (§3/§6 — rasterization spill + attachment
             // materialization must never survive past this module's own run).
             PurgeScratchDir(scratchDir, context.Footprint, Id);
+        }
+    }
+
+    /// <summary>
+    /// The roots to walk, in the order they should be walked.
+    ///
+    /// A target that IS a user's home means "sweep this user's material", so it resolves to the
+    /// curated document roots and nothing else — the rest of a home is <c>~/Library</c>, which holds
+    /// no user documents. Any other target is walked exactly as given, but a target that CONTAINS
+    /// user homes (a volume root, the usual GUI case) gets those homes' document roots enumerated
+    /// ahead of it, so the candidate budget is spent on user material first. The target itself is
+    /// always still walked in full — this is an ordering, not a narrowing.
+    /// </summary>
+    internal static IReadOnlyList<string> ResolveSweepRoots(CollectionContext context)
+    {
+        if (DocumentRoots.IsHomeDirectory(context.TargetPath, context))
+            return DocumentRoots.Resolve(context.TargetPath);
+
+        var roots = new List<string>();
+        foreach (var home in BrowserHomes.ResolveHomeDirectories("crossplatform.contentextraction", context))
+        {
+            if (!IsUnder(home, context.TargetPath))
+                continue;
+            // Each root is re-checked against the target, not just the home it came from:
+            // DocumentRoots.Resolve asks the platform for Documents/Desktop/Pictures, which answers
+            // for the CURRENT user whatever home it is handed. Without this, sweeping a mounted
+            // evidence volume would prepend the examiner's own Desktop and read outside --target.
+            foreach (var root in DocumentRoots.Resolve(home))
+                if (IsUnder(root, context.TargetPath) && !roots.Contains(root, StringComparer.OrdinalIgnoreCase))
+                    roots.Add(root);
+        }
+        roots.Add(context.TargetPath);
+        return roots;
+    }
+
+    /// <summary>True when <paramref name="path"/> lies at or below <paramref name="root"/>.</summary>
+    private static bool IsUnder(string path, string root)
+    {
+        try
+        {
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            var under = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+            return under.Length == 0
+                || full.Equals(under, StringComparison.OrdinalIgnoreCase)
+                || full.StartsWith(under + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                || under == Path.GetPathRoot(under);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
         }
     }
 
@@ -329,10 +393,14 @@ public sealed class ContentExtractionModule : ICollectorModule
     /// (default to the real filesystem) — internal so a test can inject a stub that throws for one
     /// directory to prove the walk survives it, without depending on a real procfs race.
     /// </summary>
+    /// <param name="alreadyFound">Candidates gathered by EARLIER roots in the same sweep. The cap is
+    /// a budget for the whole run, not for one root — without this each root would get its own
+    /// 20,000 and the ceiling the footprint discloses would be a fiction.</param>
     internal static List<string> EnumerateCandidates(
         string targetPath, FootprintLog footprint, string moduleId, HostOs hostOs,
         Func<string, IEnumerable<string>>? enumerateFiles = null,
-        Func<string, IEnumerable<string>>? enumerateDirectories = null)
+        Func<string, IEnumerable<string>>? enumerateDirectories = null,
+        int alreadyFound = 0)
     {
         enumerateFiles ??= dir => Directory.EnumerateFiles(dir, "*", PerDirectoryEnumOptions);
         enumerateDirectories ??= dir => Directory.EnumerateDirectories(dir, "*", PerDirectoryEnumOptions);
@@ -413,10 +481,13 @@ public sealed class ContentExtractionModule : ICollectorModule
                         skippedSystem++;
                         continue;
                     }
-                    if (results.Count >= MaxCandidates)
+                    if (alreadyFound + results.Count >= MaxCandidates)
                     {
                         footprint.Record(FootprintKind.Other, moduleId,
-                            $"Content Extraction: '{targetPath}' hit the {MaxCandidates}-candidate cap — remaining files NOT content-extracted this run.");
+                            $"Content Extraction: hit the {MaxCandidates}-candidate cap while walking '{targetPath}' — " +
+                            "remaining files NOT content-extracted this run. The user's own document roots " +
+                            "(Downloads, Desktop, Documents, Pictures, cloud-sync folders) are walked FIRST, so what " +
+                            "this cap cut is the tail of the walk, not the evidence at the front of it.");
                         capHit = true;
                         return;
                     }

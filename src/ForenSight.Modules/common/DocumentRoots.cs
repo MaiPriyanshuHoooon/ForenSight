@@ -136,6 +136,22 @@ internal static class DocumentRoots
     /// see is the failure mode this exists to prevent.</summary>
     public static void Disclose(string moduleId, string home, IReadOnlyList<string> roots, CollectionContext context)
     {
+        // A target that is not itself a home gets its user document roots walked FIRST and then the
+        // whole target — an ordering, not a narrowing — so it must not be described as a scope
+        // restriction. Saying "everything else was NOT content-extracted" about a run that walked
+        // everything would be a false statement in the evidentiary record.
+        // The ordering case appends the target itself as the LAST root; the home case never does.
+        if (string.Equals(Path.TrimEndingDirectorySeparator(home), Path.TrimEndingDirectorySeparator(roots[^1]), StringComparison.OrdinalIgnoreCase))
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: the whole of --target '{home}' was walked, but the user document root(s) " +
+                $"under it were enumerated FIRST — {string.Join(", ", roots.Take(roots.Count - 1))}. Ordering only: " +
+                "nothing is excluded and no file is read twice. It decides which files the candidate cap cuts if " +
+                "the walk hits it, so a volume full of application resources cannot consume the budget before the " +
+                "operator's own documents are reached.");
+            return;
+        }
+
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Content Extraction: --target '{home}' is a user HOME directory, so the sweep was scoped to the " +
             $"{roots.Count} high-value document root(s) that exist on this host — {string.Join(", ", roots)}. " +

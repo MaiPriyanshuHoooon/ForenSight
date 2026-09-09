@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Threading;
 using ForenSight.Core;
 using ForenSight.Gui.ViewModels;
@@ -15,24 +14,24 @@ namespace ForenSight.Tests.Functional;
 /// parsed at RUNTIME (a $parent[] walk with a cast) compiles clean and only throws when the control
 /// it sits on is first realized — which is how a crash-on-click shipped: ticking Malware detection
 /// opened its option drawer and killed the process. Nothing short of laying the view out catches it.
-/// Runs on its own thread with its own Avalonia setup because a process may only host one.
+/// Shares <see cref="HeadlessAvaloniaBoot"/> rather than setting Avalonia up itself: a process may
+/// only host one setup, so a second call passes in isolation and fails the moment another UI test
+/// runs first. All UI work is posted to that boot's dispatcher thread, the only thread allowed to
+/// build controls.
 /// </summary>
 public sealed class ModuleSelectionViewRenderTests
 {
+    public ModuleSelectionViewRenderTests() => HeadlessAvaloniaBoot.Ensure();
+
     [Fact]
     public void Every_card_drawer_renders_without_throwing()
     {
         Exception? failure = null;
         var done = new ManualResetEventSlim();
-        var thread = new Thread(() =>
+        Dispatcher.UIThread.Post(() =>
         {
             try
             {
-                AppBuilder.Configure<ForenSight.Gui.App>()
-                    .UseSkia()
-                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
-                    .SetupWithoutStarting();
-
                 var registry = new ModuleRegistry();
                 ModuleRegistration.RegisterDefaults(registry);
                 var vm = new ModuleSelectionViewModel(registry) { IsLabMode = true };
@@ -50,8 +49,7 @@ public sealed class ModuleSelectionViewRenderTests
             }
             catch (Exception ex) { failure = ex; }
             done.Set();
-        }) { IsBackground = true };
-        thread.Start();
+        });
 
         Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "the headless render did not finish within 60s");
         Assert.True(failure is null, failure?.ToString());

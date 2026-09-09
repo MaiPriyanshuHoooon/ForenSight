@@ -29,6 +29,10 @@ public sealed class WalletDeepParseCliIntegrityFixture : IAsyncLifetime
     private readonly string _scratchRoot =
         Path.Combine(Path.GetTempPath(), "forensight-walletdeepparse-integrity-" + Guid.NewGuid().ToString("N"));
 
+    /// <summary>A directory that exists and holds no reference data at all — the sidecar these runs
+    /// are meant to have. Created under this fixture's own scratch root, so it is deleted with it.</summary>
+    private string EmptySidecarDir => Path.Combine(_scratchRoot, "sidecar-empty");
+
     public const string SeedMarker = "PLANTEDSEEDPHRASEMARKERshouldneverappearanywhereinoutput";
     public const string MkeyMarker = "PLANTEDMKEYVALUEMARKERshouldneverappearanywhereinoutput";
     public const string VaultCiphertextMarker = "PLANTEDVAULTCIPHERTEXTMARKERshouldneverappearanywhereinoutput";
@@ -288,6 +292,15 @@ public sealed class WalletDeepParseCliIntegrityFixture : IAsyncLifetime
         psi.ArgumentList.Add(CaseOutput.Number);
         psi.ArgumentList.Add("--license");
         psi.ArgumentList.Add(_licensePath!);
+        // Explicit EMPTY sidecar. These assertions are about what the walk touches with NO
+        // operator reference data provisioned, and leaving --sidecar off meant "whatever happens to
+        // resolve beside the binary" — which, once SidecarBase learned to find an enclosing sidecar
+        // tree, became the developer's real 2 GB hashset collection. A known-bad set present turns
+        // on Stage-2 hashing, which opens file bodies, which is precisely what this fixture asserts
+        // does not happen. A forensic-integrity fixture must never depend on what is on the host.
+        Directory.CreateDirectory(EmptySidecarDir);
+        psi.ArgumentList.Add("--sidecar");
+        psi.ArgumentList.Add(EmptySidecarDir);
         if (lab)
             psi.ArgumentList.Add("--lab");
         psi.Environment["DOTNET_ROLL_FORWARD"] = "LatestMajor";

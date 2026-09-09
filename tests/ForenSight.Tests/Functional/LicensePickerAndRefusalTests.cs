@@ -39,8 +39,20 @@ internal static class HeadlessAvaloniaBoot
             {
                 try
                 {
-                    AppBuilder.Configure<Application>()
-                        .UseHeadless(new AvaloniaHeadlessPlatformOptions())
+                    // ForenSight.Gui.App, not a bare Application: only App loads Theme.axaml, and a
+                    // test that RENDERS a real view needs the app's styles and its embedded fonts.
+                    // App.OnFrameworkInitializationCompleted is inert here — SetupWithoutStarting
+                    // installs no desktop lifetime, so it never opens the splash or MainWindow.
+                    //
+                    // Skia with headless drawing OFF, for the same reason: the pure-headless drawing
+                    // backend has no font manager, so laying out any TextBlock throws "Could not
+                    // create glyphTypeface".
+                    //
+                    // ONE Avalonia setup per process — a second call throws, so every UI test in the
+                    // suite goes through this one boot even when it passes in isolation without it.
+                    AppBuilder.Configure<ForenSight.Gui.App>()
+                        .UseSkia()
+                        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                         .SetupWithoutStarting();
                 }
                 catch (Exception ex)

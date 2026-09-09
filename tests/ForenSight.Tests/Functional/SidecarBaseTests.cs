@@ -3,6 +3,10 @@ using Xunit;
 
 namespace ForenSight.Tests.Functional;
 
+/// Shares the non-parallel "CliIntegrity" collection because it creates a directory in the system
+/// temp dir: the CLI-integrity fixtures assert that a scan leaves NO new top-level entry there, and
+/// any test creating one concurrently fails them at random.
+[Collection("CliIntegrity")]
 public sealed class SidecarBaseTests
 {
     /// <summary>An explicit --sidecar is never second-guessed, even when it holds nothing: the
