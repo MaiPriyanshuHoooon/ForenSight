@@ -107,7 +107,11 @@
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:ModuleOptionItem">
-                  <StackPanel Spacing="4" IsVisible="{Binding $parent[UserControl].((vm:ModuleSelectionViewModel)DataContext).IsLabMode}">
+                  <!-- No IsLabMode check here. The cast in a $parent[] binding is parsed at RUNTIME,
+                       not by the XAML compiler, and threw ArgumentException the moment this drawer became
+                       visible — which killed the app on the first click of Malware detection. Redundant
+                       anyway: the whole card is already IsVisible="{Binding ShowMalwareDetection}". -->
+                  <StackPanel Spacing="4">
                     <CheckBox IsChecked="{Binding IsOn}" Tapped="OnCheckBoxTapped">
                       <StackPanel Orientation="Horizontal" Spacing="10">
                         <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextWrapping="Wrap" />
