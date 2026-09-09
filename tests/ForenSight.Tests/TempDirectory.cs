@@ -8,11 +8,36 @@ namespace ForenSight.Tests;
 /// </summary>
 internal sealed class TempDirectory : IDisposable
 {
+    /// <summary>
+    /// The ONE top-level temp entry the in-process tests are allowed to create.
+    ///
+    /// The CLI-integrity fixtures assert a scan leaves no new entry in the system temp dir — that is
+    /// the zero-footprint guarantee, and it is checked by snapshotting that directory before and
+    /// after the child `triage` process runs. Any test creating its own scratch dir there in parallel
+    /// lands inside that snapshot and fails a fixture that did nothing wrong: the failures moved
+    /// around the suite from run to run. Nesting every scratch dir under one stable, explicitly-named
+    /// parent means the fixtures can ignore exactly that name (see SandboxName's use in each
+    /// Snapshot… helper) without the blanket "forensight-*" filter that once blinded them to the
+    /// tool's OWN leaked scratch dirs.
+    /// </summary>
+    public const string SandboxName = "forensight-test-sandbox";
+
+    /// <summary>The sandbox's full path. Created on first use; left in place between tests, because
+    /// its existence is what keeps it out of every before/after snapshot.</summary>
+    public static string SandboxRoot { get; } = CreateSandbox();
+
+    private static string CreateSandbox()
+    {
+        var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), SandboxName);
+        Directory.CreateDirectory(root);
+        return root;
+    }
+
     public string Path { get; }
 
     public TempDirectory()
     {
-        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "forensight-tests-" + Guid.NewGuid().ToString("N"));
+        Path = System.IO.Path.Combine(SandboxRoot, "forensight-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path);
     }
 

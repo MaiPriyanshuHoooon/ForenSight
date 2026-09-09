@@ -27,13 +27,25 @@ namespace ForenSight.Modules.Common;
 internal static class DocumentRoots
 {
     /// <summary>Folder names under a home that hold user documents but have no SpecialFolder on
-    /// every platform. Resolved as <c>home/&lt;name&gt;</c> and skipped when absent.</summary>
+    /// every platform. Resolved as <c>home/&lt;name&gt;</c> and skipped when absent.
+    ///
+    /// ORDER IS THE POINT. The picture folders lead, because pictures are what a triage sweep is
+    /// most often looking for — a photographed document, a screenshot of a chat, an ID card saved
+    /// off a phone — and because this order decides which root a file is FILED under in the report
+    /// (see <see cref="LabelFor"/>): a photo that sits in both Pictures and a synced Dropbox folder
+    /// should read as Pictures, not as Dropbox. Everything listed is walked either way.</summary>
     private static readonly string[] HomeRelativeRoots =
     {
+        // Where images actually land, in the order a person puts them there: the OS picture library,
+        // then the two folders a saved or received image lands in by default, then the two names
+        // desktop environments use for the same thing. Camera Roll, Screenshots and phone imports on
+        // Windows live INSIDE Pictures and are reached by walking it, so they are not listed twice.
+        "Pictures",
         "Downloads",
         "Desktop",
+        "Photos",
+        "Screenshots",
         "Documents",
-        "Pictures",
         // Cloud-sync roots. These are where a suspect's material increasingly lives, and they are
         // ordinary directories on disk once the client has synced them. iCloud Drive is under
         // Library on macOS, which the rest of this list deliberately avoids — it is named
@@ -44,6 +56,16 @@ internal static class DocumentRoots
         "Nextcloud",
         "Sync",
     };
+
+    /// <summary>The roots the platform can redirect elsewhere, asked for by name so the ordering in
+    /// <see cref="HomeRelativeRoots"/> stays authoritative.</summary>
+    private static readonly Dictionary<string, Environment.SpecialFolder> Redirectable =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Pictures"] = Environment.SpecialFolder.MyPictures,
+            ["Desktop"] = Environment.SpecialFolder.DesktopDirectory,
+            ["Documents"] = Environment.SpecialFolder.MyDocuments,
+        };
 
     /// <summary>macOS puts iCloud Drive inside Library, which is otherwise excluded wholesale.</summary>
     private const string MacICloudDriveRelative = "Library/Mobile Documents/com~apple~CloudDocs";
@@ -91,15 +113,18 @@ internal static class DocumentRoots
                 roots.Add(full);
         }
 
-        // SpecialFolder first where the platform defines one — a redirected Documents folder (a
-        // Windows roaming profile, a relocated home) resolves correctly, which home/"Documents"
-        // would not.
-        Add(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
-        Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
-        Add(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures));
-
+        // One ordered pass, so the declared order in HomeRelativeRoots is the order that survives.
+        // Where the platform defines a SpecialFolder for a name it is asked FIRST, because a
+        // redirected folder (a Windows roaming profile, a relocated home, a OneDrive-backed Desktop)
+        // resolves correctly there and home/"Pictures" would not — but it is added in that name's
+        // own slot rather than ahead of everything, which used to push Documents in front of
+        // Downloads regardless of what this list said.
         foreach (var name in HomeRelativeRoots)
+        {
+            if (Redirectable.TryGetValue(name, out var special))
+                Add(Environment.GetFolderPath(special));
             Add(Path.Combine(home, name));
+        }
 
         if (OperatingSystem.IsMacOS())
             Add(Path.Combine(home, MacICloudDriveRelative));
@@ -146,9 +171,9 @@ internal static class DocumentRoots
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: the whole of --target '{home}' was walked, but the user document root(s) " +
                 $"under it were enumerated FIRST — {string.Join(", ", roots.Take(roots.Count - 1))}. Ordering only: " +
-                "nothing is excluded and no file is read twice. It decides which files the candidate cap cuts if " +
-                "the walk hits it, so a volume full of application resources cannot consume the budget before the " +
-                "operator's own documents are reached.");
+                "nothing is excluded, nothing is capped and no file is read twice. The picture folders lead, so a " +
+                "photo held in both Pictures and a synced cloud folder is filed under Pictures, and the results an " +
+                "examiner reads first are the ones most likely to matter.");
             return;
         }
 

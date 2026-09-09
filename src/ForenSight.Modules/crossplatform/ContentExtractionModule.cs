@@ -44,7 +44,16 @@ public sealed class ContentExtractionModule : ICollectorModule
     // Same depth ceiling as FileCategoryEngine's own walk — a targeted evidence tree never
     // legitimately needs unbounded recursion.
     private const int MaxRecursionDepth = 8;
-    private const int MaxCandidates = 20_000; // ponytail: flat cap, disclosed on hit — mirrors FileCategoryEngine's per-target match cap
+    // There is deliberately NO candidate cap. There was one — a flat 20,000 — and on a real macOS
+    // `--target /` sweep it was reached having read 3,345 files out of ~/Library/Application Support,
+    // 1,410 out of a vendor's shared image resources and 1,246 out of ~/Library/Logs, so the
+    // operator's own Downloads and Desktop pictures were never enumerated at all. A cap that decides
+    // WHICH evidence a scan sees, on nothing but directory order, is worse than a slow scan: the
+    // report looks complete and the pictures are simply absent. Lab Mode is the mode that runs long.
+    //
+    // ponytail: every candidate path is held in one List<string> before extraction starts, so a
+    // whole-volume sweep costs roughly (path length x file count) bytes — tens of MB on a real disk.
+    // Stream the walk into the extraction pass if that ever stops being true.
 
     /// <summary>HIGH-1 hardening (security audit): a wall-clock deadline for ONE candidate's
     /// WHOLE extraction (its entire attachment-recursion tree included) — bounds a crafted
@@ -104,7 +113,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         // reads and File Hash content reads — mtime/ctime are never mutated), and (b) that an
         // OFF-target ephemeral scratch dir is used for attachment materialization + PDF-raster
         // spill and is purged on exit. A per-file line would flood the log across up to
-        // MaxCandidates files, so this is the blanket-posture disclosure (FileCategoryModule
+        // every candidate file, so this is the blanket-posture disclosure (FileCategoryModule
         // precedent) rather than one line per open.
         context.Footprint.Record(FootprintKind.Other, Id,
             $"Content Extraction: opening supported document/image bodies under '{context.TargetPath}' with " +
@@ -123,25 +132,17 @@ public sealed class ContentExtractionModule : ICollectorModule
             if (sweepRoots.Count != 1 || !ReferenceEquals(sweepRoots[0], context.TargetPath))
                 DocumentRoots.Disclose(Id, context.TargetPath, sweepRoots, context);
 
-            // ORDER MATTERS, because of MaxCandidates. On a real macOS `--target /` sweep the cap was
-            // reached having read 3,345 files out of ~/Library/Application Support, 1,410 out of a
-            // vendor's shared image resources and 1,246 out of ~/Library/Logs — plug-in artwork and
-            // application logs — while the operator's own Downloads and Desktop pictures were cut off
-            // by the budget those consumed. Nothing here is excluded, and no policy call is made
-            // about which trees are worth reading; the user's document roots are simply enumerated
-            // FIRST, so when the cap does bite it bites the vendor artwork rather than the evidence.
-            // The de-dup is what makes that safe: a file under Downloads is not read twice when the
-            // whole-volume walk reaches it again.
+            // Order still matters with the cap gone: it is the order results stream in, and it is what
+            // decides which root a file is FILED under in the report — DocumentRoots.LabelFor takes the
+            // first match, so the picture roots leading means a photo in Pictures is reported as
+            // Pictures rather than as whatever cloud-sync folder also happens to hold it. The de-dup is
+            // what makes walking a root and then its parent safe: a file is never read twice.
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var candidates = new List<string>();
             foreach (var root in sweepRoots)
-            {
-                foreach (var candidate in EnumerateCandidates(root, context.Footprint, Id, context.HostOs, alreadyFound: candidates.Count))
+                foreach (var candidate in EnumerateCandidates(root, context.Footprint, Id, context.HostOs))
                     if (seen.Add(candidate))
                         candidates.Add(candidate);
-                if (candidates.Count >= MaxCandidates)
-                    break;
-            }
 
             var facts = new ConcurrentBag<Fact>();
             await Parallel.ForEachAsync(candidates,
@@ -393,14 +394,10 @@ public sealed class ContentExtractionModule : ICollectorModule
     /// (default to the real filesystem) — internal so a test can inject a stub that throws for one
     /// directory to prove the walk survives it, without depending on a real procfs race.
     /// </summary>
-    /// <param name="alreadyFound">Candidates gathered by EARLIER roots in the same sweep. The cap is
-    /// a budget for the whole run, not for one root — without this each root would get its own
-    /// 20,000 and the ceiling the footprint discloses would be a fiction.</param>
     internal static List<string> EnumerateCandidates(
         string targetPath, FootprintLog footprint, string moduleId, HostOs hostOs,
         Func<string, IEnumerable<string>>? enumerateFiles = null,
-        Func<string, IEnumerable<string>>? enumerateDirectories = null,
-        int alreadyFound = 0)
+        Func<string, IEnumerable<string>>? enumerateDirectories = null)
     {
         enumerateFiles ??= dir => Directory.EnumerateFiles(dir, "*", PerDirectoryEnumOptions);
         enumerateDirectories ??= dir => Directory.EnumerateDirectories(dir, "*", PerDirectoryEnumOptions);
@@ -409,7 +406,6 @@ public sealed class ContentExtractionModule : ICollectorModule
         var skippedSystem = 0;
         var prunedPseudoFs = new List<string>();
         var failedSubtrees = new List<(string Dir, string Reason)>();
-        var capHit = false;
 
         if (File.Exists(targetPath))
         {
@@ -453,7 +449,7 @@ public sealed class ContentExtractionModule : ICollectorModule
         // no longer unwind past every directory already queued to be walked.
         void Walk(string dir, int depth)
         {
-            if (capHit || depth > MaxRecursionDepth)
+            if (depth > MaxRecursionDepth)
                 return;
 
             if (SystemPathExclusions.IsPseudoFilesystemRoot(dir, targetPath, hostOs))
@@ -466,8 +462,6 @@ public sealed class ContentExtractionModule : ICollectorModule
             {
                 foreach (var entry in enumerateFiles(dir))
                 {
-                    if (capHit)
-                        return;
                     if (ContentExtraction.FormatFor(entry) is null)
                         continue;
                     // CLAUDE.md §3.1 — stock OS trees are skipped before any read, so the cost is never
@@ -480,16 +474,6 @@ public sealed class ContentExtractionModule : ICollectorModule
                     {
                         skippedSystem++;
                         continue;
-                    }
-                    if (alreadyFound + results.Count >= MaxCandidates)
-                    {
-                        footprint.Record(FootprintKind.Other, moduleId,
-                            $"Content Extraction: hit the {MaxCandidates}-candidate cap while walking '{targetPath}' — " +
-                            "remaining files NOT content-extracted this run. The user's own document roots " +
-                            "(Downloads, Desktop, Documents, Pictures, cloud-sync folders) are walked FIRST, so what " +
-                            "this cap cut is the tail of the walk, not the evidence at the front of it.");
-                        capHit = true;
-                        return;
                     }
                     results.Add(entry);
                 }
@@ -512,11 +496,7 @@ public sealed class ContentExtractionModule : ICollectorModule
             }
 
             foreach (var subdir in subdirs)
-            {
-                if (capHit)
-                    return;
                 Walk(subdir, depth + 1);
-            }
         }
     }
 }

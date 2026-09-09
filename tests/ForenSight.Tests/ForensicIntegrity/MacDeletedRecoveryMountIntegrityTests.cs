@@ -116,6 +116,7 @@ public sealed class MacDeletedRecoveryMountIntegrityTests : IAsyncLifetime
             .Select(Path.GetFileName)
             .Where(n => n is not null)
             .Select(n => n!)
+            .Where(n => !string.Equals(n, TempDirectory.SandboxName, StringComparison.Ordinal))
             .Where(n => !n.StartsWith("clr-debug-pipe-", StringComparison.Ordinal))
             .Where(n => !n.StartsWith("dotnet-diagnostic-", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);

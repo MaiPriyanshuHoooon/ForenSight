@@ -41,6 +41,23 @@ function clusterBreakRow(gapMs, colSpan, timeField) {
   return el("tr", { class: "cluster-break bg-bg-tertiary/20 border-b border-border-rest/60" }, [cell]);
 }
 
+/** Extraction formats in the order an examiner wants to meet them, most-likely-to-matter first.
+ *
+ * A content sweep returns thousands of rows in whatever order the walk produced them, and the ones
+ * that answer "what is on this machine" are the pictures (an ID card, a screenshot of a chat, a
+ * photographed document) and the ordinary office documents. Config fragments, mail parts and
+ * spreadsheet exports are still all there, just not in front. `text` is the format label for .txt.
+ * Anything unlisted sorts after these, keeping its own relative order. */
+const FORMAT_PRIORITY = ["image", "pdf", "docx", "text", "pptx"];
+const FORMAT_RANK = new Map(FORMAT_PRIORITY.map((f, i) => [f, i]));
+
+/** A fact's place in FORMAT_PRIORITY, or one past the end when its format is not listed (or absent —
+ * every module except content extraction, whose rows then all tie and keep their existing order). */
+export function formatRank(fact) {
+  const format = fact?.Fields?.format;
+  return FORMAT_RANK.get(String(format ?? "").toLowerCase()) ?? FORMAT_PRIORITY.length;
+}
+
 /** Where the marker rows go, keyed by the index of the row they sit ABOVE.
  *
  * Two rules, and the second is the one that matters. A boundary is a CANDIDATE when consecutive rows
@@ -691,12 +708,24 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   // (the machine's default browser) that source's rows lead. Display order only: facts.json keeps
   // the collector's own emission order. Rows with no parseable timestamp keep their relative order
   // and sort to the end — "undated" must never read as "oldest".
+  //
+  // Extraction `format` breaks the tie under recency, so it decides the order of a table whose rows
+  // carry no event timestamp at all — which is exactly the content-extraction tables, where the
+  // order was otherwise the walk order, and the walk order is not information. Pictures and the
+  // ordinary office documents come first. A dated table is unaffected: its rows never tie here.
   const defaultSource = facts.find((f) => f.Fields?.[DEFAULT_SOURCE_FIELD] === "yes")?.Fields?.browser ?? null;
-  if (anyDated || defaultSource) {
+  const anyFormat = facts.some((f) => f.Fields?.format != null && f.Fields.format !== "");
+  if (anyDated || defaultSource || anyFormat) {
     const pinned = (fact) => (fact.Fields?.[DEFAULT_SOURCE_FIELD] === "yes" ? 0 : 1);
+    // Explicit, because `(b.ts ?? -Infinity) - (a.ts ?? -Infinity)` is NaN when BOTH rows are
+    // undated — a comparator that returns NaN has no defined result and would make the format tie-
+    // break below unreachable in exactly the tables it exists for.
+    const byRecency = (a, b) =>
+      a.ts === b.ts ? 0 : a.ts == null ? 1 : b.ts == null ? -1 : b.ts - a.ts;
     rowEntries.sort((a, b) =>
       (defaultSource ? pinned(a.fact) - pinned(b.fact) : 0) ||
-      (b.ts ?? -Infinity) - (a.ts ?? -Infinity));
+      byRecency(a, b) ||
+      (anyFormat ? formatRank(a.fact) - formatRank(b.fact) : 0));
   }
 
   // The words currently typed in this table's search box, lowercased — set by applyFilters before it

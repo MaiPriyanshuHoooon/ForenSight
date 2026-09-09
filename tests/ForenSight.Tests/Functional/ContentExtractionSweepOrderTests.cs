@@ -14,13 +14,9 @@ namespace ForenSight.Tests.Functional;
 /// and Desktop pictures fell off the end. Nothing was excluded and nothing errored; the evidence
 /// simply was not in the report.
 /// </summary>
-/// Shares the non-parallel "CliIntegrity" collection because it creates a directory in the system
-/// temp dir: the CLI-integrity fixtures assert that a scan leaves NO new top-level entry there, and
-/// any test creating one concurrently fails them at random.
-[Collection("CliIntegrity")]
 public sealed class ContentExtractionSweepOrderTests : IDisposable
 {
-    private readonly string _root = Directory.CreateTempSubdirectory("forensight-sweep-order-").FullName;
+    private readonly string _root = Directory.CreateDirectory(Path.Combine(TempDirectory.SandboxRoot, "forensight-sweep-order-" + Guid.NewGuid().ToString("N"))).FullName;
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
@@ -48,6 +44,24 @@ public sealed class ContentExtractionSweepOrderTests : IDisposable
         Assert.Equal(target, roots[^1]);
         Assert.True(roots.IndexOf(downloads) < roots.IndexOf(target),
             "the user's Downloads must be enumerated before the whole-volume walk, or the candidate cap eats it");
+    }
+
+    /// <summary>Pictures leads, then the two folders a saved or received image lands in. The order
+    /// is not cosmetic: DocumentRoots.LabelFor files a fact under the FIRST root that contains it, so
+    /// a photo sitting in both Pictures and a synced Dropbox folder must read as Pictures.</summary>
+    [Fact]
+    public void The_picture_folders_are_searched_before_anything_else()
+    {
+        var home = Path.Combine(_root, "volume", "Users", "suspect");
+        foreach (var name in new[] { "Pictures", "Downloads", "Desktop", "Documents", "Dropbox" })
+            Directory.CreateDirectory(Path.Combine(home, name));
+        var target = Path.Combine(_root, "volume");
+
+        var roots = ContentExtractionModule.ResolveSweepRoots(ContextFor(home, target)).ToList();
+        var order = roots.Select(Path.GetFileName).ToList();
+
+        Assert.Equal(new[] { "Pictures", "Downloads", "Desktop", "Documents", "Dropbox" },
+            order.Where(n => n is "Pictures" or "Downloads" or "Desktop" or "Documents" or "Dropbox").ToArray());
     }
 
     [Fact]

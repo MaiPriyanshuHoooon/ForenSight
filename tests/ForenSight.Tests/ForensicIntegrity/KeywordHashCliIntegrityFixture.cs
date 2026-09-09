@@ -168,6 +168,7 @@ public sealed class KeywordHashCliIntegrityFixture : IAsyncLifetime
             .Where(n => n is not null)
             .Select(n => n!)
             .Where(n => !string.Equals(n, Path.GetFileName(_scratchRoot), StringComparison.Ordinal))
+            .Where(n => !string.Equals(n, TempDirectory.SandboxName, StringComparison.Ordinal))
             .Where(n => !n.StartsWith("clr-debug-pipe-", StringComparison.Ordinal))
             .Where(n => !n.StartsWith("dotnet-diagnostic-", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);

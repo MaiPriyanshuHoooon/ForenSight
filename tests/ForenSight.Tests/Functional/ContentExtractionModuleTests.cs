@@ -386,6 +386,25 @@ public sealed class ContentExtractionModuleTests
         static IEnumerable<string> ThrowIoException(string path) => throw new IOException($"Invalid argument : '{path}'.");
     }
 
+    /// <summary>There is no candidate cap, and there must not be one. The old flat 20,000 was reached
+    /// on a real macOS sweep by application-support trees and plug-in artwork, so the operator's own
+    /// Downloads and Desktop pictures were never enumerated — a scan that looks complete and is
+    /// missing the evidence. Pinned with far more candidates than that old ceiling.</summary>
+    [Fact]
+    public void EnumerateCandidates_has_no_ceiling_on_how_many_files_it_will_return()
+    {
+        using var dir = new TempDirectory();
+        var root = dir.Path;
+        var files = Enumerable.Range(0, 25_000).Select(i => Path.Combine(root, $"doc-{i}.txt")).ToArray();
+
+        var results = ContentExtractionModule.EnumerateCandidates(
+            root, new FootprintLog(), "test", HostOs.Linux,
+            d => d == root ? files : Array.Empty<string>(),
+            _ => Array.Empty<string>());
+
+        Assert.Equal(files.Length, results.Count);
+    }
+
     [Fact]
     public void Pseudo_filesystem_roots_are_pruned_before_traversal_on_linux_but_not_other_os()
     {
