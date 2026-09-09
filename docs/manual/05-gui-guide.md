@@ -8,6 +8,35 @@ Theme: **v2 "Dark Glass"** — the single locked design system in `UI.md`, share
 
 ---
 
+## 5.0 Launching it — elevated
+
+ForenSight is an elevated-only tool, and nothing on macOS stops it starting without root: the licence
+gate reads the storage-controller serial fine as an ordinary user. An unprivileged scan then finishes
+cleanly, reports no error, and returns names-only rows for every root-gated artefact — a saved Wi-Fi
+table listing 63 SSIDs with no connection history against any of them reads as a machine that never
+connected to anything. The gap is recorded in `footprint.json`, and the Modules screen carries an
+amber banner saying so before the scan starts; it disappears when the run is elevated.
+
+```bash
+tools/run-gui-elevated.sh                 # build as you, launch as root
+tools/run-gui-elevated.sh -c Release
+tools/run-gui-elevated.sh --no-build
+```
+
+Do **not** run `sudo dotnet run`. That executes the whole SDK as root and leaves root-owned `obj/`
+and `bin/` trees in the checkout, which breaks every ordinary build afterwards. The script builds as
+the invoking user and elevates only the launch, and it preserves `HOME` — `sudo`'s `env_reset` can
+point it at `/var/root`, and the GUI's default output folder is `<Desktop>/ForenSight-Reports`, so
+reports would land somewhere Finder never shows you. On Windows, launch `ForenSight.Gui.exe` with
+"Run as administrator".
+
+**Full Disk Access is a separate grant, and root does not bypass it on macOS.** Safari history,
+Messages, Mail, `TCC.db` and quarantine stay unreadable without it. Grant it to your terminal
+(System Settings → Privacy & Security → Full Disk Access), quit and reopen the terminal, then launch
+from there — the child process inherits the grant through responsible-process attribution.
+
+---
+
 ## 5.1 The six screens
 
 ### 1 — Template selector
