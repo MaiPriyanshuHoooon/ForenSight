@@ -70,17 +70,43 @@ command -v sudo >/dev/null || { echo "run-gui-elevated.sh: sudo not found." >&2;
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GUI_BINARY="${REPO_ROOT}/src/ForenSight.Gui/bin/${CONFIGURATION}/net8.0/ForenSight.Gui"
 
+# The GUI project, not the solution: ProjectReference pulls in Core and Modules, and the test project
+# is not needed to launch.
+GUI_PROJECT="${REPO_ROOT}/src/ForenSight.Gui/ForenSight.Gui.csproj"
+BUILD_LOG="$(mktemp -t forensight-gui-build)"
+trap 'rm -f "${BUILD_LOG}"' EXIT
+
+# Runs one build, with a heartbeat. Output is kept and shown ONLY on failure — this is a launcher, and
+# `dotnet build` installs its own terminal logger over MSBuild's quiet/ErrorsOnly switches, so there is
+# no flag that prints errors and nothing else. But silence plus a long build is indistinguishable from
+# a hung script, which is exactly how this read the first time a restore blocked: "Building…" and then
+# nothing, no password prompt, no window. Hence the ticking seconds.
+run_build() {
+  dotnet build "${GUI_PROJECT}" -c "${CONFIGURATION}" --nologo "$@" >"${BUILD_LOG}" 2>&1 &
+  local build_pid=$! elapsed=0
+  while kill -0 "${build_pid}" 2>/dev/null; do
+    sleep 5
+    elapsed=$((elapsed + 5))
+    if [[ ${elapsed} -ge 20 ]]; then
+      printf '  still building (%ds)… ^C is safe, nothing has been read from the target yet\n' "${elapsed}"
+    fi
+  done
+  wait "${build_pid}"
+}
+
 if [[ "${BUILD}" -eq 1 ]]; then
   echo "Building ${CONFIGURATION} as $(id -un)…"
-  # The GUI project, not the solution: ProjectReference pulls in Core and Modules, and the test
-  # project is not needed to launch. Output is captured and shown ONLY on failure — this is a
-  # launcher, and MSBuild's own quiet/ErrorsOnly switches still print the warning summary because
-  # `dotnet build` installs its own terminal logger over them.
-  if ! build_output=$(dotnet build "${REPO_ROOT}/src/ForenSight.Gui/ForenSight.Gui.csproj" \
-      -c "${CONFIGURATION}" --nologo 2>&1); then
-    echo "${build_output}" >&2
-    echo "run-gui-elevated.sh: build failed; not launching." >&2
-    exit 1
+  # --no-restore FIRST, always. A restore is only needed when a project file or package reference
+  # changed, and it is the part that blocks: measured on this machine, an ordinary restore sat for
+  # over seven minutes with nuget.org answering in one second, while the same build with --no-restore
+  # finished in thirteen. Falling back rather than assuming keeps a fresh checkout working.
+  if ! run_build --no-restore; then
+    echo "  retrying with a package restore (needs the network, and is the slow part)…"
+    if ! run_build; then
+      cat "${BUILD_LOG}" >&2
+      echo "run-gui-elevated.sh: build failed; not launching." >&2
+      exit 1
+    fi
   fi
 fi
 
