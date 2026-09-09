@@ -279,6 +279,24 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// rather than inferred afterwards from a report with no hits.</summary>
     public string SidecarSummary { get; } = SidecarStatus.Describe(SidecarBase.Resolve());
 
+    /// <summary>Whether this process is running elevated, and what an unelevated one silently gives
+    /// up. ForenSight is an elevated-only tool, but on macOS nothing stops it starting unprivileged —
+    /// the licence gate reads the storage-controller serial without root there — and the result is a
+    /// scan that completes, reports no error, and quietly returns names-only rows for every
+    /// root-gated artifact. A saved Wi-Fi table with 63 SSIDs and no connection history for any of
+    /// them looks like a machine that never connected to anything, which is a false statement in an
+    /// evidence document. Every gap IS recorded in footprint.json; nobody reads that before starting
+    /// a scan, which is the whole point of putting it on this screen.</summary>
+    public bool IsUnprivileged { get; } = !Environment.IsPrivilegedProcess;
+
+    public string PrivilegeSummary { get; } = Environment.IsPrivilegedProcess
+        ? ""
+        : "Running WITHOUT administrator rights. Artifacts that need them will be collected partially " +
+          "or not at all — saved Wi-Fi connection history and passwords, other users' files, raw " +
+          "volume reads, deleted-file recovery. The report will name each gap, but the fastest fix is " +
+          "to close this and relaunch the program elevated (sudo on macOS/Linux, Run as administrator " +
+          "on Windows).";
+
     /// <summary>GUI mirror of <c>--recover-filevault-snapshots</c> (Gateway #11 amendment). Same
     /// posture as <see cref="CaptureRam"/> — not Lab-only.</summary>
     [ObservableProperty]
