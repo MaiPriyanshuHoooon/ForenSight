@@ -507,6 +507,12 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// query — instead of each of ~100k progress events pushing its own dispatcher callback.</summary>
     private void OnFactPollTick(object? sender, EventArgs e) => PumpUi();
 
+    /// <summary>One poll tick, on demand. The timer that normally drives <see cref="PumpUi"/> is a
+    /// DispatcherTimer, and DispatcherTimer does not fire under the headless dispatcher the UI tests
+    /// run on — so without this seam the live-telemetry claim could only be tested one layer below
+    /// the screen. Test-only: nothing in the app calls it.</summary>
+    internal void PumpForTest() => PumpUi();
+
     private void PumpUi()
     {
         if (_progress is { } progress)

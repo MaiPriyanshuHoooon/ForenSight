@@ -323,12 +323,15 @@ public sealed class WizardNavigationTests
 
         // The capability cards that are not modules are part of "all" too.
         Assert.True(vm.MalwareDetection);
-        Assert.All(vm.MalwareOptions, o => Assert.True(o.IsOn, o.Flag));
 
         // Nothing leaves the machine unless the operator ticks it themselves.
         Assert.False(vm.ActiveNetworkSweep);
         Assert.False(vm.ReverseDns);
         Assert.False(vm.ExternalIp);
+
+        // And --hash-all stays off: it changes the ORDER OF MAGNITUDE of the scan (a measured run sat
+        // in File Types for over an hour), which is not something one button should arm for you.
+        Assert.False(vm.HashAll);
 
         vm.ToggleSelectAllCommand.Execute(null);
         Assert.All(vm.Modules.SelectMany(m => m.Options), o => Assert.False(o.IsOn, o.Flag));
@@ -355,10 +358,12 @@ public sealed class WizardNavigationTests
         Assert.Contains("hours", vm.MalwareDetectionCost);
         Assert.Contains("EVERY readable file", vm.MalwareDetectionCost);
 
-        // And it is the state Select all leaves behind, which is the case that prompted this.
+        // Select all turns the card on and deliberately leaves --hash-all off, so what it leaves
+        // behind is the fast pass.
         vm.ToggleSelectAllCommand.Execute(null);
-        if (vm.HashAll)
-            Assert.Contains("hours", vm.MalwareDetectionCost);
+        Assert.True(vm.MalwareDetection);
+        Assert.False(vm.HashAll);
+        Assert.Contains("Minutes, not hours", vm.MalwareDetectionCost);
     }
 
     // ---- Module display names fit the sidebar ---------------------------------------------------

@@ -77,13 +77,14 @@ public sealed partial class ModuleOptionItem : ObservableObject
     private readonly Action<bool> _write;
 
     public ModuleOptionItem(string name, string flag, string cost, Func<bool> read, Action<bool> write,
-        OptionTone tone = OptionTone.Normal, HostOs? onlyOn = null)
+        OptionTone tone = OptionTone.Normal, HostOs? onlyOn = null, bool neverInSelectAll = false)
     {
         Name = name;
         Flag = flag;
         Cost = cost;
         Tone = tone;
         OnlyOn = onlyOn;
+        NeverInSelectAll = neverInSelectAll;
         _read = read;
         _write = write;
     }
@@ -106,11 +107,20 @@ public sealed partial class ModuleOptionItem : ObservableObject
     /// records, FileVault snapshots.</summary>
     public HostOs? OnlyOn { get; }
 
+    /// <summary>Set on an option that turns a minutes-long scan into an hours-long one. Slow alone is
+    /// not the bar — plenty of worthwhile options cost time — this is for the ones that change the
+    /// ORDER OF MAGNITUDE, where an operator pressing one button gets a scan that outlasts the
+    /// search. Still tickable by hand, and the card now states what it costs.</summary>
+    public bool NeverInSelectAll { get; }
+
     /// <summary>Whether "Select all" may tick this. Excluded: the three options that put traffic on
-    /// the network, and any option for an OS this is not. Both are still tickable by hand — this
-    /// governs only what one button arms on the operator's behalf.</summary>
+    /// the network, any option for an OS this is not, and anything marked
+    /// <see cref="NeverInSelectAll"/>. All are still tickable by hand — this governs only what one
+    /// button arms on the operator's behalf.</summary>
     public bool IncludeInSelectAll =>
-        Tone != OptionTone.OffHost && (OnlyOn is null || OnlyOn == HostOsDetector.Current);
+        Tone != OptionTone.OffHost
+        && !NeverInSelectAll
+        && (OnlyOn is null || OnlyOn == HostOsDetector.Current);
 
     public bool IsOn
     {
@@ -536,7 +546,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             new ModuleOptionItem(
                 "Search every file, not just the usual places", "--hash-all",
                 "TAKES HOURS ON A FULL DISK, and the scan cannot show you how many files are left because it does not know until it has walked them. Without this, only files in Downloads, Desktop, removable media and the categories File Types already recognises are fingerprinted — minutes, not hours. With it, every readable file in the folders you chose is, system folders included, deliberately, because that is exactly where planted malware hides best. Leave it off on scene and turn it on at HQ. Files over 500 MB are skipped and named in the report.",
-                () => HashAll, v => HashAll = v, OptionTone.Slow),
+                () => HashAll, v => HashAll = v, OptionTone.Slow, neverInSelectAll: true),
         };
 
         if (Modules.Count == 1)

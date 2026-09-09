@@ -22,6 +22,15 @@
        the target this tool must never perform. Disabling it process-wide is the root-cause fix
        for every FileStream reader in ForenSight.Modules, not just the browser collectors. -->
 
+  <!-- Same reason ForenSight.Core and ForenSight.Modules already do this: the live-scan pump tick is
+       driven by a DispatcherTimer, and a DispatcherTimer does not fire under the headless dispatcher
+       the UI tests run on (verified: it never ticks when the dispatcher is pumped with RunJobs, which
+       is the only supported headless option). Exposing the tick lets a test drive the real pump and
+       assert what the screen would actually show. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="ForenSight.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.18" />
     <PackageReference Include="Avalonia.Controls.DataGrid" Version="11.3.13" />
