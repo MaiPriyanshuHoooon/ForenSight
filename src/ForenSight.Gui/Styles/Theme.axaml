@@ -237,6 +237,36 @@
     <Setter Property="BoxShadow" Value="0 0 18 0 rgba(6,182,212,0.20)" />
   </Style>
 
+  <!-- ==================== Nav-scale hover (list rows) ====================
+       The report's sidebar deliberately does NOT use the shared hover-glow: that one lifts its
+       element 2px, repaints the border and blooms a 32px shadow, which is right for a detached card
+       and wrong for a dense list of rows, where it makes neighbours jump and smear. The module list
+       is exactly that kind of list, so it gets the sidebar's treatment instead — same identity (blue
+       for hover, cyan reserved for selected), just a background wash, no transform, no glow, and no
+       border repaint. Selected still reads as selected: it keeps the cyan border and wash below. -->
+  <Style Selector="Border.navHover">
+    <Setter Property="BorderBrush" Value="{StaticResource GlassBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="{StaticResource HoverGlowEasing}" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.navHover:pointerover">
+    <Setter Property="Background" Value="rgba(59,130,246,0.14)" />
+  </Style>
+  <Style Selector="Border.navHover.selected">
+    <Setter Property="BorderBrush" Value="{StaticResource AccentCyanBrush}" />
+    <Setter Property="Background" Value="rgba(6,182,212,0.10)" />
+  </Style>
+  <!-- Hover on a selected row keeps the cyan identity rather than reverting to blue — same rule the
+       report sidebar states as "hover never overrides the active row's cyan". -->
+  <Style Selector="Border.navHover.selected:pointerover">
+    <Setter Property="Background" Value="rgba(6,182,212,0.16)" />
+  </Style>
+
   <!-- v2.1 ambient rest glow (§5) — subtle always-on cyan glow on key surfaces (primary
        action buttons' wrapping Border, KPI stat cards) so the Dark Glass identity reads
        before any hover. Reused (not duplicated) by Border.navItem.active and

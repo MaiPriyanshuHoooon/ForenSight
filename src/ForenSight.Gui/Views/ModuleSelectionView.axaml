@@ -9,7 +9,7 @@
          already belongs to a specific module in the code, and showing it anywhere else makes the
          operator carry "which module does this even change?" across a navigation step. -->
     <DataTemplate x:Key="ModuleCard" x:DataType="vm:ModuleToggleItem">
-      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding IsEnabled}"
+      <Border Classes="glassCard navHover" Classes.selected="{Binding IsEnabled}"
               Padding="18,14" Cursor="Hand" Tapped="OnModuleCardTapped">
         <StackPanel Spacing="0">
           <Grid ColumnDefinitions="*,Auto,Auto">
@@ -62,7 +62,10 @@
   <!-- Padding leaves room for the 2px hover lift + card border; without it the first card's top
        edge is clipped by the ScrollViewer's own bounds the moment it lifts or is selected. -->
   <ScrollViewer Padding="2,6,8,6">
-    <StackPanel Spacing="16">
+    <!-- Bottom margin on the CONTENT, not padding on the ScrollViewer: the viewer's own padding
+         deflates the viewport rather than extending the scrollable extent, so scrolled fully down
+         the last card ended flush against the wizard footer and read as cut off. -->
+    <StackPanel Spacing="16" Margin="0,0,0,24">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Grid.Column="0" Spacing="4">
           <TextBlock Text="Modules" Classes="sectionHeading" />
@@ -82,7 +85,7 @@
            called File Types — our language, not theirs. Rendered as its own card rather than a row
            in the module list because it is NOT a module: it runs on File Types, which is why the
            card says so out loud instead of switching something on off-screen. -->
-      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding MalwareDetection}"
+      <Border Classes="glassCard navHover" Classes.selected="{Binding MalwareDetection}"
               Padding="18,14" Cursor="Hand" Tag="malware" Tapped="OnOptionCardTapped"
               IsVisible="{Binding ShowMalwareDetection}" IsEnabled="{Binding ShowMalwareDetection}">
         <StackPanel Spacing="8">
@@ -189,7 +192,7 @@
 
       <!-- Saved search index. Only surfaces once there is content to index, and the index file is
            written into the same report folder so the Search screen can open it afterwards. -->
-      <Border Classes="glassCard hoverGlow" Classes.selected="{Binding SaveSearchIndex}"
+      <Border Classes="glassCard navHover" Classes.selected="{Binding SaveSearchIndex}"
               Padding="18,14" Cursor="Hand" Tag="index" Tapped="OnOptionCardTapped"
               IsVisible="{Binding ShowIndexOptions}">
         <StackPanel Spacing="8">

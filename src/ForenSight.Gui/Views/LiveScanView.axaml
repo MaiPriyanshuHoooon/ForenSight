@@ -5,7 +5,8 @@
              x:Class="ForenSight.Gui.Views.LiveScanView"
              x:DataType="vm:LiveScanViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+  <!-- See ModuleSelectionView: bottom margin on the content is what actually clears the footer. -->
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" Margin="0,0,0,24">
 
     <TextBlock Grid.Row="0" Text="Live scan" Classes="sectionHeading" Margin="0,0,0,16" />
 

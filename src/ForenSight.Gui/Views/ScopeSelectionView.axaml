@@ -7,7 +7,8 @@
        first card's top edge was clipped against the ScrollViewer bounds the moment it lifted,
        which read as the border vanishing under the card above. -->
   <ScrollViewer Padding="2,6,8,6">
-    <StackPanel Spacing="20">
+    <!-- See ModuleSelectionView: bottom margin on the content is what actually clears the footer. -->
+    <StackPanel Spacing="20" Margin="0,0,0,24">
       <StackPanel Spacing="4">
         <TextBlock Text="OS &amp; scope" Classes="sectionHeading" />
         <TextBlock Text="The operating system is detected for you. Choose which disks to scan." Classes="body" />

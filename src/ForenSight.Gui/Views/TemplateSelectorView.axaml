@@ -5,7 +5,8 @@
              x:Class="ForenSight.Gui.Views.TemplateSelectorView"
              x:DataType="vm:TemplateSelectorViewModel">
   <ScrollViewer>
-    <StackPanel Spacing="20">
+    <!-- See ModuleSelectionView: bottom margin on the content is what actually clears the footer. -->
+    <StackPanel Spacing="20" Margin="0,0,0,24">
       <StackPanel Spacing="4">
         <TextBlock Text="Case setup" Classes="sectionHeading" />
         <TextBlock Text="Record the case this scan belongs to, choose where the report is saved, and pick how deep the analysis goes." Classes="body" />
