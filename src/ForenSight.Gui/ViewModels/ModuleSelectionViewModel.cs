@@ -317,13 +317,24 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// a scan, which is the whole point of putting it on this screen.</summary>
     public bool IsUnprivileged { get; } = !Environment.IsPrivilegedProcess;
 
+    public bool IsElevated => !IsUnprivileged;
+
+    /// <summary>Stated in BOTH directions, deliberately. An absent warning is not a confirmation:
+    /// an operator who elevates and sees nothing cannot tell "it worked" from "the check is broken"
+    /// or "I forgot to look" — which is the same broken-vs-legitimately-empty trap this codebase
+    /// fights everywhere else, in UI form. sudo also caches credentials per terminal for a few
+    /// minutes, so an elevated launch often does not prompt at all and there is nothing else on
+    /// screen to confirm it took.</summary>
     public string PrivilegeSummary { get; } = Environment.IsPrivilegedProcess
-        ? ""
+        ? "Running as administrator. Root-only artefacts are in scope: saved Wi-Fi connection history " +
+          "and passwords, other users' files, raw volume reads, deleted-file recovery. On macOS this is " +
+          "still separate from Full Disk Access — Safari history, Messages, Mail and the TCC database " +
+          "need that granted to the program that launched this one."
         : "Running WITHOUT administrator rights. Artifacts that need them will be collected partially " +
           "or not at all — saved Wi-Fi connection history and passwords, other users' files, raw " +
           "volume reads, deleted-file recovery. The report will name each gap, but the fastest fix is " +
-          "to close this and relaunch the program elevated (sudo on macOS/Linux, Run as administrator " +
-          "on Windows).";
+          "to close this and relaunch the program elevated (tools/run-gui-elevated.sh on macOS and " +
+          "Linux, Run as administrator on Windows).";
 
     /// <summary>GUI mirror of <c>--recover-filevault-snapshots</c> (Gateway #11 amendment). Same
     /// posture as <see cref="CaptureRam"/> — not Lab-only.</summary>

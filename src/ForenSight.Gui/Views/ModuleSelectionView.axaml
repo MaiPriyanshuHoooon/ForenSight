@@ -80,13 +80,20 @@
            happily and says so only in footprint.json, which nobody reads before starting. -->
       <TextBlock Text="{Binding SidecarSummary}" Classes="caption" TextWrapping="Wrap" />
 
-      <!-- Elevation readout. Same reasoning as the reference-data line above: an unelevated scan
-           finishes clean and reports root-gated artifacts as empty, which reads as "the machine has
-           no history" rather than "this run could not see it". -->
+      <!-- Elevation readout, shown in BOTH directions. Same reasoning as the reference-data line
+           above: an unelevated scan finishes clean and reports root-gated artifacts as empty, which
+           reads as "the machine has no history" rather than "this run could not see it". And an
+           absent warning is not a confirmation — sudo caches credentials per terminal, so an elevated
+           launch often never prompts and this line is the only thing that says it took. -->
       <Border Classes="glassCard" Padding="14,10" IsVisible="{Binding IsUnprivileged}"
               BorderBrush="{StaticResource WarningAmberBrush}">
         <TextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap"
                    Foreground="{StaticResource WarningAmberBrush}" />
+      </Border>
+      <Border Classes="glassCard" Padding="14,10" IsVisible="{Binding IsElevated}"
+              BorderBrush="{StaticResource AccentCyanBrush}">
+        <TextBlock Text="{Binding PrivilegeSummary}" Classes="caption" TextWrapping="Wrap"
+                   Foreground="{StaticResource AccentCyanBrush}" />
       </Border>
 
       <!-- Malware detection leads the screen. It is what an investigator arrives looking for, and

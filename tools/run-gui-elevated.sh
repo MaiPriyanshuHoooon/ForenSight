@@ -97,8 +97,15 @@ if [[ ! -f "$(dirname "${GUI_BINARY}")/license.forensight" ]]; then
   echo "      Put one in dev-license/ and rebuild; it is copied to the output automatically." >&2
 fi
 
-echo "Launching elevated. sudo will ask for your password."
-echo "The Modules screen's amber 'Running WITHOUT administrator rights' banner should be gone."
+# Whether a prompt is coming, said BEFORE it does or does not appear. sudo caches a successful
+# authentication per terminal for a few minutes, so a launch that follows an earlier sudo in the same
+# window goes straight through — which looks exactly like the script failing to elevate at all.
+if sudo -n true 2>/dev/null; then
+  echo "Launching elevated. sudo already has your credentials cached, so it will NOT prompt."
+else
+  echo "Launching elevated. sudo will ask for your password."
+fi
+echo "Confirm it worked on the Modules screen: it states which of the two it is, in so many words."
 # Split, because macOS ships bash 3.2, where `"${GUI_ARGS[@]}"` on an EMPTY array trips `set -u`.
 if [[ ${#GUI_ARGS[@]} -gt 0 ]]; then
   exec sudo env HOME="${HOME}" "${GUI_BINARY}" "${GUI_ARGS[@]}"
