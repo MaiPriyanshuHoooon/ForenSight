@@ -42,17 +42,26 @@ internal static class FileHashProvider
     /// between enumeration and this read, are silently skipped — never a throw (§4 graceful
     /// degradation).
     /// </summary>
+    /// <param name="ct">Checked once per candidate, and once per 80KB chunk inside a single large
+    /// file. Without it this loop was completely uncancellable: with --hash-all over a whole home it
+    /// reads and fingerprints every file there, and pressing Cancel in the GUI did nothing at all
+    /// until it finished on its own — which is what "the cancel button doesn't work" actually was.
+    /// Cancelling THROWS rather than returning a partial list, so ScanRunner's own
+    /// OperationCanceledException path ends the run instead of writing a report that silently omits
+    /// most of the hashes it claims to cover.</param>
     public static IReadOnlyList<Fact> ComputeHashFacts(
         string moduleId,
         IEnumerable<(string Path, long? SizeBytes)> candidates,
         IReadOnlySet<long>? sizeIndex,
-        CollectionContext context)
+        CollectionContext context,
+        CancellationToken ct = default)
     {
         var results = new List<Fact>();
         var inertSkipped = 0;
         var mismatches = 0;
         foreach (var (path, declaredSize) in candidates)
         {
+            ct.ThrowIfCancellationRequested();
             if (sizeIndex is not null && (declaredSize is not { } prefilterSize || !sizeIndex.Contains(prefilterSize)))
                 continue; // MAG24 prefilter — zero extra target reads for a non-candidate
 
@@ -80,7 +89,7 @@ internal static class FileHashProvider
                 continue;
             }
 
-            var hashes = TryHashFile(path);
+            var hashes = TryHashFile(path, ct);
             if (hashes is null)
                 continue; // vanished/permission-denied between enumerate and read — skip this one candidate
 
@@ -136,7 +145,7 @@ internal static class FileHashProvider
         }
     }
 
-    private static (string Md5, string Sha256)? TryHashFile(string path)
+    private static (string Md5, string Sha256)? TryHashFile(string path, CancellationToken ct)
     {
         try
         {
@@ -148,6 +157,9 @@ internal static class FileHashProvider
             int read;
             while ((read = stream.Read(buffer)) > 0)
             {
+                // Per chunk, not just per file: the cap allows a single file of hundreds of megabytes,
+                // and a cancel that waits for one of those to finish is a cancel that looks ignored.
+                ct.ThrowIfCancellationRequested();
                 md5.AppendData(buffer[..read]);
                 sha256.AppendData(buffer[..read]);
             }

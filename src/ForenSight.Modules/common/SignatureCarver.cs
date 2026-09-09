@@ -143,8 +143,9 @@ internal static class SignatureCarver
     /// so a run can't grow unbounded (the fast-triage discipline the gateway requires even in Lab mode).</summary>
     internal static IEnumerable<CarveHit> Carve(
         Stream source, long length, IReadOnlyList<CarveSignature> signatures, int maxFiles, long maxTotalBytes,
-        int windowBytes = DefaultWindowBytes, ReassemblyOptions? reassembly = null)
-        => CarveRange(source, 0, length, signatures, maxFiles, maxTotalBytes, windowBytes, reassembly);
+        int windowBytes = DefaultWindowBytes, ReassemblyOptions? reassembly = null,
+        Action<long>? onScanned = null, CancellationToken ct = default)
+        => CarveRange(source, 0, length, signatures, maxFiles, maxTotalBytes, windowBytes, reassembly, onScanned, ct);
 
     /// <summary>Scan only the given byte ranges — the free extents of a volume, per
     /// <see cref="AllocationMap"/>. Each extent is scanned independently and a hit's length is bounded by
@@ -154,7 +155,8 @@ internal static class SignatureCarver
     /// not each extent.</summary>
     internal static IEnumerable<CarveHit> Carve(
         Stream source, IReadOnlyList<(long Offset, long Length)> extents, IReadOnlyList<CarveSignature> signatures,
-        int maxFiles, long maxTotalBytes, int windowBytes = DefaultWindowBytes, ReassemblyOptions? reassembly = null)
+        int maxFiles, long maxTotalBytes, int windowBytes = DefaultWindowBytes, ReassemblyOptions? reassembly = null,
+        Action<long>? onScanned = null, CancellationToken ct = default)
     {
         long total = 0;
         int count = 0;
@@ -162,7 +164,7 @@ internal static class SignatureCarver
         {
             if (len <= 0) continue;
             foreach (var hit in CarveRange(source, offset, offset + len, signatures,
-                                           maxFiles - count, maxTotalBytes - total, windowBytes, reassembly))
+                                           maxFiles - count, maxTotalBytes - total, windowBytes, reassembly, onScanned, ct))
             {
                 yield return hit;
                 count++;
@@ -174,9 +176,18 @@ internal static class SignatureCarver
 
     /// <summary>The scan core: [<paramref name="start"/>, <paramref name="end"/>). <paramref name="end"/>
     /// &lt;= 0 means "unknown surface" — run until the first short read.</summary>
+    /// <param name="onScanned">Called with the absolute offset the scan has reached, once per window
+    /// refill. A surface scan can run for many minutes between hits — the only progress signal used to
+    /// be the hits themselves, so a carve that found nothing looked frozen and an operator could not
+    /// tell slow from stuck. Windows are megabytes, so this fires often enough to be live and rarely
+    /// enough to cost nothing.</param>
+    /// <param name="ct">Checked once per window refill. Carving whole-volume free space is the
+    /// longest-running thing this tool does and it had no cancellation path at all: pressing Cancel
+    /// did nothing until the entire surface had been read.</param>
     private static IEnumerable<CarveHit> CarveRange(
         Stream source, long start, long end, IReadOnlyList<CarveSignature> signatures, int maxFiles,
-        long maxTotalBytes, int windowBytes, ReassemblyOptions? reassembly = null)
+        long maxTotalBytes, int windowBytes, ReassemblyOptions? reassembly = null,
+        Action<long>? onScanned = null, CancellationToken ct = default)
     {
         if (end <= 0) end = long.MaxValue; // unknown surface — Fill's short read ends the scan
         long length = end;                 // every bound below is an absolute end-of-range
@@ -208,6 +219,11 @@ internal static class SignatureCarver
             if (windowStart < 0 || pos < windowStart || pos >= windowEnd || (pos + maxHeader > windowEnd && !eof))
             {
                 if (eof && pos >= windowEnd) yield break;
+                // One refill = one window of surface consumed. Both the progress report and the
+                // cancellation check live here: it is the only point in the scan that is guaranteed to
+                // be reached regularly whether or not anything is being found.
+                ct.ThrowIfCancellationRequested();
+                onScanned?.Invoke(pos);
                 windowStart = pos;
                 filled = Fill(source, windowStart, buf);
                 if (filled <= 0) yield break;

@@ -335,6 +335,32 @@ public sealed class WizardNavigationTests
         Assert.False(vm.MalwareDetection);
     }
 
+    /// <summary>"Select all" arms --hash-all, which turns a minutes-long fingerprint pass into an
+    /// hours-long one. That was only ever said in a paragraph inside a collapsed drawer, so an
+    /// operator who pressed one button had no way to know. The card states it.</summary>
+    [Fact]
+    public void The_malware_card_states_how_long_the_current_choice_will_take()
+    {
+        var vm = new ModuleSelectionViewModel(ModuleRegistry.CreateDefault().RegisterDefaults());
+        vm.SetLabMode(true);
+
+        // Off: nothing to say about duration.
+        Assert.False(vm.HasMalwareDetectionCost);
+
+        vm.MalwareDetection = true;
+        Assert.True(vm.HasMalwareDetectionCost);
+        Assert.Contains("Minutes, not hours", vm.MalwareDetectionCost);
+
+        vm.HashAll = true;
+        Assert.Contains("hours", vm.MalwareDetectionCost);
+        Assert.Contains("EVERY readable file", vm.MalwareDetectionCost);
+
+        // And it is the state Select all leaves behind, which is the case that prompted this.
+        vm.ToggleSelectAllCommand.Execute(null);
+        if (vm.HashAll)
+            Assert.Contains("hours", vm.MalwareDetectionCost);
+    }
+
     // ---- Module display names fit the sidebar ---------------------------------------------------
 
     /// <summary>Long names overflowed the report/GUI sidebar ("Keyword Hits + Hash Matching" was

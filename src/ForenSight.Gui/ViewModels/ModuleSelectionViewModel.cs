@@ -182,7 +182,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     private const string FileCategoryModuleId = "crossplatform.filecategory";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(MalwareDetectionNote))]
+    [NotifyPropertyChangedFor(nameof(MalwareDetectionNote), nameof(MalwareDetectionCost), nameof(HasMalwareDetectionCost))]
     private bool _malwareDetection;
 
     /// <summary>Lab-only. The pipeline reads and fingerprints file bodies wherever the operator
@@ -220,6 +220,24 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     public string MalwareDetectionNote => !MalwareDetection
         ? "Off. No file will be fingerprinted, so this scan will not be able to say anything about malware either way."
         : "File Types is switched on automatically — it is the module that reads and fingerprints the files. Choose which folders to search on the previous screen. This needs a known-bad hashset on the sidecar; without one, nothing is fingerprinted and the report will say so rather than reporting a clean result.";
+
+    /// <summary>How long this scan will take because of what is ticked, stated on the card itself
+    /// rather than inside the option drawer.
+    ///
+    /// "Select all" arms <c>--hash-all</c>, which turns a minutes-long pass into an hours-long one by
+    /// reading and fingerprinting every file in scope. An operator who pressed one button to select
+    /// everything has no reason to expect that, and the only place it was ever said was a paragraph
+    /// inside a collapsed drawer. On scene, an unexpected multi-hour scan is not a nuisance — it is
+    /// the difference between finishing the search and not.</summary>
+    public string MalwareDetectionCost => !MalwareDetection
+        ? ""
+        : HashAll
+            ? "Set to search EVERY readable file in the folders you chose — expect hours on a full disk. " +
+              "Untick “Search every file” below for the fast pass over the places that matter most."
+            : "Fast pass: Downloads, Desktop, removable media and the file types this module already " +
+              "recognises. Minutes, not hours. Widen it with “Search every file” below.";
+
+    public bool HasMalwareDetectionCost => MalwareDetectionCost.Length > 0;
 
     /// <summary>The malware pipeline's own options. Same rows as any module's, so they read and
     /// behave identically.</summary>
@@ -322,6 +340,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// that sweep to size-less known-bad sets — exactly the heavy work Live Triage exists to avoid.
     /// The 500MB per-file cap still applies, here as everywhere.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MalwareDetectionCost), nameof(HasMalwareDetectionCost))]
     private bool _hashAll;
 
     // ---- flags that existed only on the CLI until now -----------------------------------------
@@ -516,7 +535,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         {
             new ModuleOptionItem(
                 "Search every file, not just the usual places", "--hash-all",
-                "Without this, only files in Downloads, Desktop, removable media and the categories File Types already recognises are fingerprinted. With it, every readable file on the folders you chose is — system folders included, deliberately, because that is exactly where planted malware hides best. The slowest option on this screen. Files over 500 MB are skipped and named in the report.",
+                "TAKES HOURS ON A FULL DISK, and the scan cannot show you how many files are left because it does not know until it has walked them. Without this, only files in Downloads, Desktop, removable media and the categories File Types already recognises are fingerprinted — minutes, not hours. With it, every readable file in the folders you chose is, system folders included, deliberately, because that is exactly where planted malware hides best. Leave it off on scene and turn it on at HQ. Files over 500 MB are skipped and named in the report.",
                 () => HashAll, v => HashAll = v, OptionTone.Slow),
         };
 

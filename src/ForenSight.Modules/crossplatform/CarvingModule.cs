@@ -108,11 +108,20 @@ public sealed class CarvingModule : ICollectorModule
             ? SignatureCarver.ReassemblyOptions.Default with { ClusterSize = freeSpace.ClusterBytes }
             : SignatureCarver.ReassemblyOptions.Default;
 
+        // Surface position, reported as the scan sweeps rather than only when it finds something. A
+        // carve that goes ten minutes without a hit used to leave the status line on a stale offset,
+        // which is the same thing a stuck scan looks like.
+        var carvedSoFar = 0;
+        void OnScanned(long offset) => context.Progress.SetActivity(
+            length > 0
+                ? $"scanning 0x{offset:x} — {100.0 * offset / length:F1}% of the surface, {carvedSoFar:N0} object(s) carved"
+                : $"scanning 0x{offset:x} — {carvedSoFar:N0} object(s) carved");
+
         var hits = scanExtents is not null
             ? SignatureCarver.Carve(stream, scanExtents, SignatureCarver.DefaultSignatures(), MaxFiles, MaxTotalBytes,
-                                    reassembly: reassembly)
+                                    reassembly: reassembly, onScanned: OnScanned, ct: cancellationToken)
             : SignatureCarver.Carve(stream, length, SignatureCarver.DefaultSignatures(), MaxFiles, MaxTotalBytes,
-                                    reassembly: reassembly);
+                                    reassembly: reassembly, onScanned: OnScanned, ct: cancellationToken);
 
         int reassembled = 0;
         foreach (var hit in hits)
@@ -126,11 +135,10 @@ public sealed class CarvingModule : ICollectorModule
             var (sha, md5, written) = await ExtractAsync(stream, fragments, outPath, cancellationToken);
             carvedBytes += written;
             if (hit.IsReassembled) reassembled++;
-            // The carve position, not just a count: a surface scan can run for minutes between hits,
-            // and "how far in is it" is the only thing that distinguishes slow from stuck.
+            carvedSoFar++;
             context.Progress.SetActivity(length > 0
-                ? $"{hit.Signature.Name} at 0x{hit.Offset:x} — {100.0 * hit.Offset / length:F1}% of the surface"
-                : $"{hit.Signature.Name} at 0x{hit.Offset:x}");
+                ? $"carved {hit.Signature.Name} at 0x{hit.Offset:x} — {100.0 * hit.Offset / length:F1}% of the surface"
+                : $"carved {hit.Signature.Name} at 0x{hit.Offset:x}");
             context.Progress.ReportItems();
 
             if (written < hit.Length)

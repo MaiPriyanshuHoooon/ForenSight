@@ -152,6 +152,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// can never show a live phase next to a frozen ring or vice versa.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusHeadline))]
+    [NotifyCanExecuteChangedFor(nameof(CancelCommand))]
     private bool _isRunning;
 
     [ObservableProperty]
@@ -179,6 +180,10 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// IsComplete and without an error is, by elimination, a cancelled run.</summary>
     public string StatusHeadline => (IsRunning, IsComplete, LicenceRefused, ErrorMessage) switch
     {
+        (true, _, _, _) when IsCancelling =>
+            ActivityDetail.Length > 0
+                ? $"Cancelling — waiting for {Phase} to stop ({ActivityDetail})"
+                : $"Cancelling — waiting for {Phase} to stop",
         (true, _, _, _) => ActivityDetail.Length > 0 ? $"{Phase} — {ActivityDetail}" : Phase,
         (false, true, _, _) => "Scan complete",
         (false, _, true, _) => LicenceRefusalHeadline,
@@ -238,6 +243,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         ErrorMessage = null;
         LicenceRefused = false;
         IsComplete = false;
+        IsCancelling = false;
         IsRunning = true;
 
         // Gateway #17: fresh store + LiveFacts per run, same reset spot as LogLines above. A leftover
@@ -318,6 +324,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 Dispatcher.UIThread.Post(() =>
                 {
                     IsRunning = false;
+                    IsCancelling = false;
                     LicenceRefusalHeadline = gate.Decision.Status == LicenseStatus.Missing ? "No licence found" : "Licence refused";
                     LicenceRefusalDetail = $"{gate.Decision.Status}: {gate.Decision.FailureReason} (checked '{licensePath}')";
                     LicenceRefused = true;
@@ -390,6 +397,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             Dispatcher.UIThread.Post(() =>
             {
                 IsRunning = false;
+                IsCancelling = false;
                 IsComplete = true;
                 ReconcileModuleChecklist(result);
                 Completed?.Invoke();
@@ -402,6 +410,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             Dispatcher.UIThread.Post(() =>
             {
                 IsRunning = false;
+                IsCancelling = false;
                 LogLines.Add("Scan cancelled by operator — no report was generated for this run.");
                 if (footprintWritten)
                     LogLines.Add($"PARTIAL footprint log written to {partialFootprint} — it discloses every side " +
@@ -414,6 +423,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             Dispatcher.UIThread.Post(() =>
             {
                 IsRunning = false;
+                IsCancelling = false;
                 ErrorMessage = $"{ex.GetType().Name}: {ex.Message}";
                 LogLines.Add($"ERROR: {ErrorMessage}");
             });
@@ -647,8 +657,30 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             _pendingActivities.Enqueue(snapshot.Activity);
     }
 
-    [RelayCommand]
-    private void Cancel() => _cts?.Cancel();
+    /// <summary>True from the moment Cancel is pressed until the run actually stops.
+    ///
+    /// Cancellation is cooperative: the token is set instantly, but the collector mid-flight only
+    /// notices at its next check, and that can be a few seconds into a large file or a window of a
+    /// carve surface. With no acknowledgement at all the screen carried on showing a live phase and a
+    /// climbing counter, so a cancel that HAD registered was indistinguishable from a button that did
+    /// nothing — and the natural next move is to press it again, or kill the app mid-write.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusHeadline))]
+    [NotifyCanExecuteChangedFor(nameof(CancelCommand))]
+    private bool _isCancelling;
+
+    private bool CanCancel => IsRunning && !IsCancelling;
+
+    [RelayCommand(CanExecute = nameof(CanCancel))]
+    private void Cancel()
+    {
+        if (_cts is null || IsCancelling)
+            return;
+        IsCancelling = true;
+        AppendLog($"[{DateTime.Now:HH:mm:ss}] Cancel requested — waiting for the running module to stop. " +
+                  "Nothing has been written to the target at any point.");
+        _cts.Cancel();
+    }
 
     /// <summary>Called once by the shell on window close (mirrors <c>ContentSearchViewModel.Shutdown</c>)
     /// so the store's in-memory SQLite connection is torn down even if the operator closes the app

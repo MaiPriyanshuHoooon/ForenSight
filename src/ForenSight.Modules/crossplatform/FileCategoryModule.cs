@@ -130,7 +130,7 @@ public sealed class FileCategoryModule : ICollectorModule
                     "files whose size appears in a loaded set are opened for a full-content MD5/SHA256 read (each " +
                     "one logged individually below); this read uses the standard file API with a read-only shared " +
                     "handle, so it carries the same atime posture already disclosed for Stage-2 signature reads.");
-                hashFacts.AddRange(FileHashProvider.ComputeHashFacts(Id, candidates, knownBad.Sizes, context));
+                hashFacts.AddRange(FileHashProvider.ComputeHashFacts(Id, candidates, knownBad.Sizes, context, cancellationToken));
             }
 
             if (knownBad.HasSizelessSet)
@@ -162,7 +162,7 @@ public sealed class FileCategoryModule : ICollectorModule
                     "prefilter on) — falling back to hashing every category-matched candidate file " +
                     "bounded by the same per-file size cap as the " +
                     "prefiltered path. Each promoted read is logged individually below.");
-                hashFacts.AddRange(FileHashProvider.ComputeHashFacts(Id, remaining, sizeIndex: null, context));
+                hashFacts.AddRange(FileHashProvider.ComputeHashFacts(Id, remaining, sizeIndex: null, context, cancellationToken));
             }
         }
 

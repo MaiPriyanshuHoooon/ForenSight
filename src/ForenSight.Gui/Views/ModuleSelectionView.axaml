@@ -110,6 +110,13 @@
 
           <TextBlock Text="{Binding MalwareDetectionNote}" Classes="caption" TextWrapping="Wrap" />
 
+          <!-- How long this will take, on the card itself. "Select all" arms "Search every file",
+               which turns a minutes-long pass into an hours-long one, and the only place that was
+               ever said was a paragraph inside the collapsed drawer below. -->
+          <TextBlock Text="{Binding MalwareDetectionCost}" Classes="caption" TextWrapping="Wrap"
+                     IsVisible="{Binding HasMalwareDetectionCost}"
+                     Foreground="{StaticResource WarningAmberBrush}" />
+
           <Border Classes="optionDrawer" IsVisible="{Binding MalwareDetection}" Tapped="OnCheckBoxTapped">
             <ItemsControl ItemsSource="{Binding MalwareOptions}">
               <ItemsControl.ItemsPanel>

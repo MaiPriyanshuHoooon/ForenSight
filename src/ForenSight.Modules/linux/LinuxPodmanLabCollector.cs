@@ -98,7 +98,7 @@ internal static class LinuxPodmanLabCollector
         facts.AddRange(volumeFacts);
         candidates.AddRange(volumeCandidates);
 
-        facts.AddRange(HashCandidates(moduleId, candidates, context));
+        facts.AddRange(HashCandidates(moduleId, candidates, context, ct));
         return facts;
     }
 
@@ -251,7 +251,7 @@ internal static class LinuxPodmanLabCollector
     // known-good sets never trigger hashing on their own, a sizeless known-bad set falls back to
     // hashing every remaining candidate, and NSRL suppression rides the resulting "File Hash" facts
     // through KeywordHashAnalyzerModule automatically.
-    private static IReadOnlyList<Fact> HashCandidates(string moduleId, List<(string Path, long? SizeBytes)> candidates, CollectionContext context)
+    private static IReadOnlyList<Fact> HashCandidates(string moduleId, List<(string Path, long? SizeBytes)> candidates, CollectionContext context, CancellationToken ct)
     {
         var knownBad = HashsetLoader.LoadKnownBadSizeIndex(context.SidecarBaseDirectory, moduleId, context.Footprint);
         if (!knownBad.AnySetLoaded)
@@ -263,7 +263,7 @@ internal static class LinuxPodmanLabCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Containers Lab: operator-loaded known-bad hashset(s) enabled layer/volume-content hashing — " +
                 $"{knownBad.Sizes.Count} distinct file size(s) in the MAG24 prefilter.");
-            hashFacts.AddRange(FileHashProvider.ComputeHashFacts(moduleId, candidates, knownBad.Sizes, context));
+            hashFacts.AddRange(FileHashProvider.ComputeHashFacts(moduleId, candidates, knownBad.Sizes, context, ct));
         }
         if (knownBad.HasSizelessSet)
         {
@@ -272,7 +272,7 @@ internal static class LinuxPodmanLabCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "Containers Lab: a size-less known-bad hashset was loaded — falling back to hashing every " +
                 "remaining layer/volume candidate, bounded by FileHashProvider's per-file size cap.");
-            hashFacts.AddRange(FileHashProvider.ComputeHashFacts(moduleId, remaining, sizeIndex: null, context));
+            hashFacts.AddRange(FileHashProvider.ComputeHashFacts(moduleId, remaining, sizeIndex: null, context, ct));
         }
         return hashFacts;
     }
