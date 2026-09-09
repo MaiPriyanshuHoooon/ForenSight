@@ -304,6 +304,37 @@ public sealed class WizardNavigationTests
         Assert.All(vm.Modules, m => Assert.False(m.IsEnabled));
     }
 
+    /// <summary>Select-all used to arm the module rows and leave every option inside them off, so a
+    /// screen that looked fully selected wasn't. It now sweeps the options and the malware card too
+    /// — but never the three that put traffic on the network, and never an option belonging to an OS
+    /// this is not.</summary>
+    [Fact]
+    public void Select_all_arms_the_options_inside_each_module_except_off_host_and_wrong_os_ones()
+    {
+        var vm = new ModuleSelectionViewModel(ModuleRegistry.CreateDefault().RegisterDefaults());
+        vm.SetLabMode(true);
+
+        vm.ToggleSelectAllCommand.Execute(null);
+
+        var options = vm.Modules.Where(m => m.IsEnabled).SelectMany(m => m.Options).ToList();
+        Assert.NotEmpty(options);
+        Assert.All(options.Where(o => o.IncludeInSelectAll), o => Assert.True(o.IsOn, o.Flag));
+        Assert.All(options.Where(o => !o.IncludeInSelectAll), o => Assert.False(o.IsOn, o.Flag));
+
+        // The capability cards that are not modules are part of "all" too.
+        Assert.True(vm.MalwareDetection);
+        Assert.All(vm.MalwareOptions, o => Assert.True(o.IsOn, o.Flag));
+
+        // Nothing leaves the machine unless the operator ticks it themselves.
+        Assert.False(vm.ActiveNetworkSweep);
+        Assert.False(vm.ReverseDns);
+        Assert.False(vm.ExternalIp);
+
+        vm.ToggleSelectAllCommand.Execute(null);
+        Assert.All(vm.Modules.SelectMany(m => m.Options), o => Assert.False(o.IsOn, o.Flag));
+        Assert.False(vm.MalwareDetection);
+    }
+
     // ---- Module display names fit the sidebar ---------------------------------------------------
 
     /// <summary>Long names overflowed the report/GUI sidebar ("Keyword Hits + Hash Matching" was

@@ -77,12 +77,13 @@ public sealed partial class ModuleOptionItem : ObservableObject
     private readonly Action<bool> _write;
 
     public ModuleOptionItem(string name, string flag, string cost, Func<bool> read, Action<bool> write,
-        OptionTone tone = OptionTone.Normal)
+        OptionTone tone = OptionTone.Normal, HostOs? onlyOn = null)
     {
         Name = name;
         Flag = flag;
         Cost = cost;
         Tone = tone;
+        OnlyOn = onlyOn;
         _read = read;
         _write = write;
     }
@@ -98,6 +99,18 @@ public sealed partial class ModuleOptionItem : ObservableObject
     public OptionTone Tone { get; }
     public bool IsSlow => Tone == OptionTone.Slow;
     public bool IsOffHost => Tone == OptionTone.OffHost;
+
+    /// <summary>The one OS this option does anything on, or null when it applies everywhere. The
+    /// module list is already OS-filtered by the registry, but a handful of options sit on
+    /// cross-platform modules and read a single OS's artifact — BitLocker keys, Windows servicing
+    /// records, FileVault snapshots.</summary>
+    public HostOs? OnlyOn { get; }
+
+    /// <summary>Whether "Select all" may tick this. Excluded: the three options that put traffic on
+    /// the network, and any option for an OS this is not. Both are still tickable by hand — this
+    /// governs only what one button arms on the operator's behalf.</summary>
+    public bool IncludeInSelectAll =>
+        Tone != OptionTone.OffHost && (OnlyOn is null || OnlyOn == HostOsDetector.Current);
 
     public bool IsOn
     {
@@ -216,12 +229,40 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// "Select all" can never silently arm a module the operator cannot see.</summary>
     private IEnumerable<ModuleToggleItem> VisibleModules => LabModules.Concat(LiveModules);
 
+    /// <summary>Every option row currently on screen — the options of the visible modules, plus the
+    /// malware pipeline's own, which belongs to a card rather than a module row.</summary>
+    private IEnumerable<ModuleOptionItem> VisibleOptions =>
+        VisibleModules.SelectMany(m => m.Options).Concat(ShowMalwareDetection ? MalwareOptions : Enumerable.Empty<ModuleOptionItem>());
+
+    /// <summary>One button for the whole screen: modules, the capability cards that are not modules,
+    /// and the options inside each module.
+    ///
+    /// It used to tick the module rows and nothing else, which left an operator who pressed it with
+    /// every module armed and every option inside them still off — the screen looked selected and
+    /// was not. Turning ON skips what an operator would not want armed on their behalf: the three
+    /// options that put traffic on the network, and options belonging to an OS this is not
+    /// (see <see cref="ModuleOptionItem.IncludeInSelectAll"/>). Turning OFF clears everything,
+    /// exclusions included — "clear all" that leaves something set is a lie.
+    ///
+    /// The saved-search-index card is deliberately not swept: it is not a plain checkbox but a key
+    /// choice plus a passphrase, and arming it from here would leave the screen unable to continue
+    /// until the operator typed one.</summary>
     [CommunityToolkit.Mvvm.Input.RelayCommand]
     private void ToggleSelectAll()
     {
         var turnOn = !AllVisibleSelected;
         foreach (var m in VisibleModules)
             m.IsEnabled = turnOn;
+
+        // Before the options: turning this off zeroes --hash-all on its way through, so setting it
+        // afterwards would undo an option we had just ticked.
+        if (ShowMalwareDetection)
+            MalwareDetection = turnOn;
+
+        foreach (var option in VisibleOptions)
+            option.IsOn = turnOn && option.IncludeInSelectAll;
+
+        RefreshOptions();
         RefreshGrouping();
     }
 
@@ -496,7 +537,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             new ModuleOptionItem(
                 "Include Windows servicing files", "--keep-servicing-artifacts",
                 "Off by default because these were 99.97% of a real deleted-file sweep — they filled the entire results cap before a single user document appeared. Turn on only when the Windows update stack is itself the subject.",
-                () => KeepServicingArtifacts, v => KeepServicingArtifacts = v),
+                () => KeepServicingArtifacts, v => KeepServicingArtifacts = v, onlyOn: HostOs.Windows),
             new ModuleOptionItem(
                 "Include files the system deleted", "--include-system-deletions",
                 "Reports files the operating system removed on its own, not just the ones a person deleted.",
@@ -508,7 +549,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             new ModuleOptionItem(
                 "Recover deleted files from an unlocked FileVault Mac", "--recover-filevault-snapshots",
                 "Mounts a local Time Machine snapshot read-only to look for files deleted since it was taken, but only if the faster method found nothing. Briefly adds one mount entry to the machine's mount table, removed automatically — never writes to the disk itself.",
-                () => RecoverFileVaultSnapshots, v => RecoverFileVaultSnapshots = v),
+                () => RecoverFileVaultSnapshots, v => RecoverFileVaultSnapshots = v, onlyOn: HostOs.MacOS),
         },
         "windows.eventlogs" or "windows.eventlogs.lab" => new[]
         {
@@ -561,7 +602,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             new ModuleOptionItem(
                 "Search for BitLocker recovery keys", "--bitlocker-recovery-key",
                 "Looks for saved BitLocker recovery keys that would unlock a locked Windows drive. Windows only — simply skipped on Mac and Linux.",
-                () => BitlockerRecoveryKey, v => BitlockerRecoveryKey = v),
+                () => BitlockerRecoveryKey, v => BitlockerRecoveryKey = v, onlyOn: HostOs.Windows),
         },
         "crossplatform.liveioc" => new[]
         {
