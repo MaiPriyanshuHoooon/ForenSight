@@ -277,7 +277,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// <summary>What operator-supplied reference data actually resolved beside the program, shown on
     /// this screen so a stick missing its keyword lists or hash sets is caught BEFORE the scan
     /// rather than inferred afterwards from a report with no hits.</summary>
-    public string SidecarSummary { get; } = SidecarStatus.Describe(AppContext.BaseDirectory);
+    public string SidecarSummary { get; } = SidecarStatus.Describe(SidecarBase.Resolve());
 
     /// <summary>GUI mirror of <c>--recover-filevault-snapshots</c> (Gateway #11 amendment). Same
     /// posture as <see cref="CaptureRam"/> — not Lab-only.</summary>

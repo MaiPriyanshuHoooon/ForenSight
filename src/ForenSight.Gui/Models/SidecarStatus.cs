@@ -3,9 +3,9 @@ namespace ForenSight.Gui.Models;
 /// <summary>
 /// A one-line readout of the operator-supplied reference data sitting beside the program.
 ///
-/// The GUI has no --sidecar equivalent: ScanRunner falls back to AppContext.BaseDirectory, which is
-/// correct for the shipping layout (one USB stick, binary and data together). What was missing is
-/// any way to SEE that. A stick assembled without the reference folders still scans perfectly
+/// The GUI has no --sidecar equivalent: the base is resolved by <see cref="ForenSight.Core.SidecarBase"/>,
+/// which is the program's own directory in the shipping layout (one USB stick, binary and data
+/// together). What was missing is any way to SEE that. A stick assembled without the reference folders still scans perfectly
 /// happily and reports nothing about keywords, known-bad hashes, YARA or OCR — the omission is
 /// recorded only in footprint.json, which nobody reads before starting a scan. An operator would
 /// find out by presenting a report with no keyword hits and no idea the lists were never loaded.

@@ -53,7 +53,7 @@ public static class TemplateResolver
         if (string.IsNullOrWhiteSpace(templateArg))
             return TemplateResolution.Fail("No --template value supplied.");
 
-        var sidecar = sidecarBaseDirectory ?? AppContext.BaseDirectory;
+        var sidecar = SidecarBase.Resolve(sidecarBaseDirectory);
         var usbCatalogPath = Path.Combine(sidecar, UsbCatalogRelativePath.Replace('/', Path.DirectorySeparatorChar));
 
         // (a) USB override catalog, searched first.
@@ -106,7 +106,7 @@ public static class TemplateResolver
 
         var result = new List<ScanTemplate>(embedded?.Templates ?? new List<ScanTemplate>());
 
-        var sidecar = sidecarBaseDirectory ?? AppContext.BaseDirectory;
+        var sidecar = SidecarBase.Resolve(sidecarBaseDirectory);
         var usbCatalogPath = Path.Combine(sidecar, UsbCatalogRelativePath.Replace('/', Path.DirectorySeparatorChar));
         if (File.Exists(usbCatalogPath))
         {

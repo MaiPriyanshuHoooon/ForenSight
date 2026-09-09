@@ -201,7 +201,12 @@ public static class ScanRunner
         // One sidecar base for both phases: the collector's MAG24 size prefilter and the
         // analyzer's list/hashset/rule loading must read the SAME tool-media tree, or a hashset
         // could gate hashing in one place and be invisible in the other.
-        var sidecar = sidecarBaseDirectory ?? AppContext.BaseDirectory;
+        var sidecar = SidecarBase.Resolve(sidecarBaseDirectory);
+        if (sidecarBaseDirectory is null && !string.Equals(sidecar, AppContext.BaseDirectory, StringComparison.Ordinal))
+            footprint.Record(FootprintKind.Other, "scan",
+                $"Sidecar base directory = '{sidecar}'. No reference-data folders sat beside the program " +
+                $"('{AppContext.BaseDirectory}'), so the nearest enclosing 'sidecar' tree was used instead. " +
+                "Pass --sidecar to name one explicitly.");
 
         // Gateway #17 (docs/gateways/gui-live-scan-facts-grid.md §5.2 item 2): a caller MAY hand in its
         // own store so the store outlives this call and can be polled mid-scan (the GUI's live facts
