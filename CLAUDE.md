@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-ForenSight is **implemented**. 19 collector modules and 4 analyzers are registered in
+ForenSight is **implemented**. 19 collector modules and 5 analyzers are registered in
 `src/ForenSight.Modules/ModuleRegistration.cs`, behind a CLI, an Avalonia GUI, an xUnit suite and a
 Vite-built single-file HTML report. Two documents remain the governing specs and outrank any code
 you find:
