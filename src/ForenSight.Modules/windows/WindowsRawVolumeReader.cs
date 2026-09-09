@@ -355,6 +355,170 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         }
     }
 
+    // ---- Gateway #15 amendment W6, store-file fallback (2026-09-08 real-host round) --------------
+    //
+    // The catalog file confirmed on the real VM turned out to be an ALLOCATED-BUT-UNINITIALIZED
+    // placeholder (InitializedSize 0 — see TryGetInitializedSize below), so VssEnumerationCollector
+    // falls through to reading VSS STORE files directly. A store file is hundreds of MB to GB, so
+    // neither TryReadFile (whole-file, capped at 256 MB, refuses anything larger) nor OpenFileStream
+    // (uncapped streaming, meant for exporting a whole pagefile-sized file) fit "read just the 16 KB
+    // header" — hence TryReadFilePrefix below, a third narrowly-scoped sibling. This mirrors the
+    // existing duplication between TryReadFile and OpenFileStream in this same file (each has its own
+    // refusal posture for a reason, per their own doc comments) rather than reworking either shared
+    // method, which the coordinator explicitly asked not to touch this round.
+
+    /// <summary>
+    /// Read up to <paramref name="maxBytes"/> bytes from the START of an absolute Windows path's
+    /// unnamed $DATA. Unlike <see cref="TryReadFile"/>, the file's TOTAL declared size is never
+    /// checked against <see cref="MaxFileBytes"/> — only the amount actually read is bounded — so a
+    /// multi-hundred-MB VSS store file is never refused just for being large; only its header is
+    /// wanted. Unlike <see cref="OpenFileStream"/>, this never hands back an open stream: it reads the
+    /// prefix eagerly and returns a byte[], the same disclosed-on-failure contract as every other
+    /// targeted read here. Refuses (disclosed, never throws) on the same shapes <see cref="TryReadFile"/>
+    /// refuses — Sparse/Encrypted, a non-zero starting VCN, an empty run list, a multi-fragment
+    /// $ATTRIBUTE_LIST — since guessing at any of those for an unfamiliar artifact (a VSS store's
+    /// internal layout is not confirmed the way $MFT/$UsnJrnl are) risks silently-wrong bytes over a
+    /// disclosed empty result.
+    /// </summary>
+    public byte[]? TryReadFilePrefix(string moduleId, CollectionContext context, string windowsAbsolutePath, int maxBytes)
+    {
+        var index = PathIndex(moduleId, context);
+        if (index is null)
+            return null; // already disclosed once by PathIndex
+
+        var key = NormalizePath(windowsAbsolutePath);
+        if (key is null || !index.TryGetValue(key, out var record))
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                "no allocated $MFT record resolves to that path on this volume");
+            return null;
+        }
+
+        if (record.Attributes.Any(a => a.AttributeType == AttributeType.AttributeList))
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                "its attributes span an $ATTRIBUTE_LIST (multiple FILE records) — unexpected for this " +
+                "artifact and not attempted by this narrow prefix-read route");
+            return null;
+        }
+
+        var data = record.Attributes.OfType<Data>().FirstOrDefault(a => string.IsNullOrEmpty(a.Name));
+        if (data is null)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath, "its $MFT record carries no unnamed $DATA attribute");
+            return null;
+        }
+
+        if (data.ResidentData is { Data: { } resident })
+            return resident.Length <= maxBytes ? resident : resident[..maxBytes];
+
+        var nonResident = data.NonResidentData;
+        if (nonResident is null)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath, "its $DATA attribute is neither resident nor non-resident");
+            return null;
+        }
+
+        if (data.AttributeDataFlag != 0)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                $"its $DATA is {data.AttributeDataFlag} — this prefix-read route does not de-sparse, " +
+                "decompress or decrypt, and returning raw clusters would be silently wrong");
+            return null;
+        }
+
+        if (nonResident.StartingVirtualClusterNumber != 0)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                $"its $DATA fragment starts at VCN {nonResident.StartingVirtualClusterNumber}, not 0 — " +
+                "this is a continuation fragment, so the bytes before it are in another FILE record");
+            return null;
+        }
+
+        var runs = AccumulateRuns(nonResident.DataRuns);
+        if (runs.Count == 0)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath, "its $DATA cluster-run list is empty or corrupt");
+            return null;
+        }
+
+        try
+        {
+            using var stream = OpenRunStream(runs, (long)nonResident.ActualSize, (long)nonResident.InitializedSize);
+            var toRead = (int)Math.Min(maxBytes, stream.Length);
+            var buffer = new byte[toRead];
+            var read = 0;
+            while (read < toRead)
+            {
+                var n = stream.Read(buffer, read, toRead - read);
+                if (n == 0)
+                    break;
+                read += n;
+            }
+            return read == toRead ? buffer : buffer[..read]; // a short prefix is still disclosed by its own caller comparing lengths, never masqueraded as full
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            RecordFallback(moduleId, context, windowsAbsolutePath,
+                $"reading its leading clusters off the raw volume failed ({ex.GetType().Name}: {ex.Message})");
+            return null;
+        }
+    }
+
+    /// <summary>DIAGNOSTIC/DECISION signal, no content read: a resolved path's unnamed non-resident
+    /// $DATA InitializedSize — the NTFS field that decides whether "reads back all zero" means
+    /// "allocated but never written" (InitializedSize 0, reads as zero by NTFS's own semantics — not a
+    /// reader defect) or "content was genuinely written and happens to be zero". Null when the path
+    /// does not resolve, carries no unnamed $DATA, or the $DATA is resident (a resident attribute has
+    /// no such gap by definition — the record only ever holds exactly what was written).</summary>
+    internal long? TryGetInitializedSize(string moduleId, CollectionContext context, string windowsAbsolutePath)
+    {
+        var index = PathIndex(moduleId, context);
+        var key = NormalizePath(windowsAbsolutePath);
+        if (index is null || key is null || !index.TryGetValue(key, out var record))
+            return null;
+        var data = record.Attributes.OfType<Data>().FirstOrDefault(a => string.IsNullOrEmpty(a.Name));
+        return data?.NonResidentData is { } nr ? (long)nr.InitializedSize : null;
+    }
+
+    /// <summary>
+    /// List the FILE names directly inside <paramref name="windowsAbsoluteDirectoryPath"/> (one level,
+    /// not recursive) — built from the SAME $MFT path index every targeted read in this class already
+    /// uses, so it costs no separate parse and needs no new directory-listing capability. This is how
+    /// Gateway #15 amendment W6 enumerates VSS store files (<c>{store-GUID}{3808876b-...}</c>) without
+    /// hardcoding a filename and without the SYSTEM-ACL problem a standard <c>Directory.GetFiles</c>
+    /// would hit on <c>System Volume Information</c> — unlike WindowsHiveAccess.
+    /// DiscloseHostRootedEnumeration's gap (Prefetch/Tasks/Run-keys build their listing from THIS
+    /// PROCESS's own special folders), this walks the TARGET volume's own $MFT index, so it has no
+    /// host-rooted-enumeration caveat. Returns null only when the index itself is unavailable
+    /// (disclosed once by PathIndex); an empty list is a genuine "nothing there". Names are returned in
+    /// the index's own NORMALIZED (upper-case) form, not the on-disk case — fine for this caller's
+    /// case-insensitive suffix match, and re-resolves identically through <see cref="NormalizePath"/>
+    /// on any subsequent read.
+    /// </summary>
+    internal IReadOnlyList<string>? ListDirectory(string moduleId, CollectionContext context, string windowsAbsoluteDirectoryPath)
+    {
+        var index = PathIndex(moduleId, context);
+        if (index is null)
+            return null; // already disclosed once by PathIndex
+
+        var dirKey = NormalizePath(windowsAbsoluteDirectoryPath) ?? string.Empty; // null (volume root) -> empty prefix
+        var prefix = dirKey.Length == 0 ? string.Empty : dirKey + "\\";
+
+        var names = new List<string>();
+        foreach (var path in index.Keys)
+        {
+            if (!path.StartsWith(prefix, StringComparison.Ordinal))
+                continue;
+            var rest = path[prefix.Length..];
+            if (rest.Length == 0 || rest.Contains('\\'))
+                continue; // not a direct child — either the directory's own record or a grandchild
+            names.Add(rest);
+        }
+        return names;
+    }
+
     // ---- arbitrary-path streaming (Gateway #15 W8, no MaxFileBytes cap) ---------------------------
 
     /// <summary>

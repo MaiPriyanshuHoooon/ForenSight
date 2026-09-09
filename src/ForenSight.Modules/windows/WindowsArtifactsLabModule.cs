@@ -37,6 +37,13 @@ namespace ForenSight.Modules.Windows;
 ///    <see cref="CollectionContext.RecoverMemorySwapFilesOptIn"/> (<c>--recover-memory-swap-files</c>)
 ///    — never runs from Lab Mode alone, unlike the two timeline parsers above.
 ///
+/// W6 (Gateway #15 amendment, docs/gateways/filesystem-system-artifacts-vss-amendment.md) adds a
+/// FOURTH sub-collector, Lab-Mode-gated alongside the first two (no separate opt-in, unlike W8):
+///
+///  - <see cref="VssEnumerationCollector"/> — Volume Shadow Copy CATALOG enumeration only (Option B):
+///    one fact per shadow-copy set found on the target's boot volume. No mount, no content recovery,
+///    no child process.
+///
 /// COLLECTOR-type: emits FACTS only — no scoring/severity (§6.1; the analyzer layer owns that,
 /// e.g. deciding what an $FN-vs-$SI timestamp mismatch MEANS).
 /// </summary>
@@ -86,6 +93,7 @@ public sealed class WindowsArtifactsLabModule : ICollectorModule
         RunTier("$MFT Timeline", () => MftTimelineCollector.Collect(Id, context, raw, cancellationToken));
         RunTier("$UsnJrnl", () => UsnJrnlCollector.Collect(Id, context, raw, cancellationToken));
         RunTier("Page & Hibernation Files — Export", () => PageHibernationExportCollector.Collect(Id, context, raw, cancellationToken));
+        RunTier("Volume Shadow Copies", () => VssEnumerationCollector.Collect(Id, context, raw, cancellationToken));
 
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
