@@ -1,4 +1,4 @@
-import { el, fmtInstant, fmtInstantLocal, isInstant, isLocalTimeDisplay, setLocalTimeDisplay, onDisplayTimezoneChange, LOCAL_TZ_NAME } from "./dom.js";
+import { el, fmtInstant, fmtInstantLocal, isInstant, isLocalTimeDisplay, setLocalTimeDisplay, onDisplayTimezoneChange, highlight, LOCAL_TZ_NAME } from "./dom.js";
 import { chartCard } from "./kebab.js";
 import { statTile } from "./widgets.js";
 import { collectColumns, pickFilterFields, pickTimestampField, pickValueOf, pickLabel, fallbackChartPick } from "./data.js";
@@ -13,6 +13,11 @@ import { onViewLifecycle, isViewVisible } from "./view-lifecycle.js";
 // sitting at the machine ends and the next begins, so that is where the table gets a visible break.
 // Purely presentational: it hides nothing, drops nothing and reorders nothing.
 const CLUSTER_GAP_MS = 60 * 60 * 1000;
+// A break is only worth drawing if it separates SESSIONS. Applied on gap alone it separated single
+// rows: Installed Applications drew "— days gap in last modified" between almost every consecutive
+// pair, so the table read as a stack of one-row clusters with more rules than data. A cluster has to
+// be at least this many rows on BOTH sides for its boundary to earn a marker.
+const MIN_CLUSTER_ROWS = 5;
 
 /** A "nothing here for this long" marker between two clusters.
  *
@@ -34,6 +39,35 @@ function clusterBreakRow(gapMs, colSpan, timeField) {
       `${gap} gap in ${what}`,
     ])]);
   return el("tr", { class: "cluster-break bg-bg-tertiary/20 border-b border-border-rest/60" }, [cell]);
+}
+
+/** Where the marker rows go, keyed by the index of the row they sit ABOVE.
+ *
+ * Two rules, and the second is the one that matters. A boundary is a CANDIDATE when consecutive rows
+ * dated by the SAME field are more than CLUSTER_GAP_MS apart (two rows read from different columns
+ * are not a gap in anything an examiner can name). A candidate is only KEPT when it leaves at least
+ * MIN_CLUSTER_ROWS rows on either side of it — otherwise a table whose timestamps are all far apart,
+ * like Installed Applications, gets a rule between almost every pair of rows and reads as noise
+ * rather than as sessions. Greedy left-to-right, so each kept cluster is genuinely that long. */
+export function clusterBreaks(entries) {
+  const candidates = [];
+  let previous = null;
+  entries.forEach((entry, i) => {
+    if (previous != null && entry.ts != null && previous.ts - entry.ts >= CLUSTER_GAP_MS
+        && previous.field === entry.tsField)
+      candidates.push({ index: i, gapMs: previous.ts - entry.ts, field: entry.tsField });
+    if (entry.ts != null) previous = { ts: entry.ts, field: entry.tsField };
+  });
+
+  const kept = new Map();
+  let clusterStart = 0;
+  for (const candidate of candidates) {
+    if (candidate.index - clusterStart < MIN_CLUSTER_ROWS) continue;
+    if (entries.length - candidate.index < MIN_CLUSTER_ROWS) break;
+    kept.set(candidate.index, candidate);
+    clusterStart = candidate.index;
+  }
+  return kept;
 }
 
 /** Which `*_utc` field speaks for a row, most authoritative first.
@@ -105,16 +139,21 @@ function truncatedCell(children) {
   return el("div", { class: "truncate" }, children);
 }
 
-function fieldCell(key, value) {
+/** `terms` is the live search box's text, split into words — the matched runs are marked in the cell
+ * so a hit is visible without reading the row. Empty terms costs nothing: `highlight` returns a
+ * single text node, the same DOM the cell used to build. */
+function fieldCell(key, value, terms = []) {
   if (value == null || value === "") return el("td", { class: "px-3 py-1.5 text-text-muted" }, [truncatedCell("—")]);
-  return el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary" }, [truncatedCell(fmtInstant(fieldValueFor(key, value)))]);
+  const text = fmtInstant(fieldValueFor(key, value));
+  return el("td", { class: "px-3 py-1.5 mono text-[13px] text-text-secondary" },
+    [truncatedCell(highlight(text, terms, [], []))]);
 }
 
 /** The click-to-expand detail row (UI.md §4 v2.4 item 8): every field, full
  * length, wrapped normally and selectable — the un-truncated counterpart to
  * `fieldCell`. Hidden by default; toggled by the data row's own click
  * handler in `renderSubModuleView`. */
-function detailRow(fact, columns, colspan) {
+function detailRow(fact, columns, colspan, terms = []) {
   // An extracted document body gets a schema-driven view instead of a raw text dump: the entity
   // summary first, then a hex viewer / JSON-XML tree / sanitized plaintext viewer depending on what
   // the file is (content-viewer.js). Every other module's facts fall straight through to the
@@ -127,7 +166,8 @@ function detailRow(fact, columns, colspan) {
     const value = fact.Fields?.[col];
     const valueNode = value == null || value === ""
       ? el("span", { class: "text-text-muted" }, "—")
-      : el("span", { class: "mono text-text-secondary break-all whitespace-pre-wrap" }, fmtInstant(fieldValueFor(col, value)));
+      : el("span", { class: "mono text-text-secondary break-all whitespace-pre-wrap" },
+          highlight(fmtInstant(fieldValueFor(col, value)), terms, [], []));
     // The expanded row is the un-truncated view of the RECORD, so a re-rendered instant always
     // shows the collected UTC string alongside it — the display toggle can never hide the value
     // that is actually in facts.json.
@@ -659,9 +699,13 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
       (b.ts ?? -Infinity) - (a.ts ?? -Infinity));
   }
 
+  // The words currently typed in this table's search box, lowercased — set by applyFilters before it
+  // re-renders, read by every cell built afterwards.
+  let searchTerms = [];
+
   function buildRowNodes({ fact, searchText }) {
-    const row = el("tr", { class: "border-b border-border-rest/60 hover:bg-bg-tertiary/30 fact-row", dataset: { search: searchText } }, columns.map((c) => fieldCell(c, fact.Fields?.[c])));
-    const detail = detailRow(fact, detailColumns, columns.length);
+    const row = el("tr", { class: "border-b border-border-rest/60 hover:bg-bg-tertiary/30 fact-row", dataset: { search: searchText } }, columns.map((c) => fieldCell(c, fact.Fields?.[c], searchTerms)));
+    const detail = detailRow(fact, detailColumns, columns.length, searchTerms);
     // UI.md §4 v2.4 item 8 — click anywhere on the row to see every field
     // full-length. Skipped while the user has an active text selection so
     // copying a truncated value's underlying text doesn't also toggle the
@@ -684,17 +728,13 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
    * CLUSTER_GAP_MS, so a wall of timestamps reads as the handful of activity sessions it actually is.
    * The table is sorted newest-first, so the gap runs from the row above to the row below. */
   function renderRows(entries) {
+    const breaks = clusterBreaks(entries);
     const frag = document.createDocumentFragment();
-    let previousTs = null;
-    for (const entry of entries) {
-      // Only break between two rows dated by the SAME field. Two rows read from different columns
-      // are not a gap in anything an examiner can name, and drawing one would restate the old bug.
-      if (previousTs != null && entry.ts != null && previousTs.ts - entry.ts >= CLUSTER_GAP_MS
-          && previousTs.field === entry.tsField)
-        frag.appendChild(clusterBreakRow(previousTs.ts - entry.ts, columns.length, entry.tsField));
-      if (entry.ts != null) previousTs = { ts: entry.ts, field: entry.tsField };
+    entries.forEach((entry, i) => {
+      const brk = breaks.get(i);
+      if (brk) frag.appendChild(clusterBreakRow(brk.gapMs, columns.length, brk.field));
       for (const node of buildRowNodes(entry)) frag.appendChild(node);
-    }
+    });
     tbody.replaceChildren(frag);
   }
 
@@ -770,6 +810,9 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
 
   function applyFilters() {
     const q = searchInput.value.trim().toLowerCase();
+    // Whole query AND each word: the row filter matches the query as one substring, so that is what
+    // gets marked; the words are marked too, for a multi-word query no single cell contains whole.
+    searchTerms = q ? [...new Set([q, ...q.split(/\s+/)])].filter(Boolean) : [];
     const dFrom = dateFromInput?.value ? new Date(`${dateFromInput.value}T00:00:00`) : null;
     const dTo = dateToInput?.value ? new Date(`${dateToInput.value}T23:59:59.999`) : null;
     const showNoise = noiseCheckbox?.checked ?? false;

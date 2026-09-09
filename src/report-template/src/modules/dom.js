@@ -132,3 +132,49 @@ export function fmtInstantLocal(value) {
   showLocalTime = was;
   return out;
 }
+
+/** Highlight `value`, marking literal-term hits and expanded-term hits in different colours. Per-char
+ * cover map keeps overlaps correct and literal always winning; text-only output (no innerHTML). Boundary
+ * terms are painted only where they match as whole words, so a colour can't leak into "ethernet". */
+export function highlight(value, literalTerms, expandedSubstring, expandedBoundary) {
+  const text = String(value ?? "");
+  if (literalTerms.length === 0 && expandedSubstring.length === 0 && expandedBoundary.length === 0)
+    return [document.createTextNode(text)];
+  const lower = text.toLowerCase();
+
+  const isAlnum = (c) => (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
+  const cover = new Int8Array(text.length); // 0 none, 1 expanded, 2 literal
+  const paint = (terms, kind, boundary) => {
+    for (const t of terms) {
+      if (!t) continue;
+      let i = lower.indexOf(t);
+      while (i !== -1) {
+        const end = i + t.length;
+        const ok = !boundary || ((i === 0 || !isAlnum(lower.charCodeAt(i - 1))) && (end === lower.length || !isAlnum(lower.charCodeAt(end))));
+        if (ok) for (let j = i; j < end; j++) if (cover[j] < kind) cover[j] = kind;
+        i = lower.indexOf(t, i + 1);
+      }
+    }
+  };
+  paint(expandedSubstring, 1, false);
+  paint(expandedBoundary, 1, true);
+  paint(literalTerms, 2, false); // literal wins on overlap
+
+  const nodes = [];
+  let run = 0;
+  let runKind = cover[0] ?? 0;
+  const flush = (end) => {
+    const slice = text.slice(run, end);
+    if (runKind === 0) nodes.push(document.createTextNode(slice));
+    else nodes.push(el("mark", { class: runKind === 2 ? "rounded-sm px-0.5 bg-accent-cyan/30 text-text-primary" : "rounded-sm px-0.5 bg-warning-amber/25 text-text-primary" }, slice));
+  };
+  for (let i = 1; i < text.length; i++) {
+    if (cover[i] !== runKind) {
+      flush(i);
+      run = i;
+      runKind = cover[i];
+    }
+  }
+  if (text.length > 0) flush(text.length);
+  return nodes;
+}

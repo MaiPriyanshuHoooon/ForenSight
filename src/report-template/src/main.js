@@ -131,7 +131,7 @@ function buildViews(contentPane, lazyViews, { modules, factsByModule, facts, foo
   // Global Filter Search, a top-level view (like Scan Integrity).
   const filterSearchView = el("section", { id: "view-filter-search", class: "view" });
   contentPane.appendChild(filterSearchView);
-  lazyViews.register("filter-search", () => renderFilterSearch(filterSearchView, { facts }));
+  lazyViews.register("filter-search", () => renderFilterSearch(filterSearchView, { facts, modules }));
 
   const integrityView = el("section", { id: "view-scan-integrity", class: "view" });
   contentPane.appendChild(integrityView);

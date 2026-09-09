@@ -1,4 +1,4 @@
-import { el, clear } from "./dom.js";
+import { el, clear, highlight } from "./dom.js";
 import { onViewLifecycle } from "./view-lifecycle.js";
 import { expand, boundaryIncludes, CONCEPTS, HIGH_VALUE } from "./smart-match.js";
 import { severityBadge, severityTier } from "./theme.js";
@@ -45,52 +45,6 @@ function matchBlob(blob, sets) {
   );
 }
 
-/** Highlight `value`, marking literal-term hits and expanded-term hits in different colours. Per-char
- * cover map keeps overlaps correct and literal always winning; text-only output (no innerHTML). Boundary
- * terms are painted only where they match as whole words, so a colour can't leak into "ethernet". */
-function highlight(value, literalTerms, expandedSubstring, expandedBoundary) {
-  const text = String(value ?? "");
-  if (literalTerms.length === 0 && expandedSubstring.length === 0 && expandedBoundary.length === 0)
-    return [document.createTextNode(text)];
-  const lower = text.toLowerCase();
-
-  const isAlnum = (c) => (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
-  const cover = new Int8Array(text.length); // 0 none, 1 expanded, 2 literal
-  const paint = (terms, kind, boundary) => {
-    for (const t of terms) {
-      if (!t) continue;
-      let i = lower.indexOf(t);
-      while (i !== -1) {
-        const end = i + t.length;
-        const ok = !boundary || ((i === 0 || !isAlnum(lower.charCodeAt(i - 1))) && (end === lower.length || !isAlnum(lower.charCodeAt(end))));
-        if (ok) for (let j = i; j < end; j++) if (cover[j] < kind) cover[j] = kind;
-        i = lower.indexOf(t, i + 1);
-      }
-    }
-  };
-  paint(expandedSubstring, 1, false);
-  paint(expandedBoundary, 1, true);
-  paint(literalTerms, 2, false); // literal wins on overlap
-
-  const nodes = [];
-  let run = 0;
-  let runKind = cover[0] ?? 0;
-  const flush = (end) => {
-    const slice = text.slice(run, end);
-    if (runKind === 0) nodes.push(document.createTextNode(slice));
-    else nodes.push(el("mark", { class: runKind === 2 ? "rounded-sm px-0.5 bg-accent-cyan/30 text-text-primary" : "rounded-sm px-0.5 bg-warning-amber/25 text-text-primary" }, slice));
-  };
-  for (let i = 1; i < text.length; i++) {
-    if (cover[i] !== runKind) {
-      flush(i);
-      run = i;
-      runKind = cover[i];
-    }
-  }
-  if (text.length > 0) flush(text.length);
-  return nodes;
-}
-
 function matchCard(fact, hl) {
   const mark = (v) => highlight(v, hl.literal, hl.expandedSubstring, hl.expandedBoundary);
   const header = el("div", { class: "flex flex-wrap items-center gap-2 mb-1.5" }, [
@@ -128,10 +82,16 @@ function suggestionChip(label, count, highValue, onPick) {
   );
 }
 
-export function renderFilterSearch(container, { facts }) {
+export function renderFilterSearch(container, { facts, modules = [] }) {
   // Precompute the lowercased searchable blob once per fact — reused for both the live filter and the
   // suggestion counts, so neither re-walks fields on every keystroke.
   const entries = facts.map((f) => ({ fact: f, blob: searchableStrings(f).join(" ").toLowerCase() }));
+
+  // Which module the search is scoped to; null is every module. A module owns several sub-artifacts
+  // and this view is the only place they can be searched TOGETHER — each sub-table's own box narrows
+  // one table, and picking through a module's tables one at a time is not a search.
+  let moduleFilter = null;
+  const scopedEntries = () => (moduleFilter ? entries.filter((e) => e.fact.ModuleId === moduleFilter) : entries);
 
   container.appendChild(
     el("div", { class: "mb-1 flex flex-wrap items-center gap-2" }, [
@@ -166,6 +126,41 @@ export function renderFilterSearch(container, { facts }) {
 
   container.appendChild(el("div", { class: "flex flex-wrap items-center gap-3 mb-2" }, [searchInput, smartToggle]));
 
+  // --- Module scope chips -------------------------------------------------------------------
+  // Names come from the report's own module list where it has one, so a chip reads "Browser Data"
+  // rather than "crossplatform.browserartifacts"; a module present only in the facts falls back to
+  // its id rather than being left out.
+  const moduleNames = new Map(modules.map((m) => [m.Id, m.DisplayName ?? m.Id]));
+  const moduleCounts = new Map();
+  for (const f of facts) moduleCounts.set(f.ModuleId, (moduleCounts.get(f.ModuleId) ?? 0) + 1);
+  const moduleRow = el("div", { class: "no-print flex flex-wrap items-center gap-2 mb-3" });
+  const moduleButtons = [];
+
+  function selectModule(id) {
+    moduleFilter = id;
+    for (const { btn, value } of moduleButtons) btn.setAttribute("aria-pressed", String(value === id));
+    apply();
+  }
+  function moduleChip(label, id, count) {
+    const btn = el("button", {
+      type: "button",
+      class: "filter-chip inline-flex items-center gap-1.5",
+      "aria-pressed": String(moduleFilter === id),
+      title: id ?? "Every module in this report",
+      onClick: () => selectModule(moduleFilter === id ? null : id),
+    }, [el("span", {}, label), count == null ? null : el("span", { class: "mono text-text-muted" }, count.toLocaleString())]);
+    moduleButtons.push({ btn, value: id });
+    return btn;
+  }
+  if (moduleCounts.size > 1) {
+    container.appendChild(el("p", { class: "text-[12px] uppercase tracking-[0.5px] text-text-muted mb-2" },
+      "Search in — one module, across all of its sub-artifacts"));
+    moduleRow.appendChild(moduleChip("All modules", null, facts.length));
+    for (const [id, count] of [...moduleCounts.entries()].sort((a, b) => b[1] - a[1]))
+      moduleRow.appendChild(moduleChip(moduleNames.get(id) ?? id, id, count));
+    container.appendChild(moduleRow);
+  }
+
   const disclosure = el("p", { class: "text-[12px] text-warning-amber/90 mb-2 min-h-[1rem]" });
   const summary = el("p", { class: "text-[13px] text-text-muted mb-3", "aria-live": "polite" });
   const suggestions = el("div", { class: "mb-3" });
@@ -179,19 +174,28 @@ export function renderFilterSearch(container, { facts }) {
   // --- Empty-state suggestions: DFIR concepts actually present in this report, with live counts,
   // high-value ones first. Computed once (smart-expanded), the "important & common keywords" the
   // user can jump straight into. ---
-  function conceptCount(concept) {
+  function conceptCount(concept, pool) {
     const set = expand(concept);
     let n = 0;
-    const cap = Math.min(entries.length, CONCEPT_SAMPLE);
+    const cap = Math.min(pool.length, CONCEPT_SAMPLE);
     for (let i = 0; i < cap; i++) {
-      const blob = entries[i].blob;
+      const blob = pool[i].blob;
       if (set.substring.some((t) => blob.includes(t)) || set.boundary.some((t) => boundaryIncludes(blob, t))) n++;
     }
     return n;
   }
-  const present = CONCEPTS.map((c) => ({ concept: c, count: conceptCount(c), high: HIGH_VALUE.has(c) })).filter((x) => x.count > 0);
-  const highRow = present.filter((x) => x.high).sort((a, b) => b.count - a.count);
-  const commonRow = present.filter((x) => !x.high).sort((a, b) => b.count - a.count).slice(0, 14);
+  // Recomputed per module scope rather than once, so a chip's suggestions describe the module the
+  // operator just picked — a count for the whole report would send them after a term that module
+  // does not contain. Cached because the empty state is rebuilt on every keystroke back to blank.
+  const conceptCache = new Map();
+  function conceptsPresent() {
+    const key = moduleFilter ?? "";
+    if (!conceptCache.has(key)) {
+      const pool = scopedEntries();
+      conceptCache.set(key, CONCEPTS.map((c) => ({ concept: c, count: conceptCount(c, pool), high: HIGH_VALUE.has(c) })).filter((x) => x.count > 0));
+    }
+    return conceptCache.get(key);
+  }
 
   function pick(term) {
     searchInput.value = term;
@@ -200,8 +204,12 @@ export function renderFilterSearch(container, { facts }) {
   }
   function buildSuggestions() {
     clear(suggestions);
+    const present = conceptsPresent();
+    const highRow = present.filter((x) => x.high).sort((a, b) => b.count - a.count);
+    const commonRow = present.filter((x) => !x.high).sort((a, b) => b.count - a.count).slice(0, 14);
     if (present.length === 0) return;
-    suggestions.appendChild(el("p", { class: "text-[12px] uppercase tracking-[0.5px] text-text-muted mb-2" }, "Suggested — key terms found in this report"));
+    suggestions.appendChild(el("p", { class: "text-[12px] uppercase tracking-[0.5px] text-text-muted mb-2" },
+      moduleFilter ? `Suggested — key terms found in ${moduleNames.get(moduleFilter) ?? moduleFilter}` : "Suggested — key terms found in this report"));
     if (highRow.length > 0) {
       suggestions.appendChild(el("p", { class: "text-[11px] text-text-secondary mb-1" }, "High-value"));
       suggestions.appendChild(el("div", { class: "flex flex-wrap items-center gap-2 mb-3" }, highRow.map((x) => suggestionChip(x.concept, x.count, true, pick))));
@@ -215,11 +223,15 @@ export function renderFilterSearch(container, { facts }) {
   function apply() {
     const smart = smartCheckbox.checked;
     const tokens = tokenize(searchInput.value);
+    const pool = scopedEntries();
+    const scopeName = moduleFilter ? (moduleNames.get(moduleFilter) ?? moduleFilter) : null;
     clear(results);
     clear(disclosure);
 
     if (tokens.length === 0) {
-      summary.textContent = "Type a term, or pick a suggestion below.";
+      summary.textContent = scopeName
+        ? `Searching ${scopeName} only (${pool.length.toLocaleString()} fact(s)). Type a term, or pick a suggestion below.`
+        : "Type a term, or pick a suggestion below.";
       suggestions.classList.remove("hidden");
       buildSuggestions();
       return;
@@ -245,16 +257,17 @@ export function renderFilterSearch(container, { facts }) {
     const expandedBoundary = smart ? [...new Set(sets.flatMap((s) => s.boundary))] : [];
     const hl = { literal: literalTerms, expandedSubstring, expandedBoundary };
 
-    const hits = entries.filter((e) => matchBlob(e.blob, sets));
+    const hits = pool.filter((e) => matchBlob(e.blob, sets));
+    const within = scopeName ? ` in ${scopeName}` : "";
     if (hits.length === 0) {
-      summary.textContent = `No facts match "${searchInput.value.trim()}"${smart ? " (smart match)" : ""}.`;
+      summary.textContent = `No facts${within} match "${searchInput.value.trim()}"${smart ? " (smart match)" : ""}.`;
       return;
     }
     const shown = hits.slice(0, MAX_RENDERED);
     summary.textContent =
       hits.length > shown.length
-        ? `${hits.length} fact(s) match — showing the first ${shown.length}.`
-        : `${hits.length} of ${facts.length} fact(s) match.`;
+        ? `${hits.length} fact(s)${within} match — showing the first ${shown.length}.`
+        : `${hits.length} of ${pool.length.toLocaleString()} fact(s)${within} match.`;
     for (const e of shown) results.appendChild(matchCard(e.fact, hl));
   }
 
@@ -271,6 +284,8 @@ export function renderFilterSearch(container, { facts }) {
     exit: () => {
       searchInput.value = "";
       smartCheckbox.checked = true;
+      moduleFilter = null;
+      for (const { btn, value } of moduleButtons) btn.setAttribute("aria-pressed", String(value === null));
       clear(results);
       clear(disclosure);
     },
