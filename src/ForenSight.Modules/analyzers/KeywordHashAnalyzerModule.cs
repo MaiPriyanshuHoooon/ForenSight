@@ -200,7 +200,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                             declaredKindSkipped++;
                             continue;
                         }
-                        var severity = hit.ChecksumValid || CredentialKinds.Contains(hit.Kind) ? Severity.High : Severity.Medium;
+                        var severity = SeverityFor(hit, value);
                         var occurrence = new PiiOccurrence(
                             $"pii:{hit.Kind}", hit.MatchedValue, fact.ModuleId, fact.SubArtifact,
                             SourcePath(fact), fieldName);
@@ -603,8 +603,20 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
                 ["checksumValid"] = hit.ChecksumValid.ToString(),
                 ["confidenceTier"] = ConfidenceTier(hit, sourceText),
                 ["sourceRecoveredFrom"] = RecoveredProvenance(source),
+                // A 12-digit run failing Verhoeff is almost never an Aadhaar — measured on a real
+                // sweep, 643 of 768 hits failed it, mostly timestamps and id fragments inside URLs.
+                // Classified, never dropped: OCR can mangle a real number's check digit, so the row
+                // stays in facts.json and sits one click away behind the report's noise toggle.
+                [NoiseClassifier.NoiseClassField] = FailingAadhaar(hit) ? NoiseClassifier.ClassSystemNoise : null,
+                [NoiseClassifier.NoiseReasonField] = FailingAadhaar(hit)
+                    ? "Aadhaar check digit (Verhoeff) failed — the shape matched but the number is not valid"
+                    : null,
             },
             severity);
+
+    /// <summary>An Aadhaar-shaped hit whose checksum does not validate.</summary>
+    private static bool FailingAadhaar(PiiHit hit) =>
+        hit.Kind == PiiKind.IndianAadhaar && !hit.ChecksumValid;
 
     private Fact BuildHashFinding(Fact source, HashVerdict verdict) =>
         new(Id, verdict.Conflict ? "Hash Match (Conflict)" : "Hash Match", FactClassification.ThreatAnomaly,
@@ -676,19 +688,7 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     /// </summary>
     private static string ConfidenceTier(PiiHit hit, string sourceText)
     {
-        var nearby = false;
-        if (ProximityKeywords.TryGetValue(hit.Kind, out var words))
-        {
-            var window = ContextSnippet(sourceText, hit.Offset, hit.MatchedValue.Length) ?? "";
-            foreach (var w in words)
-            {
-                if (window.Contains(w, StringComparison.OrdinalIgnoreCase))
-                {
-                    nearby = true;
-                    break;
-                }
-            }
-        }
+        var nearby = HasProximityContext(hit, sourceText);
         return (hit.ChecksumValid, nearby) switch
         {
             (true, true) => "pattern+checksum+context",
@@ -696,6 +696,29 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
             (false, true) => "pattern+context",
             (false, false) => "pattern",
         };
+    }
+
+    // Hoisted out of ConfidenceTier so the severity decision below can reuse the same keyword-window
+    // check instead of re-scanning for label words a second time.
+    private static bool HasProximityContext(PiiHit hit, string sourceText)
+    {
+        if (!ProximityKeywords.TryGetValue(hit.Kind, out var words))
+            return false;
+        var window = ContextSnippet(sourceText, hit.Offset, hit.MatchedValue.Length) ?? "";
+        return words.Any(w => window.Contains(w, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // Aadhaar is the one kind where a failing checksum drops all the way to Low (not Medium) so it
+    // becomes eligible for NoiseClassifier's existing path-based rules — see PLAN-FIXES-2026-09-10
+    // item 5(c). Every other kind keeps its original Medium/High rule unchanged.
+    private static Severity SeverityFor(PiiHit hit, string sourceText)
+    {
+        if (hit.Kind == PiiKind.IndianAadhaar)
+        {
+            if (!hit.ChecksumValid) return Severity.Low; // never dropped — still reported, just deprioritized
+            return HasProximityContext(hit, sourceText) ? Severity.High : Severity.Medium;
+        }
+        return hit.ChecksumValid || CredentialKinds.Contains(hit.Kind) ? Severity.High : Severity.Medium;
     }
 
     // Field names that carry the artifact's own filesystem path, most authoritative first. "path"

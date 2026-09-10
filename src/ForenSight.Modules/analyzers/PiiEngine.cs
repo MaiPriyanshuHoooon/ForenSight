@@ -549,7 +549,7 @@ internal static class PiiEngine
             if (hits.Any(h => (h.Kind is PiiKind.CreditCard or PiiKind.Phone)
                     && m.Index < h.Offset + h.MatchedValue.Length && h.Offset < m.Index + m.Length))
                 continue;
-            if (IsPlaceholderDigitRun(m.Value))
+            if (IsPlaceholderDigitRun(m.Value) || IsSequentialDigitRun(m.Value))
                 continue;
             hits.Add(new PiiHit(PiiKind.IndianAadhaar, m.Value, m.Index, Checksums.Verhoeff(m.Value)));
         }
@@ -880,6 +880,25 @@ internal static class PiiEngine
                 return false;
         }
         return true;
+    }
+
+    // Ascending/descending run of consecutive digits ("234567890123", "987654321098") — placeholder
+    // test data, never an issued Aadhaar number. Scoped to Aadhaar only: unlike cards/phones (see
+    // IsPlaceholderDigitRun's remark above), a real Indian mobile number can legitimately be a
+    // descending sequence, but no issued Aadhaar is.
+    internal static bool IsSequentialDigitRun(string value)
+    {
+        var digits = value.Where(char.IsAsciiDigit).Select(c => c - '0').ToArray();
+        if (digits.Length < 4)
+            return false;
+        var ascending = true;
+        var descending = true;
+        for (var i = 1; i < digits.Length; i++)
+        {
+            if (digits[i] != (digits[i - 1] + 1) % 10) ascending = false;
+            if (digits[i] != (digits[i - 1] - 1 + 10) % 10) descending = false;
+        }
+        return ascending || descending;
     }
 
     /// <summary>
