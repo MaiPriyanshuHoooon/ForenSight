@@ -35,7 +35,7 @@ public sealed class KeywordHashCliIntegrityTests : IClassFixture<KeywordHashCliI
     {
         if (_f.Skipped) return;
 
-        using var facts = JsonDocument.Parse(_f.FactsJson1);
+        using var facts = FactsJsonl.Parse(_f.FactsJson1);
         Assert.DoesNotContain(facts.RootElement.EnumerateArray(), f => f.GetProperty("SubArtifact").GetString() == "File Hash");
 
         using var footprint = JsonDocument.Parse(_f.FootprintJson1);
@@ -71,7 +71,7 @@ public sealed class KeywordHashCliIntegrityTests : IClassFixture<KeywordHashCliI
     {
         if (_f.Skipped) return;
 
-        using var facts = JsonDocument.Parse(_f.FactsJson2);
+        using var facts = FactsJsonl.Parse(_f.FactsJson2);
         var hashFacts = facts.RootElement.EnumerateArray()
             .Where(f => f.GetProperty("SubArtifact").GetString() == "File Hash")
             .ToList();
@@ -145,7 +145,7 @@ public sealed class KeywordHashCliIntegrityTests : IClassFixture<KeywordHashCliI
         // registered OS-unfiltered and run automatically by ScanRunner regardless of which
         // collector module was selected via --module, matched it against the same known-bad
         // hashset and produced a scored High finding.
-        using var facts = JsonDocument.Parse(_f.FactsJson2);
+        using var facts = FactsJsonl.Parse(_f.FactsJson2);
         var hashMatch = Assert.Single(facts.RootElement.EnumerateArray(),
             f => f.GetProperty("SubArtifact").GetString() == "Hash Match"
                  && f.GetProperty("Fields").GetProperty("sha256").GetString() == _f.ExpectedSha256Hex);

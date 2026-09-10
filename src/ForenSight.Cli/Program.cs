@@ -1028,18 +1028,23 @@ filterCommand.SetAction(async (parseResult, ct) =>
         return 1;
     }
 
-    List<Fact>? facts;
+    // facts.json is JSON Lines (one Fact per line), so it reads back a line at a time — never the
+    // whole 1.18 GB file as one string.
+    var facts = new List<Fact>();
     try
     {
-        await using var stream = File.OpenRead(factsPath);
-        facts = await System.Text.Json.JsonSerializer.DeserializeAsync(stream, ForenSightJsonContext.Default.ListFact, ct);
+        await foreach (var line in File.ReadLinesAsync(factsPath, ct))
+        {
+            if (line.Length == 0) continue;
+            if (System.Text.Json.JsonSerializer.Deserialize(line, ForenSightJsonContext.Default.Fact) is { } fact)
+                facts.Add(fact);
+        }
     }
     catch (Exception ex)
     {
         Console.Error.WriteLine($"Could not read facts.json: {ex.GetType().Name}: {ex.Message}");
         return 1;
     }
-    facts ??= new List<Fact>();
 
     // Smart-match disclosure (forensic-defensibility): show exactly what each term expanded to, so
     // every non-literal hit is explainable before it is trusted.

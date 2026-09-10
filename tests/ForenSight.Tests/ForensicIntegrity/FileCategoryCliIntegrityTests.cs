@@ -190,7 +190,7 @@ public sealed class FileCategoryCliIntegrityTests : IClassFixture<FileCategoryCl
     }
 
     // ---- helpers ----------------------------------------------------------------------------
-    private JsonDocument ParseFacts() => JsonDocument.Parse(_fixture.FactsJson);
+    private JsonDocument ParseFacts() => FactsJsonl.Parse(_fixture.FactsJson);
     private JsonDocument ParseFootprint() => JsonDocument.Parse(_fixture.FootprintJson);
 
     private static JsonElement FindFactByPath(JsonDocument facts, string path)

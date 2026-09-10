@@ -50,7 +50,7 @@ public sealed class OsArtifactsCliIntegrityTests : IClassFixture<OsArtifactsCliI
         if (_f.Skipped) return;
         if (!OperatingSystem.IsMacOS()) return; // macos.artifacts is macOS-gated by design
 
-        using var doc = JsonDocument.Parse(_f.FactsJson);
+        using var doc = FactsJsonl.Parse(_f.FactsJson);
         var macFields = doc.RootElement.EnumerateArray()
             .Where(f => f.GetProperty("ModuleId").GetString() == "macos.artifacts")
             .Select(f => f.GetProperty("Fields").GetRawText())
@@ -176,7 +176,7 @@ public sealed class OsArtifactsCliIntegrityTests : IClassFixture<OsArtifactsCliI
     {
         if (_f.Skipped) return;
 
-        using var doc = JsonDocument.Parse(_f.FactsJson);
+        using var doc = FactsJsonl.Parse(_f.FactsJson);
         var byModule = doc.RootElement.EnumerateArray()
             .Select(f => f.GetProperty("ModuleId").GetString())
             .Where(id => id is not null)

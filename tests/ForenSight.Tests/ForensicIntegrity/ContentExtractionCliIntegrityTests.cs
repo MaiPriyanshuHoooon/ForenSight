@@ -32,7 +32,7 @@ public sealed class ContentExtractionCliIntegrityTests : IClassFixture<ContentEx
     [Fact]
     public void Off_mode_emits_zero_Document_Content_facts_and_zero_content_extraction_footprint()
     {
-        using var facts = JsonDocument.Parse(_f.FactsJson1);
+        using var facts = FactsJsonl.Parse(_f.FactsJson1);
         Assert.DoesNotContain(facts.RootElement.EnumerateArray(), f => f.GetProperty("SubArtifact").GetString() == "Document Content");
 
         using var footprint = JsonDocument.Parse(_f.FootprintJson1);
@@ -59,7 +59,7 @@ public sealed class ContentExtractionCliIntegrityTests : IClassFixture<ContentEx
     [Fact]
     public void Enabled_mode_extracts_the_planted_file_into_a_Document_Content_fact()
     {
-        using var facts = JsonDocument.Parse(_f.FactsJson2);
+        using var facts = FactsJsonl.Parse(_f.FactsJson2);
         var docFacts = facts.RootElement.EnumerateArray()
             .Where(f => f.GetProperty("SubArtifact").GetString() == "Document Content")
             .ToList();
@@ -105,7 +105,7 @@ public sealed class ContentExtractionCliIntegrityTests : IClassFixture<ContentEx
     [Fact]
     public void Enabled_mode_keyword_hit_lands_via_the_existing_analyzer_with_zero_analyzer_changes()
     {
-        using var facts = JsonDocument.Parse(_f.FactsJson2);
+        using var facts = FactsJsonl.Parse(_f.FactsJson2);
         var hit = Assert.Single(facts.RootElement.EnumerateArray(),
             f => f.GetProperty("SubArtifact").GetString() == "Keyword Hit");
 
@@ -120,7 +120,7 @@ public sealed class ContentExtractionCliIntegrityTests : IClassFixture<ContentEx
     [Fact]
     public void Enabled_mode_pii_hit_on_the_planted_test_card_is_promoted_to_high_via_luhn()
     {
-        using var facts = JsonDocument.Parse(_f.FactsJson2);
+        using var facts = FactsJsonl.Parse(_f.FactsJson2);
         var hit = Assert.Single(facts.RootElement.EnumerateArray(),
             f => f.GetProperty("SubArtifact").GetString() == "PII Hit"
                  && f.GetProperty("Fields").GetProperty("matchKind").GetString() == "pii:CreditCard");

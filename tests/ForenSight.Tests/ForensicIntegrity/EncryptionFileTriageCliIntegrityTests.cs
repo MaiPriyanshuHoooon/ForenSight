@@ -37,7 +37,7 @@ public sealed class EncryptionFileTriageCliIntegrityTests : IClassFixture<Encryp
     {
         if (_f.Skipped) return;
 
-        using var facts = JsonDocument.Parse(_f.FactsJson1);
+        using var facts = FactsJsonl.Parse(_f.FactsJson1);
         Assert.DoesNotContain(facts.RootElement.EnumerateArray(),
             f => f.GetProperty("SubArtifact").GetString() is "EFS Encrypted File" or "Archive Encryption" or "Potential Encrypted Container");
 
@@ -74,7 +74,7 @@ public sealed class EncryptionFileTriageCliIntegrityTests : IClassFixture<Encryp
     {
         if (_f.Skipped) return;
 
-        using var facts = JsonDocument.Parse(_f.FactsJson2);
+        using var facts = FactsJsonl.Parse(_f.FactsJson2);
         // Scoped to THIS fixture's tree: the collector also sweeps removable volumes by design, so a
         // real qualifying file on the host (e.g. under /Volumes) is a legitimate extra hit, not a
         // regression. Asserting over every fact on the machine made this test host-dependent.

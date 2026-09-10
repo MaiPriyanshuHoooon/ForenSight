@@ -50,7 +50,7 @@ public sealed class LiveIocCliIntegrityTests : IClassFixture<LiveIocCliIntegrity
         // Sanity gate: `ps -axo ...` is a real command on this host, so at least one "Process
         // Snapshot" fact must exist — proving the assertions above aren't vacuously true because
         // nothing ran at all.
-        using var facts = JsonDocument.Parse(_f.FactsJson1);
+        using var facts = FactsJsonl.Parse(_f.FactsJson1);
         Assert.Contains(facts.RootElement.EnumerateArray(),
             f => f.GetProperty("SubArtifact").GetString() == "Process Snapshot");
     }
@@ -96,7 +96,7 @@ public sealed class LiveIocCliIntegrityTests : IClassFixture<LiveIocCliIntegrity
         {
             // Capture actually succeeded on this host — cross-check the fact/footprint trail
             // agrees the PNG lives under --output, not some other path.
-            using var facts = JsonDocument.Parse(_f.FactsJson2);
+            using var facts = FactsJsonl.Parse(_f.FactsJson2);
             var shot = facts.RootElement.EnumerateArray()
                 .FirstOrDefault(f => f.GetProperty("SubArtifact").GetString() == "Desktop Screenshot");
             if (shot.ValueKind == JsonValueKind.Object)

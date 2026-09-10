@@ -69,16 +69,21 @@ ssh "$VM" "sudo rm -rf '${REMOTE_OUT}'"
 # anyone opens the report.
 python3 - "$LOCAL_OUT/facts.json" <<'PY'
 import json, sys, collections
+# facts.json is JSON Lines -- one fact per line -- so it streams instead of parsing whole.
+counts, total = collections.Counter(), 0
 try:
-    facts = json.load(open(sys.argv[1]))
+    with open(sys.argv[1]) as fh:
+        for line in fh:
+            if not line.strip():
+                continue
+            counts[json.loads(line).get("SubArtifact", "?")] += 1
+            total += 1
 except (OSError, json.JSONDecodeError) as e:
     print(f"  !! could not read facts.json: {e}"); sys.exit(0)
-facts = facts.get("Facts", facts) if isinstance(facts, dict) else facts
-counts = collections.Counter(f.get("SubArtifact", "?") for f in facts)
-print(f"\n  {len(facts)} fact(s) total")
+print(f"\n  {total} fact(s) total")
 for sub, n in counts.most_common():
     print(f"  {n:>7}  {sub}")
-if not facts:
+if not total:
     print("  !! ZERO FACTS -- broken or legitimately empty? The gate says prove which.")
 PY
 

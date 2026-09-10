@@ -123,7 +123,7 @@ Almost always an over-broad **sidecar regex**, not the tool.
 ```bash
 python3 -c "
 import json,collections,sys
-f=[x for x in json.load(open(sys.argv[1])) if x.get('Severity')]
+f=[x for x in (json.loads(l) for l in open(sys.argv[1]) if l.strip()) if x.get('Severity')]
 print('findings:',len(f))
 for k,v in collections.Counter(x['SubArtifact'] for x in f).most_common(): print(f'{v:7d}  {k}')
 print()
@@ -253,7 +253,7 @@ Validated as a **path segment**, identically by CLI and GUI from one implementat
 # module and sub-artifact inventory
 python3 -c "
 import json,collections,sys
-f=json.load(open(sys.argv[1])); b=collections.defaultdict(collections.Counter)
+f=[json.loads(l) for l in open(sys.argv[1]) if l.strip()]; b=collections.defaultdict(collections.Counter)
 for x in f: b[x['ModuleId']][x['SubArtifact']]+=1
 for m in sorted(b):
     print(f'{m}  ({sum(b[m].values())})')
@@ -263,7 +263,7 @@ for m in sorted(b):
 # findings by severity
 python3 -c "
 import json,collections,sys
-print(collections.Counter(x.get('Severity') for x in json.load(open(sys.argv[1]))))
+print(collections.Counter(json.loads(l).get('Severity') for l in open(sys.argv[1]) if l.strip()))
 " facts.json
 
 # everything the run skipped

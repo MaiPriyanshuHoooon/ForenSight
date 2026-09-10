@@ -50,7 +50,7 @@ public sealed class EncryptionCliIntegrityTests : IClassFixture<EncryptionCliInt
     public void The_fde_prescan_actually_ran_and_produced_real_facts()
     {
         // Sanity gate: prove the assertions above aren't vacuously true because nothing ran at all.
-        using var facts = JsonDocument.Parse(_f.FactsJson1);
+        using var facts = FactsJsonl.Parse(_f.FactsJson1);
 
         if (OperatingSystem.IsLinux())
         {
@@ -99,7 +99,7 @@ public sealed class EncryptionCliIntegrityTests : IClassFixture<EncryptionCliInt
         // fact/footprint entry should appear in either run.
         foreach (var json in new[] { _f.FactsJson1, _f.FactsJson2 })
         {
-            using var facts = JsonDocument.Parse(json);
+            using var facts = FactsJsonl.Parse(json);
             Assert.DoesNotContain(facts.RootElement.EnumerateArray(), f => f.GetProperty("SubArtifact").GetString() == "BitLocker Recovery Key");
             Assert.DoesNotContain(facts.RootElement.EnumerateArray(),
                 f => f.GetProperty("Fields").TryGetProperty("recovery_password", out _));

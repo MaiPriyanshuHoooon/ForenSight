@@ -35,7 +35,7 @@ public sealed class WalletDeepParseCliIntegrityTests : IClassFixture<WalletDeepP
     {
         if (_f.Skipped) return;
 
-        using var facts = JsonDocument.Parse(_f.FactsJson1);
+        using var facts = FactsJsonl.Parse(_f.FactsJson1);
         Assert.DoesNotContain(facts.RootElement.EnumerateArray(),
             f => f.GetProperty("SubArtifact").GetString() is "Wallet Contents" or "Browser Wallet Extensions");
 
@@ -90,7 +90,7 @@ public sealed class WalletDeepParseCliIntegrityTests : IClassFixture<WalletDeepP
     {
         if (_f.Skipped) return;
 
-        using var facts = JsonDocument.Parse(_f.FactsJson2);
+        using var facts = FactsJsonl.Parse(_f.FactsJson2);
         var walletContents = facts.RootElement.EnumerateArray()
             .Where(f => f.GetProperty("SubArtifact").GetString() == "Wallet Contents")
             .ToList();
@@ -104,7 +104,7 @@ public sealed class WalletDeepParseCliIntegrityTests : IClassFixture<WalletDeepP
     {
         if (_f.Skipped) return;
 
-        using var facts = JsonDocument.Parse(_f.FactsJson2);
+        using var facts = FactsJsonl.Parse(_f.FactsJson2);
         var fact = Assert.Single(facts.RootElement.EnumerateArray(),
             f => f.GetProperty("SubArtifact").GetString() == "Browser Wallet Extensions");
 

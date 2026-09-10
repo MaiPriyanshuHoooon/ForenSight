@@ -662,40 +662,55 @@ public static class ScanRunner
     }
 
     /// <summary>
-    /// Write facts.json one fact at a time. Byte-for-byte what the List&lt;Fact&gt; converter emits —
-    /// same indented options, same element converter — but it takes an IEnumerable, so the write path
-    /// never needs the whole set as a List, and the writer is flushed every
-    /// <see cref="FactsFlushThresholdBytes"/> bytes instead of accumulating the entire 620 MB output
-    /// in the Utf8JsonWriter's internal buffer. Typed on the element, so a stage returning something other
-    /// than a List can no longer bind silently to the object-typed SerializeAsync overload.
+    /// Write facts.json one fact at a time, as JSON Lines — one compact <see cref="Fact"/> object per
+    /// line, no enclosing array. Same content and same completeness guarantee the array form carried;
+    /// only the wrapper changed, so `wc -l`, `grep`, `jq -c` and every streaming parser work on a
+    /// 1.18 GB record without loading it whole (PLAN-REPORT-SCALE.md Phase 4). It takes an IEnumerable,
+    /// so the write path never needs the whole set as a List, and it pushes to the file every
+    /// <see cref="FactsFlushThresholdBytes"/> bytes instead of accumulating the entire 620 MB output in
+    /// one buffer. Typed on the element, so a stage returning something other than a List can no longer
+    /// bind silently to the object-typed SerializeAsync overload.
     /// </summary>
     private static async Task WriteFactsJsonAsync(string path, IEnumerable<Fact> facts, CancellationToken cancellationToken)
     {
         await using var stream = new FileStream(
             path, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 64 * 1024, useAsync: true);
-        await using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions
+        // Buffered in memory rather than writing straight to the FileStream: a line terminator can only
+        // be appended once the fact's bytes are out of the writer, and Utf8JsonWriter.Flush() also flushes
+        // the STREAM — one syscall per fact, 1.5M of them on a real Lab sweep. The ArrayBufferWriter is
+        // reused for every line, so peak stays one flush threshold regardless of output size.
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>(FactsFlushThresholdBytes);
+        await using var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions
         {
-            Indented = true,
+            Indented = false,
+            // Consecutive root-level values is exactly what JSON Lines is; the array validator forbids it.
+            SkipValidation = true,
             Encoder = ForenSightJsonContext.Default.Options.Encoder,
         });
 
-        writer.WriteStartArray();
         foreach (var fact in facts)
         {
             cancellationToken.ThrowIfCancellationRequested();
             JsonSerializer.Serialize(writer, fact, ForenSightJsonContext.Default.Fact);
+            writer.Flush();
+            System.Buffers.BuffersExtensions.Write(buffer, "\n"u8);
+            writer.Reset();
             // On bytes, not on a fact count: an extracted document body or a Gateway #16 base64
             // thumbnail makes one fact orders of magnitude larger than an $MFT row, so "every N facts"
             // would still let the buffer run to hundreds of MB on exactly the runs that can least
             // afford it.
-            if (writer.BytesPending >= FactsFlushThresholdBytes)
-                await writer.FlushAsync(cancellationToken);
+            if (buffer.WrittenCount >= FactsFlushThresholdBytes)
+            {
+                await stream.WriteAsync(buffer.WrittenMemory, cancellationToken);
+                buffer.ResetWrittenCount();
+            }
         }
-        writer.WriteEndArray();
-        await writer.FlushAsync(cancellationToken);
+
+        if (buffer.WrittenCount > 0)
+            await stream.WriteAsync(buffer.WrittenMemory, cancellationToken);
     }
 
-    /// <summary>Bytes allowed to accumulate in the JSON writer before it is pushed to the file.</summary>
+    /// <summary>Bytes allowed to accumulate in the JSON buffer before it is pushed to the file.</summary>
     private const int FactsFlushThresholdBytes = 256 * 1024;
 
     /// <summary>SHA-256 of a file just written, lowercase hex. Streams rather than reading the whole

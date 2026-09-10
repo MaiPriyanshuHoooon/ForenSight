@@ -89,21 +89,24 @@ scp -q -r "$VM:${REMOTE_OUT}/${CASE}/*" "$LOCAL_OUT/"
 ssh "$VM" "powershell -NoProfile -Command \"Remove-Item -Recurse -Force '${REMOTE_OUT}' -ErrorAction SilentlyContinue\""
 
 # Fact counts per sub-artifact, so a silently-empty collector is visible in the terminal before
-# anyone opens the report. Streamed with ijson-free manual scanning is overkill; a Windows
-# facts.json can be 600 MB, so count without holding the parsed list.
+# anyone opens the report. A Windows facts.json can be 600 MB; it is JSON Lines -- one fact per
+# line -- so this counts a line at a time and never holds the parsed list.
 python3 - "$LOCAL_OUT/facts.json" <<'PY'
 import json, sys, collections
+counts, total = collections.Counter(), 0
 try:
     with open(sys.argv[1]) as fh:
-        facts = json.load(fh)
+        for line in fh:
+            if not line.strip():
+                continue
+            counts[json.loads(line).get("SubArtifact", "?")] += 1
+            total += 1
 except (OSError, json.JSONDecodeError) as e:
     print(f"  !! could not read facts.json: {e}"); sys.exit(0)
-facts = facts.get("Facts", facts) if isinstance(facts, dict) else facts
-counts = collections.Counter(f.get("SubArtifact", "?") for f in facts)
-print(f"\n  {len(facts)} fact(s) total")
+print(f"\n  {total} fact(s) total")
 for sub, n in counts.most_common():
     print(f"  {n:>8}  {sub}")
-if not facts:
+if not total:
     print("  !! ZERO FACTS -- broken or legitimately empty? The gate says prove which.")
 PY
 

@@ -53,9 +53,9 @@ public sealed class RamAcquisitionCliIntegrityTests : IClassFixture<RamAcquisiti
     public void Capture_off_run_produces_zero_facts_and_discloses_the_opt_in_skip()
     {
         // §6 Q6, LOCKED: without --capture-ram the module returns 0 facts — since this is the
-        // ONLY module selected for this scan, facts.json for the whole run must be an empty
-        // array, not just "missing this module's facts".
-        using var facts = JsonDocument.Parse(_f.FactsJson1);
+        // ONLY module selected for this scan, facts.json for the whole run must hold no facts at
+        // all (an empty JSON Lines file), not just "missing this module's facts".
+        using var facts = FactsJsonl.Parse(_f.FactsJson1);
         Assert.Equal(JsonValueKind.Array, facts.RootElement.ValueKind);
         Assert.Empty(facts.RootElement.EnumerateArray());
 
@@ -72,7 +72,7 @@ public sealed class RamAcquisitionCliIntegrityTests : IClassFixture<RamAcquisiti
         if (!OperatingSystem.IsMacOS())
             return;
 
-        using var facts = JsonDocument.Parse(_f.FactsJson2);
+        using var facts = FactsJsonl.Parse(_f.FactsJson2);
         var all = facts.RootElement.EnumerateArray().ToList();
 
         var manifest = Assert.Single(all, f => f.GetProperty("SubArtifact").GetString() == "RAM Capture Manifest");

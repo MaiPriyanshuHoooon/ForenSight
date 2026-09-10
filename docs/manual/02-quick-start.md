@@ -114,7 +114,7 @@ the embedded catalog → the value as a literal path to a single-template JSON f
 ```
 ~/cases/2026-CF-0042/
 ├── report.html        ← open this
-├── facts.json         the complete record
+├── facts.json         the complete record (JSON Lines: one fact per line)
 └── footprint.json     every side effect
 ```
 

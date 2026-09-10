@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text.Json;
 using ForenSight.Core;
 using Xunit;
 
@@ -71,11 +70,10 @@ public sealed class FactsFileProvenanceTests
         using var scratch = new TempDirectory();
         var (metadata, output) = await RunAsync(scratch.Path);
 
-        var onDisk = JsonSerializer.Deserialize(
-            await File.ReadAllTextAsync(Path.Combine(output, "facts.json")),
-            ForenSightJsonContext.Default.ListFact)!;
+        // JSON Lines: the count on disk IS the line count, which is the point of the format.
+        var onDisk = FactsJsonl.Lines(await File.ReadAllTextAsync(Path.Combine(output, "facts.json")));
 
-        Assert.Equal(onDisk.Count, metadata.FactsFileFactCount);
+        Assert.Equal(onDisk.Length, metadata.FactsFileFactCount);
         Assert.Equal(3, metadata.FactsFileFactCount);
     }
 
