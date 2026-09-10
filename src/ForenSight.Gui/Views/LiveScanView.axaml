@@ -8,7 +8,7 @@
   <!-- See ModuleSelectionView: bottom margin on the content is what actually clears the footer. -->
   <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" Margin="0,0,0,24">
 
-    <TextBlock Grid.Row="0" Text="Live scan" Classes="sectionHeading" Margin="0,0,0,16" />
+    <SelectableTextBlock Grid.Row="0" Text="Live scan" Classes="sectionHeading" Margin="0,0,0,16" />
 
     <!-- Header + Cancel. StatusHeadline (not the raw Phase) is what's shown: this screen is
          revisitable after the scan ends (Back / sidebar step 4), and a bare phase string like
@@ -16,15 +16,15 @@
          to an explicit "Scan complete"/"Scan failed"/"Scan cancelled" the moment IsRunning goes
          false, so a finished scan can never be mistaken for a live one. -->
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
-      <TextBlock Grid.Column="0" Text="{Binding StatusHeadline}" Classes="cardHeading" Foreground="{StaticResource AccentCyanBrush}" />
+      <SelectableTextBlock Grid.Column="0" Text="{Binding StatusHeadline}" Classes="cardHeading" Foreground="{StaticResource AccentCyanBrush}" />
       <Button Grid.Column="1" Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsRunning}" />
     </Grid>
 
     <Border Grid.Row="2" CornerRadius="10" Background="rgba(244,63,94,0.10)" BorderBrush="{StaticResource HighRoseBrush}"
             BorderThickness="1" Padding="16" Margin="0,0,0,16" IsVisible="{Binding LicenceRefused}">
       <StackPanel Spacing="8">
-        <TextBlock Text="{Binding LicenceRefusalHeadline}" Classes="cardHeading" Foreground="{StaticResource HighRoseBrush}" />
-        <TextBlock Text="{Binding LicenceRefusalDetail}" Classes="body" TextWrapping="Wrap" Foreground="{StaticResource HighRoseBrush}" />
+        <SelectableTextBlock Text="{Binding LicenceRefusalHeadline}" Classes="cardHeading" Foreground="{StaticResource HighRoseBrush}" />
+        <SelectableTextBlock Text="{Binding LicenceRefusalDetail}" Classes="body" TextWrapping="Wrap" Foreground="{StaticResource HighRoseBrush}" />
         <Button Classes="ghost" Content="Choose a different licence file…" Click="OnChooseLicenseClicked" HorizontalAlignment="Left" />
       </StackPanel>
     </Border>
@@ -48,13 +48,13 @@
           <Ellipse Width="220" Height="220" StrokeThickness="8" StrokeLineCap="Round"
                    Classes.spinnerRing="{Binding IsRunning}" Classes.spinnerRingDone="{Binding !IsRunning}" />
           <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="0">
-            <TextBlock Text="{Binding ItemsProcessed}" Classes="heroMetric" HorizontalAlignment="Center" FontSize="30" />
-            <TextBlock Text="ARTIFACTS" Classes="microLabel" HorizontalAlignment="Center" />
+            <SelectableTextBlock Text="{Binding ItemsProcessed}" Classes="heroMetric" HorizontalAlignment="Center" FontSize="30" />
+            <SelectableTextBlock Text="ARTIFACTS" Classes="microLabel" HorizontalAlignment="Center" />
           </StackPanel>
         </Panel>
         <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
-          <TextBlock Text="HITS" Classes="microLabel" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding Hits}" Classes="cardHeading" Foreground="{StaticResource HighRoseBrush}" />
+          <SelectableTextBlock Text="HITS" Classes="microLabel" VerticalAlignment="Center" />
+          <SelectableTextBlock Text="{Binding Hits}" Classes="cardHeading" Foreground="{StaticResource HighRoseBrush}" />
         </StackPanel>
       </StackPanel>
     </Border>
@@ -89,7 +89,7 @@
       <Border Grid.Row="0" Classes="liveSurface" Padding="0" Margin="0,0,0,12" Height="380">
         <Grid RowDefinitions="Auto,*">
           <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
-            <TextBlock Text="COLLECTING" Classes="microLabel" />
+            <SelectableTextBlock Text="COLLECTING" Classes="microLabel" />
           </Border>
 
           <ScrollViewer Grid.Row="1" Padding="14,8">
@@ -102,11 +102,11 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Grid ColumnDefinitions="Auto,*,Auto">
-                    <TextBlock Grid.Column="0" Text="{Binding ModuleName}" Classes="body"
+                    <SelectableTextBlock Grid.Column="0" Text="{Binding ModuleName}" Classes="body"
                                Foreground="{StaticResource AccentCyanBrush}" />
-                    <TextBlock Grid.Column="1" Text="{Binding SubArtifact}" Classes="body" Margin="10,0,0,0"
+                    <SelectableTextBlock Grid.Column="1" Text="{Binding SubArtifact}" Classes="body" Margin="10,0,0,0"
                                Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="2" Text="{Binding Count, StringFormat='{}{0} collected'}"
+                    <SelectableTextBlock Grid.Column="2" Text="{Binding Count, StringFormat='{}{0} collected'}"
                                Classes="mono caption" Foreground="{StaticResource TextMutedBrush}" />
                   </Grid>
                 </DataTemplate>
@@ -119,14 +119,23 @@
       <!-- Log stream — live-updating, solid fill, no blur. -->
       <Border Grid.Row="1" Classes="liveSurface" Padding="0" Height="190">
         <Grid RowDefinitions="Auto,*">
+          <!-- The log is evidence of what the run did, and an operator asked to report a problem
+               could not get a single line out of it: the rows were plain TextBlocks, so nothing was
+               selectable and there was nothing to copy. Both are fixed here — select a line by hand,
+               or take the whole log in one click. -->
           <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
-            <TextBlock Text="LOG" Classes="microLabel" />
+            <Grid ColumnDefinitions="*,Auto">
+              <SelectableTextBlock Grid.Column="0" Text="LOG" Classes="microLabel" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Classes="ghost" Content="{Binding CopyLogLabel}"
+                      Click="OnCopyLogClicked" Padding="10,3" />
+            </Grid>
           </Border>
           <ScrollViewer Grid.Row="1" Padding="14">
             <ItemsControl ItemsSource="{Binding LogLines}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <TextBlock Text="{Binding}" Classes="mono caption" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <SelectableTextBlock Text="{Binding}" Classes="mono caption"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>

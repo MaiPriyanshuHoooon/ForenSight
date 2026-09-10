@@ -96,7 +96,7 @@
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
   </Style>
 
-  <Style Selector="TextBlock.mono">
+  <Style Selector=":is(TextBlock).mono">
     <Setter Property="FontFamily" Value="avares://ForenSight.Gui/Assets/Fonts#IBM Plex Mono" />
   </Style>
   <Style Selector="TextBox.mono">
@@ -105,25 +105,25 @@
 
   <!-- Page title 24px — reserved for the top-bar brand only (600 weight per §2 is reserved
        for hero metrics + the brand, never a general heading size). -->
-  <Style Selector="TextBlock.pageTitle">
+  <Style Selector=":is(TextBlock).pageTitle">
     <Setter Property="FontSize" Value="24" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
   </Style>
 
-  <Style Selector="TextBlock.sectionHeading">
+  <Style Selector=":is(TextBlock).sectionHeading">
     <Setter Property="FontSize" Value="18" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
   </Style>
 
-  <Style Selector="TextBlock.cardHeading">
+  <Style Selector=":is(TextBlock).cardHeading">
     <Setter Property="FontSize" Value="16" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
   </Style>
 
-  <Style Selector="TextBlock.caption">
+  <Style Selector=":is(TextBlock).caption">
     <Setter Property="FontSize" Value="12" />
     <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
   </Style>
@@ -131,11 +131,11 @@
   <!-- Cost lines on a module's own options. Tone is meaning, not decoration: amber = this costs
        serious scan time; rose = this sends traffic off the machine. Severity colours stay reserved
        for severity, so these two reuse the same tokens rather than inventing new ones. -->
-  <Style Selector="TextBlock.caption.slowCost">
+  <Style Selector=":is(TextBlock).caption.slowCost">
     <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
   </Style>
 
-  <Style Selector="TextBlock.caption.offHostCost">
+  <Style Selector=":is(TextBlock).caption.offHostCost">
     <Setter Property="Foreground" Value="{StaticResource HighRoseBrush}" />
   </Style>
 
@@ -154,20 +154,20 @@
     <Setter Property="BorderBrush" Value="{StaticResource BorderRestBrush}" />
   </Style>
 
-  <Style Selector="TextBlock.microLabel">
+  <Style Selector=":is(TextBlock).microLabel">
     <Setter Property="FontSize" Value="12" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="LetterSpacing" Value="0.5" />
     <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
   </Style>
 
-  <Style Selector="TextBlock.heroMetric">
+  <Style Selector=":is(TextBlock).heroMetric">
     <Setter Property="FontSize" Value="34" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
   </Style>
 
-  <Style Selector="TextBlock.body">
+  <Style Selector=":is(TextBlock).body">
     <Setter Property="FontSize" Value="14" />
     <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
   </Style>
@@ -235,6 +235,19 @@
     <Setter Property="BorderBrush" Value="{StaticResource AccentCyanBrush}" />
     <Setter Property="Background" Value="rgba(6,182,212,0.08)" />
     <Setter Property="BoxShadow" Value="0 0 18 0 rgba(6,182,212,0.20)" />
+  </Style>
+
+  <!-- Text selection. Every label in the product is a SelectableTextBlock (which derives from
+       TextBlock, hence the :is() selectors above and below) so an operator can select and copy any
+       value on screen — a path, a fingerprint, a case number, an error. Nothing was selectable
+       before, so a value shown in the interface could only be retyped by hand. The highlight uses
+       the design system's own accent rather than the platform default.
+
+       Deliberately NOT applied inside the tappable cards and nav rows: a selection gesture there
+       swallows the pointer press the card needs to toggle. Those stay plain TextBlocks. -->
+  <Style Selector=":is(SelectableTextBlock)">
+    <Setter Property="SelectionBrush" Value="rgba(6,182,212,0.35)" />
+    <Setter Property="SelectionForegroundBrush" Value="{StaticResource TextPrimaryBrush}" />
   </Style>
 
   <!-- ==================== Nav-scale hover (list rows) ====================
@@ -529,7 +542,7 @@
   <!-- ==================== Live scan MODULES checklist row states ==================== -->
   <!-- Complete/Skipped are conveyed by a statusPill (reused as-is, active/inactive — same emerald/
        rose the licensing status pill already uses); Running/Pending are text-color only, no pill. -->
-  <Style Selector="TextBlock.body.running">
+  <Style Selector=":is(TextBlock).body.running">
     <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
   </Style>
 
@@ -565,10 +578,10 @@
   </Style>
   <!-- Pill TEXT colour tracks the same state as the pill fill. Previously the licensing pill's
        foreground was hardcoded rose, so a valid licence still rendered as a red failure badge. -->
-  <Style Selector="TextBlock.pillOk">
+  <Style Selector=":is(TextBlock).pillOk">
     <Setter Property="Foreground" Value="{StaticResource SuccessEmeraldBrush}" />
   </Style>
-  <Style Selector="TextBlock.pillBad">
+  <Style Selector=":is(TextBlock).pillBad">
     <Setter Property="Foreground" Value="{StaticResource HighRoseBrush}" />
   </Style>
 
@@ -576,7 +589,7 @@
   <!-- Matched-term highlight inside a search hit's snippet() text — cyan accent, not a severity
        color and not the hover-glow (§5/§1: severity tiers are reserved for severity; this is a
        plain accent-color text emphasis, the same token used for badges elsewhere). -->
-  <Style Selector="TextBlock.snippetHighlight">
+  <Style Selector=":is(TextBlock).snippetHighlight">
     <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
     <Setter Property="FontWeight" Value="Bold" />
   </Style>

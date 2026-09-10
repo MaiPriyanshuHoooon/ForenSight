@@ -7,8 +7,8 @@
   <Grid RowDefinitions="Auto,*">
 
     <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,16">
-      <TextBlock Text="Search index" Classes="sectionHeading" />
-      <TextBlock Classes="body" TextWrapping="Wrap"
+      <SelectableTextBlock Text="Search index" Classes="sectionHeading" />
+      <SelectableTextBlock Classes="body" TextWrapping="Wrap"
                  Text="Search the text a previous scan pulled out of documents and images, without running that scan again. Open the search file saved next to that scan's report — nothing is scanned or changed here." />
     </StackPanel>
 
@@ -20,10 +20,10 @@
           <StackPanel Spacing="16">
 
             <StackPanel Spacing="6">
-              <TextBlock Text="SEARCH FILE — SAVED NEXT TO THE REPORT" Classes="microLabel" />
+              <SelectableTextBlock Text="SEARCH FILE — SAVED NEXT TO THE REPORT" Classes="microLabel" />
               <Grid ColumnDefinitions="*,Auto">
                 <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
-                  <TextBlock Text="{Binding IndexPath}" Classes="mono body" TextWrapping="Wrap" />
+                  <SelectableTextBlock Text="{Binding IndexPath}" Classes="mono body" TextWrapping="Wrap" />
                 </Border>
                 <Button Grid.Column="1" Classes="ghost" Content="Browse…" Click="OnBrowseIndexClicked" />
               </Grid>
@@ -38,7 +38,7 @@
 
               <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding UseLicenseBoundKey}">
                 <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
-                  <TextBlock Text="{Binding LicensePath}" Classes="mono body" TextWrapping="Wrap" />
+                  <SelectableTextBlock Text="{Binding LicensePath}" Classes="mono body" TextWrapping="Wrap" />
                 </Border>
                 <Button Grid.Column="1" Classes="ghost" Content="Browse…" Click="OnBrowseLicenseClicked" />
               </Grid>
@@ -52,19 +52,19 @@
             <Border Padding="14" CornerRadius="10" Background="rgba(244,63,94,0.10)" BorderBrush="{StaticResource HighRoseBrush}" BorderThickness="1"
                     IsVisible="{Binding RefusalReason, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
               <StackPanel Spacing="6">
-                <TextBlock Text="INDEX REFUSED" Classes="microLabel" Foreground="{StaticResource HighRoseBrush}" />
-                <TextBlock Text="{Binding RefusalReason}" Classes="body" TextWrapping="Wrap" Foreground="{StaticResource HighRoseBrush}" />
-                <TextBlock Classes="caption" TextWrapping="Wrap"
+                <SelectableTextBlock Text="INDEX REFUSED" Classes="microLabel" Foreground="{StaticResource HighRoseBrush}" />
+                <SelectableTextBlock Text="{Binding RefusalReason}" Classes="body" TextWrapping="Wrap" Foreground="{StaticResource HighRoseBrush}" />
+                <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
                            Text="A tampered, unverifiable, or wrong-key index is always refused — never silently trusted." />
               </StackPanel>
             </Border>
 
             <StackPanel Spacing="4" IsVisible="{Binding Disclosures.Count}">
-              <TextBlock Text="INTEGRITY / FOOTPRINT DISCLOSURE" Classes="microLabel" />
+              <SelectableTextBlock Text="INTEGRITY / FOOTPRINT DISCLOSURE" Classes="microLabel" />
               <ItemsControl ItemsSource="{Binding Disclosures}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <TextBlock Text="{Binding}" Classes="mono caption" TextWrapping="Wrap" Margin="0,0,0,4" />
+                    <SelectableTextBlock Text="{Binding}" Classes="mono caption" TextWrapping="Wrap" Margin="0,0,0,4" />
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -85,24 +85,24 @@
         <Border Grid.Row="0" Classes="glassCard" Padding="16" Margin="0,0,0,12">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" Spacing="6">
-              <TextBlock Text="INDEX PROVENANCE" Classes="microLabel" />
+              <SelectableTextBlock Text="INDEX PROVENANCE" Classes="microLabel" />
               <ItemsControl ItemsSource="{Binding ProvenanceLines}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <TextBlock Text="{Binding}" Classes="mono caption" TextWrapping="Wrap" />
+                    <SelectableTextBlock Text="{Binding}" Classes="mono caption" TextWrapping="Wrap" />
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <!-- Interactive verify flow (replaces the old flat "Unknown" staleness banner) — a
                    neutral, styled call-to-action instead of a dead-end status word. -->
               <Grid ColumnDefinitions="*,Auto" Margin="0,8,0,0" IsVisible="{Binding !IsEvidenceConnected}">
-                <TextBlock Grid.Column="0" Classes="caption" TextWrapping="Wrap" VerticalAlignment="Center"
+                <SelectableTextBlock Grid.Column="0" Classes="caption" TextWrapping="Wrap" VerticalAlignment="Center"
                            Text="Evidence not connected — connect the evidence drive to verify these files haven't changed." />
                 <Button Grid.Column="1" Classes="ghost" Content="Verify against evidence…" Click="OnVerifyClicked"
                         IsEnabled="{Binding !IsSearching}" Margin="12,0,0,0" />
               </Grid>
               <Grid ColumnDefinitions="*,Auto" Margin="0,8,0,0" IsVisible="{Binding IsEvidenceConnected}">
-                <TextBlock Grid.Column="0" Classes="caption mono" TextWrapping="Wrap" VerticalAlignment="Center"
+                <SelectableTextBlock Grid.Column="0" Classes="caption mono" TextWrapping="Wrap" VerticalAlignment="Center"
                            Text="{Binding EvidenceConnectedLabel}" />
                 <Button Grid.Column="1" Classes="ghost" Content="Change evidence root…" Click="OnVerifyClicked"
                         IsEnabled="{Binding !IsSearching}" Margin="12,0,0,0" />
@@ -126,7 +126,7 @@
         <Border Grid.Row="2" Classes="glassCard" Padding="14" Margin="0,0,0,12" IsVisible="{Binding ModuleFacets.Count}">
           <StackPanel Spacing="12">
             <StackPanel Spacing="8">
-              <TextBlock Text="SCOPE — MODULES (none checked = search all indexed modules)" Classes="microLabel" />
+              <SelectableTextBlock Text="SCOPE — MODULES (none checked = search all indexed modules)" Classes="microLabel" />
               <ItemsControl ItemsSource="{Binding ModuleFacets}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
@@ -142,7 +142,7 @@
             </StackPanel>
 
             <StackPanel Spacing="8" IsVisible="{Binding SubArtifactFacets.Count}">
-              <TextBlock Text="SCOPE — SUB-ARTIFACTS (scoped to the modules above; none checked = all)" Classes="microLabel" />
+              <SelectableTextBlock Text="SCOPE — SUB-ARTIFACTS (scoped to the modules above; none checked = all)" Classes="microLabel" />
               <ItemsControl ItemsSource="{Binding SubArtifactFacets}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
@@ -166,8 +166,8 @@
 
             <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
               <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Grid.Column="0" Text="RESULTS (BM25-ranked)" Classes="microLabel" />
-                <TextBlock Grid.Column="1" Text="{Binding InvalidQueryMessage}" Classes="caption" TextWrapping="Wrap"
+                <SelectableTextBlock Grid.Column="0" Text="RESULTS (BM25-ranked)" Classes="microLabel" />
+                <SelectableTextBlock Grid.Column="1" Text="{Binding InvalidQueryMessage}" Classes="caption" TextWrapping="Wrap"
                            Foreground="{StaticResource HighRoseBrush}"
                            IsVisible="{Binding InvalidQueryMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
               </Grid>
@@ -175,7 +175,7 @@
 
             <Border Grid.Row="1" Padding="14">
               <StackPanel Spacing="10">
-                <TextBlock Text="No hits yet — type a query above and press Search."
+                <SelectableTextBlock Text="No hits yet — type a query above and press Search."
                            Classes="caption" IsVisible="{Binding !Hits.Count}" />
 
                 <ItemsControl ItemsSource="{Binding Hits}">
@@ -190,7 +190,7 @@
                       <Border BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
                         <StackPanel Spacing="6">
                           <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" Text="{Binding ModuleLabel}" Classes="cardHeading" />
+                            <SelectableTextBlock Grid.Column="0" Text="{Binding ModuleLabel}" Classes="cardHeading" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                               <!-- Severity badge (§1 fixed tiers). Frozen into the index at scan time; the
                                    three Critical* variants share the critical color but keep distinct labels.
@@ -201,21 +201,21 @@
                                       Classes.severity-high="{Binding IsSeverityHigh}"
                                       Classes.severity-critical="{Binding IsSeverityCritical}"
                                       IsVisible="{Binding HasSeverity}">
-                                <TextBlock Text="{Binding SeverityLabel}" FontSize="11" FontWeight="SemiBold" />
+                                <SelectableTextBlock Text="{Binding SeverityLabel}" FontSize="11" FontWeight="SemiBold" />
                               </Border>
                               <!-- Staleness flag per hit (Q8). Fresh = active (green) pill, Stale = inactive
                                    (rose) pill, Unknown (this screen has no live evidence to compare — always
                                    the case with no scan running) = neutral, no severity-tier color reused. -->
                               <Border Classes="statusPill" Classes.active="{Binding IsFresh}" Classes.inactive="{Binding IsStale}">
-                                <TextBlock Text="{Binding StalenessLabel}" FontSize="11" FontWeight="SemiBold" />
+                                <SelectableTextBlock Text="{Binding StalenessLabel}" FontSize="11" FontWeight="SemiBold" />
                               </Border>
                             </StackPanel>
                           </Grid>
 
-                          <TextBlock Text="{Binding SourcePath}" Classes="mono caption" TextWrapping="Wrap"
+                          <SelectableTextBlock Text="{Binding SourcePath}" Classes="mono caption" TextWrapping="Wrap"
                                      IsVisible="{Binding SourcePath, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
 
-                          <TextBlock Text="{Binding ProvenanceBadge}" Classes="caption" Foreground="{StaticResource AccentCyanBrush}" />
+                          <SelectableTextBlock Text="{Binding ProvenanceBadge}" Classes="caption" Foreground="{StaticResource AccentCyanBrush}" />
 
                           <!-- Bounded snippet() only — NEVER the full document body (Q5). -->
                           <ItemsControl ItemsSource="{Binding SnippetSegments}">
@@ -226,7 +226,7 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                               <DataTemplate>
-                                <TextBlock Text="{Binding Text}" Classes="body" Classes.snippetHighlight="{Binding Highlighted}" />
+                                <SelectableTextBlock Text="{Binding Text}" Classes="body" Classes.snippetHighlight="{Binding Highlighted}" />
                               </DataTemplate>
                             </ItemsControl.ItemTemplate>
                           </ItemsControl>
@@ -239,7 +239,7 @@
             </Border>
 
             <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="14,10">
-              <TextBlock Grid.Column="0" Text="{Binding PageLabel}" Classes="caption" VerticalAlignment="Center" />
+              <SelectableTextBlock Grid.Column="0" Text="{Binding PageLabel}" Classes="caption" VerticalAlignment="Center" />
               <Button Grid.Column="1" Classes="ghost" Content="Prev" Command="{Binding PrevPageCommand}" Margin="0,0,8,0" />
               <Button Grid.Column="2" Classes="ghost" Content="Next" Command="{Binding NextPageCommand}" />
             </Grid>

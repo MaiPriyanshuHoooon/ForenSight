@@ -6,8 +6,8 @@
              x:DataType="vm:ResultHandoffViewModel">
   <StackPanel Spacing="20">
     <StackPanel Spacing="4">
-      <TextBlock Text="Scan complete" Classes="sectionHeading" />
-      <TextBlock Text="The report was written to the folder below — this is the only thing this scan wrote to disk." Classes="body" />
+      <SelectableTextBlock Text="Scan complete" Classes="sectionHeading" />
+      <SelectableTextBlock Text="The report was written to the folder below — this is the only thing this scan wrote to disk." Classes="body" />
     </StackPanel>
 
     <!-- KPI stat cards carry the v2.1 ambient rest glow (§5) — static (post-scan), so the
@@ -15,24 +15,24 @@
     <Grid ColumnDefinitions="*,*">
       <Border Grid.Column="0" Classes="glassCard ambientGlow" Padding="18" Margin="0,0,8,0">
         <StackPanel Spacing="4">
-          <TextBlock Text="FACTS COLLECTED" Classes="microLabel" />
-          <TextBlock Text="{Binding FactCount}" Classes="heroMetric" />
+          <SelectableTextBlock Text="FACTS COLLECTED" Classes="microLabel" />
+          <SelectableTextBlock Text="{Binding FactCount}" Classes="heroMetric" />
         </StackPanel>
       </Border>
       <Border Grid.Column="1" Classes="glassCard ambientGlow" Padding="18" Margin="8,0,0,0">
         <StackPanel Spacing="4">
-          <TextBlock Text="HITS" Classes="microLabel" />
+          <SelectableTextBlock Text="HITS" Classes="microLabel" />
           <!-- Hits read as a finding, not a warning — high-rose, the same red the High severity
                tier uses everywhere else. Critical red stays reserved for the Critical tier alone. -->
-          <TextBlock Text="{Binding HitCount}" Classes="heroMetric" Foreground="{StaticResource HighRoseBrush}" />
+          <SelectableTextBlock Text="{Binding HitCount}" Classes="heroMetric" Foreground="{StaticResource HighRoseBrush}" />
         </StackPanel>
       </Border>
     </Grid>
 
     <Border Classes="glassCard" Padding="18">
       <StackPanel Spacing="10">
-        <TextBlock Text="REPORT" Classes="microLabel" />
-        <TextBlock Text="{Binding ReportPath}" Classes="mono body" TextWrapping="Wrap" />
+        <SelectableTextBlock Text="REPORT" Classes="microLabel" />
+        <SelectableTextBlock Text="{Binding ReportPath}" Classes="mono body" TextWrapping="Wrap" />
         <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,6,0,0">
           <!-- Ambient-glow wrapper — same reasoning as MainWindow's "Next" button (Theme.axaml
                cyanAction note): BoxShadow is Border-only in Avalonia. -->
@@ -41,7 +41,7 @@
           </Border>
           <Button Classes="ghost" Content="Open output folder" Command="{Binding OpenOutputFolderCommand}" />
         </StackPanel>
-        <TextBlock Text="{Binding StatusMessage}" Classes="caption" Foreground="{StaticResource HighRoseBrush}"
+        <SelectableTextBlock Text="{Binding StatusMessage}" Classes="caption" Foreground="{StaticResource HighRoseBrush}"
                    IsVisible="{Binding StatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
       </StackPanel>
     </Border>

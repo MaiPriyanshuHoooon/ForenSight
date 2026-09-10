@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ForenSight.Core;
+using ForenSight.Gui.Models;
 using ForenSight.Modules.Common;
 
 namespace ForenSight.Gui.ViewModels;
@@ -52,12 +53,16 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
 
     /// <summary>The report output folder — the ONLY path the scan ever writes to. Lives on this
     /// screen (with the case number) rather than buried under the volume list, so it is the first
-    /// thing decided and cannot be scrolled past. Defaults under the user's Desktop via
-    /// SpecialFolder, never a hardcoded absolute path; the operator can browse to change it.</summary>
+    /// thing decided and cannot be scrolled past. Defaults under the OPERATOR'S Desktop, never a
+    /// hardcoded absolute path; the operator can browse to change it.
+    ///
+    /// Resolved through <see cref="OperatorPaths"/> rather than SpecialFolder directly. Under sudo,
+    /// SpecialFolder answers for the ELEVATED account — on a real host a completed one-hour Lab scan
+    /// wrote its whole exhibit to /var/root/Desktop, which the operator's own account cannot even
+    /// list. They watched it finish and concluded no report had been written.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsValid))]
-    private string _outputDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "ForenSight-Reports");
+    private string _outputDirectory = Path.Combine(OperatorPaths.Desktop, "ForenSight-Reports");
 
     /// <summary>Inline validation message, or null when the case number is acceptable. The rule
     /// itself lives in <see cref="ForenSight.Core.CaseNumber"/> so the CLI enforces exactly the

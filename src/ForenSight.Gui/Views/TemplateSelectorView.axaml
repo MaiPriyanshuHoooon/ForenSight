@@ -8,20 +8,20 @@
     <!-- See ModuleSelectionView: bottom margin on the content is what actually clears the footer. -->
     <StackPanel Spacing="20" Margin="0,0,0,24">
       <StackPanel Spacing="4">
-        <TextBlock Text="Case setup" Classes="sectionHeading" />
-        <TextBlock Text="Record the case this scan belongs to, choose where the report is saved, and pick how deep the analysis goes." Classes="body" />
+        <SelectableTextBlock Text="Case setup" Classes="sectionHeading" />
+        <SelectableTextBlock Text="Record the case this scan belongs to, choose where the report is saved, and pick how deep the analysis goes." Classes="body" />
       </StackPanel>
 
       <!-- Case number is MANDATORY (TemplateSelectorViewModel.IsValid) — it is written into the
            report and every export, so a scan can never be produced unattributed. -->
       <StackPanel Spacing="6">
-        <TextBlock Text="CASE NUMBER" Classes="microLabel" />
+        <SelectableTextBlock Text="CASE NUMBER" Classes="microLabel" />
         <TextBox Text="{Binding CaseNumber}" Watermark="e.g. 2026-CF-0042" Width="280" HorizontalAlignment="Left" />
         <!-- Bound to ShowCaseNumberError, NOT HasCaseNumberError: the field is invalid the instant
              the wizard opens, and greeting the operator with a red error on a field they have not
              touched is noise. It appears only once they try to move on, and disappears the moment
              the value becomes valid — which is itself the "you can proceed now" signal. -->
-        <TextBlock Text="{Binding CaseNumberError}" Classes="caption"
+        <SelectableTextBlock Text="{Binding CaseNumberError}" Classes="caption"
                    Foreground="{StaticResource HighRoseBrush}" TextWrapping="Wrap" MaxWidth="520"
                    HorizontalAlignment="Left"
                    IsVisible="{Binding ShowCaseNumberError}" />
@@ -30,11 +30,11 @@
       <!-- Moved here from the volume screen: this is case setup, and at the bottom of a long
            volume list it was easy to scroll straight past. -->
       <StackPanel Spacing="6">
-        <TextBlock Text="REPORT OUTPUT FOLDER" Classes="microLabel" />
-        <TextBlock Text="The only location this scan ever writes to." Classes="caption" />
+        <SelectableTextBlock Text="REPORT OUTPUT FOLDER" Classes="microLabel" />
+        <SelectableTextBlock Text="The only location this scan ever writes to." Classes="caption" />
         <Grid ColumnDefinitions="*,Auto" MaxWidth="720" HorizontalAlignment="Left">
           <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
-            <TextBlock Text="{Binding OutputDirectory}" Classes="mono body" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding OutputDirectory}" Classes="mono body" TextWrapping="Wrap" />
           </Border>
           <Button Grid.Column="1" Classes="ghost" Content="Browse…" Click="OnBrowseClicked" VerticalAlignment="Center" />
         </Grid>
@@ -44,7 +44,7 @@
            list and ModuleSelectionView's Lab-only opt-in flags both derive FROM this choice, never
            the other way around. -->
       <StackPanel Spacing="6">
-        <TextBlock Text="MODE" Classes="microLabel" />
+        <SelectableTextBlock Text="MODE" Classes="microLabel" />
         <StackPanel Orientation="Horizontal" Spacing="10">
           <Border Classes="glassCard hoverGlow" Classes.selected="{Binding !IsLabMode}"
                   Width="280" MinHeight="140" Padding="24,28" Cursor="Hand" Tapped="OnLiveModeTapped">

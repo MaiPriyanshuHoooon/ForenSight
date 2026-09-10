@@ -325,11 +325,20 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// fights everywhere else, in UI form. sudo also caches credentials per terminal for a few
     /// minutes, so an elevated launch often does not prompt at all and there is nothing else on
     /// screen to confirm it took.</summary>
+    /// <summary>Where this run's report will actually be written, stated on the module screen when
+    /// elevation redirected it. Under sudo the platform reports the ELEVATED account's Desktop, and a
+    /// completed scan then writes its exhibit somewhere the operator's own account cannot list.</summary>
+    public static string OutputRedirectNote =>
+        OperatorPaths.RedirectedFromElevatedAccount
+            ? $" Reports are written under your own account ({OperatorPaths.Desktop}), not the " +
+              "administrator account's — check the path on the first screen if you changed it."
+            : "";
+
     public string PrivilegeSummary { get; } = Environment.IsPrivilegedProcess
         ? "Running as administrator. Root-only artefacts are in scope: saved Wi-Fi connection history " +
           "and passwords, other users' files, raw volume reads, deleted-file recovery. On macOS this is " +
           "still separate from Full Disk Access — Safari history, Messages, Mail and the TCC database " +
-          "need that granted to the program that launched this one."
+          "need that granted to the program that launched this one." + OutputRedirectNote
         : "Running WITHOUT administrator rights. Artifacts that need them will be collected partially " +
           "or not at all — saved Wi-Fi connection history and passwords, other users' files, raw " +
           "volume reads, deleted-file recovery. The report will name each gap, but the fastest fix is " +

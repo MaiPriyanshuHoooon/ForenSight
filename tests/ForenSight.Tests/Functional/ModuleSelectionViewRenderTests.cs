@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using ForenSight.Core;
 using ForenSight.Gui.ViewModels;
@@ -46,6 +47,48 @@ public sealed class ModuleSelectionViewRenderTests
                 foreach (var module in vm.Modules)
                     module.IsExpanded = true;
                 Relayout(window);
+            }
+            catch (Exception ex) { failure = ex; }
+            done.Set();
+        });
+
+        Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "the headless render did not finish within 60s");
+        Assert.True(failure is null, failure?.ToString());
+    }
+
+    /// <summary>Every label in the product became a SelectableTextBlock so an operator can select and
+    /// copy a path or a fingerprint. That control DERIVES from TextBlock, and an Avalonia bare-type
+    /// selector matches the exact type only — so a theme still written as `TextBlock.caption` would
+    /// silently stop styling all of them, and the whole interface would render in the default font at
+    /// the default size with no error anywhere. This asserts the typography actually landed.</summary>
+    [Fact]
+    public void Selectable_labels_still_pick_up_the_themes_typography()
+    {
+        Exception? failure = null;
+        var done = new ManualResetEventSlim();
+        Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                var registry = new ModuleRegistry();
+                ModuleRegistration.RegisterDefaults(registry);
+                var vm = new ModuleSelectionViewModel(registry) { IsLabMode = true };
+                var view = new ModuleSelectionView { DataContext = vm };
+                var window = new Window { Content = view, Width = 1200, Height = 900 };
+                window.Show();
+                Relayout(window);
+
+                var headings = view.GetVisualDescendants()
+                    .OfType<SelectableTextBlock>()
+                    .Where(t => t.Classes.Contains("sectionHeading"))
+                    .ToList();
+
+                Assert.NotEmpty(headings);
+                // The theme sets sectionHeading well above the 12pt Avalonia default; if the selector
+                // stopped matching, every one of these would come back at the default size.
+                Assert.All(headings, h => Assert.True(h.FontSize > 14,
+                    $"sectionHeading rendered at {h.FontSize}px — the theme selector is no longer matching"));
+                Assert.All(headings, h => Assert.NotNull(h.SelectionBrush));
             }
             catch (Exception ex) { failure = ex; }
             done.Set();

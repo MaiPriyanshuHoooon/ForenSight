@@ -15,10 +15,13 @@
 #   1. It builds as YOU and only launches as root. `sudo dotnet run` runs the whole SDK as root,
 #      which leaves root-owned obj/ and bin/ trees and a root NuGet cache in your checkout — your
 #      next ordinary build then fails on permissions.
-#   2. It preserves HOME. sudo's env_reset can point HOME at /var/root, and the GUI's default output
-#      folder is <Desktop>/ForenSight-Reports, so reports would be written somewhere Finder never
-#      shows you. Collector home discovery does not need this — an elevated run enumerates every user
-#      home on the machine regardless — the output path does. `env HOME=…` rather than an inline
+#   2. It preserves HOME, and sudo exports SUDO_USER alongside it. Both matter, and NEITHER is
+#      sufficient on its own: .NET resolves SpecialFolder.Desktop through the EFFECTIVE user's passwd
+#      entry on macOS, not through HOME, so a run launched with HOME already set correctly still wrote
+#      a completed one-hour Lab scan to /var/root/Desktop/ForenSight-Reports — a directory the
+#      operator's own account cannot even list. The real fix is in the application
+#      (src/ForenSight.Gui/Models/OperatorPaths.cs), which resolves the INVOKING operator's home from
+#      SUDO_USER and HOME together. This is the launcher half of it. `env HOME=…` rather than an inline
 #      `sudo HOME=…` assignment, because sudoers' env_reset can refuse those outright.
 #
 # FULL DISK ACCESS IS A SEPARATE GRANT, and root does NOT bypass it on macOS. Safari history,

@@ -48,8 +48,8 @@
               <Border Width="48" Height="48" CornerRadius="11" ClipToBounds="True" VerticalAlignment="Center">
                 <Image Source="/Assets/Brand/logo-512.png" Stretch="UniformToFill" />
               </Border>
-              <TextBlock Text="ForenSight" Classes="pageTitle" VerticalAlignment="Center" />
-              <TextBlock Text="Digital Forensics on site triage tool" Classes="caption" VerticalAlignment="Center" Margin="0,3,0,0" />
+              <SelectableTextBlock Text="ForenSight" Classes="pageTitle" VerticalAlignment="Center" />
+              <SelectableTextBlock Text="Digital Forensics on site triage tool" Classes="caption" VerticalAlignment="Center" Margin="0,3,0,0" />
             </StackPanel>
 
             <!-- Detected host OS — locked cyan badge (UI.md §9.2), promoted to the top bar
@@ -57,8 +57,8 @@
             <Border Grid.Column="1" Background="rgba(6,182,212,0.15)" BorderBrush="{StaticResource AccentCyanBrush}"
                     BorderThickness="1" CornerRadius="999" Padding="14,6" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="HOST OS" Classes="microLabel" Foreground="{StaticResource AccentCyanBrush}" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding ScopeStep.DetectedOs}" Foreground="{StaticResource AccentCyanBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <SelectableTextBlock Text="HOST OS" Classes="microLabel" Foreground="{StaticResource AccentCyanBrush}" VerticalAlignment="Center" />
+                <SelectableTextBlock Text="{Binding ScopeStep.DetectedOs}" Foreground="{StaticResource AccentCyanBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
               </StackPanel>
             </Border>
           </Grid>
@@ -72,7 +72,7 @@
           <Border Classes="glassBlurLayer" CornerRadius="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,1,0" />
           <Grid RowDefinitions="*,Auto" Margin="16">
             <StackPanel Grid.Row="0" Spacing="4" IsVisible="{Binding !IsSidebarCollapsed}">
-              <TextBlock Text="SCAN" Classes="microLabel" Margin="12,12,0,4" />
+              <SelectableTextBlock Text="SCAN" Classes="microLabel" Margin="12,12,0,4" />
 
               <Border Classes="navItem" Classes.active="{Binding IsScanSectionActive}" Tapped="OnScanSectionTapped">
                 <TextBlock Text="New scan" Classes="cardHeading" />
@@ -111,12 +111,12 @@
                 </Border>
               </StackPanel>
 
-              <TextBlock Text="TOOLS" Classes="microLabel" Margin="12,20,0,4" />
+              <SelectableTextBlock Text="TOOLS" Classes="microLabel" Margin="12,20,0,4" />
               <Border Classes="navItem" Classes.active="{Binding IsSearchSectionActive}" Tapped="OnSearchTapped">
                 <TextBlock Text="Search index" Classes="cardHeading" />
               </Border>
 
-              <TextBlock Text="ACCOUNT" Classes="microLabel" Margin="12,20,0,4" />
+              <SelectableTextBlock Text="ACCOUNT" Classes="microLabel" Margin="12,20,0,4" />
               <Border Classes="navItem" Classes.active="{Binding IsLicensingSectionActive}" Tapped="OnLicensingTapped">
                 <TextBlock Text="Licensing" Classes="cardHeading" />
               </Border>
@@ -137,7 +137,7 @@
           <Panel Grid.Row="0" Margin="0,0,0,20">
             <Border Classes="glassBlurLayer" CornerRadius="12" />
             <Border Padding="20,14">
-              <TextBlock Classes="sectionHeading" Text="{Binding CurrentSection}" />
+              <SelectableTextBlock Classes="sectionHeading" Text="{Binding CurrentSection}" />
             </Border>
           </Panel>
 
@@ -178,7 +178,7 @@
                  on any navigation, so it never lingers or follows the operator to another screen. -->
             <Border Grid.Column="1" Classes="toast" Margin="16,0" HorizontalAlignment="Center" VerticalAlignment="Center"
                     IsVisible="{Binding NavigationNotice, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
-              <TextBlock Text="{Binding NavigationNotice}" Classes="caption"
+              <SelectableTextBlock Text="{Binding NavigationNotice}" Classes="caption"
                          Foreground="{StaticResource HighRoseBrush}" TextWrapping="Wrap" />
             </Border>
 

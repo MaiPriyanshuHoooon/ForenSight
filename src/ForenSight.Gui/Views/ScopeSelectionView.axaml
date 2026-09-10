@@ -10,23 +10,23 @@
     <!-- See ModuleSelectionView: bottom margin on the content is what actually clears the footer. -->
     <StackPanel Spacing="20" Margin="0,0,0,24">
       <StackPanel Spacing="4">
-        <TextBlock Text="OS &amp; scope" Classes="sectionHeading" />
-        <TextBlock Text="The operating system is detected for you. Choose which disks to scan." Classes="body" />
+        <SelectableTextBlock Text="OS &amp; scope" Classes="sectionHeading" />
+        <SelectableTextBlock Text="The operating system is detected for you. Choose which disks to scan." Classes="body" />
       </StackPanel>
 
       <!-- Detected OS: locked cyan badge, not editable (registry does the OS filtering). -->
       <Border Classes="glassCard" Padding="16" HorizontalAlignment="Left">
         <StackPanel Orientation="Horizontal" Spacing="12">
           <Border Background="rgba(6,182,212,0.15)" BorderBrush="{StaticResource AccentCyanBrush}" BorderThickness="1" CornerRadius="999" Padding="14,6">
-            <TextBlock Text="{Binding DetectedOs}" Foreground="{StaticResource AccentCyanBrush}" FontWeight="SemiBold" />
+            <SelectableTextBlock Text="{Binding DetectedOs}" Foreground="{StaticResource AccentCyanBrush}" FontWeight="SemiBold" />
           </Border>
-          <TextBlock Text="Detected automatically — cannot be overridden" Classes="caption" VerticalAlignment="Center" />
+          <SelectableTextBlock Text="Detected automatically — cannot be overridden" Classes="caption" VerticalAlignment="Center" />
         </StackPanel>
       </Border>
 
       <StackPanel Spacing="8">
         <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Grid.Column="0" Text="Disks to scan" Classes="cardHeading" VerticalAlignment="Center" />
+          <SelectableTextBlock Grid.Column="0" Text="Disks to scan" Classes="cardHeading" VerticalAlignment="Center" />
           <Button Grid.Column="1" Classes="ghost" Content="Select all" Command="{Binding ToggleSelectAllCommand}" />
         </Grid>
 
@@ -68,7 +68,7 @@
            the result more relevant. The summary line under it always names what was left OUT. -->
       <StackPanel Spacing="10" IsVisible="{Binding ShowHashRoots}">
         <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Grid.Column="0" Text="Folders to search for malware" Classes="cardHeading" VerticalAlignment="Center" />
+          <SelectableTextBlock Grid.Column="0" Text="Folders to search for malware" Classes="cardHeading" VerticalAlignment="Center" />
           <Button Grid.Column="1" Classes="ghost" Content="{Binding HashRootsSelectAllLabel}"
                   Command="{Binding ToggleAllHashRootsCommand}" />
         </Grid>
@@ -90,7 +90,7 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <TextBlock Text="{Binding HashScopeSummary}" Classes="caption" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding HashScopeSummary}" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
         </Border>
       </StackPanel>

@@ -10,17 +10,17 @@
          it, and the bottom padding keeps the last card off the window edge. -->
     <StackPanel Spacing="20" Margin="0,0,8,24">
       <StackPanel Spacing="6">
-        <TextBlock Text="Licensing" Classes="sectionHeading" />
-        <TextBlock Text="{Binding GateNotice}" Classes="body" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left" />
+        <SelectableTextBlock Text="Licensing" Classes="sectionHeading" />
+        <SelectableTextBlock Text="{Binding GateNotice}" Classes="body" TextWrapping="Wrap" MaxWidth="760" HorizontalAlignment="Left" />
       </StackPanel>
 
       <Border Classes="glassCard" Padding="20">
         <StackPanel Spacing="18">
           <StackPanel Spacing="6">
-            <TextBlock Text="LICENCE FILE" Classes="microLabel" />
+            <SelectableTextBlock Text="LICENCE FILE" Classes="microLabel" />
             <Grid ColumnDefinitions="*,Auto">
               <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
-                <TextBlock Text="{Binding LicensePath}" Classes="mono body" TextWrapping="Wrap" />
+                <SelectableTextBlock Text="{Binding LicensePath}" Classes="mono body" TextWrapping="Wrap" />
               </Border>
               <Button Grid.Column="1" Classes="ghost" Content="Browse…" Click="OnBrowseLicenseClicked" />
             </Grid>
@@ -31,7 +31,7 @@
                failure badge. -->
           <Border Classes="statusPill" Classes.active="{Binding IsActive}" Classes.inactive="{Binding !IsActive}"
                   HorizontalAlignment="Left">
-            <TextBlock Text="{Binding StatusLabel}" FontWeight="SemiBold" FontSize="12"
+            <SelectableTextBlock Text="{Binding StatusLabel}" FontWeight="SemiBold" FontSize="12"
                        Classes.pillOk="{Binding IsActive}" Classes.pillBad="{Binding !IsActive}" />
           </Border>
 
@@ -40,24 +40,24 @@
                (which is what made the vertical gaps inconsistent). -->
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="24" RowSpacing="18">
             <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
-              <TextBlock Text="FEATURE TIER" Classes="microLabel" />
-              <TextBlock Text="{Binding Tier}" Classes="cardHeading" />
+              <SelectableTextBlock Text="FEATURE TIER" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding Tier}" Classes="cardHeading" />
             </StackPanel>
             <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
-              <TextBlock Text="EXPIRY" Classes="microLabel" />
-              <TextBlock Text="{Binding ExpiryLabel}" Classes="cardHeading" TextWrapping="Wrap" />
+              <SelectableTextBlock Text="EXPIRY" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding ExpiryLabel}" Classes="cardHeading" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
-              <TextBlock Text="LE-VERIFIED" Classes="microLabel" />
-              <TextBlock Text="{Binding LeVerified}" Classes="cardHeading" />
+              <SelectableTextBlock Text="LE-VERIFIED" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding LeVerified}" Classes="cardHeading" />
             </StackPanel>
             <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
-              <TextBlock Text="THIS DEVICE FINGERPRINT" Classes="microLabel" />
-              <TextBlock Text="{Binding DeviceFingerprint}" Classes="mono body" TextWrapping="Wrap" />
+              <SelectableTextBlock Text="THIS DEVICE FINGERPRINT" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding DeviceFingerprint}" Classes="mono body" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
-              <TextBlock Text="LICENCE-BOUND FINGERPRINT" Classes="microLabel" />
-              <TextBlock Text="{Binding BoundFingerprint}" Classes="mono body" TextWrapping="Wrap" />
+              <SelectableTextBlock Text="LICENCE-BOUND FINGERPRINT" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding BoundFingerprint}" Classes="mono body" TextWrapping="Wrap" />
             </StackPanel>
           </Grid>
         </StackPanel>
@@ -65,8 +65,8 @@
 
       <Border Classes="glassCard" Padding="20">
         <StackPanel Spacing="12">
-          <TextBlock Text="Activate license" Classes="cardHeading" />
-          <TextBlock Text="Online activation is not part of this build — a licence is installed by placing the signed file on the tool media."
+          <SelectableTextBlock Text="Activate license" Classes="cardHeading" />
+          <SelectableTextBlock Text="Online activation is not part of this build — a licence is installed by placing the signed file on the tool media."
                      Classes="caption" TextWrapping="Wrap" MaxWidth="620" HorizontalAlignment="Left" />
           <TextBox Watermark="License key" IsEnabled="False" MaxWidth="420" HorizontalAlignment="Left" />
           <Button Classes="cyanAction" Content="Activate" IsEnabled="False" HorizontalAlignment="Left"

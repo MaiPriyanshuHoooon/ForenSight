@@ -545,6 +545,15 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         RefreshActivity();
     }
 
+    /// <summary>The whole log as one block of text, for the clipboard. An operator reporting a
+    /// problem — or recording what a run did — could not previously get one line out of this panel.</summary>
+    public string LogText => string.Join(Environment.NewLine, LogLines);
+
+    /// <summary>Reverts to "Copy log" a few seconds after a copy, so the confirmation is visible
+    /// without becoming permanent.</summary>
+    [ObservableProperty]
+    private string _copyLogLabel = "Copy log";
+
     /// <summary>Append one line, evicting the oldest past <see cref="MaxLogLines"/>.</summary>
     private void AppendLog(string line)
     {
