@@ -12,19 +12,16 @@ namespace ForenSight.Tests.Functional;
 /// </summary>
 public sealed class ReportGeneratorTests
 {
-    private const string IslandOpen = "<script id=\"forensight-data\" type=\"application/json\">";
-
-    /// <summary>Slice out the data-island JSON. Because '&lt;' is escaped in the payload, the
-    /// first "&lt;/script&gt;" after the opening tag is always the island's true close.</summary>
-    private static string IslandJson(string html)
+    /// <summary>The island's raw injected text (base64) and its decoded JSON — the same decode the
+    /// front-end's readInjectedData() performs, shared with every other test that reads a payload.</summary>
+    private static string IslandRaw(string html)
     {
-        var start = html.IndexOf(IslandOpen, StringComparison.Ordinal);
-        Assert.True(start >= 0, "data island opening tag not found");
-        start += IslandOpen.Length;
-        var end = html.IndexOf("</script>", start, StringComparison.Ordinal);
-        Assert.True(end >= 0, "data island closing tag not found");
-        return html[start..end];
+        var raw = ReportIsland.Raw(html);
+        Assert.NotEqual("", raw);
+        return raw;
     }
+
+    private static string IslandJson(string html) => ReportIsland.Json(html);
 
     private static CollectionContext SampleContext(bool bitLockerRecoveryKey = false) =>
         new()
@@ -296,6 +293,33 @@ public sealed class ReportGeneratorTests
         Assert.Contains("crossplatform.ramacquisition", template);
     }
 
+    /// <summary>
+    /// The base64 wrapper's security claim, asserted rather than argued: a fact value carrying an
+    /// XSS payload cannot appear ANYWHERE in report.html's raw bytes, because base64's alphabet is
+    /// [A-Za-z0-9+/=] and the payload's characters are not in it. Checked against the whole file,
+    /// not just the island slice — a breakout that landed outside the island would still be one.
+    /// The value must still round-trip verbatim once decoded: the report redacts nothing.
+    /// </summary>
+    [Fact]
+    public async Task Attacker_controlled_field_cannot_appear_literally_in_the_report_bytes()
+    {
+        const string canary = "FORENSIGHT-XSS-CANARY-91b3";
+        const string payloadValue = "</script><img src=x onerror=\"alert('" + canary + "')\">";
+        using var dir = new TempDirectory();
+        await ReportGenerator.WriteAsync(
+            dir.Path, SamplePayload(new Dictionary<string, string?> { ["evil"] = payloadValue }),
+            CancellationToken.None);
+        var html = await File.ReadAllTextAsync(Path.Combine(dir.Path, "report.html"));
+
+        Assert.DoesNotContain(canary, html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<img src=x", html, StringComparison.Ordinal);
+        Assert.DoesNotContain(payloadValue, html, StringComparison.Ordinal);
+        // ...and it survives intact through the real decode path.
+        using var doc = JsonDocument.Parse(IslandJson(html));
+        Assert.Equal(payloadValue,
+            doc.RootElement.GetProperty("Facts")[0].GetProperty("Fields").GetProperty("evil").GetString());
+    }
+
     private static int CountOccurrences(string haystack, string needle) =>
         haystack.Split(needle, StringSplitOptions.None).Length - 1;
 
@@ -309,9 +333,11 @@ public sealed class ReportGeneratorTests
             CancellationToken.None);
         var html = await File.ReadAllTextAsync(Path.Combine(dir.Path, "report.html"));
 
+        // Belt one: the injected text is base64, whose alphabet cannot express '<' at all.
+        Assert.False(IslandRaw(html).Contains('<'), "injected island text contains '<' — it is not base64");
         var island = IslandJson(html);
-        // Default encoder escapes '<' as <: no literal '<' from data survives in the island,
-        // so no injected "</script>" can close the tag early.
+        // Belt two, still load-bearing: the default encoder escapes '<', so even decoded no literal
+        // '<' from data survives, and no injected "</script>" could close the tag early.
         Assert.False(island.Contains('<'), "data island contains an unescaped '<' — breakout possible");
         // ...yet the value round-trips intact once the island is JSON-parsed.
         using var doc = JsonDocument.Parse(island);

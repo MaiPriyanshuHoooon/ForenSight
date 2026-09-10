@@ -168,7 +168,17 @@ function elevationNotesCard(elevationEntries) {
   return el("div", { class: "glass-card p-5" }, [el("h2", { class: "text-[18px] font-semibold text-text-primary mb-3" }, "Elevation notes"), ...body]);
 }
 
-function disclosureCard(footprintCount) {
+// `shownCount` is what this exhibit lists; `totalCount` is what footprint.json on disk holds. They
+// differ once FootprintBudget collapses a repeated template, and the difference has to be stated —
+// the same exhibit-vs-complete honesty FactsFileFactCount already carries for facts.json.
+function disclosureCard(shownCount, totalCount) {
+  const total = Number.isFinite(totalCount) && totalCount > shownCount ? totalCount : shownCount;
+  const countPhrase =
+    total > shownCount
+      ? `${total} entrie(s) this scan, of which this exhibit lists ${shownCount} — where one disclosure repeated more than ` +
+        "50 times, its first and last occurrence are shown verbatim with one aggregated count-only line standing in for the " +
+        `rest, and footprint.json in this same folder holds all ${total} individually`
+      : `${shownCount} entrie(s) this scan`;
   return el("div", { class: "glass-card p-5" }, [
     el("h2", { class: "text-[18px] font-semibold text-text-primary mb-2" }, "Honest footprint disclosure"),
     el(
@@ -179,7 +189,7 @@ function disclosureCard(footprintCount) {
         "always achievable, however: running this tool at all can leave OS-baseline traces outside its " +
         "control — for example a Windows Prefetch entry or USBSTOR record from the media the tool ran " +
         "from, or a spawned helper process's own PID lifespan. Rather than pretend those don't happen, " +
-        `every one is logged below (${footprintCount} entrie(s) this scan) with a timestamp, the module ` +
+        `every one is logged below (${countPhrase}) with a timestamp, the module ` +
         "responsible, and a plain-language explanation of exactly what occurred."
     ),
   ]);
@@ -321,7 +331,7 @@ export function renderScanIntegrity(container, { scanMetadata, footprintEntries 
         });
 
   stack.appendChild(el("div", { class: "grid grid-cols-1 lg:grid-cols-2 gap-4" }, [kindCard.el ?? kindCard, timelineCard.el ?? timelineCard]));
-  stack.appendChild(disclosureCard(footprintEntries.length));
+  stack.appendChild(disclosureCard(footprintEntries.length, meta.FootprintEntryTotalCount));
   stack.appendChild(footprintLogTable(footprintEntries));
 
   container.appendChild(stack);

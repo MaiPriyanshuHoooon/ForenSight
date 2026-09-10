@@ -504,7 +504,22 @@ public static class ScanRunner
 
             await WriteFootprintAsync(output, footprint, cancellationToken);
 
-            var payload = new ReportPayload(metadata, reportFacts, footprint.Snapshot().ToList(), truncations);
+            // The exhibit's footprint budget — same layer-3 job ReportBudget does for facts, and
+            // applied for the same reason: 32,647 entries (16.4% of a real 93 MB report.html) were
+            // 83% one repeated OCR-spawn line. Deliberately AFTER footprint.json is on disk, and the
+            // disclosure is recorded after that again, so neither can inflate the complete record it
+            // cites. The disclosure itself still rides into the exhibit, appended below.
+            var completeFootprint = footprint.Snapshot().ToList();
+            var (reportFootprint, footprintTrims) = FootprintBudget.Apply(completeFootprint);
+            footprint.Record(FootprintKind.Other, "report", FootprintBudget.DescribeForFootprint(
+                footprintTrims, FootprintBudget.DefaultPerTemplateCap, completeFootprint.Count));
+            // Only when the budget actually collapsed something: an untrimmed exhibit carrying a
+            // "budget NOT reached" row would hold one entry MORE than the complete record it cites.
+            if (footprintTrims.Count > 0)
+                reportFootprint.AddRange(footprint.Snapshot().Skip(completeFootprint.Count));
+            metadata = metadata with { FootprintEntryTotalCount = completeFootprint.Count };
+
+            var payload = new ReportPayload(metadata, reportFacts, reportFootprint, truncations);
             var reportPath = Path.Combine(output, "report.html");
             await ReportGenerator.WriteAsync(output, payload, cancellationToken);
 

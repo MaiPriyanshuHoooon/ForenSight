@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
@@ -33,7 +34,13 @@ public sealed record ScanMetadata(
     /// the exhibit names it and its hash, so any omission is verifiable rather than silent.
     /// Null/0 only if facts.json could not be hashed (disclosed in the footprint log when so).
     string? FactsFileSha256 = null,
-    long FactsFileFactCount = 0);
+    long FactsFileFactCount = 0,
+    /// Number of entries in the footprint.json written beside this report — the COMPLETE count,
+    /// taken before FootprintBudget trims the exhibit, so it is normally larger than
+    /// FootprintEntries.Length in this payload. Same "exhibit count vs. complete count" honesty
+    /// FactsFileFactCount already carries for facts.json; the Scan Integrity view renders this
+    /// number, never the length of the trimmed array.
+    long FootprintEntryTotalCount = 0);
 
 /// <summary>Root object injected into the report's data island. PascalCase per the contract.</summary>
 public sealed record ReportPayload(
@@ -56,6 +63,16 @@ public sealed record ReportPayload(
 /// escapes '&lt;' as <, so an attacker-controlled fact value containing "&lt;/script&gt;"
 /// cannot break out of the data island — do NOT switch this to UnsafeRelaxedJsonEscaping
 /// (report-data-contract.md §"The injection token").
+///
+/// That JSON is then GZIPPED AND BASE64'd before injection, and the front-end decodes it with the
+/// built-in `DecompressionStream("gzip")` (no library, no network — see report-data-contract.md).
+/// Measured on a real macOS Lab report: a 96,860,877-byte island became 11,923,929 bytes gzipped
+/// and 15,898,572 base64, a 6.09x reduction, because the browser cannot paint anything until it
+/// has read and JSON.parse'd the WHOLE blob — no amount of front-end laziness fixes a 93 MB one.
+///
+/// The XSS property gets STRONGER, not weaker: base64's alphabet is [A-Za-z0-9+/=], so '&lt;' is
+/// structurally impossible in the injected text rather than merely escaped by an encoder that
+/// someone could later swap out. The encoder rule above still stands as the second belt.
 /// </summary>
 public static class ReportGenerator
 {
@@ -92,11 +109,26 @@ public static class ReportGenerator
             throw new InvalidOperationException(
                 $"Report template must contain '{DataToken}' exactly once but found {tokenCount}. " +
                 "Rebuild it per Resources/README.md.");
-        var json = JsonSerializer.Serialize(payload,
+        // SerializeToUtf8Bytes, not Serialize: gzip wants bytes, and a 97 MB report's JSON as a
+        // string is ~194 MB of UTF-16 that would then be re-encoded to UTF-8 anyway.
+        var json = JsonSerializer.SerializeToUtf8Bytes(payload,
             (JsonTypeInfo<ReportPayload>)CompactOptions.GetTypeInfo(typeof(ReportPayload)));
         // Single replace: the token appears exactly once in the template.
-        var html = template.Replace(DataToken, json);
+        var html = template.Replace(DataToken, GzipBase64(json));
         await File.WriteAllTextAsync(Path.Combine(outputDirectory, "report.html"), html, cancellationToken);
+    }
+
+    /// <summary>Gzip then base64, the wrapper the front-end's `DecompressionStream("gzip")` undoes.
+    /// <see cref="CompressionLevel.Optimal"/> over SmallestSize on the measured numbers: on the real
+    /// 96,860,877-byte island SmallestSize gave 15,552,360 base64 bytes in 2,658 ms against Optimal's
+    /// 15,898,572 in 945 ms — 2.2% smaller for 2.8x the time, on a file already 6x under the old one.
+    /// Both land far under the 20 MB ceiling; the cheaper one wins.</summary>
+    private static string GzipBase64(byte[] utf8Json)
+    {
+        using var compressed = new MemoryStream(utf8Json.Length / 4);
+        using (var gzip = new GZipStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+            gzip.Write(utf8Json);
+        return Convert.ToBase64String(compressed.GetBuffer(), 0, (int)compressed.Length);
     }
 
     private static string LoadTemplate()

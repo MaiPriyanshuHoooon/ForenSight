@@ -319,10 +319,13 @@ function setFavicon() {
   document.head.appendChild(link);
 }
 
-function boot() {
+// Async because the data island is gzip+base64 and DecompressionStream is a streaming API
+// (docs/report-data-contract.md). The await is threaded, never fire-and-forget: a floating promise
+// here would paint the empty shell and look like a legitimately empty scan.
+async function boot() {
   setFavicon();
   const root = document.getElementById("app");
-  const payload = readInjectedData();
+  const payload = await readInjectedData();
   if (!payload) {
     renderTemplatePreviewState(root);
     return;

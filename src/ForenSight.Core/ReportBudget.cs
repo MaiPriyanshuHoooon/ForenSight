@@ -289,3 +289,160 @@ public static class ReportBudget
                "exhibit entirely, and vice versa.";
     }
 }
+
+/// <summary>One footprint template whose repeated entries did not all fit the report's exhibit.
+/// <paramref name="Carried"/> counts the VERBATIM entries kept (the first and the last occurrence);
+/// the synthesized count-only summary that stands in for the rest is not counted here.</summary>
+public sealed record FootprintTruncation(string ModuleId, FootprintKind Kind, string Template, int Carried, int Total);
+
+/// <summary>
+/// The exhibit's volume budget for <see cref="FootprintEntry"/> — a structural mirror of
+/// <see cref="ReportBudget"/>, which does the same job for facts.
+///
+/// Measured problem (macOS Lab report, 2026-09-10): report.html was 97,409,591 bytes, of which
+/// 15,873,507 — **16.4% of the whole file** — was 32,647 footprint entries with no budget of any
+/// kind applied. 27,155 of them (83%) were one template: "OCR (tesseract): spawned '<path>'
+/// (pid N)", one row per image file OCR'd. 2,909 more were one thumbnail-render template.
+///
+/// That is not primarily a size bug, it is the CLAUDE.md §2c bug — "one thing a person did is ONE
+/// row" — applied to the tool's own side effects: an investigator reads 27,155 OCR-spawn lines as
+/// a single fact, *"this scan ran OCR against 27,155 files."* Emitting one row each buries the
+/// handful of genuinely distinct side effects (an elevation, a network emission, a raw-volume
+/// handle) among 30,000 lines of the same sentence, and makes the footprint timeline chart plot
+/// 32,647 points to say very little.
+///
+/// The floor here is not severity — footprint entries carry none. It is **a distinct template can
+/// never disappear entirely**: every (module, kind, normalized-template) group keeps its FIRST and
+/// LAST occurrence verbatim, so the exhibit always shows at least one real example of every kind of
+/// thing the tool did, plus one synthesized count-only summary standing in for the rest.
+///
+/// footprint.json is written separately, BEFORE this runs, and stays COMPLETE. Every entry trimmed
+/// here is in that file on disk, and the exhibit says so on its face.
+/// </summary>
+public static class FootprintBudget
+{
+    /// <summary>Verbatim entries carried per (module, kind, template) group before the group
+    /// collapses to first + last + a summary. Measured against the real 32,647-entry log: a cap of
+    /// 50 carries 656 entries across its 229 groups, 20 carries 478, 200 carries 1,173 — the whole
+    /// range is far under the 6,000 ceiling, so this sits at the low end where the repetition
+    /// actually stops being repetitive.</summary>
+    public const int DefaultPerTemplateCap = 50;
+
+    /// <summary>
+    /// Apply the budget. Returns the entries to inline into the report, in original order with each
+    /// group's summary sitting where its second occurrence was, plus one
+    /// <see cref="FootprintTruncation"/> per template group that lost anything.
+    /// </summary>
+    public static (List<FootprintEntry> Carried, List<FootprintTruncation> Truncations) Apply(
+        IReadOnlyList<FootprintEntry> entries, int perTemplateCap = DefaultPerTemplateCap)
+    {
+        if (perTemplateCap <= 0)
+            return (entries.ToList(), new List<FootprintTruncation>());
+
+        // Group by (module, kind, normalized template), keeping first-seen order so the carried list
+        // still reads chronologically the way the log was written.
+        var groups = new Dictionary<(string, FootprintKind, string), List<int>>();
+        var order = new List<(string, FootprintKind, string)>();
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var key = (entries[i].ModuleId, entries[i].Kind, NormalizeTemplate(entries[i].Detail));
+            if (!groups.TryGetValue(key, out var indexes))
+            {
+                groups[key] = indexes = new List<int>();
+                order.Add(key);
+            }
+            indexes.Add(i);
+        }
+
+        var keep = new bool[entries.Count];
+        var summaries = new Dictionary<int, FootprintEntry>();
+        var truncations = new List<FootprintTruncation>();
+
+        foreach (var key in order)
+        {
+            var indexes = groups[key];
+            if (indexes.Count <= perTemplateCap)
+            {
+                foreach (var i in indexes)
+                    keep[i] = true;
+                continue;
+            }
+
+            // The floor: first and last occurrence, verbatim, always.
+            keep[indexes[0]] = true;
+            keep[indexes[^1]] = true;
+            // The summary takes the second occurrence's timestamp so it stays in chronological order
+            // in any timestamp-sorted rendering of the log.
+            summaries[indexes[1]] = new FootprintEntry(entries[indexes[1]].TimestampUtc, key.Item2, key.Item1,
+                Summarize(key.Item3, indexes.Count));
+            truncations.Add(new FootprintTruncation(key.Item1, key.Item2, key.Item3, 2, indexes.Count));
+        }
+
+        var carried = new List<FootprintEntry>();
+        for (var i = 0; i < entries.Count; i++)
+        {
+            if (summaries.TryGetValue(i, out var summary))
+                carried.Add(summary);
+            if (keep[i])
+                carried.Add(entries[i]);
+        }
+
+        return (carried, truncations);
+    }
+
+    /// <summary>Blanks out the parts of a Detail that vary per occurrence — quoted paths and digits —
+    /// so "spawned 'a.png' (pid 41)" and "spawned 'b.png' (pid 42)" collapse to one template. This is
+    /// the exact normalization that found the 27,155 OCR spawns in the real report; quoted runs go
+    /// first so digits inside a path are already gone by the time the digit rule runs.</summary>
+    internal static string NormalizeTemplate(string detail)
+    {
+        var template = QuotedSingle.Replace(detail, "'<path>'");
+        template = QuotedDouble.Replace(template, "\"<path>\"");
+        return Digits.Replace(template, "<n>");
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex QuotedSingle = new("'[^']*'");
+    private static readonly System.Text.RegularExpressions.Regex QuotedDouble = new("\"[^\"]*\"");
+    private static readonly System.Text.RegularExpressions.Regex Digits = new(@"\d+");
+
+    /// <summary>The one aggregated row that stands in for a repeated template (CLAUDE.md §2c). The
+    /// headline reuses the entry's own opening phrase up to its first varying part — "OCR
+    /// (tesseract): spawned" — so it reads as the single act it is, not as a generic counter.</summary>
+    private static string Summarize(string template, int total)
+    {
+        var cut = template.IndexOfAny(new[] { '\'', '"', '<' });
+        var headline = (cut > 0 ? template[..cut] : template).TrimEnd(' ', ':', '-', ',');
+        return $"{headline} for {total:N0} occurrence(s) during this scan. This is ONE aggregated line " +
+               $"standing in for {total - 2:N0} repetitions of the same disclosure; the first and last " +
+               "occurrence are shown verbatim around it so the exhibit always carries a real example. " +
+               $"The full template is: {template}. EVERY one of the {total:N0} entries is recorded " +
+               "individually, complete and unmodified, in footprint.json in this same folder — nothing " +
+               "disclosed here is omitted from the record on disk, only from this on-screen exhibit.";
+    }
+
+    /// <summary>Footprint wording for a run, whether or not anything was trimmed — the absence of a
+    /// notice has to be meaningful, so this is recorded either way. Deliberately recorded AFTER
+    /// footprint.json is written, so the disclosure cannot inflate the count it is citing.</summary>
+    public static string DescribeForFootprint(IReadOnlyList<FootprintTruncation> truncations, int cap, int totalEntries)
+    {
+        if (truncations.Count == 0)
+            return $"Footprint exhibit budget: NOT reached — all {totalEntries:N0} footprint entrie(s) are " +
+                   $"inlined in report.html. The cap is {cap} repetitions per module/kind/template group; " +
+                   "no group was collapsed.";
+
+        var detail = string.Join("; ", truncations
+            .OrderByDescending(t => t.Total)
+            .Take(5)
+            .Select(t => $"{t.Template} x{t.Total:N0}"));
+        var dropped = truncations.Sum(t => t.Total - t.Carried);
+        return $"Footprint exhibit budget: {dropped:N0} repeated footprint entrie(s) across " +
+               $"{truncations.Count} template group(s) are NOT inlined in report.html, which carries at " +
+               $"most {cap} repetitions of any one module/kind/template before collapsing the group to its " +
+               "FIRST and LAST occurrence verbatim plus one aggregated count-only summary line (CLAUDE.md " +
+               $"§2c — one act is one row). Largest groups: {detail}. EVERY omitted entry is in " +
+               $"footprint.json in this same folder, which holds all {totalEntries:N0} entrie(s), complete " +
+               "and unmodified — it was written to disk BEFORE this budget ran, and this very notice was " +
+               "recorded after it, so footprint.json's own contents are unaffected by either. No template " +
+               "can disappear from the exhibit entirely: a group of one is always shown in full.";
+    }
+}

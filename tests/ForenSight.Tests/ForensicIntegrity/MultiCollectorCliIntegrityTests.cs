@@ -40,10 +40,12 @@ public sealed class MultiCollectorCliIntegrityTests : IClassFixture<MultiCollect
         // literal '&' never appears in report.html; every other display name is ASCII-plain.
         var expectedOrder = new[] { "OS Artifacts", "Browser Data", "File Types", "Encryption" };
 
+        // The payload is gzip+base64 in report.html, so the search runs over the decoded island.
+        var island = ReportIsland.Json(_f.ReportHtmlAll);
         var indices = new List<int>();
         foreach (var name in expectedOrder)
         {
-            var i = _f.ReportHtmlAll.IndexOf(name, StringComparison.Ordinal);
+            var i = island.IndexOf(name, StringComparison.Ordinal);
             Assert.True(i >= 0, $"report.html is missing a ModuleRun entry for '{name}'.");
             indices.Add(i);
         }

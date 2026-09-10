@@ -132,9 +132,13 @@ public sealed class WalletDeepParseCliIntegrityTests : IClassFixture<WalletDeepP
         // Fact.Fields. This is the ONLY test in the suite that proves a planted secret does not
         // survive the full collector -> report-generator -> static-HTML pipeline.
         Assert.False(string.IsNullOrEmpty(_f.ReportHtml2), "report.html was not generated for the --lab run.");
-        Assert.DoesNotContain(WalletDeepParseCliIntegrityFixture.SeedMarker, _f.ReportHtml2, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(WalletDeepParseCliIntegrityFixture.MkeyMarker, _f.ReportHtml2, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(WalletDeepParseCliIntegrityFixture.VaultCiphertextMarker, _f.ReportHtml2, StringComparison.OrdinalIgnoreCase);
+        // Against the DECODED island, never the raw file: the payload is gzip+base64, so a raw grep
+        // for a secret can no longer fail no matter what leaked into it.
+        var island = ReportIsland.Json(_f.ReportHtml2);
+        Assert.False(string.IsNullOrEmpty(island), "report.html carries no decodable data island.");
+        Assert.DoesNotContain(WalletDeepParseCliIntegrityFixture.SeedMarker, island, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(WalletDeepParseCliIntegrityFixture.MkeyMarker, island, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(WalletDeepParseCliIntegrityFixture.VaultCiphertextMarker, island, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

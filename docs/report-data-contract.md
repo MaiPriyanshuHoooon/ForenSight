@@ -14,20 +14,41 @@
 ```
 
 The generator does a **plain string replace** of the literal token `__FORENSIGHT_DATA_JSON__`
-with the output of `System.Text.Json` serialization (`JsonSerializer.Serialize(...)`, default
-encoder). `System.Text.Json`'s default encoder escapes `<`, `>`, `&`, and `'` as `\uXXXX`, so a
-data value containing literal `</script>` cannot break out of the tag -- **do not switch to
-`JavaScriptEncoder.UnsafeRelaxedJsonEscaping`** for this call site, that guarantee depends on
-the default encoder.
+with the payload, **gzip-compressed and base64-encoded**:
 
-The frontend reads it via `document.getElementById('forensight-data').textContent` and
-`JSON.parse`s it at load -- never `innerHTML`, never a global `window.__DATA__` variable (keeps
-exactly one seam, and survives the file being viewed source-only).
+```
+JsonSerializer.SerializeToUtf8Bytes(payload, default encoder)
+  -> GZipStream(CompressionLevel.Optimal)
+  -> Convert.ToBase64String
+```
+
+`System.Text.Json`'s default encoder escapes `<`, `>`, `&`, and `'` as `\uXXXX`, so a data value
+containing literal `</script>` cannot break out of the tag -- **do not switch to
+`JavaScriptEncoder.UnsafeRelaxedJsonEscaping`** for this call site. The base64 wrapper is a
+*second, stronger* belt on the same guarantee, not a replacement for it: base64's alphabet is
+`[A-Za-z0-9+/=]`, so `<`, `>`, `&`, `'` and `"` are **structurally impossible** in the injected
+text rather than merely escaped by an encoder someone could later swap out.
+
+**Why compressed.** The browser cannot paint anything until it has read and `JSON.parse`d the
+*entire* island, so the island's size is the report's time-to-first-paint. Measured on a real
+macOS Lab Mode report: a 96,860,877-byte island became 11,923,929 bytes gzipped and 15,898,572
+base64 -- a 6.09x reduction (`CompressionLevel.SmallestSize` gave 15,552,360 in 2,658 ms against
+Optimal's 945 ms: 2.2% smaller for 2.8x the time, so Optimal wins).
+
+The frontend reads it via `document.getElementById('forensight-data').textContent` and decodes it
+with **built-in Web APIs only** -- `atob` -> `Blob` -> `DecompressionStream('gzip')` ->
+`Response.text()` -> `JSON.parse` (`readInjectedData()` in `data.js`). All four are local,
+`file://`-safe and involve no network; do not introduce a decompression library. `readInjectedData()`
+is therefore **async** and returns a memoized promise -- every caller must `await` it. Never
+`innerHTML`, never a global `window.__DATA__` variable (keeps exactly one seam, and survives the
+file being viewed source-only).
 
 **Un-injected template state:** if the token is still literally present (build/preview opened
-without a generator pass) or the content fails to `JSON.parse`, the report renders a clear
-"Template preview -- no data injected" state instead of a blank or broken page. This is the
-contract's own self-test -- open `dist/template.html` straight from a `vite build` and you
+without a generator pass) or the content fails to decode/`JSON.parse`, the report renders a clear
+"Template preview -- no data injected" state instead of a blank or broken page. The token is not
+valid base64, so it fails at `atob` and lands in the same `try/catch` a corrupt payload would;
+so does a browser with no `DecompressionStream`, which needs no separate fallback path. This is
+the contract's own self-test -- open `dist/template.html` straight from a `vite build` and you
 should see that state, not a JS exception.
 
 ## Root shape
@@ -64,6 +85,7 @@ used for this payload -- the frontend parser assumes PascalCase throughout.
 | `Settings` | `ScanSetting[]` | **A11 scan-settings table**, see below. |
 | `FactsFileSha256` | `string \| null` | Lowercase-hex SHA-256 of the `facts.json` written beside this report, computed from the **bytes actually persisted**, after the write and before the report is generated — never from the in-memory fact list, which would attest to something that was never on disk. `null` only when the file could not be hashed, which is disclosed in the footprint log; the frontend then states the absence rather than omitting the provenance line silently. |
 | `FactsFileFactCount` | `number` (int64) | Number of facts in that `facts.json` — the **complete, untrimmed** count, taken before the Gateway #19 report volume budget is applied, so it is normally larger than `Facts.length` in this payload. |
+| `FootprintEntryTotalCount` | `number` (int64) | Number of entries in the `footprint.json` written beside this report — the **complete, untrimmed** count, taken before `FootprintBudget` is applied, so it is normally larger than `FootprintEntries.length` in this payload. `scan-integrity.js` renders THIS number in the honest-footprint disclosure, never the length of the trimmed array. `0` only on a payload written by a generator predating the field. |
 
 **Why these two exist.** The printed exhibit defaults to a SUMMARY (see `print-modes.js`): printing
 every row of a real scan runs to four figures of pages — 57,989 facts measured on one Linux sweep,
@@ -161,6 +183,16 @@ Rendered **verbatim** in scan order (the array's own order is the chronological 
 frontend does not re-sort) in the footprint log section, and also drives the footprint-by-kind
 chart and the timeline scatter (`TimestampUtc` minus `ScanMetadata.ScanStartUtc` gives each
 entry's elapsed-time position).
+
+**This array is BUDGETED, `footprint.json` is not.** `FootprintBudget` (`ReportBudget.cs`) groups
+entries by `(ModuleId, Kind, normalized Detail template)` and, past 50 repetitions of one template,
+carries only that group's **first and last occurrence verbatim** plus one synthesized
+count-only entry standing in for the rest (CLAUDE.md §2c -- one act is one row; a real report had
+27,155 rows for one OCR-spawn line). A distinct template can therefore never vanish entirely.
+Synthesized entries are ordinary `FootprintEntry` objects with the repeated group's `ModuleId`/
+`Kind` and the second occurrence's `TimestampUtc`, so nothing downstream needs to special-case
+them. Use `ScanMetadata.FootprintEntryTotalCount`, never `FootprintEntries.length`, whenever the
+UI states how many side effects the scan caused.
 
 ## What the frontend deliberately does NOT ask for
 

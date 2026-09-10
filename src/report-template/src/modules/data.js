@@ -12,28 +12,36 @@ const DATA_ELEMENT_ID = "forensight-data";
 // data-island's own content), because the C# generator does a plain
 // `string.Replace` of every occurrence — a second literal copy in the JS
 // bundle would itself get clobbered by injection. Un-injected templates are
-// instead detected the same way a corrupt payload would be: it isn't valid
-// JSON, so JSON.parse below throws and we fall through to the preview state.
+// instead detected the same way a corrupt payload would be: the token isn't
+// base64, so atob below throws and we fall through to the preview state.
 
-/** Reads + parses the data island. Returns null if the token was never
- * replaced (this is a raw template preview) or the content isn't valid JSON —
- * callers must render the "no data injected" state in that case, never a
- * broken page. */
+/** Reads + parses the data island. ASYNC: the island is gzip+base64 (see
+ * docs/report-data-contract.md) and DecompressionStream is a streaming API.
+ * Resolves to null if the token was never replaced (this is a raw template
+ * preview) or the content doesn't decode/parse — callers must render the
+ * "no data injected" state in that case, never a broken page. */
 let injectedPayload;
 
 export function readInjectedData() {
-  // Memoized BEFORE the release below, not as an optimization: once the island is emptied a second
-  // read would find nothing and render the "no data injected" preview over a perfectly good report.
-  // Caching makes the release safe for any future caller, not just today's single one.
-  if (injectedPayload !== undefined) return injectedPayload;
+  // Memoized as the PROMISE, and BEFORE the release below, not as an optimization: once the island
+  // is emptied a second read would find nothing and render the "no data injected" preview over a
+  // perfectly good report. Caching makes the release safe for any future caller, not just today's.
+  return (injectedPayload ??= decodeInjectedData());
+}
 
+async function decodeInjectedData() {
   const node = document.getElementById(DATA_ELEMENT_ID);
-  if (!node) return (injectedPayload = null);
+  if (!node) return null;
   const raw = node.textContent?.trim();
-  if (!raw) return (injectedPayload = null);
+  if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return (injectedPayload = null);
+    // gzip+base64, undone with built-in Web APIs only — atob/Blob/DecompressionStream/Response are
+    // all local, file://-safe and involve no network (UI.md §0/§10). An un-injected template fails
+    // at atob (the token isn't base64) and lands in the same catch a bad payload would.
+    const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    const parsed = JSON.parse(await new Response(stream).text());
+    if (!parsed || typeof parsed !== "object") return null;
 
     // Release the raw island text. The page held TWO copies of the whole payload for its entire
     // life — the parsed object graph AND the source string still sitting in the DOM — and nothing
@@ -43,9 +51,9 @@ export function readInjectedData() {
     // Emptied rather than removed so the element stays where the data contract says it is.
     node.textContent = "";
 
-    return (injectedPayload = parsed);
+    return parsed;
   } catch {
-    return (injectedPayload = null);
+    return null;
   }
 }
 

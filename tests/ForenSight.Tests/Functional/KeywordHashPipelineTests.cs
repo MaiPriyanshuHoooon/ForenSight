@@ -82,10 +82,11 @@ public sealed class KeywordHashPipelineTests
             new[] { "test.collectorA", "test.collectorB" },
             result.Metadata.ModulesRun.Select(m => m.Id));
 
-        // The written report.html actually carries both module runs.
-        var reportHtml = await File.ReadAllTextAsync(result.ReportPath);
-        Assert.Contains("Collector A", reportHtml);
-        Assert.Contains("Collector B", reportHtml);
+        // The written report.html actually carries both module runs. Read through the island decoder:
+        // the payload is gzip+base64, so grepping the raw HTML would find nothing either way.
+        var island = ReportIsland.Json(await File.ReadAllTextAsync(result.ReportPath));
+        Assert.Contains("Collector A", island);
+        Assert.Contains("Collector B", island);
     }
 
     // ---- collector containment: mirrors the M3 per-analyzer containment (see
