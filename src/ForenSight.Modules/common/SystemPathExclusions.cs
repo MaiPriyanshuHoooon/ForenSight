@@ -73,7 +73,7 @@ public static class SystemPathExclusions
     /// downloaded them, and on the measured host they were the whole remainder after the stock-OS
     /// prefixes were applied (.nuget 114, .dotnet 136, /usr/local/dotnet 371).
     /// </summary>
-    private static readonly string[] DependencyCacheFragments =
+    internal static readonly string[] DependencyCacheFragments =
     {
         "/.nuget/", "/.dotnet/", "/.npm/", "/.yarn/", "/.pnpm-store/", "/.cargo/registry/",
         "/.rustup/", "/.gradle/", "/.m2/repository/", "/.ivy2/", "/.gem/", "/.pub-cache/",
@@ -101,6 +101,13 @@ public static class SystemPathExclusions
         "/safebrowsing/", "/component_crx_cache/", "/scoped_dir", "/extensions/temp/",
         "/crashpad/", "/grshadercache/", "/shadercache/", "/gpucache/",
         "/features/", "/datareporting/", "/shield-preference-experiments",
+        // docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sampled directly under a real Brave/Chrome
+        // profile — the same class of browser-internal plumbing as the fragments above, extended
+        // here so macOS FSEvents' new noise-rules.json entries (mac-fsevents-*) reuse this one list
+        // instead of a second, parallel one. Two are files, not directories, so no trailing slash.
+        "/service worker/", "/indexeddb/", "/webstorage/", "/network persistent state",
+        "/local state", "/ads_service/", "/local extension settings/",
+        "-journal", // e.g. "Cookies-journal" — a SQLite rollback journal, not a directory fragment
     };
 
     /// <summary>Files that mark a directory as one of THIS TOOL's own report outputs. A previous

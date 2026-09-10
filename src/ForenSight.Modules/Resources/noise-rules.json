@@ -552,6 +552,132 @@
       "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Spitfire Audio's own sample-library-manager log directory — application logging, not a user-authored document. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
     },
     {
+      "id": "mac-fsevents-service-worker",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Service Worker/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own Service Worker cache directory (measured 993 rows on a real Brave profile) — browser-internal plumbing, the same class SystemPathExclusions.BrowserInternalFragments already excludes for content-extraction. CLASSIFIED ONLY, never dropped. Does not touch Cookies/History/Bookmarks/Login Data, which stay fully visible."
+    },
+    {
+      "id": "mac-fsevents-indexeddb",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/IndexedDB/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own IndexedDB storage tree (measured 3,037 rows on a real Brave profile) — browser-internal plumbing. CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-fsevents-webstorage",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/WebStorage/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own per-origin local-storage tree (measured 478 rows on a real Brave profile) — browser-internal plumbing. CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-fsevents-network-persistent-state",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Network Persistent State",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own network-state bookkeeping file (measured 855 rows on a real Brave profile) — browser-internal plumbing, not something a person wrote. CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-fsevents-local-state",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Local State",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own top-level state file, rewritten constantly (measured 5,128 rows on a real Brave profile, the single largest browser-plumbing bucket sampled) — browser-internal plumbing. CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-fsevents-ads-service",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/ads_service/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: Brave's own ad-block component service directory — browser-internal plumbing, not content the person requested. CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-fsevents-local-extension-settings",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Local Extension Settings/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's per-extension local-storage tree — the extension's own bookkeeping, not the user's data. CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-fsevents-journal-suffix",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/*-journal",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a SQLite rollback-journal file (e.g. \"Cookies-journal\", measured 312 rows on a real Brave profile) — the database engine's own write-ahead bookkeeping, not a second copy of the data. CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-doc-iwallpaper-fsevents",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Library/Containers/com.macosgame.iwallpaper/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-iwallpaper, extended to this sub-artifact — same vendor-noise judgment (a sandboxed wallpaper app's own image cache, not user-authored material) applied to FSEvents rather than only Document Content. CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-doc-audio-plugins-fsevents",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Library/Audio/Plug-Ins/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-audio-plugins, extended to this sub-artifact — the standard macOS system-wide audio-plugin location, vendor resource files. CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-doc-avid-fsevents",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Application Support/Avid/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-avid, extended to this sub-artifact — Avid's own AAX plugin tree, vendor resource files (measured 152 rows on a real host). CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-doc-meldaproduction-fsevents",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Application Support/MeldaProduction/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-meldaproduction, extended to this sub-artifact — MeldaProduction's own plugin/sample-library tree (measured 711 rows on a real host). CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-doc-helix-native-fsevents",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Application Support/Line 6/Helix Native/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-helix-native, extended to this sub-artifact — Line 6's Helix Native plugin resource tree (measured 503 rows on a real host). CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-doc-gforce-fsevents",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Application Support/GForce/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-gforce, extended to this sub-artifact — GForce's synth-plugin preset library, vendor factory presets (measured 1,776 rows on a real host). CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-doc-izotope-fsevents",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Application Support/iZotope/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-izotope, extended to this sub-artifact — iZotope's own plugin help/preset tree (measured 731 rows on a real host). CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-doc-ngl-logs-fsevents",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Library/Logs/NGL/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-ngl-logs, extended to this sub-artifact — Adobe's Next-Generation Licensing client's own log directory, not a user-authored document. CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-doc-ilifemediabrowser-fsevents",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Application Support/iLifeMediaBrowser/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-ilifemediabrowser, extended to this sub-artifact — the legacy iLife Media Browser plugin's own resource tree. CLASSIFIED ONLY, never dropped."
+    },
+    {
+      "id": "mac-doc-spitfireaudio-fsevents",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Library/Logs/com.spitfireaudio/**",
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-spitfireaudio, extended to this sub-artifact — Spitfire Audio's own sample-library-manager log directory, application logging not a user-authored document. CLASSIFIED ONLY, never dropped."
+    },
+    {
       "id": "linux-var-cache",
       "os": "Linux",
       "glob": "**/var/cache/**",

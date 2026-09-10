@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text.RegularExpressions;
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.MacOS;
 
@@ -40,6 +41,26 @@ namespace ForenSight.Modules.MacOS;
 /// disclosing beats an unbounded allocation. (2) a per-directory file-count cap
 /// (<see cref="MaxFilesPerDirectory"/>) — real <c>.fseventsd</c> directories hold at most a few
 /// hundred retained log files before macOS itself rotates/deletes older ones.
+///
+/// NOISE REDUCTION (docs/PLAN-FIXES-2026-09-10.md Item 1, measured against a real 1.18 GB operator
+/// report: 1,370,460 raw facts, 91% of that scan): every record is first aggregated to one Fact per
+/// distinct <c>(volume, path)</c> — <see cref="Accumulator"/> — then a small set of hard-excluded
+/// path buckets (root-owned OS state, Apple's own metadata databases already parsed properly by
+/// <c>MacExecutionUsageCollector</c>'s "App Usage" sub-artifact, crash dumps, the Apple-bundle-id
+/// namespace under sandboxed Containers) is dropped before a record ever reaches the accumulator.
+/// <c>private/var/folders/</c> and every third-party Containers entry stay fully collected — they
+/// are suspect-writable and only ever classify-and-hide via <c>noise-rules.json</c>, never
+/// hard-excluded here (§2a).
+///
+/// THE TRAP, load-bearing: an FSEvents record's <see cref="FsEventsParser.FsEventRecord.Path"/> is
+/// stored WITHOUT a leading slash ("private/var/db/...", "Users/x/Library/..." — a real, documented
+/// property of the on-disk format, paths are relative to the volume root). Every hard-exclude prefix
+/// below is written to match that shape directly (<c>"private/var/db/"</c>, never
+/// <c>"/private/var/db/"</c>) — a leading-slash constant would compile, run, and silently match zero
+/// rows, which is indistinguishable from "no noise here" per the Real-Host Verification Gate. The
+/// existing <c>noise-rules.json</c>/<c>NoiseClassifier</c> glob mechanism is NOT affected by this —
+/// its fast path is a <c>Contains</c> check, not an anchored prefix, so it already matches this
+/// path shape correctly today.
 /// </summary>
 internal static class FsEventsCollector
 {
@@ -54,19 +75,113 @@ internal static class FsEventsCollector
     private const int MaxFilesPerDirectory = 1_000; // defensive; real dirs run to low hundreds
     private const int MaxVolumes = 64; // defensive cap on the mounted-volumes enumeration
 
+    /// <summary>
+    /// Bucket A (docs/PLAN-FIXES-2026-09-10.md Item 1 §(c)2): high-volume, zero-intent OS
+    /// bookkeeping a suspect could not have hidden anything inside — checked with ordinal
+    /// <c>StartsWith</c> against the RAW, NO-LEADING-SLASH path (see class doc's "THE TRAP").
+    /// Deliberately file-local, NOT added to <see cref="SystemPathExclusions"/>'s shared
+    /// <c>MacPrefixes</c>: several of these (AddressBook, Knowledge, Biome, CrashReporter) are
+    /// FSEvents-specific judgment calls that content-extraction/carving were never reviewed against.
+    /// </summary>
+    private static readonly string[] HardExcludedPathPrefixes =
+    {
+        "private/var/db/", // root-owned OS state databases
+        "private/var/root/", // root's own home — not suspect-writable without root already
+        "System/Library/", // Apple-managed OS resources
+        "opt/homebrew/", // package-manager runtime state, mirrors SystemPathExclusions.DependencyCacheFragments' own reasoning
+    };
+
+    /// <summary>
+    /// Machine-generated dependency-manager trees, wherever they sit under a home directory —
+    /// checked with <c>Contains</c> (not anchored), which is why the no-leading-slash path shape is
+    /// not a problem here unlike <see cref="HardExcludedPathPrefixes"/> above. The four that already
+    /// exist in <see cref="SystemPathExclusions.DependencyCacheFragments"/> are pulled from there by
+    /// reference rather than retyped, so the two lists cannot drift on those; <c>/.cache/</c> is
+    /// net-new to this pass and is not added to that shared array because it is consumed by
+    /// content-extraction/carving on every OS, a scope this pass never reviewed.
+    /// </summary>
+    private static readonly string[] DependencyCacheContainsFragments =
+        SystemPathExclusions.DependencyCacheFragments
+            .Where(f => f is "/.nuget/" or "/.dotnet/" or "/.npm/" or "/node_modules/")
+            .Append("/.cache/")
+            .ToArray();
+
+    /// <summary>
+    /// Apple's own bundle-id namespace under a sandboxed app container — dominated, on real
+    /// sampling, by widget/daemon/Siri/battery/photo-pipeline containers (com.apple.geod,
+    /// com.apple.photolibraryd, com.apple.corerecents.recentsd, dozens more). Scoped to the
+    /// <c>com.apple.*</c> bundle-id namespace specifically, NOT the whole Containers/Group
+    /// Containers tree — a third-party container (Word, Docker, Adobe) and even a genuine iCloud
+    /// Drive staged file nested inside an Apple-namespaced Group Container stay fully visible,
+    /// classify-and-hide only (§2a: a suspect CAN write into a third-party sandbox).
+    /// </summary>
+    private static readonly Regex AppleBundleContainerPath = new(
+        @"^(?:Users/[^/]+/Library|private/var/root/Library)/(?:Containers|Group Containers)/(?:group\.)?(com\.apple\.[^/]+)/",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>Bucket-A hard-exclude test for one raw (no-leading-slash) FSEvents path. Returns the
+    /// matched rule id for footprint disclosure, or null when the path is not excluded — every
+    /// caller must count a non-null return so a rule that removes zero rows on a real sweep is
+    /// visible rather than silently absorbed (docs/PLAN-FIXES-2026-09-10.md Item 1 §(c)0).</summary>
+    // internal (not private): FsEventsAggregationTests exercises this directly against synthetic
+    // raw/leading-slash paths to prove the no-leading-slash trap is actually caught (see class doc).
+    // These live under a user's home on a real machine (Users/<name>/Library/...) but also exist at
+    // the volume root (/Library/...). Measured: written as root-relative prefixes alone they matched
+    // ZERO of 1,370,046 real events — AddressBook's 357,093 and Biome's 62,980 sailed straight
+    // through. Both shapes are tested, against the stripped home prefix.
+    private static readonly string[] HomeRelativeExcludedPrefixes =
+    {
+        "Library/Application Support/AddressBook/", // Contacts DB's own bookkeeping (ABInfo.abcdi), not a contact's content
+        "Library/Application Support/Knowledge/", // knowledgeC.db — the SAME file MacExecutionUsageCollector's App Usage already sessionizes
+        "Library/Application Support/CrashReporter/", // crash dumps — CLAUDE.md names these explicitly
+        "Library/Logs/CrashReporter/", // second location for the same crash-dump artifact
+        "Library/Biome/", // Apple's on-device-intelligence internals; its CONTENT is a separate, uncollected artifact family (forward pointer only, not built here)
+    };
+
+    /// <summary>Strips a leading <c>Users/&lt;name&gt;/</c> so a home-relative rule matches both a
+    /// user's copy and the volume-root copy of the same Apple-managed directory.</summary>
+    private static readonly Regex UserHomePrefix = new(@"^Users/[^/]+/", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    internal static string? HardExcludeRuleId(string rawPath)
+    {
+        foreach (var prefix in HardExcludedPathPrefixes)
+            if (rawPath.StartsWith(prefix, StringComparison.Ordinal))
+                return "prefix:" + prefix;
+
+        var homeRelative = UserHomePrefix.Match(rawPath) is { Success: true } m
+            ? rawPath[m.Length..]
+            : rawPath;
+        foreach (var prefix in HomeRelativeExcludedPrefixes)
+            if (homeRelative.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return "home-prefix:" + prefix;
+
+        foreach (var fragment in DependencyCacheContainsFragments)
+            if (rawPath.Contains(fragment, StringComparison.OrdinalIgnoreCase))
+                return "dependency-cache:" + fragment;
+
+        return AppleBundleContainerPath.IsMatch(rawPath) ? "apple-bundle-container" : null;
+    }
+
     public static Task<IReadOnlyList<Fact>> Collect(string moduleId, CollectionContext context)
     {
         if (context.HostOs != HostOs.MacOS)
             return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
 
-        var facts = new List<Fact>();
+        // §2c aggregation: one accumulator per distinct (volume, path), built across every file
+        // before a single Fact is emitted — never one Fact per raw record (that was the 1,370,460
+        // baseline). Hard-exclude (bucket A) runs BEFORE a record ever reaches this dictionary.
+        var accumulators = new Dictionary<(string Volume, string Path), Accumulator>();
+        var hardExcludeCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         int totalSkipped = 0;
         bool capHit = false;
+        int rawRecordsSeen = 0;
 
         foreach (var fseventsDir in CandidateDirectories(moduleId, context))
         {
             if (capHit)
                 break;
+
+            var volume = Path.GetDirectoryName(fseventsDir) ?? fseventsDir;
 
             IReadOnlyList<string> files;
             try
@@ -93,7 +208,7 @@ internal static class FsEventsCollector
 
             foreach (var file in files)
             {
-                if (facts.Count >= FsEventsParser.MaxRecords)
+                if (rawRecordsSeen >= FsEventsParser.MaxRecords)
                 {
                     capHit = true;
                     break;
@@ -121,9 +236,27 @@ internal static class FsEventsCollector
 
                     foreach (var r in records)
                     {
-                        facts.Add(ToFact(moduleId, file, r));
-                        if (facts.Count >= FsEventsParser.MaxRecords)
+                        if (rawRecordsSeen >= FsEventsParser.MaxRecords)
+                        {
+                            capHit = true;
                             break;
+                        }
+                        rawRecordsSeen++;
+
+                        var excludeRuleId = HardExcludeRuleId(r.Path);
+                        if (excludeRuleId is not null)
+                        {
+                            hardExcludeCounts[excludeRuleId] = hardExcludeCounts.GetValueOrDefault(excludeRuleId) + 1;
+                            continue;
+                        }
+
+                        var key = (volume, r.Path);
+                        if (!accumulators.TryGetValue(key, out var acc))
+                        {
+                            acc = new Accumulator();
+                            accumulators[key] = acc;
+                        }
+                        acc.Add(r, file);
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -144,8 +277,40 @@ internal static class FsEventsCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: hit the {FsEventsParser.MaxRecords:N0}-record cap for this run — the timeline is TRUNCATED.");
 
+        if (hardExcludeCounts.Count > 0)
+        {
+            var totalExcluded = hardExcludeCounts.Values.Sum();
+            var perRule = string.Join("; ", hardExcludeCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value}"));
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: {totalExcluded:N0} raw record(s) were hard-excluded at collection (never aggregated, never " +
+                $"in facts.json) — root-owned OS state, Apple's own metadata bookkeeping already parsed properly by " +
+                "another module, crash dumps, and the com.apple.* bundle-id namespace under sandboxed Containers. " +
+                $"Per-rule counts: {perRule}. A rule with count=0 here on a real host is not shown; if a rule you " +
+                "expect to fire never appears, investigate before shipping — that is exactly what a leading-slash " +
+                "prefix bug looks like.");
+        }
+
+        var sweepRoots = ResolveSweepRoots(moduleId, context);
+        var facts = new List<Fact>(accumulators.Count);
+        foreach (var (key, acc) in accumulators)
+            facts.Add(ToAggregatedFact(moduleId, key.Volume, key.Path, acc, sweepRoots));
+
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
+    }
+
+    /// <summary>The current user's (or, elevated, every resolved user's) high-value document roots
+    /// — Desktop, Downloads, Pictures, iCloud Drive, etc. — reused as-is via
+    /// <see cref="BrowserHomes.ResolveHomeDirectories"/> + <see cref="DocumentRoots.Resolve"/> rather
+    /// than a second path-labelling helper. Used only to flag an aggregated FSEvents row that sits
+    /// under a known user-content root when it is not already flagged created-then-deleted/deleted
+    /// (see <see cref="ToAggregatedFact"/>'s risk_indicator ordering).</summary>
+    private static IReadOnlyList<string> ResolveSweepRoots(string moduleId, CollectionContext context)
+    {
+        var roots = new List<string>();
+        foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
+            roots.AddRange(DocumentRoots.Resolve(home));
+        return roots;
     }
 
     /// <summary>Every locally-mounted volume's <c>.fseventsd</c>: <c>/.fseventsd</c> first (kept —
@@ -225,21 +390,110 @@ internal static class FsEventsCollector
         return (mem.ToArray(), truncated);
     }
 
-    private static Fact ToFact(string moduleId, string sourceFile, FsEventsParser.FsEventRecord r) =>
-        new(moduleId, Sub, FactClassification.SystemContextMetric,
-            new Dictionary<string, string?>
+    /// <summary>Per-<c>(volume, path)</c> running aggregate (docs/PLAN-FIXES-2026-09-10.md Item 1
+    /// §(c)1). Nothing invented, nothing lost below the path level: <see cref="RecordCount"/>, the
+    /// OR-accumulated flag union, and the event-id span are exact aggregates over the complete
+    /// stream — per-event rows are not kept separately, mirroring the auditd/sudo §2c precedent
+    /// (decode sub-records into the merged row, don't also keep them as rows).</summary>
+    // internal (not private): FsEventsAggregationTests builds one directly to exercise the merge
+    // logic without needing a real .fseventsd directory on disk.
+    internal sealed class Accumulator
+    {
+        public uint FlagsUnion;
+        public ulong FirstEventId;
+        public ulong LastEventId;
+        public int RecordCount;
+        public bool LastIsDirectory;
+        public bool CreatedSeen;
+        public bool RemovedSeen;
+        public FsEventsParser.DlsVersion LastDlsVersion;
+        public readonly HashSet<string> SourceFiles = new(StringComparer.Ordinal);
+
+        private ulong _highestEventIdSeen;
+        private bool _hasHighest;
+
+        public void Add(FsEventsParser.FsEventRecord r, string sourceFile)
+        {
+            FlagsUnion |= r.EventFlags;
+            if (RecordCount == 0)
             {
-                ["path"] = r.Path,
-                ["event_id"] = r.EventId.ToString(),
-                ["node_id"] = r.NodeId?.ToString(),
-                ["dls_version"] = r.Version switch
-                {
-                    FsEventsParser.DlsVersion.V3 => "DLS3",
-                    FsEventsParser.DlsVersion.V2 => "DLS2",
-                    _ => "DLS1",
-                },
-                ["event_flags_raw"] = "0x" + r.EventFlags.ToString("x8"),
-                ["event_flags_decoded"] = FsEventsParser.DecodeFlags(r.EventFlags),
-                ["source_file"] = sourceFile,
-            });
+                FirstEventId = r.EventId;
+                LastEventId = r.EventId;
+            }
+            else
+            {
+                if (r.EventId < FirstEventId) FirstEventId = r.EventId;
+                if (r.EventId > LastEventId) LastEventId = r.EventId;
+            }
+            RecordCount++;
+
+            if ((r.EventFlags & (uint)FsEventsParser.FsEventFlag.Created) != 0) CreatedSeen = true;
+            if ((r.EventFlags & (uint)FsEventsParser.FsEventFlag.Removed) != 0) RemovedSeen = true;
+            SourceFiles.Add(sourceFile);
+
+            // item_type/dls_version reflect the record with the HIGHEST event id — the most recent
+            // state, per the plan's spec — not merely the last one processed (file iteration order
+            // is not guaranteed to be event-id order across multiple log files).
+            if (!_hasHighest || r.EventId >= _highestEventIdSeen)
+            {
+                _hasHighest = true;
+                _highestEventIdSeen = r.EventId;
+                LastIsDirectory = (r.EventFlags & (uint)FsEventsParser.FsEventFlag.IsDirectory) != 0;
+                LastDlsVersion = r.Version;
+            }
+        }
+    }
+
+    private const int MaxSourceFilesListed = 5; // disclosed via a "(+N more)" suffix when exceeded, never silently truncated
+
+    // internal (not private): FsEventsAggregationTests calls this directly with a hand-built
+    // Accumulator to assert the emitted fact's fields without a real .fseventsd directory on disk.
+    internal static Fact ToAggregatedFact(string moduleId, string volume, string path, Accumulator acc, IReadOnlyList<string> sweepRoots)
+    {
+        var sourceFilesOrdered = acc.SourceFiles.OrderBy(f => f, StringComparer.Ordinal).ToList();
+        var sourceFilesField = sourceFilesOrdered.Count <= MaxSourceFilesListed
+            ? string.Join("; ", sourceFilesOrdered)
+            : string.Join("; ", sourceFilesOrdered.Take(MaxSourceFilesListed)) + $" (+{sourceFilesOrdered.Count - MaxSourceFilesListed} more)";
+
+        // risk_indicator ordered lookup (§(c)1): created-then-deleted -> deleted -> known
+        // user-content root -> null. FSEvents paths carry no leading slash (see class doc's "THE
+        // TRAP"), so a leading "/" is added back before matching against DocumentRoots.Resolve's
+        // absolute roots — correct for the boot volume, and harmlessly non-matching (null) for any
+        // other mounted volume's own paths.
+        string? riskIndicator;
+        if (acc.CreatedSeen && acc.RemovedSeen)
+            riskIndicator = "Created then deleted";
+        else if (acc.RemovedSeen)
+            riskIndicator = "Deleted";
+        else
+        {
+            var label = DocumentRoots.LabelFor("/" + path, sweepRoots);
+            riskIndicator = label == "(other)" ? null : label;
+        }
+
+        var fields = new Dictionary<string, string?>
+        {
+            ["path"] = path,
+            ["item_type"] = acc.LastIsDirectory ? "Directory" : "File",
+            ["event_flags_raw"] = "0x" + acc.FlagsUnion.ToString("x8"),
+            ["event_flags_decoded"] = FsEventsParser.DecodeFlags(acc.FlagsUnion),
+            ["record_count"] = acc.RecordCount.ToString(),
+            ["first_event_id"] = acc.FirstEventId.ToString(),
+            ["last_event_id"] = acc.LastEventId.ToString(),
+            ["source_log_files"] = sourceFilesField,
+            ["volume"] = volume,
+            ["dls_version"] = acc.LastDlsVersion switch
+            {
+                FsEventsParser.DlsVersion.V3 => "DLS3",
+                FsEventsParser.DlsVersion.V2 => "DLS2",
+                _ => "DLS1",
+            },
+            ["risk_indicator"] = riskIndicator,
+        };
+        // Never "No" (§(c)1) — the field is present only when both were actually seen.
+        if (acc.CreatedSeen && acc.RemovedSeen)
+            fields["created_then_deleted"] = "Yes";
+
+        return new Fact(moduleId, Sub, FactClassification.SystemContextMetric, fields);
+    }
 }

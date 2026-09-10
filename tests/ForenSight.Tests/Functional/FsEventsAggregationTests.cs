@@ -1,0 +1,247 @@
+using ForenSight.Core;
+using ForenSight.Modules.MacOS;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>
+/// docs/PLAN-FIXES-2026-09-10.md Item 1 §(d) — the FSEvents noise-reduction pass. Measured against
+/// a real 1.18 GB operator report: macOS FSEvents was 1,370,460 raw facts, 91% of that scan.
+/// Exercises <see cref="FsEventsCollector.HardExcludeRuleId"/>, <see cref="FsEventsCollector.Accumulator"/>
+/// and <see cref="FsEventsCollector.ToAggregatedFact"/> directly (pure logic, no I/O, no real
+/// <c>.fseventsd</c> directory needed) rather than through <see cref="FsEventsCollector.Collect"/>,
+/// which only ever resolves fixed real-host paths — mirroring how <see cref="FsEventsParser.Parse"/>
+/// is already tested standalone from the file-reading half of the collector.
+///
+/// Point 7's leading-slash pair is the load-bearing assertion in this file: FSEvents paths are
+/// stored WITHOUT a leading slash on real disk, and a hard-exclude prefix constant written WITH one
+/// would compile, run, and silently match nothing — indistinguishable from "no noise here" per the
+/// Real-Host Verification Gate. This collector's hard-excludes are written to match the no-leading-
+/// slash shape; the WITH-leading-slash variant is asserted to NOT match, proving the two forms are
+/// not treated as equivalent by accident.
+///
+/// Never real case data.
+/// </summary>
+public sealed class FsEventsAggregationTests
+{
+    private static FsEventsParser.FsEventRecord Rec(string path, ulong eventId, uint flags, FsEventsParser.DlsVersion version = FsEventsParser.DlsVersion.V2) =>
+        new(path, eventId, flags, version == FsEventsParser.DlsVersion.V1 ? null : 1UL, version);
+
+    // ============================================================================================
+    // §(c)1 — aggregation: multi-record merge into one Accumulator / one emitted Fact
+    // ============================================================================================
+
+    [Fact]
+    public void Multiple_records_for_the_same_path_merge_into_one_fact_with_a_flag_union_and_event_id_span()
+    {
+        var acc = new FsEventsCollector.Accumulator();
+        acc.Add(Rec("Users/test/Desktop/report.docx", eventId: 100, flags: (uint)FsEventsParser.FsEventFlag.Created), "fileA");
+        acc.Add(Rec("Users/test/Desktop/report.docx", eventId: 150, flags: (uint)FsEventsParser.FsEventFlag.Modified), "fileA");
+        acc.Add(Rec("Users/test/Desktop/report.docx", eventId: 120, flags: (uint)FsEventsParser.FsEventFlag.PermissionChanged), "fileB");
+
+        var fact = FsEventsCollector.ToAggregatedFact("macos.artifacts.lab", "/", "Users/test/Desktop/report.docx", acc, sweepRoots: Array.Empty<string>());
+
+        Assert.Equal("3", fact.Fields["record_count"]);
+        Assert.Equal("100", fact.Fields["first_event_id"]);
+        Assert.Equal("150", fact.Fields["last_event_id"]);
+        // Created (0x1) | Modified (0x10) | PermissionChanged (0x100) = 0x111
+        Assert.Equal("0x00000111", fact.Fields["event_flags_raw"]);
+        Assert.Contains("fileA", fact.Fields["source_log_files"]);
+        Assert.Contains("fileB", fact.Fields["source_log_files"]);
+        Assert.Equal(FactClassification.SystemContextMetric, fact.Classification);
+        Assert.Null(fact.Severity); // collectors never score (CLAUDE.md)
+    }
+
+    [Fact]
+    public void Item_type_and_dls_version_come_from_the_highest_event_id_record_not_processing_order()
+    {
+        var acc = new FsEventsCollector.Accumulator();
+        // Processed out of event-id order on purpose — file iteration order is not guaranteed to be
+        // event-id order across multiple log files.
+        acc.Add(Rec("Users/test/Desktop/Folder", eventId: 500, flags: 0, FsEventsParser.DlsVersion.V1), "fileA");
+        acc.Add(Rec("Users/test/Desktop/Folder", eventId: 200, flags: (uint)FsEventsParser.FsEventFlag.IsDirectory, FsEventsParser.DlsVersion.V3), "fileA");
+
+        var fact = FsEventsCollector.ToAggregatedFact("macos.artifacts.lab", "/", "Users/test/Desktop/Folder", acc, Array.Empty<string>());
+
+        Assert.Equal("File", fact.Fields["item_type"]); // the eventId=500 record wins; it carries no IsDirectory bit
+        Assert.Equal("DLS1", fact.Fields["dls_version"]);
+    }
+
+    // ============================================================================================
+    // §(c)1 — created_then_deleted: "Yes" or omitted, never "No"
+    // ============================================================================================
+
+    [Fact]
+    public void Created_then_deleted_is_Yes_when_both_flags_were_seen_across_the_merged_records()
+    {
+        var acc = new FsEventsCollector.Accumulator();
+        acc.Add(Rec("private/tmp/evidence.zip", eventId: 1, flags: (uint)FsEventsParser.FsEventFlag.Created), "fileA");
+        acc.Add(Rec("private/tmp/evidence.zip", eventId: 2, flags: (uint)FsEventsParser.FsEventFlag.Removed), "fileA");
+
+        var fact = FsEventsCollector.ToAggregatedFact("macos.artifacts.lab", "/", "private/tmp/evidence.zip", acc, Array.Empty<string>());
+
+        Assert.Equal("Yes", fact.Fields["created_then_deleted"]);
+        Assert.Equal("Created then deleted", fact.Fields["risk_indicator"]);
+    }
+
+    [Fact]
+    public void Created_then_deleted_is_omitted_not_No_when_only_created_was_seen()
+    {
+        var acc = new FsEventsCollector.Accumulator();
+        acc.Add(Rec("Users/test/Downloads/installer.pkg", eventId: 1, flags: (uint)FsEventsParser.FsEventFlag.Created), "fileA");
+
+        var fact = FsEventsCollector.ToAggregatedFact("macos.artifacts.lab", "/", "Users/test/Downloads/installer.pkg", acc, Array.Empty<string>());
+
+        Assert.False(fact.Fields.ContainsKey("created_then_deleted"));
+    }
+
+    [Fact]
+    public void Risk_indicator_is_Deleted_when_only_removed_was_seen()
+    {
+        var acc = new FsEventsCollector.Accumulator();
+        acc.Add(Rec("Users/test/Desktop/old.txt", eventId: 1, flags: (uint)FsEventsParser.FsEventFlag.Removed), "fileA");
+
+        var fact = FsEventsCollector.ToAggregatedFact("macos.artifacts.lab", "/", "Users/test/Desktop/old.txt", acc, Array.Empty<string>());
+
+        Assert.False(fact.Fields.ContainsKey("created_then_deleted"));
+        Assert.Equal("Deleted", fact.Fields["risk_indicator"]);
+    }
+
+    // ============================================================================================
+    // risk_indicator's third rung: a known user-content root, via the SAME DocumentRoots.LabelFor
+    // every other module already uses — no second path-labelling helper.
+    // ============================================================================================
+
+    [Fact]
+    public void Risk_indicator_names_the_document_root_when_neither_created_nor_removed_was_seen()
+    {
+        var acc = new FsEventsCollector.Accumulator();
+        acc.Add(Rec("Users/test/Desktop/notes.txt", eventId: 1, flags: (uint)FsEventsParser.FsEventFlag.Modified), "fileA");
+
+        var fact = FsEventsCollector.ToAggregatedFact("macos.artifacts.lab", "/", "Users/test/Desktop/notes.txt", acc,
+            sweepRoots: new[] { "/Users/test/Desktop", "/Users/test/Downloads" });
+
+        Assert.Equal("Desktop", fact.Fields["risk_indicator"]);
+    }
+
+    [Fact]
+    public void Risk_indicator_is_null_when_the_path_matches_no_known_document_root()
+    {
+        var acc = new FsEventsCollector.Accumulator();
+        acc.Add(Rec("Users/test/Library/SomeAppSupport/state.db", eventId: 1, flags: (uint)FsEventsParser.FsEventFlag.Modified), "fileA");
+
+        var fact = FsEventsCollector.ToAggregatedFact("macos.artifacts.lab", "/", "Users/test/Library/SomeAppSupport/state.db", acc,
+            sweepRoots: new[] { "/Users/test/Desktop", "/Users/test/Downloads" });
+
+        Assert.Null(fact.Fields["risk_indicator"]);
+    }
+
+    // ============================================================================================
+    // §(c)0 — THE TRAP: hard-exclude prefixes must match the real no-leading-slash shape, and must
+    // NOT match a leading-slash variant. This is the assertion that would catch the exact bug class
+    // that already shipped twice on this collector (CLAUDE.md's Real-Host Verification Gate).
+    // ============================================================================================
+
+    [Fact]
+    public void Hard_exclude_matches_the_real_no_leading_slash_path_shape()
+    {
+        Assert.NotNull(FsEventsCollector.HardExcludeRuleId("private/var/db/somefile"));
+    }
+
+    [Fact]
+    public void Hard_exclude_does_NOT_match_a_leading_slash_variant_of_the_same_path()
+    {
+        // Deliberately the WRONG shape (real FSEvents paths never carry a leading slash). This must
+        // stay unmatched: were this collector's prefixes ever accidentally written WITH a leading
+        // slash, THIS assertion is what would flip and expose it — a leading-slash bug would make
+        // this test fail, not the one above.
+        Assert.Null(FsEventsCollector.HardExcludeRuleId("/private/var/db/somefile"));
+    }
+
+    // ============================================================================================
+    // §(c)2 bucket A — every named hard-exclude actually fires on a representative synthetic path
+    // ============================================================================================
+
+    [Theory]
+    [InlineData("private/var/db/diagnostics/somefile")]
+    [InlineData("private/var/root/Library/Preferences/foo.plist")]
+    [InlineData("System/Library/AssetsV2/foo")]
+    [InlineData("Library/Application Support/AddressBook/Sources/ABC-123/Metadata/ABC-123:ABInfo.abcdi")]
+    [InlineData("Library/Application Support/Knowledge/knowledgeC.db")]
+    [InlineData("Library/Application Support/CrashReporter/Foo_2026-09-10.crash")]
+    [InlineData("Library/Logs/CrashReporter/Foo_2026-09-10.crash")]
+    [InlineData("Library/Biome/streams/restricted/Siri.Remembers.AudioHistory/foo")]
+    [InlineData("opt/homebrew/Cellar/foo/1.0/bin/foo")]
+    [InlineData("Users/test/project/node_modules/leftpad/index.js")]
+    [InlineData("Users/test/.npm/_cacache/foo")]
+    [InlineData("Users/test/.cache/pip/http/foo")]
+    [InlineData("Users/test/.dotnet/tools/foo")]
+    [InlineData("Users/test/.nuget/packages/foo")]
+    public void Bucket_A_hard_excludes_fire_on_their_representative_path(string rawPath)
+    {
+        Assert.NotNull(FsEventsCollector.HardExcludeRuleId(rawPath));
+    }
+
+    [Theory]
+    [InlineData("Users/priyanshu/Library/Containers/com.apple.geod/Data/tmp/foo")]
+    [InlineData("Users/priyanshu/Library/Group Containers/group.com.apple.iCloudDrive/File Provider Storage/staged.jpg")]
+    [InlineData("private/var/root/Library/Containers/com.apple.something/Data/foo")]
+    public void Apple_bundle_id_namespace_containers_are_hard_excluded(string rawPath)
+    {
+        Assert.NotNull(FsEventsCollector.HardExcludeRuleId(rawPath));
+    }
+
+    // ============================================================================================
+    // §(c)2 bucket C — the explicit never-touch list. None of these gets a rule of either kind in
+    // this pass; this collector must never drop them at collection.
+    // ============================================================================================
+
+    [Theory]
+    [InlineData("Users/test/Library/Application Support/Bitcoin/wallet.dat")]
+    [InlineData("Users/test/Library/Application Support/Exodus/exodus.wallet")]
+    [InlineData("Users/test/Library/Application Support/VeraCrypt/container.hc")]
+    [InlineData("Users/test/Library/Application Support/Signal/db.sqlite")]
+    [InlineData("Users/test/Library/Application Support/Telegram Desktop/session")]
+    [InlineData("Users/test/Library/Application Support/TorBrowser-Data/Tor/torrc")]
+    [InlineData("Users/test/Library/Application Support/qBittorrent/config")]
+    [InlineData("Users/test/Dropbox/document.pdf")]
+    [InlineData("Users/test/OneDrive/document.pdf")]
+    [InlineData("Users/test/Library/Mobile Documents/com~apple~CloudDocs/photo.jpg")]
+    // A third-party sandboxed container is NOT hard-excluded — only the com.apple.* namespace is.
+    [InlineData("Users/test/Library/Containers/com.microsoft.Word/Data/Library/Autosave Information/doc.asd")]
+    public void Never_touch_paths_are_never_hard_excluded(string rawPath)
+    {
+        Assert.Null(FsEventsCollector.HardExcludeRuleId(rawPath));
+    }
+
+    // ============================================================================================
+    // private/var/folders/ is CLASSIFY-AND-HIDE only (the existing mac-private-var-folders noise
+    // rule), never hard-excluded — this collector must still emit a fact for it.
+    // ============================================================================================
+
+    [Fact]
+    public void Private_var_folders_is_not_hard_excluded_here()
+    {
+        Assert.Null(FsEventsCollector.HardExcludeRuleId("private/var/folders/ab/cdefghijklmnop/T/somefile"));
+    }
+
+    // Regression, measured against 1,370,046 real FSEvents paths: these five rules were written as
+    // volume-root prefixes ("Library/Biome/") and matched ZERO real events, because on a real Mac
+    // they live under Users/<name>/. AddressBook alone was 357,088 events sailing straight through
+    // a rule that looked correct and passed its own tests. Both shapes must match.
+    [Theory]
+    [InlineData("Users/priyanshu/Library/Application Support/AddressBook/ABInfo.abcdi")]
+    [InlineData("Users/priyanshu/Library/Application Support/Knowledge/knowledgeC.db")]
+    [InlineData("Users/priyanshu/Library/Application Support/CrashReporter/x.plist")]
+    [InlineData("Users/priyanshu/Library/Logs/CrashReporter/x.ips")]
+    [InlineData("Users/priyanshu/Library/Biome/streams/public/Siri.Remembers/local/123")]
+    [InlineData("Library/Biome/streams/public/Siri.Remembers/local/123")]
+    public void Home_relative_rules_match_under_a_user_home_and_at_the_volume_root(string path) =>
+        Assert.NotNull(FsEventsCollector.HardExcludeRuleId(path));
+
+    // The other half of the same trap: a path that merely CONTAINS the fragment deeper down is not
+    // the Apple-managed directory, and a suspect's own folder called "Biome" is evidence.
+    [Fact]
+    public void Home_relative_rules_do_not_match_a_user_folder_of_the_same_name_elsewhere() =>
+        Assert.Null(FsEventsCollector.HardExcludeRuleId("Users/priyanshu/Desktop/Biome/notes.txt"));
+}
