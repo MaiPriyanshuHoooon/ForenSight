@@ -58,6 +58,18 @@ export function formatRank(fact) {
   return FORMAT_RANK.get(String(format ?? "").toLowerCase()) ?? FORMAT_PRIORITY.length;
 }
 
+/** Tie-break for rows with no timestamp at all, by the collector's own `sequence` field (oldest = 1,
+ * ascending) — descending here so the newest entry renders first, matching every dated table's
+ * newest-first rule. Shell history without EXTENDED_HISTORY is the motivating case, but generic: any
+ * collector adopting the `sequence` convention gets the same fallback for free. Returns 0 (no
+ * opinion) when either side lacks a parseable sequence, so it never overrides a real comparison. */
+export function bySequenceDesc(a, b) {
+  const as = Number(a.fact.Fields?.sequence);
+  const bs = Number(b.fact.Fields?.sequence);
+  if (Number.isNaN(as) || Number.isNaN(bs)) return 0;
+  return bs - as;
+}
+
 /** Where the marker rows go, keyed by the index of the row they sit ABOVE.
  *
  * Two rules, and the second is the one that matters. A boundary is a CANDIDATE when consecutive rows
@@ -210,10 +222,11 @@ function detailRow(fact, columns, colspan, terms = []) {
  * sync). `includeAll` adds a reset chip — the strip's own copy skips it
  * (nothing to reset from inside an at-a-glance summary), the filter bar's
  * copy always has one. */
-function categoricalFilter(fieldLabel, countsDesc, colorMap, omitted = 0) {
+function categoricalFilter(fieldLabel, countsDesc, colorMap, omitted = 0, allCountsDesc = null) {
   const state = { value: null };
   const buttons = [];
   let onChange = () => {};
+  let expanded = false; // guards the lazy build below — the "Show all N" panel is built exactly once
 
   function sync() {
     for (const { btn, value } of buttons) btn.setAttribute("aria-pressed", String(state.value === value));
@@ -224,6 +237,27 @@ function categoricalFilter(fieldLabel, countsDesc, colorMap, omitted = 0) {
     onChange();
   }
 
+  function makeChip(entry, i) {
+    const [label, count] = entry;
+    const shown = entry.display ?? label;
+    const color = colorMap?.get(label) ?? categoricalColorFor(i);
+    const btn = el(
+      "button",
+      {
+        type: "button",
+        class: "filter-chip inline-flex items-center gap-1.5",
+        "aria-pressed": String(state.value === label),
+        // The full value is the chip's tooltip, so a shortened path label never hides which
+        // directory the chip actually filters on.
+        title: shown === label ? null : label,
+        onClick: () => select(state.value === label ? null : label),
+      },
+      [el("span", { class: "w-2 h-2 rounded-full shrink-0", style: `background:${color}` }), el("span", {}, shown), el("span", { class: "mono text-text-muted" }, count.toLocaleString())]
+    );
+    buttons.push({ btn, value: label });
+    return btn;
+  }
+
   function render({ includeAll }) {
     const chips = [];
     if (includeAll) {
@@ -231,33 +265,41 @@ function categoricalFilter(fieldLabel, countsDesc, colorMap, omitted = 0) {
       buttons.push({ btn: allBtn, value: null });
       chips.push(allBtn);
     }
-    // A truncated facet says so on its own face. Silently offering the busiest 15 of 300 folders as
-    // if they were all of them would make "All" and the chips disagree with no explanation.
-    const overflowNote = omitted > 0
-      ? el("span", { class: "text-[11px] text-text-muted self-center" },
-          `+${omitted.toLocaleString()} more not shown — use the search box`)
-      : null;
-    countsDesc.forEach((entry, i) => {
-      const [label, count] = entry;
-      const shown = entry.display ?? label;
-      const color = colorMap?.get(label) ?? categoricalColorFor(i);
-      const btn = el(
-        "button",
-        {
-          type: "button",
-          class: "filter-chip inline-flex items-center gap-1.5",
-          "aria-pressed": String(state.value === label),
-          // The full value is the chip's tooltip, so a shortened path label never hides which
-          // directory the chip actually filters on.
-          title: shown === label ? null : label,
-          onClick: () => select(state.value === label ? null : label),
+    countsDesc.forEach((entry, i) => chips.push(makeChip(entry, i)));
+
+    // Every entity is reachable, not just the top 15: an expander button reveals the rest in a
+    // scrollable, type-to-filter panel — built lazily, on first click, never eagerly (this report
+    // is already too heavy to render hundreds/thousands of chips for a view nobody opened).
+    if (omitted > 0 && allCountsDesc) {
+      const extraContainer = el("div", { class: "hidden w-full max-h-64 overflow-y-auto flex flex-wrap gap-2 p-2 mt-1 border border-border-rest rounded-lg" });
+      const searchBox = el("input", {
+        type: "search", placeholder: "Type to filter…",
+        class: "hidden w-full mb-1 bg-bg-tertiary/40 border border-border-rest rounded-lg px-2 py-1 text-[12px] text-text-primary",
+        onInput: (e) => {
+          const q = e.target.value.toLowerCase();
+          for (const node of extraContainer.children)
+            node.classList.toggle("hidden", q !== "" && !node.textContent.toLowerCase().includes(q));
         },
-        [el("span", { class: "w-2 h-2 rounded-full shrink-0", style: `background:${color}` }), el("span", {}, shown), el("span", { class: "mono text-text-muted" }, count.toLocaleString())]
-      );
-      buttons.push({ btn, value: label });
-      chips.push(btn);
-    });
-    if (overflowNote) chips.push(overflowNote);
+      });
+      const expandBtn = el("button", {
+        type: "button", class: "filter-chip text-[11px]",
+        onClick: () => {
+          if (!expanded) {
+            expanded = true;
+            const frag = document.createDocumentFragment();
+            allCountsDesc.slice(countsDesc.length).forEach((entry, i) => frag.appendChild(makeChip(entry, countsDesc.length + i)));
+            extraContainer.appendChild(frag);
+            searchBox.classList.remove("hidden");
+            extraContainer.classList.remove("hidden");
+          } else {
+            extraContainer.classList.toggle("hidden");
+            searchBox.classList.toggle("hidden");
+          }
+        },
+      }, `Show all ${allCountsDesc.length.toLocaleString()} ›`);
+      chips.push(expandBtn);
+      chips.push(el("div", { class: "w-full" }, [searchBox, extraContainer]));
+    }
     return el("div", { class: "flex flex-wrap items-center gap-2" }, chips);
   }
 
@@ -628,11 +670,15 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     // A derived facet (a path column faceted by its parent directory) reads its value through the
     // pick rather than straight off the field, so the filter and its chip counts agree.
     readValue: pickValueOf(pick),
+    // The color map is built off the FULL label set (allCounts, when the field was truncated), not
+    // just the top 15 — so a chip revealed later by "Show all N" gets a stable, pre-assigned color
+    // instead of categoricalColorFor(i)'s positional fallback colliding with an already-shown chip.
     control: categoricalFilter(
       pickLabel(pick),
       pick.counts,
-      categoricalColorMap(pick.counts.map(([l]) => l)),
+      categoricalColorMap((pick.allCounts ?? pick.counts).map(([l]) => l)),
       pick.omitted ?? 0,
+      pick.allCounts,
     ),
   }));
   componentStrip(container, facts, controls.map((c) => c.control), picks, fallbackChartPick(facts, dropColumns));
@@ -691,17 +737,25 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   // thousands of <td>, and one click listener PER FACT, all constructed synchronously the first
   // time the view was opened — so clicking a big module in the sidebar stalled before it painted.
   // Paging was only ever a visibility pass, so it capped what you could SEE, never what was built.
-  const rowEntries = facts.map((fact) => ({
-    fact,
-    ts: recencyOf(fact),
-    tsField: recencyFieldOf(fact),
-    // Instants are indexed in BOTH spellings so a date typed in local time still finds a row
-    // currently displayed in UTC, and vice versa — the display toggle never hides a row from search.
-    searchText: [subArtifact, ...detailColumns.flatMap((c) => {
+  // Long free-text field values (text_content chief among them — measured 22.4 MB across 5,000 rows,
+  // avg 4.4 KB/row) are excluded from the eager join below and matched lazily instead, only when the
+  // search box is non-empty (see applyFilters) — a table that just opened never pays to concatenate
+  // them. `longFields` remembers which columns were skipped for THIS row (length varies row to row).
+  const LONG_FIELD_CHAR_THRESHOLD = 500;
+  const rowEntries = facts.map((fact) => {
+    const longFields = [];
+    const searchText = [subArtifact, ...detailColumns.flatMap((c) => {
       const v = fact.Fields?.[c] ?? "";
+      if (typeof v === "string" && v.length > LONG_FIELD_CHAR_THRESHOLD) {
+        longFields.push(c);
+        return [];
+      }
+      // Instants are indexed in BOTH spellings so a date typed in local time still finds a row
+      // currently displayed in UTC, and vice versa — the display toggle never hides a row from search.
       return isInstant(v) ? [v, fmtInstant(v), fmtInstantLocal(v)] : [v];
-    })].join(" ").toLowerCase(),
-  }));
+    })].join(" ").toLowerCase();
+    return { fact, ts: recencyOf(fact), tsField: recencyFieldOf(fact), searchText, longFields };
+  });
 
   // v2.7 — a triage exhibit is read from the most recent activity backwards, so every table that
   // has a primary timestamp column opens newest-first, and where the facts name a default source
@@ -715,7 +769,10 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   // ordinary office documents come first. A dated table is unaffected: its rows never tie here.
   const defaultSource = facts.find((f) => f.Fields?.[DEFAULT_SOURCE_FIELD] === "yes")?.Fields?.browser ?? null;
   const anyFormat = facts.some((f) => f.Fields?.format != null && f.Fields.format !== "");
-  if (anyDated || defaultSource || anyFormat) {
+  // No *_utc field anywhere on this table, but a collector-stamped emission order to fall back on
+  // (shell history without EXTENDED_HISTORY timestamps) — see bySequenceDesc.
+  const anySequence = facts.some((f) => f.Fields?.sequence != null && f.Fields.sequence !== "" && !Number.isNaN(Number(f.Fields.sequence)));
+  if (anyDated || defaultSource || anyFormat || anySequence) {
     const pinned = (fact) => (fact.Fields?.[DEFAULT_SOURCE_FIELD] === "yes" ? 0 : 1);
     // Explicit, because `(b.ts ?? -Infinity) - (a.ts ?? -Infinity)` is NaN when BOTH rows are
     // undated — a comparator that returns NaN has no defined result and would make the format tie-
@@ -725,6 +782,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     rowEntries.sort((a, b) =>
       (defaultSource ? pinned(a.fact) - pinned(b.fact) : 0) ||
       byRecency(a, b) ||
+      (anySequence ? bySequenceDesc(a, b) : 0) ||
       (anyFormat ? formatRank(a.fact) - formatRank(b.fact) : 0));
   }
 
@@ -803,9 +861,11 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   let rowsLive = isViewVisible(container);
 
   const pageLabel = el("span", { class: "text-[12px] text-text-muted" }, "");
+  const firstBtn = pageButton("« First", () => setPage(0));
   const prevBtn = pageButton("‹ Prev", () => setPage(page - 1));
   const nextBtn = pageButton("Next ›", () => setPage(page + 1));
-  const pager = el("div", { class: "no-print flex items-center gap-2 mt-3" }, [prevBtn, pageLabel, nextBtn]);
+  const lastBtn = pageButton("Last »", () => setPage(Number.MAX_SAFE_INTEGER)); // setPage already clamps to pageCount - 1
+  const pager = el("div", { class: "no-print flex items-center gap-2 mt-3" }, [firstBtn, prevBtn, pageLabel, nextBtn, lastBtn]);
 
   function pageButton(label, onClick) {
     const b = el(
@@ -827,13 +887,28 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     page = Math.min(Math.max(0, next), pageCount - 1);
     const start = page * PAGE_SIZE;
     const end = start + PAGE_SIZE;
+    // Anchor the pager's on-screen position across the re-render. A partial last page holds fewer
+    // than PAGE_SIZE rows, so leaving it for a full page (Prev from the last page, First from deep
+    // in the table) changes the table's height and pushes the pager -- the element the user just
+    // clicked -- away from the cursor, which reads as the screen jumping. Guarded to only the case
+    // that actually has this problem: the view is on screen AND a page was already rendered (the
+    // very first render, or the beforeprint/idle-hidden paths where rowsLive is false, have nothing
+    // meaningful to anchor from).
+    const anchoring = rowsLive && tbody.children.length > 0;
+    const before = anchoring ? pager.getBoundingClientRect().top : null;
     if (rowsLive) renderRows(matchedEntries.slice(start, end));
+    if (anchoring) {
+      const after = pager.getBoundingClientRect().top;
+      if (after !== before) window.scrollBy(0, after - before);
+    }
     const shown = Math.min(end, matchedEntries.length);
     pageLabel.textContent = matchedEntries.length === 0
       ? "No rows"
       : `Rows ${(start + 1).toLocaleString()}–${shown.toLocaleString()} of ${matchedEntries.length.toLocaleString()} (page ${page + 1} of ${pageCount})`;
+    firstBtn.disabled = page === 0;
     prevBtn.disabled = page === 0;
     nextBtn.disabled = page >= pageCount - 1;
+    lastBtn.disabled = page >= pageCount - 1;
     pager.classList.toggle("hidden", matchedEntries.length <= PAGE_SIZE);
   }
 
@@ -848,7 +923,11 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
     const matched = [];
     for (const entry of rowEntries) {
       const { fact, searchText } = entry;
-      let matches = !q || searchText.includes(q);
+      // The eager join above dropped this row's long fields (text_content, chiefly); a query that
+      // misses the short-field join still gets one lazy full-text check per long field — the cost
+      // only exists once the operator has actually typed something.
+      let matches = !q || searchText.includes(q) ||
+        (entry.longFields.length > 0 && entry.longFields.some((c) => String(fact.Fields?.[c] ?? "").toLowerCase().includes(q)));
       // Noise is a filter like any other, and it is the FIRST thing search overrides: typing a query
       // searches everything, so a hidden system-churn row can always still be found by name.
       if (matches && !showNoise && !q && fact.Fields?.[NOISE_CLASS_FIELD]) matches = false;
@@ -910,7 +989,7 @@ function renderFactsPanel(container, { subArtifact, facts, timezoneNote, dropCol
   // The ordering rule is stated on the page: a reader must never have to guess why a row is on top.
   const orderNote = [
     defaultSource ? `${defaultSource} (default browser) first` : null,
-    anyDated ? "newest first" : null,
+    anyDated ? "newest first" : (anySequence ? "most recent entry first (file order, no timestamps recorded)" : null),
   ].filter(Boolean).join(", ");
   function syncTimezoneNote() {
     const zone = isLocalTimeDisplay() ? `Times shown in machine-local time (${LOCAL_TZ_NAME})` : "Times shown in UTC";

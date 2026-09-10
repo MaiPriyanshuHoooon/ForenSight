@@ -235,7 +235,7 @@ export function qualifyingCategoricalFields(facts, max = Infinity) {
     out.push(byExtension.counts.size <= HIGH_VALUE_FIELD_MAX_DISTINCT
       ? { field: "file_name", label: "file type", readValue: fileExtensionOf, counts: sorted }
       : { field: "file_name", label: "file type", readValue: fileExtensionOf,
-          counts: sorted.slice(0, TOP_VALUE_CHIPS), omitted: byExtension.counts.size - TOP_VALUE_CHIPS });
+          counts: sorted.slice(0, TOP_VALUE_CHIPS), allCounts: sorted, omitted: byExtension.counts.size - TOP_VALUE_CHIPS });
   }
   // Named high-value fields are offered first, ahead of whatever generically qualifies, so a scan
   // whose facts happen to carry some other low-cardinality column cannot crowd out the field the
@@ -278,7 +278,7 @@ export function qualifyingCategoricalFields(facts, max = Infinity) {
     if (counts.size <= ceiling) {
       out.push({ field: col, counts: sorted });
     } else if (highValue) {
-      out.push({ field: col, counts: sorted.slice(0, TOP_VALUE_CHIPS), omitted: counts.size - TOP_VALUE_CHIPS });
+      out.push({ field: col, counts: sorted.slice(0, TOP_VALUE_CHIPS), allCounts: sorted, omitted: counts.size - TOP_VALUE_CHIPS });
     }
   }
   return out;
