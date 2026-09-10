@@ -1,0 +1,95 @@
+using ForenSight.Gui.Models;
+using ForenSight.Gui.ViewModels;
+using ForenSight.Tests.ForensicIntegrity;
+using Xunit;
+
+namespace ForenSight.Tests.Functional;
+
+/// <summary>
+/// The fact counter is pulled at 2.5Hz, so the real count arrives in blocks and the screen used to
+/// teleport (20,000 -> 24,800). The odometer walks the displayed number toward the real one.
+///
+/// The property that matters forensically is the CLAMP: the screen must never show a count the
+/// scanner has not actually reached. Everything else here is presentation.
+/// </summary>
+[Collection("CliIntegrity")]
+public sealed class LiveScanOdometerTests
+{
+    public LiveScanOdometerTests() => HeadlessAvaloniaBoot.Ensure();
+
+    // The odometer is pure display state — it never runs a scan, so an empty session is enough.
+    private static LiveScanViewModel Vm() => new(new ScanSession { CaseNumber = "2026-CF-0001" });
+
+    [Fact]
+    public void A_burst_eases_toward_the_real_count_without_ever_passing_it()
+    {
+        var vm = Vm();
+        vm.ItemsProcessed = 20_000;
+
+        long previous = 0;
+        for (var frame = 0; frame < 60; frame++) // ~1s at 60fps
+        {
+            vm.TickOdometerForTest();
+            Assert.True(vm.DisplayedItemsProcessed <= vm.ItemsProcessed,
+                $"frame {frame} showed {vm.DisplayedItemsProcessed}, ahead of the real {vm.ItemsProcessed}");
+            Assert.True(vm.DisplayedItemsProcessed >= previous, "the counter went backwards");
+            previous = vm.DisplayedItemsProcessed;
+        }
+
+        Assert.Equal(20_000, vm.DisplayedItemsProcessed);
+    }
+
+    [Fact]
+    public void A_burst_moves_immediately_rather_than_waiting()
+    {
+        var vm = Vm();
+        vm.ItemsProcessed = 20_000;
+        vm.TickOdometerForTest();
+        Assert.True(vm.DisplayedItemsProcessed > 0, "the first frame of a burst did not move");
+    }
+
+    // A slow scan is the case the operator asked about: each collected fact should visibly tick,
+    // not slide past in a block.
+    [Fact]
+    public void A_trickle_steps_one_fact_at_a_time()
+    {
+        var vm = Vm();
+        vm.ItemsProcessed = 5;
+
+        var seen = new List<long>();
+        var last = vm.DisplayedItemsProcessed;
+        for (var frame = 0; frame < 20; frame++)
+        {
+            vm.TickOdometerForTest();
+            if (vm.DisplayedItemsProcessed != last) seen.Add(vm.DisplayedItemsProcessed);
+            last = vm.DisplayedItemsProcessed;
+        }
+
+        Assert.Equal(new long[] { 1, 2, 3, 4, 5 }, seen);
+    }
+
+    [Fact]
+    public void A_reset_is_not_animated()
+    {
+        var vm = Vm();
+        vm.ItemsProcessed = 500;
+        for (var i = 0; i < 100; i++) vm.TickOdometerForTest();
+        Assert.Equal(500, vm.DisplayedItemsProcessed);
+
+        vm.ItemsProcessed = 0; // a new run
+        vm.TickOdometerForTest();
+        Assert.Equal(0, vm.DisplayedItemsProcessed);
+    }
+
+    [Fact]
+    public void An_idle_counter_does_not_drift()
+    {
+        var vm = Vm();
+        vm.ItemsProcessed = 42;
+        for (var i = 0; i < 200; i++) vm.TickOdometerForTest(); // reach it (trickle: 2 frames/fact)
+        Assert.Equal(42, vm.DisplayedItemsProcessed);
+
+        for (var i = 0; i < 200; i++) vm.TickOdometerForTest(); // and then stay put
+        Assert.Equal(42, vm.DisplayedItemsProcessed);
+    }
+}

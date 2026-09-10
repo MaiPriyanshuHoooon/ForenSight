@@ -48,7 +48,7 @@
           <Ellipse Width="220" Height="220" StrokeThickness="8" StrokeLineCap="Round"
                    Classes.spinnerRing="{Binding IsRunning}" Classes.spinnerRingDone="{Binding !IsRunning}" />
           <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="0">
-            <SelectableTextBlock Text="{Binding ItemsProcessed}" Classes="heroMetric" HorizontalAlignment="Center" FontSize="30" />
+            <SelectableTextBlock Text="{Binding DisplayedItemsProcessed}" Classes="heroMetric" HorizontalAlignment="Center" FontSize="30" />
             <SelectableTextBlock Text="ARTIFACTS" Classes="microLabel" HorizontalAlignment="Center" />
           </StackPanel>
         </Panel>

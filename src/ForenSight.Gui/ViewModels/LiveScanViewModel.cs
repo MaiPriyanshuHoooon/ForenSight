@@ -72,6 +72,19 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     private DispatcherTimer? _factPollTimer;
     private bool _factPollInFlight;
 
+    // Counters are PULLED at 2.5Hz (see PumpUi), so the real count arrives in blocks — 400ms of a
+    // burst scan lands as one jump from 20,000 to 24,800. The odometer walks the DISPLAYED number
+    // toward the real one at 60Hz so the operator sees it climb instead of teleport. It is a
+    // rendering detail only: it never invents a fact, never runs ahead of the real count, and snaps
+    // exact the moment the scan stops (UI.md's indeterminate-progress rule — nothing here implies a
+    // total or a percentage, and the number shown is always one the scanner actually reached).
+    private DispatcherTimer? _odometerTimer;
+    private int _odometerTick;
+    private long _odometerTarget = -1;
+    private bool _odometerBurst;
+    private const int OdometerIntervalMs = 16; // ~60fps
+    private const long BurstDelta = 100; // above this, ease; at or below, tick one fact at a time
+
     /// <summary>The running scan's broadcaster, read by the poll tick via its thread-safe
     /// <see cref="ProgressBroadcaster.Snapshot"/>. Counters are PULLED once per tick rather than
     /// pushed per event — see <see cref="OnProgressUpdated"/> for why that distinction matters.</summary>
@@ -141,6 +154,11 @@ public sealed partial class LiveScanViewModel : ViewModelBase
 
     [ObservableProperty]
     private long _itemsProcessed;
+
+    /// <summary>What the screen shows. Trails <see cref="ItemsProcessed"/> by at most one poll
+    /// interval and converges on it; the view binds to this, never to the raw counter.</summary>
+    [ObservableProperty]
+    private long _displayedItemsProcessed;
 
     [ObservableProperty]
     private long _hits;
@@ -239,6 +257,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         LogLines.Clear();
         Phase = "Idle";
         ItemsProcessed = 0;
+        DisplayedItemsProcessed = 0;
         Hits = 0;
         ErrorMessage = null;
         LicenceRefused = false;
@@ -299,6 +318,10 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         _factPollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         _factPollTimer.Tick += OnFactPollTick;
         _factPollTimer.Start();
+
+        _odometerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(OdometerIntervalMs) };
+        _odometerTimer.Tick += OnOdometerTick;
+        _odometerTimer.Start();
 
         _ = RunAsync(modules, _session.Analyzers, target, output, labMode, captureRam, contentExtraction,
             carveUnallocated, encryptionFileTriage, bitlockerRecoveryKey, recoverFileVaultSnapshots, caseNumber,
@@ -442,6 +465,9 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 PumpUi();
                 _factPollTimer?.Stop();
                 _factPollTimer = null;
+                // Snap BEFORE stopping: a scan that ends mid-animation must show its real final
+                // count, not wherever the easing happened to be.
+                StopOdometer();
             });
         }
     }
@@ -512,6 +538,68 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// run on — so without this seam the live-telemetry claim could only be tested one layer below
     /// the screen. Test-only: nothing in the app calls it.</summary>
     internal void PumpForTest() => PumpUi();
+
+    /// <summary>One odometer frame, on demand — same test seam as <see cref="PumpForTest"/>, because
+    /// DispatcherTimer does not fire under the headless dispatcher the UI tests run on.</summary>
+    internal void TickOdometerForTest() => StepOdometer();
+
+    private void OnOdometerTick(object? sender, EventArgs e) => StepOdometer();
+
+    /// <summary>Walks the displayed count one frame toward the real one.
+    ///
+    /// Two regimes, because they are two different things to read. A burst (the delta a 400ms poll
+    /// brings in during a heavy sweep) eases in proportionally, so it spins fast and settles —
+    /// converging inside roughly 800ms at 60Hz. A trickle of a hundred or fewer steps one fact per
+    /// frame-pair (~32ms) so each collected artifact visibly ticks rather than sliding past.
+    ///
+    /// The displayed value only ever moves TOWARD the real one and is clamped to it, so the screen
+    /// can never show a number the scanner has not actually reached.</summary>
+    private void StepOdometer()
+    {
+        var target = ItemsProcessed;
+        var shown = DisplayedItemsProcessed;
+        if (shown == target)
+            return;
+
+        // A reset (or the pathological case of the real count going backwards) is not an animation.
+        if (target < shown)
+        {
+            DisplayedItemsProcessed = target;
+            _odometerTarget = target;
+            _odometerBurst = false;
+            return;
+        }
+
+        // The regime is decided when a new target ARRIVES, not re-judged every frame. Judging it per
+        // frame meant a burst eased down to within 100 and then switched to one-at-a-time for the
+        // last stretch, so it took seconds to settle instead of finishing its ~800ms animation.
+        if (target != _odometerTarget)
+        {
+            _odometerTarget = target;
+            _odometerBurst = target - shown > BurstDelta;
+        }
+
+        if (_odometerBurst)
+        {
+            // 15% of the remaining gap per frame: fast at first, decelerating, always at least one
+            // so it can never stall short of the target. Converges inside ~800ms at 60Hz.
+            var step = Math.Max(1L, (long)Math.Ceiling((target - shown) * 0.15));
+            DisplayedItemsProcessed = Math.Min(target, shown + step);
+            return;
+        }
+
+        // Trickle: every other frame, so a slow scan reads as individual facts arriving.
+        if (++_odometerTick % 2 == 0)
+            DisplayedItemsProcessed = shown + 1;
+    }
+
+    /// <summary>Snap to the real count and stop animating. Called when the run ends.</summary>
+    private void StopOdometer()
+    {
+        _odometerTimer?.Stop();
+        _odometerTimer = null;
+        DisplayedItemsProcessed = ItemsProcessed;
+    }
 
     private void PumpUi()
     {
@@ -711,6 +799,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         _cts?.Cancel();
         _factPollTimer?.Stop();
         _factPollTimer = null;
+        StopOdometer();
         _factStore?.Dispose();
         _factStore = null;
     }
