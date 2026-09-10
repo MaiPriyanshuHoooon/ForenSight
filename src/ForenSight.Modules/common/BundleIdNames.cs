@@ -99,6 +99,19 @@ internal static class BundleIdNames
         ["org.qbittorrent.qBittorrent"] = "qBittorrent",
     };
 
+    // The browser subset of Known, named once here so callers classify against the SAME list the
+    // friendly-name table already maintains rather than keeping a second one that drifts.
+    private static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "com.apple.Safari", "com.google.Chrome", "com.brave.Browser", "org.mozilla.firefox",
+        "com.microsoft.edgemac", "com.operasoftware.Opera", "org.torproject.torbrowser",
+        "com.vivaldi.Vivaldi",
+    };
+
+    /// <summary>True when <paramref name="bundleId"/> is one of the browsers in <see cref="Known"/>.</summary>
+    public static bool IsBrowser(string? bundleId) =>
+        !string.IsNullOrEmpty(bundleId) && Browsers.Contains(bundleId);
+
     /// <summary>The recognised product name for <paramref name="bundleId"/>, or null when it is not
     /// in the table. Never guesses — an unknown identifier is reported raw.</summary>
     public static string? FriendlyName(string? bundleId) =>

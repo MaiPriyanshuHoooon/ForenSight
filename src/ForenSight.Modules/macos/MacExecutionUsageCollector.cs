@@ -271,7 +271,7 @@ internal static class MacExecutionUsageCollector
         cmd.CommandText =
             $"""
             SELECT LSQuarantineTimeStamp, LSQuarantineAgentBundleIdentifier, LSQuarantineAgentName,
-                   LSQuarantineDataURLString, LSQuarantineOriginURLString
+                   LSQuarantineDataURLString, LSQuarantineOriginURLString, LSQuarantineTypeNumber
             FROM LSQuarantineEvent
             ORDER BY LSQuarantineTimeStamp DESC
             LIMIT {RowCap};
@@ -284,6 +284,9 @@ internal static class MacExecutionUsageCollector
             var bundleId = reader.IsDBNull(1) ? null : reader.GetString(1);
             var quarantinedUtc = reader.IsDBNull(0) ? null : BrowserSqliteAcquisition.FromMacAbsoluteTime(reader.GetDouble(0))?.ToString("O");
             var appName = reader.IsDBNull(2) ? null : reader.GetString(2);
+            var typeNumber = reader.IsDBNull(5) ? (int?)null : reader.GetInt32(5);
+            var arrivalType = QuarantineTypeLabel(typeNumber);
+            var arrivalMethod = ArrivalMethod(bundleId, appName);
 
             if (string.IsNullOrEmpty(dataUrl) && string.IsNullOrEmpty(originUrl))
             {
@@ -297,6 +300,8 @@ internal static class MacExecutionUsageCollector
                         ["responsible_app_bundle_id"] = bundleId,
                         ["responsible_app_name"] = appName,
                         ["responsible_app"] = BundleIdNames.FriendlyName(bundleId),
+                        ["arrival_type"] = arrivalType,
+                        ["arrival_method"] = arrivalMethod,
                     }));
                 continue;
             }
@@ -320,10 +325,64 @@ internal static class MacExecutionUsageCollector
                     ["file_type"] = DownloadCategory(extension),
                     ["domain"] = DomainOf(dataUrl),
                     ["origin_domain"] = DomainOf(originUrl),
+                    ["arrival_type"] = arrivalType,
+                    ["arrival_method"] = arrivalMethod,
                 }));
         }
         return facts;
     }
+
+    /// <summary>Decodes <c>LSQuarantineTypeNumber</c> against Apple's archived
+    /// <c>LSQuarantine.h</c> enum. Present on every row regardless of whether a source URL exists,
+    /// so it is the cheapest classification available for the no-URL panel. A value outside the
+    /// documented 0-5 range (e.g. the newer <c>LSQuarantineTypeSandboxed</c>) is disclosed as
+    /// unrecognized rather than silently mapped to a guess.</summary>
+    internal static string? QuarantineTypeLabel(int? typeNumber) => typeNumber switch
+    {
+        0 => "Web Download",
+        1 => "Other Download",
+        2 => "Email Attachment",
+        3 => "Instant Message Attachment",
+        4 => "Calendar Event Attachment",
+        5 => "Other Attachment",
+        null => null,
+        _ => $"Unrecognized type {typeNumber}",
+    };
+
+    /// <summary>The CHANNEL a file arrived by — the question <c>LSQuarantineTypeNumber</c> cannot
+    /// answer (it says "Web Download", not "AirDrop vs Safari"). Deliberately a category and never
+    /// an app name: <c>responsible_app</c> already carries that, and repeating it would be the
+    /// redundant column §4C says to prune. Always populated, so this never becomes a mostly-empty
+    /// column. Browser identity is tested against BundleIdNames' own browser list rather than a
+    /// second copy here — a measured miss on a real host, where Brave (the machine's actual
+    /// browser) fell through a hand-written list and left 82% of rows blank.</summary>
+    internal static string ArrivalMethod(string? bundleId, string? appName)
+    {
+        // Matched on the AGENT NAME as well as the bundle id: measured on a real host, all 466
+        // AirDrop rows stored agent name 'sharingd' with a NULL bundle id, so a bundle-id-only
+        // test missed every one of them and reported the machine's whole AirDrop history as
+        // "Other Application".
+        if (IsAgent(bundleId, appName, "com.apple.sharingd", "sharingd"))
+            return "AirDrop";
+        if (IsAgent(bundleId, appName, "com.apple.MobileSMS", "Messages"))
+            return "Messages";
+        if (IsAgent(bundleId, appName, "com.apple.mail", "Mail"))
+            return "Mail";
+        if (BundleIdNames.IsBrowser(bundleId))
+            return "Browser Download";
+        // curl/wget do not write com.apple.quarantine by default, so a CLI-fetched file usually has
+        // NO row here at all; a row that exists with no agent identity is itself worth naming.
+        if (string.IsNullOrWhiteSpace(bundleId) && string.IsNullOrWhiteSpace(appName))
+            return "Unknown (no agent identity recorded)";
+        var vendor = BundleIdNames.Vendor(bundleId);
+        return vendor is null ? "Other Application" : $"Other Application ({vendor})";
+    }
+
+    /// <summary>True when this quarantine row's agent is the named app, by bundle id OR by the
+    /// bare agent name — LSQuarantineEvent populates one, the other, or both.</summary>
+    private static bool IsAgent(string? bundleId, string? appName, string bundle, string name) =>
+        string.Equals(bundleId, bundle, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(appName, name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The downloaded file's name, taken from the URL PATH only — a query string routinely
     /// carries its own dots and would otherwise be mistaken for an extension
