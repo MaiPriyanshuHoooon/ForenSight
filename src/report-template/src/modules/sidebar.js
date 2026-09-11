@@ -204,13 +204,17 @@ export function renderSidebar(container, { modules, viewIndex, rawIndex }) {
     const parentLabel = el("span", { class: "nav-label truncate min-w-0" }, mod.DisplayName);
     const exhibitTotal = subArtifacts.reduce((n, s) => n + (viewIndex.get(mod.Id).get(s)?.count ?? 0), 0);
     const collectedTotal = subArtifacts.reduce((n, s) => n + collectedCount(rawIndex, viewIndex, mod.Id, s), 0);
+    // The badge states what CLICKING actually shows, which is the capped exhibit count. Leading with
+    // the collected total read as a promise the table then broke — a sidebar saying 34,964 opening a
+    // table of 5,000 is the misleading half of the pair. The collected figure stays one hover away,
+    // and the table's own banner spells the split out.
     const countBadge = el(
       "span",
       {
         class: "nav-label ml-auto shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-bg-tertiary text-text-muted",
-        title: collectedTotal !== exhibitTotal ? `${collectedTotal.toLocaleString()} collected · ${exhibitTotal.toLocaleString()} in this exhibit` : null,
+        title: collectedTotal !== exhibitTotal ? `${exhibitTotal.toLocaleString()} shown of ${collectedTotal.toLocaleString()} collected` : null,
       },
-      String(collectedTotal)
+      String(exhibitTotal)
     );
 
     // v2.4 whole-row click (UI.md §4/§5 item 5): this `<a>` IS the row's
@@ -260,9 +264,9 @@ export function renderSidebar(container, { modules, viewIndex, rawIndex }) {
             "span",
             {
               class: "nav-label text-[10px] text-text-muted shrink-0",
-              title: collected !== exhibitCount ? `${collected.toLocaleString()} collected · ${exhibitCount.toLocaleString()} in this exhibit` : null,
+              title: collected !== exhibitCount ? `${exhibitCount.toLocaleString()} shown of ${collected.toLocaleString()} collected` : null,
             },
-            String(collected)
+            String(exhibitCount)
           ),
         ]
       );

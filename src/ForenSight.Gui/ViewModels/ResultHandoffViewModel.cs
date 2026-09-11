@@ -58,7 +58,7 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
     {
         try
         {
-            Process.Start(new ProcessStartInfo(ReportPath) { UseShellExecute = true });
+            OpenAsOperator(ReportPath);
         }
         catch (Exception ex)
         {
@@ -66,12 +66,46 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// Hands <paramref name="path"/> to the desktop AS THE INVOKING OPERATOR, not as root.
+    ///
+    /// The tool runs elevated, and a shell-execute open resolves the default application from the
+    /// CURRENT user's association database — root's, not the operator's. So a report opened from an
+    /// elevated run went to Safari on a machine whose owner uses Brave: the setting was never read,
+    /// because it lives in the operator's account and root has its own. Same root cause, and the same
+    /// SUDO_USER signal, as <see cref="Models.OperatorPaths"/> — which exists because an elevated run
+    /// once wrote a finished Lab scan into /var/root/Desktop.
+    ///
+    /// Argument arrays throughout (Planning.md §4): the path is never concatenated into a shell string.
+    /// Unelevated, or with no SUDO_USER, this is exactly the shell-execute call it always was.
+    /// </summary>
+    private static void OpenAsOperator(string path)
+    {
+        var sudoUser = Environment.GetEnvironmentVariable("SUDO_USER");
+        var opener = OperatingSystem.IsMacOS() ? "/usr/bin/open"
+            : OperatingSystem.IsLinux() ? "/usr/bin/xdg-open"
+            : null;
+
+        if (!Environment.IsPrivilegedProcess || string.IsNullOrWhiteSpace(sudoUser)
+            || sudoUser == "root" || opener is null || !File.Exists(opener))
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            return;
+        }
+
+        // Already root, so this drops privileges rather than asking for them — no prompt.
+        var start = new ProcessStartInfo("/usr/bin/sudo") { UseShellExecute = false };
+        foreach (var argument in new[] { "-u", sudoUser, opener, path })
+            start.ArgumentList.Add(argument);
+        Process.Start(start);
+    }
+
     [RelayCommand]
     private void OpenOutputFolder()
     {
         try
         {
-            Process.Start(new ProcessStartInfo(OutputDirectory) { UseShellExecute = true });
+            OpenAsOperator(OutputDirectory);
         }
         catch (Exception ex)
         {

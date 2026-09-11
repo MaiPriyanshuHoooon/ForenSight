@@ -445,17 +445,6 @@ export function pickTimestampField(facts) {
   return null;
 }
 
-/** Splits a `FactTruncation` into the three numbers its banner states (facts-table.js): how many
- * were dropped as system noise (gone from everywhere, per the 2026-09-11 operator directive),
- * how many relevant facts remain, and how many of THOSE didn't fit the exhibit's per-table cap
- * but are still in facts.json. `Total` is the complete pre-drop, pre-budget count (ReportBudget.cs
- * contract); `NoiseDropped` defaults to 0 so an older report (or a group nothing dropped from)
- * degrades to a pure budget-trim banner rather than throwing. */
-export function truncationBannerCounts(truncation) {
-  const noiseDropped = truncation.NoiseDropped ?? 0;
-  const relevant = truncation.Total - noiseDropped;
-  return { noiseDropped, relevant, budgetTrimmed: relevant - truncation.Carried };
-}
 
 const FOOTPRINT_KIND_ORDER = ["CliChild", "Elevation", "TargetMount", "Network", "Other"];
 

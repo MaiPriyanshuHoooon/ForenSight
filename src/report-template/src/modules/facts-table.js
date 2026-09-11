@@ -1,7 +1,7 @@
 import { el, fmtInstant, fmtInstantLocal, isInstant, isLocalTimeDisplay, setLocalTimeDisplay, onDisplayTimezoneChange, highlight, LOCAL_TZ_NAME } from "./dom.js";
 import { chartCard } from "./kebab.js";
 import { statTile } from "./widgets.js";
-import { collectColumns, pickFilterFields, pickTimestampField, pickValueOf, pickLabel, fallbackChartPick, truncationBannerCounts } from "./data.js";
+import { collectColumns, pickFilterFields, pickTimestampField, pickValueOf, pickLabel, fallbackChartPick } from "./data.js";
 import { renderFactsBar, renderCategoryDonut, renderCategoryTreemap } from "./charts.js";
 import { categoricalColorMap, categoricalColorFor, severityBadge, highestSeverityTier } from "./theme.js";
 import { makeColumnsResizable, estimateColumnWidth } from "./resizable-table.js";
@@ -520,27 +520,19 @@ export function renderSubModuleView(container, { moduleName, subArtifact, facts,
   // real numbers. Never a quiet omission: an exhibit that shows 5,000 of 200,000 deleted files and
   // does not say which it is, is a misleading exhibit.
   //
-  // OPERATOR-DIRECTED (2026-09-11): classifier-tagged system noise is now dropped from the run's
-  // OUTPUT entirely — not hidden behind this table's own noise toggle, not written to facts.json.
-  // `truncation.NoiseDropped` (backend contract, ReportBudget.cs) is how many of `Total` went that
-  // way; `Total` itself stays the complete pre-drop, pre-budget count. The two omissions are NOT
-  // interchangeable and the banner must say so distinctly: noise-dropped facts are gone, full stop;
-  // budget-trimmed facts (the remainder of what's not `Carried`) are still in facts.json.
+  // `Total` is what the sub-artifact put INTO THE RECORD. Classifier-tagged system noise is removed
+  // from the whole run before anything counts it, so it is in no total here and is not mentioned —
+  // the operator asked for the collected/shown reading and nothing else. That also keeps this number
+  // equal to the scan screen's and to facts.json's own line count, and makes the sentence below
+  // literally true: everything not shown here IS in facts.json.
   if (truncation && truncation.Total > truncation.Carried) {
-    const { noiseDropped, relevant, budgetTrimmed } = truncationBannerCounts(truncation);
     container.appendChild(
       el("div", { class: "glass-card border border-warning-amber/40 p-3 mb-4 text-[13px] text-text-secondary" }, [
         el("strong", { class: "text-warning-amber" },
-          `${truncation.Total.toLocaleString()} facts collected` +
-            (noiseDropped > 0 ? `, ${noiseDropped.toLocaleString()} removed as system noise, ` : ", ") +
-            `${relevant.toLocaleString()} relevant, of which ${truncation.Carried.toLocaleString()} are shown in this exhibit. `),
-        noiseDropped > 0
-          ? `The ${noiseDropped.toLocaleString()} noise-classified fact(s) are a deliberate, operator-directed reduction — they are in NEITHER facts.json nor this report, so an investigator reads user activity rather than OS churn. `
-          : "",
-        budgetTrimmed > 0
-          ? `${budgetTrimmed.toLocaleString()} more relevant fact(s) did not fit this exhibit's per-table cap and are NOT shown here, but ARE in facts.json beside this file, complete and unmodified. `
-          : "",
-        "Facts scored Medium or above — and every Critical finding — are exempt from both reductions and are all present here regardless of it.",
+          `Showing ${truncation.Carried.toLocaleString()} of ${truncation.Total.toLocaleString()} facts. `),
+        `The remaining ${(truncation.Total - truncation.Carried).toLocaleString()} are in facts.json beside this file, ` +
+          "complete and unmodified — this exhibit carries a fixed number of facts per sub-artifact so it stays openable. " +
+          "Facts scored Medium or above, and every Critical finding, are exempt from the limit and are all present here regardless of it.",
       ])
     );
   }

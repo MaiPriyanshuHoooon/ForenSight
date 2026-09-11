@@ -547,7 +547,7 @@ public static class ScanRunner
             // planted artifact that any rule recognised is never dropped for its address alone.
             // Every drop is counted per sub-artifact in the footprint log, so the omission is
             // documented and reproducible rather than silent.
-            allFacts = DropSystemNoise(allFacts, footprint, out var noiseDropped);
+            allFacts = DropSystemNoise(allFacts, footprint);
 
             var factsPath = Path.Combine(output, "facts.json");
             var footprintPath = Path.Combine(output, "footprint.json");
@@ -570,7 +570,7 @@ public static class ScanRunner
             metadata = metadata with { FactsFileFactCount = allFacts.Count, FactsFileSha256 = await TryHashFileAsync(factsPath, footprint, cancellationToken) };
 
             // Gateway #19 layer 3 — the exhibit's volume budget. Applied AFTER facts.json is on disk.
-            var (reportFacts, truncations) = ReportBudget.Apply(allFacts, reportFactCap, noiseDropped);
+            var (reportFacts, truncations) = ReportBudget.Apply(allFacts, reportFactCap);
             footprint.Record(FootprintKind.Other, "report",
                 ReportBudget.DescribeForFootprint(truncations, reportFactCap, allFacts.Count));
 
@@ -836,9 +836,7 @@ public static class ScanRunner
 
     /// <summary>Removes classifier-tagged system noise from the run's output, keeping anything an
     /// analyzer scored. Returns the survivors and discloses what went, per sub-artifact.</summary>
-    private static List<Fact> DropSystemNoise(
-        IReadOnlyList<Fact> facts, FootprintLog footprint,
-        out Dictionary<(string Module, string Sub), int> droppedPerSubArtifact)
+    private static List<Fact> DropSystemNoise(IReadOnlyList<Fact> facts, FootprintLog footprint)
     {
         const string noiseClassField = "noise_class";
         static bool Scored(Fact f) =>
@@ -847,7 +845,7 @@ public static class ScanRunner
             f.Fields.TryGetValue(noiseClassField, out var v) && !string.IsNullOrWhiteSpace(v);
 
         var kept = new List<Fact>(facts.Count);
-        var dropped = droppedPerSubArtifact = new Dictionary<(string Module, string Sub), int>();
+        var dropped = new Dictionary<(string Module, string Sub), int>();
         foreach (var fact in facts)
         {
             if (Noise(fact) && !Scored(fact))
