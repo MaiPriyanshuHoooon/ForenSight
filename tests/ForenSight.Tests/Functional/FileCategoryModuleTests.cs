@@ -506,6 +506,53 @@ public sealed class FileCategoryModuleTests
         Assert.True(FileSignatures.Verify("walletDb", big));
     }
 
+    // ---- CategoryIntelligence.EnsureConsistentRecordTypePerSubArtifact --------------------------
+    // The regression: a sub-artifact with SOME stamped facts and SOME unstamped ones collapses the
+    // report's per-shape split back to one blank-heavy table. The fix must catch this regardless of
+    // which appended fact set (including one appended after any single call site) carries the stamp.
+    [Fact]
+    public void EnsureConsistentRecordType_stamps_unstamped_facts_in_a_mixed_sub_artifact()
+    {
+        var walkFact = MakeFact("Cloud-Sync"); // no record_type, like the generic walk
+        var stampedLate = MakeFact("Cloud-Sync", recordType: "cloud account"); // appended AFTER any single call site
+
+        var result = CategoryIntelligence.EnsureConsistentRecordTypePerSubArtifact(new[] { walkFact, stampedLate });
+
+        Assert.Equal(2, result.Count);
+        Assert.All(result, f => Assert.True(f.Fields.ContainsKey("record_type")));
+        Assert.Equal("installed item", result.Single(f => f.Fields["record_type"] != "cloud account").Fields["record_type"]);
+        Assert.Equal("cloud account", result.Single(f => f.Fields["record_type"] == "cloud account").Fields["record_type"]);
+    }
+
+    [Fact]
+    public void EnsureConsistentRecordType_leaves_an_untouched_sub_artifact_unstamped()
+    {
+        var facts = new[] { MakeFact("Crypto Wallet Files"), MakeFact("Crypto Wallet Files") };
+
+        var result = CategoryIntelligence.EnsureConsistentRecordTypePerSubArtifact(facts);
+
+        Assert.All(result, f => Assert.False(f.Fields.ContainsKey("record_type")));
+    }
+
+    [Fact]
+    public void EnsureConsistentRecordType_never_relabels_an_already_stamped_fact()
+    {
+        var already = MakeFact("Dark-Web Apps", recordType: "tor configuration");
+        var unstamped = MakeFact("Dark-Web Apps");
+
+        var result = CategoryIntelligence.EnsureConsistentRecordTypePerSubArtifact(new[] { already, unstamped });
+
+        Assert.Equal("tor configuration", result.Single(f => f == already).Fields["record_type"]);
+    }
+
+    private static Fact MakeFact(string subArtifact, string? recordType = null)
+    {
+        var fields = new Dictionary<string, string?> { ["path"] = "/some/path" };
+        if (recordType is not null)
+            fields["record_type"] = recordType;
+        return new Fact("test.filecategory", subArtifact, FactClassification.SystemContextMetric, fields);
+    }
+
     // ---- helpers ----------------------------------------------------------------------------
     private static IReadOnlyList<FileCategoryRule> LoadEmbeddedOnly(CollectionContext context) =>
         FileCategoryCatalog.Load("test.filecategory", context); // LabMode=false on NewContext → embedded only

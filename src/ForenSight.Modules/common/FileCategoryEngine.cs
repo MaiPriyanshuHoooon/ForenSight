@@ -152,12 +152,33 @@ internal static class FileCategoryEngine
         var facts = new ConcurrentBag<Fact>();
         var zipBudget = new ZipScanBudget(ZipEntryScanner.MaxArchivesPerScan);
 
+        // Stamped HERE, at creation, and never afterwards. The report splits a sub-artifact into one
+        // panel per record shape on `record_type`, and the post-walk intelligence stage writes richer
+        // shapes ("cloud account", "torrent activity") into sub-artifacts this walk also fills. The
+        // walk's own rows are the plain "installed item" shape.
+        //
+        // It cannot be stamped later. These facts are published LIVE mid-walk and the store
+        // serializes each one on arrival with no update path, while ScanRunner de-duplicates by
+        // REFERENCE — so a stage that relabelled them with `f with { Fields = ... }` produced a NEW
+        // object, and both landed: the frozen unstamped original beside its stamped clone. One real
+        // match, two rows, and the sub-artifact never became uniformly stamped, so the split it was
+        // all for never fired. Stamping before publish removes both faults at once.
+        //
+        // A sub-artifact the intelligence stage never touches now carries this value on every row,
+        // which the report drops as a constant column (CLAUDE.md §4C) and states once beneath the
+        // table — so it costs no width where it says nothing.
+        static Fact AsInstalledItem(Fact fact) =>
+            fact.Fields.ContainsKey("record_type")
+                ? fact
+                : fact with { Fields = new Dictionary<string, string?>(fact.Fields) { ["record_type"] = "installed item" } };
+
         // ---- dir-presence checks: cheap stat() calls, no enumeration cost, sequential -------
         foreach (var (rule, dir, onRemovable, sourceVolume) in presenceChecks)
         {
             var fact = TryPresenceFact(moduleId, rule, dir, onRemovable, sourceVolume);
             if (fact is null)
                 continue;
+            fact = AsInstalledItem(fact);
             facts.Add(fact);
             context.PublishFacts(new[] { fact });
             context.Progress.ReportItems(1);
@@ -175,7 +196,8 @@ internal static class FileCategoryEngine
             {
                 context.Progress.SetActivity(
                     $"{EncryptionScan.Sanitize(target.Directory)} ({Interlocked.Increment(ref completedTargets)} of {targets.Count})");
-                var matched = WalkOne(moduleId, target, context, token, residueSink, zipBudget);
+                var matched = WalkOne(moduleId, target, context, token, residueSink, zipBudget)
+                    .Select(AsInstalledItem).ToList();
                 if (matched.Count > 0)
                 {
                     foreach (var fact in matched)

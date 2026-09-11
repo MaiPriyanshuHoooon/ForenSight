@@ -61,20 +61,35 @@ internal static class CategoryIntelligence
     /// blank on most rows, which is the same complaint the firewall's state-vs-allowed-app table
     /// produced.
     ///
-    /// The report splits a sub-artifact into per-shape panels on <c>record_type</c>, and every fact
-    /// this stage emits already carries one; the walk's do not, because the walk is generic across
-    /// all ~14 categories. So they are stamped here — the one place that knows a sub-artifact ended
-    /// up mixed — and ONLY where a mix actually happened. A category this stage never touched keeps
-    /// its facts exactly as the walk emitted them and gains no constant column.
+    /// The report splits a sub-artifact into per-shape panels on <c>record_type</c>, and it requires
+    /// EVERY fact in that sub-artifact to carry one — one unstamped row collapses the whole
+    /// sub-artifact back to a single table. So this stamps the generic walk rows wherever a
+    /// sub-artifact ended up mixed, using ANY fact carrying <c>record_type</c> as the signal —
+    /// checked against the COMPLETE final fact set (every appended stage, however late) rather than
+    /// a snapshot passed in at one call site, so a set appended after this call is still counted.
+    /// A sub-artifact no stage ever stamped keeps its facts exactly as the walk emitted them and
+    /// gains no constant column (§4C).
+    ///
+    /// Every fact the input list already contains is still present in the output, at the same
+    /// position, either unchanged or replaced with an equivalent clone that carries the stamp —
+    /// this never drops or merges a fact.
+    ///
+    /// KNOWN LIMITATION (pre-existing, not introduced here): a walk fact the engine already
+    /// live-published via <c>context.PublishFacts</c> (for the on-screen progress counter, before
+    /// this stage ever runs) keeps its original unstamped copy in the run's store alongside this
+    /// stamped clone — ScanRunner's live-publish dedup is by object REFERENCE, and a clone is a new
+    /// reference. Verified reproducing identically with the already-shipped labelling code, so this
+    /// is not a regression from this change; fixing it needs FileCategoryEngine/ScanRunner's
+    /// live-publish timing changed, both outside this file's scope.
     /// </summary>
-    public static IReadOnlyList<Fact> LabelWalkFactsInMixedSubArtifacts(
-        IReadOnlyList<Fact> walkFacts, params IReadOnlyList<Fact>[] appendedFactSets)
+    public static IReadOnlyList<Fact> EnsureConsistentRecordTypePerSubArtifact(IReadOnlyList<Fact> allFacts)
     {
-        var mixed = appendedFactSets.SelectMany(set => set).Select(f => f.SubArtifact).ToHashSet(StringComparer.Ordinal);
+        var mixed = allFacts.Where(f => f.Fields.ContainsKey("record_type")).Select(f => f.SubArtifact)
+            .ToHashSet(StringComparer.Ordinal);
         if (mixed.Count == 0)
-            return walkFacts;
+            return allFacts;
 
-        return walkFacts
+        return allFacts
             .Select(f => !mixed.Contains(f.SubArtifact) || f.Fields.ContainsKey("record_type")
                 ? f
                 : f with { Fields = new Dictionary<string, string?>(f.Fields) { ["record_type"] = "installed item" } })
