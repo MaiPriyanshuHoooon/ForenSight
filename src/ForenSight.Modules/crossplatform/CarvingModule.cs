@@ -15,9 +15,12 @@ namespace ForenSight.Modules.Crossplatform;
 /// needed to read a raw device (a file/image target does not). Writes carved bodies ONLY to
 /// <c>--output/carved/</c> (§3), each hashed (SHA-256 + MD5); emits one neutral FACT per carved object.
 ///
-/// Round-2 scope (disclosed): the <see cref="SignatureCarver"/> validated-signature engine STREAMED over the
-/// whole target — no in-memory cap, so multi-hundred-GB devices are carved end to end. Deferred:
-/// fragmentation-aware reconstruction and allocation-map-guided free-space-only scanning.
+/// Scope (disclosed): the <see cref="SignatureCarver"/> validated-signature engine STREAMED over the
+/// target — no in-memory cap, so multi-hundred-GB devices are carved end to end. Gap-aware fragment
+/// reassembly and allocation-map-guided free-space-only scanning were both listed as deferred in
+/// round 2 and have since SHIPPED (<see cref="SignatureCarver.ReassemblyOptions"/>; --carve-free-space-only,
+/// which fails open to the full surface when the allocation map is unreadable). Still deferred: carving
+/// a fragmented object whose fragments are out of order, which no signature-only engine can resolve.
 /// </summary>
 public sealed class CarvingModule : ICollectorModule
 {
