@@ -252,6 +252,12 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     public LiveScanViewModel(ScanSession session)
     {
         _session = session;
+        // The log panel renders LogText, a computed join over LogLines, so nothing repaints unless
+        // that property says it changed. AppendLog raised it by hand — but four call sites add to
+        // LogLines directly, including "Scan cancelled by operator" and "ERROR: …", and those lines
+        // were written to the collection and never appeared on screen. Raised from the collection
+        // itself so every caller is covered, including ones not written yet.
+        LogLines.CollectionChanged += (_, _) => OnPropertyChanged(nameof(LogText));
     }
 
     public void RetryWithLicensePath(string path)

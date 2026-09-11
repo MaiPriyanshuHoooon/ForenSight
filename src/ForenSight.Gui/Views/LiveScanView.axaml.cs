@@ -27,6 +27,47 @@ public partial class LiveScanView : UserControl
             scrollViewer.AddHandler(InputElement.PointerCaptureLostEvent, OnSelectionDragPointerCaptureLost,
                 RoutingStrategies.Bubble, handledEventsToo: true);
         }
+
+        // Both panels grew under the fold. The log appended new lines off-screen, and the COLLECTING
+        // table appends a row per new sub-artifact — so during a scan the newest entry sat half past
+        // the bottom edge and the operator had to chase it by hand. Neither was a padding or clipping
+        // fault (the last row IS reachable by scrolling); the view simply never followed the content.
+        //
+        // They follow the tail only while ALREADY parked at the bottom, so scrolling back to read
+        // something is not yanked forward by the next thing the scan writes. Scrolling back down
+        // re-arms it.
+        FollowTail(LogScroll, () => _logFollowsTail, v => _logFollowsTail = v);
+        FollowTail(CollectingScroll, () => _collectingFollowsTail, v => _collectingFollowsTail = v);
+    }
+
+    /// <summary>Keeps <paramref name="scroll"/> pinned to the newest content while the operator has
+    /// not scrolled away from the bottom.</summary>
+    private static void FollowTail(ScrollViewer scroll, Func<bool> following, Action<bool> setFollowing)
+    {
+        scroll.GetObservable(ScrollViewer.ExtentProperty).Subscribe(new AnonymousObserver<Size>(_ =>
+        {
+            if (following())
+                Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Background);
+        }));
+        scroll.GetObservable(ScrollViewer.OffsetProperty).Subscribe(new AnonymousObserver<Vector>(offset =>
+        {
+            // "At the bottom" with a tolerance: the extent grows a moment before the offset catches
+            // up, and an exact compare would disarm following on the very first appended row.
+            var maxY = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
+            setFollowing(offset.Y >= maxY - 24);
+        }));
+    }
+
+    /// <summary>True while each panel is parked at the bottom and should follow new content.</summary>
+    private bool _logFollowsTail = true;
+    private bool _collectingFollowsTail = true;
+
+    /// <summary>Minimal IObserver so the two subscriptions above need no Rx dependency.</summary>
+    private sealed class AnonymousObserver<T>(Action<T> onNext) : IObserver<T>
+    {
+        public void OnCompleted() { }
+        public void OnError(Exception error) { }
+        public void OnNext(T value) => onNext(value);
     }
 
     /// <summary>Copies the whole log to the clipboard. Done in the view rather than the view model

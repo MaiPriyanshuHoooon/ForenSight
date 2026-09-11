@@ -22,7 +22,16 @@
              between modules (Initialization/Analysis/Report Generation) so it doesn't pop in and out
              next to Cancel. Which module it would skip is already named on the StatusHeadline line
              above ("Collecting: X — ..."), so the button itself doesn't repeat it. -->
+        <!-- Both are COOPERATIVE: the collector mid-file only notices at its next check, which can be
+             seconds. Without a live indicator a click that HAS registered is indistinguishable from a
+             dead button, so the same comet ring the scan itself uses spins here at 14px — reused, not
+             a second animation. Each button also disables itself and StatusHeadline says which state
+             it is in; the ring is what makes it read as still in progress rather than stuck. -->
+        <Ellipse Classes="spinnerRing" Width="14" Height="14" StrokeThickness="2"
+                 VerticalAlignment="Center" IsVisible="{Binding IsSkippingModule}" />
         <Button Classes="ghost" Content="Skip module" Command="{Binding SkipModuleCommand}" />
+        <Ellipse Classes="spinnerRing" Width="14" Height="14" StrokeThickness="2"
+                 VerticalAlignment="Center" IsVisible="{Binding IsCancelling}" />
         <Button Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" />
       </StackPanel>
     </Grid>
