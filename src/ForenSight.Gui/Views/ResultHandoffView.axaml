@@ -12,19 +12,29 @@
 
     <!-- KPI stat cards carry the v2.1 ambient rest glow (§5) — static (post-scan), so the
          blur+glow combo costs nothing at runtime. -->
-    <Grid ColumnDefinitions="*,*">
+    <Grid ColumnDefinitions="*,*,*">
       <Border Grid.Column="0" Classes="glassCard ambientGlow" Padding="18" Margin="0,0,8,0">
         <StackPanel Spacing="4">
           <SelectableTextBlock Text="FACTS COLLECTED" Classes="microLabel" />
           <SelectableTextBlock Text="{Binding FactCount}" Classes="heroMetric" />
         </StackPanel>
       </Border>
-      <Border Grid.Column="1" Classes="glassCard ambientGlow" Padding="18" Margin="8,0,0,0">
+      <Border Grid.Column="1" Classes="glassCard ambientGlow" Padding="18" Margin="8,0,8,0">
         <StackPanel Spacing="4">
           <SelectableTextBlock Text="HITS" Classes="microLabel" />
           <!-- Hits read as a finding, not a warning — high-rose, the same red the High severity
                tier uses everywhere else. Critical red stays reserved for the Critical tier alone. -->
           <SelectableTextBlock Text="{Binding HitCount}" Classes="heroMetric" Foreground="{StaticResource HighRoseBrush}" />
+        </StackPanel>
+      </Border>
+      <!-- The scan ENGINE's time: collection and analysis only, stopped the millisecond the last
+           analyzer finished. Writing facts.json, hashing it and applying the exhibit budget are
+           post-processing and are deliberately not counted. Taken from the same metadata the report
+           states, so the two numbers cannot drift apart. -->
+      <Border Grid.Column="2" Classes="glassCard ambientGlow" Padding="18" Margin="8,0,0,0">
+        <StackPanel Spacing="4">
+          <SelectableTextBlock Text="SCAN TIME" Classes="microLabel" />
+          <SelectableTextBlock Text="{Binding ElapsedText}" Classes="heroMetric" />
         </StackPanel>
       </Border>
     </Grid>

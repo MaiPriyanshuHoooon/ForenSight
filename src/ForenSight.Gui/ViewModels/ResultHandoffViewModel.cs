@@ -25,6 +25,14 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
     [ObservableProperty]
     private long _hitCount;
 
+    /// <summary>The scan ENGINE's duration — collection plus analysis, ending the millisecond the
+    /// last analyzer finished. Read straight off the metadata the report also states, never measured
+    /// again here, so the two can never disagree. Post-processing (writing facts.json, hashing it,
+    /// applying the exhibit budget) is deliberately outside it: that is disk and report overhead, not
+    /// scanning workload, and padding the figure with it made a fast engine read as a slow one.</summary>
+    [ObservableProperty]
+    private string _elapsedText = "—";
+
     [ObservableProperty]
     private string? _statusMessage;
 
@@ -50,8 +58,16 @@ public sealed partial class ResultHandoffViewModel : ViewModelBase
         OutputDirectory = Path.GetDirectoryName(result.ReportPath) ?? _session.OutputDirectory;
         FactCount = result.Facts.Count;
         HitCount = _session.FinalHits;
+        ElapsedText = FormatElapsed(result.Metadata.ScanEndUtc - result.Metadata.ScanStartUtc);
         StatusMessage = null;
     }
+
+    /// <summary>Same shape the report's own Elapsed tile uses, so the two read identically.</summary>
+    private static string FormatElapsed(TimeSpan elapsed) =>
+        elapsed < TimeSpan.Zero ? "—"
+        : elapsed.TotalHours >= 1 ? $"{(int)elapsed.TotalHours}h {elapsed.Minutes}m {elapsed.Seconds}s"
+        : elapsed.TotalMinutes >= 1 ? $"{elapsed.Minutes}m {elapsed.Seconds}s"
+        : $"{elapsed.TotalSeconds:0.0}s";
 
     [RelayCommand]
     private void OpenReport()

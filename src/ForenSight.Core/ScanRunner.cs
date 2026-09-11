@@ -474,6 +474,11 @@ public static class ScanRunner
                 // stays rooted until RunAsync itself completes.
                 analysisContext = null;
             }
+            // The scan ENGINE's end: the instant the last analyzer finished, taken before facts.json
+            // is written, before it is hashed, and before the exhibit budget runs. Those are
+            // post-processing, and charging them to the scan made a fast engine read as a slow one.
+            // Fixed here and carried into the metadata as a static value, so nothing downstream can
+            // add a second to it. Paired with a start the GUI stamps when the scan screen opens.
             var scanEnd = DateTimeOffset.UtcNow;
 
             progress.SetPhase("Report Generation");
@@ -600,13 +605,6 @@ public static class ScanRunner
             if (footprintTrims.Count > 0)
                 reportFootprint.AddRange(footprint.Snapshot().Skip(completeFootprint.Count));
             metadata = metadata with { FootprintEntryTotalCount = completeFootprint.Count };
-
-            // Stamped HERE, not when the analyzers finished. Everything between those two points is
-            // work the operator sits and waits through — writing facts.json, hashing it for the chain
-            // of custody, applying the exhibit budget — so ending the clock early reported a scan as
-            // faster than it was. This is as late as the number can be taken and still be inside the
-            // report that states it; only the final HTML write itself falls outside.
-            metadata = metadata with { ScanEndUtc = DateTimeOffset.UtcNow };
 
             var payload = new ReportPayload(metadata, reportFacts, reportFootprint, truncations);
             var reportPath = Path.Combine(output, "report.html");
