@@ -53,10 +53,23 @@ function sectionDivider() {
   return el("hr", { class: "border-t border-border-rest mx-3 my-1" });
 }
 
+/** Sums to the COLLECTED count (`completeCount`) when `rawIndex` has this exact (module, sub) pair,
+ * falling back to the exhibit count otherwise — a document-split-reshaped sub-artifact (whose name
+ * changed from the one stats were keyed on, e.g. "Document Extraction") has no match in `rawIndex`
+ * and just shows the exhibit truth, same as before this existed. Never fabricates a number it can't
+ * look up. */
+function collectedCount(rawIndex, viewIndex, moduleId, sub) {
+  const exhibit = viewIndex.get(moduleId)?.get(sub)?.count ?? 0;
+  const collected = rawIndex?.get(moduleId)?.get(sub)?.completeCount;
+  return collected ?? exhibit;
+}
+
 /** `viewIndex` is module -> sub-artifact -> `{count, …}`, the precomputed breakdown from the shell
  * island (docs/report-data-contract.md). The sidebar only ever needed names and counts, so it is
- * built before a single facts island is decoded. */
-export function renderSidebar(container, { modules, viewIndex }) {
+ * built before a single facts island is decoded. `rawIndex` is the same shape pre-document-split,
+ * carrying `completeCount` (CLAUDE.md dashboard fix) — badges lead with what was COLLECTED, not just
+ * what this exhibit carries, exactly like the Dashboard's headline tile. */
+export function renderSidebar(container, { modules, viewIndex, rawIndex }) {
   container.classList.add("flex", "flex-col", "overflow-hidden");
 
   const nav = el("nav", { class: "flex-1 overflow-y-auto py-3 space-y-1 min-h-0", "aria-label": "Report sections" });
@@ -189,10 +202,15 @@ export function renderSidebar(container, { modules, viewIndex }) {
     );
 
     const parentLabel = el("span", { class: "nav-label truncate min-w-0" }, mod.DisplayName);
+    const exhibitTotal = subArtifacts.reduce((n, s) => n + (viewIndex.get(mod.Id).get(s)?.count ?? 0), 0);
+    const collectedTotal = subArtifacts.reduce((n, s) => n + collectedCount(rawIndex, viewIndex, mod.Id, s), 0);
     const countBadge = el(
       "span",
-      { class: "nav-label ml-auto shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-bg-tertiary text-text-muted" },
-      String(subArtifacts.reduce((n, s) => n + (viewIndex.get(mod.Id).get(s)?.count ?? 0), 0))
+      {
+        class: "nav-label ml-auto shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-bg-tertiary text-text-muted",
+        title: collectedTotal !== exhibitTotal ? `${collectedTotal.toLocaleString()} collected · ${exhibitTotal.toLocaleString()} in this exhibit` : null,
+      },
+      String(collectedTotal)
     );
 
     // v2.4 whole-row click (UI.md §4/§5 item 5): this `<a>` IS the row's
@@ -226,7 +244,8 @@ export function renderSidebar(container, { modules, viewIndex }) {
     parentEntries.push({ row: parentRow, chevronBtn, targetId: parentId });
 
     subArtifacts.forEach((sub) => {
-      const count = viewIndex.get(mod.Id).get(sub)?.count ?? 0;
+      const exhibitCount = viewIndex.get(mod.Id).get(sub)?.count ?? 0;
+      const collected = collectedCount(rawIndex, viewIndex, mod.Id, sub);
       const childId = `sub-${moduleSlug}-${slug(sub)}`;
       const childLink = el(
         "a",
@@ -235,7 +254,17 @@ export function renderSidebar(container, { modules, viewIndex }) {
           class: `nav-child-link flex items-center gap-2 pl-8 pr-3 py-1.5 rounded-lg transition-colors duration-200 min-w-0 ${NAV_CHILD_TEXT}`,
           dataset: { role: "view-link", view: childId, parent: parentId },
         },
-        [el("span", { class: "nav-label truncate flex-1 min-w-0" }, sub), el("span", { class: "nav-label text-[10px] text-text-muted shrink-0" }, String(count))]
+        [
+          el("span", { class: "nav-label truncate flex-1 min-w-0" }, sub),
+          el(
+            "span",
+            {
+              class: "nav-label text-[10px] text-text-muted shrink-0",
+              title: collected !== exhibitCount ? `${collected.toLocaleString()} collected · ${exhibitCount.toLocaleString()} in this exhibit` : null,
+            },
+            String(collected)
+          ),
+        ]
       );
       childLinks.push(childLink);
       childList.appendChild(childLink);

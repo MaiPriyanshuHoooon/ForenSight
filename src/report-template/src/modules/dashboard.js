@@ -39,7 +39,7 @@ export function renderDashboard(container, { scanMetadata, summary, footprintCou
   // Every number here comes from the shell island's precomputed per-sub-artifact counts
   // (data.js's summarizeIndex), never from walking facts — that is what lets the Dashboard paint
   // before any module's facts island has been decoded.
-  const { totalFacts, subArtifactCount, factsCounts, moduleTotals, subArtifactRows, severityCounts, severityByModule } = summary;
+  const { totalFacts, totalCollected, subArtifactCount, factsCounts, moduleTotals, subArtifactRows, severityCounts, severityByModule } = summary;
   container.appendChild(el("h1", { class: "text-[24px] font-semibold text-text-primary mb-1" }, "Dashboard"));
   container.appendChild(
     el(
@@ -51,9 +51,18 @@ export function renderDashboard(container, { scanMetadata, summary, footprintCou
 
   container.appendChild(scanStatHeader(scanMetadata ?? {}));
 
+  // Lead with what the scan COLLECTED (facts.json's complete, untrimmed count), not what this HTML
+  // exhibit carries after Gateway #19's per-sub-artifact volume budget — a report that says "51,270
+  // facts" when the scan actually found 345,803 understates itself by 6x. The exhibit figure is
+  // still stated, just as the secondary line, never silently dropped.
   container.appendChild(
     el("div", { class: "grid grid-cols-2 lg:grid-cols-4 gap-4" }, [
-      statTile("Facts collected", totalFacts),
+      statTile(
+        "Facts collected",
+        totalCollected.toLocaleString(),
+        "text-text-primary",
+        totalCollected !== totalFacts ? `${totalFacts.toLocaleString()} in this exhibit` : null
+      ),
       statTile("Sub-artifacts covered", subArtifactCount),
       statTile("Footprint entries logged", footprintCount, footprintCount > 0 ? "text-warning-amber" : "text-text-primary"),
       statTile("Elevation uses", elevationCount, elevationCount > 0 ? "text-warning-amber" : "text-success-emerald"),

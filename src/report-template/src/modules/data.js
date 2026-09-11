@@ -114,14 +114,21 @@ export function groupFacts(facts) {
   return byModule;
 }
 
-/** Resolves the modules the sidebar should render: prefers the declared
+/** Resolves the modules the sidebar should render: the declared
  * ScanMetadata.ModulesRun list (so a module that ran but produced zero facts
- * still shows up), falling back to whatever ModuleIds actually appear in
- * Facts if metadata is absent — never a hardcoded module list. */
+ * still shows up), UNION any ModuleId that has facts/stats but was never
+ * declared — a backend bookkeeping gap must never hide real evidence
+ * (`crossplatform.contentextraction` shipping 4,586 facts with no
+ * ModulesRun entry was exactly this bug). Declared modules keep their
+ * declared order; undeclared ones are appended, named from the ModuleId
+ * itself since stats carry no DisplayName. */
 export function resolveModules(scanMetadata, factsByModule) {
   const declared = Array.isArray(scanMetadata?.ModulesRun) ? scanMetadata.ModulesRun : [];
-  if (declared.length > 0) return declared;
-  return [...factsByModule.keys()].map((id) => ({ Id: id, DisplayName: id }));
+  const declaredIds = new Set(declared.map((m) => m.Id));
+  const undeclared = [...factsByModule.keys()]
+    .filter((id) => !declaredIds.has(id))
+    .map((id) => ({ Id: id, DisplayName: id }));
+  return [...declared, ...undeclared];
 }
 
 // Product policy (locked): the on-screen report masks NOTHING — an
@@ -172,7 +179,14 @@ const DIAGNOSTIC_KEY_PATTERN = /^(extraction_error|truncated|body_trimmed_reason
 // silently dropped and the view renders with NO filter bar at all: the OS Install Log has exactly
 // one natural cut — which process wrote the line — and its 16 distinct processes sat just over the
 // generic ceiling of 8, so the busiest log in the report had nothing to filter by.
-const HIGH_VALUE_FILTER_FIELDS = new Set(["source_root", "extraction_method", "entity_hits", "format", "content_class", "entityType", "checksumValid", "listName", "matchKind", "confidenceTier", "user", "is_path_verified", "protocol", "owner_command", "state", "type", "record_type", "manufacturer", "discovery_method", "process", "shell", "file_type", "domain", "generation", "service", "auth_value", "stream", "app", "risk", "interaction", "scope"]);
+// `sourceModuleId` joins this list for the PII/Keyword/Regex Hit views specifically: a cross-module
+// analyzer finding routinely spans a dozen-plus source modules (4,297 PII hits across many modules on
+// a real scan), well past the generic 8-value ceiling. `redundantProvenanceIn` (facts-table.js) still
+// drops it from the table/chart entirely when it's constant in a scoped view (e.g. Document
+// Extraction, which is by construction one source) — this only makes it ELIGIBLE as a facet when it
+// actually varies; `qualifyingCategoricalFields`'s own `counts.size < 2` check already excludes it
+// otherwise, same as any other field.
+const HIGH_VALUE_FILTER_FIELDS = new Set(["source_root", "extraction_method", "entity_hits", "format", "content_class", "entityType", "checksumValid", "listName", "matchKind", "confidenceTier", "user", "is_path_verified", "protocol", "owner_command", "state", "type", "record_type", "manufacturer", "discovery_method", "process", "shell", "file_type", "domain", "generation", "service", "auth_value", "stream", "app", "risk", "interaction", "scope", "sourceModuleId"]);
 
 /** Filter-bar label for a field whose own name would read wrong as a control. Display only — the
  * underlying field, the table column and every export are untouched. */
@@ -181,6 +195,7 @@ export const FILTER_FIELD_LABELS = {
   entity_hits: "entity hits",
   entityType: "entity",
   checksumValid: "checksum validated",
+  sourceModuleId: "Source Module",
 };
 const HIGH_VALUE_FIELD_MAX_DISTINCT = 24;
 
@@ -430,6 +445,17 @@ export function pickTimestampField(facts) {
   return null;
 }
 
+/** Splits a `FactTruncation` into the three numbers its banner states (facts-table.js): how many
+ * were dropped as system noise (gone from everywhere, per the 2026-09-11 operator directive),
+ * how many relevant facts remain, and how many of THOSE didn't fit the exhibit's per-table cap
+ * but are still in facts.json. `Total` is the complete pre-drop, pre-budget count (ReportBudget.cs
+ * contract); `NoiseDropped` defaults to 0 so an older report (or a group nothing dropped from)
+ * degrades to a pure budget-trim banner rather than throwing. */
+export function truncationBannerCounts(truncation) {
+  const noiseDropped = truncation.NoiseDropped ?? 0;
+  const relevant = truncation.Total - noiseDropped;
+  return { noiseDropped, relevant, budgetTrimmed: relevant - truncation.Carried };
+}
 
 const FOOTPRINT_KIND_ORDER = ["CliChild", "Elevation", "TargetMount", "Network", "Other"];
 
@@ -511,6 +537,10 @@ export function indexFromStats(stats) {
     if (!index.has(s.ModuleId)) index.set(s.ModuleId, new Map());
     index.get(s.ModuleId).set(s.SubArtifact, {
       count: s.Count ?? 0, low: s.Low ?? 0, medium: s.Medium ?? 0, high: s.High ?? 0, critical: s.Critical ?? 0,
+      // Facts produced before the report's volume budget trimmed this sub-artifact — falls back to
+      // `count` on an older report generated before this field existed, so the "collected" figure
+      // degrades to the exhibit figure rather than lying by omission.
+      completeCount: s.CompleteCount ?? s.Count ?? 0,
     });
   }
   return index;
@@ -539,10 +569,12 @@ export function summarizeIndex(rawIndex, viewIndex, modules) {
   const bySub = new Map();
   const tiers = { low: 0, medium: 0, high: 0, critical: 0 };
   let totalFacts = 0;
+  let totalCollected = 0;
   for (const subs of rawIndex.values()) {
     for (const [sub, b] of subs) {
       bySub.set(sub, (bySub.get(sub) ?? 0) + b.count);
       totalFacts += b.count;
+      totalCollected += b.completeCount ?? b.count;
       tiers.low += b.low; tiers.medium += b.medium; tiers.high += b.high; tiers.critical += b.critical;
     }
   }
@@ -573,6 +605,7 @@ export function summarizeIndex(rawIndex, viewIndex, modules) {
 
   return {
     totalFacts,
+    totalCollected,
     subArtifactCount,
     moduleTotals,
     subArtifactRows,

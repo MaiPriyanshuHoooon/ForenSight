@@ -20,11 +20,14 @@ export function widgetCard(title, body, extraClass = "") {
   ]);
 }
 
-/** Big-number stat tile (28-32px per UI.md §8). Non-interactive. */
-export function statTile(label, value, accentClass = "text-text-primary") {
+/** Big-number stat tile (28-32px per UI.md §8). Non-interactive. `sub`, when given, is a small
+ * secondary line under the number — e.g. leading with the true collected total while stating the
+ * (smaller) exhibit figure underneath, rather than silently reporting the subset as the whole. */
+export function statTile(label, value, accentClass = "text-text-primary", sub = null) {
   return el("div", { class: "glass-card hover-glow ambient-glow p-4 flex flex-col gap-1" }, [
     el("span", { class: "text-[12px] uppercase tracking-[0.5px] text-text-muted" }, label),
     el("span", { class: `text-[32px] leading-none font-semibold ${accentClass}` }, String(value)),
+    sub ? el("span", { class: "text-[11px] text-text-muted" }, sub) : null,
   ]);
 }
 

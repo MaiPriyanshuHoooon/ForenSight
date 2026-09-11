@@ -366,7 +366,7 @@ async function renderReport(root, shell) {
     elevationCount,
   });
 
-  const { setActiveView } = renderSidebar(sidebar, { modules, viewIndex });
+  const { setActiveView } = renderSidebar(sidebar, { modules, viewIndex, rawIndex });
 
   // View-switching, not scroll anchors (§4): the router shows exactly one
   // `.view` and keeps the sidebar's active-link styling in sync. #hash deep
