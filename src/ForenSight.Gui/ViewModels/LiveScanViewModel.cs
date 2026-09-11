@@ -266,11 +266,18 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         Start();
     }
 
+    /// <summary>When this screen opened — the instant the operator's wait begins, and what the
+    /// report's elapsed time is measured from. Taken here rather than inside ScanRunner because
+    /// licence re-verification, module setup and the self-execution footprint all run first, and
+    /// charging none of that to the scan reported it as quicker than the operator experienced.</summary>
+    private DateTimeOffset _screenOpenedAt;
+
     public void Start()
     {
         if (IsRunning)
             return;
 
+        _screenOpenedAt = DateTimeOffset.UtcNow;
         LogLines.Clear();
         OnPropertyChanged(nameof(LogText));
         Phase = "Idle";
@@ -410,6 +417,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     carveUnallocated: carveUnallocated,
                     store: _factStore,
                     skipControl: _skipControl,
+                    scanStartedAt: _screenOpenedAt,
                     caseNumber: caseNumber,
                     recoverFileVaultSnapshots: recoverFileVaultSnapshots,
                     // The same post-analysis pass the CLI runs. Omitting it here was a real defect: a

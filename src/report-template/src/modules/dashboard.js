@@ -14,7 +14,10 @@ function scanStatHeader(meta) {
   return el("div", { class: "mb-5" }, [
     el("div", { class: "grid grid-cols-2 lg:grid-cols-4 gap-4" }, [
       statTile("Items processed", items ?? "—"),
-      statTile("Hits flagged", hits ?? "—", hits > 0 ? "text-warning-amber" : "text-text-primary"),
+      // Hits read as a finding, not a warning — high-rose, the same red the High severity tier uses
+      // everywhere else and the same one the scan screen shows, so the number does not change colour
+      // between the app and the exhibit. Critical red stays reserved for the Critical tier alone.
+      statTile("Hits flagged", hits ?? "—", hits > 0 ? "text-high-rose" : "text-text-primary"),
       statTile("Elapsed", fmtDuration(meta.ScanStartUtc, meta.ScanEndUtc)),
       statTile("Items per second", rate ?? "—"),
     ]),

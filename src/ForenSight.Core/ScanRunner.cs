@@ -78,14 +78,17 @@ public static class ScanRunner
         bool reverseDns = false,
         IReadOnlyList<string>? hashScopeRoots = null,
         bool recoverMemorySwapFiles = false,
-        ModuleSkipControl? skipControl = null)
+        ModuleSkipControl? skipControl = null,
+        // When the operator's wait actually began. The GUI passes the instant the scan screen opened;
+        // every CLI path leaves it null and the clock starts here, exactly as before.
+        DateTimeOffset? scanStartedAt = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, recoverMemorySwapFiles, skipControl);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, recoverMemorySwapFiles, skipControl, scanStartedAt);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -139,7 +142,10 @@ public static class ScanRunner
         // touching cancellationToken — that token aborts the WHOLE run; this abandons one module and
         // the loop below continues onto the next. Null (every CLI path) = skip unavailable, meaning
         // the per-module token is just cancellationToken itself, exactly as before this existed.
-        ModuleSkipControl? skipControl = null)
+        ModuleSkipControl? skipControl = null,
+        // When the operator's wait actually began. The GUI passes the instant the scan screen opened;
+        // every CLI path leaves it null and the clock starts here, exactly as before.
+        DateTimeOffset? scanStartedAt = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -278,7 +284,11 @@ public static class ScanRunner
 
             RecordSelfExecutionFootprint(footprint, target);
 
-            var scanStart = DateTimeOffset.UtcNow;
+            // The caller's own start instant wins when it supplies one. The GUI stamps it the moment
+            // the operator reaches the scan screen, which is when the wait they are timing actually
+            // begins — licence re-verification, module setup and the self-execution footprint all
+            // happen before this line, and charging none of that to the scan under-reported it.
+            var scanStart = scanStartedAt ?? DateTimeOffset.UtcNow;
 
             // Collection phase — every selected collector feeds the SAME store in registry order,
             // each credited as its own ModuleRun. A collector throwing must not kill the rest of the
@@ -590,6 +600,13 @@ public static class ScanRunner
             if (footprintTrims.Count > 0)
                 reportFootprint.AddRange(footprint.Snapshot().Skip(completeFootprint.Count));
             metadata = metadata with { FootprintEntryTotalCount = completeFootprint.Count };
+
+            // Stamped HERE, not when the analyzers finished. Everything between those two points is
+            // work the operator sits and waits through — writing facts.json, hashing it for the chain
+            // of custody, applying the exhibit budget — so ending the clock early reported a scan as
+            // faster than it was. This is as late as the number can be taken and still be inside the
+            // report that states it; only the final HTML write itself falls outside.
+            metadata = metadata with { ScanEndUtc = DateTimeOffset.UtcNow };
 
             var payload = new ReportPayload(metadata, reportFacts, reportFootprint, truncations);
             var reportPath = Path.Combine(output, "report.html");
