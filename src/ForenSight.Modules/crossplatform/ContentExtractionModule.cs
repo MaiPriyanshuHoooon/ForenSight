@@ -149,7 +149,14 @@ public sealed class ContentExtractionModule : ICollectorModule
             var extracted = 0;
             var facts = new ConcurrentBag<Fact>();
             await Parallel.ForEachAsync(candidates,
-                new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = cancellationToken },
+                // One core left free, deliberately. This module runs IN-PROCESS with the GUI, and it
+                // is the only collector that also spawns a child process per image (tesseract, via
+                // OcrSidecarRunner). Saturating every core starved the UI thread of scheduling and
+                // the operator saw the live spinner and counter stutter — while Activity Monitor
+                // showed the app itself using little CPU and under 500MB, because the load was in
+                // the tesseract CHILDREN, not in this process. Costs a fraction of throughput on a
+                // multi-core host and buys a responsive scan screen.
+                new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1), CancellationToken = cancellationToken },
                 async (path, ct) =>
                 {
                     // Per-file containment (task requirement): a hostile/corrupt document must
@@ -177,6 +184,22 @@ public sealed class ContentExtractionModule : ICollectorModule
                             context.PublishFacts(stamped);
                             context.Progress.ReportItems(1);
                         }
+                    }
+                    // An internal timeout — a per-file deadline, an OCR budget, a sidecar spawn —
+                    // surfaces here as OperationCanceledException while the SCAN's own token is
+                    // untouched. Letting it escape faults Parallel.ForEachAsync, which cancels every
+                    // sibling iteration and ends the whole module. Measured on a real elevated Lab
+                    // sweep: one such file killed the Document Text collector outright, and because
+                    // ScanRunner does not credit a failed collector, all 4,586 facts it had already
+                    // published were dropped from the report while sitting in facts.json. Contained
+                    // per file, exactly like every other extractor failure; only a genuine scan-wide
+                    // cancel still propagates.
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        context.Footprint.Record(FootprintKind.Other, Id,
+                            $"Content Extraction: '{path}' skipped after an internal timeout or cancelled sidecar " +
+                            "call. The scan was NOT cancelled; every other file is unaffected and this module " +
+                            "continues.");
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
