@@ -83,9 +83,12 @@ function suggestionChip(label, count, highValue, onPick) {
 }
 
 export function renderFilterSearch(container, { facts, modules = [] }) {
-  // Precompute the lowercased searchable blob once per fact — reused for both the live filter and the
-  // suggestion counts, so neither re-walks fields on every keystroke.
-  const entries = facts.map((f) => ({ fact: f, blob: searchableStrings(f).join(" ").toLowerCase() }));
+  // The blob is built ON DEMAND and kept, not built for every fact up front. Measured on a
+  // 30k-fact Lab report, doing it eagerly cost 1.7s to OPEN this view — paid before the operator
+  // had typed anything, and paid over full extracted document bodies. Built once per fact on first
+  // use, so a keystroke still never re-walks fields.
+  const entries = facts.map((f) => ({ fact: f, blob: null }));
+  const blobOf = (e) => (e.blob ??= searchableStrings(e.fact).join(" ").toLowerCase());
 
   // Which module the search is scoped to; null is every module. A module owns several sub-artifacts
   // and this view is the only place they can be searched TOGETHER — each sub-table's own box narrows
@@ -179,7 +182,7 @@ export function renderFilterSearch(container, { facts, modules = [] }) {
     let n = 0;
     const cap = Math.min(pool.length, CONCEPT_SAMPLE);
     for (let i = 0; i < cap; i++) {
-      const blob = pool[i].blob;
+      const blob = blobOf(pool[i]);
       if (set.substring.some((t) => blob.includes(t)) || set.boundary.some((t) => boundaryIncludes(blob, t))) n++;
     }
     return n;
@@ -202,6 +205,19 @@ export function renderFilterSearch(container, { facts, modules = [] }) {
     apply();
     searchInput.focus();
   }
+  // Counting every concept across the pool forces a blob for each fact, so it must not sit between
+  // the click and the view appearing. Scheduled instead: the box is usable immediately and the chips
+  // fill in. `seq` drops a scan whose scope or query has already moved on.
+  let suggestSeq = 0;
+  const idle = globalThis.requestIdleCallback ?? ((fn) => setTimeout(fn, 0));
+  function scheduleSuggestions() {
+    const mine = ++suggestSeq;
+    idle(() => {
+      if (mine !== suggestSeq || suggestions.classList.contains("hidden")) return;
+      buildSuggestions();
+    });
+  }
+
   function buildSuggestions() {
     clear(suggestions);
     const present = conceptsPresent();
@@ -233,7 +249,7 @@ export function renderFilterSearch(container, { facts, modules = [] }) {
         ? `Searching ${scopeName} only (${pool.length.toLocaleString()} fact(s)). Type a term, or pick a suggestion below.`
         : "Type a term, or pick a suggestion below.";
       suggestions.classList.remove("hidden");
-      buildSuggestions();
+      scheduleSuggestions();
       return;
     }
     suggestions.classList.add("hidden");
@@ -257,7 +273,7 @@ export function renderFilterSearch(container, { facts, modules = [] }) {
     const expandedBoundary = smart ? [...new Set(sets.flatMap((s) => s.boundary))] : [];
     const hl = { literal: literalTerms, expandedSubstring, expandedBoundary };
 
-    const hits = pool.filter((e) => matchBlob(e.blob, sets));
+    const hits = pool.filter((e) => matchBlob(blobOf(e), sets));
     const within = scopeName ? ` in ${scopeName}` : "";
     if (hits.length === 0) {
       summary.textContent = `No facts${within} match "${searchInput.value.trim()}"${smart ? " (smart match)" : ""}.`;
