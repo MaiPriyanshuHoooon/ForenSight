@@ -119,7 +119,7 @@ used for this payload -- the frontend parser assumes PascalCase throughout.
 | `ScanEndUtc` | `string` (ISO-8601) | Scan wall-clock end. Used with `ScanStartUtc` to compute the elapsed-time axis for the footprint timeline chart. |
 | `HostOs` | `string` | `"Windows"` \| `"MacOS"` \| `"Linux"` \| `"Unknown"`. **Action item for core-backend:** `HostOs` (`src/ForenSight.Core/HostOs.cs`) currently has no `[JsonConverter(typeof(JsonStringEnumConverter<HostOs>))]` attribute like `FactClassification`/`FootprintKind` do, so it would serialize as a raw int today. Add the same converter attribute (or convert to string when building the DTO) before wiring this up -- the frontend only ever parses the string form. |
 | `PrivilegeLevel` | `string` | Free text, e.g. `"Elevated (root)"` / `"Standard (unprivileged)"` -- mirrors the phrasing collectors already write into `FootprintEntry.Detail` for elevation records (see `MacOsMetricsCollector`), so the header statement and the footprint log agree instead of restating privilege two different ways. |
-| `ModulesRun` | `{ "Id": string, "DisplayName": string }[]` | One entry per collector module that ran, e.g. `{"Id": "crossplatform.osmetrics", "DisplayName": "OS Artifacts"}` -- sourced from `ICollectorModule.Id` / `.DisplayName` via the `ModuleRegistry`. **Both fields required**: the frontend never hardcodes a module id -> display-name lookup (same "registry is the only source of truth" rule the backend already follows for OS gating), it only ever renders what this array gives it. |
+| `ModulesRun` | `{ "Id": string, "DisplayName": string, "IncompleteReason": string \| null }[]` | One entry per collector module that ran, e.g. `{"Id": "crossplatform.osmetrics", "DisplayName": "OS Artifacts"}` -- sourced from `ICollectorModule.Id` / `.DisplayName` via the `ModuleRegistry`. **Both fields required**: the frontend never hardcodes a module id -> display-name lookup (same "registry is the only source of truth" rule the backend already follows for OS gating), it only ever renders what this array gives it. **`IncompleteReason`** is `null` for a module that ran to completion (the normal case) and otherwise carries a plain-language sentence saying the collector failed partway through and that its facts are only partial — a collector that published facts live and THEN failed is still credited here, because dropping it would take evidence it had already collected out of the exhibit without saying so. Render the reason wherever the module is named; never render a module with a non-null reason as a clean run. |
 | `TargetPath` | `string` | The `--target` the scan actually read, verbatim. Rendered in the Scan Integrity metadata card so the report states its own scope. |
 | `ScanTemplateId` | `string \| null` | Id of the Gateway #18 scan template the run expanded from (`--template`, or the GUI's template step), or `null` when modules were selected individually. The frontend renders `null` as "None — modules selected individually", never a bare dash. |
 | `ItemsProcessed` | `number` (int64) | **A11/A12 scan-stat header.** `ProgressBroadcaster.Snapshot.ItemsProcessed` captured at scan end -- the tool's own real telemetry counter, incremented by collectors/analyzers as work happened. It counts artifact records and matched files each module actually examined and emitted. It is **NOT** a count of enumerated filesystem paths: ForenSight does not measure an enumerated-path total, and no second counter may be derived from this one and relabelled as one (a fabricated statistic in an evidence document is worse than a missing one). |
@@ -144,7 +144,7 @@ of the same measurement can disagree.
 ### `SubArtifactStat` (inside `ScanMetadata.SubArtifactStats`)
 
 ```jsonc
-{ "ModuleId": "macos.artifacts", "SubArtifact": "App Usage", "Count": 5000,
+{ "ModuleId": "macos.artifacts", "SubArtifact": "App Usage", "Count": 5000, "CompleteCount": 41231,
   "Low": 5000, "Medium": 0, "High": 0, "Critical": 0, "HasMatchKind": false }
 ```
 
@@ -158,6 +158,15 @@ counts sum to `Count` and resolve severity **exactly** the way `theme.js`'s `sev
 Classification fallback included (`Severity` when present; otherwise `ThreatAnomaly` -> High,
 `SystemContextMetric` -> Low) — `CriticalFde`/`CriticalIoc` both land in `Critical`, never a fifth
 tier.
+
+`Count` is the number of facts this sub-artifact carries **in this exhibit**, after the Gateway #19
+report volume budget trimmed it, and the four tier counts sum to it. `CompleteCount` is the number
+of facts it **actually produced**, before that budget — equal to `Count` when nothing was trimmed,
+and larger when it was. Both are present on every stat. Summed across every stat, `CompleteCount`
+equals `ScanMetadata.FactsFileFactCount`, which is what makes it the number to render for "facts
+collected": summing `Count` told the operator 51,270 on a real scan that collected 345,803. A
+sub-artifact the budget trimmed to zero carried facts still gets a row, with `Count: 0` and a true
+`CompleteCount` (no module island exists for it — its facts are in `facts.json`).
 
 `HasMatchKind` is true when any fact in that sub-artifact carries a `matchKind` field. It is a
 property of the **data**, not a display rule: `main.js`'s document-hit reshape moves match records

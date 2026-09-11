@@ -77,14 +77,15 @@ public static class ScanRunner
         bool allLogRecords = false,
         bool reverseDns = false,
         IReadOnlyList<string>? hashScopeRoots = null,
-        bool recoverMemorySwapFiles = false)
+        bool recoverMemorySwapFiles = false,
+        ModuleSkipControl? skipControl = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, recoverMemorySwapFiles);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, recoverMemorySwapFiles, skipControl);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -133,7 +134,12 @@ public static class ScanRunner
         // Gateway #15 amendment W8 (docs/gateways/filesystem-system-artifacts-page-hibernation-
         // amendment.md §8.1): opt-in raw export of pagefile.sys/hiberfil.sys/swapfile.sys. Needs
         // labMode too — mirrors recoverFileVaultSnapshots's shape exactly.
-        bool recoverMemorySwapFiles = false)
+        bool recoverMemorySwapFiles = false,
+        // Lets a caller (GUI "Skip module" button) abandon the module currently running without
+        // touching cancellationToken — that token aborts the WHOLE run; this abandons one module and
+        // the loop below continues onto the next. Null (every CLI path) = skip unavailable, meaning
+        // the per-module token is just cancellationToken itself, exactly as before this existed.
+        ModuleSkipControl? skipControl = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -277,8 +283,10 @@ public static class ScanRunner
             // Collection phase — every selected collector feeds the SAME store in registry order,
             // each credited as its own ModuleRun. A collector throwing must not kill the rest of the
             // run (mirrors the per-analyzer M3 containment below): footprint-log it, drop its (absent)
-            // facts, keep going; a genuine cancellation still propagates. A failed collector is not
-            // credited in ModulesRun, exactly like a failed analyzer.
+            // facts, keep going; a genuine cancellation still propagates. A failed collector that had
+            // already published facts live is credited with an IncompleteReason (the facts are in the
+            // store either way, and an uncredited module is an invisible one); one that published
+            // nothing is not credited, exactly like a failed analyzer.
             // A module whose declared superset is ALSO in this run collects nothing the other will not,
             // so running it only writes the same facts twice. Disclosed, never silent: a module the
             // operator asked for and did not get must say so and say why.
@@ -312,9 +320,18 @@ public static class ScanRunner
                 }
 
                 progress.SetPhase($"Collecting: {module.DisplayName}");
+                // A fresh linked token per module: either the scan-wide cancellationToken cancels it
+                // (whole-run Cancel — the outer `when` clause below still wins that race) or the
+                // operator's "Skip module" click cancels it alone (skipControl.RequestSkip()), and
+                // ONLY the module running at that moment, by construction of Begin/End.
+                // Not `using` — ModuleSkipControl.End() (finally, below) disposes it; End is the one
+                // place allowed to, since Begin/End is also what keeps the control's "current module"
+                // pointer from outliving this iteration.
+                var moduleCts = skipControl?.Begin(cancellationToken);
                 try
                 {
-                    IReadOnlyList<Fact>? facts = await module.CollectAsync(context, cancellationToken);
+                    var moduleToken = moduleCts?.Token ?? cancellationToken;
+                    IReadOnlyList<Fact>? facts = await module.CollectAsync(context, moduleToken);
                     // Whatever the collector already published live is in the store; add only the rest,
                     // so a module may publish, return, or both without ever double-storing a fact.
                     lock (publishGate)
@@ -331,16 +348,56 @@ public static class ScanRunner
                 {
                     throw;
                 }
+                catch (OperationCanceledException) when (moduleCts is not null && moduleCts.IsCancellationRequested)
+                {
+                    // The operator's Skip click, not a scan-wide cancel (that filter already ran and
+                    // lost above) and not a collector failure — contained exactly like one, reusing
+                    // the same IncompleteReason mechanism, but disclosed as what it actually was: an
+                    // exhibit must never look quietly incomplete. Credited UNCONDITIONALLY (unlike a
+                    // failure with zero facts, below) — the operator deliberately cut a module they
+                    // watched running short of zero results is still something the report must say.
+                    int published;
+                    lock (publishGate)
+                        published = publishedThisModule.Count;
+                    var skippedAt = DateTimeOffset.UtcNow;
+                    footprint.Record(FootprintKind.Other, module.Id,
+                        $"Collector '{module.DisplayName}' was SKIPPED by the operator at {skippedAt:O} while it " +
+                        $"was still running. {published:N0} fact(s) it had already collected before the skip are " +
+                        "kept in this report; the scan continued with the remaining modules. Anything this module " +
+                        "had not reached when it was skipped is absent from both this report and facts.json.");
+                    modulesRun.Add(new(module.Id, module.DisplayName,
+                        $"Operator skipped this module while it was running, at {skippedAt:O} — {published:N0} " +
+                        "fact(s) collected before the skip are in this report; anything not yet reached is absent."));
+                }
                 catch (Exception ex)
                 {
+                    // Facts it published live (Gateway #17) are already in the store, so the module MUST
+                    // still be credited — the report builds its module list from ModulesRun, and a module
+                    // missing from that list takes every one of its collected facts out of the exhibit
+                    // while they sit in facts.json. Credited as INCOMPLETE, never as a clean run; a module
+                    // that published nothing is not credited at all.
+                    int published;
+                    lock (publishGate)
+                        published = publishedThisModule.Count;
                     footprint.Record(FootprintKind.Other, module.Id,
                         $"Collector '{module.DisplayName}' failed and was skipped for the rest of this run — " +
                         $"{ex.GetType().Name}: {ex.Message}. Facts from other collectors are unaffected; " +
                         "the report still generates. Anything it had already PUBLISHED live is kept — " +
-                        "partial evidence from a failed collector is still evidence.");
+                        "partial evidence from a failed collector is still evidence. " +
+                        (published > 0
+                            ? $"{published:N0} fact(s) it had already collected are in this report, which marks the " +
+                              "module INCOMPLETE; whatever it had not reached when it failed is absent."
+                            : "It had published nothing, so it is not listed as a module that ran."));
+                    if (published > 0)
+                        modulesRun.Add(new(module.Id, module.DisplayName,
+                            $"Collection stopped early — {ex.GetType().Name}: {ex.Message}. {published:N0} fact(s) " +
+                            "collected before the failure are in this report; anything this module had not reached " +
+                            "is absent from BOTH this report and facts.json."));
                 }
                 finally
                 {
+                    if (moduleCts is not null)
+                        skipControl!.End(moduleCts);
                     // Per-module, so the identity set never accumulates across the whole run.
                     lock (publishGate)
                         publishedThisModule.Clear();
@@ -477,6 +534,21 @@ public static class ScanRunner
             // doc for why refusing to open .json/.txt would be the wrong fix twice over.
             allFacts = ContentSignalStage.Apply(allFacts, footprint);
 
+            // OPERATOR-DIRECTED (2026-09-11): classifier-tagged system noise is removed from the
+            // run's OUTPUT, not merely hidden behind the report's toggle. The instruction was
+            // explicit — an investigator will not read 224,752 rows of OS churn to reach the 18,797
+            // that describe a person, and a record nobody reads is not evidence.
+            //
+            // WHAT IT COSTS, stated plainly because it is a real trade: facts.json stops being a
+            // complete transcript of everything collected. A fact tagged by LOCATION — a
+            // suspect-writable path such as /private/var/folders — is gone from the record, not just
+            // from the exhibit. The floor is what keeps that defensible: anything an analyzer
+            // actually SCORED (Medium and above, and every Critical) survives wherever it sat, so a
+            // planted artifact that any rule recognised is never dropped for its address alone.
+            // Every drop is counted per sub-artifact in the footprint log, so the omission is
+            // documented and reproducible rather than silent.
+            allFacts = DropSystemNoise(allFacts, footprint, out var noiseDropped);
+
             var factsPath = Path.Combine(output, "facts.json");
             var footprintPath = Path.Combine(output, "footprint.json");
 
@@ -498,7 +570,7 @@ public static class ScanRunner
             metadata = metadata with { FactsFileFactCount = allFacts.Count, FactsFileSha256 = await TryHashFileAsync(factsPath, footprint, cancellationToken) };
 
             // Gateway #19 layer 3 — the exhibit's volume budget. Applied AFTER facts.json is on disk.
-            var (reportFacts, truncations) = ReportBudget.Apply(allFacts, reportFactCap);
+            var (reportFacts, truncations) = ReportBudget.Apply(allFacts, reportFactCap, noiseDropped);
             footprint.Record(FootprintKind.Other, "report",
                 ReportBudget.DescribeForFootprint(truncations, reportFactCap, allFacts.Count));
 
@@ -760,5 +832,43 @@ public static class ScanRunner
             $"scan. Output folder state at termination: facts.json {facts}, report.html {report}; an " +
             "incomplete scan deliberately produces no finished report, and any facts file present is " +
             "whatever an earlier stage had already written, not the scan's full result.";
+    }
+
+    /// <summary>Removes classifier-tagged system noise from the run's output, keeping anything an
+    /// analyzer scored. Returns the survivors and discloses what went, per sub-artifact.</summary>
+    private static List<Fact> DropSystemNoise(
+        IReadOnlyList<Fact> facts, FootprintLog footprint,
+        out Dictionary<(string Module, string Sub), int> droppedPerSubArtifact)
+    {
+        const string noiseClassField = "noise_class";
+        static bool Scored(Fact f) =>
+            f.Severity is not null and not Severity.Low || f.Classification == FactClassification.ThreatAnomaly;
+        static bool Noise(Fact f) =>
+            f.Fields.TryGetValue(noiseClassField, out var v) && !string.IsNullOrWhiteSpace(v);
+
+        var kept = new List<Fact>(facts.Count);
+        var dropped = droppedPerSubArtifact = new Dictionary<(string Module, string Sub), int>();
+        foreach (var fact in facts)
+        {
+            if (Noise(fact) && !Scored(fact))
+            {
+                var key = (fact.ModuleId, fact.SubArtifact);
+                dropped[key] = dropped.GetValueOrDefault(key) + 1;
+                continue;
+            }
+            kept.Add(fact);
+        }
+
+        if (dropped.Count == 0)
+            return kept;
+
+        footprint.Record(FootprintKind.Other, "report",
+            $"System-noise drop: {dropped.Values.Sum():N0} fact(s) classified as system noise were removed from " +
+            "this run's output — they are in NEITHER facts.json NOR report.html. A deliberate, operator-directed " +
+            "reduction so the record carries user activity rather than OS churn. Facts an analyzer scored Medium " +
+            "or above, and every Critical finding, were NOT dropped regardless of where they sat. Per sub-artifact: " +
+            string.Join("; ", dropped.OrderByDescending(kv => kv.Value)
+                .Select(kv => $"{kv.Key.Module}/{kv.Key.Sub} {kv.Value:N0}")));
+        return kept;
     }
 }

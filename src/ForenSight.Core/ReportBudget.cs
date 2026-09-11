@@ -5,7 +5,10 @@ namespace ForenSight.Core;
 /// <paramref name="PerSource"/> is set only when the table draws on several sources (e.g. three
 /// browsers) — "carried of total" alone cannot show that one source was cut far harder than another,
 /// which is exactly how 10,000 Safari rows once vanished without the banner saying so.</summary>
-public sealed record FactTruncation(string ModuleId, string SubArtifact, int Carried, int Total, string? PerSource = null);
+/// <paramref name="NoiseDropped"/> counts the facts left out because the Gateway #19 classifier
+/// tagged them as system noise, not because the volume cap was reached. They are in facts.json in
+/// full; the exhibit omits them so an investigator reads evidence rather than OS churn.
+public sealed record FactTruncation(string ModuleId, string SubArtifact, int Carried, int Total, string? PerSource = null, int NoiseDropped = 0);
 
 /// <summary>
 /// Gateway #19 §4 Option C, layer 3 — the HTML exhibit's volume budget.
@@ -50,11 +53,21 @@ public static class ReportBudget
     /// <see cref="FactTruncation"/> per sub-artifact that lost anything. Input order is preserved
     /// within each priority band, so a table still reads in collection order.
     /// </summary>
+    /// <param name="noiseDropped">Per (module, sub-artifact) counts of facts ScanRunner removed from
+    /// the whole run as system noise, BEFORE this saw them. Folded into the truncations so a table's
+    /// banner can state what the sub-artifact actually produced — without it, a sub-artifact that lost
+    /// facts only to the noise drop gets no banner at all and its complete count silently understates
+    /// what was collected.</param>
     public static (List<Fact> Carried, List<FactTruncation> Truncations) Apply(
-        IReadOnlyList<Fact> facts, int perSubArtifactCap = DefaultPerSubArtifactCap)
+        IReadOnlyList<Fact> facts, int perSubArtifactCap = DefaultPerSubArtifactCap,
+        IReadOnlyDictionary<(string ModuleId, string SubArtifact), int>? noiseDropped = null)
     {
         if (perSubArtifactCap <= 0)
-            return (facts.ToList(), new List<FactTruncation>());
+        {
+            var uncapped = new List<FactTruncation>();
+            MergeNoiseDrops(uncapped, noiseDropped, facts);
+            return (facts.ToList(), uncapped);
+        }
 
         // Group by the same (module, sub-artifact) pair the report tables are built from, keeping
         // first-seen group order so the carried list mirrors the original sequence.
@@ -97,7 +110,10 @@ public static class ReportBudget
                     kept++;
                 }
 
-            // Band 2 then band 3, filling whatever budget remains.
+            // Band 2 then band 3, filling whatever budget remains. Band 3 is normally empty now —
+            // ScanRunner drops classifier-tagged noise from the whole run before this is reached —
+            // but the ordering stays, so noise is still the last thing to win a slot if it ever
+            // arrives here (a caller that skipped the drop, a test).
             var sourceField = ResolveGroupingField(group);
             kept = FillBand(group, keep, kept, perSubArtifactCap, noise: false, sourceField);
             FillBand(group, keep, kept, perSubArtifactCap, noise: true, sourceField);
@@ -112,6 +128,7 @@ public static class ReportBudget
                 DescribePerSource(group, keep, sourceField)));
         }
 
+        MergeNoiseDrops(truncations, noiseDropped, carried);
         return (carried, truncations);
     }
 
@@ -241,6 +258,42 @@ public static class ReportBudget
 
     /// <summary>The evidentiary floor: anything an analyzer actually flagged. Severity is null on every
     /// collector fact and Low on the least interesting scored ones, so this is exactly "a finding".</summary>
+    /// <summary>Folds ScanRunner's system-noise drop counts into the truncation list: an existing
+    /// entry gains the count (its Total becomes what the sub-artifact really produced), and a
+    /// sub-artifact that lost facts ONLY to the noise drop gets an entry of its own so its table
+    /// still says what happened. Mutates <paramref name="truncations"/>.</summary>
+    private static void MergeNoiseDrops(
+        List<FactTruncation> truncations,
+        IReadOnlyDictionary<(string ModuleId, string SubArtifact), int>? noiseDropped,
+        IReadOnlyList<Fact> carried)
+    {
+        if (noiseDropped is null || noiseDropped.Count == 0)
+            return;
+
+        for (var i = 0; i < truncations.Count; i++)
+        {
+            var t = truncations[i];
+            if (noiseDropped.TryGetValue((t.ModuleId, t.SubArtifact), out var dropped) && dropped > 0)
+                truncations[i] = t with { Total = t.Total + dropped, NoiseDropped = dropped };
+        }
+
+        var described = truncations.Select(t => (t.ModuleId, t.SubArtifact)).ToHashSet();
+        var carriedCounts = new Dictionary<(string, string), int>();
+        foreach (var fact in carried)
+        {
+            var key = (fact.ModuleId, fact.SubArtifact);
+            carriedCounts[key] = carriedCounts.GetValueOrDefault(key) + 1;
+        }
+
+        foreach (var (key, dropped) in noiseDropped)
+        {
+            if (dropped <= 0 || described.Contains(key))
+                continue;
+            var kept = carriedCounts.GetValueOrDefault(key);
+            truncations.Add(new FactTruncation(key.ModuleId, key.SubArtifact, kept, kept + dropped, null, dropped));
+        }
+    }
+
     private static bool IsFloor(Fact fact) =>
         fact.Severity is not null and not Severity.Low || fact.Classification == FactClassification.ThreatAnomaly;
 

@@ -5,8 +5,12 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace ForenSight.Core;
 
-/// <summary>One collector module that ran, for the report header. See report-data-contract.md.</summary>
-public sealed record ModuleRun(string Id, string DisplayName);
+/// <summary>One collector module that ran, for the report header. See report-data-contract.md.
+/// <paramref name="IncompleteReason"/> is null when the module ran to completion, and otherwise says
+/// why its facts are only partial — a collector that failed mid-run after publishing facts live is
+/// still credited here, because dropping it would take evidence already collected out of the exhibit
+/// without saying so.</summary>
+public sealed record ModuleRun(string Id, string DisplayName, string? IncompleteReason = null);
 
 /// <summary>One module's facts island: the module id and the script element carrying its facts.</summary>
 public sealed record ReportModuleIsland(string ModuleId, string ElementId);
@@ -22,7 +26,13 @@ public sealed record ReportModuleIsland(string ModuleId, string ElementId);
 public sealed record SubArtifactStat(
     string ModuleId,
     string SubArtifact,
+    /// Facts this sub-artifact carries IN THIS EXHIBIT — after the report budget trimmed it.
     int Count,
+    /// Facts this sub-artifact actually produced, BEFORE the report budget. Equal to
+    /// <see cref="Count"/> when nothing was trimmed; otherwise the complete figure, so the
+    /// dashboard states what the scan collected rather than what survived the exhibit's budget.
+    /// Summed across every stat this equals ScanMetadata.FactsFileFactCount.
+    int CompleteCount,
     int Low,
     int Medium,
     int High,
@@ -176,7 +186,7 @@ public static class ReportGenerator
             islands.Add(new ReportModuleIsland(byModule[i].Key, ModuleIslandPrefix + i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
         var shell = new ReportShell(
-            payload.ScanMetadata with { SubArtifactStats = Summarize(byModule) },
+            payload.ScanMetadata with { SubArtifactStats = Summarize(byModule, payload.Truncations) },
             payload.FootprintEntries,
             payload.Truncations,
             islands);
@@ -204,9 +214,17 @@ public static class ReportGenerator
     private static byte[] Serialize<T>(T value) =>
         JsonSerializer.SerializeToUtf8Bytes(value, (JsonTypeInfo<T>)CompactOptions.GetTypeInfo(typeof(T)));
 
-    /// <summary>Per (module, sub-artifact) counts and severity mix for the boot island.</summary>
-    private static List<SubArtifactStat> Summarize(List<KeyValuePair<string, List<Fact>>> byModule)
+    /// <summary>Per (module, sub-artifact) counts and severity mix for the boot island. Severity mix
+    /// and Count describe the facts in THIS exhibit; CompleteCount comes from the truncation record,
+    /// whose Total is the pre-budget group size, so the dashboard can state what the scan actually
+    /// collected instead of what the budget left behind.</summary>
+    private static List<SubArtifactStat> Summarize(
+        List<KeyValuePair<string, List<Fact>>> byModule, List<FactTruncation>? truncations)
     {
+        var complete = new Dictionary<(string, string), int>();
+        foreach (var t in truncations ?? new List<FactTruncation>())
+            complete[(t.ModuleId, t.SubArtifact)] = t.Total;
+
         var stats = new List<SubArtifactStat>();
         foreach (var (moduleId, facts) in byModule)
         {
@@ -229,9 +247,17 @@ public static class ReportGenerator
             foreach (var sub in order)
             {
                 var c = tally[sub];
-                stats.Add(new SubArtifactStat(moduleId, sub, c[0], c[1], c[2], c[3], c[4], hasMatchKind.Contains(sub)));
+                stats.Add(new SubArtifactStat(moduleId, sub, c[0],
+                    complete.Remove((moduleId, sub), out var total) ? total : c[0],
+                    c[1], c[2], c[3], c[4], hasMatchKind.Contains(sub)));
             }
         }
+
+        // A sub-artifact the budget trimmed to nothing has no island and so no row above — it would
+        // vanish from the dashboard entirely. Today's budget always carries at least one fact, so this
+        // is a guard, not a live path; the facts are in facts.json either way.
+        foreach (var ((moduleId, sub), total) in complete)
+            stats.Add(new SubArtifactStat(moduleId, sub, 0, total, 0, 0, 0, 0, false));
         return stats;
     }
 
