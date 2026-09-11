@@ -131,15 +131,42 @@ public sealed class CarvingModuleTests
         Assert.Equal(jpeg, await File.ReadAllBytesAsync(carvedFile));
     }
 
+    /// <summary>carve-1 TRIPWIRE, real host. Every recorded sweep passed a mount point ('/' or 'C:\') and
+    /// this module used to reject one before reading a byte — carving had therefore never run, and the
+    /// failure is INVISIBLE (a carve that reads nothing reports nothing, which is a legitimate result).
+    /// Fails if this host's own volume root stops resolving to a raw device. Skips on an unknown OS only.</summary>
+    [Fact]
+    public async Task Volume_root_target_resolves_to_a_raw_device_on_this_host()
+    {
+        HostOs host;
+        if (OperatingSystem.IsWindows()) host = HostOs.Windows;
+        else if (OperatingSystem.IsMacOS()) host = HostOs.MacOS;
+        else if (OperatingSystem.IsLinux()) host = HostOs.Linux;
+        else return;
+
+        var root = OperatingSystem.IsWindows() ? Path.GetPathRoot(Environment.SystemDirectory)! : "/";
+        using var output = new TempDirectory();
+        var ctx = NewContext(root, output.Path, labMode: true, carveOptIn: true, hostOs: host);
+
+        var device = await CarvingModule.ResolveDeviceAsync("crossplatform.carving", ctx, CancellationToken.None);
+
+        Assert.False(string.IsNullOrEmpty(device),
+            $"--target '{root}' resolved to NO device on this {host} host — carve-1 has regressed and carving " +
+            "would skip before reading a byte, silently.");
+        Assert.True(CarvingModule.IsRawDevicePath(device!),
+            $"--target '{root}' resolved to '{device}', which is not a raw device path the carver can open.");
+    }
+
     // ---- helpers --------------------------------------------------------------------------------
 
-    private static CollectionContext NewContext(string targetPath, string outputDir, bool labMode, bool carveOptIn) => new()
+    private static CollectionContext NewContext(string targetPath, string outputDir, bool labMode, bool carveOptIn,
+        HostOs hostOs = HostOs.Linux) => new()  // default: the module's own logic does no platform-specific I/O
     {
         TargetPath = targetPath,
         OutputDirectory = outputDir,
         Progress = new ProgressBroadcaster(),
         Footprint = new FootprintLog(),
-        HostOs = HostOs.Linux, // module logic does no real platform-specific I/O; any supported OS works
+        HostOs = hostOs,
         LabMode = labMode,
         CarveUnallocatedOptIn = carveOptIn,
     };

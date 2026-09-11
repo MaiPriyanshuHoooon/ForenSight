@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
+using ForenSight.Modules.Windows;
 
 namespace ForenSight.Modules.Crossplatform;
 
@@ -59,12 +60,15 @@ public sealed class CarvingModule : ICollectorModule
             return Array.Empty<Fact>();
         }
 
-        var (stream, length, elevatedRaw) = OpenTarget(context);
+        var (stream, length, elevatedRaw, opened) = await OpenTargetAsync(Id, context, cancellationToken);
         if (stream is null)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving: target '{context.TargetPath}' is not a readable file or device — point --target at a " +
-                "disk image, a block device, or a file to carve. Skipped.");
+                $"Carving: target '{context.TargetPath}' could not be opened as a carve surface" + (opened is null
+                    ? " — it is neither a disk image/file, a raw device, nor a path whose holding volume could be " +
+                      "resolved to a device. Point --target at a disk image, a block device, or a mounted volume. Skipped."
+                    : $" — it resolved to raw device '{opened}', but opening that device failed. A raw device read " +
+                      "needs an elevated process; re-run elevated. Skipped.")); 
             return Array.Empty<Fact>();
         }
         await using var _ = stream;
@@ -80,7 +84,7 @@ public sealed class CarvingModule : ICollectorModule
 
         context.Footprint.Record(elevatedRaw ? FootprintKind.Elevation : FootprintKind.Other, Id,
             $"Carving: streaming {(length > 0 ? $"{length:N0} bytes" : "the full surface (size not reported by the device)")} " +
-            $"of '{context.TargetPath}'" +
+            $"of '{opened}'{(opened == context.TargetPath ? "" : $" (resolved from --target '{context.TargetPath}')")}" +
             (elevatedRaw ? "; raw device read (elevated) — read-only, no atime mutation" : "") +
             ". Sliding-window scan with header-length overlap and targeted forward footer search, so objects " +
             "spanning window boundaries are carved whole. " +
@@ -199,28 +203,90 @@ public sealed class CarvingModule : ICollectorModule
         return facts;
     }
 
-    /// <summary>Open the target (file/image or raw device) for streaming. Returns (stream, surfaceLength or
-    /// -1 when the device won't report one, usedRawElevatedRead). stream is null when the target isn't readable.</summary>
-    private static (FileStream? Stream, long Length, bool ElevatedRaw) OpenTarget(CollectionContext context)
+    /// <summary>Open the target for streaming: a disk image/file opens directly, and a mount point (or any
+    /// path on a mounted volume) resolves to the raw device that actually holds it. That resolve is carve-1 —
+    /// every recorded sweep passed '/' or 'C:\', which this module used to reject before reading a byte, so
+    /// unallocated carving had never once run. Returns (stream, surfaceLength or -1 when the device won't
+    /// report one, usedRawElevatedRead, the path actually opened — null when nothing resolved at all, which
+    /// is a different disclosure from "resolved but could not be opened").</summary>
+    private static async Task<(Stream? Stream, long Length, bool ElevatedRaw, string? Opened)> OpenTargetAsync(
+        string moduleId, CollectionContext context, CancellationToken ct)
     {
         var target = context.TargetPath;
-        bool isDevice = target.StartsWith("/dev/", StringComparison.Ordinal) || target.StartsWith(@"\\.\", StringComparison.Ordinal);
+        string? path;
+        bool raw;
+        if (IsRawDevicePath(target)) { path = target; raw = true; }
+        else if (File.Exists(target)) { path = target; raw = false; }
+        else { path = await ResolveDeviceAsync(moduleId, context, ct); raw = path is not null; }
+
+        if (path is null)
+            return (null, 0, false, null);
         try
         {
-            if (!isDevice && !File.Exists(target))
-                return (null, 0, false); // directories / missing paths aren't carve targets
+            var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (!raw)
+                return (file, ProbeLength(file), false, path);
 
-            var stream = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            return (stream, ProbeLength(stream), isDevice);
+            // A raw device refuses every unaligned read (EINVAL / ERROR_INVALID_PARAMETER), and the scan
+            // resumes at natural offsets — so the device is addressed through the aligning layer or not
+            // at all. A null wrap means the device would not serve even an aligned read at offset 0.
+            var aligned = AlignedDeviceStream.TryWrap(file);
+            if (aligned is null)
+            {
+                file.Dispose();
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Carving: '{path}' opened but would not serve a block-aligned read at offset 0 at any block " +
+                    "size from 512 to 4,096 bytes — the device is not readable. This is a FAILURE to read the " +
+                    "surface, NOT a finding that the surface holds nothing.");
+                return (null, 0, true, path);
+            }
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Carving: reads to '{path}' are widened to its {aligned.BlockSize:N0}-byte device block size " +
+                "(probed, not assumed). A raw device rejects any read whose offset or length is not a block " +
+                "multiple, and the scan resumes at natural offsets — unwidened, the first such read aborts the " +
+                "whole carve mid-scan.");
+            return (aligned, ProbeLength(aligned), true, path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (null, 0, isDevice);
+            return (null, 0, raw, path);
         }
     }
 
+    // internal: the carve-1 tripwire test asserts a real host's own volume root resolves to a device.
+    internal static bool IsRawDevicePath(string p) =>
+        p.StartsWith("/dev/", StringComparison.Ordinal) || p.StartsWith(@"\\.\", StringComparison.Ordinal)
+        || p.StartsWith(@"\\?\", StringComparison.Ordinal);
+
+    /// <summary>A mount point / path on a mounted volume → the raw device holding it, reusing the per-OS
+    /// resolvers the deleted-file tiers already ship rather than parsing a device name off the path. On
+    /// Windows that is the volume GUID device, not the drive letter: a volume mounted as a DIRECTORY spells
+    /// 'C:\...' but is a different disk (#15-10). Null when nothing resolves.</summary>
+    internal static async Task<string?> ResolveDeviceAsync(string moduleId, CollectionContext context, CancellationToken ct)
+    {
+        if (!Directory.Exists(context.TargetPath))
+            return null;
+
+        string? device = null;
+        if (context.HostOs == HostOs.Linux)
+            device = LinuxDeletedCollector.ResolveBlockDevice(context.TargetPath, out _);
+        else if (context.HostOs == HostOs.Windows)
+            device = WindowsVolumeIdentity.TryGetVolumeGuidPath(context.TargetPath)?.TrimEnd('\\')
+                     ?? (RawVolume.DriveLetter(context.TargetPath) is { } d ? $@"\\.\{d}:" : null);
+        else if (context.HostOs == HostOs.MacOS && await MacDeletedCollector.ResolveTargetAsync(moduleId, context, ct) is { } r)
+            device = MacDeletedCollector.ToCharacterDevice(r.RawDevice);  // buffered /dev/diskN is EBUSY while mounted
+
+        if (device is not null)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Carving: --target '{context.TargetPath}' is a mount point or a path on a mounted volume, not an " +
+                $"image file — resolved to raw device '{device}', asked of the OS rather than parsed off the path. " +
+                "The WHOLE device is the carve surface: carving is signature-based and has no notion of a subtree, " +
+                "so pointing at a folder carves its entire volume, not that folder.");
+        return device;
+    }
+
     /// <summary>Surface size, or -1 when unknown — raw character devices often report neither.</summary>
-    private static long ProbeLength(FileStream s)
+    private static long ProbeLength(Stream s)
     {
         try { if (s.Length > 0) return s.Length; } catch (Exception ex) when (ex is IOException or NotSupportedException) { }
         try { long end = s.Seek(0, SeekOrigin.End); if (end > 0) return end; } catch (Exception ex) when (ex is IOException or NotSupportedException) { }

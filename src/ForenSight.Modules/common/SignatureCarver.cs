@@ -63,7 +63,8 @@ internal static class SignatureCarver
         Func<ReadOnlyMemory<byte>, int>? LengthFromHeader = null,
         Func<ReadOnlyMemory<byte>, long, bool>? Validator = null,
         Func<Stream, long, long, FormatStructure.Verdict>? Structure = null,
-        Func<ReadOnlyMemory<byte>, bool>? ConfirmAssembled = null)
+        Func<ReadOnlyMemory<byte>, bool>? ConfirmAssembled = null,
+        int FooterTrailerBytes = 0)
     {
         /// <summary>True when this signature carries a validator (not just a magic-byte match).</summary>
         public bool IsValidated => Validator is not null || Structure is not null;
@@ -100,9 +101,12 @@ internal static class SignatureCarver
         new("PDF document", "pdf", System.Text.Encoding.ASCII.GetBytes("%PDF-"),
             System.Text.Encoding.ASCII.GetBytes("%%EOF"), 100_000_000,
             Validator: (_, len) => len >= 8),
-        // ZIP / OOXML (docx/xlsx/pptx): PK\x03\x04 … EOCD PK\x05\x06 (+22-byte trailer, comment ignored round-1)
+        // ZIP / OOXML (docx/xlsx/pptx): PK\x03\x04 … EOCD PK\x05\x06. The EOCD is a 22-BYTE RECORD, of
+        // which the signature is only the first 4 — stopping at the signature cut every carved archive 18
+        // bytes short and left it unopenable by any tool (measured on the first real-host carve, 12 Sep: a
+        // 136-byte ZIP came out at 118). Trailing archive COMMENT bytes past the record are still excluded.
         new("ZIP/OOXML archive", "zip", new byte[] { 0x50, 0x4B, 0x03, 0x04 }, new byte[] { 0x50, 0x4B, 0x05, 0x06 }, 200_000_000,
-            Validator: (_, len) => len >= 22),
+            Validator: (_, len) => len >= 22, FooterTrailerBytes: 18),
         // GZIP: 1F 8B 08 (no footer — bounded)
         new("GZIP archive", "gz", new byte[] { 0x1F, 0x8B, 0x08 }, null, 50_000_000),
         // TIFF little/big-endian
@@ -291,7 +295,15 @@ internal static class SignatureCarver
                 // unallocated space that may hold other deleted files — jumping to the end of fragment 2
                 // would silently skip all of it. Fragment 2's own tail cannot be re-carved as a duplicate
                 // because it carries no header of its own.
-                pos = fragments is null ? pos + len : fragments[0].Item1 + fragments[0].Item2;
+                // And NEVER advance past a GUESSED end. A footer-less, structure-less family (GZIP, TIFF,
+                // RAR, 7z) has its length guessed as the whole MaxBytes budget, so skipping to that end
+                // discards surface no one ever looked at: on the first real-host carve (macOS, 12 Sep) one
+                // genuine 3-byte GZIP header in .fseventsd over-carved 41 MB of a 48 MB volume and hid BOTH
+                // files actually on it. Only a footer, a size-from-header or a structure walk confirms an
+                // end; otherwise resume just past the header, as Scalpel does, and accept the overlap.
+                pos = fragments is not null ? fragments[0].Item1 + fragments[0].Item2
+                    : EndIsConfirmed(sig) ? pos + len
+                    : pos + sig.Header.Length;
                 matched = true;
                 break;
             }
@@ -407,6 +419,11 @@ internal static class SignatureCarver
         return true;
     }
 
+    /// <summary>Whether a carved length is a CONFIRMED end (footer found, size read from the header, or a
+    /// structure walk) rather than the MaxBytes guess <see cref="DetermineLength"/> falls back to.</summary>
+    internal static bool EndIsConfirmed(CarveSignature sig) =>
+        sig.Structure is not null || sig.LengthFromHeader is not null || sig.Footer is not null;
+
     private static int DetermineLength(
         Stream s, long length, byte[] buf, long windowStart, int filled, long offset, CarveSignature sig)
     {
@@ -421,7 +438,9 @@ internal static class SignatureCarver
         if (sig.Footer is not null)
         {
             long fp = FindFooter(s, buf, windowStart, filled, offset + sig.Header.Length, offset + max, sig.Footer);
-            return fp < 0 ? 0 : (int)(fp + sig.Footer.Length - offset);
+            if (fp < 0) return 0;
+            long end = fp + sig.Footer.Length + sig.FooterTrailerBytes;
+            return end - offset <= max ? (int)(end - offset) : 0;
         }
         return (int)max; // headerless format — bounded chunk (over-carve, disclosed)
     }

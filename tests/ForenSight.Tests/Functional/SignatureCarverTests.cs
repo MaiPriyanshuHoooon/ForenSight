@@ -258,6 +258,97 @@ public sealed class SignatureCarverTests
         return blob;
     }
 
+    // ---- the three defects the FIRST real-host carve exposed (macOS, 2026-09-12) -----------------
+
+    /// <summary>A footer-less family's length is the MaxBytes GUESS, so advancing past it discards surface
+    /// nobody looked at. On the real host one genuine 3-byte GZIP header in .fseventsd over-carved 41 MB of a
+    /// 48 MB volume and hid BOTH files on it. Everything downstream of a guessed end must still be scanned.</summary>
+    [Fact]
+    public void A_guessed_end_does_not_skip_the_surface_after_it()
+    {
+        var gzipHeader = new byte[] { 0x1F, 0x8B, 0x08 };
+        var jpeg = CarveFixtures.Jpeg(4096);
+        var data = Concat(gzipHeader, Noise(64), jpeg, Noise(64));
+
+        var hits = SignatureCarver.Carve(data, SignatureCarver.DefaultSignatures(), 100, long.MaxValue).ToList();
+
+        Assert.Contains(hits, h => h.Signature.Name == "GZIP archive" && h.Offset == 0);
+        var jpegHit = Assert.Single(hits, h => h.Signature.Name == "JPEG image");
+        Assert.Equal(3 + 64, jpegHit.Offset);
+        Assert.Equal(jpeg.Length, jpegHit.Length);
+    }
+
+    /// <summary>A CONFIRMED end still resumes past the whole object — the guessed-end fix must not turn every
+    /// carve into overlapping duplicates of itself.</summary>
+    [Fact]
+    public void A_confirmed_end_still_resumes_past_the_carved_object()
+    {
+        var jpeg = CarveFixtures.Jpeg(2048);
+        var hits = SignatureCarver.Carve(Concat(jpeg, jpeg), SignatureCarver.DefaultSignatures(), 100, long.MaxValue).ToList();
+
+        Assert.Equal(2, hits.Count);
+        Assert.Equal(0, hits[0].Offset);
+        Assert.Equal(jpeg.Length, hits[1].Offset);
+    }
+
+    /// <summary>ZIP's EOCD is a 22-BYTE RECORD; its PK\x05\x06 signature is only the first 4. Carving to the
+    /// signature left every archive 18 bytes short and unopenable — a real 136-byte ZIP came out at 118.</summary>
+    [Fact]
+    public void Zip_carve_includes_the_whole_eocd_record_not_just_its_signature()
+    {
+        using var ms = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+        using (var entry = new StreamWriter(zip.CreateEntry("plan.txt").Open()))
+            entry.Write("meet at the docks 0300");
+        var real = ms.ToArray();
+
+        var hit = Assert.Single(SignatureCarver.Carve(Concat(Noise(512), real, Noise(512)),
+            SignatureCarver.DefaultSignatures(), 100, long.MaxValue));
+
+        Assert.Equal(real.Length, hit.Length);
+        var carved = Concat(Noise(512), real, Noise(512)).AsSpan((int)hit.Offset, hit.Length).ToArray();
+        using var reopened = new System.IO.Compression.ZipArchive(new MemoryStream(carved));
+        Assert.Equal("plan.txt", Assert.Single(reopened.Entries).FullName);
+    }
+
+    /// <summary>A raw device rejects any read whose offset OR length is off a block boundary (macOS
+    /// /dev/rdiskN → EINVAL, verified on the host). The aligning wrapper has to serve arbitrary offsets and
+    /// lengths anyway, because the scan resumes wherever a header happens to sit.</summary>
+    [Fact]
+    public void Aligned_device_stream_serves_unaligned_reads_a_raw_device_would_refuse()
+    {
+        var surface = Noise(8192);
+        var device = new BlockAlignedOnlyStream(surface, 512);
+        var s = AlignedDeviceStream.TryWrap(device);
+        Assert.NotNull(s);
+        Assert.Equal(512, s!.BlockSize);
+
+        foreach (var (offset, count) in new[] { (3, 100), (511, 2), (1000, 1000), (8190, 10) })
+        {
+            var buf = new byte[count];
+            s.Seek(offset, SeekOrigin.Begin);
+            int read = s.Read(buf, 0, count);
+            int expected = Math.Min(count, surface.Length - offset);
+            Assert.Equal(expected, read);
+            Assert.Equal(surface.AsSpan(offset, expected).ToArray(), buf.AsSpan(0, expected).ToArray());
+        }
+    }
+
+    /// <summary>Stands in for a raw character device: reads off a block boundary throw, exactly as
+    /// /dev/rdiskN does, so the test fails if the aligning layer is bypassed.</summary>
+    private sealed class BlockAlignedOnlyStream : MemoryStream
+    {
+        private readonly int _block;
+        public BlockAlignedOnlyStream(byte[] data, int block) : base(data, false) { _block = block; }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (Position % _block != 0 || count % _block != 0)
+                throw new IOException("Invalid argument");
+            return base.Read(buffer, offset, count);
+        }
+    }
+
     private static byte[] Noise(int n) => CarveFixtures.Noise(n);
     private static byte[] Concat(params byte[][] parts) => CarveFixtures.Concat(parts);
 }
