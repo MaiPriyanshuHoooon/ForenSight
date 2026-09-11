@@ -563,6 +563,21 @@ copy-on-write and doesn't free extents the same way — and even btrfs's shipped
    recovery" feature. This is its own round, requires the user's explicit Gateway Rule sign-off (a new
    capability, not a filtering/schema change), and should not be bundled into the commits above.
 
+**Re-measured 2026-09-12, after Phases 1–3 landed** — the estimate above was drawn from 337 rows; it
+now rests on 5,573, a 16× larger sample from the same host after the journal-coverage fix:
+
+| Signal | Count |
+|---|---|
+| `recoverable: true` | **0 of 5,573** |
+| `extents` non-empty | **0 of 5,573** |
+| `size_bytes > 0` (so the metadata IS substantive) | 2,795 of 5,573 |
+
+So on ext4 the practical payoff of Phase 5 is not merely small, it is **zero**: there is no extent
+list to export bytes from, on any row, because ext4 zeroes the extent tree on unlink and the journal's
+copy of the inode block has usually already recorded that. Option 2 would ship a content-export path
+that, on this filesystem, exports nothing. Its real value sits in the **btrfs** tier, and it should be
+scoped and named as btrfs work if it is taken up at all.
+
 **This plan does not choose between them.** Hand this back to the user as an explicit decision point
 before any Phase 5 code is written.
 
