@@ -33,8 +33,8 @@ const ROWS_PER_PRINTED_PAGE = 34;
 /** Views that carry no fact table and are cheap to print in any mode. */
 const NARRATIVE_PAGES = 4; // dashboard + modules overview + critical hits + scan integrity
 
-export function estimateCompletePageCount(facts) {
-  return Math.max(1, Math.ceil((facts?.length ?? 0) / ROWS_PER_PRINTED_PAGE) + NARRATIVE_PAGES);
+export function estimateCompletePageCount(factCount) {
+  return Math.max(1, Math.ceil((factCount ?? 0) / ROWS_PER_PRINTED_PAGE) + NARRATIVE_PAGES);
 }
 
 /** The print-only block that keeps a summary honest: what this exhibit does NOT contain, how much
@@ -93,10 +93,12 @@ function activeSection() {
 /**
  * @param {"summary"|"current"|"complete"} mode
  * @param {object} ctx
- * @param {() => void} ctx.flushAllViews - builds any view not yet constructed (lazy-views).
+ * @param {() => Promise<void>} ctx.flushAllViews - builds any view not yet constructed, decoding
+ *   its facts island first (lazy-views). Awaited: an exhibit must never go to the printer with a
+ *   section still loading.
  * @param {object} ctx.scanMetadata
  */
-export function print(mode, { flushAllViews, scanMetadata }) {
+export async function print(mode, { flushAllViews, scanMetadata }) {
   const root = document.documentElement;
   const section = activeSection();
   const stamps = [];
@@ -117,7 +119,7 @@ export function print(mode, { flushAllViews, scanMetadata }) {
       );
       return;
     }
-    flushAllViews();
+    await flushAllViews();
   }
 
   if (mode === "complete") {

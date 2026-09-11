@@ -1,5 +1,5 @@
-// Normalizes the injected {ScanMetadata, Facts, FootprintEntries} payload
-// (docs/report-data-contract.md) into the groupings the UI renders. No
+// Normalizes the injected report payload — a shell island plus one facts island per module
+// (docs/report-data-contract.md) — into the groupings the UI renders. No
 // scoring/judgment happens here — same collector/analyzer separation the
 // backend follows (Planning.md §2.4): this is purely a reshape for display.
 
@@ -15,46 +15,89 @@ const DATA_ELEMENT_ID = "forensight-data";
 // instead detected the same way a corrupt payload would be: the token isn't
 // base64, so atob below throws and we fall through to the preview state.
 
-/** Reads + parses the data island. ASYNC: the island is gzip+base64 (see
+/** Reads + parses the SHELL island. ASYNC: islands are gzip+base64 (see
  * docs/report-data-contract.md) and DecompressionStream is a streaming API.
  * Resolves to null if the token was never replaced (this is a raw template
  * preview) or the content doesn't decode/parse — callers must render the
- * "no data injected" state in that case, never a broken page. */
-let injectedPayload;
+ * "no data injected" state in that case, never a broken page.
+ *
+ * The shell carries NO facts: the header block (with its precomputed per-sub-artifact counts),
+ * the footprint log, truncations, and a manifest naming one island per module. Facts arrive
+ * through `readModuleFacts` below, one module at a time, on first request. */
+let injectedShell;
+let islandIdByModule = new Map();
 
 export function readInjectedData() {
   // Memoized as the PROMISE, and BEFORE the release below, not as an optimization: once the island
   // is emptied a second read would find nothing and render the "no data injected" preview over a
   // perfectly good report. Caching makes the release safe for any future caller, not just today's.
-  return (injectedPayload ??= decodeInjectedData());
+  return (injectedShell ??= decodeInjectedData());
+}
+
+// gzip+base64, undone with built-in Web APIs only — atob/Blob/DecompressionStream/Response are all
+// local, file://-safe and involve no network (UI.md §0/§10). THROWS on any failure rather than
+// returning null: only the shell decode is allowed to degrade into the template-preview state; a
+// module island that fails must reach a caller that can say so out loud, because a view rendered
+// empty is indistinguishable from a module that legitimately collected nothing.
+async function decodeIsland(elementId) {
+  const node = document.getElementById(elementId);
+  if (!node) throw new Error(`report data island '${elementId}' is missing`);
+  const raw = node.textContent?.trim();
+  if (!raw) throw new Error(`report data island '${elementId}' is empty`);
+  // An un-injected template fails at atob (the token isn't base64) and lands in the same catch a
+  // corrupt payload would.
+  const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const parsed = JSON.parse(await new Response(stream).text());
+
+  // Release the raw island text. The page held TWO copies of the whole payload for its entire
+  // life — the parsed object graph AND the source string still sitting in the DOM — and nothing
+  // ever read the string again. Measured on a real macOS report: 18.8 MB of the ~55 MB the page
+  // cost, and it scales with the payload — a 12x report held ~200 MB of dead string.
+  // Emptied rather than removed so the element stays where the data contract says it is.
+  node.textContent = "";
+  return parsed;
 }
 
 async function decodeInjectedData() {
-  const node = document.getElementById(DATA_ELEMENT_ID);
-  if (!node) return null;
-  const raw = node.textContent?.trim();
-  if (!raw) return null;
   try {
-    // gzip+base64, undone with built-in Web APIs only — atob/Blob/DecompressionStream/Response are
-    // all local, file://-safe and involve no network (UI.md §0/§10). An un-injected template fails
-    // at atob (the token isn't base64) and lands in the same catch a bad payload would.
-    const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-    const parsed = JSON.parse(await new Response(stream).text());
+    const parsed = await decodeIsland(DATA_ELEMENT_ID);
     if (!parsed || typeof parsed !== "object") return null;
-
-    // Release the raw island text. The page held TWO copies of the whole payload for its entire
-    // life — the parsed object graph AND the source string still sitting in the DOM — and nothing
-    // ever read the string again (this is its only reader; export.js takes the parsed payload,
-    // scan-integrity.js is display-only). Measured on a real macOS report: 18.8 MB of the ~55 MB
-    // the page cost, and it scales with the payload — a 12x report held ~200 MB of dead string.
-    // Emptied rather than removed so the element stays where the data contract says it is.
-    node.textContent = "";
-
+    islandIdByModule = new Map((parsed.ModuleIslands ?? []).map((m) => [m.ModuleId, m.ElementId]));
     return parsed;
   } catch {
     return null;
   }
+}
+
+// One module's facts, memoized as the PROMISE (same reason the shell is) plus its RESOLVED value,
+// which is what lets `beforeprint` — a handler that cannot await anything — still build a view
+// whose island has already landed.
+const moduleFactsPromises = new Map();
+const moduleFactsResolved = new Map();
+
+/** Decodes one module's facts island on first request. Rejects if the island will not decode. */
+export function readModuleFacts(moduleId) {
+  let promise = moduleFactsPromises.get(moduleId);
+  if (!promise) {
+    const elementId = islandIdByModule.get(moduleId);
+    // A module that ran and collected nothing has no island at all — that is an empty list, not a
+    // failure, and the report must not shout about it.
+    promise = elementId
+      ? decodeIsland(elementId).then((facts) => (Array.isArray(facts) ? facts : []))
+      : Promise.resolve([]);
+    promise = promise.then((facts) => {
+      moduleFactsResolved.set(moduleId, facts);
+      return facts;
+    });
+    moduleFactsPromises.set(moduleId, promise);
+  }
+  return promise;
+}
+
+/** This module's facts if its island is already decoded, else undefined. Synchronous on purpose. */
+export function moduleFactsNow(moduleId) {
+  return moduleFactsResolved.get(moduleId);
 }
 
 /** Groups facts by ModuleId → SubArtifact, preserving first-seen order
@@ -387,13 +430,6 @@ export function pickTimestampField(facts) {
   return null;
 }
 
-export function countFactsBySubArtifact(facts) {
-  const counts = new Map();
-  for (const fact of facts) {
-    counts.set(fact.SubArtifact, (counts.get(fact.SubArtifact) ?? 0) + 1);
-  }
-  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-}
 
 const FOOTPRINT_KIND_ORDER = ["CliChild", "Elevation", "TargetMount", "Network", "Other"];
 
@@ -422,30 +458,7 @@ export function footprintCumulative(elapsedEntries) {
   return elapsedEntries.map((entry, i) => ({ x: entry.elapsedMinutes, y: i + 1 }));
 }
 
-/** Facts grouped by module, for the sunburst's inner ring (module) and outer
- * ring (sub-artifact) — see charts.js's renderFactsSunburst. Preserves the
- * `modules` array's own order (registry order), not a recount/resort. */
-export function factsByModuleTotal(facts, modules) {
-  const perModule = new Map(modules.map((m) => [m.Id, 0]));
-  for (const fact of facts) {
-    perModule.set(fact.ModuleId, (perModule.get(fact.ModuleId) ?? 0) + 1);
-  }
-  return modules.map((m) => [m.DisplayName, perModule.get(m.Id) ?? 0]).filter(([, n]) => n > 0);
-}
 
-/** Facts grouped by module → sub-artifact with per-module ordering preserved,
- * for the sunburst outer ring and the treemap's two-level tree. */
-export function factsBySubArtifactGrouped(facts, modules, factsByModule) {
-  const rows = [];
-  for (const mod of modules) {
-    const subArtifacts = factsByModule.get(mod.Id);
-    if (!subArtifacts) continue;
-    for (const [sub, list] of subArtifacts.entries()) {
-      rows.push({ module: mod.DisplayName, subArtifact: sub, count: list.length });
-    }
-  }
-  return rows;
-}
 
 /** A1 fix (docs/gateways/critical-hits-thumbnails.md §0.2): buckets by the
  * real `Fact.Severity` 4-tier enum via theme.js's `severityTier` (falling
@@ -487,4 +500,92 @@ export function severityMixCounts(facts) {
     ["High", counts.high],
     ["Critical", counts.critical],
   ];
+}
+
+/** One `{count, low, medium, high, critical}` bucket per (module, sub-artifact), keyed
+ * module -> sub-artifact, built from the shell island's precomputed counts. Module and
+ * sub-artifact order is the array's own, which is collection order. */
+export function indexFromStats(stats) {
+  const index = new Map();
+  for (const s of stats ?? []) {
+    if (!index.has(s.ModuleId)) index.set(s.ModuleId, new Map());
+    index.get(s.ModuleId).set(s.SubArtifact, {
+      count: s.Count ?? 0, low: s.Low ?? 0, medium: s.Medium ?? 0, high: s.High ?? 0, critical: s.Critical ?? 0,
+    });
+  }
+  return index;
+}
+
+/** The same index shape, tallied from real facts — for the modules whose grouping the document
+ * split reshapes, where the precomputed counts describe the pre-split arrangement. */
+export function indexFromFacts(subArtifacts) {
+  const out = new Map();
+  for (const [sub, list] of subArtifacts) {
+    const bucket = { count: list.length, low: 0, medium: 0, high: 0, critical: 0 };
+    for (const fact of list) bucket[severityTier(fact)] += 1;
+    out.set(sub, bucket);
+  }
+  return out;
+}
+
+/** Everything renderDashboard and the sidebar need, without decoding a single module island.
+ *
+ * `rawIndex` is the payload as collected; `viewIndex` is it after the document-hit reshape
+ * (main.js's splitDocumentViews), which moves findings between modules for display. They are kept
+ * apart deliberately, matching what the eager build did: the headline totals and the severity mix
+ * describe every fact in the exhibit, while the sub-artifact breakdown describes the views the
+ * report actually renders. */
+export function summarizeIndex(rawIndex, viewIndex, modules) {
+  const bySub = new Map();
+  const tiers = { low: 0, medium: 0, high: 0, critical: 0 };
+  let totalFacts = 0;
+  for (const subs of rawIndex.values()) {
+    for (const [sub, b] of subs) {
+      bySub.set(sub, (bySub.get(sub) ?? 0) + b.count);
+      totalFacts += b.count;
+      tiers.low += b.low; tiers.medium += b.medium; tiers.high += b.high; tiers.critical += b.critical;
+    }
+  }
+
+  const moduleTotals = [];
+  const present = [];
+  for (const mod of modules) {
+    const subs = rawIndex.get(mod.Id);
+    if (!subs) continue;
+    let n = 0;
+    const t = { low: 0, medium: 0, high: 0, critical: 0 };
+    for (const b of subs.values()) {
+      n += b.count;
+      t.low += b.low; t.medium += b.medium; t.high += b.high; t.critical += b.critical;
+    }
+    if (n > 0) moduleTotals.push([mod.DisplayName, n]);
+    if (t.low + t.medium + t.high + t.critical > 0) present.push([mod.DisplayName, t]);
+  }
+
+  const subArtifactRows = [];
+  let subArtifactCount = 0;
+  for (const mod of modules) {
+    const subs = viewIndex.get(mod.Id);
+    if (!subs) continue;
+    subArtifactCount += subs.size;
+    for (const [sub, b] of subs) subArtifactRows.push({ module: mod.DisplayName, subArtifact: sub, count: b.count });
+  }
+
+  return {
+    totalFacts,
+    subArtifactCount,
+    moduleTotals,
+    subArtifactRows,
+    factsCounts: [...bySub.entries()].sort((a, b) => b[1] - a[1]),
+    severityCounts: [["Low", tiers.low], ["Medium", tiers.medium], ["High", tiers.high], ["Critical", tiers.critical]],
+    severityByModule: {
+      moduleLabels: present.map(([label]) => label),
+      seriesByTier: {
+        Low: present.map(([, t]) => t.low),
+        Medium: present.map(([, t]) => t.medium),
+        High: present.map(([, t]) => t.high),
+        Critical: present.map(([, t]) => t.critical),
+      },
+    },
+  };
 }

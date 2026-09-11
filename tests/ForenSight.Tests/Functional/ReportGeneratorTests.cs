@@ -65,6 +65,62 @@ public sealed class ReportGeneratorTests
             doc.RootElement.GetProperty("Facts")[0].GetProperty("Classification").GetString());
     }
 
+    /// <summary>
+    /// Phase 2 (docs/PLAN-REPORT-SCALE.md): facts live in one island PER MODULE, named by a
+    /// manifest in the shell island, and the shell carries the precomputed per-sub-artifact counts
+    /// the Dashboard and sidebar paint from before any module island is decoded.
+    /// </summary>
+    [Fact]
+    public async Task Facts_are_split_into_one_island_per_module_with_a_manifest_and_precomputed_counts()
+    {
+        var meta = SamplePayload(new Dictionary<string, string?>()).ScanMetadata with
+        {
+            ModulesRun = new List<ModuleRun> { new("a.one", "One"), new("b.two", "Two") },
+        };
+        var payload = new ReportPayload(
+            meta,
+            new List<Fact>
+            {
+                new("a.one", "Alpha", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["k"] = "v" }),
+                new("a.one", "Alpha", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["k"] = "v" }),
+                new("b.two", "Beta", FactClassification.ThreatAnomaly, new Dictionary<string, string?> { ["matchKind"] = "keyword" }, Severity.High),
+                new("a.one", "Gamma", FactClassification.SystemContextMetric, new Dictionary<string, string?> { ["k"] = "v" }),
+            },
+            new List<FootprintEntry>());
+
+        using var dir = new TempDirectory();
+        await ReportGenerator.WriteAsync(dir.Path, payload, CancellationToken.None);
+        var html = await File.ReadAllTextAsync(Path.Combine(dir.Path, "report.html"));
+
+        // Shell island + one per module, all base64, none of them carrying the raw JSON.
+        Assert.Equal(3, ReportIsland.RawAll(html).Count);
+
+        using var shell = JsonDocument.Parse(ReportIsland.ShellJson(html));
+        var manifest = shell.RootElement.GetProperty("ModuleIslands");
+        Assert.Equal(2, manifest.GetArrayLength());
+        Assert.Equal("a.one", manifest[0].GetProperty("ModuleId").GetString());
+        Assert.Equal("forensight-data-m0", manifest[0].GetProperty("ElementId").GetString());
+        Assert.Equal("b.two", manifest[1].GetProperty("ModuleId").GetString());
+        // The shell carries no Facts of its own — that is the whole point of the split.
+        Assert.False(shell.RootElement.TryGetProperty("Facts", out _));
+
+        var stats = shell.RootElement.GetProperty("ScanMetadata").GetProperty("SubArtifactStats");
+        Assert.Equal(3, stats.GetArrayLength());
+        Assert.Equal("Alpha", stats[0].GetProperty("SubArtifact").GetString());
+        Assert.Equal(2, stats[0].GetProperty("Count").GetInt32());
+        Assert.Equal(2, stats[0].GetProperty("Low").GetInt32());
+        Assert.False(stats[0].GetProperty("HasMatchKind").GetBoolean());
+        // Sub-artifact order is first-seen order, so Gamma follows Alpha inside a.one.
+        Assert.Equal("Gamma", stats[1].GetProperty("SubArtifact").GetString());
+        Assert.Equal("Beta", stats[2].GetProperty("SubArtifact").GetString());
+        Assert.Equal(1, stats[2].GetProperty("High").GetInt32());
+        Assert.True(stats[2].GetProperty("HasMatchKind").GetBoolean());
+
+        // ...and reassembling every island gives back exactly the facts that went in.
+        using var whole = JsonDocument.Parse(IslandJson(html));
+        Assert.Equal(4, whole.RootElement.GetProperty("Facts").GetArrayLength());
+    }
+
     [Fact]
     public void Embedded_template_contains_injection_token_exactly_once()
     {
@@ -333,8 +389,10 @@ public sealed class ReportGeneratorTests
             CancellationToken.None);
         var html = await File.ReadAllTextAsync(Path.Combine(dir.Path, "report.html"));
 
-        // Belt one: the injected text is base64, whose alphabet cannot express '<' at all.
-        Assert.False(IslandRaw(html).Contains('<'), "injected island text contains '<' — it is not base64");
+        // Belt one: EVERY island's injected text is base64, whose alphabet cannot express '<'.
+        var islands = ReportIsland.RawAll(html);
+        Assert.NotEmpty(islands);
+        Assert.All(islands, raw => Assert.False(raw.Contains('<'), "injected island text contains '<' — it is not base64"));
         var island = IslandJson(html);
         // Belt two, still load-bearing: the default encoder escapes '<', so even decoded no literal
         // '<' from data survives, and no injected "</script>" could close the tag early.

@@ -1,7 +1,7 @@
 import { el, slug, fmtDuration } from "./dom.js";
 import { chartCard, emptyChartCard } from "./kebab.js";
 import { statTile, statTileLink, widgetCard, rankedList } from "./widgets.js";
-import { countFactsBySubArtifact, factsByModuleTotal, factsBySubArtifactGrouped, severityMixCounts, severityMixByModule } from "./data.js";
+import { severityMixCounts, severityMixByModule } from "./data.js";
 import { renderFactsBar, renderFactsSunburst, renderFactsTreemap, renderSeverityStackedBar, renderSeverityDoughnut, renderCategoryDonut } from "./charts.js";
 import { categoricalColorMap } from "./theme.js";
 
@@ -35,7 +35,11 @@ function scanStatHeader(meta) {
 /** Dashboard view (Planning.md §12.2 / UI.md §4 v2.1): leads with KPIs +
  * summary charts only. All meta-prose (disclosure, footprint log, elevation
  * notes) lives in the Scan Integrity view instead — see scan-integrity.js. */
-export function renderDashboard(container, { modules, factsByModule, facts, scanMetadata, totalFacts, subArtifactCount, footprintCount, elevationCount }) {
+export function renderDashboard(container, { scanMetadata, summary, footprintCount, elevationCount }) {
+  // Every number here comes from the shell island's precomputed per-sub-artifact counts
+  // (data.js's summarizeIndex), never from walking facts — that is what lets the Dashboard paint
+  // before any module's facts island has been decoded.
+  const { totalFacts, subArtifactCount, factsCounts, moduleTotals, subArtifactRows, severityCounts, severityByModule } = summary;
   container.appendChild(el("h1", { class: "text-[24px] font-semibold text-text-primary mb-1" }, "Dashboard"));
   container.appendChild(
     el(
@@ -56,9 +60,6 @@ export function renderDashboard(container, { modules, factsByModule, facts, scan
     ])
   );
 
-  const factsCounts = countFactsBySubArtifact(facts);
-  const moduleTotals = factsByModuleTotal(facts, modules);
-  const subArtifactRows = factsBySubArtifactGrouped(facts, modules, factsByModule);
   // UI.md §8 v2.3 categorical color rule: one label -> color map, built from
   // the module-grouped (canonical) order, shared by every structure so a
   // sub-artifact's color never changes when the ⋮ menu switches structure.
@@ -91,8 +92,6 @@ export function renderDashboard(container, { modules, factsByModule, facts, scan
           },
         });
 
-  const severityCounts = severityMixCounts(facts);
-  const severityByModule = severityMixByModule(facts, modules);
   const severityCard =
     totalFacts === 0
       ? emptyChartCard("Severity mix", "No facts collected this scan — nothing to score yet.")
@@ -158,7 +157,7 @@ function renderModuleSummaryCharts(container, { module, subArtifacts }) {
   // insertion order — NOT `subArtifactRows`, which is sorted by count for
   // the bar chart's display ranking. The global Dashboard's facts chart
   // (renderDashboard, above) also derives its colorMap from insertion order
-  // via factsBySubArtifactGrouped, so a sub-artifact keeps the same color
+  // via the shell island's own module-grouped order, so a sub-artifact keeps the same color
   // whether it's showing in the global Dashboard, the Modules overview, or
   // this module's own dashboard — not just across one chart's ⋮ structures.
   const factsColorMap = categoricalColorMap([...subArtifacts.keys()]);

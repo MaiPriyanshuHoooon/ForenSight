@@ -53,7 +53,10 @@ function sectionDivider() {
   return el("hr", { class: "border-t border-border-rest mx-3 my-1" });
 }
 
-export function renderSidebar(container, { modules, factsByModule }) {
+/** `viewIndex` is module -> sub-artifact -> `{count, …}`, the precomputed breakdown from the shell
+ * island (docs/report-data-contract.md). The sidebar only ever needed names and counts, so it is
+ * built before a single facts island is decoded. */
+export function renderSidebar(container, { modules, viewIndex }) {
   container.classList.add("flex", "flex-col", "overflow-hidden");
 
   const nav = el("nav", { class: "flex-1 overflow-y-auto py-3 space-y-1 min-h-0", "aria-label": "Report sections" });
@@ -160,7 +163,7 @@ export function renderSidebar(container, { modules, factsByModule }) {
   const childLinks = [];
 
   modules.forEach((mod) => {
-    const subArtifacts = [...(factsByModule.get(mod.Id)?.keys() ?? [])];
+    const subArtifacts = [...(viewIndex.get(mod.Id)?.keys() ?? [])];
     if (subArtifacts.length === 0) return;
     const moduleSlug = slug(mod.Id);
     const parentId = `module-${moduleSlug}`;
@@ -189,7 +192,7 @@ export function renderSidebar(container, { modules, factsByModule }) {
     const countBadge = el(
       "span",
       { class: "nav-label ml-auto shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-bg-tertiary text-text-muted" },
-      String(subArtifacts.reduce((n, s) => n + (factsByModule.get(mod.Id).get(s)?.length ?? 0), 0))
+      String(subArtifacts.reduce((n, s) => n + (viewIndex.get(mod.Id).get(s)?.count ?? 0), 0))
     );
 
     // v2.4 whole-row click (UI.md §4/§5 item 5): this `<a>` IS the row's
@@ -223,7 +226,7 @@ export function renderSidebar(container, { modules, factsByModule }) {
     parentEntries.push({ row: parentRow, chevronBtn, targetId: parentId });
 
     subArtifacts.forEach((sub) => {
-      const facts = factsByModule.get(mod.Id).get(sub);
+      const count = viewIndex.get(mod.Id).get(sub)?.count ?? 0;
       const childId = `sub-${moduleSlug}-${slug(sub)}`;
       const childLink = el(
         "a",
@@ -232,7 +235,7 @@ export function renderSidebar(container, { modules, factsByModule }) {
           class: `nav-child-link flex items-center gap-2 pl-8 pr-3 py-1.5 rounded-lg transition-colors duration-200 min-w-0 ${NAV_CHILD_TEXT}`,
           dataset: { role: "view-link", view: childId, parent: parentId },
         },
-        [el("span", { class: "nav-label truncate flex-1 min-w-0" }, sub), el("span", { class: "nav-label text-[10px] text-text-muted shrink-0" }, String(facts.length))]
+        [el("span", { class: "nav-label truncate flex-1 min-w-0" }, sub), el("span", { class: "nav-label text-[10px] text-text-muted shrink-0" }, String(count))]
       );
       childLinks.push(childLink);
       childList.appendChild(childLink);

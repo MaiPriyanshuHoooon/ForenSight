@@ -13,11 +13,24 @@
 <script id="forensight-data" type="application/json">__FORENSIGHT_DATA_JSON__</script>
 ```
 
-The generator does a **plain string replace** of the literal token `__FORENSIGHT_DATA_JSON__`
-with the payload, **gzip-compressed and base64-encoded**:
+The generator does a **plain string replace** of the literal token `__FORENSIGHT_DATA_JSON__` --
+still exactly one textual substitution point, but what it expands to is now **several islands**:
+the shell, then one facts island per module.
+
+```html
+<script id="forensight-data" type="application/json">{gzip+base64 ReportShell}</script>
+<script id="forensight-data-m0" type="application/json">{gzip+base64 Fact[] for module 0}</script>
+<script id="forensight-data-m1" type="application/json">{gzip+base64 Fact[] for module 1}</script>
+```
+
+The injected text opens and closes those extra tags itself; the template's own trailing
+`</script>` closes the last one. Every `<` in the injected text is the generator's own -- **no data
+value can contribute one**, see below.
+
+Each island is compressed and encoded the same way:
 
 ```
-JsonSerializer.SerializeToUtf8Bytes(payload, default encoder)
+JsonSerializer.SerializeToUtf8Bytes(value, default encoder)
   -> GZipStream(CompressionLevel.Optimal)
   -> Convert.ToBase64String
 ```
@@ -27,39 +40,68 @@ containing literal `</script>` cannot break out of the tag -- **do not switch to
 `JavaScriptEncoder.UnsafeRelaxedJsonEscaping`** for this call site. The base64 wrapper is a
 *second, stronger* belt on the same guarantee, not a replacement for it: base64's alphabet is
 `[A-Za-z0-9+/=]`, so `<`, `>`, `&`, `'` and `"` are **structurally impossible** in the injected
-text rather than merely escaped by an encoder someone could later swap out.
+text rather than merely escaped by an encoder someone could later swap out. This holds island by
+island, and a test asserts it against `report.html`'s raw bytes for every one of them.
 
-**Why compressed.** The browser cannot paint anything until it has read and `JSON.parse`d the
-*entire* island, so the island's size is the report's time-to-first-paint. Measured on a real
-macOS Lab Mode report: a 96,860,877-byte island became 11,923,929 bytes gzipped and 15,898,572
-base64 -- a 6.09x reduction (`CompressionLevel.SmallestSize` gave 15,552,360 in 2,658 ms against
-Optimal's 945 ms: 2.2% smaller for 2.8x the time, so Optimal wins).
+**Why compressed.** The browser cannot paint anything until it has read and `JSON.parse`d an
+island, so island size is the report's time-to-first-paint. Measured on a real macOS Lab Mode
+report: a 96,860,877-byte island became 11,923,929 bytes gzipped and 15,898,572 base64 -- a 6.09x
+reduction (`CompressionLevel.SmallestSize` gave 15,552,360 in 2,658 ms against Optimal's 945 ms:
+2.2% smaller for 2.8x the time, so Optimal wins).
 
-The frontend reads it via `document.getElementById('forensight-data').textContent` and decodes it
-with **built-in Web APIs only** -- `atob` -> `Blob` -> `DecompressionStream('gzip')` ->
-`Response.text()` -> `JSON.parse` (`readInjectedData()` in `data.js`). All four are local,
-`file://`-safe and involve no network; do not introduce a decompression library. `readInjectedData()`
-is therefore **async** and returns a memoized promise -- every caller must `await` it. Never
-`innerHTML`, never a global `window.__DATA__` variable (keeps exactly one seam, and survives the
-file being viewed source-only).
+**Why split per module.** Compression makes the payload smaller; it does not stop the browser
+having to parse *all* of it before painting *any* of it. Splitting does: the shell island carries
+only what the Dashboard, the sidebar and the view skeleton need, and a module's facts are decoded
+the first time one of its views is opened. Measured on a real macOS Live report (9,756 facts):
+the shell island is 17,888 base64 bytes against 264,144 for the four module islands, and the
+Dashboard paints 26-38 ms after navigation start.
+
+The frontend reads each island via `document.getElementById(id).textContent` and decodes it with
+**built-in Web APIs only** -- `atob` -> `Blob` -> `DecompressionStream('gzip')` ->
+`Response.text()` -> `JSON.parse` (`data.js`). All four are local, `file://`-safe and involve no
+network; do not introduce a decompression library. `readInjectedData()` (the shell) and
+`readModuleFacts(moduleId)` (one module) are therefore **async** and each returns a memoized
+promise -- every caller must `await` it. Never `innerHTML`, never a global `window.__DATA__`
+variable (keeps exactly one seam, and survives the file being viewed source-only).
+
+**A module island that fails to decode must be reported, never rendered as nothing.** An empty
+view is a legitimate forensic result -- a module that collected nothing -- so a silently blank one
+is indistinguishable from a broken read. `lazy-views.js` renders an explicit "this section could
+not be loaded / is NOT empty" card instead. Only the *shell* island is allowed to degrade quietly,
+into the template-preview state below.
 
 **Un-injected template state:** if the token is still literally present (build/preview opened
-without a generator pass) or the content fails to decode/`JSON.parse`, the report renders a clear
-"Template preview -- no data injected" state instead of a blank or broken page. The token is not
-valid base64, so it fails at `atob` and lands in the same `try/catch` a corrupt payload would;
+without a generator pass) or the shell content fails to decode/`JSON.parse`, the report renders a
+clear "Template preview -- no data injected" state instead of a blank or broken page. The token is
+not valid base64, so it fails at `atob` and lands in the same `try/catch` a corrupt payload would;
 so does a browser with no `DecompressionStream`, which needs no separate fallback path. This is
 the contract's own self-test -- open `dist/template.html` straight from a `vite build` and you
 should see that state, not a JS exception.
 
 ## Root shape
 
+The shell island (`#forensight-data`):
+
 ```jsonc
 {
-  "ScanMetadata": { /* see below */ },
-  "Facts": [ /* Fact[], see below */ ],
-  "FootprintEntries": [ /* FootprintEntry[], see below */ ]
+  "ScanMetadata": { /* see below, including SubArtifactStats */ },
+  "FootprintEntries": [ /* FootprintEntry[], see below */ ],
+  "Truncations": [ /* FactTruncation[] — Gateway #19, usually absent/empty */ ],
+  "ModuleIslands": [ { "ModuleId": "macos.artifacts", "ElementId": "forensight-data-m0" } ]
 }
 ```
+
+**There is no `Facts` array here.** `ModuleIslands` is the manifest: one entry per module that
+produced facts, in collection order, naming the script element carrying that module's facts. Each
+of those islands decodes to a plain `Fact[]` -- nothing else, no wrapper object:
+
+```jsonc
+[ { "ModuleId": "...", "SubArtifact": "...", "Classification": "...", "Fields": {}, "Severity": null } ]
+```
+
+A module that ran and collected nothing has **no island at all** -- it appears in
+`ScanMetadata.ModulesRun` and not in `ModuleIslands`. That is an empty fact list, not an error;
+`readModuleFacts` resolves to `[]` for it without complaint.
 
 All property names are **PascalCase**, matching `System.Text.Json`'s default naming policy
 (`null` -- i.e. unmodified C# member names), the same convention already used by
@@ -85,6 +127,7 @@ used for this payload -- the frontend parser assumes PascalCase throughout.
 | `Settings` | `ScanSetting[]` | **A11 scan-settings table**, see below. |
 | `FactsFileSha256` | `string \| null` | Lowercase-hex SHA-256 of the `facts.json` written beside this report, computed from the **bytes actually persisted**, after the write and before the report is generated — never from the in-memory fact list, which would attest to something that was never on disk. `null` only when the file could not be hashed, which is disclosed in the footprint log; the frontend then states the absence rather than omitting the provenance line silently. |
 | `FactsFileFactCount` | `number` (int64) | Number of facts in that `facts.json` — the **complete, untrimmed** count, taken before the Gateway #19 report volume budget is applied, so it is normally larger than `Facts.length` in this payload. `facts.json` is **JSON Lines** — one compact `Fact` object per line, no enclosing array — so this number is also its line count (`wc -l`), and any line-based or streaming tool can read the complete record without loading a 1.18 GB file whole. |
+| `SubArtifactStats` | `SubArtifactStat[]` | **Precomputed per (module, sub-artifact) counts** — the narrow carve-out to the "no aggregate counts" rule below. See its own section. |
 | `FootprintEntryTotalCount` | `number` (int64) | Number of entries in the `footprint.json` written beside this report — the **complete, untrimmed** count, taken before `FootprintBudget` is applied, so it is normally larger than `FootprintEntries.length` in this payload. `scan-integrity.js` renders THIS number in the honest-footprint disclosure, never the length of the trimmed array. `0` only on a payload written by a generator predating the field. |
 
 **Why these two exist.** The printed exhibit defaults to a SUMMARY (see `print-modes.js`): printing
@@ -97,6 +140,29 @@ fields are what make that citation checkable; do not render a summary exhibit wi
 **Elapsed time is deliberately NOT a field.** It is `ScanEndUtc - ScanStartUtc`, computed by the
 frontend (`dom.js`'s `fmtDuration`). Do not add a redundant stored duration -- two representations
 of the same measurement can disagree.
+
+### `SubArtifactStat` (inside `ScanMetadata.SubArtifactStats`)
+
+```jsonc
+{ "ModuleId": "macos.artifacts", "SubArtifact": "App Usage", "Count": 5000,
+  "Low": 5000, "Medium": 0, "High": 0, "Critical": 0, "HasMatchKind": false }
+```
+
+One entry per (module, sub-artifact) that produced facts, in **collection order** — modules in
+first-seen order, sub-artifacts in first-seen order within a module. That is the order the sidebar
+and every chart narrate in; it is not sorted.
+
+Filled in by `ReportGenerator.WriteAsync` from the facts it is actually shipping, **never by a
+caller**, so it can never describe a different fact set than the module islands do. The four tier
+counts sum to `Count` and resolve severity **exactly** the way `theme.js`'s `severityTier` does,
+Classification fallback included (`Severity` when present; otherwise `ThreatAnomaly` -> High,
+`SystemContextMetric` -> Low) — `CriticalFde`/`CriticalIoc` both land in `Critical`, never a fifth
+tier.
+
+`HasMatchKind` is true when any fact in that sub-artifact carries a `matchKind` field. It is a
+property of the **data**, not a display rule: `main.js`'s document-hit reshape moves match records
+between modules, so it needs to know which islands to decode together, and this lets it do so
+without hardcoding an analyzer module list.
 
 ### `ScanSetting` (inside `ScanMetadata.Settings`)
 
@@ -127,7 +193,9 @@ non-null strings.
   is likewise excluded -- it is a tool-media path, already disclosed once in the footprint log, not
   a collection setting.
 
-### `Facts[]` -- mirrors `Fact.cs` exactly
+### `Fact` (the module islands' element type) -- mirrors `Fact.cs` exactly
+
+Each `#forensight-data-mN` island is a bare array of these, all sharing that island's `ModuleId`.
 
 ```jsonc
 {
@@ -199,8 +267,22 @@ UI states how many side effects the scan caused.
 - No severity tier invented client-side beyond the `Severity` -> Classification fallback chain
   documented above -- a fact with no `Severity` and `Classification: "SystemContextMetric"` is
   never promoted to Medium/High/Critical by any frontend heuristic.
-- No aggregate counts (facts-per-module, footprint-per-kind, etc.) -- the frontend computes
-  every chart/table grouping from the raw `Facts`/`FootprintEntries` arrays. Keeps the contract
-  small and the backend from having to keep two representations in sync.
+- No aggregate counts **beyond `ScanMetadata.SubArtifactStats`** -- the frontend still computes
+  every other chart/table grouping from the real facts. Keeps the contract small and the backend
+  from having to keep two representations in sync.
+
+  **The carve-out, and why it is exactly this narrow.** Per-module islands only buy a fast first
+  paint if the Dashboard and the sidebar can render without decoding any of them — and both are
+  built from per-sub-artifact counts and a severity mix, which previously meant walking every
+  fact. Those numbers, and only those, are now precomputed. The rule's original reasoning (don't
+  keep two representations that can disagree) is honoured by construction rather than waived:
+  `SubArtifactStats` is derived inside `ReportGenerator.WriteAsync` from the very list it is about
+  to split into islands, so there is no second source to drift from, and its tier resolution is
+  specified above to match `theme.js` exactly.
+
+  **Footprint-by-kind is deliberately NOT precomputed**, though it sits in the same family. The
+  whole (budgeted) `FootprintEntries` array already rides in the shell island, so the frontend can
+  tally it without touching a module island — precomputing it would add a second representation
+  for no first-paint gain, which is the thing this rule exists to prevent.
 - No pre-formatted display strings (no `"3 facts"`, no localized dates) -- raw ISO timestamps
   and raw counts only; formatting is a frontend concern.

@@ -13,7 +13,7 @@ import { print, estimateCompletePageCount } from "./print-modes.js";
  * raw payload). Glass panel, same floating-menu mechanics as the chart ⋮
  * menus (menu.js) — keyboard-operable (button + role="menu"/"menuitem",
  * Escape/outside-click to close, focus returns to the trigger). */
-function exportDropdown({ payload, facts, scanMetadata, flushAllViews }) {
+function exportDropdown({ loadPayload, factCount, scanMetadata, flushAllViews }) {
   const menuId = "export-menu";
   const btn = el(
     "button",
@@ -50,7 +50,7 @@ function exportDropdown({ payload, facts, scanMetadata, flushAllViews }) {
   const printCtx = { flushAllViews, scanMetadata };
   // The page estimate is shown BEFORE the operator commits, not discovered at the printer. A full
   // sweep runs to four figures of pages, which is exactly why this is not the default.
-  const completePages = estimateCompletePageCount(facts);
+  const completePages = estimateCompletePageCount(factCount);
 
   const panel = el("div", { id: menuId, class: "kebab-panel", role: "menu", "aria-label": "Export report", hidden: true }, [
     el("div", { class: "kebab-section-label" }, "Print / PDF"),
@@ -58,8 +58,10 @@ function exportDropdown({ payload, facts, scanMetadata, flushAllViews }) {
     item("This view only", () => print("current", printCtx), "What is on screen, with its filter stated"),
     item("Complete record", () => print("complete", printCtx), `Every row — roughly ${completePages.toLocaleString()} pages`),
     el("div", { class: "kebab-section-label" }, "Data"),
-    item("CSV (facts, masked)", () => exportCsv(facts, scanMetadata)),
-    item("JSON (raw payload)", () => exportJson(payload, scanMetadata)),
+    // Async: facts now live in one gzip island per module, decoded on demand. An export is a
+    // click, so it can afford to await them; the Dashboard could not, which is the whole point.
+    item("CSV (facts, masked)", async () => exportCsv((await loadPayload()).Facts, scanMetadata)),
+    item("JSON (raw payload)", async () => exportJson(await loadPayload(), scanMetadata)),
   ]);
 
   const root = el("div", { class: "kebab no-print" }, [btn, panel]);
@@ -72,7 +74,7 @@ function exportDropdown({ payload, facts, scanMetadata, flushAllViews }) {
  * scan metadata summary + the Export dropdown. Static chrome — glass/blur
  * allowed per §3, but no hover-glow lift on the bar itself (that's reserved
  * for cards/widgets per §5, not chrome). */
-export function renderTopbar(container, { scanMetadata, payload, facts, flushAllViews }) {
+export function renderTopbar(container, { scanMetadata, loadPayload, factCount, flushAllViews }) {
   const meta = scanMetadata ?? {};
 
   // v2.5.1: brand dialed back from v2.5's 48px to 42px, and the tagline no
@@ -101,7 +103,7 @@ export function renderTopbar(container, { scanMetadata, payload, facts, flushAll
         el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Host"), el("span", { class: "mono text-text-primary" }, meta.HostOs ?? "—")]),
         el("span", { class: "flex items-baseline gap-1.5" }, [el("span", { class: "text-text-muted" }, "Scan"), el("span", { class: "mono text-text-primary" }, fmtDateTimeUtc(meta.ScanStartUtc))]),
       ]),
-      exportDropdown({ payload, facts, scanMetadata: meta, flushAllViews }),
+      exportDropdown({ loadPayload, factCount, scanMetadata: meta, flushAllViews }),
     ]),
   ]);
 

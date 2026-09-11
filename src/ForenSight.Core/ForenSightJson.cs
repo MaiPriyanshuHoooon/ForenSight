@@ -22,6 +22,8 @@ namespace ForenSight.Core;
 [JsonSerializable(typeof(FactTruncation))]
 [JsonSerializable(typeof(List<FactTruncation>))]
 [JsonSerializable(typeof(ReportPayload))]
+// Boot island: the report shell, emitted separately from the per-module facts islands.
+[JsonSerializable(typeof(ReportShell))]
 public partial class ForenSightJsonContext : JsonSerializerContext
 {
 }

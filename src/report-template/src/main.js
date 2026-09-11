@@ -1,6 +1,6 @@
 import "./style.css";
 import { el, clear, slug } from "./modules/dom.js";
-import { readInjectedData, groupFacts, resolveModules } from "./modules/data.js";
+import { readInjectedData, readModuleFacts, moduleFactsNow, groupFacts, resolveModules, indexFromStats, indexFromFacts, summarizeIndex } from "./modules/data.js";
 import { renderTopbar } from "./modules/topbar.js";
 import { renderSidebar } from "./modules/sidebar.js";
 import { renderDashboard, renderModuleDashboard } from "./modules/dashboard.js";
@@ -51,6 +51,24 @@ function renderTemplatePreviewState(root) {
   );
 }
 
+/** A report that has data and could not render it must say exactly that, loudly. The preview
+ * state above is not a substitute: it states there is no data, which on a real report is false. */
+function renderFatalState(root, error) {
+  clear(root);
+  root.appendChild(
+    el("div", { class: "min-h-screen flex items-center justify-center p-6" }, [
+      el("div", { class: "glass-card max-w-xl w-full p-8 space-y-4" }, [
+        el("h1", { class: "text-[18px] font-semibold text-high-rose" }, "This report could not be rendered"),
+        el("p", { class: "text-[13px] text-text-secondary leading-relaxed" },
+          "The scan data is present in this file but the report failed to build from it, so nothing " +
+          "below can be read as a finding — not even an absence of one. The complete, untrimmed record " +
+          "is in facts.json beside this report."),
+        el("p", { class: "mono text-[12px] text-text-muted break-all" }, String(error?.message ?? error)),
+      ]),
+    ])
+  );
+}
+
 /** Creates one hidden `<section class="view">` per view — Dashboard (Level 1), one per parent
  * module's dashboard (Level 2), one per sub-artifact (Level 3), Critical Hits, Filter Search, and
  * Scan Integrity — in exactly sidebar order (print relies on this DOM order to render every view
@@ -65,9 +83,16 @@ function renderTemplatePreviewState(root) {
  * page could even paint — long enough for the browser to offer to kill the tab. `lazyViews`
  * builds a view's content the first time it's actually navigated to (see initRouter below) and
  * fills the rest in during idle time, with `beforeprint` as the escape hatch that guarantees
- * every view is complete for a printed exhibit even if the operator never opened it on screen. */
-function buildViews(contentPane, lazyViews, { modules, factsByModule, facts, footprintEntries, scanMetadata, truncations, totalFacts, subArtifactCount, footprintCount, elevationCount }) {
+ * every view is complete for a printed exhibit even if the operator never opened it on screen.
+ *
+ * The section list itself comes from `viewIndex` — the shell island's precomputed per-sub-artifact
+ * counts — so the whole skeleton exists before a single facts island is decoded. Each registration
+ * declares which modules' islands it needs (`whenModules`); lazyViews awaits those before running
+ * the builder, and says so on screen if one will not decode. */
+function buildViews(contentPane, lazyViews, { modules, viewIndex, subArtifactsOf, readAllFacts, whenModules, footprintEntries, scanMetadata, truncations, summary, footprintCount, elevationCount }) {
   const viewIds = new Set(["dashboard", "modules-overview", "critical-hits", "malware-detection", "filter-search", "scan-integrity"]);
+  // Every cross-module view reads the whole exhibit, so it waits on every island.
+  const whenAll = whenModules(modules.map((m) => m.Id));
 
   const dashboardView = el("section", { id: "view-dashboard", class: "view" });
   contentPane.appendChild(dashboardView);
@@ -77,22 +102,29 @@ function buildViews(contentPane, lazyViews, { modules, factsByModule, facts, foo
   // ahead of the per-module dashboards it summarizes.
   const modulesOverviewView = el("section", { id: "view-modules-overview", class: "view" });
   contentPane.appendChild(modulesOverviewView);
-  lazyViews.register("modules-overview", () => renderModulesOverview(modulesOverviewView, { modules, factsByModule }));
+  lazyViews.register(
+    "modules-overview",
+    // Filtered to modules that produced facts: `subArtifactsOf` returns an empty Map for one that
+    // did not, and an empty Map is truthy — which would give a module with nothing a tile of its own.
+    () => renderModulesOverview(modulesOverviewView, { modules, factsByModule: new Map(modules.filter((m) => viewIndex.has(m.Id)).map((m) => [m.Id, subArtifactsOf(m.Id)])) }),
+    whenAll
+  );
 
   modules.forEach((mod) => {
-    const subArtifacts = factsByModule.get(mod.Id);
+    const subArtifacts = viewIndex.get(mod.Id);
     if (!subArtifacts) return;
     const moduleSlug = slug(mod.Id);
+    const whenMine = whenModules([mod.Id]);
 
     // Level 2 — module dashboard, aggregating all of this module's sub-artifacts.
     const moduleViewId = `module-${moduleSlug}`;
     viewIds.add(moduleViewId);
     const moduleSection = el("section", { id: `view-${moduleViewId}`, class: "view" });
     contentPane.appendChild(moduleSection);
-    lazyViews.register(moduleViewId, () => renderModuleDashboard(moduleSection, { module: mod, subArtifacts }));
+    lazyViews.register(moduleViewId, () => renderModuleDashboard(moduleSection, { module: mod, subArtifacts: subArtifactsOf(mod.Id) }), whenMine);
 
     // Level 3 — one view per sub-artifact. This is where the DOM cost actually lives.
-    for (const [sub, list] of subArtifacts.entries()) {
+    for (const sub of subArtifacts.keys()) {
       const viewId = `sub-${moduleSlug}-${slug(sub)}`;
       viewIds.add(viewId);
       const section = el("section", { id: `view-${viewId}`, class: "view" });
@@ -100,16 +132,21 @@ function buildViews(contentPane, lazyViews, { modules, factsByModule, facts, foo
       // The RAM Capture Manifest is one structured record (fixed fields), not a bag of
       // same-schema facts, so it gets a dedicated detail card instead of the generic
       // column-table view. Every other sub-artifact goes through the generic renderer.
-      lazyViews.register(viewId, () =>
-        isRamManifestSubArtifact(mod.Id, sub)
-          ? renderRamManifestView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list })
-          : renderSubModuleView(section, {
-              moduleName: mod.DisplayName,
-              subArtifact: sub,
-              facts: list,
-              // Gateway #19: present only when the report's volume budget trimmed THIS table.
-              truncation: truncations.find((t) => t.ModuleId === mod.Id && t.SubArtifact === sub) ?? null,
-            })
+      lazyViews.register(
+        viewId,
+        () => {
+          const list = subArtifactsOf(mod.Id).get(sub) ?? [];
+          return isRamManifestSubArtifact(mod.Id, sub)
+            ? renderRamManifestView(section, { moduleName: mod.DisplayName, subArtifact: sub, facts: list })
+            : renderSubModuleView(section, {
+                moduleName: mod.DisplayName,
+                subArtifact: sub,
+                facts: list,
+                // Gateway #19: present only when the report's volume budget trimmed THIS table.
+                truncation: truncations.find((t) => t.ModuleId === mod.Id && t.SubArtifact === sub) ?? null,
+              });
+        },
+        whenMine
       );
     }
   });
@@ -119,25 +156,26 @@ function buildViews(contentPane, lazyViews, { modules, factsByModule, facts, foo
   // Filter Search in both sidebar and print order.
   const criticalHitsView = el("section", { id: "view-critical-hits", class: "view" });
   contentPane.appendChild(criticalHitsView);
-  lazyViews.register("critical-hits", () => renderCriticalHits(criticalHitsView, { facts }));
+  lazyViews.register("critical-hits", () => renderCriticalHits(criticalHitsView, { facts: readAllFacts() }), whenAll);
 
   // Malware Detection — the pipeline's own view. Its findings are collected by File Types and the
   // keyword/hash analyzer and stay filed under both; this view gathers them so "did you find
   // malware?" has one place to look instead of three.
   const malwareView = el("section", { id: "view-malware-detection", class: "view" });
   contentPane.appendChild(malwareView);
-  lazyViews.register("malware-detection", () => renderMalwareDetection(malwareView, { facts, footprintEntries }));
+  lazyViews.register("malware-detection", () => renderMalwareDetection(malwareView, { facts: readAllFacts(), footprintEntries }), whenAll);
 
   // Global Filter Search, a top-level view (like Scan Integrity).
   const filterSearchView = el("section", { id: "view-filter-search", class: "view" });
   contentPane.appendChild(filterSearchView);
-  lazyViews.register("filter-search", () => renderFilterSearch(filterSearchView, { facts, modules }));
+  lazyViews.register("filter-search", () => renderFilterSearch(filterSearchView, { facts: readAllFacts(), modules }), whenAll);
 
   const integrityView = el("section", { id: "view-scan-integrity", class: "view" });
   contentPane.appendChild(integrityView);
+  // No island needed: the footprint log rides in the shell island beside the metadata.
   lazyViews.register("scan-integrity", () => renderScanIntegrity(integrityView, { scanMetadata, footprintEntries }));
 
-  renderDashboard(dashboardView, { modules, factsByModule, facts, scanMetadata, totalFacts, subArtifactCount, footprintCount, elevationCount });
+  renderDashboard(dashboardView, { scanMetadata, summary, footprintCount, elevationCount });
 
   // All views start hidden; the router (below) unhides exactly one. Class-
   // based, not the `hidden` attribute — see router.js's apply() for why.
@@ -213,23 +251,86 @@ function splitDocumentViews(facts, factsByModule) {
   if (contentSubs.size === 0) factsByModule.delete(CONTENT_MODULE_ID);
 }
 
-function renderReport(root, payload) {
+/** Module ids whose islands must be decoded TOGETHER, because splitDocumentViews moves findings
+ * between them: the document module plus every module carrying match records. `HasMatchKind` is a
+ * property of the data the generator stamped, not a hardcoded analyzer list — a new analyzer joins
+ * the pair for free. Empty when the document module did not run, which is every Live Triage scan. */
+function splitPairIds(stats) {
+  if (!stats.some((s) => s.ModuleId === CONTENT_MODULE_ID)) return [];
+  const ids = new Set([CONTENT_MODULE_ID]);
+  for (const s of stats) if (s.HasMatchKind) ids.add(s.ModuleId);
+  return [...ids];
+}
+
+async function renderReport(root, shell) {
   clear(root);
-  const facts = Array.isArray(payload.Facts) ? payload.Facts : [];
-  const footprintEntries = Array.isArray(payload.FootprintEntries) ? payload.FootprintEntries : [];
-  const scanMetadata = payload.ScanMetadata ?? {};
+  const footprintEntries = Array.isArray(shell.FootprintEntries) ? shell.FootprintEntries : [];
+  const scanMetadata = shell.ScanMetadata ?? {};
   // Gateway #19: one entry per sub-artifact the report's volume budget trimmed. Absent on any scan
   // small enough not to hit the cap, which is the common case.
-  const truncations = Array.isArray(payload.Truncations) ? payload.Truncations : [];
+  const truncations = Array.isArray(shell.Truncations) ? shell.Truncations : [];
+  const stats = Array.isArray(scanMetadata.SubArtifactStats) ? scanMetadata.SubArtifactStats : [];
 
-  const factsByModule = groupFacts(facts);
-  splitDocumentViews(facts, factsByModule);
-  const modules = resolveModules(scanMetadata, factsByModule);
-  const subArtifactCount = [...factsByModule.values()].reduce((n, m) => n + m.size, 0);
+  // The document reshape runs over exactly the modules that need each other, and nothing else —
+  // the other islands stay untouched until a view asks for them. It runs HERE rather than on first
+  // open (docs/PLAN-REPORT-SCALE.md Phase 2) because it changes which sub-artifacts exist, and the
+  // sidebar, the view sections and the Dashboard's breakdown are all built from that; deferring it
+  // would mean a sidebar that silently rewrites itself the first time one of these modules is
+  // opened, which is worse than the boot cost it saves.
+  const pairIds = splitPairIds(stats);
+  const splitGroups = new Map();
+  if (pairIds.length > 0) {
+    try {
+      const pairFacts = (await Promise.all(pairIds.map(readModuleFacts))).flat();
+      const grouped = groupFacts(pairFacts);
+      splitDocumentViews(pairFacts, grouped);
+      for (const id of pairIds) splitGroups.set(id, grouped.get(id) ?? new Map());
+    } catch {
+      // One unreadable island must not cost the whole report. Without the reshape those modules
+      // keep their collected sub-artifacts, which is the honest un-regrouped shape; opening either
+      // one then hits the same rejected island and says so on screen (lazy-views.js).
+      splitGroups.clear();
+    }
+  }
+
+  const rawIndex = indexFromStats(stats);
+  const viewIndex = new Map();
+  for (const [moduleId, subs] of rawIndex) viewIndex.set(moduleId, splitGroups.has(moduleId) ? indexFromFacts(splitGroups.get(moduleId)) : subs);
+  for (const [moduleId, subs] of viewIndex) if (subs.size === 0) viewIndex.delete(moduleId);
+
+  const modules = resolveModules(scanMetadata, rawIndex);
+  const summary = summarizeIndex(rawIndex, viewIndex, modules);
   const elevationCount = footprintEntries.filter((e) => e.Kind === "Elevation").length;
 
+  // A module's facts, grouped sub-artifact -> Fact[], built once its island is resident. Callers
+  // are all lazy view builders, which lazyViews only runs after `whenModules` has resolved.
+  const grouping = new Map();
+  function subArtifactsOf(moduleId) {
+    if (splitGroups.has(moduleId)) return splitGroups.get(moduleId);
+    let subs = grouping.get(moduleId);
+    if (!subs) {
+      subs = groupFacts(moduleFactsNow(moduleId) ?? []).get(moduleId) ?? new Map();
+      grouping.set(moduleId, subs);
+    }
+    return subs;
+  }
+  // Every fact in the exhibit, in island order — what `payload.Facts` used to be. Deliberately the
+  // RAW arrays, pre-split: the cross-module views and the exports have always read every fact as
+  // collected, not the display regrouping.
+  let allFacts;
+  const readAllFacts = () => (allFacts ??= modules.flatMap((m) => moduleFactsNow(m.Id) ?? []));
+  // A view's data dependency: `true` once every island it needs is resident (so a beforeprint
+  // flush can build it synchronously), otherwise the promise that makes them resident.
+  const whenModules = (ids) => () => (ids.every((id) => moduleFactsNow(id) !== undefined) ? true : Promise.all(ids.map(readModuleFacts)));
+  const loadPayload = async () => ({
+    ScanMetadata: scanMetadata,
+    Facts: (await Promise.all(modules.map((m) => readModuleFacts(m.Id)))).flat(),
+    FootprintEntries: footprintEntries,
+    Truncations: truncations,
+  });
+
   // §4 app shell: top app bar full-width, sidebar + content pane below it.
-  const shell = el("div", { class: "h-screen flex flex-col" });
+  const shellEl = el("div", { class: "h-screen flex flex-col" });
   const body = el("div", { id: "shell", class: "flex" });
   const sidebar = el("aside", { id: "sidebar", class: "glass-card" });
   // v2.5.1: top padding restored to HALF the original p-6/lg:p-8 (v2.5 had
@@ -240,31 +341,32 @@ function renderReport(root, payload) {
   const skipLink = el("a", { href: "#content-pane", class: "skip-link" }, "Skip to report content");
 
   root.appendChild(skipLink);
-  root.appendChild(shell);
+  root.appendChild(shellEl);
 
   // Created before the topbar because the Export menu's print modes need to be able to build any
   // still-unbuilt view; the topbar itself must still be appended to `shell` ahead of `body`.
   const lazyViews = createLazyViewBuilder();
 
-  renderTopbar(shell, { scanMetadata, payload, facts, flushAllViews: () => lazyViews.flushAll() });
+  renderTopbar(shellEl, { scanMetadata, loadPayload, factCount: summary.totalFacts, flushAllViews: () => lazyViews.flushAllAsync() });
   body.appendChild(sidebar);
   body.appendChild(contentPane);
-  shell.appendChild(body);
+  shellEl.appendChild(body);
 
   const viewIds = buildViews(contentPane, lazyViews, {
     modules,
-    factsByModule,
+    viewIndex,
+    subArtifactsOf,
+    readAllFacts,
+    whenModules,
     truncations,
-    facts,
     footprintEntries,
     scanMetadata,
-    totalFacts: facts.length,
-    subArtifactCount,
+    summary,
     footprintCount: footprintEntries.length,
     elevationCount,
   });
 
-  const { setActiveView } = renderSidebar(sidebar, { modules, factsByModule });
+  const { setActiveView } = renderSidebar(sidebar, { modules, viewIndex });
 
   // View-switching, not scroll anchors (§4): the router shows exactly one
   // `.view` and keeps the sidebar's active-link styling in sync. #hash deep
@@ -276,8 +378,8 @@ function renderReport(root, payload) {
 
   // Background fill: once the page has painted and the operator can already
   // interact with it, use idle time to build the views nobody has clicked
-  // into yet, so print (or just clicking around later) rarely has anything
-  // left to build on demand.
+  // into yet — and, now, to decode the islands they read — so print (or just
+  // clicking around later) rarely has anything left to build on demand.
   lazyViews.idleFill();
 
   // The print-completeness guarantee the eager build used to provide for
@@ -325,12 +427,18 @@ function setFavicon() {
 async function boot() {
   setFavicon();
   const root = document.getElementById("app");
-  const payload = await readInjectedData();
-  if (!payload) {
+  const shell = await readInjectedData();
+  if (!shell) {
     renderTemplatePreviewState(root);
     return;
   }
-  renderReport(root, payload);
+  try {
+    await renderReport(root, shell);
+  } catch (error) {
+    // Never the template-preview state here — that says "no data injected", which would be a lie
+    // about a report that has data and failed to render it.
+    renderFatalState(root, error);
+  }
 }
 
 document.addEventListener("DOMContentLoaded", boot);
