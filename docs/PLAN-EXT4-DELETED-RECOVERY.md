@@ -464,7 +464,19 @@ disclosed filtering behaviour).
 
 ---
 
-### Phase 4 — Column intelligence: plain-language labels for the report
+### Phase 4 — Column intelligence: plain-language labels for the report — ✅ DONE 2026-09-12
+
+> Built as specified, with the field list taken from what the artifact actually emits rather than the
+> plan's guess: all 14 varying fields are labelled (`inode`, `mode_octal`, `links_count`,
+> `path_confidence`, `path_note`, `path_exists_now`, `name_candidates`, `full_path`,
+> `deleted_time_utc`, `modified_utc`, `accessed_utc`, `changed_utc`, plus the shared `file_name` and
+> `size_bytes`). `recoverable`, `source` and `extents` needed none — they are constant or 100% empty
+> and the table drops them automatically. `path_confidence` WAS added: prettify yields the same
+> string, but relying on that left the column silently dependent on the key never being renamed.
+>
+> Verified by extracting the label map from the shipped `report.html` of a real-host run and
+> confirming each key resolves. **Not visually confirmed in a browser** — the report renders its
+> tables client-side from the injected JSON, so no `<th>` exists in the file to assert against.
 
 **Files touched**: `src/report-template/src/modules/field-labels.js` only (plus the manual Vite rebuild
 + `template.html` copy step CLAUDE.md documents — `cd src/report-template && npm run build && cp

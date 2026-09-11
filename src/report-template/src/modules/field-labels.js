@@ -42,6 +42,21 @@ const FIELD_LABELS = {
   noise_reason: "Why Hidden",
   change_types: "Change Types",
   record_count: "Records Merged",
+  // ext4 jbd2 deleted-file recovery. `full_path` and `deleted_time_utc` are the same concepts the
+  // $MFT tier above already labels as "File Path" and "Deleted" under different keys — labelled
+  // here too so the two deleted-file tiers read identically rather than one saying "Full Path".
+  full_path: "File Path",
+  deleted_time_utc: "Deleted",
+  inode: "Inode Number",
+  mode_octal: "Permissions (Octal)",
+  links_count: "Hard Links",
+  path_confidence: "Path Confidence",
+  path_note: "Recovery Note",
+  path_exists_now: "Path Exists Now",
+  name_candidates: "Possible Names",
+  modified_utc: "Modified",
+  accessed_utc: "Accessed",
+  changed_utc: "Record Changed",
 };
 
 /** Per-field value decoding. A bare true/false says nothing; Folder/File says what the row IS. */
