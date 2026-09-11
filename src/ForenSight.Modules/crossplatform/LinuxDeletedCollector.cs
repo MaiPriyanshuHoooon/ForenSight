@@ -12,17 +12,36 @@ namespace ForenSight.Modules.Crossplatform;
 /// inode-table blocks, so parsing the journal recovers deleted files' inode number, size, MACB
 /// timestamps (incl. deletion time <c>i_dtime</c>), and the extent cluster list (content recoverable
 /// while the blocks aren't yet overwritten). Directory blocks captured in the journal are scanned to
-/// re-link filenames where possible.
+/// re-link filenames where possible — both the live rec_len entry chain (<see cref="ParseDirBlock"/>)
+/// AND directory-block SLACK (<see cref="ParseDirBlockSlack"/>: a name+inode ext4's unlink spliced out
+/// of the chain by extending the PREVIOUS entry's rec_len over it, rather than zeroing it, so the freed
+/// bytes survive and are byte-scanned rather than trusted-by-stride). Because ext4 reuses inode numbers,
+/// a slack-carved name is corroborated against the recovered inode's own S_IFMT before it is trusted
+/// (<see cref="FileTypeCorroborates"/>); two or more surviving names for one inode are reported, never
+/// picked (<see cref="ResolveSlackCandidates"/>, <c>path_confidence=name_ambiguous</c>).
 ///
 /// RUNTIME-GATED (Linux only → empty set elsewhere, never throws) and ELEVATION-GATED (raw block-device
 /// access needs root). Raw reads bypass the FS layer → no atime mutation (§3). The byte-level parsers
 /// (<see cref="ParseSuperblock"/>, <see cref="ParseInode"/>, <see cref="ParseDirBlock"/>,
-/// <see cref="ParseDescriptorTags"/>) are pure and unit-tested; the block-device orchestration is
-/// Linux-only (no ext4 volume on the macOS/Windows dev hosts), same posture as the NTFS $MFT tier.
+/// <see cref="ParseDirBlockSlack"/>, <see cref="ParseDescriptorTags"/>) are pure and unit-tested; the
+/// block-device orchestration is Linux-only (no ext4 volume on the macOS/Windows dev hosts), same
+/// posture as the NTFS $MFT tier.
 ///
-/// ponytail scope (v1, disclosed): depth-0 (inline) + one-level extent index trees; standard 256-byte
-/// inodes; jbd2 v2/v3 tags. Deferred: htree directory hashing, legacy (non-extent) block maps, inline-data
-/// inodes, deep (&gt;1) extent index nesting — upgrade path when a real ext4 corpus demands it.
+/// ponytail scope (v2, disclosed): depth-0 (inline) + one-level extent index trees; standard 256-byte
+/// inodes; jbd2 v2/v3 tags. Directory-block slack carving (Phase 2, docs/PLAN-EXT4-DELETED-RECOVERY.md)
+/// lifts the htree ceiling for NAMING only — htree LEAF blocks are ordinary dirent blocks, byte-identical
+/// to a small directory's block. CONFIRMED ON A REAL HOST 2026-09-12 (docs/LINUX-VM-PROGRESS.md): 200 of 200
+/// files deleted from an htree-promoted directory recovered their exact filename, 0 wrong names, and 0 of
+/// 400 live controls in the same directory were named as deleted, so the scan reads htree LEAF blocks
+/// without fabricating a name out of an INDEX block's (hash, block) pairs (plan §3.4). PATHS for those same
+/// files remain out of reach and are reported name_only: ext4 stores '.' and '..' only in an htree
+/// directory's ROOT block, so a name carved from a LEAF block carries no self-reference identifying the
+/// directory that owned it (0 of 200 got a full path, by design, not by failure — see ComputePath's
+/// name_only note). Upgrade path: map the journaled block number back to a live directory's extents.
+/// Still deferred: legacy (non-extent) block maps, inline-data
+/// inodes, deep (&gt;1) extent index nesting, and htree ENUMERATION (this collector still names by
+/// inode-number lookup, never walks a directory in hash order) — upgrade path when a real ext4 corpus
+/// demands it.
 /// </summary>
 internal static class LinuxDeletedCollector
 {
@@ -136,9 +155,26 @@ internal static class LinuxDeletedCollector
 
         // child inode -> (name, parent dir inode); parent is null when the owning dir block's "." wasn't seen.
         var childLinks = new Dictionary<long, (string Name, long? Parent)>();
-        var dirParent = new Dictionary<long, long>();     // dir inode -> parent dir inode, from "." / ".." self-reference
+        // dir inode -> EVERY ".." self-reference sighting, with the transaction that wrote it. A history,
+        // not one value, for the same reason the leaf name needs one: ext4 reuses DIRECTORY inode numbers
+        // too, so "this dir's parent" is only true as of a given transaction (see ResolveDirectoryLinksAt).
+        var dirParentHistory = new Dictionary<long, List<(long Parent, uint Seq)>>();
         var deleted = new Dictionary<long, Ext4Inode>();  // inode → recovered deleted inode
+        // inode -> every DISTINCT candidate name seen for it (rec_len chain AND slack, neither trusted
+        // over the other), each with the file_type its dirent carried and the dir it was found in — the
+        // pool §3's inode-reuse corroboration resolves before a name is ever reported.
+        var slackCandidates = new Dictionary<long, List<NameSighting>>();
+        // jbd2 is a CIRCULAR log, and this walk visits blocks in PHYSICAL order, which interleaves old and
+        // new transactions arbitrarily. Every dictionary above therefore has to resolve by transaction
+        // sequence, not by arrival: first-wins kept whichever copy sat physically earlier in the ring.
+        // Measured cost of getting this wrong, on 5 inode-level ground truths: all 5 were named after the
+        // PREVIOUS tenant of their inode number (dpkg temp files) and reported at complete_live_matched
+        // confidence — five confidently wrong paths, which is worse than five blanks.
+        var childLinksSeq = new Dictionary<long, uint>();
+        var deletedSeq = new Dictionary<long, uint>();
         long rejectedSlots = 0;                           // dtime set, but structurally not an inode
+        long descriptors = 0, dataBlocksRead = 0;         // journal coverage — a starved walk is invisible without it
+        uint maxSeqSeen = 0;
 
         // Walk the journal. A descriptor block's tags each map to the NEXT journal data blocks in order.
         for (int j = 1; j < journalBlocks.Count && facts.Count < FactCap; j++)
@@ -151,9 +187,19 @@ internal static class LinuxDeletedCollector
                 continue;
 
             var tags = ParseDescriptorTags(blk, g.BlockSize, is64, csumV3);
+            descriptors++;
+            uint seq = BinaryPrimitives.ReadUInt32BigEndian(blk.AsSpan(8)); // jbd2 h_sequence — transaction order
+            if (seq > maxSeqSeen) maxSeqSeen = seq;
+            // firstData is hoisted OUT of the tag loop on purpose. It used to read `j + 1 + t` while the
+            // loop body also assigned `j = dataIdx`, so each iteration recomputed the base from the value
+            // the previous one had just written — dataIdx grew as J + t(t+3)/2 + 1, quadratically. Two
+            // consequences, both silent: every tag past the first was paired with the WRONG journal block
+            // (its fs-block number came from the tag, its bytes from somewhere else), and one 250-tag
+            // descriptor advanced j by ~31,000 blocks, so the walk left 99.9% of a 512 MB journal unread.
+            int firstData = j + 1;
             for (int t = 0; t < tags.Count; t++)
             {
-                int dataIdx = j + 1 + t;
+                int dataIdx = firstData + t;
                 if (dataIdx >= journalBlocks.Count)
                     break;
                 var data = ReadBlock(dev, g, journalBlocks[dataIdx]);
@@ -171,8 +217,12 @@ internal static class LinuxDeletedCollector
                             continue;
                         if (inode.IsDeleted)
                         {
-                            if (!deleted.ContainsKey(baseIno + k))
-                                deleted[baseIno + k] = inode;
+                            long ino2 = baseIno + k;
+                            if (!deletedSeq.TryGetValue(ino2, out var prev) || seq >= prev)
+                            {
+                                deleted[ino2] = inode;
+                                deletedSeq[ino2] = seq;
+                            }
                         }
                         else if (inode.Dtime != 0)
                         {
@@ -184,22 +234,49 @@ internal static class LinuxDeletedCollector
                 {
                     // Not an inode table → maybe a directory block; harvest child links + the "." / ".." self-reference.
                     var entries = ParseDirBlock(data, g.BlockSize);
-                    long? selfIno = null;
-                    foreach (var (ino, name, _) in entries)
-                        if (name == ".") { selfIno = ino; break; }
-                    if (selfIno is long self && !dirParent.ContainsKey(self))
+                    long? selfIno = FindSelfIno(entries);
+                    if (selfIno is long self)
                         foreach (var (ino, name, _) in entries)
-                            if (name == "..") { dirParent[self] = ino; break; }
+                            if (name == "..") { AddDirParentSighting(dirParentHistory, self, ino, seq); break; }
                     foreach (var (ino, name, _) in entries)
-                        if (ino > 0 && name is not ("." or "..") && !childLinks.ContainsKey(ino))
+                        if (ino > 0 && name is not ("." or "..")
+                            && (!childLinksSeq.TryGetValue(ino, out var cls) || seq >= cls))
+                        {
                             childLinks[ino] = (name, selfIno);
+                            childLinksSeq[ino] = seq;
+                        }
+
+                    // Slack scan: byte-offsets the live rec_len chain steps over. ext4 unlink splices a
+                    // dirent out by extending the PREVIOUS entry's rec_len over it rather than zeroing
+                    // it, so the freed name+inode survive as slack the chain walk above never visits.
+                    var slackEntries = ParseDirBlockSlack(data, g.InodesCount);
+                    long? slackSelfIno = FindSelfIno(slackEntries);
+
+                    // One candidate pool per inode — the chain-walk's own "live at journal time" names
+                    // are just as subject to inode-reuse risk as a slack find (neither has had a
+                    // corroboration check applied before now either), so both feed the same pool (§3).
+                    foreach (var (ino, name, fileType) in entries)
+                        if (ino > 0 && name is not ("." or ".."))
+                            AddSlackCandidate(slackCandidates, ino, name, fileType, selfIno, seq, live: true);
+                    foreach (var (ino, name, fileType) in slackEntries)
+                        if (ino > 0 && name is not ("." or ".."))
+                            AddSlackCandidate(slackCandidates, ino, name, fileType, slackSelfIno, seq, live: false);
                 }
-                j = dataIdx; // consumed through this data block
+                dataBlocksRead++;
             }
+            // Advance once, past the whole run of data blocks this descriptor covered — the outer for's
+            // j++ then lands on the block after them.
+            j = Math.Min(firstData + tags.Count - 1, journalBlocks.Count - 1);
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
-            $"ext4 recovery: {deleted.Count} deleted inode(s) recovered from the jbd2 journal; " +
+            $"ext4 recovery: walked {dataBlocksRead:N0} journaled data block(s) across {descriptors:N0} " +
+            $"descriptor block(s), of {journalBlocks.Count:N0} block(s) in the journal " +
+            $"({(journalBlocks.Count > 0 ? 100.0 * dataBlocksRead / journalBlocks.Count : 0):F1}% coverage) — " +
+            "stated because a walk that silently abandons the journal early looks exactly like a volume " +
+            "with few deletions, and once did: a quadratic index bug left ~0.1% of a 512 MB journal read " +
+            "while every count below still looked plausible. " +
+            $"{deleted.Count} deleted inode(s) recovered from the jbd2 journal; " +
             $"{rejectedSlots} journaled inode slot(s) carried a non-zero i_dtime but were REJECTED as " +
             "erased/fill rather than reported — an all-ones or partially-overwritten inode-table block " +
             "yields S_IFMT 0xF000 (not a POSIX file type), links_count 65535 and a negative i_size, and " +
@@ -210,11 +287,118 @@ internal static class LinuxDeletedCollector
             "may belong to an earlier tenant of that inode/slot — this risk compounds across a path's " +
             "components, so treat path_confidence as the reliability signal, not the path string alone.");
 
+        // Resolve slack-only candidates BEFORE the chain walk, so a slack-recovered name gets exactly
+        // the same chain-walk + live-tree completion as a name the rec_len chain found on its own —
+        // additive to childLinks, never a parallel path (Phase 2 step 4).
+        long chainNamedCount = deleted.Keys.Count(childLinks.ContainsKey);
+        long nSlackResolved = 0, nSlackRejectedByType = 0, nCollisionsRaw = 0, nCollisionsCorroborated = 0;
+        var ambiguousNames = new Dictionary<long, List<string>>();
+        foreach (var ino in deleted.Keys)
+        {
+            if (!slackCandidates.TryGetValue(ino, out var candidates))
+                continue;
+            if (candidates.Select(c => c.Name).Distinct().Count() >= 2)
+                nCollisionsRaw++;
+            // Deliberately NOT skipped when childLinks already holds a name: the pool is a superset of
+            // what the rec_len chain found, and a chain-walk name has had no corroboration applied to it
+            // either. Skipping these is exactly how five stale dpkg names survived to be reported.
+            var resolved = ResolveSlackCandidates(candidates, deleted[ino].Mode, deletedSeq[ino]);
+            nSlackRejectedByType += resolved.RejectedByType;
+            switch (resolved.Kind)
+            {
+                case SlackResolution.Single:
+                    childLinks[ino] = (resolved.Name!, resolved.Parent);
+                    childLinksSeq[ino] = deletedSeq[ino];
+                    nSlackResolved++;
+                    break;
+                case SlackResolution.None:
+                    childLinks.Remove(ino); // every candidate was contradicted — a blank beats a wrong name
+                    break;
+                case SlackResolution.Ambiguous:
+                    ambiguousNames[ino] = resolved.Candidates.ToList();
+                    childLinks.Remove(ino); // never let one of several candidates stand as "the" name
+                    nCollisionsCorroborated++;
+                    break;
+            }
+        }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"ext4 slack-carved filenames: of {deleted.Count} deleted inode(s), {chainNamedCount} already had " +
+            "a name from the live rec_len directory-entry chain; a further " +
+            $"{nSlackResolved} were named ONLY by byte-scanning directory-block slack for dirents the live " +
+            "chain walk steps over (ext4 unlink splices a dirent out by extending the previous entry's " +
+            $"rec_len over it, not by zeroing it — the freed name+inode survive as slack). {nSlackRejectedByType} " +
+            "candidate(s) were REJECTED by inode-reuse corroboration: either the dirent's file_type disagreed " +
+            "with the recovered inode's own S_IFMT, or the name was still CHAINED LIVE in its directory in a " +
+            "transaction after the one recording this inode as deleted — both mechanical evidence the name " +
+            "belongs to a different tenant of that inode number, since ext4 reuses them. That second gate is " +
+            "applied to LIVE sightings only: a slack carve's transaction is merely an upper bound on a dead " +
+            "dirent's age, so a live sighting outranks a slack one regardless of which block looks newer — " +
+            "without that asymmetry a stale carve from a high-churn directory (podman overlay, dpkg staging) " +
+            "launders itself into the newest-looking evidence on the volume and lands a wrong directory " +
+            $"mid-path. {nCollisionsRaw} inode(s) had two or more " +
+            $"distinct candidate names before corroboration; {nCollisionsCorroborated} of those STILL had two " +
+            "or more surviving names after the file_type check and were reported as " +
+            "path_confidence=name_ambiguous (file_name and full_path left null — never guessed) rather than " +
+            "one name picked arbitrarily. A transaction-adjacency tiebreaker for these collisions is deferred " +
+            "pending this measured rate (docs/PLAN-EXT4-DELETED-RECOVERY.md §3.2).");
+
+        // Every inode the chain walk can ever visit as a path COMPONENT: something's parent, or something
+        // that recorded a "..". Only these need directory-name resolution, which keeps the per-leaf views
+        // below small (a few hundred entries) rather than one per named inode on the volume.
+        var dirInodes = new HashSet<long>(dirParentHistory.Keys);
+        foreach (var sightings in dirParentHistory.Values)
+            foreach (var s in sightings) dirInodes.Add(s.Parent);
+        foreach (var list in slackCandidates.Values)
+            foreach (var c in list) if (c.Parent is long dp) dirInodes.Add(dp);
+        var dirCandidates = new Dictionary<long, List<NameSighting>>();
+        foreach (var d in dirInodes)
+            if (slackCandidates.TryGetValue(d, out var pool)) dirCandidates[d] = pool;
+
         // Chain-walk each deleted inode's parent links (journal-only) to ext4 root, capped against cycles/corruption.
+        // The walk is handed a view of the directory tree AS OF THIS FILE'S OWN DELETE TRANSACTION, not the
+        // journal's final state: a directory inode reused after this file was deleted carries a name and a
+        // ".." belonging to its NEXT tenant, and splicing those into the path yields a confidently wrong
+        // location at complete_journal confidence — the same inode-reuse defect the leaf name gate catches,
+        // one level up, and invisible to HasImpossibleIntermediate whenever the wrong name is also a
+        // real live directory. Memoised by transaction, since files deleted together share a view.
         var chains = new Dictionary<long, ChainResult>();
+        var dirViews = new Dictionary<uint, (Dictionary<long, (string Name, long? Parent)> Links, Dictionary<long, long> Parents)>();
+        long nComponentsNamed = 0;                        // path components the JOURNAL named, not the live tree
+        var dirInodesNamed = new HashSet<long>();
         foreach (var ino in deleted.Keys)
             if (childLinks.TryGetValue(ino, out var link) && link.Parent is long p)
-                chains[ino] = WalkJournalChain(RootExt4Inode, p, link.Name, dirParent, childLinks);
+            {
+                uint at = deletedSeq[ino];
+                if (!dirViews.TryGetValue(at, out var view))
+                    dirViews[at] = view = ResolveDirectoryLinksAt(at, dirCandidates, dirParentHistory);
+                var chain = WalkJournalChain(RootExt4Inode, p, link.Name, view.Parents, view.Links);
+                chains[ino] = chain;
+                // Parts is [components..., leaf], plus a leading "?" when the walk stopped short. Count what
+                // the journal actually NAMED. Measured on purpose: "every chain needed the live tree" is true
+                // on any host (reaching inode 2 needs /home and /home/<user>, rarely in a recent journal
+                // window) and so cannot tell a working component resolver from one silently returning
+                // nothing — the live-tree completion covers for both identically.
+                nComponentsNamed += chain.Parts.Count - 1 - (chain.Complete ? 0 : 1);
+            }
+        foreach (var v in dirViews.Values)
+            foreach (var d in v.Links.Keys) dirInodesNamed.Add(d);
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            "ext4 path components: each deleted file's ancestor directory names were resolved AS OF THAT " +
+            "FILE'S OWN DELETE TRANSACTION, under the same two inode-reuse gates as its filename — a " +
+            "component dirent must carry file_type=FT_DIR (or an unset type) and must not have been " +
+            "committed after the delete, and a directory inode with two or more surviving names at its " +
+            "newest qualifying transaction resolves to none. Stated because the alternative (the journal's " +
+            "final view of the directory tree) silently splices a reused directory inode's NEXT tenant " +
+            $"into the middle of an otherwise complete path. Of {dirCandidates.Count:N0} directory inode(s) " +
+            $"carrying at least one candidate name in the journal, {dirInodesNamed.Count:N0} resolved to a " +
+            $"corroborated name, and those named {nComponentsNamed:N0} path component(s) across " +
+            $"{chains.Count:N0} chain(s) from journal evidence alone; the remainder are left '?' for the " +
+            "live-filesystem cross-reference below. Both counts are stated because 'the live tree completed " +
+            "the path' looks identical whether this stage named components correctly or named none at all — " +
+            "reaching root needs /home and /home/<user>, which a recent journal window rarely holds, so " +
+            "chain completeness alone cannot show this stage is working.");
 
         // Directories where the journal chain ran dry — resolve these against the live mounted tree, if any.
         var wanted = new HashSet<long>(chains.Values.Where(c => !c.Complete && c.StuckAt.HasValue).Select(c => c.StuckAt!.Value));
@@ -223,12 +407,26 @@ internal static class LinuxDeletedCollector
             ? ResolveDirectoriesAgainstLiveTree(context, moduleId, wanted)
             : new Dictionary<long, List<string>>();
 
-        int nJournal = 0, nLiveMatched = 0, nLiveExistsNow = 0, nPartial = 0, nNameOnly = 0, nNone = 0, nRejected = 0;
+        int nJournal = 0, nLiveMatched = 0, nLiveExistsNow = 0, nPartial = 0, nNameOnly = 0, nNone = 0, nRejected = 0, nAmbiguous = 0;
         foreach (var (ino, inode) in deleted)
         {
             if (facts.Count >= FactCap) break;
             childLinks.TryGetValue(ino, out var link);
-            var (fullPath, confidence, note, existsNow) = ComputePath(ino, childLinks, chains, liveMatches, liveTreeAttempted);
+            string? fullPath, confidence, note, existsNow, nameCandidates = null;
+            if (ambiguousNames.TryGetValue(ino, out var candidateNames))
+            {
+                fullPath = null;
+                confidence = "name_ambiguous";
+                note = "multiple distinct names survived inode-reuse corroboration for this inode's directory " +
+                    "slack — ext4 reuses inode numbers, so picking one would risk fabricating a path; neither " +
+                    "file_name nor full_path is reported, see name_candidates for the full list";
+                existsNow = null;
+                nameCandidates = string.Join("; ", candidateNames);
+            }
+            else
+            {
+                (fullPath, confidence, note, existsNow) = ComputePath(ino, childLinks, chains, liveMatches, liveTreeAttempted);
+            }
             switch (confidence)
             {
                 case "complete_journal": nJournal++; break;
@@ -236,9 +434,10 @@ internal static class LinuxDeletedCollector
                 case "partial": nPartial++; break;
                 case "name_only": nNameOnly++; break;
                 case "rejected_impossible": nRejected++; break;
+                case "name_ambiguous": nAmbiguous++; break;
                 default: nNone++; break;
             }
-            facts.Add(ToFact(moduleId, ino, link.Name, inode, fullPath, confidence, note, existsNow));
+            facts.Add(ToFact(moduleId, ino, link.Name, inode, fullPath, confidence, note, existsNow, nameCandidates));
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -250,11 +449,98 @@ internal static class LinuxDeletedCollector
             "proves only 'this is who holds that inode NOW', not who held it at deletion time) — treat every " +
             $"complete_live_matched path as a lead to verify, not a proven location. {nPartial} partial (chain " +
             $"broke, unknown component marked '?'); {nNameOnly} name only (no parent); {nNone} inode only (no " +
-            $"name); {nRejected} REJECTED as structurally impossible (an assembled path had a live filesystem " +
-            "entry that is not a directory sitting where a directory was required — never reported as a path). " +
-            $"Chain walk to ext4 root inode {RootExt4Inode} capped at {ChainDepthCap} directory levels and " +
-            "guarded against cycles in a corrupt '..' chain.");
+            $"name); {nAmbiguous} name_ambiguous (two or more corroborated names, neither reported — see the " +
+            $"slack-carving disclosure above); {nRejected} REJECTED as structurally impossible (an assembled " +
+            "path had a live filesystem entry that is not a directory sitting where a directory was required " +
+            $"— never reported as a path). Chain walk to ext4 root inode {RootExt4Inode} capped at " +
+            $"{ChainDepthCap} directory levels and guarded against cycles in a corrupt '..' chain.");
     }
+
+    private static long? FindSelfIno(IReadOnlyList<(long Inode, string Name, byte FileType)> entries)
+    {
+        foreach (var (ino, name, _) in entries)
+            if (name == ".") return ino;
+        return null;
+    }
+
+    /// <summary>Add one candidate (name, file_type, containing-dir inode) to inode <paramref name="ino"/>'s
+    /// pool, deduped by name — a name seen twice (e.g. both the chain walk and the slack scan found the
+    /// same live entry) is one candidate, not two, so collision counts reflect DISTINCT names only.</summary>
+    private static void AddSlackCandidate(Dictionary<long, List<NameSighting>> pool,
+        long ino, string name, byte fileType, long? parent, uint seq, bool live)
+    {
+        if (!pool.TryGetValue(ino, out var list))
+            pool[ino] = list = new List<NameSighting>();
+        var sighting = new NameSighting(name, fileType, parent, seq, live);
+        int at = list.FindIndex(c => c.Name == name);
+        // Same name seen again: keep the STRONGER sighting — live outranks slack outright, and only then
+        // does the newer transaction win. A live sighting downgraded to a slack one would lose the very
+        // evidence that lets this name beat a stale carve of some earlier tenant's.
+        if (at < 0)
+            list.Add(sighting);
+        else if (Outranks(sighting, list[at]))
+            list[at] = sighting;
+    }
+
+    /// <summary>Record one ".." sighting for a directory inode, deduped by (parent, transaction).</summary>
+    private static void AddDirParentSighting(Dictionary<long, List<(long Parent, uint Seq)>> history,
+        long dirIno, long parentIno, uint seq)
+    {
+        if (!history.TryGetValue(dirIno, out var list))
+            history[dirIno] = list = new List<(long, uint)>();
+        if (!list.Contains((parentIno, seq)))
+            list.Add((parentIno, seq));
+    }
+
+    private const ushort SIfDir = 0x4000;
+
+    /// <summary>Build the view of the journaled directory tree as it stood at transaction
+    /// <paramref name="atSeq"/> — the input <see cref="WalkJournalChain"/> assembles path COMPONENTS from.
+    /// A component is held to exactly the same inode-reuse corroboration as a leaf filename, by calling the
+    /// same <see cref="ResolveSlackCandidates"/>: the dirent must be directory-shaped (S_IFDIR, so
+    /// file_type FT_DIR or unset), must not post-date <paramref name="atSeq"/>, newest qualifying sighting
+    /// wins, and a tie at that newest transaction resolves to NO name — the walk then marks the component
+    /// '?' and the fact degrades to partial, which is the honest outcome. Without this, components came
+    /// from the journal's FINAL state and a directory inode reused after the file's deletion put its next
+    /// tenant's name mid-path at complete_journal confidence. Pure and unit-tested.</summary>
+    internal static (Dictionary<long, (string Name, long? Parent)> Links, Dictionary<long, long> Parents) ResolveDirectoryLinksAt(
+        uint atSeq,
+        IReadOnlyDictionary<long, List<NameSighting>> dirCandidates,
+        IReadOnlyDictionary<long, List<(long Parent, uint Seq)>> dirParentHistory)
+    {
+        var links = new Dictionary<long, (string Name, long? Parent)>();
+        foreach (var (dirIno, pool) in dirCandidates)
+        {
+            var r = ResolveSlackCandidates(pool, SIfDir, atSeq);
+            if (r.Kind == SlackResolution.Single)
+                links[dirIno] = (r.Name!, r.Parent);
+        }
+
+        var parents = new Dictionary<long, long>();
+        foreach (var (dirIno, sightings) in dirParentHistory)
+        {
+            long? best = null; uint bestSeq = 0; bool tie = false;
+            foreach (var (parent, seq) in sightings)
+            {
+                if (seq > atSeq) continue;                      // a ".." written after the delete is the next tenant's
+                if (best is null || seq > bestSeq) { best = parent; bestSeq = seq; tie = false; }
+                else if (seq == bestSeq && parent != best) tie = true;
+            }
+            if (best is long b && !tie)
+                parents[dirIno] = b;                            // a tie at the newest transaction resolves to none
+        }
+        return (links, parents);
+    }
+
+    /// <summary>One sighting of a name for an inode number, and how much that sighting is worth.
+    /// <paramref name="Live"/> separates the two kinds, and the distinction is the whole ballgame: a LIVE
+    /// sighting came off the directory's rec_len entry chain, so the name was genuinely linked in that
+    /// directory as of transaction <paramref name="Seq"/>. A SLACK sighting was byte-carved out of freed
+    /// space, so <paramref name="Seq"/> is only an UPPER BOUND — the block was written then, but the dead
+    /// dirent inside it may be arbitrarily older. Ranking the two as equals is what put a podman overlay
+    /// directory's stale 'l2' (slack, in a block journaled seconds ago) ahead of the genuine live 'alpha'
+    /// (live, journaled earlier) and asserted /home/priyanshu/fsrecov/l2/... on a real host.</summary>
+    internal readonly record struct NameSighting(string Name, byte FileType, long? Parent, uint Seq, bool Live);
 
     internal readonly record struct ChainResult(List<string> Parts, bool Complete, string? Reason, long? StuckAt);
 
@@ -305,8 +591,18 @@ internal static class LinuxDeletedCollector
     {
         if (!childLinks.TryGetValue(ino, out var link))
             return (null, "none", null, null);
-        if (link.Parent is null || !chains.TryGetValue(ino, out var chain))
-            return (null, "name_only", null, null);
+        if (link.Parent is null)
+            return (null, "name_only",
+                "the filename was recovered, but the directory block carrying it held no '.' self-reference, " +
+                "so which directory the name lived in is unknown and no path can be assembled. This is the " +
+                "normal outcome for a name recovered from an htree (hash-indexed) directory: ext4 keeps " +
+                "'.' and '..' only in such a directory's ROOT block, and the LEAF blocks that hold the actual " +
+                "entries carry no self-reference at all. The name itself is evidence and is reported; the " +
+                "location is not guessed", null);
+        if (!chains.TryGetValue(ino, out var chain))
+            return (null, "name_only",
+                "the filename and its immediate parent directory inode were recovered, but no parent chain " +
+                "was assembled for this inode, so no path is reported rather than a partial guess", null);
 
         if (chain.Complete)
         {
@@ -455,7 +751,7 @@ internal static class LinuxDeletedCollector
         return true;
     }
 
-    private static Fact ToFact(string moduleId, long ino, string? name, Ext4Inode inode, string? fullPath, string pathConfidence, string? pathNote, string? pathExistsNow) =>
+    private static Fact ToFact(string moduleId, long ino, string? name, Ext4Inode inode, string? fullPath, string pathConfidence, string? pathNote, string? pathExistsNow, string? nameCandidates) =>
         new(moduleId, Sub, FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
@@ -464,6 +760,9 @@ internal static class LinuxDeletedCollector
                 ["full_path"] = fullPath,
                 ["path_confidence"] = pathConfidence,
                 ["path_note"] = pathNote,
+                // Only populated when path_confidence=name_ambiguous — two or more names survived
+                // inode-reuse corroboration and neither was picked (plan §3.3); null otherwise.
+                ["name_candidates"] = nameCandidates,
                 // Only meaningful for complete_journal/complete_live_matched — null when full_path is null.
                 ["path_exists_now"] = pathExistsNow,
                 ["is_directory"] = inode.IsDirectory ? "true" : "false",
@@ -682,6 +981,109 @@ internal static class LinuxDeletedCollector
             pos += recLen;
         }
         return result;
+    }
+
+    /// <summary>Byte-scan a journaled ext4 directory block for structurally plausible dirents at EVERY
+    /// offset, not just the live rec_len-chain's own stops — recovers a name ext4's unlink spliced out of
+    /// the chain by extending the PREVIOUS entry's rec_len over it (not zeroing it), which the chain walk
+    /// above steps straight past. Ports XfsDeletedCollector.ParseDataBlockEntries's byte-scan technique to
+    /// ext4's little-endian, 4-byte-inode ext4_dir_entry_2 shape (vs. XFS's big-endian 8-byte-inode
+    /// shape) — same idiom, different field widths. A candidate's own rec_len is NOT required to be
+    /// structurally valid here (unlike ParseDirBlock's chain walk): at a byte-scan position it is stale
+    /// bookkeeping from whatever entry used to occupy that span, not a real chain link, so it is read but
+    /// ignored. "."/".." are accepted (not just plausible names) so a directory's own self-reference can
+    /// still be found in slack, same as the chain-walk parser above.</summary>
+    internal static IReadOnlyList<(long Inode, string Name, byte FileType)> ParseDirBlockSlack(ReadOnlySpan<byte> block, uint inodesCount)
+    {
+        var result = new List<(long, string, byte)>();
+        for (int pos = 0; pos + 8 <= block.Length; pos++)
+        {
+            uint inode = BinaryPrimitives.ReadUInt32LittleEndian(block[pos..]);
+            if (inode == 0 || inode > inodesCount)
+                continue;
+            int nameLen = block[pos + 6];
+            byte fileType = block[pos + 7];
+            if (nameLen < 1 || nameLen > 255 || pos + 8 + nameLen > block.Length)
+                continue;
+            var name = System.Text.Encoding.UTF8.GetString(block.Slice(pos + 8, nameLen));
+            if (name is "." or ".." || IsPlausibleName(name))
+                result.Add((inode, name, fileType));
+        }
+        return result;
+    }
+
+    // EXT4_FT_* dirent file-type nibble -> the S_IFMT bits (Mode & 0xF000) it corresponds to.
+    private static readonly Dictionary<byte, ushort> Ext4FtToIfmt = new()
+    {
+        [1] = 0x8000, // regular file
+        [2] = 0x4000, // directory
+        [3] = 0x2000, // character device
+        [4] = 0x6000, // block device
+        [5] = 0x1000, // FIFO
+        [6] = 0xC000, // socket
+        [7] = 0xA000, // symlink
+    };
+
+    /// <summary>The inode-reuse corroboration rule (plan §3.1): a slack-carved name maps a name to an
+    /// inode NUMBER at some unknown past moment, and ext4 reuses inode numbers — so a dirent whose
+    /// file_type contradicts the RECOVERED inode's own S_IFMT is mechanical evidence of reuse and is
+    /// rejected. file_type 0 (or any value outside the seven legal EXT4_FT_* types) neither confirms nor
+    /// contradicts and passes through uncorroborated — the same posture <see cref="ComputePath"/> already
+    /// takes for a live-tree inode-number match it can't independently verify either.</summary>
+    internal static bool FileTypeCorroborates(byte fileType, ushort mode) =>
+        fileType == 0 || (Ext4FtToIfmt.TryGetValue(fileType, out var ifmt) && ifmt == (mode & 0xF000));
+
+    /// <summary>Strength order over sightings of the same inode number: a LIVE sighting outranks any
+    /// SLACK one, and only within a kind does the newer transaction win. Live-beats-slack is not a
+    /// preference, it is the difference between "this name was linked in this directory at seq N" and
+    /// "these bytes sat in freed space in a block written by seq N, having been dead for an unknown
+    /// while" — comparing the two by seq alone lets any high-churn directory (podman overlays, dpkg
+    /// staging) launder a stale carve into the newest-looking evidence on the volume.</summary>
+    private static bool Outranks(NameSighting a, NameSighting b) =>
+        a.Live != b.Live ? a.Live : a.Seq > b.Seq;
+
+    internal enum SlackResolution { None, Single, Ambiguous }
+
+    internal readonly record struct SlackCandidateResult(
+        SlackResolution Kind, string? Name, long? Parent, IReadOnlyList<string> Candidates, long RejectedByType);
+
+    /// <summary>Resolve one inode's pool of candidate names (chain-walk + slack, pooled by
+    /// <see cref="AddSlackCandidate"/>) to a single trustworthy name, or declare the collision unresolved
+    /// rather than guess (plan §3.3). Pure and unit-tested — the production caller feeds it straight from
+    /// <c>slackCandidates</c> plus the recovered inode's own Mode, nothing device-specific.</summary>
+    internal static SlackCandidateResult ResolveSlackCandidates(
+        IReadOnlyList<NameSighting> candidates, ushort mode, uint deleteSeq)
+    {
+        var corroborated = new List<NameSighting>();
+        long rejected = 0;
+        foreach (var c in candidates)
+        {
+            // Gate 1, both kinds: file_type vs S_IFMT — a symlink's old dirent cannot name a
+            // directory-shaped inode. Weak alone (7 values, so two regular files always agree, which is
+            // how a dpkg temp file once passed for a user .txt file), but purely mechanical.
+            if (!FileTypeCorroborates(c.FileType, mode)) { rejected++; continue; }
+            // Gate 2, LIVE sightings only: a name that was still CHAINED in its directory in a transaction
+            // after the one recording this inode as deleted belongs to the number's next tenant, not to
+            // this file. Sound for a live sighting, whose Seq is when the name demonstrably existed.
+            // Deliberately NOT applied to slack, whose Seq is only an upper bound on the dead dirent's
+            // age — rejecting slack on it would throw away exactly the post-delete carve of the correct
+            // name that Phase 2 exists to recover.
+            if (c.Live && c.Seq > deleteSeq) { rejected++; continue; }
+            corroborated.Add(c);
+        }
+        if (corroborated.Count == 0)
+            return new SlackCandidateResult(SlackResolution.None, null, null, Array.Empty<string>(), rejected);
+
+        // Rank the survivors, then take the top tier. Ambiguity is a genuine TIE at the top — two names of
+        // equal evidentiary weight — never merely "two names existed".
+        var best = corroborated[0];
+        foreach (var c in corroborated) if (Outranks(c, best)) best = c;
+        var atBest = corroborated.Where(c => c.Live == best.Live && c.Seq == best.Seq).ToList();
+        var distinctNames = atBest.Select(c => c.Name).Distinct().ToList();
+        if (distinctNames.Count == 1)
+            return new SlackCandidateResult(SlackResolution.Single, atBest[0].Name, atBest[0].Parent,
+                distinctNames, rejected);
+        return new SlackCandidateResult(SlackResolution.Ambiguous, null, null, distinctNames, rejected);
     }
 
     internal readonly record struct Jbd2Tag(long FsBlock, uint Flags);

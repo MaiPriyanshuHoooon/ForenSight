@@ -378,6 +378,209 @@ public sealed class LinuxDeletedRecoveryTests
             e => e.Kind == FootprintKind.Elevation && e.Detail.Contains("needs root"));
     }
 
+    /// <summary>Root-cause case (plan §1, Phase 2 test 1): ext4 unlink splices a dirent out by
+    /// extending the PREVIOUS entry's rec_len over it rather than zeroing it — the chain walk
+    /// (ParseDirBlock) steps straight over the swallowed slot by design; the slack scan must find it.</summary>
+    [Fact]
+    public void Slack_scan_finds_a_dirent_the_rec_len_chain_walk_steps_over()
+    {
+        var block = new byte[64];
+        // "live.txt" (inode 100) has rec_len=48 — stretched to swallow the freed slot after it.
+        WriteDirEntry(block.AsSpan(0), inode: 100, recLen: 48, fileType: 1, name: "live.txt");
+        // The unlinked entry's old bytes survive as slack inside that stretched span.
+        WriteDirEntry(block.AsSpan(24), inode: 200, recLen: 16, fileType: 1, name: "secret.txt");
+
+        var chainWalked = LinuxDeletedCollector.ParseDirBlock(block, 64);
+        Assert.DoesNotContain(chainWalked, e => e.Inode == 200); // proves the chain walk misses it
+
+        var slack = LinuxDeletedCollector.ParseDirBlockSlack(block, inodesCount: 100_000);
+        Assert.Contains(slack, e => e.Inode == 200 && e.Name == "secret.txt");
+    }
+
+    [Theory]
+    // (dirent file_type, recovered inode's mode, corroborates?)
+    [InlineData((byte)2, (ushort)0x81A4, false)] // FT_DIR dirent for an S_IFREG inode — contradicted
+    [InlineData((byte)1, (ushort)0x81A4, true)]  // FT_REG dirent for an S_IFREG inode — agrees
+    [InlineData((byte)0, (ushort)0x81A4, true)]  // file_type unset — neither confirms nor rejects
+    [InlineData((byte)7, (ushort)0xA1FF, true)]  // FT_SYMLINK dirent for an S_IFLNK inode — agrees
+    [InlineData((byte)9, (ushort)0x81A4, false)] // not a legal EXT4_FT_* value — cannot agree with anything
+    public void FileTypeCorroborates_rejects_only_a_mechanical_disagreement(byte fileType, ushort mode, bool expected)
+        => Assert.Equal(expected, LinuxDeletedCollector.FileTypeCorroborates(fileType, mode));
+
+    /// <summary>Phase 2 test 2: a candidate whose file_type says FT_DIR but the target inode is
+    /// S_IFREG is rejected by the resolution step and never surfaces as a name.</summary>
+    [Fact]
+    public void Contradicted_slack_candidate_is_rejected_and_does_not_surface_as_a_name()
+    {
+        var candidates = new List<LinuxDeletedCollector.NameSighting> { new("old-dir-name", 2, null, 10u, Live: true) };
+        var result = LinuxDeletedCollector.ResolveSlackCandidates(candidates, mode: 0x81A4, deleteSeq: 10u); // S_IFREG
+        Assert.Equal(LinuxDeletedCollector.SlackResolution.None, result.Kind);
+        Assert.Null(result.Name);
+        Assert.Equal(1, result.RejectedByType);
+    }
+
+    /// <summary>Phase 2 test 3: two distinct names survive corroboration for one inode — the
+    /// collision is reported, never silently resolved by picking one (plan §3.3).</summary>
+    [Fact]
+    public void Two_uncontradicted_slack_candidates_are_reported_ambiguous_never_picked()
+    {
+        // Same transaction on purpose: ambiguity is a genuine TIE at the newest sighting. Two names from
+        // DIFFERENT transactions is not a collision — the newer one wins (see the inode-reuse test below).
+        var candidates = new List<LinuxDeletedCollector.NameSighting>
+        {
+            new("first-name.txt", 1, null, 42u, Live: true),
+            new("second-name.txt", 1, null, 42u, Live: true),
+        };
+        var result = LinuxDeletedCollector.ResolveSlackCandidates(candidates, mode: 0x81A4, deleteSeq: 42u); // both FT_REG, agrees
+        Assert.Equal(LinuxDeletedCollector.SlackResolution.Ambiguous, result.Kind);
+        Assert.Null(result.Name);
+        Assert.Equal(new[] { "first-name.txt", "second-name.txt" }, result.Candidates);
+    }
+
+    /// <summary>The defect the 5-inode real-host ground truth caught, 2026-09-11. jbd2 is a circular log
+    /// and the walk reads it in PHYSICAL order, so a stale dirent from an earlier tenant of a reused inode
+    /// number can be encountered before the correct recent one. With first-wins and no transaction
+    /// ordering, all five seeded files were reported as the dpkg temp files that had previously held their
+    /// inode numbers — at complete_live_matched confidence. file_type cannot separate these: both tenants
+    /// are regular files. Only the transaction sequence can.</summary>
+    [Fact]
+    public void Stale_name_from_an_earlier_tenant_of_a_reused_inode_loses_to_the_newer_sighting()
+    {
+        var candidates = new List<LinuxDeletedCollector.NameSighting>
+        {
+            new("sssd-shadowutils.dpkg-new", 1, 100L, 500u, Live: true),   // previous tenant, older transaction
+            new("FORENSIGHT-PATH-DEL-L1.txt", 1, 200L, 900u, Live: true),  // the real file, newer transaction
+        };
+        var result = LinuxDeletedCollector.ResolveSlackCandidates(candidates, mode: 0x81A4, deleteSeq: 900u);
+        Assert.Equal(LinuxDeletedCollector.SlackResolution.Single, result.Kind);
+        Assert.Equal("FORENSIGHT-PATH-DEL-L1.txt", result.Name);
+        Assert.Equal(200L, result.Parent);
+    }
+
+    /// <summary>The other half of the same gate: a dirent committed AFTER the transaction that recorded
+    /// this inode as deleted describes the inode number's NEXT tenant, so it can never be this file's
+    /// name. Rejected outright rather than reported.</summary>
+    [Fact]
+    public void Name_written_after_the_delete_transaction_belongs_to_the_next_tenant_and_is_rejected()
+    {
+        var candidates = new List<LinuxDeletedCollector.NameSighting>
+        {
+            new("next-tenant.txt", 1, null, 1200u, Live: true), // committed after the delete — not this file
+        };
+        var result = LinuxDeletedCollector.ResolveSlackCandidates(candidates, mode: 0x81A4, deleteSeq: 900u);
+        Assert.Equal(LinuxDeletedCollector.SlackResolution.None, result.Kind);
+        Assert.Null(result.Name);
+        Assert.Equal(1, result.RejectedByType);
+    }
+
+    /// <summary>Phase 2 test 4 / plan §3.4: a fast, deterministic proxy for the real-host htree check —
+    /// after real "."/".." entries (".." rec_len stretched to hide the index region, as real htree
+    /// does), the rest of the block holds binary dx_root_info + (hash, block) pairs, not dirents. Every
+    /// byte in that region is a control character (&lt;0x20), so ANY reinterpretation of it as a name
+    /// fails IsPlausibleName — proving the slack scan does not fabricate a name out of index bytes.
+    /// This does not replace the real-host run (§3.4); it is the fast half of the two-part proof.</summary>
+    [Fact]
+    public void Htree_root_shaped_block_does_not_fabricate_a_name_from_index_bytes()
+    {
+        var block = new byte[256];
+        WriteDirEntry(block.AsSpan(0), inode: 50, recLen: 12, fileType: 2, name: ".");
+        WriteDirEntry(block.AsSpan(12), inode: 2, recLen: (ushort)(block.Length - 12), fileType: 2, name: "..");
+        for (int i = 24; i < block.Length; i++)
+            block[i] = (byte)(i % 8); // dx_root_info + (hash, block) pairs: all bytes < 0x20
+
+        var entries = LinuxDeletedCollector.ParseDirBlockSlack(block, inodesCount: 100_000);
+        Assert.DoesNotContain(entries, e => e.Name != "." && e.Name != "..");
+    }
+
+    /// <summary>The directory-COMPONENT half of the inode-reuse gate. Directory inode 30 held "work" when
+    /// our file was deleted (seq 900), was itself deleted, and its inode number was reused for "tmp-build"
+    /// at seq 1200. Resolving components from the journal's FINAL state asserts /tmp-build/... — a wrong
+    /// location at complete_journal confidence, and one HasImpossibleIntermediate cannot catch, because
+    /// "tmp-build" is a perfectly real live directory. Resolved AT the delete transaction, it is "work".</summary>
+    [Fact]
+    public void Directory_component_is_resolved_at_the_delete_transaction_not_the_journals_final_state()
+    {
+        var dirCandidates = new Dictionary<long, List<LinuxDeletedCollector.NameSighting>>
+        {
+            [30L] = new()
+            {
+                new("work", 2, 2L, 900u, Live: true),        // the tenant that held inode 30 when our file was deleted
+                new("tmp-build", 2, 2L, 1200u, Live: true),  // the NEXT tenant, after the delete
+            },
+        };
+        var dirParentHistory = new Dictionary<long, List<(long Parent, uint Seq)>>
+        {
+            [30L] = new() { (2L, 900u), (2L, 1200u) },
+        };
+
+        var atDelete = LinuxDeletedCollector.ResolveDirectoryLinksAt(900u, dirCandidates, dirParentHistory);
+        Assert.Equal("work", atDelete.Links[30L].Name);
+
+        var atFinal = LinuxDeletedCollector.ResolveDirectoryLinksAt(1200u, dirCandidates, dirParentHistory);
+        Assert.Equal("tmp-build", atFinal.Links[30L].Name);
+
+        // End to end: the assembled path uses the component that was true at deletion time.
+        var chain = LinuxDeletedCollector.WalkJournalChain(2L, 30L, "secret.txt", atDelete.Parents, atDelete.Links);
+        Assert.True(chain.Complete);
+        Assert.Equal(new[] { "work", "secret.txt" }, chain.Parts);
+    }
+
+    /// <summary>A component dirent that says "regular file" cannot be a path directory — mechanical inode
+    /// reuse, rejected, and the walk marks the component '?' rather than asserting the name.</summary>
+    [Fact]
+    public void Non_directory_dirent_is_never_used_as_a_path_component()
+    {
+        var dirCandidates = new Dictionary<long, List<LinuxDeletedCollector.NameSighting>>
+        {
+            [30L] = new() { new("notes.txt", 1, 2L, 900u, Live: true) }, // FT_REG where a directory was required
+        };
+        var empty = new Dictionary<long, List<(long Parent, uint Seq)>>();
+
+        var view = LinuxDeletedCollector.ResolveDirectoryLinksAt(900u, dirCandidates, empty);
+        Assert.Empty(view.Links);
+
+        var chain = LinuxDeletedCollector.WalkJournalChain(2L, 30L, "secret.txt", view.Parents, view.Links);
+        Assert.False(chain.Complete);
+        Assert.Equal(new[] { "?", "secret.txt" }, chain.Parts);
+    }
+
+    /// <summary>The real-host defect of 2026-09-12, reduced. Directory inode 2362245 is genuinely
+    /// /home/priyanshu/fsrecov/alpha, live and journaled. A podman overlay directory that held the same
+    /// inode number BEFORE it was reused left a dead 'l2' dirent in freed space, and that slack was
+    /// carved out of a block podman had journaled seconds ago — so by sequence alone the stale carve
+    /// looked NEWER than the truth, and the collector asserted /home/priyanshu/fsrecov/l2/... at
+    /// complete confidence. A live sighting must outrank a slack one regardless of sequence.</summary>
+    [Fact]
+    public void Live_dirent_outranks_a_stale_slack_carve_that_sits_in_a_newer_block()
+    {
+        var candidates = new List<LinuxDeletedCollector.NameSighting>
+        {
+            new("l2", 2, 900L, 5000u, Live: false),    // dead dirent, carved from a recently journaled block
+            new("alpha", 2, 2362091L, 4200u, Live: true), // the truth, linked in its directory, older block
+        };
+        var r = LinuxDeletedCollector.ResolveSlackCandidates(candidates, mode: 0x41ED, deleteSeq: 5000u);
+        Assert.Equal(LinuxDeletedCollector.SlackResolution.Single, r.Kind);
+        Assert.Equal("alpha", r.Name);
+        Assert.Equal(2362091L, r.Parent);
+    }
+
+    /// <summary>The other side of that asymmetry: the post-delete sequence gate is sound for a LIVE
+    /// sighting (the name was still chained after our file died, so it is the next tenant's) but NOT for
+    /// slack, whose sequence only bounds the dead dirent's age from above. Applying it to slack would
+    /// discard exactly the post-delete carve of the correct name that Phase 2 exists to recover.</summary>
+    [Fact]
+    public void Post_delete_sequence_gate_applies_to_live_sightings_only()
+    {
+        var live = new List<LinuxDeletedCollector.NameSighting> { new("next-tenant.txt", 1, null, 1200u, Live: true) };
+        Assert.Equal(LinuxDeletedCollector.SlackResolution.None,
+            LinuxDeletedCollector.ResolveSlackCandidates(live, 0x81A4, deleteSeq: 900u).Kind);
+
+        var slack = new List<LinuxDeletedCollector.NameSighting> { new("secret.txt", 1, 50L, 1200u, Live: false) };
+        var r = LinuxDeletedCollector.ResolveSlackCandidates(slack, 0x81A4, deleteSeq: 900u);
+        Assert.Equal(LinuxDeletedCollector.SlackResolution.Single, r.Kind);
+        Assert.Equal("secret.txt", r.Name);
+    }
+
     // ---- synthetic-structure builders -----------------------------------------------------------
 
     private static void WriteInlineExtent(Span<byte> iblock, uint logical, long physical, int len)

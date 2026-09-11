@@ -234,7 +234,27 @@ entries around line 330).
 
 ---
 
-### Phase 2 — Directory-block slack carving (the core ask: name + path resolution)
+### Phase 2 — Directory-block slack carving (the core ask: name + path resolution) — ✅ DONE 2026-09-12
+
+> **Built, real-host verified, committed.** Results and the three defects the Real-Host Verification
+> Gate caught are in `docs/LINUX-VM-PROGRESS.md` ("ext4 deleted-file naming — Phase 2"). Headline:
+> filename fill rate 10% → **27.4%**, 5/5 exact nested full paths, 200/200 exact htree filenames,
+> 0 wrong names, 0 false positives on 404 live controls. Two things below changed during the build
+> and the text as written is superseded:
+>
+> - **Step 3/4's corroboration is not `file_type` alone.** `file_type` vs `S_IFMT` is too weak on its
+>   own (7 legal values, so any two regular files agree). Sightings are ranked by jbd2 `h_sequence`,
+>   and — the part no one predicted — **live chain sightings outrank slack carves regardless of
+>   sequence**, because a slack carve's transaction is only an upper bound on the dead dirent's age.
+>   Ranked by sequence alone, a stale carve from a podman overlay block journaled seconds ago beat the
+>   truth and asserted a wrong *directory* mid-path on the real host.
+> - **Ancestor path components needed the same gates as the leaf name**, resolved as of each file's own
+>   delete transaction (`ResolveDirectoryLinksAt`). The plan assumed feeding slack names into the
+>   existing `childLinks` was sufficient; it was not, and the resulting wrong-directory paths carried
+>   full confidence where no structural check could catch them.
+> - **htree: naming lifted, paths not.** Confirmed the slack scan never fabricates a name from an index
+>   block. But ext4 keeps `.`/`..` only in an htree directory's ROOT block, so a name from a LEAF block
+>   has no owning-directory self-reference — reported `name_only` with the mechanism in `path_note`.
 
 **Files touched**: `src/ForenSight.Modules/crossplatform/LinuxDeletedCollector.cs`. Read, but do not
 need to change: `XfsDeletedCollector.cs` (the pattern being ported), `WalkJournalChain`/

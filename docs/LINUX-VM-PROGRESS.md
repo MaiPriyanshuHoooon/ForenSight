@@ -827,3 +827,83 @@ application directory rather than an operator-supplied `/`, so a failure there i
 reach procfs — reported, deliberately not changed.
 
 **Suite: 2,514 → 2,551, 0 failures.**
+
+## ext4 deleted-file naming — Phase 2 (directory-block slack carving), 2026-09-12
+
+Plan: `docs/PLAN-EXT4-DELETED-RECOVERY.md` Phase 2. Four elevated real-host runs of
+`crossplatform.deletedfiles` against the Ubuntu 26.04 aarch64 VM's real `/dev/nvme0n1p2`, seeded by
+`tools/vm-seed/seed-linux-ext4-path-recovery.sh`. Final run:
+`vm-results/linux/verify/crossplatform.deletedfiles-20260911T223055Z/`.
+
+**Result against ground truth — the headline metric this phase existed to move:**
+
+| Ground truth | Result |
+|---|---|
+| 5 nested DEL files (1–4 levels deep), exact filename | **5 / 5** |
+| 5 nested DEL files, exact `full_path` | **5 / 5** |
+| 200 files deleted from an htree-promoted directory, exact filename | **200 / 200** |
+| 200 htree files, exact `full_path` | 0 / 200 — disclosed ceiling, see below |
+| Wrong filename asserted anywhere | **0** |
+| 404 live negative controls reported as deleted | **0** |
+
+| `path_confidence` | facts |
+|---|---:|
+| `none` (inode only, no name) | 4,235 |
+| `name_only` | 1,098 |
+| `complete_live_matched` | 495 |
+| `name_ambiguous` (collision reported, not guessed) | 6 |
+| **filename fill rate** | **1,599 / 5,834 = 27.4%** (was 10% at the Phase 2 baseline) |
+
+**Journal coverage is now disclosed per run** and was the first thing the gate exposed: the tag loop
+recomputed its data-block base from a variable the loop body had just overwritten, so `dataIdx` grew
+as `J + t(t+3)/2 + 1` — quadratically. Two silent consequences: every tag past the first was paired
+with the *wrong* journal block, and one 250-tag descriptor advanced the walk ~31,000 blocks, leaving
+**~0.1% of a 512 MB journal read** while every count downstream still looked plausible. Fixed by
+hoisting the base out of the loop; coverage went to **84.6% (110,877 of 131,072 blocks)** and the
+recovered-inode count from 335 to 5,917. The footprint now states walked/total/percent every run,
+because a walk that abandons the journal early is indistinguishable from a quiet volume.
+
+### The gate caught two defects a green suite could not
+
+**1. Wrong directories mid-path — `alpha` reported as `l2`, `solo` as `merged`.** Both are *podman
+overlay* directory names. The filenames were already correct; the *components* were not. Cause: a
+slack sighting's transaction is only an **upper bound** on the dead dirent's age — the bytes were
+carved out of a block podman had journaled seconds earlier, so ranked by sequence alone the stale
+carve looked *newer* than the genuine live `alpha` dirent and won. Fixed by making the ranking
+asymmetric (`NameSighting.Live`): a live chain sighting outranks any slack carve regardless of
+sequence, and the post-delete sequence gate applies to live sightings only, since applying it to
+slack would discard exactly the post-delete carve Phase 2 exists to recover. `beta` resolving
+correctly while its sibling `alpha` did not is what made this findable at all.
+
+**2. The seed script's own ground truth contradicted itself.** Step 3 recorded each DEL file's inode
+number, deleted the files, and step 4 then created 600 htree files — which ext4 handed the inode
+numbers just freed. `/home/priyanshu/fsrecov/htree` took inode 2362250, the number recorded as
+ground truth for `FORENSIGHT-PATH-DEL-L1.txt`, so the join key pointed at a directory that did not
+exist when it was written. Reconciliation read this as a collector bug ("recovered the wrong name for
+inode 2362253") when the collector was right and the *fixture* was wrong. Fixed by creating
+everything before deleting anything: nothing the script deletes may have its inode recycled by
+something the script creates. Also finished a half-applied fix — the `GEN` per-run stamp was on the
+htree names only, so the stable `DEL`/`LIVE` names collided with the previous generation the
+script's own opening `rm -rf` had legitimately deleted.
+
+**3. A metric that could not distinguish working from broken.** The first component-resolution
+footprint read "563 of 563 chains left a component unresolved", which is true on *any* host — reaching
+inode 2 needs `/home` and `/home/<user>`, which a recent journal window rarely holds — and it says
+nothing about whether the resolver named anything, because the live-tree completion produces an
+identical correct answer either way. Replaced with what is actually diagnostic: **171 of 171
+directory inodes carrying a candidate name resolved to a corroborated one, naming 71 path components
+across 562 chains from journal evidence alone.** Same class of trap as `FsEventsCollector`: the
+measurement, not the code, was what made a silent failure invisible.
+
+### Disclosed ceiling — htree children are named but not placed
+
+All 200 htree deletions recover an exact filename and **0** recover a path, by design: ext4 stores
+`.` and `..` only in an htree directory's **root** block, so a name carved from a **leaf** block
+carries no self-reference identifying the directory that owned it. These are reported `name_only`
+with a `path_note` stating the mechanism (previously `name_only` carried an empty note — a name with
+no path and no explanation). The name is evidence and is reported; the location is not guessed.
+Upgrade path, not built: map the journaled block number back to a live directory's extent map.
+
+`complete_journal` is **0** on this host — every assembled path completes through the live-tree
+inode-number cross-reference, which carries the inode-reuse caveat in its `path_note` and is never
+called proven. Suite: 2,835 → 2,837, 0 failures.

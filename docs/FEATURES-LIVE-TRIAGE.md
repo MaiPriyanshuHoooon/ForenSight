@@ -755,7 +755,41 @@ remembers the entry for a while.
 - **ext4** — ext4 zeroes a deleted inode's extent tree in the *live* inode, so live-inode undelete
   fails outright. The **jbd2 journal** retains recent copies of the inode-table blocks, so parsing
   the journal recovers the inode number, size, MACB times including `i_dtime`, and the extent
-  cluster list. Directory blocks captured in the journal are scanned to re-link filenames.
+  cluster list. Directory blocks captured in the journal are scanned to re-link filenames, in two
+  passes over the same bytes: the **live `rec_len` entry chain**, and **directory-block slack**. The
+  second pass is what recovers a *deleted* file's name — ext4's unlink splices a dirent out of the
+  chain by extending the *previous* entry's `rec_len` over it rather than zeroing it, so the freed
+  name and inode survive in the gap and are found by scanning every byte offset instead of trusting
+  the chain's stride.
+
+  Because ext4 **reuses inode numbers**, a recovered name is a name-to-inode-*number* mapping at some
+  unknown past moment, so every name and every path component is corroborated before it is reported:
+
+  - **`file_type` vs. `S_IFMT`** — a dirent claiming a directory cannot name a regular-file inode.
+    Mechanical, but weak alone (seven legal values, so any two regular files agree).
+  - **Transaction order** — jbd2 is a circular log read in *physical* order, which interleaves old
+    and new transactions, so sightings are ranked by the `h_sequence` of the transaction that wrote
+    them, never by arrival order. A name still *chained live* in a transaction after the one that
+    recorded the inode as deleted belongs to the number's next tenant and is rejected.
+  - **Live outranks slack** — this gate is asymmetric on purpose. A live chain sighting proves the
+    name was linked in that directory as of transaction N; a slack carve's transaction is only an
+    *upper bound* on how old the dead dirent is. Ranked by sequence alone, a stale carve sitting in a
+    block that a high-churn directory (podman overlay, dpkg staging) journaled seconds ago outranks
+    the truth — which is how a real host produced `/home/priyanshu/fsrecov/l2/...` for a file whose
+    directory was `alpha`. So the post-delete sequence gate applies to live sightings only: applying
+    it to slack would discard exactly the post-delete carve this tier exists to recover.
+  - **Collisions are reported, never resolved.** Two or more names of equal weight surviving for one
+    inode yields `path_confidence = name_ambiguous` with both names in `name_candidates`, and
+    `file_name`/`full_path` left null. A blank beats a confident guess.
+
+  **Ancestor directories get the same treatment as the filename**, resolved as of each file's own
+  delete transaction rather than the journal's final state — otherwise a directory inode reused after
+  the file died splices its next tenant's name into the middle of an otherwise complete path, at full
+  confidence, where no structural check can catch it.
+
+  Measured ceiling: names carved from an **htree** (hash-indexed) directory's leaf blocks are
+  recovered, but cannot be *placed* — ext4 keeps `.` and `..` only in such a directory's root block,
+  so a leaf-block name carries no self-reference identifying its owner and is reported `name_only`.
 
 ### Data flow
 
