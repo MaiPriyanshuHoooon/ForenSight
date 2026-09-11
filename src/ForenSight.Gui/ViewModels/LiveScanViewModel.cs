@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.Linq;
+using System.Text;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -63,6 +65,11 @@ public sealed partial class LiveScanViewModel : ViewModelBase
 {
     private readonly ScanSession _session;
     private CancellationTokenSource? _cts;
+
+    /// <summary>Lets "Skip module" abandon just the module currently running, distinct from <see
+    /// cref="_cts"/> which aborts the whole scan — see <see cref="ModuleSkipControl"/>. Fresh per run,
+    /// same reset spot as <see cref="_cts"/>.</summary>
+    private ModuleSkipControl? _skipControl;
 
     // Gateway #17 (docs/gateways/gui-live-scan-facts-grid.md §5.2, Option C): this VM owns the store
     // for exactly one scan's lifetime — handed to ScanRunner.RunAsync so it outlives that one call and
@@ -202,6 +209,10 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             ActivityDetail.Length > 0
                 ? $"Cancelling — waiting for {Phase} to stop ({ActivityDetail})"
                 : $"Cancelling — waiting for {Phase} to stop",
+        (true, _, _, _) when IsSkippingModule =>
+            ActivityDetail.Length > 0
+                ? $"Skipping — waiting for {Phase} to stop ({ActivityDetail})"
+                : $"Skipping — waiting for {Phase} to stop",
         (true, _, _, _) => ActivityDetail.Length > 0 ? $"{Phase} — {ActivityDetail}" : Phase,
         (false, true, _, _) => "Scan complete",
         (false, _, true, _) => LicenceRefusalHeadline,
@@ -255,6 +266,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             return;
 
         LogLines.Clear();
+        OnPropertyChanged(nameof(LogText));
         Phase = "Idle";
         ItemsProcessed = 0;
         DisplayedItemsProcessed = 0;
@@ -263,6 +275,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         LicenceRefused = false;
         IsComplete = false;
         IsCancelling = false;
+        IsSkippingModule = false;
         IsRunning = true;
 
         // Gateway #17: fresh store + LiveFacts per run, same reset spot as LogLines above. A leftover
@@ -298,6 +311,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         progress.Updated += OnActivityUpdated;
 
         _cts = new CancellationTokenSource();
+        _skipControl = new ModuleSkipControl();
         var target = _session.TargetPath;
         var output = _session.OutputDirectory;
         var labMode = _session.LabMode;
@@ -348,6 +362,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 {
                     IsRunning = false;
                     IsCancelling = false;
+                    IsSkippingModule = false;
                     LicenceRefusalHeadline = gate.Decision.Status == LicenseStatus.Missing ? "No licence found" : "Licence refused";
                     LicenceRefusalDetail = $"{gate.Decision.Status}: {gate.Decision.FailureReason} (checked '{licensePath}')";
                     LicenceRefused = true;
@@ -388,6 +403,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     indexExporter: indexExporter,
                     carveUnallocated: carveUnallocated,
                     store: _factStore,
+                    skipControl: _skipControl,
                     caseNumber: caseNumber,
                     recoverFileVaultSnapshots: recoverFileVaultSnapshots,
                     // The same post-analysis pass the CLI runs. Omitting it here was a real defect: a
@@ -421,6 +437,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             {
                 IsRunning = false;
                 IsCancelling = false;
+                IsSkippingModule = false;
                 IsComplete = true;
                 ReconcileModuleChecklist(result);
                 Completed?.Invoke();
@@ -434,6 +451,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             {
                 IsRunning = false;
                 IsCancelling = false;
+                IsSkippingModule = false;
                 LogLines.Add("Scan cancelled by operator — no report was generated for this run.");
                 if (footprintWritten)
                     LogLines.Add($"PARTIAL footprint log written to {partialFootprint} — it discloses every side " +
@@ -447,6 +465,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             {
                 IsRunning = false;
                 IsCancelling = false;
+                IsSkippingModule = false;
                 ErrorMessage = $"{ex.GetType().Name}: {ex.Message}";
                 LogLines.Add($"ERROR: {ErrorMessage}");
             });
@@ -514,6 +533,10 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             if (prior is not null && prior.State == ModuleChecklistState.Running)
                 prior.State = ModuleChecklistState.Complete;
             _runningModuleId = null;
+            // The module Skip was waiting on (if any) has now actually stopped — never wait for the
+            // whole scan to finish, unlike Cancel, since the scan is continuing past this boundary.
+            IsSkippingModule = false;
+            SkipModuleCommand.NotifyCanExecuteChanged();
         }
 
         if (!phase.StartsWith(CollectingPhasePrefix, StringComparison.Ordinal))
@@ -525,6 +548,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             return;
         item.State = ModuleChecklistState.Running;
         _runningModuleId = item.Id;
+        SkipModuleCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>The single place scan telemetry reaches the UI. Everything the collector threads
@@ -633,8 +657,11 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         RefreshActivity();
     }
 
-    /// <summary>The whole log as one block of text, for the clipboard. An operator reporting a
-    /// problem — or recording what a run did — could not previously get one line out of this panel.</summary>
+    /// <summary>The whole log as one block of text, for the clipboard AND now for the panel itself —
+    /// the log view binds one <c>SelectableTextBlock</c> to this rather than one control per line, which
+    /// is what lets a drag select clear across every line in a single native selection (Avalonia has no
+    /// selection that spans sibling text controls). Not an <c>[ObservableProperty]</c> because the
+    /// backing state is <see cref="LogLines"/>; <see cref="AppendLog"/> raises the change manually.</summary>
     public string LogText => string.Join(Environment.NewLine, LogLines);
 
     /// <summary>Reverts to "Copy log" a few seconds after a copy, so the confirmation is visible
@@ -642,12 +669,48 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     [ObservableProperty]
     private string _copyLogLabel = "Copy log";
 
-    /// <summary>Append one line, evicting the oldest past <see cref="MaxLogLines"/>.</summary>
+    /// <summary>Reverts to "Copy table" a few seconds after a copy, same pattern as
+    /// <see cref="CopyLogLabel"/>.</summary>
+    [ObservableProperty]
+    private string _copyActivityLabel = "Copy table";
+
+    /// <summary>The COLLECTING table as plain, aligned text for the clipboard — a case note wants
+    /// readable columns, not a JSON dump. Column widths are computed from the current rows each time
+    /// this is read (click-time only, never bound/polled), so it stays aligned however wide the module
+    /// or sub-artifact names get.</summary>
+    public string ActivityText
+    {
+        get
+        {
+            const string moduleHeader = "Module";
+            const string subArtifactHeader = "Sub-artifact";
+            const string countHeader = "Count collected";
+
+            if (Activity.Count == 0)
+                return $"{moduleHeader}\t{subArtifactHeader}\t{countHeader}\n(nothing collected yet)";
+
+            var moduleWidth = Math.Max(moduleHeader.Length, Activity.Max(a => a.ModuleName.Length));
+            var subArtifactWidth = Math.Max(subArtifactHeader.Length, Activity.Max(a => a.SubArtifact.Length));
+
+            var text = new StringBuilder();
+            text.AppendLine($"{moduleHeader.PadRight(moduleWidth)}  {subArtifactHeader.PadRight(subArtifactWidth)}  {countHeader}");
+            text.AppendLine(new string('-', moduleWidth + subArtifactWidth + countHeader.Length + 4));
+            foreach (var row in Activity)
+                text.AppendLine($"{row.ModuleName.PadRight(moduleWidth)}  {row.SubArtifact.PadRight(subArtifactWidth)}  {row.Count}");
+
+            return text.ToString().TrimEnd('\r', '\n');
+        }
+    }
+
+    /// <summary>Append one line, evicting the oldest past <see cref="MaxLogLines"/>. <see cref="LogText"/>
+    /// is a plain get-only property (its real backing state is <see cref="LogLines"/>), so the panel's
+    /// binding to it needs this manual raise — a few dozen times per scan, nowhere near the hot path.</summary>
     private void AppendLog(string line)
     {
         LogLines.Add(line);
         while (LogLines.Count > MaxLogLines)
             LogLines.RemoveAt(0);
+        OnPropertyChanged(nameof(LogText));
     }
 
     /// <summary>Refresh the activity readout from an aggregate (module, sub-artifact) → count query,
@@ -783,6 +846,41 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         AppendLog($"[{DateTime.Now:HH:mm:ss}] Cancel requested — waiting for the running module to stop. " +
                   "Nothing has been written to the target at any point.");
         _cts.Cancel();
+    }
+
+    /// <summary>True from the moment Skip module is pressed until that ONE module actually stops —
+    /// same acknowledgement problem and the same fix as <see cref="IsCancelling"/> above: cancellation
+    /// is cooperative, so without this the screen would keep showing the same live phase for however
+    /// long the collector takes to next check its token, and a skip that HAD registered would be
+    /// indistinguishable from a dead button. Cleared the moment the module boundary passes
+    /// (<see cref="UpdateModuleChecklistPhase"/>) — never waits for the whole scan to finish, since the
+    /// point of Skip (unlike Cancel) is that the scan keeps going.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusHeadline))]
+    [NotifyCanExecuteChangedFor(nameof(SkipModuleCommand))]
+    private bool _isSkippingModule;
+
+    /// <summary>Only meaningful while a module is actually collecting — <see cref="_runningModuleId"/>
+    /// is null between modules (Initialization/Analysis/Report Generation) and while nothing has
+    /// started yet, exactly the same signal <see cref="UpdateModuleChecklistPhase"/> already tracks for
+    /// the MODULES checklist.</summary>
+    private bool CanSkipModule => IsRunning && !IsCancelling && !IsSkippingModule && _runningModuleId is not null;
+
+    [RelayCommand(CanExecute = nameof(CanSkipModule))]
+    private void SkipModule()
+    {
+        if (_skipControl is null || !CanSkipModule)
+            return;
+
+        var displayName = _runningModuleId is { } id && _moduleNames.TryGetValue(id, out var name) ? name : "the running module";
+        // A stale click — the module finished on its own in the gap between the click reaching here
+        // and this call — is not an error, just a no-op; nothing to acknowledge or log.
+        if (!_skipControl.RequestSkip())
+            return;
+
+        IsSkippingModule = true;
+        AppendLog($"[{DateTime.Now:HH:mm:ss}] Skip requested for '{displayName}' — waiting for it to stop. " +
+                  "The scan will continue with the remaining modules; facts it already collected are kept.");
     }
 
     /// <summary>Called once by the shell on window close (mirrors <c>ContentSearchViewModel.Shutdown</c>)

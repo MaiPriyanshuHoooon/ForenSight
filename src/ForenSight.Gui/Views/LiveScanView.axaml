@@ -17,7 +17,14 @@
          false, so a finished scan can never be mistaken for a live one. -->
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
       <SelectableTextBlock Grid.Column="0" Text="{Binding StatusHeadline}" Classes="cardHeading" Foreground="{StaticResource AccentCyanBrush}" />
-      <Button Grid.Column="1" Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsRunning}" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsRunning}">
+        <!-- Only meaningful mid-module (SkipModuleCommand's CanExecute) — greyed out, not hidden,
+             between modules (Initialization/Analysis/Report Generation) so it doesn't pop in and out
+             next to Cancel. Which module it would skip is already named on the StatusHeadline line
+             above ("Collecting: X — ..."), so the button itself doesn't repeat it. -->
+        <Button Classes="ghost" Content="Skip module" Command="{Binding SkipModuleCommand}" />
+        <Button Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" />
+      </StackPanel>
     </Grid>
 
     <Border Grid.Row="2" CornerRadius="10" Background="rgba(244,63,94,0.10)" BorderBrush="{StaticResource HighRoseBrush}"
@@ -89,11 +96,25 @@
       <Border Grid.Row="0" Classes="liveSurface" Padding="0" Margin="0,0,0,12" Height="380">
         <Grid RowDefinitions="Auto,*">
           <Border Grid.Row="0" BorderBrush="{StaticResource BorderRestBrush}" BorderThickness="0,0,0,1" Padding="14,10">
-            <SelectableTextBlock Text="COLLECTING" Classes="microLabel" />
+            <Grid ColumnDefinitions="*,Auto">
+              <SelectableTextBlock Grid.Column="0" Text="COLLECTING" Classes="microLabel" VerticalAlignment="Center" />
+              <!-- Same "copy the panel as a case-note-ready table" pattern as the LOG button below:
+                   reuses the clipboard mechanism in the view code-behind, reverts to its default
+                   label a few seconds after a copy. -->
+              <Button Grid.Column="1" Classes="ghost" Content="{Binding CopyActivityLabel}"
+                      Click="OnCopyActivityClicked" Padding="10,3" />
+            </Grid>
           </Border>
 
-          <ScrollViewer Grid.Row="1" Padding="14,8">
-            <ItemsControl ItemsSource="{Binding Activity}">
+          <!-- Padding's bottom edge moved onto the ItemsControl's own Margin below: a ScrollViewer's
+               own Padding deflates its viewport rather than extending the scrollable extent (same fix
+               as ModuleSelectionView), so scrolled fully down the last row ended flush against the
+               border and read as cut off. -->
+          <!-- Drag-autoscroll is wired in the view's code-behind, not here — a SelectableTextBlock
+               row marks its own PointerMoved handled while dragging a text selection, so an ordinary
+               XAML event attribute (bubble-only) would never see it. -->
+          <ScrollViewer Grid.Row="1" x:Name="CollectingScroll" Padding="14,8,14,0">
+            <ItemsControl ItemsSource="{Binding Activity}" Margin="0,0,0,8">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                   <StackPanel Spacing="6" />
@@ -130,15 +151,14 @@
                       Click="OnCopyLogClicked" Padding="10,3" />
             </Grid>
           </Border>
-          <ScrollViewer Grid.Row="1" Padding="14">
-            <ItemsControl ItemsSource="{Binding LogLines}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <SelectableTextBlock Text="{Binding}" Classes="mono caption"
-                                       Foreground="{StaticResource TextSecondaryBrush}" />
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+          <!-- One SelectableTextBlock for the whole log, not one per line: Avalonia has no selection
+               that spans sibling text controls, so a single control is what lets a drag select clean
+               across every line instead of stopping dead at the line it started on. Bound to LogText
+               (already existed for the copy button) rather than LogLines directly. Padding's bottom
+               edge moved onto the content Margin below — see the CollectingScroll comment above. -->
+          <ScrollViewer Grid.Row="1" x:Name="LogScroll" Padding="14,14,14,0">
+            <SelectableTextBlock Text="{Binding LogText}" Classes="mono caption" Margin="0,0,0,14"
+                                 Foreground="{StaticResource TextSecondaryBrush}" />
           </ScrollViewer>
         </Grid>
       </Border>
