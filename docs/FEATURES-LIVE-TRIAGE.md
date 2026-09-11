@@ -787,6 +787,17 @@ remembers the entry for a while.
   the file died splices its next tenant's name into the middle of an otherwise complete path, at full
   confidence, where no structural check can catch it.
 
+  **Noise posture** — classify, never hard-exclude. Rows whose resolved path lands in package or
+  service churn (`/var/lib/dpkg`, `/usr/share`, `/usr/lib`, `/usr/libexec`, `/var/snap`,
+  `/var/lib/snapd`, NetworkManager/chrony/gdm3 state, machine-generated dependency caches, per-user
+  `.cache`) are tagged by the Gateway #19 classifier and thinned from the report. Nothing is dropped
+  at *collection*: `/usr/lib` and `/usr/share` are precisely where an attacker plants a binary
+  because it blends into noise, and a row excluded before the analyzers run can never be scored,
+  whereas a classified row survives whenever an analyzer scores it Medium or above. Never filtered:
+  `/usr/bin`, `/usr/sbin`, `/usr/local`, `/opt`, every user home, `/tmp` and `/var/tmp`, and
+  container upper layers. Filtering is keyed on a resolved path only — a row carrying just a filename
+  is never judged on the name alone.
+
   Measured ceiling: names carved from an **htree** (hash-indexed) directory's leaf blocks are
   recovered, but cannot be *placed* — ext4 keeps `.` and `..` only in such a directory's root block,
   so a leaf-block name carries no self-reference identifying its owner and is reported `name_only`.

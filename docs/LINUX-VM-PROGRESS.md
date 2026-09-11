@@ -907,3 +907,66 @@ Upgrade path, not built: map the journaled block number back to a live directory
 `complete_journal` is **0** on this host — every assembled path completes through the live-tree
 inode-number cross-reference, which carries the inode-reuse caveat in its `path_note` and is never
 called proven. Suite: 2,835 → 2,837, 0 failures.
+
+## ext4 deleted-file noise filtering — Phase 3, 2026-09-12
+
+Plan: `docs/PLAN-EXT4-DELETED-RECOVERY.md` Phase 3. Run:
+`vm-results/linux/verify/crossplatform.deletedfiles-20260911T224146Z/`.
+
+**The plan's rule list was stale and was not built as written.** It targeted a 124-row
+`/var/lib/docker/overlay2/l/*` symlink cluster plus `/tmp`, `/var/tmp` and podman overlay churn,
+measured back when this artifact produced 337 facts. Re-measured against the post-Phase-2 output
+(5,834 facts, 495 of them carrying a resolved path), every one of those rules matches **0 rows**:
+
+| Planned rule | Measured rows |
+|---|---:|
+| `/var/lib/docker/overlay2/l/*` | 0 |
+| `/var/lib/docker/overlay2/*/diff|merged/**` | 0 |
+| `/tmp/**`, `/var/tmp/**` | 0 |
+| podman overlay `l/`, `diff/`, `tmp/` | 0 |
+| `/var/lib/docker/containers/*` | 14 |
+
+The actual noise is package and service churn: `/var/lib/dpkg` 112, `/usr/share` ~95 (70 of it
+`/usr/share/doc`), `.dotnet` dependency/telemetry cache 60, `/usr/lib` 23, `/var/snap` 29,
+`/usr/libexec` 15, NetworkManager/chrony/gdm3 29. Rules were written against **that**, not against
+the plan's text — writing the planned rules would have added eleven entries matching nothing, which
+is unverifiable filtering.
+
+**Result:** 5,834 → 5,439 facts. Noise-classified rows across the run went 67 → 456 (+389 from these
+rules). `complete_live_matched` fell 495 → 92, which is the intended effect: most rows that had a
+resolved path were the OS churn now classified.
+
+**Survival gate — PASSED:**
+
+| Check | Result |
+|---|---|
+| 5 seeded nested DEL files, exact name and exact `full_path` | 5 / 5 |
+| 200 htree deletions, exact filename | 200 / 200 |
+| 404 live negative controls named as deleted | 0 |
+| Rows matching a new rule that nonetheless survived | 0 |
+| User-home rows surviving | 48, incl. all 5 seeded `fsrecov` files and `/home/evidence2` case evidence |
+| `/var/lib/docker` container rows | 16, all surviving — a dropped payload lands in a container's upper layer |
+| `/usr/bin`, `/opt`, `/usr/local`, `/tmp` | untouched by every new rule (unit-asserted) |
+
+**Classified, never hard-excluded at collection — and the distinction is not cosmetic.** `/usr/lib`
+and `/usr/share` are in the list, and those are exactly where an attacker plants a binary *because*
+it blends into noise; `MalwarePipelineFormatTriageTests.The_malware_pipeline_never_imports_the_system_noise_pipeline`
+exists to defend that reasoning. A row excluded at collection never reaches an analyzer and so can
+never be scored; a classified row is dropped by `ScanRunner.DropSystemNoise` **only if no analyzer
+scored it** — Medium and above, and every Critical, survive wherever they sat. That floor is the
+whole basis for classifying a plantable directory, so no collection-time hard-exclude was added.
+
+**Note a CLAUDE.md divergence found while doing this.** §2a describes `NoiseClassifier` as one that
+"never removes a fact… the report hides those rows behind a one-click toggle". That is no longer what
+the pipeline does: `ScanRunner.DropSystemNoise` removes classified facts from `facts.json` outright,
+unconditionally, keeping only what an analyzer scored — and says so in its own comment ("facts.json
+stops being a complete transcript of everything collected… stated plainly because it is a real
+trade"). The code is deliberate and disclosed; **§2a's description of it is stale** and should be
+reconciled. Rules were written to the behaviour that actually ships, not to §2a's text.
+
+**Deliberately left unfiltered**, each a handful of rows, because a rule for them would be the
+name-denylist rot this programme exists to remove rather than add: `/usr/include/python3.14` (4),
+`/var/log/vmware-network.*` (4), `/var/log/sysstat` (2), `/var/lib/fwupd` (4), `/etc/*.dpkg-new` (2).
+A deleted file under `/var/log` is potential anti-forensics and a modified `/etc` file is evidence.
+
+Suite: 2,837 → 2,852, 0 failures.

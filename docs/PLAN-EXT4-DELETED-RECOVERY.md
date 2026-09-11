@@ -360,7 +360,24 @@ and the corroboration rule) and its ceiling list.
 
 ---
 
-### Phase 3 — Noise: hard-exclude vs. classify-and-hide (path-aware, so it follows Phase 2)
+### Phase 3 — Noise: hard-exclude vs. classify-and-hide (path-aware, so it follows Phase 2) — ✅ DONE 2026-09-12
+
+> **Built and real-host verified, but NOT as written below.** See `docs/LINUX-VM-PROGRESS.md`
+> ("ext4 deleted-file noise filtering — Phase 3"). Three corrections:
+>
+> - **Every rule this section names matches 0 rows.** The `overlay2/l` symlink farm, `/tmp`,
+>   `/var/tmp` and the podman overlay paths were measured when this artifact produced 337 facts;
+>   against the post-Phase-2 output they are empty. The real noise is package and service churn
+>   (`/var/lib/dpkg` 112, `/usr/share` ~95, `.dotnet` 60, `/usr/lib` 23, `/var/snap` 29). Rules were
+>   written against the re-measurement.
+> - **Nothing is hard-excluded at collection.** `/usr/lib` and `/usr/share` are where an attacker
+>   plants a binary because it blends into noise. A collection-time exclude can never be scored by an
+>   analyzer; a classified row survives if any analyzer scores it Medium+. Classify-only, no C# change.
+> - **§2a's "never removes a fact" is stale.** `ScanRunner.DropSystemNoise` removes classified facts
+>   from `facts.json` unconditionally, keeping only analyzer-scored ones. Flagged for reconciliation.
+>
+> Result: 5,834 → 5,439 facts, survival gate passed (5/5 seeded paths, 200/200 htree names, 0 false
+> positives, 48 user-home rows kept).
 
 **Files touched**: `src/ForenSight.Modules/crossplatform/LinuxDeletedCollector.cs` (a small inline
 hard-exclude check at fact-emission time) and `src/ForenSight.Modules/Resources/noise-rules.json` (new

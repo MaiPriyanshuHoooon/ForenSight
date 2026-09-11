@@ -511,6 +511,10 @@ investigator who trusts a "deleted file" row.
   **Phase 2 (2026-09-12) moved this to 27.4%** (1,599 of 5,834) via directory-block slack carving,
   real-host verified at 5/5 exact nested paths and 200/200 exact htree filenames with 0 wrong names
   and 0 false positives on 404 live controls — see `docs/LINUX-VM-PROGRESS.md`.
+  **Phase 3 (2026-09-12) then classified the OS churn**: 5,834 → 5,439 facts, +389 rows tagged as
+  system noise (dpkg state, `/usr/share`, dependency caches, snap and service state), survival gate
+  passed with all seeded evidence and 48 user-home rows intact. Classify-only — nothing is
+  hard-excluded at collection, so a plantable system directory still reaches the analyzers.
 - `extents` **100% empty**; `recoverable` **100% constant `false`**; `source` **100% constant**.
 
 **Action:** validate before emitting — reject an inode whose mode/links/size/timestamps carry the

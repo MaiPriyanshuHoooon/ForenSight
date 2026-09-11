@@ -1,5 +1,5 @@
 {
-  "_comment": "Gateway #19 \u00a75 Q2. High-churn OS directories where the operating system itself creates and deletes files constantly, so their presence in a triage exhibit is volume without signal. These rules CLASSIFY ONLY: a matched fact is still collected, still written to facts.json in full, and still shown in the report behind a one-click toggle. Nothing here excludes anything from collection. Every rule carries a 'reason' that is printed next to the fact \u2014 never a bare boolean. Override this file by placing your own 'noise-rules.json' in the tool's sidecar directory; the sidecar copy REPLACES this one wholesale and its use is disclosed in the footprint log.",
+  "_comment": "Gateway #19 §5 Q2. High-churn OS directories where the operating system itself creates and deletes files constantly, so their presence in a triage exhibit is volume without signal. These rules CLASSIFY ONLY: a matched fact is still collected, still written to facts.json in full, and still shown in the report behind a one-click toggle. Nothing here excludes anything from collection. Every rule carries a 'reason' that is printed next to the fact — never a bare boolean. Override this file by placing your own 'noise-rules.json' in the tool's sidecar directory; the sidecar copy REPLACES this one wholesale and its use is disclosed in the footprint log.",
   "version": 3,
   "rules": [
     {
@@ -12,7 +12,7 @@
       "id": "win-temp",
       "os": "Windows",
       "glob": "**/Windows/Temp/**",
-      "reason": "System temp directory. High churn from OS and installer activity. NOTE: this is also a common place to hide a file deliberately, which is why it is classified rather than excluded \u2014 the facts are all still here."
+      "reason": "System temp directory. High churn from OS and installer activity. NOTE: this is also a common place to hide a file deliberately, which is why it is classified rather than excluded — the facts are all still here."
     },
     {
       "id": "win-softwaredistribution",
@@ -42,7 +42,7 @@
       "id": "win-user-temp",
       "os": "Windows",
       "glob": "**/AppData/Local/Temp/**",
-      "reason": "Per-user temp directory. High churn \u2014 and, like the system temp directory, a common hiding place, so classified rather than excluded."
+      "reason": "Per-user temp directory. High churn — and, like the system temp directory, a common hiding place, so classified rather than excluded."
     },
     {
       "id": "win-inetcache",
@@ -54,56 +54,56 @@
       "id": "win-explorer-thumbs",
       "os": "Windows",
       "glob": "**/AppData/Local/Microsoft/Windows/Explorer/**",
-      "reason": "Explorer thumbnail and icon caches, rebuilt automatically. NOTE: thumbcache files can themselves be evidence of a deleted picture \u2014 this rule hides the churn from the exhibit, it does not stop the deleted-file modules from reporting a thumbnail hit."
+      "reason": "Explorer thumbnail and icon caches, rebuilt automatically. NOTE: thumbcache files can themselves be evidence of a deleted picture — this rule hides the churn from the exhibit, it does not stop the deleted-file modules from reporting a thumbnail hit."
     },
     {
       "id": "appstate-uwp-packages-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/AppData/Local/Packages/**",
-      "reason": "Per-user UWP/MSIX application state (LocalCache, LocalState, Settings, AC). The app writes here continuously on its own \u2014 2,883 File Activity Timeline rows on the measured Windows 11 host. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user UWP/MSIX application state (LocalCache, LocalState, Settings, AC). The app writes here continuously on its own — 2,883 File Activity Timeline rows on the measured Windows 11 host. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
       "id": "appstate-uwp-packages-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/AppData/Local/Packages/**",
-      "reason": "Per-user UWP/MSIX application state (LocalCache, LocalState, Settings, AC). The app writes here continuously on its own \u2014 2,883 File Activity Timeline rows on the measured Windows 11 host. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user UWP/MSIX application state (LocalCache, LocalState, Settings, AC). The app writes here continuously on its own — 2,883 File Activity Timeline rows on the measured Windows 11 host. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
       "id": "appstate-local-microsoft-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/AppData/Local/Microsoft/**",
-      "reason": "Per-user Microsoft application state \u2014 2,460 File Activity Timeline rows on the measured Windows 11 host, written by the OS's own components rather than by a person. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Microsoft application state — 2,460 File Activity Timeline rows on the measured Windows 11 host, written by the OS's own components rather than by a person. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
       "id": "appstate-local-microsoft-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/AppData/Local/Microsoft/**",
-      "reason": "Per-user Microsoft application state \u2014 2,460 File Activity Timeline rows on the measured Windows 11 host, written by the OS's own components rather than by a person. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Microsoft application state — 2,460 File Activity Timeline rows on the measured Windows 11 host, written by the OS's own components rather than by a person. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
       "id": "appstate-local-google-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/AppData/Local/Google/**",
-      "reason": "Per-user Google application state \u2014 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Google application state — 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
       "id": "appstate-local-google-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/AppData/Local/Google/**",
-      "reason": "Per-user Google application state \u2014 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible \u2014 the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Google application state — 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
       "id": "appstate-local-microsoft-mftdeleted",
       "os": "Windows",
       "sub": "NTFS $MFT (Deleted)",
       "glob": "**/AppData/Local/Microsoft/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a77.4: the same per-user Microsoft application state already classified in the Timeline/$UsnJrnl walks (see appstate-local-microsoft-timeline) leaked past UserDeletionScope in the deleted-record walk too \u2014 9 TokenBroker\\Cache\\*.tbres account-broker cache entries and 3 Edge cache/lockfile rows on the measured host. CLASSIFIED ONLY, never dropped, and sub-scoped for the SAME reason as its Timeline/$UsnJrnl siblings: a suspect CAN write into their own AppData, and the same directory holds real evidence this rule must never reach."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.4: the same per-user Microsoft application state already classified in the Timeline/$UsnJrnl walks (see appstate-local-microsoft-timeline) leaked past UserDeletionScope in the deleted-record walk too — 9 TokenBroker\\Cache\\*.tbres account-broker cache entries and 3 Edge cache/lockfile rows on the measured host. CLASSIFIED ONLY, never dropped, and sub-scoped for the SAME reason as its Timeline/$UsnJrnl siblings: a suspect CAN write into their own AppData, and the same directory holds real evidence this rule must never reach."
     },
     {
       "id": "appstate-local-google-mftdeleted",
@@ -117,7 +117,7 @@
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/Users/Default/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md \u00a77.2: the OS's profile TEMPLATE, copied to stamp out a new account \u2014 never logged into by a person. CLASSIFIED, not excluded: 'Default Profile hijacking' (planting a payload in C:\\Users\\Default so every future account inherits it) is a documented technique, so a suspect CAN have put something here."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.2: the OS's profile TEMPLATE, copied to stamp out a new account — never logged into by a person. CLASSIFIED, not excluded: 'Default Profile hijacking' (planting a payload in C:\\Users\\Default so every future account inherits it) is a documented technique, so a suspect CAN have put something here."
     },
     {
       "id": "stock-path-shimcache",
@@ -687,163 +687,240 @@
       "id": "linux-var-tmp",
       "os": "Linux",
       "glob": "**/var/tmp/**",
-      "reason": "System temp directory. High churn \u2014 classified rather than excluded, for the same hiding-place reason as the Windows temp rules."
+      "reason": "System temp directory. High churn — classified rather than excluded, for the same hiding-place reason as the Windows temp rules."
     },
     {
       "id": "linux-proc-sys",
       "os": "Linux",
       "glob": "**/proc/**",
-      "reason": "Kernel pseudo-filesystem \u2014 synthetic entries, not files on the evidence medium."
+      "reason": "Kernel pseudo-filesystem — synthetic entries, not files on the evidence medium."
     },
     {
       "id": "dev-node-modules",
       "os": null,
       "glob": "**/node_modules/**",
-      "reason": "npm/yarn dependency tree. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "npm/yarn dependency tree. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     },
     {
       "id": "dev-py-site-pkgs",
       "os": null,
       "glob": "**/site-packages/**",
-      "reason": "Python site-packages (matplotlib, numpy et al ship thousands of .json/.txt/.md data files). Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Python site-packages (matplotlib, numpy et al ship thousands of .json/.txt/.md data files). Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     },
     {
       "id": "dev-py-dist-pkgs",
       "os": null,
       "glob": "**/dist-packages/**",
-      "reason": "Distro-managed Python packages. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Distro-managed Python packages. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     },
     {
       "id": "dev-py-venv",
       "os": null,
       "glob": "**/.venv/**",
-      "reason": "Python virtualenv. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Python virtualenv. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     },
     {
       "id": "dev-py-framework",
       "os": null,
       "glob": "**/Python.framework/**",
-      "reason": "Bundled CPython framework \u2014 interpreter stdlib scripts and data, not user material. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Bundled CPython framework — interpreter stdlib scripts and data, not user material. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     },
     {
       "id": "dev-vendor",
       "os": null,
       "glob": "**/vendor/**",
-      "reason": "Vendored dependency directory (Go/PHP/Ruby convention). Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Vendored dependency directory (Go/PHP/Ruby convention). Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     },
     {
       "id": "dev-cocoapods",
       "os": null,
       "glob": "**/Pods/**",
-      "reason": "CocoaPods dependency tree. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "CocoaPods dependency tree. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     },
     {
       "id": "dev-git-internals",
       "os": null,
       "glob": "**/.git/**",
-      "reason": "Git object/index internals \u2014 packed blobs and refs, not readable user documents. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Git object/index internals — packed blobs and refs, not readable user documents. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     },
     {
       "id": "dev-pkg-caches",
       "os": null,
       "glob": "**/.cargo/registry/**",
-      "reason": "Cargo crate registry cache. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Cargo crate registry cache. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     },
     {
       "id": "dev-gradle-cache",
       "os": null,
       "glob": "**/.gradle/caches/**",
-      "reason": "Gradle dependency cache. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Gradle dependency cache. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     },
     {
       "id": "dev-nuget-cache",
       "os": null,
       "glob": "**/.nuget/packages/**",
-      "reason": "NuGet global package cache. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "NuGet global package cache. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     },
     {
       "id": "mac-app-frameworks",
       "os": null,
       "glob": "**/Contents/Frameworks/**",
-      "reason": "Embedded frameworks inside a macOS application bundle \u2014 shipped application code, not user material. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "Embedded frameworks inside a macOS application bundle — shipped application code, not user material. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     },
     {
       "id": "mac-sys-frameworks",
       "os": null,
       "glob": "**/System/Library/Frameworks/**",
-      "reason": "macOS system frameworks \u2014 OS-shipped code and resources. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
+      "reason": "macOS system frameworks — OS-shipped code and resources. Third-party dependency/build tree, not user-authored material. It is vendored code an installer or package manager wrote, so its documents and text files are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, one click away in the report, because a dependency directory is a known hiding place."
     },
     {
       "id": "app-android-res-values",
       "os": null,
       "glob": "**/res/values*/**",
-      "reason": "Android resource value tables (colors.xml, strings.xml, dimens.xml, styles.xml). These are UI theme declarations shipped inside an APK or app source tree \u2014 colour hex codes and layout constants, never user-authored content. Extracting them fills a document-content exhibit with markup an investigator cannot use. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Android resource value tables (colors.xml, strings.xml, dimens.xml, styles.xml). These are UI theme declarations shipped inside an APK or app source tree — colour hex codes and layout constants, never user-authored content. Extracting them fills a document-content exhibit with markup an investigator cannot use. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
     },
     {
       "id": "app-android-res-drawable",
       "os": null,
       "glob": "**/res/drawable*/**",
-      "reason": "Android vector/bitmap drawable assets. XML path data for icons and shapes \u2014 UI artwork, not user material. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Android vector/bitmap drawable assets. XML path data for icons and shapes — UI artwork, not user material. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
     },
     {
       "id": "app-android-res-layout",
       "os": null,
       "glob": "**/res/layout*/**",
-      "reason": "Android layout XML \u2014 view hierarchy declarations for the application's own screens. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Android layout XML — view hierarchy declarations for the application's own screens. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
     },
     {
       "id": "app-android-res-mipmap",
       "os": null,
       "glob": "**/res/mipmap*/**",
-      "reason": "Android launcher-icon assets. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Android launcher-icon assets. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
     },
     {
       "id": "ooxml-content-types",
       "os": null,
       "glob": "**/[Content_Types].xml",
-      "reason": "The OPC part-type manifest every OOXML container (docx/xlsx/pptx) carries. It lists MIME types for the package's own parts and contains no document text whatsoever. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "The OPC part-type manifest every OOXML container (docx/xlsx/pptx) carries. It lists MIME types for the package's own parts and contains no document text whatsoever. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
     },
     {
       "id": "ooxml-rels",
       "os": null,
       "glob": "**/_rels/**",
-      "reason": "OPC relationship parts inside an OOXML container \u2014 internal part-to-part wiring, never document text. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "OPC relationship parts inside an OOXML container — internal part-to-part wiring, never document text. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
     },
     {
       "id": "py-matplotlib",
       "os": null,
       "glob": "**/matplotlib/**",
-      "reason": "The matplotlib package tree. Its bundled font metrics, style sheets and sample data are library boilerplate that swamps document-content review. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "The matplotlib package tree. Its bundled font metrics, style sheets and sample data are library boilerplate that swamps document-content review. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
     },
     {
       "id": "app-locale-catalogs",
       "os": null,
       "glob": "**/locale/*/LC_MESSAGES/**",
-      "reason": "gettext translation catalogues \u2014 an application's own UI strings in every language it ships. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "gettext translation catalogues — an application's own UI strings in every language it ships. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
     },
     {
       "id": "app-icon-themes",
       "os": null,
       "glob": "**/icons/hicolor/**",
-      "reason": "Freedesktop icon theme tree \u2014 application artwork. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Freedesktop icon theme tree — application artwork. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
     },
     {
       "id": "dev-build-bin-debug",
       "os": null,
       "glob": "**/bin/Debug/**",
-      "reason": "Debug build output \u2014 compiled binaries and the dependency/asset manifests a build wrote beside them, not user-authored material. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Debug build output — compiled binaries and the dependency/asset manifests a build wrote beside them, not user-authored material. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
     },
     {
       "id": "dev-build-bin-release",
       "os": null,
       "glob": "**/bin/Release/**",
-      "reason": "Release build output \u2014 compiled binaries and the dependency/asset manifests a build wrote beside them, not user-authored material. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Release build output — compiled binaries and the dependency/asset manifests a build wrote beside them, not user-authored material. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
     },
     {
       "id": "dev-build-obj",
       "os": null,
       "glob": "**/obj/**",
-      "reason": "Intermediate build output \u2014 generated sources, asset manifests and dependency files a compiler wrote. CLASSIFIED ONLY \u2014 still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+      "reason": "Intermediate build output — generated sources, asset manifests and dependency files a compiler wrote. CLASSIFIED ONLY — still collected, still in facts.json, and one click away in the report, because a build/asset tree is a known hiding place."
+    },
+    {
+      "id": "ext4del-dpkg",
+      "os": "Linux",
+      "glob": "**/var/lib/dpkg/**",
+      "sub": "ext4 Journal (Deleted)",
+      "reason": "dpkg's package state machine, the single largest cluster of pathed rows on the measured Ubuntu 26.04 host (112 of 495). Every apt operation writes, renames and unlinks tmp.ci/ scratch, *-old status copies and per-package file lists, so a deleted-file walk over a recently-updated machine recovers hundreds of them. CLAUDE.md Forensic Relevance Standard §2 names package-manager state explicitly. Classified, not dropped at collection: an analyzer-scored row still survives, which a hard-exclude at collection could never allow."
+    },
+    {
+      "id": "ext4del-usr-share",
+      "os": "Linux",
+      "glob": "**/usr/share/**",
+      "sub": "ext4 Journal (Deleted)",
+      "reason": "Stock distro payload replaced wholesale by package upgrades — 70 /usr/share/doc rows plus sssd and pam data on the measured host. Deleting the old copy is what an upgrade DOES, so these record the package manager's work, not a person's."
+    },
+    {
+      "id": "ext4del-usr-lib",
+      "os": "Linux",
+      "glob": "**/usr/lib/**",
+      "sub": "ext4 Journal (Deleted)",
+      "reason": "Stock shared libraries and architecture trees (23 rows under /usr/lib/aarch64-linux-gnu on the measured host), unlinked by library transitions during upgrades. Classified rather than hard-excluded ON PURPOSE: /usr/lib is a place an attacker plants a binary precisely because it blends into noise, and a deleted one is potential anti-forensics — so the row stays in facts.json and survives if any analyzer scores it, instead of being discarded before the analyzers ever see it."
+    },
+    {
+      "id": "ext4del-usr-libexec",
+      "os": "Linux",
+      "glob": "**/usr/libexec/**",
+      "sub": "ext4 Journal (Deleted)",
+      "reason": "Same as ext4del-usr-lib, for the helper-binary tree (15 sssd rows on the measured host)."
+    },
+    {
+      "id": "ext4del-snap",
+      "os": "Linux",
+      "glob": "**/var/snap/**",
+      "sub": "ext4 Journal (Deleted)",
+      "reason": "Snap per-revision system data (chromium 18, cups 11 on the measured host). A snap refresh drops the previous revision's whole data directory, so this churns on every automatic update. The USER's snap data lives under ~/snap, which this rule does not touch."
+    },
+    {
+      "id": "ext4del-snapd",
+      "os": "Linux",
+      "glob": "**/var/lib/snapd/**",
+      "sub": "ext4 Journal (Deleted)",
+      "reason": "snapd's own download, cache and assertion state — the daemon's bookkeeping for the refreshes above."
+    },
+    {
+      "id": "ext4del-service-state",
+      "os": "Linux",
+      "glob": "**/var/lib/NetworkManager/**",
+      "sub": "ext4 Journal (Deleted)",
+      "reason": "NetworkManager's lease and state files, rewritten on every connectivity change (14 rows on the measured host). Service state, not user activity."
+    },
+    {
+      "id": "ext4del-chrony",
+      "os": "Linux",
+      "glob": "**/var/lib/chrony/**",
+      "sub": "ext4 Journal (Deleted)",
+      "reason": "chrony's drift/rtc state, rewritten by the time daemon on a schedule (8 rows on the measured host)."
+    },
+    {
+      "id": "ext4del-gdm",
+      "os": "Linux",
+      "glob": "**/var/lib/gdm3/**",
+      "sub": "ext4 Journal (Deleted)",
+      "reason": "The display manager's per-session scratch, recreated and torn down at each greeter start (7 rows on the measured host). The LOGIN EVENTS themselves are a separate, in-scope artifact that the journald auth collector reads properly."
+    },
+    {
+      "id": "ext4del-dependency-cache",
+      "os": "Linux",
+      "glob": "**/.dotnet/**",
+      "sub": "ext4 Journal (Deleted)",
+      "reason": "Machine-generated .NET dependency and telemetry cache, 60 rows across /home/priyanshu/.dotnet and /root/.dotnet/TelemetryStorageService on the measured host. Nobody authored these; a toolchain wrote them. Note for anyone re-measuring: on THIS verification VM a share of them are ForenSight's own build and test runs, so treat the count as host-specific. Same reasoning as SystemPathExclusions.DependencyCacheFragments, which excludes the same trees from content walks."
+    },
+    {
+      "id": "ext4del-user-cache",
+      "os": "Linux",
+      "glob": "**/.cache/**",
+      "sub": "ext4 Journal (Deleted)",
+      "reason": "Per-user application cache — gstreamer registries, thumbnailers, font caches (19 rows on the measured host). Suspect-ACCESSIBLE, which is exactly why this is classified and hidden behind the report's toggle rather than hard-excluded at collection (CLAUDE.md §2a): someone can stage a file in a cache directory, so the row must remain in facts.json and remain reachable."
     }
   ]
 }

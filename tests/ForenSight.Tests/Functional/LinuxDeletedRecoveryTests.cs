@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using ForenSight.Core;
+using ForenSight.Modules.Analyzers;
 using ForenSight.Modules.Crossplatform;
 using Xunit;
 
@@ -15,6 +16,8 @@ namespace ForenSight.Tests.Functional;
 /// </summary>
 public sealed class LinuxDeletedRecoveryTests
 {
+    private const string NoiseSidecar = "/nonexistent-sidecar";  // rules come from the embedded resource
+
     [Fact]
     public void Parses_ext4_superblock_geometry()
     {
@@ -579,6 +582,53 @@ public sealed class LinuxDeletedRecoveryTests
         var r = LinuxDeletedCollector.ResolveSlackCandidates(slack, 0x81A4, deleteSeq: 900u);
         Assert.Equal(LinuxDeletedCollector.SlackResolution.Single, r.Kind);
         Assert.Equal("secret.txt", r.Name);
+    }
+
+    /// <summary>Phase 3: the ext4 deleted-file noise rules classify OS churn and leave user files
+    /// alone. Classified — never hard-excluded at collection — so a row an analyzer scores still
+    /// survives DropSystemNoise, which a collection-time exclude could never permit (CLAUDE.md §2a).
+    /// /usr/lib is in the list precisely because it is where an attacker plants a binary, so a
+    /// deleted one must stay in facts.json rather than vanish before any analyzer sees it.</summary>
+    [Theory]
+    [InlineData("/var/lib/dpkg/tmp.ci/postinst", true)]
+    [InlineData("/usr/share/doc/libc6/changelog.gz", true)]
+    [InlineData("/usr/lib/aarch64-linux-gnu/libfoo.so.1", true)]
+    [InlineData("/usr/libexec/sssd/sssd_be", true)]
+    [InlineData("/var/snap/chromium/1234/cache.db", true)]
+    [InlineData("/var/lib/NetworkManager/dhcp-lease", true)]
+    [InlineData("/home/priyanshu/.dotnet/TelemetryStorageService/x.trn", true)]
+    [InlineData("/home/priyanshu/.cache/gstreamer-1.0/registry.bin", true)]
+    // The whole point of the artifact — these must never be classified away.
+    [InlineData("/home/alice/Documents/report.docx", false)]
+    [InlineData("/home/alice/Downloads/payload.sh", false)]
+    [InlineData("/tmp/staged-exfil.tar", false)]
+    [InlineData("/usr/bin/sudo", false)]
+    [InlineData("/opt/custom-app/run.sh", false)]
+    [InlineData("/var/lib/docker/overlay2/abc/diff/root/webshell.php", false)]
+    public void Ext4_deleted_noise_rules_classify_os_churn_and_spare_user_files(string fullPath, bool expectNoise)
+    {
+        var fact = new Fact("crossplatform.deletedfiles", "ext4 Journal (Deleted)",
+            FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["full_path"] = fullPath }, null);
+
+        var classified = NoiseClassifier.Classify(new[] { fact }, HostOs.Linux, null, NoiseSidecar, new FootprintLog()).Single();
+        bool tagged = classified.Fields.TryGetValue("noise_class", out var v) && !string.IsNullOrWhiteSpace(v);
+        Assert.Equal(expectNoise, tagged);
+    }
+
+    /// <summary>The rules are scoped to this sub-artifact, so they cannot thin another module's view
+    /// of the same directory — /usr/share means something different to a hash sweep than to a
+    /// deleted-record walk.</summary>
+    [Fact]
+    public void Ext4_deleted_noise_rules_do_not_leak_into_other_sub_artifacts()
+    {
+        var other = new Fact("crossplatform.contentextraction", "Document Content",
+            FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["full_path"] = "/usr/share/doc/libc6/changelog.gz" }, null);
+
+        var classified = NoiseClassifier.Classify(new[] { other }, HostOs.Linux, null, NoiseSidecar, new FootprintLog()).Single();
+        Assert.False(classified.Fields.ContainsKey("noise_class")
+            && !string.IsNullOrWhiteSpace(classified.Fields["noise_class"]));
     }
 
     // ---- synthetic-structure builders -----------------------------------------------------------
