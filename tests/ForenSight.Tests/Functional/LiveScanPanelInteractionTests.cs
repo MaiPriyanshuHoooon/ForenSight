@@ -1,6 +1,7 @@
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -109,10 +110,22 @@ public sealed class LiveScanPanelInteractionTests
         scroll.Offset = new Vector(0, maxY);
         Dispatcher.UIThread.RunJobs();
 
+        // Measured on the LAST RENDERED ROW, translated into the ScrollViewer's own space. Both
+        // weaker forms of this check passed while the panel was visibly slicing its last row: the
+        // content container's Bounds exclude its Margin, which is exactly the space the fix moved the
+        // padding into, so the container's bottom lands on the viewport edge either way. Only the row
+        // itself shows the offset. A ScrollViewer's own top padding pushes content down inside the
+        // viewport WITHOUT widening the scroll extent, so at max offset the last row still sat that
+        // many pixels low — 8px of a 19px row, which is the half-row the operator reported.
         var content = (Control)scroll.Content!;
-        var contentBottomInViewport = content.Bounds.Height - scroll.Offset.Y;
-        Assert.True(contentBottomInViewport - scroll.Viewport.Height <= 0.5,
-            $"{panel}: content extends {contentBottomInViewport - scroll.Viewport.Height:F1}px past the reported viewport at max scroll — the last row is still clipped");
+        var lastRow = content.GetVisualDescendants().OfType<Grid>()
+            .LastOrDefault(g => g.Parent is ContentPresenter) as Control ?? content;
+        var rowBottom = lastRow.TranslatePoint(new Point(0, lastRow.Bounds.Height), scroll)?.Y
+            ?? throw new InvalidOperationException($"{panel}: content is not in the same visual tree as its ScrollViewer");
+        Assert.True(rowBottom - scroll.Viewport.Height <= 0.5,
+            $"{panel}: the last row's bottom sits {rowBottom - scroll.Viewport.Height:F1}px past the viewport at " +
+            "max scroll — it is clipped. Vertical padding belongs on the content's Margin, which IS part " +
+            "of the scrollable extent, never on the ScrollViewer itself.");
     }
 
     /// <summary>Issue 3: while a selection drag is held past the ScrollViewer's edge, the panel must

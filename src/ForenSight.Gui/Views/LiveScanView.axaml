@@ -115,15 +115,19 @@
             </Grid>
           </Border>
 
-          <!-- Padding's bottom edge moved onto the ItemsControl's own Margin below: a ScrollViewer's
-               own Padding deflates its viewport rather than extending the scrollable extent (same fix
-               as ModuleSelectionView), so scrolled fully down the last row ended flush against the
-               border and read as cut off. -->
+          <!-- ALL of the vertical padding lives on the content's Margin, never on the ScrollViewer.
+               Avalonia's ScrollViewer padding shifts the content down inside the viewport but is not
+               added to the scrollable extent, so a TOP padding leaves the content that many pixels
+               lower than the scroll range can reach and the last row is sliced by exactly that much.
+               Measured here: viewport 330, top padding 8, last row bottom landing 8px past the
+               viewport with the panel scrolled fully down — half of a 19px row, which is what the
+               operator saw. Moving the bottom padding alone (the earlier attempt) changed nothing,
+               because the top was the culprit. A Margin IS part of the extent, so it scrolls. -->
           <!-- Drag-autoscroll is wired in the view's code-behind, not here — a SelectableTextBlock
                row marks its own PointerMoved handled while dragging a text selection, so an ordinary
                XAML event attribute (bubble-only) would never see it. -->
-          <ScrollViewer Grid.Row="1" x:Name="CollectingScroll" Padding="14,8,14,0">
-            <ItemsControl ItemsSource="{Binding Activity}" Margin="0,0,0,8">
+          <ScrollViewer Grid.Row="1" x:Name="CollectingScroll" Padding="14,0,14,0">
+            <ItemsControl ItemsSource="{Binding Activity}" Margin="0,8,0,8">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                   <StackPanel Spacing="6" />
@@ -165,8 +169,8 @@
                across every line instead of stopping dead at the line it started on. Bound to LogText
                (already existed for the copy button) rather than LogLines directly. Padding's bottom
                edge moved onto the content Margin below — see the CollectingScroll comment above. -->
-          <ScrollViewer Grid.Row="1" x:Name="LogScroll" Padding="14,14,14,0">
-            <SelectableTextBlock Text="{Binding LogText}" Classes="mono caption" Margin="0,0,0,14"
+          <ScrollViewer Grid.Row="1" x:Name="LogScroll" Padding="14,0,14,0">
+            <SelectableTextBlock Text="{Binding LogText}" Classes="mono caption" Margin="0,14,0,14"
                                  Foreground="{StaticResource TextSecondaryBrush}" />
           </ScrollViewer>
         </Grid>
