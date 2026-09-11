@@ -558,7 +558,7 @@ internal static class LinuxDeletedCollector
         public bool IsDeleted =>
             Dtime != 0 && Dtime != uint.MaxValue
             && LinksCount == 0
-            && Size >= 0
+            && IsPlausibleFileSize(Size)
             && IsValidFileType(Mode)
             && IsPlausibleDeletionTime(Dtime);
     }
@@ -580,6 +580,21 @@ internal static class LinuxDeletedCollector
         return when >= new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero)
                && when <= DateTimeOffset.UtcNow.AddYears(1);
     }
+
+    /// <summary>
+    /// A file size ext4 could actually have held. The structural tests above reject an all-0xFF slot,
+    /// but a partially-overwritten one can still satisfy them while carrying a residual i_size assembled
+    /// from unrelated bytes — measured on a real host, two reported deletions claimed ~30 quadrillion
+    /// bytes, three orders of magnitude past anything ext4 can address. A row claiming a 27-petabyte
+    /// deleted file is not evidence, and an examiner cannot act on it.
+    ///
+    /// Like <see cref="IsPlausibleDeletionTime"/> the bound is deliberately wide, not tuned to this
+    /// volume: ext4's absolute ceiling is 16 TiB (4 KiB blocks, the near-universal case), so only the
+    /// physically impossible is cut rather than computing an exact per-geometry maximum.
+    /// </summary>
+    internal const long Ext4MaxFileSize = 16L * 1024 * 1024 * 1024 * 1024; // 16 TiB, ext4's documented max
+
+    internal static bool IsPlausibleFileSize(long size) => size >= 0 && size <= Ext4MaxFileSize;
 
     /// <summary>S_IFMT must be one of the seven POSIX file types. 0xF000 (all-ones fill) and 0x0000
     /// (never-used slot) are not among them, which is exactly what separates an inode from fill.

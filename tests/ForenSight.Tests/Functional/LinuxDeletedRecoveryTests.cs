@@ -144,6 +144,9 @@ public sealed class LinuxDeletedRecoveryTests
     [InlineData(0x3000, 0, 0u, false)]          // no such POSIX type
     [InlineData(0x8000, 7, 0u, false)]          // still linked → not deleted
     [InlineData(0x8000, 0, 0x80000000u, false)] // i_size_high top bit → negative size, impossible
+    [InlineData(0x8000, 0, 0x00000FFFu, true)]  // just under ext4's 16 TiB ceiling — a legal, if huge, file
+    [InlineData(0x8000, 0, 0x00001000u, false)] // 16 TiB + 1000 bytes → past what ext4 can address
+    [InlineData(0x8000, 0, 0x006C6C6Cu, false)] // the ~30-quadrillion-byte shape measured on the real host
     public void Only_structurally_legal_slots_count_as_deleted(int mode, int links, uint sizeHigh, bool deleted)
     {
         var b = new byte[256];
