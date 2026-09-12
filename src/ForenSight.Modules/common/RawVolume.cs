@@ -31,6 +31,16 @@ internal static class RawVolume
         catch (Exception ex) when (ex is IOException or ArgumentException) { return null; }
     }
 
+    /// <summary>The raw DEVICE path to open for the volume actually holding <paramref name="target"/>, or
+    /// null when it has no local volume (a UNC path). Prefers the volume GUID device over the drive letter:
+    /// NTFS lets a whole separate volume be mounted as a DIRECTORY, so 'C:\evidence-mnt' spells "C:" while
+    /// being a different disk — deriving \\.\C: from it opened a raw handle on the EXAMINER'S OWN BOOT DISK
+    /// and served its bytes as the evidence's (VM, 2026-08-15, #15-10). Every caller that opens a raw volume
+    /// goes through here so the two routes cannot drift apart again.</summary>
+    public static string? DevicePath(string target) =>
+        ForenSight.Modules.Windows.WindowsVolumeIdentity.TryGetVolumeGuidPath(target)?.TrimEnd('\\')
+        ?? (DriveLetter(target) is { } drive ? $@"\\.\{drive}:" : null);
+
     /// <summary>The upper-case drive letter of an absolute Windows path, or null if the target has
     /// none (a UNC path, or a non-Windows path) — raw access is addressed per-volume, so a target
     /// without a letter has no raw route.</summary>

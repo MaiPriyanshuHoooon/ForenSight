@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
-using ForenSight.Modules.Windows;
 
 namespace ForenSight.Modules.Crossplatform;
 
@@ -271,8 +270,7 @@ public sealed class CarvingModule : ICollectorModule
         if (context.HostOs == HostOs.Linux)
             device = LinuxDeletedCollector.ResolveBlockDevice(context.TargetPath, out _);
         else if (context.HostOs == HostOs.Windows)
-            device = WindowsVolumeIdentity.TryGetVolumeGuidPath(context.TargetPath)?.TrimEnd('\\')
-                     ?? (RawVolume.DriveLetter(context.TargetPath) is { } d ? $@"\\.\{d}:" : null);
+            device = RawVolume.DevicePath(context.TargetPath);
         else if (context.HostOs == HostOs.MacOS && await MacDeletedCollector.ResolveTargetAsync(moduleId, context, ct) is { } r)
             device = MacDeletedCollector.ToCharacterDevice(r.RawDevice);  // buffered /dev/diskN is EBUSY while mounted
 

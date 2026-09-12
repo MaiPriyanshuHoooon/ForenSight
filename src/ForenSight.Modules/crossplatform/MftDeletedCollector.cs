@@ -48,15 +48,18 @@ internal static class MftDeletedCollector
             return Array.Empty<Fact>();
         }
 
-        var drive = RawVolume.DriveLetter(context.TargetPath);
-        if (drive is null)
+        // Ask the OS which volume holds the target; never derive the device from the drive letter. A volume
+        // mounted as a DIRECTORY spells 'C:\...' and is a different disk, so the letter route opened a raw
+        // handle on the EXAMINER'S OWN boot disk and reported its deleted records as the evidence's (#15-10).
+        var volumePath = RawVolume.DevicePath(context.TargetPath);
+        if (volumePath is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"NTFS $MFT recovery: could not derive a drive letter from target '{context.TargetPath}' — skipped.");
+                $"NTFS $MFT recovery: could not resolve the volume holding target '{context.TargetPath}' — raw " +
+                "access is addressed per-volume, so a target with no local volume (e.g. a UNC path) has no raw " +
+                "route. Skipped.");
             return Array.Empty<Fact>();
         }
-
-        var volumePath = $@"\\.\{drive}:";
         context.Footprint.Record(FootprintKind.Elevation, moduleId,
             $"NTFS $MFT recovery: opening RAW volume handle '{volumePath}' (read-only, FileShare.ReadWrite). " +
             "Raw sector reads bypass the file API — they do NOT update any file's atime/mtime/ctime (" +

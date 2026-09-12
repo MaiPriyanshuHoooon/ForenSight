@@ -133,8 +133,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         // "C" but is a different disk, and deriving \\.\C: from it opened a raw handle on the
         // EXAMINER'S boot disk and served its bytes as the evidence's (VM, 2026-08-15). The volume
         // GUID device path addresses the right disk in both cases.
-        var volumePath = WindowsVolumeIdentity.TryGetVolumeGuidPath(context.TargetPath)?.TrimEnd('\\')
-            ?? (RawVolume.DriveLetter(context.TargetPath) is { } drive ? $@"\\.\{drive}:" : null);
+        var volumePath = RawVolume.DevicePath(context.TargetPath);
         if (volumePath is null)
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
