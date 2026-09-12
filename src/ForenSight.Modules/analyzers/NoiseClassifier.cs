@@ -408,9 +408,10 @@ public static class NoiseClassifier
         return $"The account this event names ({name ?? sid}) is {kind}" +
             (type is { Length: > 0 } ? $", logon type {type}" : string.Empty) +
             ". Windows creates these accounts and signs them in on its own - they record the machine talking " +
-            "to itself, not a person using it. CLASSIFIED ONLY, never dropped: a service an ATTACKER " +
-            "installed also runs under an account like this one, so the row is in facts.json in full and " +
-            "one click away here, and a FAILED logon by such an account is never classified at all.";
+            "to itself, not a person using it. REMOVED from this run's output, not hidden: a service an ATTACKER " +
+            "installed also runs under an account like this one, which is why a FAILED logon by such an " +
+            "account is never classified at all, and why any row an analyzer scored Medium or above survives " +
+            "this rule.";
     }
 
     /// <summary>The $MFT super-timeline's sub-artifact name — matched rather than imported, the same
@@ -439,9 +440,9 @@ public static class NoiseClassifier
 
         return "This row describes a FOLDER, not a file. A directory's timestamps move whenever anything " +
             "inside it is created, renamed or deleted, so it restates what its own children already report " +
-            "in this same table. CLASSIFIED ONLY, never dropped: it is in facts.json in full and one click " +
-            "away here. A folder inside a user's own profile (outside AppData) is never classified at all — " +
-            "there the folder NAME is the evidence, and an emptied folder has no children left to speak for it.";
+            "in this same table. REMOVED from this run's output, not hidden. A folder inside a user's own profile " +
+            "(outside AppData) is never classified at all — there the folder NAME is the evidence, and an " +
+            "emptied folder has no children left to speak for it.";
     }
 
     /// <summary>True for a volume-relative NTFS path inside a user profile but outside that profile's
@@ -533,8 +534,8 @@ public static class NoiseClassifier
 
         return "This service's binary resolves inside \\Windows, \\Program Files or \\Program Files " +
             "(x86) — the stock install locations this Windows host itself uses for the entire service " +
-            "list, not something a person configured. CLASSIFIED ONLY, never dropped: it is in " +
-            "facts.json in full and one click away here. A binary this collector's own field marks " +
+            "list, not something a person configured. REMOVED from this run's output, not hidden. A binary " +
+            "this collector's own field marks " +
             "OUTSIDE those trees, or one sitting in a user-writable subtree of \\Windows such as " +
             "\\Windows\\Temp or \\Windows\\Tasks even though it is nested under \\Windows, is never " +
             "classified this way — three Windows Defender platform binaries and one attack-simulation " +
@@ -602,8 +603,8 @@ public static class NoiseClassifier
             "namespace — Windows' own maintenance-task convention, the same shape the Linux Installed " +
             "Applications pass already solved for distro-shipped packages. Its binary signature is " +
             "Trusted (or the task has no Exec action to check at all), and this collector's own " +
-            "masquerading check found nothing to flag. CLASSIFIED ONLY, never dropped: it is in " +
-            "facts.json in full and one click away here. A task with an Unreadable signature, or one " +
+            "masquerading check found nothing to flag. REMOVED from this run's output, not hidden. A task " +
+            "with an Unreadable signature, or one " +
             "carrying ANY risk_indicator — a genuinely signed binary invoked from a user-writable " +
             "location is exactly what masquerading looks like even with a valid signature — is never " +
             "classified this way, whatever its path.";

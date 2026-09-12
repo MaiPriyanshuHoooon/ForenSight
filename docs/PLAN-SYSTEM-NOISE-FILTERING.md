@@ -2011,7 +2011,30 @@ emits independently per generation; needs a merge pass across both generations' 
 file sizes, different mtimes, item_id multiplicity uniformly 2) rather than inferred from the parsed
 output alone.
 
-### 10.3 D3 — Spotlight parent-chain reconstruction: 0 of 100,874 resolve. DECLINE again — the premise is falsified, not merely unproven. One small, separable cosmetic fix ships regardless.
+### 10.3 D3 — Spotlight parent-chain reconstruction. **OVERTURNED AND FIXED, 2026-09-13.** Read this note before the declined analysis below it.
+
+> **The decline was correct about the data and wrong about the cause, and the fix shipped.** The
+> analysis below concluded that `parent_id` does not index the `item_id` namespace. True — but the
+> reason is that **the parser was emitting the wrong field**. The record prefix holds FOUR varints
+> (item inode · flag · store ordinal · parent inode · last-updated); field 3, the parent, was read
+> only to stay aligned and discarded, while field 2, a dense per-record insertion counter, was
+> emitted as `parent_id`. The measurement this analysis did not run is decisive on its own:
+> `parent_id` had **50,006 distinct values across 50,006 rows**, which no directory id can.
+>
+> Verified against byte-exact ground truth — a purpose-built APFS disk image with a known tree,
+> indexed by the host's own `mds`: **125 reconstructed paths, all 125 matching a real on-disk path,
+> none naming a path that does not exist.** A second latent defect surfaced with it: `liveness`
+> stat'ed the reconstructed path under `spotlightRoot`, which ends in `.Spotlight-V100`, so every
+> row would have been reported `ProvablyAbsent` the moment reconstruction worked. Both fixed.
+>
+> Full account: `docs/MODULE-INTELLIGENCE-PASS.md` §"Phase 3 round two". `SpotlightStoreParser`'s
+> class doc carries the byte-level correction (#7).
+>
+> **The lesson worth keeping from the original decline is still right:** do not build a path on an
+> unproven premise. The answer was to go and get real bytes with known ground truth, not to filter
+> around the gap.
+
+### 10.3 (original, superseded) — DECLINE: the premise is falsified, not merely unproven. One small, separable cosmetic fix ships regardless.
 
 **Measured, independently of the collector's own build-time check:**
 ```python
@@ -2054,7 +2077,19 @@ two columns by eye even where an overlap exists. **Fix:** render both in the sam
 recommended — `item_id`'s "0x" prefix implies an address/hash it structurally is not) at the
 field-population site in `MacSpotlightCollector.cs`. Purely presentational; no premise check needed.
 
-### 10.4 N2 — Spotlight content_type: 73% Xcode toolchain. Sequenced after D3, as required — D3 stays declined, so N2 CANNOT be decided this round.
+### 10.4 N2 — Spotlight content_type: 73% Xcode toolchain. **UNBLOCKED 2026-09-13, still NOT built.**
+
+> The single blocker named below — "the one field that would let a rule tell an SDK header apart from
+> the byte-identical content type sitting in a suspect's own exfil folder is `reconstructed_path`, and
+> §10.3 just confirmed that field never fills" — **no longer holds.** §10.3 is fixed and
+> `reconstructed_path` now fills. This step is the top remaining Spotlight item.
+>
+> **It still must not be written blind.** Measure the `content_type` × `reconstructed_path`
+> distribution on an elevated sweep of `/System/Volumes/Data/.Spotlight-V100` first, then write a rule
+> keyed on LOCATION, not on content type alone — filtering on `content_type` by itself remains the
+> Windows Shimcache mistake this section already identified.
+
+#### 10.4 (original) — sequenced after D3, which was declined at the time
 
 `content_type` distribution: `public.c-header` 48,668 · `public.folder` 24,964 ·
 `com.netscape.javascript-source` 4,904 · `public.data` 3,066 · `public.json` 2,738 — Xcode SDK headers

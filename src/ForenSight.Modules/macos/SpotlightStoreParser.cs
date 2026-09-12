@@ -69,6 +69,24 @@ namespace ForenSight.Modules.MacOS;
 ///     is unresolved; <see cref="TryDecodeScalarValue"/> decodes every value as a scalar, which is
 ///     what's actually proven correct — <c>kMDItemWhereFroms</c> specifically stays UNVERIFIED rather
 ///     than "fixed" on an unconfirmed guess (disclosed by the collector, not silently assumed working).
+///  7. The prefix holds FOUR varints, not three, and the SECOND one is NOT the parent. Corrects #4's
+///     reading of the same bytes. Layout: varint item id + 1 flag byte + varint STORE ORDINAL +
+///     varint PARENT ITEM ID + varint last-updated. Measured 2026-09-13 against a purpose-built real
+///     volume store with byte-exact ground truth (a 300MB APFS disk image seeded with a known
+///     directory tree, indexed by the host's own mds, then parsed): field 1 is the file's INODE
+///     (probe file inode 177235244 on the boot volume matched its record's field 1 exactly), field 3
+///     is the PARENT'S inode, and field 2 is a dense store-internal insertion counter. The proof is
+///     the tree itself — seeded /alpha (inode 16) → /alpha/beta (17) → /alpha/beta/gamma (18) →
+///     probe1.txt (19) reproduced field 3 = 2, 16, 17, 18 in exact lockstep with the on-disk parent
+///     inodes from <c>stat</c>. Reconstructing every named record's chain this way yielded 125 paths,
+///     ALL 125 byte-identical to a real on-disk path and NONE naming a path that does not exist.
+///     Field 2 was previously emitted as <c>parent_id</c> and is a per-record unique value, which is
+///     why reconstruction resolved 0 of 100,874 rows on the real baseline host: it never had a parent
+///     to follow. Field 3 was read purely for alignment and discarded. Field 2 is now the discarded
+///     one — a store ordinal answers no triage question (CLAUDE.md §4C).
+///     Chains terminate at the VOLUME ROOT, whose inode is 2 on both APFS and HFS+ (CNID 2 is the
+///     reserved root-directory id); ids 0 and 1 are likewise reserved and never a real directory, so
+///     reaching any id <= 2 is a complete chain even though no record for it exists in the store.
 ///
 /// Everything else — header layout, block walk, 'bv41'/'bv4-' compression framing, the big-endian
 /// leading-one-bits varint rule, the attribute (dbStr-1.map) and category (dbStr-2.map) table
@@ -301,12 +319,13 @@ internal static class SpotlightStoreParser
         q += ib;
         if (q >= bodyEnd) return null;
         byte flag = block[q]; q += 1;
-        if (!TryReadVarint(block, q, bodyEnd, out ulong parentIdRaw, out int pb)) return null;
-        q += pb;
+        // A store-internal insertion ordinal, not the parent — read only to stay aligned, never emitted (correction #7).
+        if (!TryReadVarint(block, q, bodyEnd, out _, out int ob)) return null;
+        q += ob;
         if (q >= bodyEnd) return null;
         // A VARINT, not a byte: it reads as a single 0x00 on the per-user store but is 4 bytes on a real volume store, and skipping one byte there desyncs every property that follows.
-        if (!TryReadVarint(block, q, bodyEnd, out _, out int rb)) return null;
-        q += rb;
+        if (!TryReadVarint(block, q, bodyEnd, out ulong parentIdRaw, out int pb)) return null;
+        q += pb;
         if (q >= bodyEnd) return null;
         if (!TryReadVarint(block, q, bodyEnd, out ulong lastUpdatedUs, out int lb)) return null;
         q += lb;

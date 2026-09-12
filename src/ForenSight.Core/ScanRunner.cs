@@ -7,7 +7,9 @@ namespace ForenSight.Core;
 /// Gateway #19 noise classification, injected as a delegate. The implementation
 /// (<c>ForenSight.Modules.Analyzers.NoiseClassifier.Classify</c>) loads a rule file and therefore
 /// lives in Modules, which Core must not reference — so the pipeline takes the function instead.
-/// It only ever ADDS <c>noise_class</c>/<c>noise_reason</c> fields; it must never drop a fact.
+/// It only ever ADDS <c>noise_class</c>/<c>noise_reason</c> fields and must never drop a fact itself —
+/// dropping is a separate, later stage (<c>DropSystemNoise</c>), so the classifier stays a pure
+/// judgement and the removal policy lives in exactly one place.
 /// </summary>
 public delegate IReadOnlyList<Fact> NoiseClassifierDelegate(
     IReadOnlyList<Fact> facts, HostOs hostOs, DateTimeOffset? staleBefore,

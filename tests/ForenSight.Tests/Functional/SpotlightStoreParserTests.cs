@@ -82,14 +82,22 @@ public sealed class SpotlightStoreParserTests
     /// <summary>Builds one record body: item id, flag, parent id, reserved byte, last-updated, then
     /// the (delta, value) property pairs for the given ABSOLUTE property ids (deltas computed here).
     /// Returns the record's uint32-length-prefixed bytes, ready to append into a decompressed block.</summary>
+    // Prefix shape per SpotlightStoreParser correction #7, measured against a real volume store:
+    // item inode, flag byte, STORE ORDINAL, PARENT inode, last-updated. The ordinal sits where an
+    // earlier reading of the format had the parent, which is the whole reason reconstruction resolved
+    // nothing — so the fixture writes both fields distinctly rather than a placeholder for either.
     private static byte[] BuildRecord(ulong itemId, byte flag, ulong parentId, ulong lastUpdatedUs,
-        params (long PropId, byte[] Value)[] properties)
+        params (long PropId, byte[] Value)[] properties) =>
+        BuildRecord(itemId, flag, storeOrdinal: 0, parentId, lastUpdatedUs, properties);
+
+    private static byte[] BuildRecord(ulong itemId, byte flag, ulong storeOrdinal, ulong parentId,
+        ulong lastUpdatedUs, params (long PropId, byte[] Value)[] properties)
     {
         var body = new List<byte>();
         body.AddRange(EncodeVarintSmall(itemId));
         body.Add(flag);
+        body.AddRange(EncodeVarintSmall(storeOrdinal));
         body.AddRange(EncodeVarintSmall(parentId));
-        body.Add(0); // reserved byte
         body.AddRange(EncodeVarintSmall(lastUpdatedUs));
 
         long prev = 0;
@@ -183,7 +191,7 @@ public sealed class SpotlightStoreParserTests
         var (catOffsets, catData) = BuildCatTable((1, "public.data"));
         var catTable = SpotlightStoreParser.ParseCategoryTable(catOffsets, catData);
 
-        var record = BuildRecord(itemId: 42, flag: 0, parentId: 7, lastUpdatedUs: 12345,
+        var record = BuildRecord(itemId: 42, flag: 0, storeOrdinal: 991, parentId: 7, lastUpdatedUs: 12345,
             (1, EncodeStringValue("test.txt")),
             (2, EncodeVarintSmall(1)), // category index 1 -> "public.data"
             (3, new byte[] { 5 })); // small int
@@ -201,6 +209,7 @@ public sealed class SpotlightStoreParserTests
 
         var single = Assert.Single(records);
         Assert.Equal(42, single.ItemId);
+        // The PARENT, not the store ordinal that sits one field earlier — 991 here would be the bug.
         Assert.Equal(7, single.ParentId);
         Assert.Equal("test.txt", single.Properties["_kMDItemFileName"]);
         Assert.Equal("public.data", single.Properties["kMDItemContentType"]);
@@ -736,5 +745,80 @@ public sealed class MacSpotlightCollectorTests
         var facts = MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/", "/store", generations);
 
         Assert.Empty(facts);
+    }
+
+    // ---- parent-chain reconstruction (SpotlightStoreParser correction #7) ------------------------
+
+    // The defect this covers: the record prefix's SECOND varint is a store-internal ordinal, unique
+    // per record, and was emitted as parent_id — so no chain could ever join and reconstruction
+    // resolved 0 of 100,874 rows on a real host. Ground truth from a purpose-built real volume store:
+    // /alpha(16) -> /alpha/beta(17) -> /alpha/beta/gamma(18) -> probe1.txt(19), root inode 2.
+    [Fact]
+    public void BuildItemPath_walks_the_parent_chain_to_the_volume_root()
+    {
+        var byItem = new Dictionary<long, (long ParentId, string Name)>
+        {
+            [16] = (2, "alpha"),
+            [17] = (16, "beta"),
+            [18] = (17, "gamma"),
+            [19] = (18, "probe1.txt"),
+        };
+
+        var (path, complete) = MacSpotlightCollector.BuildItemPath(19, byItem);
+
+        Assert.True(complete);
+        Assert.Equal("/alpha/beta/gamma/probe1.txt", path);
+    }
+
+    // Inode 2 is the APFS/HFS+ root directory and has no record of its own in the store, so waiting
+    // for it to appear in the map marked every genuinely complete chain incomplete.
+    [Fact]
+    public void BuildItemPath_treats_a_file_directly_under_the_volume_root_as_complete()
+    {
+        var byItem = new Dictionary<long, (long ParentId, string Name)> { [26] = (2, "rootprobe.txt") };
+
+        var (path, complete) = MacSpotlightCollector.BuildItemPath(26, byItem);
+
+        Assert.True(complete);
+        Assert.Equal("/rootprobe.txt", path);
+    }
+
+    // An ancestor that was never parsed (record cap, size cap, evicted from the index) still yields
+    // an honest "location unknown" rather than a path rooted at "/" that the data does not support.
+    [Fact]
+    public void BuildItemPath_reports_incomplete_when_an_ancestor_was_not_parsed()
+    {
+        var byItem = new Dictionary<long, (long ParentId, string Name)> { [19] = (18, "probe1.txt") };
+
+        var (_, complete) = MacSpotlightCollector.BuildItemPath(19, byItem);
+
+        Assert.False(complete);
+    }
+
+    // The liveness stat used to be rooted at spotlightRoot, which ENDS in ".Spotlight-V100" — once
+    // reconstruction started working that would have stat'ed a path that cannot exist and reported
+    // every indexed file as deleted. The volume is spotlightRoot's parent.
+    [Fact]
+    public void MergeGenerationsIntoFacts_checks_liveness_against_the_volume_not_the_spotlight_directory()
+    {
+        var dir = Directory.CreateTempSubdirectory("forensight-spotlight-liveness-");
+        try
+        {
+            File.WriteAllText(Path.Combine(dir.FullName, "present.txt"), "x");
+            var spotlightRoot = Path.Combine(dir.FullName, ".Spotlight-V100");
+
+            var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+            {
+                ("store.db", new[] { MakeRecord(19, 2, ("_kMDItemFileName", "present.txt")) }),
+            };
+
+            var f = Assert.Single(
+                MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", spotlightRoot, "/store", generations));
+
+            Assert.Equal("True", f.Fields["path_complete"]);
+            Assert.Equal("/present.txt", f.Fields["reconstructed_path"]);
+            Assert.Equal("Present", f.Fields["liveness"]);
+        }
+        finally { dir.Delete(recursive: true); }
     }
 }

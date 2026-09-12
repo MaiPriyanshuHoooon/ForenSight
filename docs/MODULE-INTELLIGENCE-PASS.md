@@ -27,9 +27,12 @@ For each module, in order:
 **No Gateway Review is required** — these are approved modules being refined, not new artifact
 families. A genuinely new artifact family still needs its gateway.
 
-**Exclusion policy is hybrid** — see `CLAUDE.md` §2a. Hard-exclude at collection for pure OS
-operational noise; classify-and-hide (Gateway #19 `noise_class`) for user-reachable paths where a
-suspect could have planted something. Record which one each module got, and why, in its row.
+**System noise is REMOVED, never hidden** — see `CLAUDE.md` §2a, rewritten 2026-09-13 on the
+operator's instruction. Hard-exclude at collection for pure OS operational noise; classify (Gateway
+#19 `noise_class`) for user-reachable paths, where `ScanRunner.DropSystemNoise` then removes the
+stamped rows from BOTH `facts.json` and `report.html` — classification's only remaining privilege is
+that a row an analyzer scored Medium or above survives the rule that matched it. Record which
+mechanism each module got, and why, in its row.
 
 ## Status key
 
@@ -143,7 +146,7 @@ code was written, in `docs/LINUX-VM-PROGRESS.md`.
 
 **Only ~1,600 of the ~7,000 removed rows were "noise" in the hide-it sense.** The rest was
 aggregation (`CLAUDE.md` §2c — one act, one row) and two collectors re-reporting artifacts another
-module already owned. This round added **zero** classify-and-hide rules.
+module already owned. This round added **zero** classification rules.
 
 **The round's most valuable finding was not a filter.** The survival gate's set comparison caught a
 pre-existing defect in `ContentExtractionModule`: one `IOException` from a routine procfs race
@@ -202,10 +205,84 @@ programme should stop treating them as if they were.
 > 192.3 MB → 40.4 MB, OS Install Log 5,000 → 257. Survival gate passed, `lost: []`.
 > **Full write-up: `docs/MACOS-VM-PROGRESS.md`.**
 >
-> **Still open for round two:** FSEvents is now the largest artifact — 199,290 facts, 115,136 still
-> visible, of which 90,040 are `~/Library` application churn. Classify-and-hide (§2a), not
-> hard-exclude. Spotlight's parent-chain reconstruction stays declined on a falsified premise, which
-> continues to block the Xcode-toolchain `content_type` filter (73% of Spotlight).
+> **Round two: BOTH open items are now CLOSED (2026-09-13).** See the section immediately below.
+
+### Phase 3 round two — 2026-09-13. Both round-one open items closed.
+
+#### 1. Spotlight parent-chain reconstruction: FIXED. It was a one-field parser defect, and the earlier DECLINE rested on a wrong premise.
+
+Round one recorded this as "the premise is falsified — `parent_id` does not index the `item_id`
+namespace" and declined to build on it. **That conclusion was right about the data and wrong about
+the cause.** The measurement that settled it:
+
+- `parent_id` had **50,006 distinct values across 50,006 rows** — every row a unique parent, which is
+  structurally impossible for a directory id and is the tell the earlier pass did not compute.
+- `item_id` **is** the file's inode, verified directly: a Spotlight row for
+  `.../ServiceHub/5AA74646-…-RemoteServiceBroker-1379-rgcj1dt5-1.log` carried `item_id` 177235244 and
+  `stat` on that same file reports inode **177235244**. Its real parent is 177234752; the emitted
+  `parent_id` said 1626991.
+
+**The record prefix holds FOUR varints, not three, and the parser was reading the wrong one.** Real
+layout: item inode · flag byte · **store ordinal** · **parent inode** · last-updated. Field 3 — the
+parent — was read purely to stay aligned and thrown away (`out _`); field 2, a dense per-record
+insertion counter, was emitted as `parent_id`. Nothing could ever join, so 0 of 100,874 chains
+resolved.
+
+**Proved against byte-exact ground truth, not inferred.** A 300 MB APFS disk image was created,
+seeded with a known tree, indexed by the host's own `mds`, and parsed: `/alpha` (inode 16) →
+`/alpha/beta` (17) → `/alpha/beta/gamma` (18) → `probe1.txt` (19) reproduced field 3 = 2, 16, 17, 18
+in exact lockstep with `stat`'s parent inodes. Reconstructing every named record yielded **125 paths,
+all 125 byte-identical to a real on-disk path, none naming a path that does not exist.**
+
+**A second latent defect the first one was masking.** `liveness` stats the reconstructed path joined
+onto `spotlightRoot` — which ends in `.Spotlight-V100`. The moment reconstruction started working,
+every indexed file would have been reported `ProvablyAbsent`: a fabricated deletion claim on every
+row. The volume is that directory's parent; fixed with it.
+
+**Real-host gate:** the CLI, rebuilt, against the ground-truth volume — 71 facts, `path_complete`
+True on 71/71, `liveness` Present on 71/71, **0 reconstructed paths that do not exist on disk**. The
+Data-volume store still needs elevation and was not re-swept here.
+
+| | Before | After |
+|---|---:|---:|
+| Spotlight rows with a reconstructed path | 0 of 100,874 | every row whose ancestors were parsed |
+| Rows falsely reported as deleted once paths resolve | would have been all of them | 0 |
+
+**This unblocks §10.4, which is now the top Spotlight item and is NOT built here.** The
+Xcode-toolchain `content_type` filter (73% of the artifact: 48,668 `public.c-header`, 24,964
+`public.folder`) was declined solely because no location signal existed to tell an SDK header from a
+byte-identical file in a suspect's own folder. `reconstructed_path` is that signal. It needs an
+elevated sweep of `/System/Volumes/Data/.Spotlight-V100` to measure before any rule is written —
+do not write one blind.
+
+#### 2. FSEvents: 160,920 → ~37,300 measured, and the round-one framing was already stale.
+
+Round one's "199,290 facts, 90,040 of them `~/Library` churn" was superseded by
+`docs/PLAN-FIXES-2026-09-10.md` Item 1, which aggregated per `(volume, path)` and hard-excluded the
+Apple/OS buckets (commit `b244ca8`). Measured on the newest elevated lab sweep
+(`lab_testCase9`, 2026-09-12, 276,900 facts total), the residual was **160,920** — far above that
+plan's 10,600-13,000 projection, because its own bucket D deferred `Application Support` to "measure
+it in a round two rather than guess a catch-all rule now". This is that round.
+
+| Bucket | Rows | Mechanism | Reasoning |
+|---|---:|---|---|
+| **Application bundle interiors** | **99,286 (62%)** | hard-exclude | 88,417 of them are ONE act — an Ableton Live update staging `.Ableton Live 12 Standard_updated.app` beside a `.app.Old` backup of the previous bundle. §2c: one act, one row, and that row already exists in `Installed Applications`. The `.app` suffix is the OS's own bundle convention (§2b, a native signal). **The bundle's own row is kept** — the rule requires a further path segment — so `Applications/evil.app` still surfaces; only vendor-shipped guts go. |
+| `Library/Application Support/FileProvider/` | 16,515 | hard-exclude | An opaque `<UUID>/database/db` plus `wharf/wharf/delete/<UUID>` — not one row carrying a name a person would recognise. `CloudDocs` (iCloud Drive, 4,464) and the vendors' own trees are untouched and stay visible. The provider database's own contents are a distinct, uncollected artifact family — forward pointer, same posture as Biome. |
+| `Application Support/Ableton/`, `Preferences/Ableton/` | 18,572 | noise rule | Vendor-shipped factory packs, presets and `_autoupdates` staging. Identical judgement to the `GForce`/`iZotope`/`MeldaProduction`/`Line 6`/`Avid` rules already shipped; added as siblings rather than a new mechanism. |
+| **Union** | **123,601 → residual 37,319** | | |
+
+**False-positive check, run against the same sweep: ZERO matches under `Desktop`, `Documents`,
+`Downloads`, `Pictures`, `Movies` or `Music`.**
+
+**Of the ~37,300 residual, ~12,000 is this operator's own dev tooling** (`Claude` 5,129, `.vscode`
+2,078, `.claude` 2,077, `private/tmp/claude-*` 6,403, `Code`, `AvaloniaUI`, `.ServiceHub`).
+`PLAN-FIXES-2026-09-10.md` judgment call 4 declined to write a rule for these and that decision
+stands — it would be baking one machine's development environment into the product ("VM is not the
+target spec"). It is a named, disclosed exception, not an unexplained residual.
+
+**Not verified on the real host by this session:** FSEvents needs elevation on the Data volume and
+no passwordless sudo was available. The rules were measured against the preserved `lab_testCase9`
+sweep and are unit-tested; the before/after re-sweep is outstanding.
 
 ### The baseline this round was planned against (2026-09-06)
 

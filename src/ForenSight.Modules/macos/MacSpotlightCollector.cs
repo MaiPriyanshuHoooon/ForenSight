@@ -320,9 +320,8 @@ internal static class MacSpotlightCollector
     {
         var facts = new List<Fact>();
 
-        // Path reconstruction (gateway §4, declined separately at §10.3 — behavior unchanged by
-        // this merge) draws from the UNION of every generation's name records: the same file is the
-        // same file regardless of which generation's copy of the index still names it.
+        // Path reconstruction (gateway §4) draws from the UNION of every generation's name records:
+        // the same file is the same file regardless of which generation's copy of the index still names it.
         var byItem = new Dictionary<long, (long ParentId, string Name)>();
         foreach (var (_, records) in generations)
             foreach (var r in records)
@@ -354,12 +353,10 @@ internal static class MacSpotlightCollector
 
             var fields = new Dictionary<string, string?>
             {
-                // §10.3: decimal, matching parent_id's own base — item_id used to render hex
-                // ("0x6850464") while parent_id rendered decimal ("14740") on every one of
-                // 100,874/100,874 rows, so a reader could never join the two columns by eye even
-                // where an overlap exists. Decimal chosen over hex: item_id's old "0x" prefix
-                // implied an address/hash it structurally is not (see §10.3 for why the two IDs
-                // don't actually share a namespace — that finding is unaffected by this cosmetic fix).
+                // Both are volume inode numbers in the SAME namespace, rendered in the same base so a
+                // reader can join the two columns by eye: parent_id names the directory whose own row
+                // carries that value as item_id. Decimal, not hex — the old "0x" prefix on item_id
+                // implied an address/hash it structurally is not.
                 ["item_id"] = itemId.ToString(),
                 ["parent_id"] = canonical.ParentId.ToString(),
                 ["last_updated_utc"] = canonical.LastUpdatedUtc?.ToString("O"),
@@ -412,9 +409,7 @@ internal static class MacSpotlightCollector
                 fields["path_complete"] = complete.ToString();
                 // Only emitted when the chain actually resolved. An unresolved chain yields "/name", which
                 // reads as "this file sat at the volume root" — a claim about where evidence lived that the
-                // data does not support. Measured on a real volume store: NOT ONE of 100,006 parent ids
-                // matched any parsed record's item id, so the gateway §4 parent-chain premise is unproven
-                // and no path is asserted until it is.
+                // data does not support, so it stays unasserted.
                 if (!complete)
                     fields["path_fidelity"] = "NOT RECONSTRUCTED — the parent chain did not resolve, so no path " +
                         "is claimed for this record. The file name is reported on its own; where the file lived " +
@@ -425,10 +420,14 @@ internal static class MacSpotlightCollector
                     // Resolved against the volume the store was FOUND on, not the boot volume: a store under
                     // /Volumes/EXTERNAL reconstructs paths rooted at "/", and stat'ing those on the examiner's
                     // own boot disk reported files that are sitting on the mounted external drive as deleted.
-                    var livePath = Path.GetFullPath(Path.Combine(spotlightRoot, path2.TrimStart('/')));
+                    // The VOLUME is spotlightRoot's parent — spotlightRoot itself ends in ".Spotlight-V100",
+                    // and joining a reconstructed path onto that stats a path that cannot exist, which would
+                    // have reported every indexed file as deleted the moment reconstruction started working.
+                    var volumeRoot = Path.GetFullPath(Path.GetDirectoryName(spotlightRoot) ?? spotlightRoot);
+                    var livePath = Path.GetFullPath(Path.Combine(volumeRoot, path2.TrimStart('/')));
                     var contained = livePath.StartsWith(
-                        Path.GetFullPath(spotlightRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
-                        StringComparison.Ordinal) || livePath == Path.GetFullPath(spotlightRoot);
+                        volumeRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
+                        StringComparison.Ordinal) || livePath == volumeRoot;
                     // A recovered name is seized-media data and may contain "..", so a path that escapes the
                     // volume is never stat'ed and never judged.
                     var liveness = contained
@@ -458,11 +457,13 @@ internal static class MacSpotlightCollector
         return facts;
     }
 
-    /// <summary>Rebuilds a path from the parent chain built out of THIS run's own parsed records —
-    /// necessarily bounded to what was actually parsed (the record cap, the per-file size cap, and
-    /// whichever store generation was read), so <c>Complete</c> is very often false on a real, large
-    /// store; that is the honest, expected outcome (gateway §4), not a bug. Guard-bounded against a
-    /// cyclic/hostile parent chain.</summary>
+    /// <summary>Rebuilds a path from the parent chain built out of THIS run's own parsed records.
+    /// Verified end to end against a real volume store with byte-exact ground truth — 125 of 125
+    /// chains resolved to a real on-disk path, none to a path that does not exist (see
+    /// <see cref="SpotlightStoreParser"/> correction #7). <c>Complete</c> is still false where a
+    /// record's ancestor was not parsed at all — the record cap, the per-file size cap, or a parent
+    /// evicted from the index — and that stays an honest "location unknown", never a guess.
+    /// Guard-bounded against a cyclic/hostile parent chain.</summary>
     internal static (string Path, bool Complete) BuildItemPath(long itemId, Dictionary<long, (long ParentId, string Name)> byItem)
     {
         var parts = new List<string>();
@@ -472,7 +473,10 @@ internal static class MacSpotlightCollector
         {
             parts.Add(info.Name);
             cur = info.ParentId;
-            if (cur == 0) { complete = true; break; } // 0 observed as the terminal parent id on both real stores' shallow chains
+            // Reaching the volume root ends the chain. APFS and HFS+ both reserve CNID 2 for the root
+            // directory (0 and 1 are reserved too), and the root has no record of its own in the store,
+            // so waiting for it to appear in byItem would mark every complete chain incomplete.
+            if (cur <= 2) { complete = true; break; }
         }
         parts.Reverse();
         return ("/" + string.Join("/", parts), complete);

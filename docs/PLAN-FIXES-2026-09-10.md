@@ -24,6 +24,20 @@ plan does not build it.** See item 4's §(e).
 
 ## Item 1 — FSEvents noise (macOS)
 
+> **BUILT (`b244ca8`), then EXTENDED 2026-09-13 by a measured round two.** This item's own bucket D
+> deferred `Library/Application Support/` with "measure it in a round two rather than guess a
+> catch-all rule now". That round ran against the newest elevated sweep (`lab_testCase9`,
+> 2026-09-12): the residual was **160,920** rows, not the 10,600-13,000 projected here, and
+> **99,286 of them (62%) were application-bundle interiors** — a bucket this plan never sampled,
+> because the sweep it was written against had no app update in it. Three new rules took
+> 160,920 → ~37,300. Details and the false-positive check:
+> `docs/MODULE-INTELLIGENCE-PASS.md` §"Phase 3 round two".
+>
+> **Also superseded here: every "CLASSIFIED ONLY, never dropped" claim.** Per `CLAUDE.md` §2a as
+> rewritten 2026-09-13, classified system noise is REMOVED from both `facts.json` and `report.html`
+> by `ScanRunner.DropSystemNoise`. Classification's only remaining privilege is that a row an
+> analyzer scored Medium or above survives the rule that matched it.
+
 > **REVISED 2026-09-10, against a real report, not a stale sweep.** The original version of this
 > item was planned against the 2026-09-06 VM baseline (199,290 FSEvents facts). The operator's real
 > report four days later (`/Users/priyanshu/Desktop/ForenSight-Reports/lab_testCase4/facts.json`,

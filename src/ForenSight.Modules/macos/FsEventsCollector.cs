@@ -136,7 +136,31 @@ internal static class FsEventsCollector
         "Library/Application Support/CrashReporter/", // crash dumps — CLAUDE.md names these explicitly
         "Library/Logs/CrashReporter/", // second location for the same crash-dump artifact
         "Library/Biome/", // Apple's on-device-intelligence internals; its CONTENT is a separate, uncollected artifact family (forward pointer only, not built here)
+        // macOS's File Provider extension staging: an opaque <UUID>/database/db plus wharf/wharf/delete/<UUID>
+        // bookkeeping, 16,515 rows on the measured host and not one of them carrying a file name a person
+        // would recognise. The cloud content itself is NOT here — CloudDocs (iCloud Drive) and the vendors'
+        // own trees stay fully visible. The provider database's own contents are a distinct, uncollected
+        // artifact family (forward pointer only, same posture as Biome above).
+        "Library/Application Support/FileProvider/",
     };
+
+    /// <summary>
+    /// The interior of a macOS application bundle. A bundle's contents are vendor-shipped, and the one
+    /// act that matters — the app being installed, updated or dropped onto the machine — is already ONE
+    /// row in <c>crossplatform.osmetrics :: Installed Applications</c> (CLAUDE.md §2c). Measured on a real
+    /// elevated sweep: 99,286 of 160,920 FSEvents rows (62%) were bundle interiors, 88,417 of them a single
+    /// Ableton Live update staging its new bundle beside a <c>.app.Old</c> backup of the previous one.
+    /// The <c>.app</c> suffix is the OS's own bundle convention (§2b: prefer a native signal), and the
+    /// <c>.app.&lt;suffix&gt;</c> variant catches an installer's backup/staging copy of a bundle.
+    /// **The bundle's OWN row is kept** — the match requires a further path segment — so a suspect
+    /// dropping <c>Applications/evil.app</c> still surfaces; only its vendor-shipped guts are dropped.
+    /// False-positive-checked against the measured sweep: ZERO matches under Desktop, Documents,
+    /// Downloads, Pictures, Movies or Music. Known over-match, accepted as harmless: a directory that
+    /// merely contains ".App." mid-name (`Microsoft.NETCore.App.Ref`, 6 rows — a .NET reference pack,
+    /// vendor SDK content either way).
+    /// </summary>
+    private static readonly Regex AppBundleInterior = new(
+        @"(?:^|/)[^/]+\.app(?:\.[^/]+)?/", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     /// <summary>Strips a leading <c>Users/&lt;name&gt;/</c> so a home-relative rule matches both a
     /// user's copy and the volume-root copy of the same Apple-managed directory.</summary>
@@ -158,6 +182,9 @@ internal static class FsEventsCollector
         foreach (var fragment in DependencyCacheContainsFragments)
             if (rawPath.Contains(fragment, StringComparison.OrdinalIgnoreCase))
                 return "dependency-cache:" + fragment;
+
+        if (AppBundleInterior.IsMatch(rawPath))
+            return "app-bundle-interior";
 
         return AppleBundleContainerPath.IsMatch(rawPath) ? "apple-bundle-container" : null;
     }

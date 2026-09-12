@@ -61,49 +61,49 @@
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/AppData/Local/Packages/**",
-      "reason": "Per-user UWP/MSIX application state (LocalCache, LocalState, Settings, AC). The app writes here continuously on its own — 2,883 File Activity Timeline rows on the measured Windows 11 host. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user UWP/MSIX application state (LocalCache, LocalState, Settings, AC). The app writes here continuously on its own — 2,883 File Activity Timeline rows on the measured Windows 11 host. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
       "id": "appstate-uwp-packages-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/AppData/Local/Packages/**",
-      "reason": "Per-user UWP/MSIX application state (LocalCache, LocalState, Settings, AC). The app writes here continuously on its own — 2,883 File Activity Timeline rows on the measured Windows 11 host. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user UWP/MSIX application state (LocalCache, LocalState, Settings, AC). The app writes here continuously on its own — 2,883 File Activity Timeline rows on the measured Windows 11 host. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
       "id": "appstate-local-microsoft-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/AppData/Local/Microsoft/**",
-      "reason": "Per-user Microsoft application state — 2,460 File Activity Timeline rows on the measured Windows 11 host, written by the OS's own components rather than by a person. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Microsoft application state — 2,460 File Activity Timeline rows on the measured Windows 11 host, written by the OS's own components rather than by a person. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
       "id": "appstate-local-microsoft-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/AppData/Local/Microsoft/**",
-      "reason": "Per-user Microsoft application state — 2,460 File Activity Timeline rows on the measured Windows 11 host, written by the OS's own components rather than by a person. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Microsoft application state — 2,460 File Activity Timeline rows on the measured Windows 11 host, written by the OS's own components rather than by a person. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
       "id": "appstate-local-google-timeline",
       "os": "Windows",
       "sub": "File Activity Timeline",
       "glob": "**/AppData/Local/Google/**",
-      "reason": "Per-user Google application state — 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Google application state — 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
       "id": "appstate-local-google-usnjrnl",
       "os": "Windows",
       "sub": "NTFS $UsnJrnl",
       "glob": "**/AppData/Local/Google/**",
-      "reason": "Per-user Google application state — 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
+      "reason": "Per-user Google application state — 358 File Activity Timeline rows on the measured Windows 11 host, cache and profile bookkeeping the browser rewrites on its own. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own AppData, so removing these at collection would be indefensible — the rows are in facts.json in full and one click away here. Scoped to this one artifact: the same directory holds the Edge/Chrome profiles, PSReadLine's console history and the Recent/LNK store, and the modules that read those are never classified by this rule."
     },
     {
       "id": "appstate-local-microsoft-mftdeleted",
       "os": "Windows",
       "sub": "NTFS $MFT (Deleted)",
       "glob": "**/AppData/Local/Microsoft/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.4: the same per-user Microsoft application state already classified in the Timeline/$UsnJrnl walks (see appstate-local-microsoft-timeline) leaked past UserDeletionScope in the deleted-record walk too — 9 TokenBroker\\Cache\\*.tbres account-broker cache entries and 3 Edge cache/lockfile rows on the measured host. CLASSIFIED ONLY, never dropped, and sub-scoped for the SAME reason as its Timeline/$UsnJrnl siblings: a suspect CAN write into their own AppData, and the same directory holds real evidence this rule must never reach."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §7.4: the same per-user Microsoft application state already classified in the Timeline/$UsnJrnl walks (see appstate-local-microsoft-timeline) leaked past UserDeletionScope in the deleted-record walk too — 9 TokenBroker\\Cache\\*.tbres account-broker cache entries and 3 Edge cache/lockfile rows on the measured host. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule, and sub-scoped for the SAME reason as its Timeline/$UsnJrnl siblings: a suspect CAN write into their own AppData, and the same directory holds real evidence this rule must never reach."
     },
     {
       "id": "appstate-local-google-mftdeleted",
@@ -465,217 +465,217 @@
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Library/Containers/com.macosgame.iwallpaper/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: a sandboxed wallpaper app's own image cache under its Containers/Data folder — vendor-shipped/downloaded artwork, not a user-authored document. CLASSIFIED ONLY, never dropped: a suspect CAN write into their own container tree, so it stays in facts.json in full and one click away. False-positive-checked against every user-content marker in the baseline this rule was measured against (Dropbox, Mobile Documents, Desktop, Downloads) — zero overlap."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: a sandboxed wallpaper app's own image cache under its Containers/Data folder — vendor-shipped/downloaded artwork, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule: a suspect CAN write into their own container tree, so it stays in facts.json in full and one click away. False-positive-checked against every user-content marker in the baseline this rule was measured against (Dropbox, Mobile Documents, Desktop, Downloads) — zero overlap."
     },
     {
       "id": "mac-doc-audio-plugins",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Library/Audio/Plug-Ins/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: the standard macOS system-wide audio-plugin install location (VST3/Components/VST/HAL/Vamp format subfolders) — vendor plugin bundles' own resource files (icons, presets, help text), never something a person authored here directly. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: the standard macOS system-wide audio-plugin install location (VST3/Components/VST/HAL/Vamp format subfolders) — vendor plugin bundles' own resource files (icons, presets, help text), never something a person authored here directly. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
     },
     {
       "id": "mac-doc-avid",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/Avid/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Avid's own AAX plugin format tree under Application Support — vendor plugin resource files, not user-authored material. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Avid's own AAX plugin format tree under Application Support — vendor plugin resource files, not user-authored material. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
     },
     {
       "id": "mac-doc-meldaproduction",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/MeldaProduction/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: MeldaProduction's own plugin/instrument sample-library tree under Application Support — vendor-shipped resource files, not user-authored material. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: MeldaProduction's own plugin/instrument sample-library tree under Application Support — vendor-shipped resource files, not user-authored material. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
     },
     {
       "id": "mac-doc-helix-native",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/Line 6/Helix Native/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Line 6's Helix Native plugin's own resource tree (icons, JSON model catalogs, a bundled PDF guide) under Application Support — vendor-shipped, not user-authored material. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Line 6's Helix Native plugin's own resource tree (icons, JSON model catalogs, a bundled PDF guide) under Application Support — vendor-shipped, not user-authored material. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
     },
     {
       "id": "mac-doc-gforce",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/GForce/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: GForce Software's synth-plugin patch/preset library under Application Support — vendor-shipped factory presets, not user-authored material. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: GForce Software's synth-plugin patch/preset library under Application Support — vendor-shipped factory presets, not user-authored material. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
     },
     {
       "id": "mac-doc-artwork-agent",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Library/Containers/com.apple.AMPArtworkAgent/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Apple's own Media Player artwork-cache agent — downloaded album/media artwork under its sandboxed Containers/Data folder, not a user-authored document. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Apple's own Media Player artwork-cache agent — downloaded album/media artwork under its sandboxed Containers/Data folder, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
     },
     {
       "id": "mac-doc-izotope",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/iZotope/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: iZotope's own plugin help/preset/crash-reporter tree under Application Support — vendor-shipped resource files, not user-authored material. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: iZotope's own plugin help/preset/crash-reporter tree under Application Support — vendor-shipped resource files, not user-authored material. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
     },
     {
       "id": "mac-doc-ngl-logs",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Library/Logs/NGL/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Adobe's Next-Generation Licensing client's own log directory — licensing-service chatter, not a user-authored document. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Adobe's Next-Generation Licensing client's own log directory — licensing-service chatter, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
     },
     {
       "id": "mac-doc-ilifemediabrowser",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/iLifeMediaBrowser/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: the legacy iLife Media Browser plugin framework's own resource tree under Application Support — vendor-shipped icons/resources, not user-authored material. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: the legacy iLife Media Browser plugin framework's own resource tree under Application Support — vendor-shipped icons/resources, not user-authored material. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
     },
     {
       "id": "mac-doc-wallpaper-aerials",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Application Support/com.apple.wallpaper/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: macOS's own aerial-screensaver/wallpaper cache (manifest plus downloaded thumbnail images) under Application Support — OS-downloaded media, not a user-authored document. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: macOS's own aerial-screensaver/wallpaper cache (manifest plus downloaded thumbnail images) under Application Support — OS-downloaded media, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
     },
     {
       "id": "mac-doc-touch-icons",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Library/Safari/Touch Icons Cache/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Safari's own favicon-style touch-icon cache — site-icon images fetched automatically while browsing, not a user-authored document. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Safari's own favicon-style touch-icon cache — site-icon images fetched automatically while browsing, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
     },
     {
       "id": "mac-doc-spitfireaudio",
       "os": "MacOS",
       "sub": "Document Content",
       "glob": "**/Library/Logs/com.spitfireaudio/**",
-      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Spitfire Audio's own sample-library-manager log directory — application logging, not a user-authored document. CLASSIFIED ONLY, never dropped. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
+      "reason": "docs/PLAN-SYSTEM-NOISE-FILTERING.md §10.8: Spitfire Audio's own sample-library-manager log directory — application logging, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. False-positive-checked against every user-content marker in the baseline this rule was measured against — zero overlap."
     },
     {
       "id": "mac-fsevents-service-worker",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Service Worker/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own Service Worker cache directory (measured 993 rows on a real Brave profile) — browser-internal plumbing, the same class SystemPathExclusions.BrowserInternalFragments already excludes for content-extraction. CLASSIFIED ONLY, never dropped. Does not touch Cookies/History/Bookmarks/Login Data, which stay fully visible."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own Service Worker cache directory (measured 993 rows on a real Brave profile) — browser-internal plumbing, the same class SystemPathExclusions.BrowserInternalFragments already excludes for content-extraction. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule. Does not touch Cookies/History/Bookmarks/Login Data, which stay fully visible."
     },
     {
       "id": "mac-fsevents-indexeddb",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/IndexedDB/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own IndexedDB storage tree (measured 3,037 rows on a real Brave profile) — browser-internal plumbing. CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own IndexedDB storage tree (measured 3,037 rows on a real Brave profile) — browser-internal plumbing. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-fsevents-webstorage",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/WebStorage/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own per-origin local-storage tree (measured 478 rows on a real Brave profile) — browser-internal plumbing. CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own per-origin local-storage tree (measured 478 rows on a real Brave profile) — browser-internal plumbing. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-fsevents-network-persistent-state",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Network Persistent State",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own network-state bookkeeping file (measured 855 rows on a real Brave profile) — browser-internal plumbing, not something a person wrote. CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own network-state bookkeeping file (measured 855 rows on a real Brave profile) — browser-internal plumbing, not something a person wrote. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-fsevents-local-state",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Local State",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own top-level state file, rewritten constantly (measured 5,128 rows on a real Brave profile, the single largest browser-plumbing bucket sampled) — browser-internal plumbing. CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's own top-level state file, rewritten constantly (measured 5,128 rows on a real Brave profile, the single largest browser-plumbing bucket sampled) — browser-internal plumbing. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-fsevents-ads-service",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/ads_service/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: Brave's own ad-block component service directory — browser-internal plumbing, not content the person requested. CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: Brave's own ad-block component service directory — browser-internal plumbing, not content the person requested. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-fsevents-local-extension-settings",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Local Extension Settings/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's per-extension local-storage tree — the extension's own bookkeeping, not the user's data. CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a browser's per-extension local-storage tree — the extension's own bookkeeping, not the user's data. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-fsevents-journal-suffix",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/*-journal",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a SQLite rollback-journal file (e.g. \"Cookies-journal\", measured 312 rows on a real Brave profile) — the database engine's own write-ahead bookkeeping, not a second copy of the data. CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: a SQLite rollback-journal file (e.g. \"Cookies-journal\", measured 312 rows on a real Brave profile) — the database engine's own write-ahead bookkeeping, not a second copy of the data. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-doc-iwallpaper-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Library/Containers/com.macosgame.iwallpaper/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-iwallpaper, extended to this sub-artifact — same vendor-noise judgment (a sandboxed wallpaper app's own image cache, not user-authored material) applied to FSEvents rather than only Document Content. CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-iwallpaper, extended to this sub-artifact — same vendor-noise judgment (a sandboxed wallpaper app's own image cache, not user-authored material) applied to FSEvents rather than only Document Content. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-doc-audio-plugins-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Library/Audio/Plug-Ins/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-audio-plugins, extended to this sub-artifact — the standard macOS system-wide audio-plugin location, vendor resource files. CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-audio-plugins, extended to this sub-artifact — the standard macOS system-wide audio-plugin location, vendor resource files. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-doc-avid-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Application Support/Avid/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-avid, extended to this sub-artifact — Avid's own AAX plugin tree, vendor resource files (measured 152 rows on a real host). CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-avid, extended to this sub-artifact — Avid's own AAX plugin tree, vendor resource files (measured 152 rows on a real host). REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-doc-meldaproduction-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Application Support/MeldaProduction/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-meldaproduction, extended to this sub-artifact — MeldaProduction's own plugin/sample-library tree (measured 711 rows on a real host). CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-meldaproduction, extended to this sub-artifact — MeldaProduction's own plugin/sample-library tree (measured 711 rows on a real host). REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-doc-helix-native-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Application Support/Line 6/Helix Native/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-helix-native, extended to this sub-artifact — Line 6's Helix Native plugin resource tree (measured 503 rows on a real host). CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-helix-native, extended to this sub-artifact — Line 6's Helix Native plugin resource tree (measured 503 rows on a real host). REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-doc-gforce-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Application Support/GForce/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-gforce, extended to this sub-artifact — GForce's synth-plugin preset library, vendor factory presets (measured 1,776 rows on a real host). CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-gforce, extended to this sub-artifact — GForce's synth-plugin preset library, vendor factory presets (measured 1,776 rows on a real host). REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-doc-izotope-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Application Support/iZotope/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-izotope, extended to this sub-artifact — iZotope's own plugin help/preset tree (measured 731 rows on a real host). CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-izotope, extended to this sub-artifact — iZotope's own plugin help/preset tree (measured 731 rows on a real host). REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-doc-ngl-logs-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Library/Logs/NGL/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-ngl-logs, extended to this sub-artifact — Adobe's Next-Generation Licensing client's own log directory, not a user-authored document. CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-ngl-logs, extended to this sub-artifact — Adobe's Next-Generation Licensing client's own log directory, not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-doc-ilifemediabrowser-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Application Support/iLifeMediaBrowser/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-ilifemediabrowser, extended to this sub-artifact — the legacy iLife Media Browser plugin's own resource tree. CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-ilifemediabrowser, extended to this sub-artifact — the legacy iLife Media Browser plugin's own resource tree. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "mac-doc-spitfireaudio-fsevents",
       "os": "MacOS",
       "sub": "macOS FSEvents",
       "glob": "**/Library/Logs/com.spitfireaudio/**",
-      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-spitfireaudio, extended to this sub-artifact — Spitfire Audio's own sample-library-manager log directory, application logging not a user-authored document. CLASSIFIED ONLY, never dropped."
+      "reason": "docs/PLAN-FIXES-2026-09-10.md Item 1 bucket B: sibling of mac-doc-spitfireaudio, extended to this sub-artifact — Spitfire Audio's own sample-library-manager log directory, application logging not a user-authored document. REMOVED from this run's output, not hidden: a fact matched by this rule is in neither facts.json nor report.html, unless an analyzer scored it Medium or above, in which case it survives regardless of this rule."
     },
     {
       "id": "linux-var-cache",
@@ -921,6 +921,34 @@
       "glob": "**/.cache/**",
       "sub": "ext4 Journal (Deleted)",
       "reason": "Per-user application cache — gstreamer registries, thumbnailers, font caches (19 rows on the measured host). Suspect-ACCESSIBLE, which is exactly why this is classified and hidden behind the report's toggle rather than hard-excluded at collection (CLAUDE.md §2a): someone can stage a file in a cache directory, so the row must remain in facts.json and remain reachable."
+    },
+    {
+      "id": "mac-doc-ableton",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Application Support/Ableton/**",
+      "reason": "docs/MODULE-INTELLIGENCE-PASS.md Phase 3 round two: Ableton Live's own installed resource tree (factory packs, presets, samples, and the _autoupdates staging directory) — vendor-shipped content the application ships and rewrites on every update, never something a person authored here directly. Measured at 18,572 rows on a real elevated macOS sweep, the largest remaining Application Support bucket after the app-bundle-interior hard-exclude. Same vendor-noise judgement already made for GForce, iZotope, MeldaProduction, Line 6 and Avid. False-positive-checked against the same sweep: zero overlap with Desktop, Documents, Downloads, Pictures, Movies or Music."
+    },
+    {
+      "id": "mac-doc-ableton-prefs",
+      "os": "MacOS",
+      "sub": "Document Content",
+      "glob": "**/Preferences/Ableton/**",
+      "reason": "docs/MODULE-INTELLIGENCE-PASS.md Phase 3 round two: Ableton Live's own installed resource tree (factory packs, presets, samples, and the _autoupdates staging directory) — vendor-shipped content the application ships and rewrites on every update, never something a person authored here directly. Measured at 18,572 rows on a real elevated macOS sweep, the largest remaining Application Support bucket after the app-bundle-interior hard-exclude. Same vendor-noise judgement already made for GForce, iZotope, MeldaProduction, Line 6 and Avid. False-positive-checked against the same sweep: zero overlap with Desktop, Documents, Downloads, Pictures, Movies or Music."
+    },
+    {
+      "id": "mac-doc-ableton-fsevents",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Application Support/Ableton/**",
+      "reason": "docs/MODULE-INTELLIGENCE-PASS.md Phase 3 round two: Ableton Live's own installed resource tree (factory packs, presets, samples, and the _autoupdates staging directory) — vendor-shipped content the application ships and rewrites on every update, never something a person authored here directly. Measured at 18,572 rows on a real elevated macOS sweep, the largest remaining Application Support bucket after the app-bundle-interior hard-exclude. Same vendor-noise judgement already made for GForce, iZotope, MeldaProduction, Line 6 and Avid. False-positive-checked against the same sweep: zero overlap with Desktop, Documents, Downloads, Pictures, Movies or Music."
+    },
+    {
+      "id": "mac-doc-ableton-prefs-fsevents",
+      "os": "MacOS",
+      "sub": "macOS FSEvents",
+      "glob": "**/Preferences/Ableton/**",
+      "reason": "docs/MODULE-INTELLIGENCE-PASS.md Phase 3 round two: Ableton Live's own installed resource tree (factory packs, presets, samples, and the _autoupdates staging directory) — vendor-shipped content the application ships and rewrites on every update, never something a person authored here directly. Measured at 18,572 rows on a real elevated macOS sweep, the largest remaining Application Support bucket after the app-bundle-interior hard-exclude. Same vendor-noise judgement already made for GForce, iZotope, MeldaProduction, Line 6 and Avid. False-positive-checked against the same sweep: zero overlap with Desktop, Documents, Downloads, Pictures, Movies or Music."
     }
   ]
 }

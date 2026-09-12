@@ -130,25 +130,38 @@ The Linux "installed applications" folder is the canonical failure this programm
 listed hundreds of distro-shipped packages the user never installed. Report what the **user** put
 on the machine.
 
-### 2a. How to exclude — hard-exclude vs. classify-and-hide (decided 2026-09-02)
+### 2a. How to exclude — system noise is REMOVED, never hidden (operator decision, 2026-09-13)
 
-Gateway #19 built `NoiseClassifier`, which never removes a fact: it stamps `noise_class` +
-`noise_reason` and the report hides those rows behind a one-click "Show N system-noise fact(s)"
-toggle. That stays — but it is **not** the answer for everything. Which mechanism a given artifact
-gets is a per-artifact decision:
+**System noise does not ship in the output. It is removed — from `facts.json` AND from
+`report.html` — not stamped and hidden behind a toggle.** An earlier build classified some buckets
+and left them in the payload behind a one-click "Show N system-noise fact(s)" control; that is no
+longer the policy. If a rule says a row is OS churn, the row goes.
 
-**HARD-EXCLUDE at collection** — never parsed, never emitted, never in `facts.json`. For
-high-volume, zero-intent OS operational noise where no suspect could have hidden anything:
-kernel/ring-buffer journald lines, OS package caches, stock system library directories, dpkg
-status-machine lines, distro plumbing packages. This is what slashes scan time and report size.
+Two mechanisms implement that one policy. Which one an artifact gets is a per-artifact decision
+about *where* the removal is cheapest, not about whether it happens:
 
-**CLASSIFY-AND-HIDE** — collect, stamp, hide behind the toggle. For **location-based user
-artifacts in suspect-accessible paths**: persistence entries, user-space files, temp staging
-directories. A suspect can plant something in a high-churn user path, so dropping it at collection
-is indefensible; hiding it by default is not.
+**HARD-EXCLUDE at collection** — never parsed, never emitted, never reaches the store. For
+high-volume, zero-intent OS operational noise: kernel/ring-buffer journald lines, OS package caches,
+stock system library directories, dpkg status-machine lines, distro plumbing packages, application
+bundle interiors. This is what slashes scan time as well as report size, so prefer it whenever the
+decision can be made from the path or record alone.
 
-The dividing question: **could a suspect have put something here?** If yes, classify. If it is
-purely the OS talking to itself, hard-exclude.
+**CLASSIFY, THEN DROP** — `NoiseClassifier` (Gateway #19) stamps `noise_class` + `noise_reason`, and
+`ScanRunner.DropSystemNoise` then removes every stamped fact from the run's output. Use this where
+the judgement needs fields a collector cannot see at parse time, or where one shared rule file is
+easier to reason about than a constant buried in a collector. The end state is identical: the row is
+in neither output file.
+
+**The one thing classification still buys:** a stamped fact that an analyzer scored **Medium or
+above**, and every Critical finding, is kept regardless of the rule that matched it. A hard-exclude
+at collection has no such safety net, because the fact never exists to be scored. So when a bucket is
+suspect-writable — `private/var/folders` and other temp staging, user-space files, third-party app
+sandboxes — classify rather than hard-exclude, not to hide it, but so a scored hit inside it can
+still surface. Everything the OS purely says to itself can be hard-excluded outright.
+
+Whichever mechanism is used, the removal is **disclosed, per sub-artifact, with counts**, in the
+footprint log. A rule that removes zero rows on a real sweep must be visible as such — silently
+absorbing it is the failure mode the Real-Host Verification Gate exists to catch.
 
 ### 2b. Reason about relevance per sub-module — do not pattern-match
 

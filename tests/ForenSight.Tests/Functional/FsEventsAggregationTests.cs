@@ -244,4 +244,40 @@ public sealed class FsEventsAggregationTests
     [Fact]
     public void Home_relative_rules_do_not_match_a_user_folder_of_the_same_name_elsewhere() =>
         Assert.Null(FsEventsCollector.HardExcludeRuleId("Users/priyanshu/Desktop/Biome/notes.txt"));
+
+    // An application bundle's interior is vendor-shipped: 99,286 of 160,920 rows on a real elevated
+    // sweep, 88,417 of them one Ableton Live update staging a new bundle beside a ".app.Old" backup.
+    [Theory]
+    [InlineData("Applications/.Ableton Live 12 Standard_updated.app/Contents/MacOS/Live")]
+    [InlineData("Applications/Ableton Live 12 Standard.app.Old/Contents/Resources/icon.icns")]
+    [InlineData("Users/priyanshu/Downloads/Installer.app/Contents/Info.plist")]
+    public void App_bundle_interiors_are_hard_excluded(string rawPath) =>
+        Assert.Equal("app-bundle-interior", FsEventsCollector.HardExcludeRuleId(rawPath));
+
+    // The bundle's OWN row survives — a suspect dropping an app on the machine is the evidence; only
+    // the vendor's guts inside it are churn.
+    [Theory]
+    [InlineData("Applications/evil.app")]
+    [InlineData("Users/priyanshu/Desktop/Payload.app")]
+    public void The_app_bundle_row_itself_is_kept(string rawPath) =>
+        Assert.Null(FsEventsCollector.HardExcludeRuleId(rawPath));
+
+    // Measured on the same sweep: zero bundle-interior matches under any user-content root.
+    [Theory]
+    [InlineData("Users/priyanshu/Documents/kyc-pack/invoice.pdf")]
+    [InlineData("Users/priyanshu/Desktop/notes/plan.md")]
+    [InlineData("Users/priyanshu/Library/Application Support/appdata/thing.db")]
+    public void User_content_is_not_caught_by_the_bundle_rule(string rawPath) =>
+        Assert.Null(FsEventsCollector.HardExcludeRuleId(rawPath));
+
+    // File Provider's own <UUID>/database + wharf/delete bookkeeping, 16,515 rows of opaque UUIDs.
+    // CloudDocs — the actual iCloud Drive content — must stay visible.
+    [Fact]
+    public void FileProvider_bookkeeping_is_excluded_but_cloud_content_is_not()
+    {
+        Assert.NotNull(FsEventsCollector.HardExcludeRuleId(
+            "Users/priyanshu/Library/Application Support/FileProvider/3F1DB0FD/wharf/wharf/delete/00E4140C"));
+        Assert.Null(FsEventsCollector.HardExcludeRuleId(
+            "Users/priyanshu/Library/Application Support/CloudDocs/session/db/client.db"));
+    }
 }
