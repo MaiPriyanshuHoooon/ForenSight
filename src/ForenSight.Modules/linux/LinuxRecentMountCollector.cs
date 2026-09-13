@@ -139,15 +139,115 @@ internal static class LinuxRecentMountCollector
     {
         var facts = new List<Fact>();
 
+        // L-ACCT-HUMAN: /etc/login.defs' UID_MIN/UID_MAX/GID_MIN/GID_MAX is the OS's own human/
+        // system boundary (an OBJECT property, CLAUDE.md §1a-legal) -- unreadable/incomplete means
+        // the boundary cannot be trusted, so nothing is filtered rather than guessing at one.
+        var loginDefsLines = TryReadAllLines(moduleId, context, "/etc/login.defs", SubAccounts);
+        var range = loginDefsLines is not null ? ParseLoginDefs(loginDefsLines) : null;
+
+        var shellsLines = TryReadAllLines(moduleId, context, "/etc/shells", SubAccounts);
+        var shells = new HashSet<string>(StringComparer.Ordinal);
+        if (shellsLines is not null)
+            foreach (var raw in shellsLines)
+            {
+                var shell = raw.Trim();
+                if (shell.Length > 0 && !shell.StartsWith('#'))
+                    shells.Add(shell);
+            }
+
         var passwdLines = TryReadAllLines(moduleId, context, "/etc/passwd", SubAccounts);
         if (passwdLines is not null)
-            facts.AddRange(ParsePasswdLines(moduleId, passwdLines));
+        {
+            var users = ParsePasswdLines(moduleId, passwdLines);
+            if (range is null)
+                facts.AddRange(users);
+            else
+            {
+                var kept = users.Where(f => IsHumanUser(f.Fields, range.Value, shells)).ToList();
+                if (kept.Count < users.Count)
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"{SubAccounts}: {users.Count - kept.Count:N0} of {users.Count:N0} /etc/passwd account(s) " +
+                        "were NOT reported -- system/service accounts: neither uid 0, nor within " +
+                        $"/etc/login.defs' UID_MIN..UID_MAX ({range.Value.UidMin}..{range.Value.UidMax}), nor a " +
+                        "home directory under /home, nor a shell listed in /etc/shells (the OS's own list of " +
+                        "valid login shells -- keeps a backdoor account created with a non-standard uid but a " +
+                        "real login shell).");
+                facts.AddRange(kept);
+            }
+        }
 
         var groupLines = TryReadAllLines(moduleId, context, "/etc/group", SubAccounts);
         if (groupLines is not null)
-            facts.AddRange(ParseGroupLines(moduleId, groupLines));
+        {
+            var groups = ParseGroupLines(moduleId, groupLines);
+            if (range is null)
+                facts.AddRange(groups);
+            else
+            {
+                var kept = groups.Where(f => IsHumanGroup(f.Fields, range.Value)).ToList();
+                if (kept.Count < groups.Count)
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"{SubAccounts}: {groups.Count - kept.Count:N0} of {groups.Count:N0} /etc/group entrie(s) " +
+                        "were NOT reported -- system/service groups: no members AND outside /etc/login.defs' " +
+                        $"GID_MIN..GID_MAX ({range.Value.GidMin}..{range.Value.GidMax}).");
+                facts.AddRange(kept);
+            }
+        }
 
         return facts;
+    }
+
+    internal readonly record struct LoginDefsRange(long UidMin, long UidMax, long GidMin, long GidMax);
+
+    /// <summary>Pure line-parsing logic (no I/O) — the four UID_MIN/UID_MAX/GID_MIN/GID_MAX keys
+    /// login.defs(5) defines. Null when any of the four is missing or unparseable, rather than
+    /// filtering on a partial/guessed boundary.</summary>
+    internal static LoginDefsRange? ParseLoginDefs(IEnumerable<string> lines)
+    {
+        long? uidMin = null, uidMax = null, gidMin = null, gidMax = null;
+        foreach (var raw in lines)
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2 || !long.TryParse(parts[1], out var value)) continue;
+            switch (parts[0])
+            {
+                case "UID_MIN": uidMin = value; break;
+                case "UID_MAX": uidMax = value; break;
+                case "GID_MIN": gidMin = value; break;
+                case "GID_MAX": gidMax = value; break;
+            }
+        }
+        return uidMin is null || uidMax is null || gidMin is null || gidMax is null
+            ? null
+            : new LoginDefsRange(uidMin.Value, uidMax.Value, gidMin.Value, gidMax.Value);
+    }
+
+    /// <summary>L-ACCT-HUMAN: keep uid 0, a uid inside login.defs' human range, a home directory under
+    /// /home, or a shell listed in /etc/shells (the orchestrator's amendment — the survival test for a
+    /// `useradd -r -s /bin/bash backdoor`-style account: non-standard uid, but a REAL login shell).
+    /// Pure and unit-tested.</summary>
+    internal static bool IsHumanUser(IReadOnlyDictionary<string, string?> fields, LoginDefsRange range, IReadOnlySet<string> shells)
+    {
+        if (fields.GetValueOrDefault("uid") == "0")
+            return true;
+        if (long.TryParse(fields.GetValueOrDefault("uid"), out var uid) && uid >= range.UidMin && uid <= range.UidMax)
+            return true;
+        var home = fields.GetValueOrDefault("home_dir");
+        if (!string.IsNullOrEmpty(home) && (home == "/home" || home.StartsWith("/home/", StringComparison.Ordinal)))
+            return true;
+        var shell = fields.GetValueOrDefault("shell");
+        return !string.IsNullOrEmpty(shell) && shells.Contains(shell);
+    }
+
+    /// <summary>L-ACCT-HUMAN: keep a group with members, or a gid inside login.defs' human range.
+    /// Pure and unit-tested.</summary>
+    internal static bool IsHumanGroup(IReadOnlyDictionary<string, string?> fields, LoginDefsRange range)
+    {
+        if (!string.IsNullOrEmpty(fields.GetValueOrDefault("members")))
+            return true;
+        return long.TryParse(fields.GetValueOrDefault("gid"), out var gid) && gid >= range.GidMin && gid <= range.GidMax;
     }
 
     /// <summary>Pure line-parsing logic (no I/O) — unit-testable against synthetic /etc/passwd text

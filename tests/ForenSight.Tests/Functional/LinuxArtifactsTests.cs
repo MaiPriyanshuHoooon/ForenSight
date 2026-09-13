@@ -295,6 +295,59 @@ public sealed class LinuxArtifactsTests
         Assert.Equal("alice,bob", f.Fields["members"]);
     }
 
+    // ---- L-ACCT-HUMAN: keep uid 0 / UID_MIN..UID_MAX / /home / a shell in /etc/shells --------------
+
+    [Fact]
+    public void ParseLoginDefs_extracts_all_four_bounds()
+    {
+        var lines = new[] { "# comment", "UID_MIN\t1000", "UID_MAX   60000", "GID_MIN 1000", "GID_MAX\t60000" };
+
+        var range = LinuxRecentMountCollector.ParseLoginDefs(lines);
+
+        Assert.NotNull(range);
+        Assert.Equal(1000, range!.Value.UidMin);
+        Assert.Equal(60000, range.Value.UidMax);
+        Assert.Equal(1000, range.Value.GidMin);
+        Assert.Equal(60000, range.Value.GidMax);
+    }
+
+    [Fact]
+    public void ParseLoginDefs_returns_null_when_any_bound_is_missing()
+    {
+        var lines = new[] { "UID_MIN 1000", "UID_MAX 60000" }; // no GID_MIN/GID_MAX
+
+        Assert.Null(LinuxRecentMountCollector.ParseLoginDefs(lines));
+    }
+
+    [Theory]
+    [InlineData("0", "/root", "/bin/bash", true)]          // uid 0
+    [InlineData("1000", "/opt/weird", "/bin/false", true)] // inside UID_MIN..UID_MAX regardless of home/shell
+    [InlineData("42", "/home/svc", "/usr/sbin/nologin", true)] // system uid, but home under /home
+    // the orchestrator's survival test: useradd -r -s /bin/bash backdoor -- non-standard uid, non-/home,
+    // but a REAL login shell listed in /etc/shells.
+    [InlineData("42", "/nonexistent", "/bin/bash", true)]
+    [InlineData("42", "/nonexistent", "/usr/sbin/nologin", false)] // none of the four signals apply
+    public void IsHumanUser_applies_all_four_survival_signals(string uid, string home, string shell, bool expected)
+    {
+        var range = new LinuxRecentMountCollector.LoginDefsRange(1000, 60000, 1000, 60000);
+        var shells = new HashSet<string> { "/bin/bash", "/bin/sh", "/bin/zsh" };
+        var fields = new Dictionary<string, string?> { ["uid"] = uid, ["home_dir"] = home, ["shell"] = shell };
+
+        Assert.Equal(expected, LinuxRecentMountCollector.IsHumanUser(fields, range, shells));
+    }
+
+    [Theory]
+    [InlineData(null, "1000", true)]      // inside GID_MIN..GID_MAX
+    [InlineData(null, "1", false)]        // system gid, no members
+    [InlineData("alice,bob", "1", true)]  // has members
+    public void IsHumanGroup_keeps_membership_or_gid_range(string? members, string gid, bool expected)
+    {
+        var range = new LinuxRecentMountCollector.LoginDefsRange(1000, 60000, 1000, 60000);
+        var fields = new Dictionary<string, string?> { ["members"] = members, ["gid"] = gid };
+
+        Assert.Equal(expected, LinuxRecentMountCollector.IsHumanGroup(fields, range));
+    }
+
     // ---- LinuxSshCollector: key-line splitting + fingerprint ----------------------------------------
 
     [Fact]
