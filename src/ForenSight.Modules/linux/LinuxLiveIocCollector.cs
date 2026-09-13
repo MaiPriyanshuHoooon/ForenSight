@@ -97,6 +97,7 @@ internal static class LinuxLiveIocCollector
     private static IReadOnlyList<Fact> CollectProcessSnapshot(string moduleId, CollectionContext context)
     {
         var facts = new List<Fact>();
+        var kernelThreads = 0;
         var bootTimeUtc = TryGetBootTimeUtc();
         var passwd = TryLoadPasswd();
 
@@ -124,6 +125,12 @@ internal static class LinuxLiveIocCollector
             var exePath = TryReadLinkTarget(System.IO.Path.Combine(pidDir, "exe"));
             var image = exePath ?? cmdline?.Split(' ', 2)[0];
 
+            if (IsKernelThread(pidStr, s.Ppid, exePath, cmdline))
+            {
+                kernelThreads++;
+                continue;
+            }
+
             string? startUtc = null;
             if (bootTimeUtc is { } boot)
                 startUtc = boot.AddSeconds(s.StartTimeTicks / AssumedClockTicksPerSecond).ToString("O");
@@ -146,6 +153,17 @@ internal static class LinuxLiveIocCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 "Live/IoC: could not read boot time from /proc/stat — process start_time_utc omitted for all processes.");
 
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Process Snapshot: {kernelThreads:N0} kernel thread(s) were HARD-EXCLUDED at collection and are NOT in " +
+            "facts.json. The test is the kernel's OWN process taxonomy, never a name list: the entry is kthreadd " +
+            "(pid 2) or a child of it (ppid 2), AND it has no /proc/<pid>/exe link and no command line — which is " +
+            "what a kernel thread is by construction, since it runs no user-space binary. No person starts one; " +
+            "if the machine's user had been asleep, every one of these would still exist. A user-space process " +
+            "cannot give itself ppid 2 and always has an exe link, so none is excluded by this test. LIMIT, stated " +
+            "plainly: a thread spawned by a MALICIOUS KERNEL MODULE is also a kthreadd child with no binary, and " +
+            "is indistinguishable from a legitimate one in this artifact — kernel-level compromise is not visible " +
+            "in a process list either way, and loaded-module and binary-integrity evidence is where to look for it.");
+
         var verified = facts.Count(f => f.Fields.GetValueOrDefault("is_path_verified") == "verified");
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Live/IoC: process image paths — {verified} of {facts.Count} read from the kernel's own " +
@@ -156,6 +174,10 @@ internal static class LinuxLiveIocCollector
 
         return facts;
     }
+
+    /// <summary>A kernel thread: kthreadd (pid 2) or its child, running no user-space binary. Both halves required, so a real process is never dropped.</summary>
+    internal static bool IsKernelThread(string pid, int ppid, string? exeLink, string? cmdline) =>
+        (pid == "2" || ppid == 2) && string.IsNullOrEmpty(exeLink) && string.IsNullOrEmpty(cmdline);
 
     private static DateTimeOffset? TryGetBootTimeUtc()
     {
