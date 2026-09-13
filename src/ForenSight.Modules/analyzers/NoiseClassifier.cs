@@ -35,7 +35,10 @@ public sealed record NoiseRuleSet(
 /// complete evidentiary record, and the report hides classified rows behind a one-click toggle that
 /// states the count. §0 of the gateway explains why suppressing at COLLECTION was rejected: hiding a
 /// file in a high-churn directory is a known anti-forensics technique, and every tier-one tool
-/// (OUTRIDER, KAPE, FTK/EnCase KFF) reduces volume by allowlisting scope or hash-proving known-good
+/// (KAPE, FTK/EnCase KFF) reduces volume by allowlisting scope or hash-proving known-good
+/// (NOTE, 2026-09-13: OUTRIDER was named here too and has been removed. Its own documentation
+/// supports known-BAD hash matching only — operator-supplied CSAM/VICS/CAID sets with a size
+/// prefilter — and no known-good suppression. Do not re-add it without a citation.)
 /// rather than by denylisting directories.
 ///
 /// Rules are data, not constants (the UAC lesson, §2): an embedded JSON file, replaceable wholesale

@@ -144,6 +144,40 @@ catalogue entry for a wiped volume — it IS evidence, because the act it attest
 though the writer was a daemon. Exclude the daemon's *bookkeeping*, never a daemon's record that names
 a user object nothing else in the scan accounts for.
 
+### 1b. A filtering signal must describe the OBJECT or the ACTOR — never the WRITER
+
+The macOS ownership rule was the biggest single win this programme has produced: `_kMDItemOwnerUserID`
+below 500 removed **65% of the Spotlight artifact in one line** and subsumed a content-type filter two
+rounds had failed to justify. The obvious next move was to port it to Linux, where uid conventions are
+the same. **Measured on the real Linux sweep, that port would have been a catastrophe**, and the reason
+generalises:
+
+| Field | Describes | Safe to filter on |
+|---|---|---|
+| macOS `_kMDItemOwnerUserID` | the OWNER of the indexed file — the **object** | ✅ yes |
+| Linux journald `uid` | the uid of the **process that wrote the log line** | ❌ **never** |
+| Linux auditd `login_uid` (auid) | the **actor**, followed through su/sudo | ⚠️ see below |
+
+**`uid=0` on 2,231 of 3,480 journald auth rows looks exactly like "root noise". It is not.** The
+processes are `sshd-session` (2,019) and `sudo` — both of which run *as root* while authenticating or
+elevating **a human being**. Filtering uid=0 there would delete every sudo command on the box: the
+single highest-value artifact a Linux triage produces, and the one `docs/MODULE-INTELLIGENCE-PASS.md`
+already singles out as "a complete attacker playbook".
+
+**auditd's `login_uid` is the right KIND of field — it names the actor — and is still not safe here.**
+`4294967295` (unset) reads as "no login session, therefore a daemon", but 1,746 of those 1,874 rows are
+`event_type=login`: auid is simply **not yet assigned during the login that is being recorded**. The
+same ordering trap `PLAN-SYSTEM-NOISE-FILTERING.md` §8.1 already documents for `ses`. Filtering it
+would delete real logins, including the seeded ones.
+
+**So before keying any rule on a uid, SID, owner or account field, answer in one sentence: does this
+field name the thing that was acted on, the person who acted, or merely the code that wrote the
+record?** Only the first two can carry a filter, and the second needs its lifecycle checked — a field
+that is unset *during* the very event you care about is a trap, not a signal.
+
+Both Linux auth giants therefore stay unfiltered by ownership, on measured evidence. That is a
+DECLINE, recorded as a result — not a gap waiting to be closed.
+
 ### 2. EXCLUDE — system operational noise (DO NOT PARSE)
 
 System-created operational files carry no direct triage value on-scene. Modules must actively skip:
