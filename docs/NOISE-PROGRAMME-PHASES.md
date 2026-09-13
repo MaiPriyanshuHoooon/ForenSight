@@ -31,7 +31,16 @@ and real-host verification.
 - [x] **L6** Re-swept the VM 2026-09-13. **16,321 → 11,848 facts (27.4%).** Every rule confirmed fired; no rule removed zero.
 - [x] **L7a** Committed `2bc79c2` + `5f786b7`.
 - [ ] **L7b** Update `docs/MODULE-INTELLIGENCE-PASS.md` Phase 3 entry.
-- [~] **L8** Fable reasoning pass, round two. *(re-run 2026-09-13 23:45; deliverable `docs/ANALYSIS-LINUX-NOISE-R2.md`)* The first attempt died on a rate limit before producing anything. **Use the post-defect sweep `vm-results/linux/verify/full-sweep-defects-20260913T174407Z/` (15,413 facts)** — it is larger than 11,848 because auditd now reads its real history, which is recall, not new noise. Audit Log (auditd) 4,920 is now the largest artifact and has never been through §1a at this volume.
+- [x] **L8** Fable round two over `full-sweep-defects-20260913T174407Z` (15,413) → `docs/ANALYSIS-LINUX-NOISE-R2.md`. **Every count re-verified by the orchestrator.** Corrections forced by premise checks: L-DPKG-STAGING 347 → **330** (17 at 10:52Z have no dpkg transaction — kept); L-ACCT-HUMAN gains an `/etc/shells` survival test; L-PODMAN-SCAFFOLD re-worded (`/etc`,`/run` are ancestors of OCI mount destinations, not destinations). 85.4% of auditd and 65.4% of journald auth are the Mac's own SSH sessions — measurement artifact, no rule.
+- [ ] **L9** Build (Sonnet, worktree). Defects first, then §2c aggregations, then the two small filters:
+  - [ ] **D-A1** 885 successful SSH logins report `outcome=Failed` · [ ] **D-A4** sentinel ses/auid on 1,960 rows · [ ] **D-A5** ambient filter before per-process split (20 + 7) · [ ] **D-A6** NUL-prefixed lines (2)
+  - [ ] **D-J2** 28 invalid-user SSH attempts + 3 `su` unclassified · [ ] **D-J1** 13 sudo `[...]` continuation fragments
+  - [ ] **D-C1** content extraction indexes the sidecar + output root (46 hits)
+  - [ ] **L-AUD-SESSION** 4,920 → 1,672 · [ ] **L-AUD-CRON** → 1,521 · [ ] **L-AUD-DENIAL** → 1,168
+  - [ ] **L-JNL-CRON** System Journal 782 → 453 · [ ] **L-CARVE-DUP** 1,289 → 1,189
+  - [ ] **L-DPKG-STAGING** −330 (dpkg-corroborated) · [ ] **L-DEL-BURST** name-only bursts → one row, every name kept
+  - [ ] **L-PODMAN-SCAFFOLD** 138 → 12–18 (OCI spec) · [ ] **L-ACCT-HUMAN** 135 → 14 (+ `/etc/shells` guard)
+- [ ] **L10** Re-sweep VM, survival gate (§3 of the analysis), commit docs with verified numbers.
 
 ### L1 note
 `Auth / Logons (journald)` needs NO rule — see the "Declined" section below.
