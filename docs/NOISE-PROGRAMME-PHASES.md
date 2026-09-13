@@ -66,9 +66,10 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
   - [x] provisioning seed deleted; a second capture (`RAM-X64-002`) is deliberately KEPT on the host for the operator's Volatility analysis
 - [x] **W1** Elevated baseline sweep; measured. **137,970 facts** — see the W1 table below.
 - [x] **W2** Reasoned by Fable, numbers independently re-verified → `docs/ANALYSIS-WINDOWS-NOISE.md`.
-- [ ] **W3** Propose rules. Leads already on the table:
-  - [ ] owner SID from `$Secure`/`$SDS` — the timeline carries no owner field today; §1b-legal (owner names the OBJECT). The direct analogue of the macOS win.
-  - [ ] Authenticode signer filtering on Amcache/Shimcache — `CLAUDE.md` §1 requires it; `RunKeysCollector`/`ScheduledTasksCollector` already do it.
+- [x] **W3** Five rules proposed, measured sequentially, zero false positives. `7fb46c6`
+  - [x] **W-VENDORROOT** 30,154 · **W-VSCODE** 11,963 · **W-PATHLESS-ATTR** 7,252 · **W-NCI** 6,378 · **W-SIDECAR** 579+517
+  - [!] **owner SID from `$Secure`/`$SDS` — NOT MEASURABLE this round.** Neither top artifact emits an owner field, so there is nothing to test without writing the collector first. **W-VENDORROOT already removed the 30,154-row block it was aimed at.** Before spending engineering time: run `Get-Acl` on 5–10 Program Files files vs 5–10 of her own documents. On a single-admin laptop it may separate nothing.
+  - [ ] Authenticode signer filtering on Amcache/Shimcache — `CLAUDE.md` §1 requires it; `RunKeysCollector`/`ScheduledTasksCollector` already do it. Amcache 1,344 rows, Shimcache 667.
 - [x] **W4** FP-check — **zero** user-content/browser-evidence hits on all five (apparent hits hand-checked: a Visual Studio folder named `Desktop`, Defender scan logs, Git `history.tcl`, Windows SDK headers).
 - [x] **W5** Built + committed `7fb46c6`.
 - [ ] **W6** **Re-verify on the real host — NOT YET DONE.** Projected `File Activity Timeline 94,421 → 51,725` and `$UsnJrnl 30,256 → 16,109`; must be confirmed by a fresh elevated sweep with the new binary, and `8,117 FileDelete` rows must survive.
