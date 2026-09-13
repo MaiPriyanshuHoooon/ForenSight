@@ -681,6 +681,101 @@ public sealed class LinuxDeletedRecoveryTests
         Assert.Null(fact.Fields["latest_deleted_time_utc"]);
     }
 
+    // ---- L-DPKG-STAGING: dpkg atomic-write staging/control name + nearby transaction ---------------
+
+    [Theory]
+    [InlineData("pam.dpkg-tmp", true)]
+    [InlineData("libgcrypt.so.20.7.0.dpkg-new", true)]
+    [InlineData("postinst", false)] // no leading dot -- not dpkg-deb's own control-member NAME shape
+    [InlineData("pam.postinst", true)]
+    [InlineData("pam.md5sums", true)]
+    [InlineData("secret.txt", false)]
+    [InlineData(null, false)]
+    public void IsDpkgStagingOrControlName_recognizes_dpkgs_own_naming(string? name, bool expected)
+    {
+        Assert.Equal(expected, LinuxDeletedCollector.IsDpkgStagingOrControlName(name));
+    }
+
+    [Fact]
+    public void HasNearbyDpkgTransaction_true_within_120s_false_outside_it()
+    {
+        var txn = new[] { DateTimeOffset.Parse("2026-09-06T08:31:00Z") };
+        var dtimeInside = (uint)DateTimeOffset.Parse("2026-09-06T08:32:30Z").ToUnixTimeSeconds();  // 90s away
+        var dtimeOutside = (uint)DateTimeOffset.Parse("2026-09-06T08:35:00Z").ToUnixTimeSeconds();  // 240s away
+
+        Assert.True(LinuxDeletedCollector.HasNearbyDpkgTransaction(txn, dtimeInside));
+        Assert.False(LinuxDeletedCollector.HasNearbyDpkgTransaction(txn, dtimeOutside));
+    }
+
+    [Fact]
+    public void HasNearbyDpkgTransaction_false_when_no_transactions_or_no_dtime()
+    {
+        Assert.False(LinuxDeletedCollector.HasNearbyDpkgTransaction(Array.Empty<DateTimeOffset>(), 123));
+        Assert.False(LinuxDeletedCollector.HasNearbyDpkgTransaction(new[] { DateTimeOffset.UtcNow }, 0));
+    }
+
+    // ---- L-DEL-BURST: a chain of >=20 name_only rows with gaps <=5s collapses; a shorter run does not
+
+    private static Fact NameOnlyFact(string name, DateTimeOffset deletedUtc, bool isDirectory = false) =>
+        new("crossplatform.deletedfiles", "ext4 Journal (Deleted)", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["file_name"] = name,
+                ["path_confidence"] = "name_only",
+                ["deleted_time_utc"] = deletedUtc.ToString("O"),
+                ["is_directory"] = isDirectory ? "true" : "false",
+            });
+
+    [Fact]
+    public void AggregateDeletionBursts_collapses_a_chain_of_20_or_more_into_one_row()
+    {
+        var start = DateTimeOffset.Parse("2026-09-11T22:47:00Z");
+        var facts = new List<Fact>();
+        for (var i = 0; i < 20; i++)
+            facts.Add(NameOnlyFact($"h{i}.txt", start.AddSeconds(i * 2))); // 2s gaps, well under the 5s cap
+
+        var result = LinuxDeletedCollector.AggregateDeletionBursts(facts, "crossplatform.deletedfiles", out var absorbed, out var rows);
+
+        Assert.Equal(20, absorbed);
+        Assert.Equal(1, rows);
+        var summary = Assert.Single(result);
+        Assert.Equal("deletion_burst", summary.Fields["summary_type"]);
+        Assert.Equal("20", summary.Fields["count"]);
+        Assert.Equal(20, summary.Fields["names"]!.Split("; ").Length);
+    }
+
+    [Fact]
+    public void AggregateDeletionBursts_leaves_a_run_shorter_than_20_untouched()
+    {
+        var start = DateTimeOffset.Parse("2026-09-11T22:47:00Z");
+        var facts = new List<Fact>();
+        for (var i = 0; i < 5; i++)
+            facts.Add(NameOnlyFact($"f{i}.txt", start.AddSeconds(i)));
+
+        var result = LinuxDeletedCollector.AggregateDeletionBursts(facts, "crossplatform.deletedfiles", out var absorbed, out var rows);
+
+        Assert.Equal(0, absorbed);
+        Assert.Equal(0, rows);
+        Assert.Same(facts, result);
+    }
+
+    [Fact]
+    public void AggregateDeletionBursts_does_not_chain_across_a_gap_over_5_seconds()
+    {
+        var start = DateTimeOffset.Parse("2026-09-11T22:47:00Z");
+        var facts = new List<Fact>();
+        for (var i = 0; i < 20; i++)
+            facts.Add(NameOnlyFact($"g{i}.txt", start.AddSeconds(i * 2)));
+        // A 21st name arriving 60s after the last one starts a NEW (too-short) chain, not an extension.
+        facts.Add(NameOnlyFact("gz.txt", start.AddSeconds(19 * 2 + 60)));
+
+        var result = LinuxDeletedCollector.AggregateDeletionBursts(facts, "crossplatform.deletedfiles", out var absorbed, out var rows);
+
+        Assert.Equal(20, absorbed);
+        Assert.Equal(1, rows);
+        Assert.Contains(result, f => f.Fields.GetValueOrDefault("file_name") == "gz.txt"); // the singleton survives on its own
+    }
+
     // ---- synthetic-structure builders -----------------------------------------------------------
 
     private static void WriteInlineExtent(Span<byte> iblock, uint logical, long physical, int len)
