@@ -26,22 +26,22 @@ and real-host verification.
   - [x] **L5-R1** `ext4 Journal (Deleted)` — `5,483 → 2,460`; `path_confidence=none` rows now **0**, replaced by one summary row naming 4,254 inodes, span 2026-08-13→09-13, 124 dirs / 1,204 files / 2,926 symlinks. `5f786b7`
   - [x] **L5-R3** container `File Hash` — `1,341 → 3`; empty files **0**. `5f786b7`
   - [x] **L5-R2** `Carved File` — `1,354 → 1,289`; unvalidated-at-cap **0**; bytes written **5.48 GB → 1.82 GB**. `5f786b7`
-  - [ ] **L5-F4** fix the `Process Snapshot` / `Network Connections` double-store (L-FINDING-4). **CROSS-OS — confirmed on Windows too**, so this is a shared-code fix, not a Linux one. Promote it out of Phase L.
-  - [ ] **L5-F7** drop kernel threads (`ppid == 2`) from `Process Snapshot` (L-FINDING-7). *144 of 281.*
+  - [x] **L5-F4** double-store fixed cross-OS (`e603b1c`). **Real host: Process Snapshot 139 rows / 139 pids; Network Connections 17 / 17.**
+  - [x] **L5-F7 / D5** kernel threads — `pid==2 || ppid==2` AND no exe link AND no cmdline; both halves required so a real process is never dropped. **Real host: 143 excluded, Process Snapshot 564 → 139, all pids distinct.** The disclosure states that a malicious kernel-module thread is indistinguishable here.
 - [x] **L6** Re-swept the VM 2026-09-13. **16,321 → 11,848 facts (27.4%).** Every rule confirmed fired; no rule removed zero.
 - [x] **L7a** Committed `2bc79c2` + `5f786b7`.
 - [ ] **L7b** Update `docs/MODULE-INTELLIGENCE-PASS.md` Phase 3 entry.
-- [ ] **L8** Fable reasoning pass over the NEW 11,848-fact Linux sweep — what noise remains after round one.
+- [ ] **L8** Fable reasoning pass, round two. The first attempt died on a rate limit before producing anything. **Use the post-defect sweep `vm-results/linux/verify/full-sweep-defects-20260913T174407Z/` (15,413 facts)** — it is larger than 11,848 because auditd now reads its real history, which is recall, not new noise. Audit Log (auditd) 4,920 is now the largest artifact and has never been through §1a at this volume.
 
 ### L1 note
 `Auth / Logons (journald)` needs NO rule — see the "Declined" section below.
 
 ### Linux defects to decide on separately (not noise rules)
-- [ ] **L-FINDING-1** rotated logs never read — `LinuxAuditCollector` hardcodes `audit.log`; `audit.log.1` is 8.4 MB.
-- [ ] **L-FINDING-2** carving writes GB to the output folder; filled the VM's `/tmp` and lost a footprint log.
-- [ ] **L-FINDING-3** `verify-linux-module.sh`'s own fact counter cannot parse a JSON-array `facts.json`.
-- [ ] **L-FINDING-5** YARA never ran on Linux — `Exec format error`, wrong-arch `sidecar/yara/yr`.
-- [ ] **L-FINDING-6** `Cookies (Metadata)` aborts on an out-of-range cookie expiry.
+- [x] **L-FINDING-1 / D1** rotated logs — `audit.log` and `syslog` now read their `.1` sibling, parsed per file so `source_file` stays exact, and older plain/gzipped rotations are counted in the footprint. **Real host: auditd 491 → 4,920; 4,309 rows from `audit.log.1`.** Ceiling still in force: 20,000 lines per file (the `.1` hit it — oldest lines of that file dropped, contiguity with the active file kept) and `.gz` rotations are not decompressed.
+- [x] **L-FINDING-2** carving disk use — cap-blobs no longer written (5.48 GB → 1.82 GB, `5f786b7`); the Linux runner's scan output moved from the 1.7 GB `/tmp` tmpfs to disk-backed `/var/tmp`.
+- [x] **L-FINDING-3 / D4** both runners' fact counters now parse a JSON array AND JSON Lines, and exit non-zero on an unreadable file. Checked against a real file of each shape (11,570 and 11,848).
+- [x] **L-FINDING-5 / D2** YARA wrong-architecture failure is now named as such, with the host architecture, and says outright that no rules ran so a clean result is not 'no malware'. **Real host confirmed.** The binary itself is still wrong-arch — provisioning an arm64 `yr` remains open.
+- [x] **L-FINDING-6 / D3** one out-of-range Firefox cookie expiry now nulls that field only. **Real host: 23 such cookies, Cookies 152 → 198.** Open: ~17 other `FromUnixTimeSeconds` calls in the tree are equally unguarded (install log, TCC, deleted-file and torrent parsers); none has crashed on a real host yet.
 
 ### Windows defects found in the W1 sweep
 - [ ] **W-FINDING-1** the deleted-record footprint text is STALE and now FALSE. It says stamped rows are *"KEPT IN FULL … Nothing here is removed from facts.json"* — but §2a (operator decision 2026-09-13) removes noise from both outputs and `ScanRunner.DropSystemNoise` does exactly that. Measured: 338,049 deleted records found → 334,243 suppressed as servicing/framework noise → 3,806 collected → **2,850 stamped and then dropped** → ~947 in the report. The disclosure describes behaviour the code no longer has.
