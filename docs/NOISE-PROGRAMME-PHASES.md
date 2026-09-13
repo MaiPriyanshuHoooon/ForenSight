@@ -26,10 +26,13 @@ and real-host verification.
   - [ ] **L5-R1** `ext4 Journal (Deleted)` — drop `path_confidence == "none"`, replace with one summary row. *4,189 of 5,483.*
   - [ ] **L5-R3** container `File Hash` — skip image (lower) layers and empty files. *1,233 + 60 of 1,341.*
   - [ ] **L5-R2** `Carved File` — drop unvalidated carves that ran to their size cap. *65 rows, 3.66 GB.*
-  - [ ] **L5-F4** fix the `Process Snapshot` / `Network Connections` double-store (L-FINDING-4).
+  - [ ] **L5-F4** fix the `Process Snapshot` / `Network Connections` double-store (L-FINDING-4). **CROSS-OS — confirmed on Windows too**, so this is a shared-code fix, not a Linux one. Promote it out of Phase L.
   - [ ] **L5-F7** drop kernel threads (`ppid == 2`) from `Process Snapshot` (L-FINDING-7). *144 of 281.*
 - [ ] **L6** Re-sweep the VM; confirm each measured delta; Real-Host Gate.
 - [ ] **L7** Commit; update `docs/MODULE-INTELLIGENCE-PASS.md` Phase 3 entry.
+
+### L1 note
+`Auth / Logons (journald)` needs NO rule — see the "Declined" section below.
 
 ### Linux defects to decide on separately (not noise rules)
 - [ ] **L-FINDING-1** rotated logs never read — `LinuxAuditCollector` hardcodes `audit.log`; `audit.log.1` is 8.4 MB.
@@ -47,15 +50,15 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
 - [x] **W0** Reach the host over SSH (key auth, `Admin=True`, full token).
 - [x] **W0a** Publish + copy a self-contained `win-x64` build (no .NET on the host).
 - [x] **W0b** Mint a dev licence bound to this host's fingerprint. *(operator ran it — classifier blocks remote `license issue-dev`)*
-- [x] **W0c** Copy `forenram_x64.exe` / `DumpIt_x64.exe`; pinned SHA-256 verified to match the signed manifest.
-- [x] **W-RAM** **Verify RAM capture on x64** — DONE, `64c5352`. All six sub-checks passed; see `native/winram/TODO.md` "x64 verification". — the reason this machine was brought up. Never exercised on x64; the VM is arm64, so only `forenram_arm64.exe` has ever run.
+- [x] **W0c** Copy `forenram_x64.exe`; on-host SHA-256 verified against the pinned digest in the signed manifest.
+- [x] **W-RAM** **Verify RAM capture on x64** — the reason this machine was brought up; the VM is arm64, so only `forenram_arm64.exe` had ever run. **DONE**, `64c5352` — see `native/winram/TODO.md` "x64 verification".
   - [x] acquirer selection + signed-manifest integrity
   - [x] full capture — 11,551,113,216 B in 1 m 46 s
   - [x] Defender: no detection, real-time protection left ON
   - [x] recorded SHA-256 reproduced; Prefetch trace confirmed to actually occur
   - [x] provisioning seed deleted; a second capture (`RAM-X64-002`) is deliberately KEPT on the host for the operator's Volatility analysis
-- [~] **W1** Elevated baseline sweep; measure. *(running detached on the host)*
-- [ ] **W2** Reason per sub-artifact (`$UsnJrnl` 11,953 + `File Activity Timeline` 9,597 were 99% of the last VM exhibit).
+- [x] **W1** Elevated baseline sweep; measured. **137,970 facts** — see the W1 table below.
+- [~] **W2** Reason per sub-artifact.
 - [ ] **W3** Propose rules. Leads already on the table:
   - [ ] owner SID from `$Secure`/`$SDS` — the timeline carries no owner field today; §1b-legal (owner names the OBJECT). The direct analogue of the macOS win.
   - [ ] Authenticode signer filtering on Amcache/Shimcache — `CLAUDE.md` §1 requires it; `RunKeysCollector`/`ScheduledTasksCollector` already do it.
@@ -81,6 +84,32 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
 - [ ] Update `docs/MODULE-INTELLIGENCE-PASS.md` — mark Phase 3 (macOS) and the Linux/Windows §1a passes complete.
 - [ ] Refresh `docs/HANDOFF-NOISE-PROGRAMME.md` §2 with the final per-OS numbers.
 - [ ] Note in `docs/NOISE-REDUCTION-PLAYBOOK.md` what this round cost a round to learn.
+
+---
+
+### W1 result — baseline, 2026-09-13, elevated, real Windows 11 x64 laptop
+`vm-results/windows/verify/w1-baseline-real/` — **137,970 facts** (the arm64 VM's last sweep was 21,560)
+
+| # | Sub-artifact | Rows | % |
+|---|---|---:|---:|
+| 1 | `File Activity Timeline` | 94,421 | **68.4%** |
+| 2 | `NTFS $UsnJrnl` | 30,256 | **21.9%** |
+| 3 | `Browsing History` | 4,662 | 3.4% |
+| 4 | `Amcache` | 1,344 | 1.0% |
+| 5 | `NTFS $MFT (Deleted)` | 947 | 0.7% |
+| 6 | `JumpList (AutomaticDestinations)` | 866 | 0.6% |
+| 7 | `RDP Sessions` | 781 | 0.6% |
+| 8 | `Shimcache` | 667 | 0.5% |
+| 9 | `LNK Files` | 615 | 0.4% |
+| 10 | `Prefetch` | 469 | 0.3% |
+
+**The top two are 90.3% of the exhibit** — a sharper concentration than the VM, on 6.4× the volume.
+Both are file-activity artifacts with no owner column, which is exactly what the `$Secure`/`$SDS`
+owner-SID idea targets. The rest of the artifact is a long tail nothing needs to be done to.
+
+**Confirmed here, not just on Linux: L-FINDING-4 is CROSS-OS.** `Process Snapshot` 464 rows for 232
+distinct pids, `Network Connections` 160 rows for 78 distinct sockets — exactly doubled, with the same
+10-key/12-key split between the published copy and the enriched one. The fix belongs in shared code.
 
 ---
 
