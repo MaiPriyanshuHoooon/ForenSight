@@ -25,7 +25,8 @@ public sealed class ContentExtractionHardeningTests
     private static CollectionContext NewContext(string targetPath) => new()
     {
         TargetPath = targetPath,
-        OutputDirectory = Path.GetTempPath(),
+        // D-C1: a dedicated subfolder, never the raw OS temp ROOT -- see ContentExtractionModuleTests.
+        OutputDirectory = Path.Combine(Path.GetTempPath(), "forensight-tests-fake-output-" + Guid.NewGuid().ToString("N")),
         Progress = new ProgressBroadcaster(),
         Footprint = new FootprintLog(),
         HostOs = HostOsDetector.Current,
@@ -155,7 +156,7 @@ public sealed class ContentExtractionHardeningTests
         var context = new CollectionContext
         {
             TargetPath = dir.Path,
-            OutputDirectory = Path.GetTempPath(),
+            OutputDirectory = Path.Combine(Path.GetTempPath(), "forensight-tests-fake-output-" + Guid.NewGuid().ToString("N")),
             Progress = new ProgressBroadcaster(),
             Footprint = new FootprintLog(),
             HostOs = HostOsDetector.Current,

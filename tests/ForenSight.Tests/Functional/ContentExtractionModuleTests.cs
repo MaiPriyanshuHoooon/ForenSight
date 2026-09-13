@@ -20,7 +20,10 @@ public sealed class ContentExtractionModuleTests
     private static CollectionContext NewContext(string targetPath, bool labMode, bool contentExtraction, string? sidecarBaseDirectory = null) => new()
     {
         TargetPath = targetPath,
-        OutputDirectory = Path.GetTempPath(),
+        // D-C1: a dedicated subfolder, never the raw OS temp ROOT -- production --output is always a
+        // specific report folder, and the exclusion walk treats OutputDirectory as a directory to
+        // skip, which would swallow every TempDirectory-based test target if this were the temp root.
+        OutputDirectory = Path.Combine(Path.GetTempPath(), "forensight-tests-fake-output-" + Guid.NewGuid().ToString("N")),
         Progress = new ProgressBroadcaster(),
         Footprint = new FootprintLog(),
         HostOs = HostOsDetector.Current,
@@ -68,7 +71,7 @@ public sealed class ContentExtractionModuleTests
         var context = new CollectionContext
         {
             TargetPath = dir.Path,
-            OutputDirectory = Path.GetTempPath(),
+            OutputDirectory = Path.Combine(Path.GetTempPath(), "forensight-tests-fake-output-" + Guid.NewGuid().ToString("N")),
             Progress = new ProgressBroadcaster(),
             Footprint = new FootprintLog(),
             HostOs = HostOs.Unknown,
@@ -457,6 +460,50 @@ public sealed class ContentExtractionModuleTests
         ContentExtractionModule.EnumerateCandidates(root, footprint, "test", HostOs.Windows, EnumerateFiles, EnumerateDirs);
 
         Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("pseudo-filesystem root"));
+    }
+
+    // D-C1: the resolved sidecar/output root, wherever it sits under --target, is never walked.
+    [Fact]
+    public void EnumerateCandidates_never_lists_the_sidecar_or_output_root()
+    {
+        using var rootDir = new TempDirectory();
+        var root = rootDir.Path;
+        var sidecar = Path.Combine(root, "sidecar");
+        var output = Path.Combine(root, "out", "OUT-001");
+        var footprint = new FootprintLog();
+
+        IEnumerable<string> EnumerateFiles(string dir) =>
+            dir == sidecar || dir == output
+                ? throw new InvalidOperationException("must never enumerate an excluded root")
+                : Array.Empty<string>();
+        IEnumerable<string> EnumerateDirs(string dir) =>
+            dir == root ? new[] { sidecar, output } : Array.Empty<string>();
+
+        var results = ContentExtractionModule.EnumerateCandidates(
+            root, footprint, "test", HostOs.Linux, EnumerateFiles, EnumerateDirs,
+            excludedRoots: new[] { sidecar, output });
+
+        Assert.Empty(results);
+        var detail = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("sidecar base directory"));
+        Assert.Contains(sidecar, detail.Detail);
+        Assert.Contains(output, detail.Detail);
+    }
+
+    // D-C1 counterpart: no excludedRoots means nothing is pruned by this mechanism.
+    [Fact]
+    public void EnumerateCandidates_walks_normally_when_no_roots_are_excluded()
+    {
+        using var rootDir = new TempDirectory();
+        var root = rootDir.Path;
+        var footprint = new FootprintLog();
+
+        IEnumerable<string> EnumerateFiles(string dir) => dir == root ? new[] { Path.Combine(root, "note.txt") } : Array.Empty<string>();
+        IEnumerable<string> EnumerateDirs(string dir) => Array.Empty<string>();
+
+        var results = ContentExtractionModule.EnumerateCandidates(root, footprint, "test", HostOs.Linux, EnumerateFiles, EnumerateDirs);
+
+        Assert.Contains(Path.Combine(root, "note.txt"), results);
+        Assert.DoesNotContain(footprint.Snapshot(), e => e.Detail.Contains("sidecar base directory"));
     }
 
     // ---- helpers --------------------------------------------------------------------------------

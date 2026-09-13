@@ -136,10 +136,16 @@ public sealed class ContentExtractionModule : ICollectorModule
             // first match, so the picture roots leading means a photo in Pictures is reported as
             // Pictures rather than as whatever cloud-sync folder also happens to hold it. The de-dup is
             // what makes walking a root and then its parent safe: a file is never read twice.
+            // D-C1: on-scene the examiner's sidecar (keyword/regex/PII lists) and the --output report
+            // folder can legitimately sit INSIDE the target being swept (a USB mounted on the target,
+            // or the report destination itself) — never walked, so the tool never indexes its own
+            // inputs/output against itself.
+            var excludedRoots = new List<string> { context.SidecarBaseDirectory, context.OutputDirectory };
+
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var candidates = new List<string>();
             foreach (var root in sweepRoots)
-                foreach (var candidate in EnumerateCandidates(root, context.Footprint, Id, context.HostOs))
+                foreach (var candidate in EnumerateCandidates(root, context.Footprint, Id, context.HostOs, excludedRoots: excludedRoots))
                     if (seen.Add(candidate))
                         candidates.Add(candidate);
 
@@ -429,17 +435,37 @@ public sealed class ContentExtractionModule : ICollectorModule
     /// (default to the real filesystem) — internal so a test can inject a stub that throws for one
     /// directory to prove the walk survives it, without depending on a real procfs race.
     /// </summary>
+    /// <summary>D-C1: resolves a root to an absolute, separator-trimmed form for comparison. Returns
+    /// null for an unresolvable path rather than throwing — an unresolvable exclusion root excludes
+    /// nothing, it never crashes the walk.</summary>
+    private static string? NormalizeRootForComparison(string path)
+    {
+        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+    }
+
+    /// <summary>True when <paramref name="dir"/> IS <paramref name="root"/> or lies below it.</summary>
+    private static bool IsUnderOrEqual(string dir, string root) =>
+        dir.Equals(root, StringComparison.OrdinalIgnoreCase)
+        || dir.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
     internal static List<string> EnumerateCandidates(
         string targetPath, FootprintLog footprint, string moduleId, HostOs hostOs,
         Func<string, IEnumerable<string>>? enumerateFiles = null,
-        Func<string, IEnumerable<string>>? enumerateDirectories = null)
+        Func<string, IEnumerable<string>>? enumerateDirectories = null,
+        IReadOnlyList<string>? excludedRoots = null)
     {
         enumerateFiles ??= dir => Directory.EnumerateFiles(dir, "*", PerDirectoryEnumOptions);
         enumerateDirectories ??= dir => Directory.EnumerateDirectories(dir, "*", PerDirectoryEnumOptions);
+        // D-C1: normalized so a trailing separator or relative segment doesn't defeat the comparison
+        // in IsUnderOrEqual below.
+        var normalizedExcludedRoots = (excludedRoots ?? Array.Empty<string>())
+            .Select(NormalizeRootForComparison).Where(r => r is not null).Select(r => r!).ToList();
 
         var results = new List<string>();
         var skippedSystem = 0;
         var prunedPseudoFs = new List<string>();
+        var prunedSelfExclusion = new List<string>();
         var failedSubtrees = new List<(string Dir, string Reason)>();
 
         if (File.Exists(targetPath))
@@ -466,6 +492,20 @@ public sealed class ContentExtractionModule : ICollectorModule
                 "can race the kernel (this is what caused the IOException below on a prior run). Point --target " +
                 "directly at one of them to override.");
 
+        // D-C1: on-scene the examiner's own sidecar/output tree can be mounted INSIDE the target
+        // being swept (e.g. copied to /home/priyanshu/sidecar for the run), so the keyword/regex/PII
+        // lists ended up indexed against themselves — 46 hits on a real sweep were the tool reading
+        // its own operator-supplied inputs and its own repo copy, not evidence.
+        if (prunedSelfExclusion.Count > 0)
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: {prunedSelfExclusion.Count} director" +
+                (prunedSelfExclusion.Count == 1 ? "y" : "ies") +
+                $" under '{targetPath}' were NOT traversed — {string.Join(", ", prunedSelfExclusion)} — because " +
+                "each is the resolved sidecar base directory or the --output report folder for this very run. " +
+                "Both can legitimately sit inside --target on-scene (the examiner's own USB, or the report " +
+                "destination, mounted on the target being swept); reading them back would index the tool's own " +
+                "keyword/regex/PII lists and its own report against itself, not evidence.");
+
         if (failedSubtrees.Count > 0)
         {
             var shown = string.Join("; ", failedSubtrees.Take(20).Select(t => $"'{t.Dir}' ({t.Reason})"));
@@ -490,6 +530,15 @@ public sealed class ContentExtractionModule : ICollectorModule
             if (SystemPathExclusions.IsPseudoFilesystemRoot(dir, targetPath, hostOs))
             {
                 prunedPseudoFs.Add(dir);
+                return;
+            }
+
+            // D-C1: never walk into the sidecar base directory or the --output folder, wherever
+            // they happen to sit under --target.
+            var normalizedDir = NormalizeRootForComparison(dir);
+            if (normalizedDir is not null && normalizedExcludedRoots.Any(root => IsUnderOrEqual(normalizedDir, root)))
+            {
+                prunedSelfExclusion.Add(dir);
                 return;
             }
 
