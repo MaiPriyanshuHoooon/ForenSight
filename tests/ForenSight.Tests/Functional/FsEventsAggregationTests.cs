@@ -365,4 +365,35 @@ public sealed class FsEventsAggregationTests
     [InlineData("Users/x/Desktop/myproject/.vscode/launch.json")]
     public void Assistant_transcripts_and_authored_project_settings_survive(string rawPath) =>
         Assert.Null(FsEventsCollector.HardExcludeRuleId(rawPath));
+
+    // Round four — CLAUDE.md §1a. Every path here is inside a user-controlled directory and would
+    // survive a path-only rule; each records a DAEMON acting on a person's data, not the person.
+    [Theory]
+    [InlineData("Users/x/Pictures/Photos Library.photoslibrary/private/com.apple.photoanalysisd/caches/graph/photosgraph.kgdb", "media-library-machinery")]
+    [InlineData("Users/x/Pictures/Photos Library.photoslibrary/resources/cpl/cloudsync.noindex/storage/store.cloudphotodb", "media-library-machinery")]
+    [InlineData("Users/x/Music/Music/Music Library.musiclibrary/database/x.db", "media-library-machinery")]
+    [InlineData("Users/x/Library/Keychains/login.keychain-db.sb-8a3f21c0-Kd9Wq2", "sandbox-staging-copy")]
+    [InlineData("Users/x/Documents/case.sqlite-wal", "database-sidecar")]
+    [InlineData("private/var/log/CoreCapture/wifi-1.pcap", "driver-diagnostic-capture")]
+    [InlineData("Users/x/Library/Logs/DiagnosticReports/Brave-2026-09-11.ips", "crash-diagnostic-report")]
+    [InlineData("Users/x/.dropbox/logs/1-priyanshu.tmp.log", "client-debug-log")]
+    [InlineData("Users/x/.docker/buildx/instances/default", "client-debug-log")]
+    public void Daemon_activity_on_user_data_is_excluded(string rawPath, string expectedRule) =>
+        Assert.Equal(expectedRule, FsEventsCollector.HardExcludeRuleId(rawPath));
+
+    // The other half of §1a, and the half that matters: a person's own act inside the SAME directory
+    // roots must survive. The operator's worked example is the first two rows.
+    [Theory]
+    [InlineData("Users/x/Downloads/Screenshot 2026-09-11 at 8.57.53 PM.png")]
+    [InlineData("Users/x/Downloads/Unconfirmed 949094.crdownload")]
+    // A media library's ITEMS are the person's photos and songs; only its databases are the daemon's.
+    [InlineData("Users/x/Pictures/Photos Library.photoslibrary/originals/4/IMG_2231.HEIC")]
+    [InlineData("Users/x/Pictures/Photos Library.photoslibrary/Masters/2026/09/IMG_0001.jpg")]
+    // A keychain WRITE is credential evidence; only the sandbox's staged copy of one is churn.
+    [InlineData("Users/x/Library/Keychains/login.keychain-db")]
+    // The synced files themselves, as opposed to the sync client narrating itself.
+    [InlineData("Users/x/Dropbox/case-files/statement.pdf")]
+    [InlineData("Users/x/Library/Mobile Documents/com~apple~CloudDocs/notes.txt")]
+    public void A_persons_own_act_in_the_same_directories_survives(string rawPath) =>
+        Assert.Null(FsEventsCollector.HardExcludeRuleId(rawPath));
 }

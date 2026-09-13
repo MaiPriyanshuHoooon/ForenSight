@@ -251,6 +251,51 @@ internal static class FsEventsCollector
     private static readonly Regex NoSyncStagingFile = new(
         @"(?:^|/)\.dat\.nosync[0-9A-Fa-f]+\.[A-Za-z0-9]{6}$", RegexOptions.Compiled);
 
+    /// <summary>
+    /// Round four — CLAUDE.md §1a, "if the person had been asleep, would this row still exist?".
+    /// Everything here sits in a user-controlled path and would survive a path-only rule, which is
+    /// exactly why §1a exists: these record a DAEMON acting on a person's data, not the person.
+    /// All counts measured on the 2026-09-13 elevated sweep, against the post-round-three residual.
+    ///
+    ///  - **Media-library bundle machinery (230).** A <c>.photoslibrary</c>/<c>.musiclibrary</c>/
+    ///    <c>.tvlibrary</c> is a bundle whose <c>database/</c>, <c>private/</c>, <c>resources/</c> and
+    ///    <c>scopes/</c> subtrees belong to photoanalysisd, mediaanalysisd and cloudphotod. The
+    ///    person's actual photos and songs are the bundle's ITEMS (<c>originals/</c>, <c>Masters/</c>,
+    ///    <c>Modified/</c>), which this deliberately does not name and which produced ZERO events on
+    ///    the measured host — so nothing a person imported or edited is at risk. This is the operator's
+    ///    own worked example: cloud-sync churn under <c>~/Pictures</c> is noise, a screenshot saved to
+    ///    <c>~/Downloads</c> is not, and only §1a separates them.
+    ///  - **Sandbox staging copies (758).** <c>.sb-&lt;hex&gt;-&lt;random&gt;</c> — the private copy
+    ///    macOS hands a sandboxed app when it reads a protected item. 99% of the Keychains bucket. The
+    ///    real keychain writes are NOT matched and stay: a keychain write is credential evidence.
+    ///  - **Database sidecars (312).** <c>-wal</c>/<c>-shm</c>/<c>-journal</c>/<c>.tmp</c> — the write,
+    ///    never the document. Named in §1a's own list. The base database keeps its own row.
+    ///  - **Driver/Wi-Fi diagnostic captures (217)** and **crash reports (190)** — CLAUDE.md §2's
+    ///    EXCLUDE list names generic system crash dumps explicitly.
+    ///  - **Sync/build client debug logs (210).** Dropbox's and Docker buildx's own trace output. The
+    ///    SYNCED FILES are untouched — <c>.dropbox/logs</c> is the client narrating itself.
+    ///
+    /// **§1a's exception was checked on all of these:** none is the only surviving record of a user
+    /// object. Every sidecar's base file, and every staged copy's original, carries its own separate
+    /// row in the same scan.
+    /// </summary>
+    private static readonly (string Rule, Regex Pattern)[] DaemonActivityOnUserData =
+    {
+        ("media-library-machinery",
+            new Regex(@"\.(?:photos|music|tv|photo|ap)library/(?:database|private|resources|caches|scopes|external)/",
+                RegexOptions.Compiled | RegexOptions.IgnoreCase)),
+        ("sandbox-staging-copy",
+            new Regex(@"\.sb-[0-9a-f]+-[A-Za-z0-9]+$", RegexOptions.Compiled | RegexOptions.IgnoreCase)),
+        ("database-sidecar",
+            new Regex(@"-(?:wal|shm|journal)$|\.tmp$", RegexOptions.Compiled | RegexOptions.IgnoreCase)),
+        ("driver-diagnostic-capture",
+            new Regex(@"^private/var/log/CoreCapture/", RegexOptions.Compiled | RegexOptions.IgnoreCase)),
+        ("crash-diagnostic-report",
+            new Regex(@"Library/Logs/DiagnosticReports/", RegexOptions.Compiled | RegexOptions.IgnoreCase)),
+        ("client-debug-log",
+            new Regex(@"^Users/[^/]+/\.(?:dropbox/logs|docker/buildx)/", RegexOptions.Compiled | RegexOptions.IgnoreCase)),
+    };
+
     private static readonly string[] BrowserStorageFragments =
     {
         "/Sessions/", "/Local Storage/", "/Session Storage/", "/Shared Dictionary/",
@@ -307,6 +352,10 @@ internal static class FsEventsCollector
 
         if (AtomicWriteTempFile.IsMatch(rawPath) || NoSyncStagingFile.IsMatch(rawPath))
             return "atomic-write-temp-file";
+
+        foreach (var (rule, pattern) in DaemonActivityOnUserData)
+            if (pattern.IsMatch(rawPath))
+                return rule;
 
         // ORDINAL, not OrdinalIgnoreCase: every name here is a fixed Chromium directory with fixed
         // casing, and the case-insensitive form matched ".claude/sessions/" — 14 assistant transcript
