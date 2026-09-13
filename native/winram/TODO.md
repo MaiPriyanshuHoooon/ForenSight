@@ -27,7 +27,7 @@ kernel driver + user-mode loader.
       self-signed cert, `forenram.exe load` → `sc query` `STATE: 4 RUNNING`, `driverquery /v` lists it
       `Kernel / Running / OK`, 4,096 bytes resident; `forenram.exe unload` → `sc query` `1060: service does
       not exist`. Full load/unload/deregister cycle, no reboot, no residue.
-      x64 cross-built and signed (4,496 B) but **NOT loaded — no x64 Windows host.**
+      x64 cross-built and signed (4,496 B) — **NOW LOADED AND PROVEN, see "x64 verification" below.**
 - [x] **P2 — IOCTL.** Device object + symbolic link, `IRP_MJ_CREATE/CLOSE/DEVICE_CONTROL` dispatch, round-trip ping.
       **Proven on the VM:** `forenram.exe ping` → `ping ok, protocol v1` through `IOCTL_FORENRAM_PING`;
       after `unload` the same call fails with win32 error 2, so device + symlink really are torn down.
@@ -107,7 +107,7 @@ host down mid-seizure.
 
 ## Open risks
 
-- **x64 is the product target; this VM is ARM64.** We can cross-build x64 but cannot load or test it here. Per `CLAUDE.md`'s Real-Host Verification Gate the x64 driver stays **unverified** until an x64 Windows host exists. Do not report it as working.
+- **x64 is the product target; the VM is ARM64.** This was the standing blocker: we could cross-build x64 but not load or test it, so per `CLAUDE.md`'s Real-Host Verification Gate the x64 driver stayed **unverified**. **CLOSED 2026-09-13** on a real x64 host — see below.
 - Self-signed kernel signing on **ARM64** Windows 11 is stricter than on x64. P1 is the experiment that settles whether testsigning + Secure Boot off is enough here.
 
 
@@ -191,3 +191,33 @@ Both agents reviewed `fdbbf04..5ec73b8`. Findings and status.
       no testsigning guard and no removal instructions.
 - [ ] `forenram_drv.sys` is not recorded (path + SHA-256) in the footprint the way the extracted exe is.
 - [x] **Gateway #7 amendment 4 APPROVED** 2026-08-28 — — `docs/gateways/ram-acquisition-forenram-amendment.md`.
+
+
+## x64 verification — CLOSED 2026-09-13
+
+Run on a **real** Windows 11 x64 laptop (`LAPTOP-VBA4PEFR`, build **10.0.26200**, AMD64, 7.78 GiB RAM,
+Defender real-time protection **ON**, Secure Boot **off**), over SSH with a full Administrator token.
+Not a VM, and not a unit test — the shipped self-contained `win-x64` binary against the real machine.
+
+| Check | Result |
+|---|---|
+| Acquirer selected | `forenram_x64.exe` (ProcessArchitecture = X64) |
+| Signed-manifest integrity | on-host SHA-256 `7829C966…D854B` == the digest pinned in `forensight-acquirers.manifest` |
+| Driver loaded | `driver_or_module_loaded = true`, `degraded = false`, `elevated = true` |
+| Installed RAM | 8,358,518,784 B (`GlobalMemoryStatusEx.ullTotalPhys`) |
+| Image written | **11,551,113,216 B** — larger than RAM, and correctly so: offset = physical address, and the firmware MMIO hole below 4 GiB pushes the top of RAM past the installed size |
+| Wall time | 1 m 46 s (11:50:14Z → 11:52:00Z) |
+| Hash integrity | recorded SHA-256 `aac022ba…61ed4` **reproduced** against the written file (24.5 s re-hash) |
+| Content | non-zero physical memory sampled at offsets 0, 4 GiB, 8 GiB and end-of-image; zero-filled at the holes, as declared |
+| Cleanup | `HKLM\SYSTEM\CurrentControlSet\Services\forenram` **absent**; zero `*foren*` services; zero `*foren*` files in `System32\drivers` |
+| Defender | **no detection** — the acquirer and its driver were not quarantined, with real-time protection on |
+
+**The disclosed traces were verified to actually occur, rather than taken on trust:**
+`C:\Windows\Prefetch\FORENRAM_X64.EXE-1CD89696.pf` exists, written at the capture time. The honest-
+footprint disclosure is accurate on a real host.
+
+**One over-claim found, left as-is deliberately:** the disclosure says the driver load emits a
+`Microsoft-Windows-CodeIntegrity/Operational` record. That channel logged **0** events on this host in
+the 25 minutes around the capture (Secure Boot off, and that channel largely records failures). The
+disclosure therefore warns about a trace that did not materialise here — it errs toward disclosing more
+than happened, which is the safe direction for a footprint claim, so it stays.

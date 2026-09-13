@@ -64,11 +64,18 @@ public sealed class RamAcquisitionModuleTests
 
         // Amendment 1's mislabel: the old string asserted a licence AND a signer AND signed-driver
         // provenance for a third-party binary none of them were verified for. ForenRam is ours, so the
-        // claim is now legitimate — but the unverified-platform caveat must survive.
+        // claim is now legitimate.
         Assert.DoesNotContain("Apache", spec.Mechanism);
         Assert.DoesNotContain("WinPmem", spec.Mechanism);
         Assert.DoesNotContain("DumpIt", spec.Mechanism);
-        Assert.Contains("NOT yet verified on x64", spec.Mechanism);
+
+        // x64 was an UNVERIFIED platform until 2026-09-13, when the capture was run end to end on a
+        // real Windows 11 x64 host (see native/winram/TODO.md). The caveat is gone because the thing it
+        // warned about was done — so this now guards the opposite direction: the claim must name BOTH
+        // architectures and must never silently regress to claiming only one.
+        Assert.DoesNotContain("NOT yet verified", spec.Mechanism);
+        Assert.Contains("ARM64", spec.Mechanism);
+        Assert.Contains("x64", spec.Mechanism);
 
         // Raw, not a crash dump — the file extension and the declared format must agree.
         Assert.EndsWith(".raw", spec.ImageFileName);

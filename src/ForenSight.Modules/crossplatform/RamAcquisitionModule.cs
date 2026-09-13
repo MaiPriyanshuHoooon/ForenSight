@@ -191,8 +191,11 @@ public sealed class RamAcquisitionModule : ICollectorModule
             "is therefore LARGER than the pre-flight capacity estimate, so the acquirer re-checks free space " +
             "itself against the true image size and refuses before writing a byte rather than failing mid-capture. " +
             "FAT destinations are refused outright: a 4 GiB file cap would truncate the capture into a short " +
-            "image that still looks valid. NOT VERIFIED ON x64 — proven on Windows 11 ARM64 build 10.0.26200 " +
-            "only (see native/winram/TODO.md). " +
+            "image that still looks valid. The same is true on x64 for a different reason — RAM starts at 0 " +
+            "there, but the firmware's MMIO hole below 4 GiB pushes the top of RAM above the installed size: " +
+            "MEASURED on a real 8 GB x64 host, 11,551,113,216 bytes of image for 8,358,518,784 bytes of RAM. " +
+            "VERIFIED ON BOTH ARCHITECTURES on real hardware — Windows 11 ARM64 and x64, both build " +
+            "10.0.26200 (see native/winram/TODO.md). " +
             "UNAVOIDABLE TRACES, disclosed rather than pretended away: (1) registering the kernel service " +
             "writes HKLM\\SYSTEM\\CurrentControlSet\\Services\\forenram. `sc delete` unlinks the key but the " +
             "cells remain recoverable in the SYSTEM hive and its .LOG1/.LOG2 transaction logs indefinitely, " +
@@ -242,8 +245,12 @@ public sealed class RamAcquisitionModule : ICollectorModule
             Mechanism: $"ForenSight ForenRam ({binaryName}) — ForenSight's own WDM kernel driver, carried as a " +
                        "resource inside the loader and unpacked at run time; physical memory read with " +
                        "MmCopyMemory(MM_COPY_MEMORY_PHYSICAL), validated against MmGetPhysicalMemoryRanges. " +
-                       "Service is deregistered and the unpacked driver deleted after capture. Proven on " +
-                       "Windows 11 ARM64 build 10.0.26200; NOT yet verified on x64",
+                       "Service is deregistered and the unpacked driver deleted after capture. Verified on " +
+                       "real hardware on BOTH architectures: Windows 11 ARM64 build 10.0.26200, and Windows 11 " +
+                       "x64 build 10.0.26200 (8 GB host, 2026-09-13) — 11,551,113,216-byte image for " +
+                       "8,358,518,784 bytes of RAM, the excess being the zero-filled MMIO holes of the x64 " +
+                       "physical address map; recorded SHA-256 reproduced against the written file, no acquirer " +
+                       "service or driver file left behind, and no Defender detection with real-time protection on",
             // Raw, offset = physical address: the only layout Volatility/Rekall's raw layer can parse.
             Format: "raw (file offset = physical address, holes zero-filled)",
             // Still a never-resolving sentinel: the binary is built on Windows and cannot be produced by
