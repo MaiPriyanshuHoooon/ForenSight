@@ -769,7 +769,7 @@ licenseCommand.Subcommands.Add(licenseStatusCommand);
 
 // triage license keygen-dev --out-dir <dir> --acquirers-dir <dir>   (DEV/LAB provisioning only)
 var keygenOutOption = new Option<string>("--out-dir") { Description = "Directory to write the dev keypair + sealed entitlements + signed acquirer manifest (KEEP the private bundle off-repo).", Required = true };
-var keygenAcquirersOption = new Option<string>("--acquirers-dir") { Description = "Directory holding the acquirer binaries to pin in the signed manifest: the embedded Linux 'avml'/'avml-aarch64', plus the Windows 'forenram_x64.exe'/'forenram_arm64.exe' built from native/winram (and the legacy 'DumpIt_*.exe' if a sidecar still carries them). Only the names actually present are pinned.", Required = true };
+var keygenAcquirersOption = new Option<string>("--acquirers-dir") { Description = "Directory holding the acquirer binaries to pin in the signed manifest: the embedded Linux 'avml'/'avml-aarch64', plus the Windows 'forenram_x64.exe'/'forenram_arm64.exe' built from native/winram. Only the names actually present are pinned.", Required = true };
 var keygenCommand = new Command("keygen-dev", "DEV/LAB: generate a dev Ed25519 keypair, sealed entitlement blob, and signed acquirer manifest. NOT the lab keys.");
 keygenCommand.Options.Add(keygenOutOption);
 keygenCommand.Options.Add(keygenAcquirersOption);

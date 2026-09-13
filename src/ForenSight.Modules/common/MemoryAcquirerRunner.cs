@@ -47,7 +47,7 @@ internal sealed record AcquireOutcome(
 /// Gateway #4 YARA-CLI absent posture).
 ///
 /// Only LINUX AVML is embedded (x86-64 + aarch64, see the .csproj); on a macOS arm64 host it extracts
-/// but cannot exec, degrading honestly. The WINDOWS acquirer (Magnet DumpIt, amendment 3) is NEVER
+/// but cannot exec, degrading honestly. The WINDOWS acquirer (ForenRam, native/winram) is NEVER
 /// embedded — it reaches the sidecar only when the operator provisions it themselves, so the absent
 /// path above is the NORMAL expected state on Windows rather than an edge case.
 ///
