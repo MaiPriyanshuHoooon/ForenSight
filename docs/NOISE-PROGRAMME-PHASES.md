@@ -44,7 +44,7 @@ and real-host verification.
 ### Windows defects found in the W1 sweep
 - [ ] **W-FINDING-1** the deleted-record footprint text is STALE and now FALSE. It says stamped rows are *"KEPT IN FULL … Nothing here is removed from facts.json"* — but §2a (operator decision 2026-09-13) removes noise from both outputs and `ScanRunner.DropSystemNoise` does exactly that. Measured: 338,049 deleted records found → 334,243 suppressed as servicing/framework noise → 3,806 collected → **2,850 stamped and then dropped** → ~947 in the report. The disclosure describes behaviour the code no longer has.
 - [ ] **W-FINDING-2** 2,829 of 3,806 deleted records (74%) carry NO resolved path because the parent record was reused; unlocated records are kept only when the NAME looks like a user document/script/archive. A file deleted from a folder that was itself later deleted falls straight through that test. This is a RECALL problem, not a noise one.
-- [ ] **W-FINDING-3** a module that collects zero facts disappears from the report sidebar entirely — "ran and found nothing" reads identically to "was never run". Raised by the operator on the W1 report.
+- [x] **W-FINDING-3 — NOT A DEFECT, verified and closed.** The operator asked that a module which ran but found nothing still appear (saying so inside), while a module never selected stays hidden. **That is already exactly what ships**: `resolveModules` (`src/report-template/src/modules/data.js:125`) builds the sidebar from `ScanMetadata.ModulesRun` rather than from which modules produced facts, and `facts-table.js:515` renders "No facts collected for this sub-artifact." inside an empty one. The gaps in the W1 report were a module-SELECTION error on our side, not a report bug — and `windows.eventlogs` was additionally, correctly, skipped as superseded by `windows.eventlogs.lab` (disclosed in the footprint; running both doubles every event-log fact). Nothing built: the requirement was already met.
 
 ---
 
@@ -93,7 +93,7 @@ packaging time:
 - [x] sidebar/module order is the registry's, not the CLI argument order — `ModuleOrderIsCanonicalTests`
 - [x] dpkg usr-merge lookup (the off-by-one that inverted the filter) — `DpkgFileOwnershipTests`
 - [x] the RAM mechanism string names BOTH architectures and cannot regress to one — `RamAcquisitionModuleTests`
-- [ ] the full module set actually appears in the report on each OS — a module with zero facts currently VANISHES from the sidebar, so "ran and found nothing" is indistinguishable from "was not run". Decide: emit a zero-fact placeholder island, or list the run module set in the report header.
+- [x] a module that RAN but found nothing still appears (and says so); one never selected does not — already the shipped behaviour, verified 2026-09-13, see W-FINDING-3
 - [ ] every noise rule's disclosed count is non-zero on a real sweep of that OS
 - [ ] footprint disclosures match SHIPPED behaviour (see the stale deleted-record text, below)
 
