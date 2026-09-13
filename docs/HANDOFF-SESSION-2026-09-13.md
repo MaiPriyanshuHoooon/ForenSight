@@ -40,19 +40,31 @@ No .NET on it: publish `-c Debug -r win-x64 --self-contained` (Release trips the
 `tar` it over. `license issue-dev` on a remote host is blocked by the permission classifier — the
 operator must run that one command themselves.
 
-## Work IN FLIGHT at handoff — verify before trusting
+## State at handoff (updated after the Linux defects closed)
 
-Two background agents were still running. **Check `git status` for uncommitted changes and verify
-them before committing anything.**
+**Working tree clean.** Latest commits: `35f9fac` `bd559f9` `d81b5e2` `25f7a33` `f1eb3c1` `d2688e7`.
+Full suite **3,024 passed, 0 failed** (run alone — see the ForensicIntegrity trap below).
 
-1. **Sonnet, five Linux defects** (D1–D5 in the phases doc). Had already edited
-   `LinuxAuditCollector.cs`, `LinuxSyslogCollector.cs`, `LinuxTextLogReader.cs`, `YaraRunner.cs`,
-   `BrowserSqliteAcquisition.cs`, `FirefoxBrowserCollector.cs` and a test. **Nothing verified, nothing
-   committed.** Re-run the suite, then re-sweep the VM and confirm each fix actually fired — D1 in
-   particular should make `Audit Log (auditd)` jump from ~491 to thousands once `audit.log.1` is read.
-2. **Fable, Linux round-two reasoning** over `vm-results/linux/verify/full-sweep-verify-test/`
-   (11,848 facts). It writes no files — its analysis comes back as text; write it to
-   `docs/ANALYSIS-LINUX-NOISE-ROUND2.md` yourself, after re-verifying its counts.
+**Linux defects D1–D5: DONE and real-host verified** on `vm-results/linux/verify/full-sweep-defects-20260913T174407Z/`
+(15,413 facts): auditd 491 → 4,920 from reading `audit.log.1`; YARA wrong-arch now disclosed loudly;
+one bad cookie expiry no longer loses the profile (152 → 198); runner counters parse both JSON shapes;
+143 kernel threads dropped (Process Snapshot 564 → 139, one row per pid).
+
+**In flight:** a Fable agent was reasoning over that 15,413-fact sweep for Linux round two (L8). If
+its result is not in `docs/`, it was lost with the session — **re-run it**. auditd (4,920) is now the
+largest artifact and has never been through §1a at this volume; much of auditd and journald auth is
+the operator's own Mac SSHing in (`172.16.247.1`) — quantify it, never filter real remote logins.
+
+**Windows — resume at W9.** The laptop's latest exhibit (`C:\ForenSight\out\W3\W3-VERIFY`, 102,947
+facts) was produced by a binary that PREDATES `e603b1c`, so its Process Snapshot/Network Connections
+are still doubled, and it predates the D2/D3 fixes. Next: re-publish `win-x64`, push, re-sweep
+**attached**, pull `facts.json` + `footprint.json` to `vm-results/windows/verify/`, then Fable round
+two (W8). The host stopped answering at `172.20.10.3` at handoff — the phone hotspot may have handed
+it a new address: `arp -a | grep 172.20.10` from the Mac, and look for MAC `3c:21:9c:17:70:96`.
+
+**Known open items** (all in the phases doc): arm64 `yr` for the Linux sidecar; ~17 other unguarded
+`FromUnixTimeSeconds` calls; audit/syslog 20,000-line per-file cap; `.gz` rotations not decompressed;
+W-FINDING-2 (74% of Windows deleted records unplaceable — a recall problem); Phase M (macOS) not started.
 
 ## Traps this session paid for — do not re-learn these
 
