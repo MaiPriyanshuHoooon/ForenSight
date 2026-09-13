@@ -280,4 +280,46 @@ public sealed class FsEventsAggregationTests
         Assert.Null(FsEventsCollector.HardExcludeRuleId(
             "Users/priyanshu/Library/Application Support/CloudDocs/session/db/client.db"));
     }
+
+    // Round three, all counts from the 2026-09-13 elevated sweep. ForenSight's own scratch was the
+    // worst of them — 3,083 rows, and the GUIDs in those paths were 58% of the whole PII artifact.
+    [Theory]
+    [InlineData("private/tmp/forensight-content-scratch-97bfe9a4/page_9.jpg")]
+    [InlineData("private/var/folders/bv/wjm77b055z1/T/forensight-test-sandbox/x")]
+    public void ForenSights_own_scratch_directories_are_excluded(string rawPath) =>
+        Assert.Equal("forensight-own-scratch", FsEventsCollector.HardExcludeRuleId(rawPath));
+
+    [Theory]
+    [InlineData("Users/priyanshu/Library/Metadata/CoreSpotlight/SpotlightKnowledgeEvents/index.V2/x")]
+    [InlineData("Users/priyanshu/Library/Assistant/SiriVocabulary/x")]
+    [InlineData("Users/priyanshu/Library/Daemon Containers/2EFE300B/Data")]
+    [InlineData("Users/priyanshu/Library/Photos/Libraries/Syndication.photoslibrary/private/db")]
+    [InlineData("Library/MediaAnalysis/mediaanalysisd.db")]
+    public void Apple_daemon_state_and_the_corespotlight_store_are_excluded(string rawPath) =>
+        Assert.NotNull(FsEventsCollector.HardExcludeRuleId(rawPath));
+
+    [Fact]
+    public void Browser_storage_trees_are_excluded_but_the_evidence_files_are_not()
+    {
+        Assert.NotNull(FsEventsCollector.HardExcludeRuleId(
+            "Users/x/Library/Application Support/BraveSoftware/Brave-Browser/Default/Sessions/Session_1"));
+        foreach (var keep in new[] { "Cookies", "History", "Bookmarks", "Login Data" })
+            Assert.Null(FsEventsCollector.HardExcludeRuleId(
+                $"Users/x/Library/Application Support/BraveSoftware/Brave-Browser/Default/{keep}"));
+    }
+
+    // The whole round-three set, checked against the user-content roots it must never reach. Measured
+    // at zero matches on the real sweep; this keeps it that way.
+    [Theory]
+    [InlineData("Users/priyanshu/Pictures/holiday.jpg")]
+    [InlineData("Users/priyanshu/Desktop/notes.md")]
+    [InlineData("Users/priyanshu/Documents/kyc-pack/invoice.pdf")]
+    [InlineData("Users/priyanshu/Downloads/wallet.dat")]
+    [InlineData("Users/priyanshu/Movies/clip.mov")]
+    [InlineData("Users/priyanshu/Music/track.m4a")]
+    [InlineData("Users/priyanshu/.ssh/id_ed25519")]
+    [InlineData("Users/priyanshu/Library/Mobile Documents/com~apple~CloudDocs/case.docx")]
+    [InlineData("Users/priyanshu/Library/Application Support/CloudDocs/session/db/client.db")]
+    public void Round_three_rules_never_touch_user_content(string rawPath) =>
+        Assert.Null(FsEventsCollector.HardExcludeRuleId(rawPath));
 }

@@ -208,7 +208,7 @@ internal static class PiiEngine
     // "langpack-en-US@firefox.mozilla.org", "ding@rastersoft.com") and are not contactable people.
     private static readonly HashSet<string> NonEmailFieldNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "source_file", "systemd_unit", "unit", "exe", "comm", "transport",
+        "source_file", "source_log_files", "systemd_unit", "unit", "exe", "comm", "transport",
         "extension_id", "bundle_id", "container_id", "image", "image_id",
         "path", "file_path", "full_path", "source_path", "dest_path", "parent_path", "directory",
         "hash", "sha256", "sha1", "md5", "digest", "signature", "fingerprint",
@@ -555,7 +555,19 @@ internal static class PiiEngine
         }
 
         foreach (var m in SafeMatches(BtcLegacyPattern, text))
+        {
+            // An all-hexadecimal base58 run is an MD5/GUID/content hash, not an address. Base58 omits
+            // 0/O/I/l, so ANY 32-char lowercase hex id beginning '1' or '3' and containing no '0'
+            // matches the legacy-address shape exactly — the failure KeywordHashAnalyzerModule already
+            // documents for its md5/sha fields, except these arrive INSIDE a path and no field
+            // exemption can reach them. Measured on a real macOS sweep: 4,672 of 8,102 PII findings
+            // (58% of the whole artifact) were GUIDs inside machine-generated temp paths, every one
+            // checksumValid=False. A genuine address draws on base58's 33 non-hex characters; one
+            // composed solely of [1-9a-f] across 26+ positions does not occur.
+            if (IsAllHexadecimal(m.Value))
+                continue;
             hits.Add(new PiiHit(PiiKind.BitcoinAddress, m.Value, m.Index, Checksums.Base58CheckBitcoin(m.Value)));
+        }
 
         foreach (var m in SafeMatches(BtcBech32Pattern, text))
             hits.Add(new PiiHit(PiiKind.BitcoinAddress, m.Value, m.Index, Checksums.Bech32Checksum(m.Value)));
@@ -859,6 +871,17 @@ internal static class PiiEngine
     /// Indian mobile number this suite already pins as a TRUE positive. Rejecting sequences would
     /// have cost that lead to catch a class that is rare in real evidence.
     /// </summary>
+    /// <summary>True when every character is a hex digit — the shape of an MD5/SHA/GUID/content id,
+    /// never of a real base58 crypto address (see the BtcLegacyPattern call site for the measured
+    /// reason). Case-insensitive: an uppercase-hex GUID is the same artifact.</summary>
+    private static bool IsAllHexadecimal(string value)
+    {
+        foreach (var c in value)
+            if (!char.IsAsciiHexDigit(c))
+                return false;
+        return value.Length > 0;
+    }
+
     private static bool IsPlaceholderDigitRun(string value)
     {
         Span<char> digits = stackalloc char[19]; // the longer of the phone (15) and card (19) bounds

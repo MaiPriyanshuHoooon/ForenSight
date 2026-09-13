@@ -167,10 +167,11 @@ public sealed class NoiseAndBudgetTests
     // ---- report budget ----
 
     [Fact]
-    public void Budget_carries_every_flagged_fact_regardless_of_the_cap()
+    public void Budget_gives_flagged_facts_first_claim_but_the_cap_is_absolute()
     {
-        // 10 unflagged + 5 High, cap of 3. The floor must survive in full; only unflagged facts are
-        // allowed to be dropped. This is the property that makes the cap defensible at all.
+        // 10 unflagged + 5 High, cap of 3. Findings take every slot before anything unflagged does —
+        // but the cap holds at 3, it is not overshot. Operator decision 2026-09-13, after a real sweep
+        // rendered an 8,102-row "PII Hit" table under a 5,000 cap because every row was a finding.
         var facts = new List<Fact>();
         for (var i = 0; i < 10; i++)
             facts.Add(Fact("NTFS $MFT (Deleted)", $@"C:\x\{i}.txt"));
@@ -179,11 +180,50 @@ public sealed class NoiseAndBudgetTests
 
         var (carried, truncations) = ReportBudget.Apply(facts, perSubArtifactCap: 3);
 
-        Assert.Equal(5, carried.Count(f => f.Severity == Severity.High));
+        Assert.Equal(3, carried.Count);
+        Assert.Equal(3, carried.Count(f => f.Severity == Severity.High)); // findings won every slot
         Assert.Single(truncations);
         Assert.Equal(15, truncations[0].Total);
-        Assert.Equal(carried.Count, truncations[0].Carried);
-        Assert.True(carried.Count < facts.Count);
+        Assert.Equal(3, truncations[0].Carried);
+    }
+
+    [Fact]
+    public void Budget_trims_the_floor_from_its_least_severe_end()
+    {
+        // A table whose findings alone exceed the cap keeps the most severe: Critical, then High,
+        // then Medium. What it drops is always the least severe of them, never an arbitrary slice.
+        var facts = new List<Fact>
+        {
+            Fact("PII Hit", "m1", Severity.Medium),
+            Fact("PII Hit", "h1", Severity.High),
+            Fact("PII Hit", "m2", Severity.Medium),
+            Fact("PII Hit", "c1", Severity.CriticalIoc),
+            Fact("PII Hit", "m3", Severity.Medium),
+        };
+
+        var (carried, truncations) = ReportBudget.Apply(facts, perSubArtifactCap: 2);
+
+        Assert.Equal(2, carried.Count);
+        Assert.Contains(carried, f => f.Severity == Severity.CriticalIoc);
+        Assert.Contains(carried, f => f.Severity == Severity.High);
+        Assert.DoesNotContain(carried, f => f.Severity == Severity.Medium);
+        Assert.Equal(5, truncations[0].Total);
+    }
+
+    // The cap is absolute for EVERY sub-artifact — no table anywhere in the exhibit exceeds it,
+    // whatever mix of severities and classifications feeds it.
+    [Fact]
+    public void No_sub_artifact_ever_exceeds_the_cap()
+    {
+        var facts = new List<Fact>();
+        foreach (var sub in new[] { "PII Hit", "Document Content", "macOS FSEvents" })
+            for (var i = 0; i < 400; i++)
+                facts.Add(Fact(sub, $"{sub}-{i}", i % 3 == 0 ? Severity.High : i % 3 == 1 ? Severity.Medium : null));
+
+        var (carried, _) = ReportBudget.Apply(facts, perSubArtifactCap: 100);
+
+        foreach (var group in carried.GroupBy(f => f.SubArtifact))
+            Assert.True(group.Count() <= 100, $"{group.Key} carried {group.Count()}");
     }
 
     [Fact]

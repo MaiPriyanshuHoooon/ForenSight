@@ -21,11 +21,16 @@ public sealed record FactTruncation(string ModuleId, string SubArtifact, int Car
 /// fixes the load: the browser must parse the whole blob before it paints anything.
 ///
 /// So the exhibit carries at most <see cref="DefaultPerSubArtifactCap"/> facts per sub-artifact, and
-/// the report pages through them. What makes this defensible rather than dangerous is the ORDER:
+/// the report pages through them. **The cap is ABSOLUTE — no table exceeds it, findings included**
+/// (operator decision 2026-09-13, after a real sweep rendered an 8,102-row "PII Hit" table under a
+/// 5,000 cap because every row was a ThreatAnomaly and the floor band was exempt). What makes it
+/// defensible rather than dangerous is the ORDER in which the budget is spent:
 ///
-///   1. **The evidentiary floor, absolute** — every fact an analyzer scored Medium or above, and every
-///      Critical class (FDE/IoC), is carried REGARDLESS of the cap. The budget can only ever drop
-///      unflagged, Low/unscored facts. A finding can never be trimmed out of the exhibit.
+///   1. **The evidentiary floor, first claim** — every fact an analyzer scored Medium or above, and
+///      every Critical class (FDE/IoC), is carried BEFORE anything unflagged, most severe first and
+///      newest first within a tier. Unflagged facts only ever get the slots findings did not need.
+///      A table whose findings alone exceed the cap is trimmed from its least severe, oldest end, and
+///      says so on its face; the remainder is in facts.json, which stays complete.
 ///   2. Then unclassified Low/unscored facts.
 ///   3. Then facts the Gateway #19 noise classifier tagged (`noise_class`), last — they are the ones
 ///      most likely to be OS churn.
@@ -92,14 +97,22 @@ public static class ReportBudget
             var keep = new bool[group.Count];
             var kept = 0;
 
-            // Band 1 — the floor. Never subject to the cap, so this can overshoot perSubArtifactCap
-            // on purpose: an exhibit with 6,000 High-severity findings must show all 6,000.
-            for (var i = 0; i < group.Count; i++)
-                if (IsFloor(group[i]))
-                {
-                    keep[i] = true;
-                    kept++;
-                }
+            // Band 1 — the floor: findings get first claim on the budget, but the cap is ABSOLUTE and
+            // they are no longer exempt from it (operator decision 2026-09-13; measured cause: 8,102 PII
+            // Hits, every one of them ThreatAnomaly, rendered a 8,102-row table under a 5,000 cap).
+            // Within the band the most severe go first — CriticalIoc/CriticalFde, then High, then
+            // Medium, then a Low/unscored ThreatAnomaly — and ties break on the newest row, so what a
+            // trimmed findings table drops is always the least severe and oldest of them.
+            foreach (var i in Enumerable.Range(0, group.Count)
+                         .Where(i => IsFloor(group[i]))
+                         .OrderByDescending(i => FloorRank(group[i]))
+                         .ThenByDescending(i => Recency(group[i]))
+                         .ThenBy(i => i)
+                         .Take(perSubArtifactCap))
+            {
+                keep[i] = true;
+                kept++;
+            }
 
             // Band 2 then band 3, filling whatever budget remains. Band 3 is normally empty now —
             // ScanRunner drops classifier-tagged noise from the whole run before this is reached —
@@ -251,6 +264,18 @@ public static class ReportBudget
     private static bool IsFloor(Fact fact) =>
         fact.Severity is not null and not Severity.Low || fact.Classification == FactClassification.ThreatAnomaly;
 
+    /// <summary>Orders the floor band when it alone exceeds the cap: higher wins a slot first. Both
+    /// Critical tiers rank together (UI.md keeps them one tier, distinguishable but not ranked against
+    /// each other); a ThreatAnomaly with no real severity ranks last inside the band but still above
+    /// every non-finding.</summary>
+    private static int FloorRank(Fact fact) => fact.Severity switch
+    {
+        Severity.CriticalFde or Severity.CriticalIoc => 3,
+        Severity.High => 2,
+        Severity.Medium => 1,
+        _ => 0,
+    };
+
     private static bool IsNoise(Fact fact) =>
         fact.Fields.TryGetValue(NoiseClassField, out var v) && !string.IsNullOrWhiteSpace(v);
 
@@ -286,9 +311,13 @@ public static class ReportBudget
         var dropped = truncations.Sum(t => t.Total - t.Carried);
         return $"Report volume budget (Gateway #19): {dropped} fact(s) across {truncations.Count} sub-artifact(s) " +
                $"are NOT inlined in report.html, which carries at most {cap} per sub-artifact ({detail}). " +
-               "EVERY omitted fact is in facts.json in this same folder, complete and unmodified. Facts an " +
-               "analyzer scored Medium or above — and every Critical FDE/IoC finding — are exempt from the " +
-               "cap and are ALL present regardless of it; only unflagged facts can be omitted. Each trimmed " +
+               "EVERY omitted fact is in facts.json in this same folder, complete and unmodified. The cap is " +
+               "ABSOLUTE: no table in this exhibit exceeds it, findings included. Facts an analyzer scored " +
+               "Medium or above, and every Critical FDE/IoC finding, get FIRST CLAIM on a table's budget — " +
+               "most severe first, newest first within a tier — so a trimmed table always drops its least " +
+               "severe and oldest rows, and unflagged facts are only carried once every finding already is. " +
+               "Where a sub-artifact's findings ALONE exceed the cap, the remainder is in facts.json and " +
+               "nowhere else in this exhibit; read that file, not this page, to enumerate them. Each trimmed " +
                "table states its own carried/total counts on the page. Where a table is fed by several " +
                "sources (e.g. more than one browser), the budget is split fairly across them — every source " +
                "gets an equal share, unused slots are redistributed to the sources that want more, and each " +

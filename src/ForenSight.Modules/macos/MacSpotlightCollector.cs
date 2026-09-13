@@ -156,6 +156,17 @@ internal static class MacSpotlightCollector
                 continue;
             }
 
+            // A successful listing that returns nothing used to produce NO entry at all for that
+            // volume, so a store directory that exists but is empty was indistinguishable from a
+            // candidate the run never reached. Found on the 2026-09-13 elevated sweep, where the boot
+            // volume's own store yielded zero facts and the footprint could not say why.
+            if (storeDirs.Count == 0)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{Sub}: '{storeV2}' EXISTS and was listed successfully but holds no store directory — " +
+                    "this volume has no Spotlight index right now (indexing disabled with 'mdutil -i off', " +
+                    "or the index erased with 'mdutil -E' and not yet rebuilt). Not a denial and not a read " +
+                    "failure: there is nothing on disk here to parse.");
+
             foreach (var storeDir in storeDirs)
             {
                 anyStoreDirFound = true;

@@ -142,6 +142,58 @@ internal static class FsEventsCollector
         // own trees stay fully visible. The provider database's own contents are a distinct, uncollected
         // artifact family (forward pointer only, same posture as Biome above).
         "Library/Application Support/FileProvider/",
+        // Round three, measured on the 2026-09-13 elevated sweep (44,368 surviving rows). Every entry
+        // below is a real count from that sweep, and the whole set false-positive-checked at ZERO
+        // matches under Desktop, Documents, Downloads, Pictures, Movies, Music or .ssh.
+        //
+        // CoreSpotlight (5,881): the Spotlight index THIS SAME MODULE parses properly as its own
+        // "Spotlight Store" sub-artifact — the knowledgeC.db precedent exactly. FSEvents rows about an
+        // index another collector reads are redundant, not lost evidence.
+        "Library/Metadata/CoreSpotlight/",
+        // Apple daemon and on-device-intelligence state (3,393 combined): Siri vocabulary, the Duet
+        // expert center, media analysis, ad/media-services bookkeeping, identity services, translation
+        // models, feature-trial namespaces, per-daemon sandboxes. The Biome precedent, applied to its
+        // siblings — a person cannot hide anything in the OS's own behavioural machinery. Photos here
+        // is Library/Photos (the syndication + mediaanalysisd databases), NOT ~/Pictures, which stays.
+        "Library/Assistant/",
+        "Library/DuetExpertCenter/",
+        "Library/IntelligencePlatform/",
+        "Library/MediaAnalysis/",
+        "Library/AppleMediaServices/",
+        "Library/com.apple.AppleMediaServices/",
+        "Library/com.apple.aiml.instrumentation/",
+        "Library/IdentityServices/",
+        "Library/Translation/",
+        "Library/Trial/",
+        "Library/Catacomb/",
+        "Library/Daemon Containers/",
+        "Library/HomeKit/",
+        "Library/HTTPStorages/",
+        "Library/Photos/",
+    };
+
+    /// <summary>
+    /// ForenSight's OWN scratch and sandbox directories — the tool reading itself back. 3,083 rows on
+    /// the measured sweep, and they did more damage than their count: the PII engine matched 32-hex
+    /// GUIDs inside these paths as Bitcoin addresses, which was 58% of the entire PII artifact.
+    /// <see cref="SystemPathExclusions.IsOwnReportOutput"/> covers a previous run's OUTPUT folder;
+    /// this covers the transient scratch, which has no facts.json to recognise it by. macOS puts a
+    /// process's TMPDIR under private/var/folders/&lt;x&gt;/&lt;y&gt;/T, so both spellings are matched.
+    /// </summary>
+    private static readonly Regex OwnScratchPath = new(
+        @"^private/(?:tmp|var/folders/[^/]+/[^/]+/T)/forensight-", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Browser-internal storage the shared fragment list does not reach (1,469 rows measured). Session
+    /// and cache trees a browser rewrites continuously; the same class as
+    /// <c>SystemPathExclusions.BrowserInternalFragments</c>, kept here because these names are generic
+    /// enough that content-extraction and carving were never reviewed against them. Cookies, History,
+    /// Bookmarks and Login Data are deliberately absent — those stay fully visible.
+    /// </summary>
+    private static readonly string[] BrowserStorageFragments =
+    {
+        "/Sessions/", "/Local Storage/", "/Session Storage/", "/Shared Dictionary/",
+        "/adblock_cache/", "/Code Cache/", "/GPUCache/", "/DawnCache/", "/blob_storage/", "/Crashpad/",
     };
 
     /// <summary>
@@ -185,6 +237,13 @@ internal static class FsEventsCollector
 
         if (AppBundleInterior.IsMatch(rawPath))
             return "app-bundle-interior";
+
+        if (OwnScratchPath.IsMatch(rawPath))
+            return "forensight-own-scratch";
+
+        foreach (var fragment in BrowserStorageFragments)
+            if (rawPath.Contains(fragment, StringComparison.OrdinalIgnoreCase))
+                return "browser-storage:" + fragment;
 
         return AppleBundleContainerPath.IsMatch(rawPath) ? "apple-bundle-container" : null;
     }
