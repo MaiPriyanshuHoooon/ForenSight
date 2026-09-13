@@ -20,7 +20,8 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 CASE="VERIFY-${STAMP}"
-REMOTE_OUT="/tmp/forensight-verify-${STAMP}"
+# /var/tmp, not /tmp: /tmp is a 1.7 GB tmpfs on the VM and a full sweep's carve output filled it, aborting the run.
+REMOTE_OUT="/var/tmp/forensight-verify-${STAMP}"
 LOCAL_OUT="${REPO}/vm-results/linux/verify/${MODULE}-${STAMP}"
 
 if ! ssh -o ConnectTimeout=8 -o BatchMode=yes "$VM" true 2>/dev/null; then
@@ -69,20 +70,28 @@ ssh "$VM" "sudo rm -rf '${REMOTE_OUT}'"
 # anyone opens the report.
 python3 - "$LOCAL_OUT/facts.json" <<'PY'
 import json, sys, collections
-# facts.json is JSON Lines -- one fact per line -- so it streams instead of parsing whole.
+# facts.json is a JSON array on some runs and JSON Lines on others; an unparseable shape used to print
+# "could not read" and hide a silently-empty collector -- the exact failure this gate exists to catch.
 counts, total = collections.Counter(), 0
-try:
-    with open(sys.argv[1]) as fh:
+def facts(path):
+    with open(path) as fh:
+        head = fh.read(1024).lstrip()
+        fh.seek(0)
+        if head.startswith("["):
+            yield from json.load(fh)
+            return
         for line in fh:
-            if not line.strip():
-                continue
-            counts[json.loads(line).get("SubArtifact", "?")] += 1
-            total += 1
+            if line.strip():
+                yield json.loads(line)
+try:
+    for fact in facts(sys.argv[1]):
+        counts[fact.get("SubArtifact", "?")] += 1
+        total += 1
 except (OSError, json.JSONDecodeError) as e:
-    print(f"  !! could not read facts.json: {e}"); sys.exit(0)
+    print(f"  !! could not read facts.json: {e}"); sys.exit(1)
 print(f"\n  {total} fact(s) total")
 for sub, n in counts.most_common():
-    print(f"  {n:>7}  {sub}")
+    print(f"  {n:>8}  {sub}")
 if not total:
     print("  !! ZERO FACTS -- broken or legitimately empty? The gate says prove which.")
 PY
