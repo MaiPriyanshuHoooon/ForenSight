@@ -132,10 +132,60 @@ internal static class LinuxTextLogReader
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{sub}: '{path}' has {lines.Count:N0} lines — capped at {maxLines:N0}; the most recent " +
                 "portion of the file (the newest lines) was kept, oldest lines truncated first " +
-                "(rotated .1/.gz siblings not walked this round).");
+                "(whether rotated siblings were also read is disclosed separately by the caller).");
             return lines.TakeLast(maxLines).ToList();
         }
 
         return lines;
+    }
+
+    /// <summary>
+    /// Reads <paramref name="activePath"/> and its plain-text rotated <c>.1</c> sibling, OLDEST FIRST, each
+    /// returned with its own path so every fact keeps an exact <c>source_file</c>. Discloses how many
+    /// lines came from each and how many OLDER rotated siblings (<c>.2</c>+, plain or gzipped) were not
+    /// read. Returns an empty list when neither file could be read (each failure already disclosed).
+    /// </summary>
+    public static List<(string Path, List<string> Lines)> ReadWithRotatedSibling(
+        string moduleId, CollectionContext context, string activePath, string sub, int maxLines,
+        string? accessNote = null)
+    {
+        // auditd and logrotate both name the newest rotation ".1"; measured: audit.log.1 held ~90% of a host's audit history.
+        var rotatedPath = activePath + ".1";
+        var result = new List<(string, List<string>)>();
+        var rotated = ReadLinesCapped(moduleId, context, rotatedPath, sub, maxLines, accessNote: accessNote);
+        var active = ReadLinesCapped(moduleId, context, activePath, sub, maxLines, accessNote: accessNote);
+        if (rotated is not null) result.Add((rotatedPath, rotated));
+        if (active is not null) result.Add((activePath, active));
+        if (result.Count == 0)
+            return result;
+
+        int olderPlain = 0, olderGz = 0;
+        try
+        {
+            var dir = Path.GetDirectoryName(activePath);
+            var name = Path.GetFileName(activePath);
+            if (dir is not null && Directory.Exists(dir))
+                foreach (var f in Directory.EnumerateFiles(dir, name + ".*"))
+                {
+                    // .NET's wildcard also matches the bare active file itself; require a real ".<suffix>".
+                    var fileName = Path.GetFileName(f);
+                    if (fileName.Length <= name.Length + 1 || !fileName.StartsWith(name + ".", StringComparison.Ordinal)) continue;
+                    var suffix = fileName[(name.Length + 1)..];
+                    var number = suffix.EndsWith(".gz", StringComparison.Ordinal) ? suffix[..^3] : suffix;
+                    if (!int.TryParse(number, out var n) || (n == 1 && number == suffix)) continue; // .1 plain was read above
+                    if (suffix.EndsWith(".gz", StringComparison.Ordinal)) olderGz++; else olderPlain++;
+                }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{sub}: read {result.Count} file(s) — {(active?.Count ?? 0):N0} line(s) from '{activePath}' and " +
+            $"{(rotated?.Count ?? 0):N0} line(s) from its newest rotation '{rotatedPath}'" +
+            (rotated is null ? " (not present)" : "") + ". " +
+            (olderPlain + olderGz > 0
+                ? $"{olderPlain + olderGz} OLDER rotated file(s) were NOT read ({olderPlain} plain-text, {olderGz} gzipped) — " +
+                  "events older than the two files read are not in this report."
+                : "No older rotated files were present, so nothing older than these two files exists on this host."));
+        return result;
     }
 }

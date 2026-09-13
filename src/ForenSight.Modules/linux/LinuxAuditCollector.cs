@@ -84,16 +84,19 @@ internal static class LinuxAuditCollector
 
         const string path = "/var/log/audit/audit.log";
 
-        // O2: shared read+cap+disclose helper (see LinuxTextLogReader) — also carries the M2 (keep
-        // newest lines) and M3 (size-cap vs. permissions wording) fixes for every text-log artifact
-        // in this tier, not just this one. audit.log's "typically root-only readable" nuance is kept
-        // via the accessNote parameter rather than lost in the shared wording.
-        var lines = LinuxTextLogReader.ReadLinesCapped(
+        // D1: auditd rotates to audit.log.1 itself and never gzips it — each file parsed separately so source_file stays exact.
+        var files = LinuxTextLogReader.ReadWithRotatedSibling(
             moduleId, context, path, Sub, MaxLogLines, accessNote: "audit.log is also typically root-only readable.");
-        if (lines is null)
+        if (files.Count == 0)
             return Array.Empty<Fact>();
 
-        var facts = ParseLines(moduleId, lines, path, context.AllLogRecordsOptIn, out var ambientDropped);
+        var facts = new List<Fact>();
+        var ambientDropped = 0;
+        foreach (var (file, lines) in files)
+        {
+            facts.AddRange(ParseLines(moduleId, lines, file, context.AllLogRecordsOptIn, out var dropped));
+            ambientDropped += dropped;
+        }
         if (ambientDropped > 0)
             DiscloseAmbient(moduleId, context, ambientDropped);
         return facts;

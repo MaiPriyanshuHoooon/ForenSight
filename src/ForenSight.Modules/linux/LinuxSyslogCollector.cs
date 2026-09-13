@@ -12,10 +12,11 @@ namespace ForenSight.Modules.Linux;
 /// bounded line-at-a-time text, no binary structure at all. Covers non-systemd distros and any
 /// systemd distro also forwarding to a classic syslog daemon.
 ///
-/// Same reduced-scope posture as every other text-log sub-artifact in this suite (auth.log, dpkg.log,
-/// apt/dnf/yum logs): only the CURRENT file is read, rotated <c>.1</c>/<c>.gz</c> siblings are not
-/// walked this round (disclosed when the cap is hit). A line matching neither known format still
-/// keeps its sanitized <c>raw_line</c> with a null <c>event_type</c> — never dropped.
+/// D1 (2026-09-13): the current file AND its plain-text rotated <c>.1</c> sibling are both read
+/// (oldest first) — the same hardcoded-single-file shape found and fixed on <see cref="LinuxAuditCollector"/>.
+/// Older, gzipped rotated siblings are still not decompressed this build (disclosed with a count). A
+/// line matching neither known format still keeps its sanitized <c>raw_line</c> with a null
+/// <c>event_type</c> — never dropped.
 /// </summary>
 internal static class LinuxSyslogCollector
 {
@@ -76,11 +77,10 @@ internal static class LinuxSyslogCollector
 
     private static IReadOnlyList<Fact> ReadOne(string moduleId, CollectionContext context, string path)
     {
-        // O2: shared read+cap+disclose helper (see LinuxTextLogReader) — also carries the M2 (keep
-        // newest lines) and M3 (size-cap vs. permissions wording) fixes for every text-log artifact
-        // in this tier, not just this one.
-        var lines = LinuxTextLogReader.ReadLinesCapped(moduleId, context, path, Sub, MaxLogLines);
-        return lines is null ? Array.Empty<Fact>() : ParseLines(moduleId, lines, path);
+        // D1: logrotate's delaycompress leaves one plain-text .1 sibling — parsed per file so source_file stays exact.
+        return LinuxTextLogReader.ReadWithRotatedSibling(moduleId, context, path, Sub, MaxLogLines)
+            .SelectMany(f => ParseLines(moduleId, f.Lines, f.Path))
+            .ToList();
     }
 
     /// <summary>Pure line-parsing logic (no I/O) — unit-testable against synthetic RFC3164/RFC5424
