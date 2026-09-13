@@ -1,0 +1,144 @@
+# Noise programme — phase tracker
+
+Live to-do list for the native-signal noise pass. Method and governing rules: `docs/HANDOFF-NOISE-PROGRAMME.md`
+and `CLAUDE.md` §1a/§1b/§2a/§2b/§2c. Update this file at every checkpoint; it is the thing to re-read
+after a `/clear`.
+
+Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked/declined (with the reason)
+
+---
+
+## Phase L — Linux (first pass through §1a)
+
+- [x] **L0** Reach the VM, run an elevated full sweep, get a current baseline.
+- [x] **L1** Measure the baseline exhibit and rank sub-artifacts by volume.
+- [x] **L2** Reason over the baseline per sub-artifact: what is machinery, what is a person.
+- [x] **L3** Propose native-signal rules (each with a measured non-zero count).
+- [~] **L4** False-positive check each rule against user content / cloud / browser / shell history.
+- [ ] **L5** Implement + unit tests.
+- [ ] **L6** Re-sweep the VM; verify the measured delta matches the projection; Real-Host Gate.
+- [ ] **L7** Commit; update `docs/MODULE-INTELLIGENCE-PASS.md`.
+
+### L1 result — baseline, 2026-09-13, elevated `full-forensic-sweep --lab`
+`vm-results/linux/verify/full-sweep-baseline-20260913T111010Z/` — **16,321 facts**
+
+| # | Sub-artifact | Rows | % |
+|---|---|---:|---:|
+| 1 | `ext4 Journal (Deleted)` | 5,483 | 34% |
+| 2 | `Auth / Logons (journald)` | 3,748 | 23% |
+| 3 | `Carved File` | 1,354 | 8% |
+| 4 | `File Hash` (containers.lab) | 1,341 | 8% |
+| 5 | `System Journal (journald)` | 776 | 5% |
+| 6 | `PII Hit` | 756 | 5% |
+| 7 | `Process Snapshot` | 562 | 3% |
+| 8 | `Persistence (systemd units)` | 337 | 2% |
+| 9 | `Audit Log (auditd)` | 282 | 2% |
+
+Top four = **73%** of the exhibit.
+
+**The handoff's shape is stale.** It records auditd 4,348 + journald auth 3,480 = 68%. auditd is now
+282 — not a regression: `/var/log/audit/audit.log` rotated to `audit.log.1` (8.4 MB) on 2026-09-12 and
+the collector reads only the current file. Disclosed ceiling, see **L-FINDING-1**.
+
+### Findings raised by this sweep (not noise work — log them, decide separately)
+
+- **L-FINDING-1 — rotated logs are never read.** `LinuxAuditCollector` hardcodes
+  `/var/log/audit/audit.log`; `audit.log.1` holds 8.4 MB / ~90% of this host's audit history.
+  Disclosed by `LinuxTextLogReader` ("rotated .1/.gz siblings not walked this round") but it is a
+  large evidentiary hole for a triage tool. `LinuxOsMetricsCollector` already reads `dpkg.log.1`, so
+  the precedent for reading `.1` exists in-tree.
+- **L-FINDING-2 — carving writes gigabytes to the output folder.** `--target /` as a raw surface
+  produced **5.2 GB** of carved files (a 200 MB "7-Zip archive", a 134 MB ZIP, several 50 MB GZIPs,
+  4-byte JPEGs). It filled the VM's 1.7 GB `/tmp` and aborted the first run outright, losing the
+  footprint log. Header-match carving with no validated footer is emitting size-cap blobs.
+- **L-FINDING-3 — `verify-linux-module.sh` cannot count facts.** Its inline Python parses
+  `facts.json` as JSON Lines; the file is a JSON array on some runs, so the gate's own per-artifact
+  count silently prints "could not read" — the exact class of silent failure the gate exists to catch.
+
+---
+
+## Phase W — Windows (first pass through §1a)
+- [!] **W0** BLOCKED — host `172.20.10.3` (`manisha malik`) answers ARP but every TCP port is filtered. See **W-BLOCKER-1**.
+- [ ] **W1** Elevated sweep; baseline.
+- [ ] **W2..W7** as Linux.
+- Lead candidate: owner SID from `$Secure`/`$SDS` on the timeline (§1b-legal: owner names the object).
+- Also unbuilt: Authenticode signer filtering on Amcache/Shimcache.
+
+## Phase M — macOS (confirm rounds 4–5, then measure NSRL)
+- [ ] **M0** Re-sweep this host; confirm rounds 4–5 held.
+- [ ] **M1** Measure what the NSRL known-good hashset actually suppresses.
+
+
+---
+
+## L3 — proposed rules, each measured on the 2026-09-13 sweep
+
+| # | Artifact | Native signal (what it describes) | Drops | of | FP check |
+|---|---|---|---:|---:|---|
+| **R1** | `ext4 Journal (Deleted)` | the collector's own `path_confidence == "none"` — it recovered no name at all | **4,189** | 5,483 (76%) | 0 dropped rows carry a name or path; 0 match any user marker in any field. Safe by construction — a row with no name cannot name a user object, so §1a's "only surviving evidence" exception cannot apply. Replace with ONE summary row (count + time range) so bulk-deletion/anti-forensics survives. |
+| **R2** | `Carved File` | the carver's own `validated == false` **AND** size exactly equal to its per-format cap — a header found, no footer, ran to the wall | **65** | 1,354 | Frees **3.66 GB** of the 5.48 GB written. The 11 unvalidated carves NOT at a cap are kept (a truncated real file). |
+| **R3** | container `File Hash` | podman/docker's own storage metadata: the layer is an image (lower, read-only) layer | **1,233** | 1,341 (92%) | All 1,233 are the SAME BusyBox binary (`15724c3b…`) re-hashed as ~411 applet links × 3 storage roots. The module ALREADY excludes this exact layer from `Podman Image Baseline` and says so in the footprint — `File Hash` just never got the rule. Plus 60 empty files (`size == 0`), whose hash can never match anything. |
+| **R4** | `Persistence (systemd units)` | dpkg's own `/var/lib/dpkg/info/*.list` (path ownership) + `*.md5sums` (content integrity) | **323** | 337 (96%) | Keeps all 14 that are unowned or modified — including the seeded `forensight-seed.service`. 0 modified units on this host. User units (`~/.config/systemd/user`) are never dpkg-owned, so kept by construction. |
+
+**R4 implementation traps, measured:** `/lib` is a symlink to `/usr/lib`, and dpkg records the
+usr-merged path — so look up the literal path AND its usrmerge twin, never blind `realpath`.
+`realpath('/lib/systemd/system/sudo.service')` returns **`/dev/null`** on this host: that unit is
+MASKED. A masked unit is an admin act — keep it and say so, never let realpath silently void the check.
+
+### Declined / no rule needed
+
+- **`Auth / Logons (journald)` (3,748) — ALREADY CLEAN, no rule.** §2c merging works (2,910 sudo PAM
+  records merged; `session_state` = "Opened → Executed → Closed"), 11,437 machine-generated PAM
+  session events are already dropped at collection, and the 1,456 sudo rows carry real command lines —
+  the "attacker playbook". Its volume here is **our own harness**: 2,215 of its rows are publickey SSH
+  logins from `172.16.247.1`, i.e. this Mac's `push`/`rsync`/`verify` sessions. That is a measurement
+  artifact, not product noise. A real remote login is exactly what must never be filtered.
+- **uid filtering on either auth artifact** — stays declined, per §1b. Nothing in this sweep changes it.
+
+---
+
+## Defects this sweep surfaced (bugs, not noise rules)
+
+- **L-FINDING-4 — every `Process Snapshot` and `Network Connection` is stored TWICE.**
+  562 rows for 281 processes; 30 rows for 15 sockets. Root cause is one line:
+  `SubArtifactRunner.RunAsync` calls `context.PublishFacts(result)` and relies on ScanRunner
+  de-duplicating **by reference**; `ProcessLineage.Apply` and `LiveNetworkEnrichment.ApplyAsync` then
+  return `fact with { Fields = … }` — a NEW instance — so both copies survive. Exactly the two
+  rewritten sub-artifacts are doubled and no others, which confirms the mechanism.
+- **L-FINDING-5 — YARA never ran on Linux.** `Win32Exception … Exec format error` starting
+  `sidecar/yara/yr`: the bundled binary is the wrong architecture for this aarch64 host. Zero rules
+  evaluated, disclosed only as a footprint line.
+- **L-FINDING-6 — `Cookies (Metadata)` crashed.**
+  `ArgumentOutOfRangeException: Valid values are between -62135596800 and 253402300799 (Parameter 'seconds')`
+  — an out-of-range cookie expiry aborts the whole sub-artifact.
+- **L-FINDING-7 — 144 kernel threads in `Process Snapshot`.** `ppid == 2` (child of `kthreadd`) is the
+  kernel's own taxonomy for "not a process a person started"; all 144 carry no image and no cmdline.
+  Object-property signal, §1b-legal. Small, but it is half the artifact once R4's duplication is fixed.
+- **The `ext4del-*` NoiseClassifier rules are the method's own counter-example.** Seven hand-built path
+  denylists (`ext4del-dpkg`, `ext4del-usr-share`, `ext4del-usr-lib`, `ext4del-snap`, `ext4del-gdm`, …)
+  caught ~330 of 5,483 rows, because **77% of the artifact has no path to match against**. R1's native
+  signal reaches 4,189. Keep the path rules for the named rows; do not extend them.
+
+---
+
+## W-BLOCKER-1 — the Windows host is unreachable (2026-09-13)
+
+`172.20.10.3`, user `manisha malik`. Both machines are on the iPhone hotspot; this Mac is `172.20.10.2`.
+
+- ARP resolves — `172.20.10.3 at 3c:21:9c:17:70:96` — so the host is **up and on the same L2 segment**.
+- ICMP: 2/2 packets lost. TCP 22, 445, 3389, 5985: **all filtered** (timeout, not refused).
+
+Everything filtered while ARP answers points at Windows Defender Firewall's inbound block, not at
+routing or at the hotspot. What is needed on the Windows box, in an **Administrator** PowerShell:
+
+```powershell
+Get-Service sshd                                    # is it installed and Running?
+Start-Service sshd ; Set-Service sshd -StartupType Automatic
+New-NetFirewallRule -Name sshd -DisplayName 'OpenSSH Server (sshd)' `
+  -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22
+Get-NetConnectionProfile                            # must be Private, not Public
+```
+
+A hotspot link usually registers as **Public**, where the inbound rule does not apply — that alone
+would produce exactly this signature. Also worth confirming: the username has a space
+(`manisha malik`), so the SSH user may actually be the profile folder name.

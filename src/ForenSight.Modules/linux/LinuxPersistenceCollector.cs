@@ -33,12 +33,20 @@ internal static class LinuxPersistenceCollector
 
         var facts = new List<Fact>();
 
+        // dpkg's own record of which package owns each unit file and what checksum it shipped. Built
+        // once for the whole systemd scan and narrowed to unit files during the read — see
+        // DpkgFileOwnership for why this signal is §1b-legal and for the two traps it handles.
+        var dpkg = DpkgFileOwnership.Build(
+            static path => path.EndsWith(".service", StringComparison.Ordinal) && path.Contains("/systemd/", StringComparison.Ordinal),
+            context, moduleId, SubSystemd);
+        var excluded = new Dictionary<string, int>(StringComparer.Ordinal);
+
         // /lib is a symlink to usr/lib on every usr-merged distro, so these last two are the SAME
         // directory — deduped by canonical path (see LinuxPaths), exactly as the cron scan already did.
         var seenUnitDirs = new HashSet<string>(StringComparer.Ordinal);
-        facts.AddRange(ScanSystemdDir(moduleId, context, "system", "/etc/systemd/system", seenUnitDirs));
-        facts.AddRange(ScanSystemdDir(moduleId, context, "vendor", "/lib/systemd/system", seenUnitDirs));
-        facts.AddRange(ScanSystemdDir(moduleId, context, "vendor", "/usr/lib/systemd/system", seenUnitDirs));
+        facts.AddRange(ScanSystemdDir(moduleId, context, "system", "/etc/systemd/system", seenUnitDirs, dpkg, excluded));
+        facts.AddRange(ScanSystemdDir(moduleId, context, "vendor", "/lib/systemd/system", seenUnitDirs, dpkg, excluded));
+        facts.AddRange(ScanSystemdDir(moduleId, context, "vendor", "/usr/lib/systemd/system", seenUnitDirs, dpkg, excluded));
 
         facts.AddRange(ScanCron(moduleId, context));
         facts.AddRange(ScanRcLocal(moduleId, context));
@@ -50,17 +58,41 @@ internal static class LinuxPersistenceCollector
         // and only whichever home HOME happened to point at was ever reported.
         foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
         {
-            facts.AddRange(ScanSystemdDir(moduleId, context, "user", Path.Combine(home, ".config", "systemd", "user"), seenUnitDirs));
+            facts.AddRange(ScanSystemdDir(moduleId, context, "user", Path.Combine(home, ".config", "systemd", "user"), seenUnitDirs, dpkg, excluded));
             facts.AddRange(ScanAutostart(moduleId, context, Path.Combine(home, ".config", "autostart")));
         }
 
+        DiscloseSystemdExclusions(moduleId, context, facts.Count(f => f.SubArtifact == SubSystemd), excluded);
         return facts;
+    }
+
+    /// <summary>Per-sub-artifact, counted disclosure of what package ownership removed (CLAUDE.md §2a).
+    /// A rule that removed nothing has to be visible as such, so this reports even a zero.</summary>
+    private static void DiscloseSystemdExclusions(
+        string moduleId, CollectionContext context, int kept, IReadOnlyDictionary<string, int> excluded)
+    {
+        var dropped = excluded.Values.Sum();
+        if (dropped == 0)
+            return;
+        var breakdown = string.Join("; ", excluded.OrderByDescending(e => e.Value).Select(e => $"{e.Key}={e.Value}"));
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{SubSystemd}: {dropped:N0} distribution-shipped unit file(s) were HARD-EXCLUDED at collection and " +
+            $"are NOT in facts.json; {kept:N0} unit(s) reported. The test is dpkg's OWN on-disk record, read " +
+            "directly from /var/lib/dpkg/info: the unit is owned by an installed package " +
+            "('<pkg>.list') AND its content still matches the checksum that package shipped " +
+            "('<pkg>.md5sums'). That is a unit nobody has touched since the distribution wrote it — it " +
+            "records no act by any person. A unit that NO package owns is kept (somebody put it there), " +
+            "and so is one that is package-owned but MODIFIED (somebody edited it), one that is MASKED " +
+            "(an administrator disabled it), one whose package recorded no checksum, and every per-user " +
+            "unit under ~/.config/systemd/user — those are never package-owned. Each surviving row carries " +
+            $"'provenance' naming which of those it is. Breakdown: {breakdown}.");
     }
 
     // ---- systemd unit files (INI) ---------------------------------------------------------------
 
     private static IReadOnlyList<Fact> ScanSystemdDir(
-        string moduleId, CollectionContext context, string scope, string dir, HashSet<string> seenDirs)
+        string moduleId, CollectionContext context, string scope, string dir, HashSet<string> seenDirs,
+        DpkgIndex dpkg, Dictionary<string, int> excluded)
     {
         IReadOnlyList<string> files;
         try
@@ -86,6 +118,16 @@ internal static class LinuxPersistenceCollector
         {
             try
             {
+                // CLAUDE.md §1a/§2a: an untouched distribution unit records nothing a person did, so it
+                // never becomes a fact. Everything else survives and says why in 'provenance'.
+                var verdict = dpkg.Classify(file);
+                if (verdict == DpkgVerdict.PackagedUnmodified)
+                {
+                    var pkg = dpkg.OwningPackage(file) ?? "(unknown)";
+                    excluded[pkg] = excluded.GetValueOrDefault(pkg) + 1;
+                    continue;
+                }
+
                 var sections = LinuxIniParser.Parse(File.ReadLines(file));
                 sections.TryGetValue("Unit", out var unit);
                 sections.TryGetValue("Service", out var service);
@@ -101,6 +143,10 @@ internal static class LinuxPersistenceCollector
                         ["exec_stop"] = service?.GetValueOrDefault("ExecStop"),
                         ["type"] = service?.GetValueOrDefault("Type"),
                         ["wanted_by"] = install?.GetValueOrDefault("WantedBy"),
+                        // §4B derived intelligence, not a score: WHY this unit survived the
+                        // distribution-plumbing filter, which is the first thing an examiner asks of a
+                        // persistence row. Severity stays the analyzer layer's job.
+                        ["provenance"] = Provenance(verdict, dpkg.OwningPackage(file)),
                         ["source_file"] = file,
                     }));
             }
@@ -112,6 +158,18 @@ internal static class LinuxPersistenceCollector
         }
         return facts;
     }
+
+    /// <summary>Plain-language reason this unit is in the report (CLAUDE.md §4A — no raw enum names).</summary>
+    private static string Provenance(DpkgVerdict verdict, string? package) => verdict switch
+    {
+        DpkgVerdict.Unowned => "Not shipped by any installed package",
+        DpkgVerdict.PackagedModified => $"Shipped by package '{package}' but MODIFIED since install",
+        DpkgVerdict.Masked => "Masked (symlinked to /dev/null by an administrator)",
+        DpkgVerdict.PackagedNoChecksum => $"Shipped by package '{package}'; package recorded no checksum, so it could not be verified unmodified",
+        DpkgVerdict.Unreadable => $"Shipped by package '{package}'; content unreadable, so it could not be verified unmodified",
+        DpkgVerdict.NoPackageDatabase => "Not a dpkg-based distribution — package ownership could not be tested",
+        _ => "Shipped by an installed package and unmodified",
+    };
 
     // ---- cron ----------------------------------------------------------------------------------
 
