@@ -104,6 +104,51 @@ public sealed class NoiseAggregationPassTests
         Assert.Equal(new[] { "ledger.xlsx", "notes.txt" }, kept.Select(k => k.FileName));
     }
 
+    // ---- D-BURST-COUNT: one file rewritten many times is one file, not one row per rewrite ----
+
+    [Fact]
+    public void A_file_rewritten_far_more_than_the_threshold_is_reported_as_one_file_with_its_own_operation_count()
+    {
+        var at = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+        // Same file (fixed FileReferenceNumber), rewritten 25 times — the setupapi.dev.log shape.
+        var ops = Enumerable.Range(0, 25)
+            .Select(i => new UsnJrnlCollector.UsnOperation(
+                100 + i, 100 + i, 999UL, "setupapi.dev.log", @"Windows\INF\setupapi.dev.log",
+                at.ToFileTimeUtc(), at.ToFileTimeUtc(), (uint)UsnJrnlCollector.UsnReason.DataOverwrite, 0, 1))
+            .ToList();
+
+        var (kept, bursts) = UsnJrnlCollector.CollapseBursts(ops);
+        Assert.Empty(kept);
+        var burst = Assert.Single(bursts);
+        var fact = UsnJrnlCollector.BurstToFact("windows.artifacts", burst);
+
+        Assert.Equal("25", fact.Fields["operations"]);
+        Assert.Equal("1", fact.Fields["files_changed"]); // NOT 25 — one file, twenty-five rewrites
+        Assert.Equal("setupapi.dev.log ×25", fact.Fields["file_names"]);
+        Assert.Equal("25 operations on 1 file", fact.Fields["file_name"]);
+    }
+
+    [Fact]
+    public void A_slow_drip_that_a_fixed_five_second_bucket_would_have_missed_is_one_gap_based_run()
+    {
+        // 25 distinct files, one per second, spanning 24 seconds. A fixed "seconds / 5" bucket
+        // splits this into five buckets of five files each — every one below BurstMinFiles (20),
+        // so the OLD bucketing found no burst at all. A gap-run (each op <=5s after the previous)
+        // keeps the whole drip together as one continuous act.
+        var start = new DateTime(2026, 9, 1, 14, 39, 0, DateTimeKind.Utc);
+        var ops = Enumerable.Range(0, 25)
+            .Select(i => new UsnJrnlCollector.UsnOperation(
+                200 + i, 200 + i, (ulong)(200 + i), $"f{i}.tmp", $@"Windows\INF\f{i}.tmp",
+                start.AddSeconds(i).ToFileTimeUtc(), start.AddSeconds(i).ToFileTimeUtc(),
+                (uint)UsnJrnlCollector.UsnReason.FileCreate, 0, 1))
+            .ToList();
+
+        var (kept, bursts) = UsnJrnlCollector.CollapseBursts(ops);
+        Assert.Empty(kept);
+        var burst = Assert.Single(bursts);
+        Assert.Equal(25, burst.Members.Count);
+    }
+
     // ---- step 6: process lineage ----
 
     private static Fact Process(string pid, string ppid, string image) => new(

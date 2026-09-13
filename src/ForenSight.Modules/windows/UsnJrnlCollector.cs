@@ -213,16 +213,19 @@ internal static class UsnJrnlCollector
 
             if (bursts.Count > 0)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: {bursts.Sum(b => b.Members.Count):N0} file operation(s) were folder-churn bursts and " +
-                    $"are reported as {bursts.Count:N0} summary row(s) — {BurstMinFiles}+ files changed inside a " +
-                    $"single folder within {BurstWindowSeconds} seconds, which is an installer or a background " +
-                    "service sweeping, not a person working. Nothing is discarded: each summary row names every " +
-                    "file it stands for in file_names, carries the union of the change types, the summed " +
-                    "record_count and the USN range to re-read the raw records. DELETIONS AND RENAMES ARE NEVER " +
-                    "COLLAPSED — a mass deletion is exactly the act (rm -rf, an emptied folder, anti-forensic " +
-                    "wiping) this module exists to show, so those rows always stand alone however many land in " +
-                    "one window. Nor is an operation whose parent directory could not be resolved: it cannot be " +
-                    "attributed to a folder, and grouping the unlocated ones would invent a burst.");
+                    $"{Sub}: {bursts.Sum(b => b.Members.Count):N0} file operation(s) on " +
+                    $"{bursts.Sum(b => b.Members.Select(m => m.FileReferenceNumber).Distinct().Count()):N0} " +
+                    $"distinct file(s) were folder-churn bursts and are reported as {bursts.Count:N0} summary " +
+                    $"row(s) — {BurstMinFiles}+ operations inside a single folder, each within " +
+                    $"{BurstWindowSeconds} seconds of the next, which is an installer or a background service " +
+                    "sweeping, not a person working. Nothing is discarded: each summary row names every file it " +
+                    "stands for in file_names (each with its own operation count), carries the union of the " +
+                    "change types, the summed record_count and the USN range to re-read the raw records. " +
+                    "DELETIONS AND RENAMES ARE NEVER COLLAPSED — a mass deletion is exactly the act (rm -rf, an " +
+                    "emptied folder, anti-forensic wiping) this module exists to show, so those rows always " +
+                    "stand alone however many land in one run. Nor is an operation whose parent directory could " +
+                    "not be resolved: it cannot be attributed to a folder, and grouping the unlocated ones would " +
+                    "invent a burst.");
 
             if (kept.Count > operations.Count)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -639,22 +642,31 @@ internal static class UsnJrnlCollector
     {
         const uint NeverCollapse = (uint)(UsnReason.FileDelete | UsnReason.RenameOldName | UsnReason.RenameNewName);
 
-        var groups = new Dictionary<(string Dir, long Bucket), List<UsnOperation>>();
+        // Grouped by folder only; the WINDOW is a gap-run within each folder (GapRunGrouper), not a
+        // fixed "seconds / N" bucket — D-BURST-COUNT/W-FINDING-4: a fixed bucket split one continuous
+        // servicing pass into seven rows purely because it straddled a bucket boundary.
+        var byDir = new Dictionary<string, List<UsnOperation>>();
         foreach (var op in operations)
         {
             if ((op.ReasonMask & NeverCollapse) != 0) continue;
             if (ParentDirectory(op.Path) is not { } dir) continue;
-            if (FileTimeSeconds(op.FirstTimestamp) is not { } seconds) continue;
-            var key = (dir, seconds / BurstWindowSeconds);
-            if (!groups.TryGetValue(key, out var members)) groups[key] = members = new List<UsnOperation>();
+            if (FileTimeSeconds(op.FirstTimestamp) is null) continue;
+            if (!byDir.TryGetValue(dir, out var members)) byDir[dir] = members = new List<UsnOperation>();
             members.Add(op);
         }
 
-        var burstOf = new Dictionary<long, (string Dir, long Bucket)>();
-        foreach (var (key, members) in groups)
+        var burstOf = new Dictionary<long, (string Dir, int RunIndex)>();
+        var runsByKey = new Dictionary<(string Dir, int RunIndex), List<UsnOperation>>();
+        foreach (var (dir, members) in byDir)
         {
-            if (members.Count < BurstMinFiles) continue;
-            foreach (var m in members) burstOf[m.FirstUsn] = key;
+            var runs = GapRunGrouper.SplitIntoRuns(members, op => FileTimeSeconds(op.FirstTimestamp)!.Value, BurstWindowSeconds);
+            for (var i = 0; i < runs.Count; i++)
+            {
+                if (runs[i].Count < BurstMinFiles) continue;
+                var key = (dir, i);
+                runsByKey[key] = runs[i];
+                foreach (var m in runs[i]) burstOf[m.FirstUsn] = key;
+            }
         }
         if (burstOf.Count == 0)
             return (operations, Array.Empty<UsnBurst>());
@@ -664,7 +676,7 @@ internal static class UsnJrnlCollector
         // table by its own primary timestamp column.
         var kept = new List<UsnOperation>(operations.Count);
         var bursts = new List<UsnBurst>();
-        var emitted = new HashSet<(string, long)>();
+        var emitted = new HashSet<(string, int)>();
         foreach (var op in operations)
         {
             if (!burstOf.TryGetValue(op.FirstUsn, out var key))
@@ -673,7 +685,7 @@ internal static class UsnJrnlCollector
                 continue;
             }
             if (emitted.Add(key))
-                bursts.Add(new UsnBurst(key.Dir, groups[key]));
+                bursts.Add(new UsnBurst(key.Dir, runsByKey[key]));
         }
         return (kept, bursts);
     }
@@ -694,17 +706,27 @@ internal static class UsnJrnlCollector
         catch (ArgumentOutOfRangeException) { return null; }
     }
 
-    private static Fact BurstToFact(string moduleId, UsnBurst burst)
+    internal static Fact BurstToFact(string moduleId, UsnBurst burst)
     {
         var members = burst.Members;
         uint reasons = 0;
         foreach (var m in members) reasons |= m.ReasonMask;
 
+        // D-BURST-COUNT (W-FINDING-4): `members.Count` is OPERATIONS, not files — one file rewritten
+        // 6,098 times is 6,098 members but ONE file. Group by FILE REFERENCE (the same identity
+        // Consolidate uses) so a file rewritten many times is counted once and named once, with its
+        // own occurrence count, instead of inflating "files changed" by its rewrite count.
+        var byFile = members
+            .GroupBy(m => m.FileReferenceNumber)
+            .Select(g => (Name: g.First().FileName, Count: g.Count()))
+            .ToList();
+
         return new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
-                // The File Name column has to say what this row IS — it stands for many files.
-                ["file_name"] = $"{members.Count:N0} files changed in this folder",
+                // The File Name column has to say what this row IS — it stands for many operations.
+                ["file_name"] = $"{members.Count:N0} operation{(members.Count == 1 ? "" : "s")} on " +
+                    $"{byFile.Count:N0} file{(byFile.Count == 1 ? "" : "s")}",
                 ["path"] = burst.Directory,
                 ["first_change_utc"] = FileTimeIso(members.Min(m => m.FirstTimestamp)),
                 ["last_change_utc"] = FileTimeIso(members.Max(m => m.LastTimestamp)),
@@ -712,15 +734,17 @@ internal static class UsnJrnlCollector
                 ["record_count"] = members.Sum(m => m.RecordCount).ToString(),
                 ["first_usn"] = members.Min(m => m.FirstUsn).ToString(),
                 ["last_usn"] = members.Max(m => m.LastUsn).ToString(),
-                ["files_changed"] = members.Count.ToString(),
+                ["operations"] = members.Count.ToString(),
+                ["files_changed"] = byFile.Count.ToString(),
                 // 100% of the evidentiary record survives the merge (CLAUDE.md §2c) — every file this
-                // row stands for is named here, in journal order.
-                ["file_names"] = string.Join("; ", members.Select(m => m.FileName)),
+                // row stands for is named here, each with how many of the operations above were on it.
+                ["file_names"] = string.Join("; ", byFile.Select(f => $"{f.Name} ×{f.Count:N0}")),
                 ["burst_summary"] =
-                    $"{members.Count:N0} files changed in this one folder within {BurstWindowSeconds} seconds — the " +
-                    "shape of an installer, an update service or a background sweep, not a person working. " +
-                    "Collapsed to one row; every file name, the union of the change types, the summed record count " +
-                    "and the USN range are all on this row. Deletions and renames are NEVER collapsed this way.",
+                    $"{members.Count:N0} file operation(s) on {byFile.Count:N0} distinct file(s) in this one folder, " +
+                    $"each within {BurstWindowSeconds} seconds of the next — the shape of an installer, an update " +
+                    "service or a background sweep, not a person working. Collapsed to one row; every file name " +
+                    "(with its own operation count), the union of the change types, the summed record count and " +
+                    "the USN range are all on this row. Deletions and renames are NEVER collapsed this way.",
             });
     }
 
