@@ -257,11 +257,11 @@ public sealed class WalletDeepParseCliIntegrityFixture : IAsyncLifetime
             throw new InvalidOperationException("Could not locate repo root (ForenSight.sln) above " + AppContext.BaseDirectory);
 
         var cliBinDir = Path.Combine(dir.FullName, "src", "ForenSight.Cli", "bin");
-        var candidates = Directory.EnumerateFiles(cliBinDir, "triage.dll", SearchOption.AllDirectories)
+        var candidates = Directory.EnumerateFiles(cliBinDir, "forensight.dll", SearchOption.AllDirectories)
             .OrderByDescending(File.GetLastWriteTimeUtc)
             .ToList();
         if (candidates.Count == 0)
-            throw new InvalidOperationException($"triage.dll not found under {cliBinDir} — expected the ForenSight.Cli ProjectReference to have built it.");
+            throw new InvalidOperationException($"forensight.dll not found under {cliBinDir} — expected the ForenSight.Cli ProjectReference to have built it.");
 
         return candidates[0];
     }

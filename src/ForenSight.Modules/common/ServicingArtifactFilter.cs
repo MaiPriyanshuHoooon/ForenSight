@@ -67,13 +67,18 @@ public static class ServicingArtifactFilter
     /// real target. This is portable, not a VM-specific patch: any real deployment leaves the same
     /// self-contamination on its own extracted/executed binary, so a customer's real case hits the
     /// identical shape this VM did.</summary>
-    private const string OwnBinaryName = "triage.exe";
+    /// The published binary was renamed triage.exe -> forensight.exe (2026-09-13): the exe name is what
+    /// lands in Prefetch, EDR alerts and the Authenticode subject on a target, and "triage" identified
+    /// no product and could collide with another vendor's tool. BOTH names are excluded — a case worked
+    /// with an older build has triage.exe in its journal, and that self-contamination must still be
+    /// recognised as ours rather than reported as evidence.
+    private static readonly string[] OwnBinaryNames = { "forensight.exe", "triage.exe" };
 
     /// <summary>True when this tool created the artifact itself. Never reportable as evidence.</summary>
     public static bool IsOwnArtifact(string? fileName) =>
         fileName is not null
         && (fileName.StartsWith(OwnScratchPrefix, StringComparison.OrdinalIgnoreCase)
-            || fileName.Equals(OwnBinaryName, StringComparison.OrdinalIgnoreCase));
+            || OwnBinaryNames.Contains(fileName, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>True when the name identifies a Windows servicing/component-store artifact.</summary>
     public static bool IsServicingArtifact(string? fileName)
@@ -188,7 +193,7 @@ public static class ServicingArtifactFilter
                           "a walked \\Windows subtree, or a profile's AppData — never under a user's own folders)");
             if (OwnArtifacts > 0)
                 parts.Add($"{OwnArtifacts:N0} scratch item(s) created by ForenSight itself during this run " +
-                          "(its own extracted content-scratch directories, or the tool's own triage.exe binary " +
+                          "(its own extracted content-scratch directories, or the tool's own forensight.exe binary " +
                           "— generic .NET crash-dump helpers such as createdump.exe are NOT suppressed here, " +
                           "since they could point at any managed process on a real target)");
 

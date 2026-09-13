@@ -359,8 +359,8 @@ to be a name judgement):
   These are Windows Update's per-language resource folders, the bare (non-regional) form of the same
   convention `MetadataNoiseRules.LanguageTagName` already matches when it carries a hyphenated region
   (`zh-TW`). `^[a-z]{2,3}(-[a-z0-9]{2,8}){1,3}$` requires the hyphen; a bare `de` never matches.
-- 34 `.exe`: **17 `createdump.exe` + 17 `triage.exe`, always paired** (a 1:1 correlation — see §7.6
-  defect 1). `triage.exe` is this tool's own CLI binary; `createdump.exe` is the generic .NET
+- 34 `.exe`: **17 `createdump.exe` + 17 `forensight.exe`, always paired** (a 1:1 correlation — see §7.6
+  defect 1). `forensight.exe` is this tool's own CLI binary; `createdump.exe` is the generic .NET
   crash-dump helper any managed process leaves behind when it dies. Only the first is safe to name —
   see below.
 - Residual, not proposed for a rule (too small, too specific to this run): `LocalFoDEnum` (4),
@@ -376,10 +376,10 @@ to be a name judgement):
   same tradeoff `LanguageTagName` already accepted for `zh-TW`. Reuses
   `MetadataNoiseRules.ComponentDatabaseCab`/`LanguageTagName` — one regex edit and one new small regex
   respectively, not a new mechanism.
-- **`triage.exe`: HARD-EXCLUDE**, by extending `ServicingArtifactFilter.IsOwnArtifact`
+- **`forensight.exe`: HARD-EXCLUDE**, by extending `ServicingArtifactFilter.IsOwnArtifact`
   (`src/ForenSight.Modules/common/ServicingArtifactFilter.cs:63`) to also match this tool's own binary
   name. This is portable, not a VM-specific patch: **any** real deployment leaves USN churn on its own
-  extracted/executed `triage.exe`, so a customer's real case gets the same self-contamination this VM
+  extracted/executed `forensight.exe`, so a customer's real case gets the same self-contamination this VM
   shows. `createdump.exe` is NOT touched — it is generic .NET crash evidence that could point at any
   managed process, including a malicious one, on a real target.
 - **`Windows\Prefetch` (261), `Windows\System32\Tasks` (21 of the System32 66), `Windows\appcompat`
@@ -413,7 +413,7 @@ rules glob `\Desktop\`); the 11 NTUSER.DAT writes; every `Windows\System32\confi
 Windows Defender `\Scans`/`\Support` rows.
 
 **Before/after:** 1,724 → 583 visible (removing 360 CompDB-`.xml` + 325 bare-language-code +
-17 `triage.exe` at collection, and classifying 95 CloudStore + 304 Prefetch/Tasks/appcompat + 40
+17 `forensight.exe` at collection, and classifying 95 CloudStore + 304 Prefetch/Tasks/appcompat + 40
 Search/EdgeUpdate behind the toggle).
 
 ### 7.2 (B) File Activity Timeline — 1,982 visible
@@ -715,7 +715,7 @@ classification changes to modules whose gateways are already approved).
 | 15 | Shimcache, Amcache (§7.5) | **BUILT 2026-09-06.** Sub-scoped `noise-rules.json` entries reusing `SystemPathExclusions.WindowsFragments`' path list | `noise-rules.json` (data only) | 427 → 254 visible (the 194-row unparsed-blob defect remains, disclosed separately, not addressed by a noise rule), 410 → 163 visible |
 | 16 | `$UsnJrnl`, Timeline, `$MFT` (Deleted) (§7.1, §7.2) | **BUILT 2026-09-06, NARROWED.** Extended `ComponentDatabaseCab` to `.xml`; extended `AssetExtensions` with 7 of the plan's proposed 9 vendor-payload extensions (`.data .sig .sccd .table .pb .ttf .wav`) — DECLINED `.mof` (WMI-persistence vector this file's own `FrameworkExtensions` comment already refuses) and `.dat` (canonical `wallet.dat` extension); added a bare-language-code check, but as a closed `HashSet` of the 13 codes actually measured rather than a regex, after two broader drafts (`[a-z]{2,3}`, then `[a-z]{2}`) matched real registry hives (`SAM`, `BBI`) and an ordinary word (`go`) on the same real host | `MetadataNoiseRules.cs` (regex/set edits) | UsnJrnl 1,724 → 1,038 visible (686 hard-excluded), Timeline 1,982 → 1,828 visible (154 hard-excluded); zero SAM/BBI/config-hive rows caught (regression-tested) |
 | 17 | `$UsnJrnl`, Timeline (§7.1, §7.2) | **BUILT 2026-09-06.** Sub-scoped `noise-rules.json` entries for `Windows\Prefetch`, `Windows\System32\Tasks`, `Windows\appcompat`, `ProgramData\Microsoft\Search`(+`EdgeUpdate`), `CloudStore` (`$UsnJrnl` only, per the plan) | `noise-rules.json` (data only) | UsnJrnl 1,038 → 694 visible (−344), Timeline 1,828 → 1,198 visible (−630) |
-| 18 | `$UsnJrnl`/Timeline (self+vendor), `$MFT` (Deleted) (§7.1, §7.2, §7.4) | **BUILT 2026-09-06.** Extended `ServicingArtifactFilter.IsOwnArtifact` with `triage.exe`; extended `NtfsCollectionScope.VendorPayloadTrees` with `$WinREAgent`, `System Volume Information`; added `Users\Default` as a new classify glob (Timeline); two new sub-scoped app-state rules for `$MFT` (Deleted) | `ServicingArtifactFilter.cs`, `NtfsCollectionScope.cs`, `noise-rules.json` | Timeline 1,198 → 1,160 visible (−38), MFT Deleted 27 → 13 visible (−14) |
+| 18 | `$UsnJrnl`/Timeline (self+vendor), `$MFT` (Deleted) (§7.1, §7.2, §7.4) | **BUILT 2026-09-06.** Extended `ServicingArtifactFilter.IsOwnArtifact` with `forensight.exe`; extended `NtfsCollectionScope.VendorPayloadTrees` with `$WinREAgent`, `System Volume Information`; added `Users\Default` as a new classify glob (Timeline); two new sub-scoped app-state rules for `$MFT` (Deleted) | `ServicingArtifactFilter.cs`, `NtfsCollectionScope.cs`, `noise-rules.json` | Timeline 1,198 → 1,160 visible (−38), MFT Deleted 27 → 13 visible (−14) |
 
 ### 7.8 Projected totals
 
@@ -727,7 +727,7 @@ Summed across the ten artifacts measured in this section, current visible total 
 | After | 583 | 1,131 | 20 | 13 | 972 | **2,719** |
 
 **Visible rows fall ~58%, from 6,469 to about 2,719.** Of the reduction, **884 rows are HARD-EXCLUDE**
-(CompDB `.xml` 360, bare language codes 325, `triage.exe` 17, Timeline asset extensions 170,
+(CompDB `.xml` 360, bare language codes 325, `forensight.exe` 17, Timeline asset extensions 170,
 `$WinREAgent`/SVI 12 — `facts.json`'s total drops from 26,087 to roughly 25,203) and the remaining
 **~2,866 are CLASSIFY-AND-HIDE** (stay in `facts.json` in full, one click away in the report) plus the
 508-row Logon Events figure, which is a bugfix to an existing classify mechanism rather than a new
@@ -1327,7 +1327,7 @@ at all.
 **The judgment call that IS available: the operator's own tool invocation, not the connection that
 carried it.** Unlike a connection's origin, running `triage` (or its dev harness) is a fact about WHAT
 ran, not WHO connected or from where — the same axis `ServicingArtifactFilter.IsOwnArtifact` already
-uses for the Windows NTFS walk (`triage.exe`, matched by exact binary name, kept portable rather than
+uses for the Windows NTFS walk (`forensight.exe`, matched by exact binary name, kept portable rather than
 VM-specific). Measured on the sudo family of `Auth / Logons (journald)`:
 
 ```python
@@ -1348,7 +1348,7 @@ linux.artifacts.lab ...`, `/usr/local/bin/dotnet run --project src/ForenSight.Cl
 `/usr/local/bin/dotnet test tests/ForenSight.Tests/ForenSight.Tests.csproj ...`. This is not a
 VM-specific fixture: **any** real deployment where an investigator runs `triage` itself under sudo on
 the target leaves the identical shape — the tool auditing its own presence — so the rule generalizes
-exactly the way `triage.exe` did on Windows.
+exactly the way `forensight.exe` did on Windows.
 
 **Deliberately NOT widened to catch everything mentioning "forensight".** A broader substring match
 (`"forensight" in detail.lower()`) catches 247 more rows, inspected individually — `tee
@@ -1362,7 +1362,7 @@ also be the first rule in either pass keyed on a *prefix* of a binary name rathe
 collision is. Declined; disclosed as VM noise, not filtered.
 
 **Mechanism, and why: CLASSIFY-AND-HIDE, never hard-exclude.** §2a's dividing question draws a
-different line here than it did for `triage.exe` on the Windows NTFS walk: a `sudo` invocation is
+different line here than it did for `forensight.exe` on the Windows NTFS walk: a `sudo` invocation is
 squarely suspect-reachable surface (anyone with a shell can run anything under sudo), so unlike an
 $MFT/$UsnJrnl walk over machine-maintained metadata, this is exactly the "a suspect can plant something
 here" case CLAUDE.md §2a reserves for classify, not hard-exclude. Extends
@@ -1824,7 +1824,7 @@ honestly rather than being padded with speculative filters to produce a bigger b
 
 1. **Step 10, the own-tool-sudo classify rule.** The only step that removes a row from default view.
    Its exact-name match (`triage`/`triage.dll`/`ForenSight.Cli`/`ForenSight.Tests`) is deliberately
-   narrow — the same tradeoff Windows already shipped for `triage.exe` — but it is still the one place
+   narrow — the same tradeoff Windows already shipped for `forensight.exe` — but it is still the one place
    in this round where a genuine attacker's command could theoretically collide with the match and be
    hidden (never dropped) behind the toggle. Verify on the next real sweep that no non-tool sudo row
    is caught, the same survival check §7.7/§8.10 ran for their own riskiest steps.

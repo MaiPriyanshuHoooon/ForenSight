@@ -717,7 +717,7 @@ public static class ScanRunner
               "entries attributed to process 'triage', each carrying the process name, PID, TID and " +
               "timestamp, emitted through 'libsystem_info.dylib' while resolving user and group " +
               "identities. They persist in the unified-log ring buffer under '/var/db/diagnostics' and " +
-              "are recoverable afterwards with: log show --predicate 'process == \"triage\"'. Every child " +
+              "are recoverable afterwards with: log show --predicate 'process == \"forensight\"'. Every child " +
               "process the run spawns (system_profiler, ioreg, diskutil, ps, lsof, arp, networksetup, " +
               "socketfilterfw, dscl, last, mount, fdesetup, df — each itemised individually below) is " +
               "recorded the same way under its own name. The census found NO filesystem write outside the " +

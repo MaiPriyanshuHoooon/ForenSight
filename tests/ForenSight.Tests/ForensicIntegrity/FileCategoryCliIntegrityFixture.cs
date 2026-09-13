@@ -214,7 +214,7 @@ public sealed class FileCategoryCliIntegrityFixture : IAsyncLifetime
     /// Top-level names under the shared OS temp dir, excluding OUR OWN scratch root and ONE class
     /// of environmental noise this module cannot possibly cause: the .NET runtime's own diagnostics
     /// IPC artifacts ("clr-debug-pipe-&lt;pid&gt;-*", "dotnet-diagnostic-&lt;pid&gt;-socket") that
-    /// ANY "dotnet" process — our spawned triage.dll child, the `dotnet test` host, or an unrelated
+    /// ANY "dotnet" process — our spawned forensight.dll child, the `dotnet test` host, or an unrelated
     /// concurrent dotnet invocation — creates and tears down in this same shared temp dir purely as
     /// part of normal CLR startup, independent of anything File Category Scanner does.
     ///
@@ -244,11 +244,11 @@ public sealed class FileCategoryCliIntegrityFixture : IAsyncLifetime
             throw new InvalidOperationException("Could not locate repo root (ForenSight.sln) above " + AppContext.BaseDirectory);
 
         var cliBinDir = Path.Combine(dir.FullName, "src", "ForenSight.Cli", "bin");
-        var candidates = Directory.EnumerateFiles(cliBinDir, "triage.dll", SearchOption.AllDirectories)
+        var candidates = Directory.EnumerateFiles(cliBinDir, "forensight.dll", SearchOption.AllDirectories)
             .OrderByDescending(File.GetLastWriteTimeUtc)
             .ToList();
         if (candidates.Count == 0)
-            throw new InvalidOperationException($"triage.dll not found under {cliBinDir} — expected the ForenSight.Cli ProjectReference to have built it.");
+            throw new InvalidOperationException($"forensight.dll not found under {cliBinDir} — expected the ForenSight.Cli ProjectReference to have built it.");
 
         return candidates[0];
     }

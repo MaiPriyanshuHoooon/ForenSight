@@ -40,7 +40,7 @@ rm -rf "$PUB"
 # dead time — forcing IPv4 makes restore complete in ~2s instead of never.
 export DOTNET_SYSTEM_NET_DISABLEIPV6=1
 # BaseOutputPath keeps this cross-RID build OUT of src/ForenSight.Cli/bin. The CLI integrity
-# fixtures locate the binary by taking the NEWEST triage.dll anywhere under that bin directory, so a
+# fixtures locate the binary by taking the NEWEST forensight.dll anywhere under that bin directory, so a
 # win-arm64 build left there wins the race and then fails to start on the Mac ("libhostpolicy.dylib
 # not found"), breaking six tests that have nothing to do with the change under test. A verification
 # tool must not alter how the local suite behaves.
@@ -66,7 +66,7 @@ if ! ssh "$VM" "powershell -NoProfile -Command \"Test-Path '${LICENSE}'\"" | gre
   echo "==> minting a dev licence bound to the VM's fingerprint"
   ssh "$VM" "powershell -NoProfile -Command \"New-Item -ItemType Directory -Force -Path '${REMOTE}/prov' | Out-Null\""
   scp -q "${REPO}/tests/ForenSight.Tests/Resources/dev-provisioning.json" "$VM:${REMOTE}/prov/dev-provisioning.json"
-  ssh "$VM" "& '${REMOTE}/bin/triage.exe' license issue-dev --provisioning '${REMOTE}/prov/dev-provisioning.json' --output '${LICENSE}' --tier FULL --le-verified --licensee dev-operator --days 365"
+  ssh "$VM" "& '${REMOTE}/bin/forensight.exe' license issue-dev --provisioning '${REMOTE}/prov/dev-provisioning.json' --output '${LICENSE}' --tier FULL --le-verified --licensee dev-operator --days 365"
 fi
 
 MODULE_ARG="--module ${MODULE}"
@@ -77,7 +77,7 @@ esac
 echo "==> scanning module '${MODULE}' on the real host"
 # The SSH session already carries a High Mandatory Level token with SeBackup/SeDebug (sshd runs as
 # SYSTEM), so the raw-volume reader works without any elevation dance.
-ssh "$VM" "& '${REMOTE}/bin/triage.exe' scan ${MODULE_ARG} --target C: --output '${REMOTE_OUT}' --case-number '${CASE}' --license '${LICENSE}' $*"
+ssh "$VM" "& '${REMOTE}/bin/forensight.exe' scan ${MODULE_ARG} --target C: --output '${REMOTE_OUT}' --case-number '${CASE}' --license '${LICENSE}' $*"
 
 # One report per module: stale browser tabs of an old run are how a fixed schema gets reported as
 # still broken.

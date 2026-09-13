@@ -35,7 +35,7 @@ in. On a prepared USB stick that means:
 
 ```
 E:\ForenSight\                 <- the USB root, --sidecar points here
-├─ triage.exe
+├─ forensight.exe
 ├─ keywords-regex/             (regex lists)
 ├─ hashsets/  yara/  oui/      (other sidecar data)
 └─ ocr/

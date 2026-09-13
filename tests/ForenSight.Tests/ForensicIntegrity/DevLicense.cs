@@ -7,7 +7,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// Test helper: mint a VALID dev licence bound to THIS host's tool-media fingerprint, so the
 /// out-of-process CLI integrity fixtures can satisfy the §15 launch gate (docs/gateways/licensing.md
 /// §7 Q7 — no module runs without a valid licence). The licence is signed by the committed DEV
-/// provisioning bundle, whose public half is embedded in the triage.dll under test, so the licence the
+/// provisioning bundle, whose public half is embedded in the forensight.dll under test, so the licence the
 /// out-of-process CLI verifies matches its embedded anchor. The in-test fingerprint read and the CLI's
 /// fingerprint read resolve to the same physical disk → the binding matches.
 /// </summary>

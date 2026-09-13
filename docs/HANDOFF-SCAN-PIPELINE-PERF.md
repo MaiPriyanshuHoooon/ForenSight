@@ -127,13 +127,13 @@ Per `CLAUDE.md`'s Real-Host Verification Gate. Reproduce the §1 measurement and
 # ⚠️ DOTNET_SYSTEM_NET_DISABLEIPV6=1 — without it an uncached RID stalls NuGet ~15 min on IPv6.
 DOTNET_SYSTEM_NET_DISABLEIPV6=1 dotnet publish src/ForenSight.Cli -c Debug -r win-arm64 \
   --self-contained /p:PublishSingleFile=true -o out/win-arm64
-scp out/win-arm64/triage.exe Priyanshu@172.16.247.128:'C:/forensight/triage.exe'
+scp out/win-arm64/forensight.exe Priyanshu@172.16.247.128:'C:/forensight/forensight.exe'
 ```
 
-On the VM (already provisioned: `C:\forensight\triage.exe`, `vm.lic` FULL tier, `sidecar\`, seeded):
+On the VM (already provisioned: `C:\forensight\forensight.exe`, `vm.lic` FULL tier, `sidecar\`, seeded):
 
 ```
-triage.exe scan -m all -t C: -o C:\out\perf --lab --sidecar C:\forensight\sidecar ^
+forensight.exe scan -m all -t C: -o C:\out\perf --lab --sidecar C:\forensight\sidecar ^
   --license C:\forensight\vm.lic --case-number PERF-01 ^
   --content-extraction --hash-all --encryption-file-triage --export-index --index-passphrase x
 ```
@@ -157,7 +157,7 @@ All measured on this host — see `docs/WINDOWS-VM-PROGRESS.md` for the full lis
 - **A stalled scan looks ALIVE.** When it thrashes, private bytes plateau and CPU crawls, but the
   process is up. **Sample process I/O** (`Win32_Process` `ReadOperationCount`/`WriteOperationCount`):
   0 ops over 15 s = stalled. A liveness probe alone reports "ALIVE" forever.
-- **When killing a run, kill the PowerShell host too**, not just `triage.exe`/`tesseract` — it holds
+- **When killing a run, kill the PowerShell host too**, not just `forensight.exe`/`tesseract` — it holds
   the buffered stdout and sat on **2.6 GB of the VM's 4 GB**, which then made the *next* run fail as
   a licence error.
 - **`LICENCE REFUSED [SerialUnreadable]` is usually load, not hardware.** `SerialReaderWindows`

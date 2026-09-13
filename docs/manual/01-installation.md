@@ -54,7 +54,7 @@ scene. The licence binds to that medium's storage-controller serial, so the layo
 
 ```
 <TOOL MEDIUM ROOT>/
-├── triage                          the binary (triage.exe on Windows)
+├── triage                          the binary (forensight.exe on Windows)
 ├── license.forensight              the signed, host-bound licence
 └── sidecar/                        everything the analyzers read
     ├── keywords/                   *.txt — one term per line

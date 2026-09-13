@@ -189,7 +189,7 @@ Ship the completed table **inside the package** as `THIRD-PARTY-NOTICES.md`.
 — because `triage` is the verb an operator types, the same call KAPE, UAC and WinPmem make. But on a
 seized-scene exhibit the artifact in the chain of custody should carry the PRODUCT name, so the
 packaging step copies it out as `ForenSight(.exe)` and signs it under that name. Do not change
-`<AssemblyName>`: 58 literal `triage.exe`/`triage.dll` references run through the CLI
+`<AssemblyName>`: 58 literal `forensight.exe`/`triage.dll` references run through the CLI
 forensic-integrity fixtures (12 of them locate the binary by that name), the VM seed/verify scripts
 and this manual, and an assembly rename buys nothing this copy does not.
 

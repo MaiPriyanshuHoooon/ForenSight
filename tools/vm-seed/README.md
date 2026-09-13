@@ -50,7 +50,7 @@ dotnet publish src/ForenSight.Cli -c Debug -r linux-x64 --self-contained /p:Publ
 dotnet publish src/ForenSight.Cli -c Debug -r win-x64   --self-contained /p:PublishSingleFile=true -o out/win
 
 scp out/linux/triage user@linux-vm:~/triage
-scp out/win/triage.exe user@win-vm:C:/Users/user/triage.exe
+scp out/win/forensight.exe user@win-vm:C:/Users/user/forensight.exe
 ```
 
 - **`-c Debug`, not Release.** `Directory.Build.targets` fails a Release publish with `FSG8001`
@@ -69,7 +69,7 @@ C# on the Mac, rebuild, re-`scp`, re-run:
 
 ```bash
 ssh user@linux-vm './triage scan -m linux.artifacts -t / -o ~/out --license ~/vm.lic --case-number VM-P2'
-ssh user@win-vm 'C:\Users\user\triage.exe scan -m windows.artifacts -t C: -o C:\out --license C:\vm.lic --case-number VM-P1'
+ssh user@win-vm 'C:\Users\user\forensight.exe scan -m windows.artifacts -t C: -o C:\out --license C:\vm.lic --case-number VM-P1'
 ```
 
 Run every module both unelevated and elevated — several degrade by design, and the disclosure has to

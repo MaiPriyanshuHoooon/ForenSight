@@ -79,10 +79,10 @@ Then on the VM: put `forenram_x64.exe` on the sidecar under `acquirers/`, mint a
 that host, and scan:
 
 ```
-triage.exe license status                       # read the host fingerprint
-triage.exe license issue-dev --provisioning tests/ForenSight.Tests/Resources/dev-provisioning.json \
+forensight.exe license status                       # read the host fingerprint
+forensight.exe license issue-dev --provisioning tests/ForenSight.Tests/Resources/dev-provisioning.json \
     --output <lic> --tier FULL --le-verified --licensee vm-operator --days 365
-triage.exe scan --module crossplatform.ramacquisition --target C: --output <out> \
+forensight.exe scan --module crossplatform.ramacquisition --target C: --output <out> \
     --capture-ram --case-number <case> --sidecar <sidecardir> --license <lic>
 ```
 

@@ -35,7 +35,7 @@
   <ItemGroup>
     <!-- Reference Core + Modules directly for the functional tests (EphemeralFactStore,
          ModuleRegistry, OsMetricsModule). Reference Cli too so `dotnet test` builds
-         triage.dll as a side effect — the forensic-integrity tests exec that binary
+         forensight.dll as a side effect — the forensic-integrity tests exec that binary
          out-of-process to exercise the real CLI-first scan path (Planning.md §19). -->
     <ProjectReference Include="..\..\src\ForenSight.Core\ForenSight.Core.csproj" />
     <ProjectReference Include="..\..\src\ForenSight.Modules\ForenSight.Modules.csproj" />

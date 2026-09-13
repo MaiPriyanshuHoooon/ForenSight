@@ -70,9 +70,9 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
   `LowerCaseLongPath`/publisher/version/size; the rest have just `ProgramId` + `FileId`. That is the
   hive, not the parser: `reg load` of a copy reports the same **524 subkeys, 4 with LowerCaseLongPath**,
   and the first subkey really does hold only those two values. Our own executed binaries
-  (`triage.exe`, `winpmem.exe`) appear with SHA-1s.
+  (`forensight.exe`, `winpmem.exe`) appear with SHA-1s.
 - [x] Shimcache — **460 facts**, containing our own executed binaries at their real paths
-  (`...\out\ram2\.forensight-acquirer-*\winpmem.exe`, `...\bin\Debug\net8.0\triage.exe`,
+  (`...\out\ram2\.forensight-acquirer-*\winpmem.exe`, `...\bin\Debug\net8.0\forensight.exe`,
   `schtasks.exe`). Proven to reach real data, not just to parse.
 - [x] USB history — **empty proven legitimate**: `HKLM\SYSTEM\CurrentControlSet\Enum\USBSTOR` does not
   exist on this VM (`Get-Item` confirms), and the collector said so —
@@ -193,8 +193,8 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
 - [!] ~~**Licence bound to one USB stick is refused on another — CANNOT PASS AS DESIGNED. The binding is
   to the HOST's first physical disk, not to the tool media.**~~ *(The original finding, kept for the
   method.)* Proved directly: attached the 256 MB
-  evidence VHDX so the VM had two physical disks, copied `triage.exe` + the licence onto `E:` (a
-  genuinely different `\\.\PHYSICALDRIVE1`), ran `E:\tool\triage.exe license status` — **identical
+  evidence VHDX so the VM had two physical disks, copied `forensight.exe` + the licence onto `E:` (a
+  genuinely different `\\.\PHYSICALDRIVE1`), ran `E:\tool\forensight.exe license status` — **identical
   fingerprint `72d60d08…`, licence Valid**. The tool's own volume is never consulted; `DeviceFingerprint`
   documents "the volume the tool binary runs from" and the gateway's Q8 promises "cloned licence on a
   different stick ⇒ different serial ⇒ hard fail", but `SerialReaderWindows` takes `toolDir` and ignores
@@ -217,7 +217,7 @@ artifact below is now read off raw sectors: no atime touched, no file lock appli
   than diagnosed last session. The signature is already verified at that point, so the payload is
   authentic and is now carried into the failure. Pinned in `Wrong_stick_serial_mismatch_hard_fails`;
   18/18 licensing tests green on the Mac. **Not re-run on the VM binary** — it is a display path over
-  unit-tested decision data, and rebuilding `triage.exe` there means the publish/clean dance below.
+  unit-tested decision data, and rebuilding `forensight.exe` there means the publish/clean dance below.
 - [ ] `SerialReaderLinux` on real hardware — blocked, no Linux VM.
 - [ ] A **real** USB stick (with a readable controller serial) has still never been used. The VHDX proxy
   proves the tool-media path is ignored; it cannot exercise the stick-serial read itself.
@@ -319,7 +319,7 @@ longer exists. Treat them as history, not as the current state.
 | OS | **Windows 11 Pro ARM64 10.0.26100**, 4 logical CPUs, **4 GB RAM**, 84 GB free on `C:` |
 | Access | `Priyanshu@172.16.247.128`, key-based SSH, member of Administrators (full token) |
 | .NET | **none, and none is needed** — the VM runs the published self-contained binary only |
-| Binary | `C:\forensight\triage.exe`, **`win-arm64`**, cross-published from the Mac (PE32+ Aarch64, 120 MB) |
+| Binary | `C:\forensight\forensight.exe`, **`win-arm64`**, cross-published from the Mac (PE32+ Aarch64, 120 MB) |
 | Licence | `C:\forensight\vm.lic`, FULL tier, LE-verified, all 19 modules entitled |
 | Sidecar | `C:\forensight\sidecar\` — the full repo sidecar including all four OCR slots |
 | Volumes | `C:` NTFS 109 GB · `D:` 4.9 GB (the VMware tools CD, filesystem reads `Unknown`) |
@@ -460,7 +460,7 @@ ids. Kept as the pre-fix baseline; **its content-extraction result is void.**
 | `crossplatform.liveioc` | 1,321 | | `crossplatform.osmetrics` | 16 |
 | `windows.artifacts` | 1,222 | | **`crossplatform.contentextraction`** | **0 — the bug** |
 
-**4 GB is genuinely tight for this workload.** At 15 min `triage.exe` held 3.8 GB private with 190 MB
+**4 GB is genuinely tight for this workload.** At 15 min `forensight.exe` held 3.8 GB private with 190 MB
 free and the pagefile in use; the box got slow enough that an 8-second SSH probe timed out and was
 briefly misread as the VM being unreachable. It did complete. Note `Get-Content | ConvertFrom-Json`
 on the 592 MB `facts.json` cannot complete on this VM — pull it to the Mac and analyse it there.
@@ -490,7 +490,7 @@ run, content extraction adds its extracted text on top (207 MB in the sweep-1 in
 supported shape on this hardware is a SPLIT run, and that is the documented workaround rather than a
 fallback.
 
-⚠️ **When killing a stalled run, kill the PowerShell host too.** Killing `triage.exe` and `tesseract`
+⚠️ **When killing a stalled run, kill the PowerShell host too.** Killing `forensight.exe` and `tesseract`
 alone leaves the PowerShell that buffered the scan's stdout holding **2.6 GB of the VM's 4 GB**, which
 then makes the *next* run fail in a completely unrelated-looking way — see `lic-1`.
 
@@ -526,7 +526,7 @@ sends the reader looking in the wrong place.
 
 ## What is currently on the VM (so a re-run reproduces)
 
-- Binary: `C:\Users\Priyanshu\bin\triage.exe` (`dotnet publish -c Debug -r win-x64`, built on the VM).
+- Binary: `C:\Users\Priyanshu\bin\forensight.exe` (`dotnet publish -c Debug -r win-x64`, built on the VM).
 - Licence: `C:\Users\Priyanshu\vm.lic`. The committed-workflow `dev-license\license.forensight` on the
   VM is **refused (SerialMismatch, `bound fingerprint` reads empty)** and was re-minted rather than
   debugged — worth a look before P4.
@@ -537,7 +537,7 @@ sends the reader looking in the wrong place.
 - P0.5 fixtures in `%APPDATA%\Electrum\wallets\` (`DSC_0041.jpg`, `p05-archive.zip`) and the known-bad
   hashset `C:\Users\Priyanshu\bin\hashsets\known-bad\p05-photos.txt`.
 - `push-to-vm.sh` now ships `tools/` as well as `src`/`tests` — a repo-file tripwire test reads it.
-- ⚠️ **Re-publishing `triage.exe` breaks the CLI integrity tests until you clean.** `dotnet publish
+- ⚠️ **Re-publishing `forensight.exe` breaks the CLI integrity tests until you clean.** `dotnet publish
   -r win-x64 --self-contained -p:PublishSingleFile=true` leaves self-contained intermediates in
   `src\ForenSight.Cli\bin\Debug\net8.0\win-x64\`, and every test that SPAWNS the CLI then dies with
   `Failed to load [...\hostpolicy.dll], HRESULT: 0x800700C1` — ~15 failures that look like a real
