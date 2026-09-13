@@ -259,6 +259,28 @@ public sealed class KeywordHashAnalyzerTests
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("tier skipped"));
     }
 
+    // D2: a wrong-architecture sidecar binary must be named explicitly, not lost in a generic
+    // "invocation failed" line — see YaraRunner.DescribeWrongArchitectureFailure.
+    [Fact]
+    public void WrongArchitectureFailure_is_described_explicitly_naming_host_arch_and_binary()
+    {
+        var msg = YaraRunner.DescribeWrongArchitectureFailure(
+            "/sidecar/yara/yr", "Exec format error", candidateCount: 42);
+
+        Assert.NotNull(msg);
+        Assert.Contains("NO RULES WERE EVALUATED", msg);
+        Assert.Contains("/sidecar/yara/yr", msg);
+        Assert.Contains(System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(), msg);
+        Assert.Contains("must NOT be read as 'no malware found'", msg);
+    }
+
+    [Fact]
+    public void An_unrelated_spawn_failure_is_not_misread_as_wrong_architecture()
+    {
+        Assert.Null(YaraRunner.DescribeWrongArchitectureFailure(
+            "/sidecar/yara/yr", "Permission denied", candidateCount: 1));
+    }
+
     // ---- end-to-end: severity mapping, known-good suppression, streaming counters -----------
     [Fact]
     public async Task AnalyzeAsync_maps_every_finding_kind_to_its_locked_severity_and_suppresses_known_good_hashes()

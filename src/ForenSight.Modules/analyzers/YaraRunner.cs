@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
@@ -103,6 +104,20 @@ internal static class YaraRunner
         // late in a long run does not discard the hits already confirmed before it.
         catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
+            // D2: "Exec format error" is ENOEXEC — the OS's own diagnosis that the binary cannot
+            // execute on this CPU AT ALL, distinct from every other reason a spawn can fail (missing
+            // file, permissions, a bad timeout). On a measured host the bundled yara-x CLI was an
+            // x86-64 binary on an aarch64 machine, so every candidate silently went unscanned and
+            // the only trace was one line among 2,229 in the footprint. This is a wrong-architecture
+            // sidecar, not a transient failure, so it gets its own loud, specific disclosure instead
+            // of the generic "invocation failed" wording every other spawn failure still uses below.
+            var wrongArch = DescribeWrongArchitectureFailure(yaraBinaryPath, ex.Message, candidatePaths.Count);
+            if (wrongArch is not null)
+            {
+                footprint.Record(FootprintKind.Other, moduleId, wrongArch);
+                return hits;
+            }
+
             footprint.Record(FootprintKind.Other, moduleId,
                 $"YARA: invocation failed after {hits.Count} hit(s) — {ex.GetType().Name}: {ex.Message}. " +
                 "Remaining candidates in this batch were NOT scanned.");
@@ -112,6 +127,24 @@ internal static class YaraRunner
         {
             try { File.Delete(compiled); } catch (IOException) { /* best-effort scratch cleanup */ }
         }
+    }
+
+    /// <summary>D2: null unless <paramref name="exceptionMessage"/> is the OS's own "Exec format
+    /// error" (ENOEXEC), in which case it names the host architecture and the unusable binary and
+    /// states plainly that no rule was evaluated — pulled out of the catch block so the exact wording
+    /// is unit-testable without spawning a real mismatched-architecture process.</summary>
+    internal static string? DescribeWrongArchitectureFailure(string yaraBinaryPath, string exceptionMessage, int candidateCount)
+    {
+        if (!exceptionMessage.Contains("Exec format error", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        return $"YARA: NO RULES WERE EVALUATED. The bundled YARA binary ('{yaraBinaryPath}') is the WRONG " +
+            $"ARCHITECTURE for this host — the OS reported 'Exec format error', which specifically means the " +
+            $"binary cannot execute on this CPU at all. Host architecture is {RuntimeInformation.ProcessArchitecture}; " +
+            $"the sidecar binary does not match it. Zero of {candidateCount} candidate file(s) were scanned. A " +
+            "clean/empty YARA result from this run must NOT be read as 'no malware found' — it means this tier " +
+            $"never ran. Provision an architecture-matched '{Path.GetFileName(yaraBinaryPath)}' in the sidecar " +
+            "for this host to enable it.";
     }
 
     private static string FirstLine(string text)
