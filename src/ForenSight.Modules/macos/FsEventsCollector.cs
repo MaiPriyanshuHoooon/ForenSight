@@ -294,6 +294,49 @@ internal static class FsEventsCollector
             new Regex(@"Library/Logs/DiagnosticReports/", RegexOptions.Compiled | RegexOptions.IgnoreCase)),
         ("client-debug-log",
             new Regex(@"^Users/[^/]+/\.(?:dropbox/logs|docker/buildx)/", RegexOptions.Compiled | RegexOptions.IgnoreCase)),
+
+        // Round five, same §1a test, measured on the 2026-09-13 sweep's own residual (12,048 rows).
+        //
+        // iCloud Drive's SYNC STAGING AREA (4,498 rows, 37% of that residual) — the largest single
+        // bucket left, and the clearest §1a case in the whole programme. `Application Support/CloudDocs/
+        // session/d/content-789-c-<GUID>.epub/item/OPS/...` is cloudd's own staging copy under a
+        // machine-assigned name. The USER'S iCloud files live somewhere else entirely — `Library/Mobile
+        // Documents/com~apple~CloudDocs/` — and those 919 rows are untouched, which is what satisfies
+        // §1a's exception: every user object named in the staging area still has its own row under its
+        // real name. Nothing here is the last record of anything.
+        ("cloud-sync-staging",
+            new Regex(@"^(?:Users/[^/]+/)?Library/Application Support/CloudDocs/session/",
+                RegexOptions.Compiled | RegexOptions.IgnoreCase)),
+
+        // Chromium's component/extension updater (354) — Safe Browsing lists, CRX caches, certificate
+        // revocation, origin trials. Vendor data the browser downloads for itself on a timer; the
+        // person never asked for any of it. Cookies/History/Bookmarks/Login Data are not named and
+        // stay fully visible, as everywhere else in this file.
+        ("browser-component-updater",
+            new Regex(@"/(?:Safe Browsing|component_crx_cache|extensions_crx_cache|Crowd Deny|CertificateRevocation|PKIMetadata|OriginTrials|Subresource Filter|TpcdMetadata|WidevineCdm|MediaFoundationWidevineCdm|ZxcvbnData|FileTypePolicies|SSLErrorAssistant|TrustTokenKeyCommitments|OptimizationHints|AutofillStates|PrivacySandboxAttestationsPreloaded)/",
+                RegexOptions.Compiled | RegexOptions.IgnoreCase)),
+
+        // Crash/usage telemetry an application phones home with (295) — Microsoft ApplicationInsights,
+        // Sentry, Apple's sfanalytics. CLAUDE.md §2 names telemetry caches in its EXCLUDE list.
+        ("telemetry-analytics",
+            new Regex(@"/(?:ApplicationInsights|sentry|DiagnosticsAgent|Analytics|Telemetry|sfanalytics)/",
+                RegexOptions.Compiled | RegexOptions.IgnoreCase)),
+
+        // OS daemon runtime state (92): pid/socket files, the legacy ASL log store, protected daemon
+        // state, and the software-update staging directory.
+        ("os-daemon-runtime",
+            new Regex(@"^private/(?:var/run/|var/log/asl/|var/protected/|var/tmp/SoftwareUpdateCore)",
+                RegexOptions.Compiled | RegexOptions.IgnoreCase)),
+
+        // Compiled GPU shader caches (20) — rebuilt from scratch by the driver, hold no authored content.
+        ("gpu-shader-cache",
+            new Regex(@"/(?:DawnWebGPUCache|DawnGraphiteCache|ShaderCache|GrShaderCache|GraphiteDawnCache)/",
+                RegexOptions.Compiled | RegexOptions.IgnoreCase)),
+
+        // Office autorecovery and lock scratch (84) — `~WRS{GUID}` and `~$name`. The DOCUMENT keeps its
+        // own row; this is Word's crash-safety bookkeeping around it.
+        ("office-autorecovery-temp",
+            new Regex(@"/~WRS\{[0-9A-Fa-f-]+\}|/~\$[^/]+$", RegexOptions.Compiled)),
     };
 
     private static readonly string[] BrowserStorageFragments =

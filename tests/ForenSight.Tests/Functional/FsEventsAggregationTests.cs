@@ -277,8 +277,13 @@ public sealed class FsEventsAggregationTests
     {
         Assert.NotNull(FsEventsCollector.HardExcludeRuleId(
             "Users/priyanshu/Library/Application Support/FileProvider/3F1DB0FD/wharf/wharf/delete/00E4140C"));
-        Assert.Null(FsEventsCollector.HardExcludeRuleId(
+        // Both of these are sync-daemon bookkeeping, and round five excludes the second for the same
+        // reason this rule excludes the first. The cloud CONTENT that must survive is the user's own
+        // files under Mobile Documents, asserted in Round_five_never_touches_the_user_objects_....
+        Assert.NotNull(FsEventsCollector.HardExcludeRuleId(
             "Users/priyanshu/Library/Application Support/CloudDocs/session/db/client.db"));
+        Assert.Null(FsEventsCollector.HardExcludeRuleId(
+            "Users/priyanshu/Library/Mobile Documents/com~apple~CloudDocs/case.docx"));
     }
 
     // Round three, all counts from the 2026-09-13 elevated sweep. ForenSight's own scratch was the
@@ -319,7 +324,9 @@ public sealed class FsEventsAggregationTests
     [InlineData("Users/priyanshu/Music/track.m4a")]
     [InlineData("Users/priyanshu/.ssh/id_ed25519")]
     [InlineData("Users/priyanshu/Library/Mobile Documents/com~apple~CloudDocs/case.docx")]
-    [InlineData("Users/priyanshu/Library/Application Support/CloudDocs/session/db/client.db")]
+    // NOTE: Application Support/CloudDocs/session/ is NOT here any more. Round five excludes it as
+    // cloudd's staging area (§1a) - the user's actual iCloud files are in Mobile Documents, which is
+    // asserted directly above and is the honest example of "cloud content survives".
     public void Round_three_rules_never_touch_user_content(string rawPath) =>
         Assert.Null(FsEventsCollector.HardExcludeRuleId(rawPath));
 
@@ -395,5 +402,32 @@ public sealed class FsEventsAggregationTests
     [InlineData("Users/x/Dropbox/case-files/statement.pdf")]
     [InlineData("Users/x/Library/Mobile Documents/com~apple~CloudDocs/notes.txt")]
     public void A_persons_own_act_in_the_same_directories_survives(string rawPath) =>
+        Assert.Null(FsEventsCollector.HardExcludeRuleId(rawPath));
+
+    // Round five. The cloud-sync case is the sharpest §1a example in the codebase: the staging area
+    // NAMES user objects, so the exception had to be checked - and it holds, because every one of them
+    // keeps its own row under its real name in Mobile Documents.
+    [Theory]
+    [InlineData("Users/x/Library/Application Support/CloudDocs/session/d/content-789-c-D0FC90DA.epub/item/OPS/ch1.xhtml", "cloud-sync-staging")]
+    [InlineData("Users/x/Library/Application Support/BraveSoftware/Brave-Browser/Safe Browsing/UrlSoceng.store", "browser-component-updater")]
+    [InlineData("Users/x/Library/Application Support/Microsoft/ApplicationInsights/vstel2f2286.trn", "telemetry-analytics")]
+    [InlineData("private/var/run/cloudd.pid", "os-daemon-runtime")]
+    [InlineData("Users/x/Library/Application Support/Claude/DawnWebGPUCache/data_0", "gpu-shader-cache")]
+    [InlineData("Users/x/Library/Application Support/Microsoft/Temp/~WRS{F82AD852-3E47-1A43-9CEA-84066799A0F7}", "office-autorecovery-temp")]
+    [InlineData("Users/x/Documents/~$quarterly-report.docx", "office-autorecovery-temp")]
+    public void Round_five_daemon_activity_is_excluded(string rawPath, string expectedRule) =>
+        Assert.Equal(expectedRule, FsEventsCollector.HardExcludeRuleId(rawPath));
+
+    // §1a's exception, asserted directly: the user's real iCloud files are NOT in the staging area the
+    // rule above removes, and they must survive it.
+    [Theory]
+    [InlineData("Users/x/Library/Mobile Documents/com~apple~CloudDocs/case-notes.epub")]
+    [InlineData("Users/x/Library/Mobile Documents/com~apple~CloudDocs/Documents/statement.pdf")]
+    // The document Word was autorecovering keeps its own row.
+    [InlineData("Users/x/Documents/quarterly-report.docx")]
+    // Browser evidence files are never touched by the component-updater rule.
+    [InlineData("Users/x/Library/Application Support/BraveSoftware/Brave-Browser/Default/History")]
+    [InlineData("Users/x/Library/Application Support/BraveSoftware/Brave-Browser/Default/Login Data")]
+    public void Round_five_never_touches_the_user_objects_those_daemons_were_handling(string rawPath) =>
         Assert.Null(FsEventsCollector.HardExcludeRuleId(rawPath));
 }
