@@ -35,7 +35,20 @@ internal static class MacSpotlightCollector
     private const int MaxVolumes = 64; // defensive cap on the mounted-volumes enumeration, mirrors FsEventsCollector
     private const int MaxStoreDirsPerVolume = 16; // real hosts have exactly one Store-V2/<uuid>; generous headroom only
     private const long MaxStoreFileBytes = 256L * 1024 * 1024; // per-file read cap; only the prefix up to this is parsed, disclosed if hit
-    private const int MaxRecordsPerFile = 50_000; // report-size sanity cap, well under SpotlightStoreParser.DefaultMaxRecords
+    /// <summary>
+    /// Records PARSED per store file — deliberately not a report-size cap, because the parse feeds two
+    /// different things and only one of them is emitted.
+    ///
+    /// Path reconstruction walks a record's ancestors through the SAME run's parsed records, so an
+    /// ancestor that was never parsed breaks every descendant's chain. At the old 50,000 this cap was
+    /// being HIT on the real boot volume (footprint: ".store.db … TRUNCATED: hit the 50,000-record
+    /// cap"), and only 9,909 of 49,992 rows resolved a path as a result. Those 40,083 unresolved rows
+    /// were a TRUNCATION ARTIFACT, not genuinely unlocatable evidence — which matters because any
+    /// location-based filter built while that was true would have been filtering on where the cap
+    /// happened to fall. Raised so the ancestor map is complete; emission is capped separately by
+    /// ReportBudget, which is where a report-size limit belongs.
+    /// </summary>
+    private const int MaxRecordsPerFile = 400_000; // parse budget for a complete ancestor map, NOT a report cap
     private static readonly TimeSpan ParseBudget = TimeSpan.FromMinutes(2);
 
     /// <summary>
@@ -260,6 +273,15 @@ internal static class MacSpotlightCollector
                 generations.Add((generation, records));
         }
         facts.AddRange(MergeGenerationsIntoFacts(moduleId, spotlightRoot, storeDir, generations));
+        if (NonHumanOwnedSkipped > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: {NonHumanOwnedSkipped:N0} record(s) were hard-excluded as SYSTEM-OWNED — the indexed " +
+                "file belongs to root or to a daemon account (_kMDItemOwnerUserID below 500, or the " +
+                "unset/nobody sentinel), so the record traces the OS indexing its own files rather than " +
+                "anything a person did (CLAUDE.md §1a). They are in NEITHER facts.json NOR report.html. " +
+                "Records owned by a human account (UID 500+) and records carrying no owner field at all " +
+                "are kept. These records still serve as PATH ANCESTORS for the user files beneath them, " +
+                "so excluding them costs no location evidence.");
     }
 
     /// <summary>Reads and parses ONE generation file, firing every disclosure this used to fire
@@ -325,6 +347,10 @@ internal static class MacSpotlightCollector
     /// Pure/no I/O — unit-testable directly against synthetic <see cref="SpotlightStoreParser.SpotlightRecord"/>
     /// values, no real store fixture needed.
     /// </summary>
+    /// <summary>How many records the last <see cref="MergeGenerationsIntoFacts"/> call hard-excluded as
+    /// system-owned, so the collector can disclose the count rather than absorb it silently.</summary>
+    internal static int NonHumanOwnedSkipped { get; private set; }
+
     internal static IReadOnlyList<Fact> MergeGenerationsIntoFacts(
         string moduleId, string spotlightRoot, string storeDir,
         IReadOnlyList<(string Generation, IReadOnlyList<SpotlightStoreParser.SpotlightRecord> Records)> generations)
@@ -333,6 +359,10 @@ internal static class MacSpotlightCollector
 
         // Path reconstruction (gateway §4) draws from the UNION of every generation's name records:
         // the same file is the same file regardless of which generation's copy of the index still names it.
+        // LOAD-BEARING: built from EVERY record, including the system-owned ones the emission loop below
+        // hard-excludes. /Users itself is root-owned — dropping those records here instead of at
+        // emission would sever the ancestor chain of every user file underneath them and silently undo
+        // the path reconstruction this same round just fixed.
         var byItem = new Dictionary<long, (long ParentId, string Name)>();
         foreach (var (_, records) in generations)
             foreach (var r in records)
@@ -357,9 +387,35 @@ internal static class MacSpotlightCollector
         // BOTH generation names and the true record_count either way.
         static int GenerationRank(string g) => g == "store.db" ? 0 : 1;
 
+        var nonHumanOwned = 0;
+
         foreach (var (itemId, entries) in byItemId)
         {
             var canonical = entries.OrderBy(e => GenerationRank(e.Generation)).First().Record;
+
+            // §1a HARD-EXCLUDE, on the OS's own ownership record rather than on a path or a content
+            // type (§2b: prefer a native signal). A Spotlight record for a file owned by root or by a
+            // system daemon is the OS indexing its own furniture — it is not a trace of anything a
+            // person did, and no suspect can make root own a file without already being root, so
+            // there is nothing to hide behind it. Measured on the real boot volume: 32,351 of 49,992
+            // rows (65%) are UID 0, and they SUBSUME the entire Xcode-toolchain question (all 24,287
+            // public.c-header / mig-source / iig-source rows are inside that set), which is the
+            // §10.4 filter this programme was blocked on for two rounds.
+            //
+            // Checked for evidence loss: the only root-owned rows under a user home are 61 vendor
+            // installer directories (Spitfire Audio's crash-report tree). The survivors are Dropbox
+            // 4,685, Desktop 2,872, Downloads 683 — the user's own material.
+            //
+            // 500 is the boundary DescribeOwnerUid already documents; 4294967294+ is the unset/nobody
+            // sentinel. A record carrying NO owner at all is KEPT — an absent field is not evidence of
+            // system ownership, and guessing against the suspect is the one direction never to guess.
+            if (canonical.Properties.TryGetValue("_kMDItemOwnerUserID", out var ownerRaw)
+                && long.TryParse(ownerRaw, out var ownerUidValue)
+                && (ownerUidValue < 500 || ownerUidValue >= 4294967294L))
+            {
+                nonHumanOwned++;
+                continue;
+            }
             var sourceGenerations = entries.Select(e => e.Generation).Distinct().OrderBy(GenerationRank);
 
             var fields = new Dictionary<string, string?>
@@ -465,6 +521,7 @@ internal static class MacSpotlightCollector
             facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric, fields));
         }
 
+        NonHumanOwnedSkipped = nonHumanOwned;
         return facts;
     }
 

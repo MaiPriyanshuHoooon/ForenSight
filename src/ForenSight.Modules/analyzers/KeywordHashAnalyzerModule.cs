@@ -79,11 +79,24 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
     {
         "publisher", "vendor", "maintainer", "signer",
         "md5", "sha256", "sha1", "hash", "imphash", "ssdeep",
+        // Fields naming a FILE FORENSIGHT ITSELF READ OR BUILT, never content recovered from it.
+        // Measured on the 2026-09-13 macOS sweep: 1,527 of 1,603 PII findings were "IMEIs" carved out
+        // of source_log_files, which joins the FSEvents log paths a scan consumed — and an .fseventsd
+        // log is named with 16 hex digits, so any run of them that happens to be all-numeric is a
+        // 15-digit IMEI shape that passes Luhn by coincidence. Exactly the `usn` failure below, in a
+        // field this module builds rather than one NTFS builds. liveness_checked_at is the absolute
+        // path MacSpotlightCollector constructs to stat a record, same class.
+        "source_log_files", "source_file", "liveness_checked_at",
         "usn", "first_usn", "last_usn", "record_number", "parent_record", "parent_record_number",
         "sequence_number", "parent_sequence_number",
         "mft_entry_number", "mft_sequence_number",
         "parent_mft_entry_number", "parent_mft_sequence_number",
     };
+
+    /// <summary>Greppable read-only view of <see cref="PiiExemptFields"/> for the regression test that
+    /// asserts a field is exempt AT THE ENFORCEMENT SITE. A value-shape test alone let this defect ship
+    /// once already — see PiiHexGuidCryptoTests.</summary>
+    internal static IReadOnlyCollection<string> PiiExemptFieldNamesForTest => PiiExemptFields;
 
     /// <summary>
     /// Fields whose DECLARED PURPOSE is to hold one identifier type. Finding that type there is not

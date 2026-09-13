@@ -821,4 +821,71 @@ public sealed class MacSpotlightCollectorTests
         }
         finally { dir.Delete(recursive: true); }
     }
+
+    // ---- §1a: system-owned records are hard-excluded -------------------------------------------
+
+    // 32,351 of 49,992 rows on the real boot volume are UID 0, and they subsume every one of the
+    // 24,287 Xcode-toolchain rows. The OS indexing its own furniture is not a trace of a person.
+    [Theory]
+    [InlineData("0")]            // root
+    [InlineData("265")]          // _locationd and friends
+    [InlineData("4294967295")]   // the unset/nobody sentinel
+    public void System_owned_records_are_not_emitted(string ownerUid)
+    {
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            ("store.db", new[] { MakeRecord(0x900, 2, ("_kMDItemFileName", "CarbonEvents.h"),
+                ("_kMDItemOwnerUserID", ownerUid)) }),
+        };
+
+        Assert.Empty(MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/vol/.Spotlight-V100", "/store", generations));
+    }
+
+    [Theory]
+    [InlineData("501")]   // the first human account on a Mac
+    [InlineData("502")]
+    public void Human_owned_records_are_kept(string ownerUid)
+    {
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            ("store.db", new[] { MakeRecord(0x900, 2, ("_kMDItemFileName", "statement.pdf"),
+                ("_kMDItemOwnerUserID", ownerUid)) }),
+        };
+
+        Assert.Single(MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/vol/.Spotlight-V100", "/store", generations));
+    }
+
+    // An absent owner field is not evidence of system ownership, and guessing against the suspect is
+    // the one direction never to guess.
+    [Fact]
+    public void A_record_with_no_owner_field_is_kept()
+    {
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            ("store.db", new[] { MakeRecord(0x900, 2, ("_kMDItemFileName", "unknown-owner.dat")) }),
+        };
+
+        Assert.Single(MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/vol/.Spotlight-V100", "/store", generations));
+    }
+
+    // THE REGRESSION THAT MATTERS: /Users is itself root-owned. If the ownership filter ran while the
+    // ancestor map was being built instead of at emission, it would sever the chain of every user file
+    // underneath it and silently undo the path reconstruction this same round fixed.
+    [Fact]
+    public void A_system_owned_directory_still_serves_as_a_path_ancestor()
+    {
+        var generations = new List<(string, IReadOnlyList<SpotlightStoreParser.SpotlightRecord>)>
+        {
+            ("store.db", new[]
+            {
+                MakeRecord(23308, 2, ("_kMDItemFileName", "Users"), ("_kMDItemOwnerUserID", "0")),
+                MakeRecord(236189, 23308, ("_kMDItemFileName", "priyanshu"), ("_kMDItemOwnerUserID", "0")),
+                MakeRecord(900000, 236189, ("_kMDItemFileName", "evidence.pdf"), ("_kMDItemOwnerUserID", "501")),
+            }),
+        };
+
+        var f = Assert.Single(MacSpotlightCollector.MergeGenerationsIntoFacts("test.mac", "/vol/.Spotlight-V100", "/store", generations));
+        Assert.Equal("True", f.Fields["path_complete"]);
+        Assert.Equal("/Users/priyanshu/evidence.pdf", f.Fields["reconstructed_path"]);
+    }
 }

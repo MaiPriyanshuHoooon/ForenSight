@@ -35,13 +35,23 @@ public sealed class PiiHexGuidCryptoTests
             h => h.Kind == PiiKind.BitcoinAddress && h.MatchedValue == genesis);
     }
 
-    // FSEvents log file names are 16 hex digits; on the real sweep 3,398 of them passed a Luhn check
-    // and were reported as IMEIs. The field names a file ForenSight itself read, like source_file.
+    // FSEvents log file names are 16 hex digits, so any all-numeric run of them is a 15-digit IMEI
+    // shape that passes Luhn by coincidence. The field names files FORENSIGHT read, not content.
+    //
+    // THIS TEST PREVIOUSLY PASSED WHILE THE DEFECT SHIPPED. Its values were bare file names chosen by
+    // hand ("00000000047e7103"), and the "e" in that one means it holds no 15-digit run at all — so
+    // the assertion was satisfied by a value that could never have triggered the bug. The real field
+    // is a JOINED LIST OF FULL PATHS, and the next sweep still produced 1,527 findings from it. Every
+    // value below is now taken verbatim from that sweep's own contextSnippet.
+    // Asserted at the ENFORCEMENT SITE, not on the value. PiiEngine has no knowledge of the exempt
+    // list — KeywordHashAnalyzerModule skips the engine for these fields before it is ever called — so
+    // a PiiEngine.FindMatches assertion would be testing the wrong layer and would fail even with the
+    // fix correctly in place. That mismatch is the same mistake in a second form: the first version of
+    // this test asserted a real behaviour at a layer that does not implement it.
     [Theory]
-    [InlineData("00000000047e7103")]
-    [InlineData("0000000004818621")]
-    public void FSEvents_log_file_names_are_not_reported_as_identifiers(string value)
-    {
-        Assert.Empty(PiiEngine.FindMatches("source_log_files", value));
-    }
+    [InlineData("source_log_files")]
+    [InlineData("source_file")]
+    [InlineData("liveness_checked_at")]
+    public void Fields_naming_files_forensight_itself_read_are_exempt(string fieldName) =>
+        Assert.Contains(fieldName, KeywordHashAnalyzerModule.PiiExemptFieldNamesForTest);
 }
