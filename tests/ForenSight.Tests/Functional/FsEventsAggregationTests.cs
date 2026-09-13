@@ -322,4 +322,47 @@ public sealed class FsEventsAggregationTests
     [InlineData("Users/priyanshu/Library/Application Support/CloudDocs/session/db/client.db")]
     public void Round_three_rules_never_touch_user_content(string rawPath) =>
         Assert.Null(FsEventsCollector.HardExcludeRuleId(rawPath));
+
+    // macOS atomic-write scratch: 7,119 rows on the 2026-09-13 sweep, 16% of the artifact, and the
+    // reason Brave looked like 6,505 rows of browser noise — 5,904 were these, scattered through the
+    // profile rather than sitting in any one directory a path rule could reach.
+    [Theory]
+    [InlineData("Users/x/Library/Application Support/BraveSoftware/Brave-Browser/.com.brave.Browser.xO3RdG")]
+    [InlineData("Users/x/Library/Preferences/.Q6L2SF6YDW.com.anthropic.claudefordesktop.Preferences.i1ykry")]
+    [InlineData("Users/x/Library/.com.microsoft.VSCode.q7fezp")]
+    [InlineData("Users/x/Pictures/Photos Library.photoslibrary/resources/.dat.nosyncEEC5.FhMZuR")]
+    // The half-written scratch file a download passes through — never the download itself, whose own
+    // event is recorded separately under its real name.
+    [InlineData("Users/x/Downloads/.com.brave.Browser.BlGCH4")]
+    public void Atomic_write_scratch_files_are_excluded(string rawPath) =>
+        Assert.Equal("atomic-write-temp-file", FsEventsCollector.HardExcludeRuleId(rawPath));
+
+    // The shape is specific: a real dotfile a person or a tool authored must survive it.
+    [Theory]
+    [InlineData("Users/x/.ssh/config")]
+    [InlineData("Users/x/Documents/.hidden-notes.txt")]
+    [InlineData("Users/x/Desktop/.env.production")]
+    [InlineData("Users/x/Downloads/statement.2026.01.pdf")]
+    public void Real_dotfiles_are_not_mistaken_for_atomic_scratch(string rawPath) =>
+        Assert.Null(FsEventsCollector.HardExcludeRuleId(rawPath));
+
+    // Developer toolchain state goes; the assistant's CONVERSATION TRANSCRIPTS stay — they record
+    // what a person asked a machine to do, which is user intent under CLAUDE.md §1.
+    [Theory]
+    [InlineData("Users/x/.vscode/extensions/ms-dotnettools.csdevkit-3.20.207/dist/main.js")]
+    [InlineData("Users/x/.ServiceHub/logs/VsHubClient-1352.log")]
+    [InlineData("Users/x/.claude/plugins/cache/thing/SKILL.md")]
+    [InlineData("Users/x/Library/Application Support/Code/User/workspaceStorage/x/state.vscdb")]
+    [InlineData("Users/x/Library/Application Support/Claude/Cache/Cache_Data/f_00001")]
+    [InlineData("private/tmp/claude-501/-Users-x-proj/abc/tasks/x.output")]
+    public void Developer_toolchain_working_state_is_excluded(string rawPath) =>
+        Assert.Equal("developer-toolchain-state", FsEventsCollector.HardExcludeRuleId(rawPath));
+
+    [Theory]
+    [InlineData("Users/x/.claude/projects/-Users-x-proj/9679c503.jsonl")]
+    [InlineData("Users/x/.claude/sessions/26831.json")]
+    // A project's own .vscode holds settings a developer wrote; only ~/.vscode/extensions is reached.
+    [InlineData("Users/x/Desktop/myproject/.vscode/launch.json")]
+    public void Assistant_transcripts_and_authored_project_settings_survive(string rawPath) =>
+        Assert.Null(FsEventsCollector.HardExcludeRuleId(rawPath));
 }

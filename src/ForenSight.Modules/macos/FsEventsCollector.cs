@@ -190,6 +190,67 @@ internal static class FsEventsCollector
     /// enough that content-extraction and carving were never reviewed against them. Cookies, History,
     /// Bookmarks and Login Data are deliberately absent — those stay fully visible.
     /// </summary>
+    /// <summary>
+    /// Developer-toolchain working state: editor extension installs, language-server and build-tool
+    /// logs, Electron application caches, and an AI coding assistant's plugin/backup/session-scratch
+    /// trees. 11,656 rows on the 2026-09-13 sweep — the largest remaining bucket after round three.
+    ///
+    /// Written as a CLASS, not as this host's quirk. Every entry names a tool whose directory layout
+    /// is the same on any machine that has it (VS Code, Visual Studio's ServiceHub, Avalonia, .NET's
+    /// csdevkit, Claude Code, Chromium-Electron cache conventions), so the rule is about what those
+    /// tools generate, not about whose laptop produced the sample. The earlier pass declined this
+    /// bucket outright as one machine's development environment; the operator's call on 2026-09-13
+    /// was to exclude it, and scoping it per-tool is what makes that defensible rather than a
+    /// host-shaped denylist.
+    ///
+    /// **Deliberately NOT excluded, and this is the important half:** an assistant's CONVERSATION
+    /// TRANSCRIPTS (<c>.claude/projects/*.jsonl</c>, <c>.claude/sessions/</c>) are a record of what a
+    /// person asked a machine to do — user intent by CLAUDE.md §1's own definition, and on a real
+    /// target potentially the most direct statement of intent on the disk. Only the caches, plugin
+    /// installs and machine-written bookkeeping around them are dropped. Nor is a project's own
+    /// <c>.vscode/</c> touched — that holds settings a developer authored; the rule reaches only the
+    /// home-level <c>~/.vscode/extensions</c> install tree.
+    /// </summary>
+    private static readonly Regex DeveloperToolchainState = new(
+        @"^(?:Users/[^/]+/)(?:"
+        + @"\.vscode/extensions/"                                  // editor extension installs
+        + @"|\.ServiceHub/"                                        // Visual Studio service host logs
+        + @"|\.claude/(?:plugins|backups|file-history|session-env)/" // assistant caches, NOT projects/sessions
+        + @"|Library/Application Support/(?:Code|AvaloniaUI|csdevkit|Microsoft/registry)/"
+        + @"|Library/Application Support/Claude/(?:Cache|Code Cache|Partitions|local-agent-mode-sessions)/"
+        + @")"
+        + @"|^private/tmp/claude-[0-9]+/",                          // assistant per-uid scratch root
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// macOS atomic-write scratch files. When any app saves a file "atomically" (NSData
+    /// <c>writeToURL:atomically:</c>, <c>NSFileManager</c>, SQLite), the OS writes a sibling dotfile
+    /// named <c>.&lt;bundle-id&gt;.&lt;6 random chars&gt;</c> and then RENAMES it onto the target — so
+    /// the file this row names existed for milliseconds and never held a final byte a person would
+    /// recognise. The real file's own event is recorded separately and is untouched by this rule.
+    ///
+    /// **6,185 rows on the 2026-09-13 sweep — 14% of the whole artifact, and the entire reason Brave
+    /// looked like 6,505 rows of browser noise**: 5,904 were <c>.com.brave.Browser.xO3RdG</c>-shaped
+    /// temp files scattered across the profile, not a browser directory that could be excluded by
+    /// path. Also seen: <c>.Q6L2SF6YDW.com.anthropic.claudefordesktop.Preferences.XXXXXX</c>,
+    /// <c>.com.microsoft.VSCode.XXXXXX</c>, <c>.org.chromium.Chromium.XXXXXX</c>.
+    ///
+    /// The shape — a leading dot, a reverse-DNS bundle id of three or more labels, then exactly six
+    /// alphanumerics — is the OS's own convention, not a vendor list (§2b), so it covers every app on
+    /// any Mac including ones this codebase has never seen. It deliberately matches under user
+    /// directories too: <c>Downloads/.com.brave.Browser.BlGCH4</c> is the half-written scratch file a
+    /// download passes through, never the download itself.
+    /// </summary>
+    private static readonly Regex AtomicWriteTempFile = new(
+        @"(?:^|/)\.[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*){2,}\.[A-Za-z0-9]{6}$",
+        RegexOptions.Compiled);
+
+    /// <summary>The sibling convention for SQLite/NSFileManager staging on APFS — <c>.dat.nosync</c>
+    /// plus a hex inode and a six-character suffix (985 rows measured). Same act, different
+    /// writer.</summary>
+    private static readonly Regex NoSyncStagingFile = new(
+        @"(?:^|/)\.dat\.nosync[0-9A-Fa-f]+\.[A-Za-z0-9]{6}$", RegexOptions.Compiled);
+
     private static readonly string[] BrowserStorageFragments =
     {
         "/Sessions/", "/Local Storage/", "/Session Storage/", "/Shared Dictionary/",
@@ -241,8 +302,17 @@ internal static class FsEventsCollector
         if (OwnScratchPath.IsMatch(rawPath))
             return "forensight-own-scratch";
 
+        if (DeveloperToolchainState.IsMatch(rawPath))
+            return "developer-toolchain-state";
+
+        if (AtomicWriteTempFile.IsMatch(rawPath) || NoSyncStagingFile.IsMatch(rawPath))
+            return "atomic-write-temp-file";
+
+        // ORDINAL, not OrdinalIgnoreCase: every name here is a fixed Chromium directory with fixed
+        // casing, and the case-insensitive form matched ".claude/sessions/" — 14 assistant transcript
+        // rows, exactly the user-intent evidence the toolchain rule above deliberately preserves.
         foreach (var fragment in BrowserStorageFragments)
-            if (rawPath.Contains(fragment, StringComparison.OrdinalIgnoreCase))
+            if (rawPath.Contains(fragment, StringComparison.Ordinal))
                 return "browser-storage:" + fragment;
 
         return AppleBundleContainerPath.IsMatch(rawPath) ? "apple-bundle-container" : null;
