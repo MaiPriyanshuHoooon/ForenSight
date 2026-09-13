@@ -32,6 +32,12 @@ namespace ForenSight.Modules.Common;
 /// SEPARATE FROM THE MALWARE PIPELINE. A .dll hidden here as boring is still hashed and YARA-scanned
 /// in full by docs/PLAN-MALWARE-DETECTION-PIPELINE.md, which keeps its own exclusion list and never
 /// consults this one.
+///
+/// docs/ANALYSIS-WINDOWS-NOISE.md (2026-09-13) added three more, measured on a real Windows 11
+/// sweep AFTER everything above already ran: <see cref="IsSidecarFile"/> (W-SIDECAR, shared with
+/// $UsnJrnl), <see cref="IsVsCodeExtensionPath"/> (W-VSCODE) and <see cref="IsUnderVendorPayloadRoot"/>
+/// (W-VENDORROOT). Unlike the rules above, their drop counts are disclosed by their CALLERS every run
+/// — even when zero (CLAUDE.md §2a) — rather than folded into this file's own gated tally line.
 /// </summary>
 public static class MetadataNoiseRules
 {
@@ -113,6 +119,49 @@ public static class MetadataNoiseRules
     /// (\Windows\Temp staging, \Windows\INF); the rest of \Windows is already out of scope.</summary>
     private static readonly string[] ApplicationRoots =
         { "Program Files", "Program Files (x86)", "ProgramData", "Windows" };
+
+    /// <summary>W-VENDORROOT — Windows' own reserved vendor-payload roots, deliberately narrower than
+    /// <see cref="ApplicationRoots"/> above (no \Windows: that root is asset-extension-gated only,
+    /// since the walks still cover \Windows\Temp/\Windows\INF, which can hold user-relevant drops).
+    /// Describes WHERE THE OS ITSELF PUTS VENDOR PAYLOAD, not a name denylist — a statement about the
+    /// object's location by OS convention. docs/ANALYSIS-WINDOWS-NOISE.md §2, MEASURED real-host File
+    /// Activity Timeline: 30,154 rows (the 6 apparent "Desktop" hits are a Visual Studio folder
+    /// literally named Desktop; verified, not a false positive against user content).</summary>
+    private static readonly string[] VendorPayloadRoots =
+        { "Program Files", "Program Files (x86)", "ProgramData" };
+
+    /// <summary>W-SIDECAR — SQLite's own naming convention for a write-staging file: <c>-wal</c>
+    /// (write-ahead log), <c>-shm</c> (shared-memory index) and <c>-journal</c> (rollback journal) are
+    /// never the document itself, only its in-flight write staging — CLAUDE.md §1a names this class
+    /// verbatim ("atomic-write staging, lock files, WAL/SHM/journal sidecars — the write, not the
+    /// document"). Path-free, name-only: describes what the OBJECT IS. Shared by both whole-volume
+    /// walks. MEASURED: 579 rows (File Activity Timeline), 517 rows ($UsnJrnl). FP against user
+    /// content: 0 — a person never authors a file ending in one of these three suffixes.</summary>
+    public static bool IsSidecarFile(string? fileName) =>
+        fileName is not null
+        && (fileName.EndsWith("-wal", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("-shm", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("-journal", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>W-VSCODE — the VS Code marketplace's own <c>&lt;publisher&gt;.&lt;id&gt;-&lt;semver&gt;</c>
+    /// install-directory convention under <c>\.vscode\extensions\</c>, maintained by the installer, not
+    /// hand-built here. VS Code installs extensions under the USER PROFILE, not AppData, so
+    /// <see cref="IsApplicationAsset"/>'s AppData-gated root check above never reaches it — this rule
+    /// exists specifically to close that gap. Requires a resolved path (an unlocated record cannot be
+    /// proven to sit under this tree). MEASURED: 11,963 rows. FP: 0.</summary>
+    public static bool IsVsCodeExtensionPath(string? path) =>
+        path is not null && path.Contains(@"\.vscode\extensions\", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>W-VENDORROOT — the path's FIRST component is one of <see cref="VendorPayloadRoots"/>.
+    /// Requires a resolved path. MEASURED: 30,154 rows. FP: 0.</summary>
+    public static bool IsUnderVendorPayloadRoot(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+        var sep = path.IndexOf('\\');
+        var first = sep < 0 ? path : path[..sep];
+        return VendorPayloadRoots.Contains(first, StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>MSIX/AppX resource qualifiers — Windows' own MRT naming convention, appended by the
     /// packaging toolchain and emitted nowhere else: <c>Square150x150Logo.scale-200.png</c>,

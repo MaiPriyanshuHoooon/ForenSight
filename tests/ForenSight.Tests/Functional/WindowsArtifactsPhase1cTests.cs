@@ -642,4 +642,142 @@ public sealed class WindowsArtifactsPhase1cTests
     // so the test names above stay readable without a fully-qualified call at every site.
     private static IReadOnlyList<WindowsRawVolumeReader.AttributeListEntry> ParseEntries(byte[] content) =>
         WindowsRawVolumeReader.ParseAttributeListEntries(content);
+
+    // ================================================================================================
+    // UsnJrnlCollector.FilterOperations — W-PATHLESS-ATTR / W-NCI (docs/ANALYSIS-WINDOWS-NOISE.md §2-3)
+    // ================================================================================================
+
+    private static UsnJrnlCollector.UsnOperation Op(
+        string? path, UsnJrnlCollector.UsnReason reason, uint fileAttributes = 0) =>
+        new(1, 1, 1, "f.dat", path, 0, 0, (uint)reason, fileAttributes, 1);
+
+    /// <summary>THE regression this rule exists not to repeat: docs/ANALYSIS-WINDOWS-NOISE.md §3 is a
+    /// hard constraint that a pathless FileDelete is this artifact's ONLY surviving trace of a
+    /// deletion once the MFT record describing it has been reused on an anti-forensics case. If this
+    /// ever starts failing, W-PATHLESS-ATTR has been widened past what was approved.</summary>
+    [Fact]
+    public void A_pathless_FileDelete_survives_W_pathless_attr()
+    {
+        var (kept, pathlessAttrDropped, nciDropped) = UsnJrnlCollector.FilterOperations(
+            new[] { Op(null, UsnJrnlCollector.UsnReason.FileDelete) }, filterServicing: true);
+
+        Assert.Single(kept);
+        Assert.Equal(0, pathlessAttrDropped);
+        Assert.Equal(0, nciDropped);
+    }
+
+    // UsnReason is internal, so these two Theory methods take the raw uint bits (a public xUnit test
+    // method cannot declare an internal parameter type) — each InlineData value is the enum cast at
+    // compile time, which is still a legible constant at the call site below.
+    [Theory]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.FileCreate)]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.RenameOldName)]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.RenameNewName)]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.DataOverwrite)]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.DataExtend)]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.DataTruncation)]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.SecurityChange)]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.StreamChange)]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.EncryptionChange)]
+    public void Every_pathless_operation_signal_reason_survives_W_pathless_attr(uint reasonBits)
+    {
+        var reason = (UsnJrnlCollector.UsnReason)reasonBits;
+        var (kept, pathlessAttrDropped, _) = UsnJrnlCollector.FilterOperations(
+            new[] { Op(null, reason | UsnJrnlCollector.UsnReason.Close) }, filterServicing: true);
+
+        Assert.Single(kept);
+        Assert.Equal(0, pathlessAttrDropped);
+    }
+
+    [Theory]
+    // The four measured real-host shapes, docs/ANALYSIS-WINDOWS-NOISE.md §2: HardLinkChange,Close
+    // 5,913; IndexableChange,BasicInfoChange,Close 1,172; BasicInfoChange,Close 141; EaChange,Close 26.
+    [InlineData((uint)UsnJrnlCollector.UsnReason.HardLinkChange)]
+    [InlineData((uint)(UsnJrnlCollector.UsnReason.IndexableChange | UsnJrnlCollector.UsnReason.BasicInfoChange))]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.BasicInfoChange)]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.EaChange)]
+    public void A_pathless_pure_attribute_operation_is_dropped_by_W_pathless_attr(uint reasonBits)
+    {
+        var reason = (UsnJrnlCollector.UsnReason)reasonBits;
+        var (kept, pathlessAttrDropped, _) = UsnJrnlCollector.FilterOperations(
+            new[] { Op(null, reason | UsnJrnlCollector.UsnReason.Close) }, filterServicing: true);
+
+        Assert.Empty(kept);
+        Assert.Equal(1, pathlessAttrDropped);
+    }
+
+    [Fact]
+    public void A_resolved_path_is_never_dropped_by_W_pathless_attr_however_boring_its_reason_mask()
+    {
+        // Path-free is the trigger, not the reason mask alone — a located record is always kept by
+        // this rule (it may still be filtered by something else, but not by this one).
+        var (kept, pathlessAttrDropped, _) = UsnJrnlCollector.FilterOperations(
+            new[] { Op(@"Users\suspect\Documents\report.docx", UsnJrnlCollector.UsnReason.HardLinkChange) },
+            filterServicing: true);
+
+        Assert.Single(kept);
+        Assert.Equal(0, pathlessAttrDropped);
+    }
+
+    [Fact]
+    public void W_nci_drops_an_operation_carrying_the_not_content_indexed_attribute()
+    {
+        var (kept, _, nciDropped) = UsnJrnlCollector.FilterOperations(
+            new[]
+            {
+                Op(@"Users\suspect\AppData\Local\Cache\thumb.db", UsnJrnlCollector.UsnReason.DataOverwrite,
+                    (uint)FileAttributes.NotContentIndexed),
+            },
+            filterServicing: true);
+
+        Assert.Empty(kept);
+        Assert.Equal(1, nciDropped);
+    }
+
+    [Fact]
+    public void An_operation_without_the_not_content_indexed_bit_survives_W_nci()
+    {
+        var (kept, _, nciDropped) = UsnJrnlCollector.FilterOperations(
+            new[]
+            {
+                Op(@"Users\suspect\Documents\report.docx", UsnJrnlCollector.UsnReason.DataOverwrite,
+                    (uint)FileAttributes.Archive),
+            },
+            filterServicing: true);
+
+        Assert.Single(kept);
+        Assert.Equal(0, nciDropped);
+    }
+
+    [Fact]
+    public void An_operation_matching_both_rules_is_counted_once_under_the_first_rule_only()
+    {
+        // Sequential marginal counting (docs/ANALYSIS-WINDOWS-NOISE.md §2): W-PATHLESS-ATTR is checked
+        // before W-NCI, so a row matching both is attributed to W-PATHLESS-ATTR alone.
+        var op = Op(null, UsnJrnlCollector.UsnReason.HardLinkChange | UsnJrnlCollector.UsnReason.Close,
+            (uint)FileAttributes.NotContentIndexed);
+
+        var (kept, pathlessAttrDropped, nciDropped) = UsnJrnlCollector.FilterOperations(new[] { op }, filterServicing: true);
+
+        Assert.Empty(kept);
+        Assert.Equal(1, pathlessAttrDropped);
+        Assert.Equal(0, nciDropped);
+    }
+
+    [Fact]
+    public void The_keep_servicing_artifacts_opt_out_disables_both_new_rules()
+    {
+        var ops = new[]
+        {
+            Op(null, UsnJrnlCollector.UsnReason.HardLinkChange | UsnJrnlCollector.UsnReason.Close),
+            Op(@"Users\suspect\Documents\report.docx", UsnJrnlCollector.UsnReason.DataOverwrite,
+                (uint)FileAttributes.NotContentIndexed),
+        };
+
+        var (kept, pathlessAttrDropped, nciDropped) = UsnJrnlCollector.FilterOperations(ops, filterServicing: false);
+
+        Assert.Equal(2, kept.Count);
+        Assert.Equal(0, pathlessAttrDropped);
+        Assert.Equal(0, nciDropped);
+    }
 }

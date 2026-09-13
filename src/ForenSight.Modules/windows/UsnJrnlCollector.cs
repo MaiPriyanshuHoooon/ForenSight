@@ -177,11 +177,22 @@ internal static class UsnJrnlCollector
                     "path. Every record is therefore reported UNLOCATED and none was excluded by collection " +
                     "scope — the walk is wider than the declared scope, not narrower, so nothing is missing.");
 
+            // docs/ANALYSIS-WINDOWS-NOISE.md §2: three more MEASURED rules on top of everything above.
+            // W-SIDECAR is name-only, checked here alongside the existing name rules. W-PATHLESS-ATTR
+            // and W-NCI are decided on the CONSOLIDATED operation (its resolved path and its union
+            // reason mask / latest file attributes), so they run after Consolidate below. Same opt-out,
+            // counted even when zero.
+            var sidecarDropped = 0;
             var kept = new List<(UsnEntry Entry, string? Path)>(entries.Count);
             foreach (var e in entries)
             {
                 if (tally.ShouldSuppress(e.FileName, filterServicing))
                     continue;
+                if (filterServicing && MetadataNoiseRules.IsSidecarFile(e.FileName))
+                {
+                    sidecarDropped++;
+                    continue;
+                }
                 var path = ResolvePath(e, byEntry, directoryPaths);
                 if (!scope.Contains(path))
                     continue;
@@ -192,7 +203,9 @@ internal static class UsnJrnlCollector
             }
 
             var operations = Consolidate(kept);
-            var (singles, bursts) = CollapseBursts(operations);
+            var (filteredOperations, pathlessAttrDropped, nciDropped) =
+                FilterOperations(operations, filterServicing);
+            var (singles, bursts) = CollapseBursts(filteredOperations);
             foreach (var op in singles)
                 facts.Add(ToFact(moduleId, op));
             foreach (var burst in bursts)
@@ -226,6 +239,32 @@ internal static class UsnJrnlCollector
             var servicingDisclosure = tally.Describe(Sub, facts.Count);
             if (servicingDisclosure is not null)
                 context.Footprint.Record(FootprintKind.Other, moduleId, servicingDisclosure);
+
+            // docs/ANALYSIS-WINDOWS-NOISE.md §2 — disclosed EVERY run, counts included even when zero
+            // (CLAUDE.md §2a). W-PATHLESS-ATTR's wording spells out the constraint in §3 of that doc:
+            // a pathless row that records a create/delete/rename/overwrite/truncate/security/stream/
+            // encryption op is NEVER dropped by this rule — the $UsnJrnl is the only place such an
+            // event survives after its MFT record was reused, which is the artifact's highest-value
+            // contribution on an anti-forensics case.
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: W-SIDECAR suppressed {sidecarDropped:N0} record(s) whose file name ends -wal/-shm/" +
+                "-journal (SQLite's own write-staging-file naming — the write, not the document). " +
+                $"W-PATHLESS-ATTR suppressed {pathlessAttrDropped:N0} operation(s) that had NO resolved " +
+                "path AND whose change_types recorded none of FileDelete/FileCreate/RenameOldName/" +
+                "RenameNewName/DataOverwrite/DataExtend/DataTruncation/SecurityChange/StreamChange/" +
+                "EncryptionChange — pure attribute, hard-link, EA or index churn on a record whose file is " +
+                "already gone. A pathless operation that DOES record one of those ops is NEVER dropped by " +
+                "this rule, on any run: it is this artifact's only surviving trace of a deletion/rename/" +
+                "overwrite after the MFT record describing it was reused, which is the highest-value thing " +
+                "this walk contributes on an anti-forensics case. " +
+                $"W-NCI suppressed {nciDropped:N0} operation(s) carrying FILE_ATTRIBUTE_NOT_CONTENT_INDEXED " +
+                "in their own $STANDARD_INFORMATION — an OBJECT property, inherited from the folder's " +
+                "\"don't index\" setting, not a name denylist" +
+                (filterServicing
+                    ? "."
+                    : " — SKIPPED this run: --keep-servicing-artifacts is set, so all three counts above " +
+                      "are 0 by opt-out, not because nothing matched.") +
+                " Re-run with --keep-servicing-artifacts to report them.");
 
             // §7.2: the roots walked are listed verbatim, always.
             context.Footprint.Record(FootprintKind.Other, moduleId, scope.Describe(Sub, facts.Count));
@@ -522,6 +561,50 @@ internal static class UsnJrnlCollector
         }
 
         return operations;
+    }
+
+    /// <summary>The reason bits that record a create/delete/rename/overwrite/truncate/security/
+    /// stream/encryption operation — the ones W-PATHLESS-ATTR must NEVER drop, because a pathless
+    /// operation carrying one of these is this artifact's only surviving trace of the act once the
+    /// MFT record describing it has been reused (docs/ANALYSIS-WINDOWS-NOISE.md §3).</summary>
+    private const uint OperationSignalReasons = (uint)(
+        UsnReason.FileDelete | UsnReason.FileCreate | UsnReason.RenameOldName | UsnReason.RenameNewName |
+        UsnReason.DataOverwrite | UsnReason.DataExtend | UsnReason.DataTruncation |
+        UsnReason.SecurityChange | UsnReason.StreamChange | UsnReason.EncryptionChange);
+
+    /// <summary>Applies W-PATHLESS-ATTR and W-NCI (docs/ANALYSIS-WINDOWS-NOISE.md §2) to consolidated
+    /// operations, in that order, so each row is counted under the first rule that matches it — the
+    /// same marginal-count discipline the measured analysis used. Both are a no-op when
+    /// <paramref name="filterServicing"/> is false (the <c>--keep-servicing-artifacts</c> opt-out).</summary>
+    internal static (IReadOnlyList<UsnOperation> Kept, int PathlessAttrDropped, int NciDropped) FilterOperations(
+        IReadOnlyList<UsnOperation> operations, bool filterServicing)
+    {
+        if (!filterServicing)
+            return (operations, 0, 0);
+
+        var kept = new List<UsnOperation>(operations.Count);
+        var pathlessAttrDropped = 0;
+        var nciDropped = 0;
+        foreach (var op in operations)
+        {
+            // W-PATHLESS-ATTR: no resolved path AND the union reason mask carries none of the
+            // create/delete/rename/overwrite/truncate/security/stream/encryption bits — pure
+            // attribute, hard-link, EA or index churn on a record whose file is already gone.
+            if (op.Path is null && (op.ReasonMask & OperationSignalReasons) == 0)
+            {
+                pathlessAttrDropped++;
+                continue;
+            }
+            // W-NCI: FILE_ATTRIBUTE_NOT_CONTENT_INDEXED in the object's own $STANDARD_INFORMATION,
+            // inherited from its folder's "don't index" setting — an OBJECT property.
+            if (((FileAttributes)op.FileAttributes).HasFlag(FileAttributes.NotContentIndexed))
+            {
+                nciDropped++;
+                continue;
+            }
+            kept.Add(op);
+        }
+        return (kept, pathlessAttrDropped, nciDropped);
     }
 
     /// <summary>A folder that took <see cref="BurstMinFiles"/>+ changes inside one

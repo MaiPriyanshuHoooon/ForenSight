@@ -110,6 +110,12 @@ internal static class MftTimelineCollector
         // with --keep-servicing-artifacts. See ServicingArtifactFilter.
         var tally = new ServicingArtifactFilter.Tally();
         var filterServicing = !context.KeepServicingArtifactsOptIn;
+        // docs/ANALYSIS-WINDOWS-NOISE.md §2: three more MEASURED rules, on top of everything above —
+        // W-SIDECAR (name-only, checked alongside the existing name rules), W-VSCODE and W-VENDORROOT
+        // (both path-based, checked once a path is resolved). Same opt-out, counted even when zero.
+        var sidecarDropped = 0;
+        var vsCodeDropped = 0;
+        var vendorRootDropped = 0;
         // Gateway #24 §7: the walk still parses every FILE record — a parent chain cannot be resolved
         // without the table — but only records resolving INSIDE the declared scope become facts.
         var scope = NtfsCollectionScope.For(context, RawVolume.DriveLetter(context.TargetPath) is { } d ? d + ":\\" : null);
@@ -119,8 +125,14 @@ internal static class MftTimelineCollector
             if (facts.Count >= FactCap)
                 break;
 
-            if (tally.ShouldSuppress(FileNameOf(record), filterServicing))
+            var fileName = FileNameOf(record);
+            if (tally.ShouldSuppress(fileName, filterServicing))
                 continue;
+            if (filterServicing && MetadataNoiseRules.IsSidecarFile(fileName))
+            {
+                sidecarDropped++;
+                continue;
+            }
 
             // Per-record isolation — doubly important here (§4.3): a full walk touches orders of
             // magnitude more records than the bounded phase-1a/1b artifacts, so one hostile
@@ -135,8 +147,18 @@ internal static class MftTimelineCollector
                         continue;
                     // Second half of the name/extension rules, asked only now: an asset extension is
                     // application payload or a user's own file depending on the resolved path.
-                    if (tally.ShouldSuppressAsset(FileNameOf(record), fact.Fields["path"], filterServicing))
+                    if (tally.ShouldSuppressAsset(fileName, fact.Fields["path"], filterServicing))
                         continue;
+                    if (filterServicing && MetadataNoiseRules.IsVsCodeExtensionPath(fact.Fields["path"]))
+                    {
+                        vsCodeDropped++;
+                        continue;
+                    }
+                    if (filterServicing && MetadataNoiseRules.IsUnderVendorPayloadRoot(fact.Fields["path"]))
+                    {
+                        vendorRootDropped++;
+                        continue;
+                    }
                     if (fact.Fields["path"] is null)
                         unresolvedPaths++;
                     facts.Add(fact);
@@ -157,6 +179,24 @@ internal static class MftTimelineCollector
         var servicingDisclosure = tally.Describe(Sub, facts.Count);
         if (servicingDisclosure is not null)
             context.Footprint.Record(FootprintKind.Other, moduleId, servicingDisclosure);
+
+        // docs/ANALYSIS-WINDOWS-NOISE.md §2 — disclosed EVERY run, counts included even when zero
+        // (CLAUDE.md §2a: a rule that removes nothing must still be visible as having run).
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: W-SIDECAR suppressed {sidecarDropped:N0} record(s) whose file name ends -wal/-shm/" +
+            "-journal (SQLite's own write-staging-file naming — the write, not the document). " +
+            $"W-VSCODE suppressed {vsCodeDropped:N0} record(s) under a \\.vscode\\extensions\\ path (the " +
+            "VS Code marketplace's own <publisher>.<id>-<semver> install directory convention; VS Code " +
+            "installs extensions under the user profile, not AppData, so the installed-application-asset " +
+            $"rule above never reaches it). W-VENDORROOT suppressed {vendorRootDropped:N0} record(s) whose " +
+            "path's first component is Program Files, Program Files (x86) or ProgramData — Windows' own " +
+            "reserved vendor-payload roots. All three describe what the object IS or WHERE THE OS ITSELF " +
+            "PUTS IT, never a name denylist" +
+            (filterServicing
+                ? "."
+                : " — SKIPPED this run: --keep-servicing-artifacts is set, so all three counts above are 0 " +
+                  "by opt-out, not because nothing matched.") +
+            " Re-run with --keep-servicing-artifacts to report them.");
 
         // §7.2: the roots walked are listed verbatim, always — a summarised scope is indistinguishable
         // from a hidden denylist.

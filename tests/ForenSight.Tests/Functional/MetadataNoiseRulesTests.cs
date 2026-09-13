@@ -240,4 +240,56 @@ public sealed class MetadataNoiseRulesTests
     [InlineData("bin")]
     public void Registry_hives_and_ordinary_short_words_are_never_treated_as_a_bare_language_code(string name) =>
         Assert.False(MetadataNoiseRules.IsMachineGeneratedName(name), name);
+
+    // ---- docs/ANALYSIS-WINDOWS-NOISE.md §2: W-SIDECAR, W-VSCODE, W-VENDORROOT ----
+
+    [Theory]
+    [InlineData("History-wal")]
+    [InlineData("History-shm")]
+    [InlineData("NTUSER.DAT-journal")]
+    [InlineData("cookies.sqlite-WAL")] // case-insensitive
+    public void W_sidecar_suffixes_are_suppressed_on_name_alone(string name) =>
+        Assert.True(MetadataNoiseRules.IsSidecarFile(name), name);
+
+    [Theory]
+    [InlineData("History")]          // the main SQLite file itself is evidence, not the sidecar
+    [InlineData("wal.txt")]          // -wal is not a SUFFIX here
+    [InlineData("journal_entry.docx")]
+    [InlineData("notes.md")]
+    public void Files_that_merely_contain_the_sidecar_word_are_never_suppressed(string name) =>
+        Assert.False(MetadataNoiseRules.IsSidecarFile(name), name);
+
+    [Theory]
+    [InlineData(@"Users\suspect\.vscode\extensions\ms-python.python-2024.1.0\extension.js")]
+    [InlineData(@"Users\suspect\.VSCode\Extensions\publisher.id-1.0.0\readme.md")] // case-insensitive
+    public void W_vscode_extension_paths_are_suppressed(string path) =>
+        Assert.True(MetadataNoiseRules.IsVsCodeExtensionPath(path), path);
+
+    [Theory]
+    [InlineData(@"Users\suspect\.vscode\settings.json")] // user's own editor settings, not an extension
+    [InlineData(@"Users\suspect\Documents\extensions\notes.txt")] // "extensions" alone proves nothing
+    public void Paths_outside_the_vscode_extensions_tree_survive(string path) =>
+        Assert.False(MetadataNoiseRules.IsVsCodeExtensionPath(path));
+
+    [Fact]
+    public void An_unresolved_vscode_path_is_never_suppressed() =>
+        Assert.False(MetadataNoiseRules.IsVsCodeExtensionPath(null));
+
+    [Theory]
+    [InlineData(@"Program Files\Vendor\App\app.exe")]
+    [InlineData(@"Program Files (x86)\Vendor\App\app.dll")]
+    [InlineData(@"ProgramData\Vendor\config.ini")]
+    public void W_vendorroot_paths_are_suppressed(string path) =>
+        Assert.True(MetadataNoiseRules.IsUnderVendorPayloadRoot(path), path);
+
+    [Theory]
+    [InlineData(@"Users\suspect\Desktop\Program Files\note.txt")] // vendor root name, wrong POSITION
+    [InlineData(@"Windows\Temp\Installer\config.xml")]            // \Windows is deliberately NOT here
+    [InlineData(@"Users\suspect\Documents\ledger.xlsx")]
+    public void Vendor_root_name_elsewhere_in_the_path_is_never_suppressed(string path) =>
+        Assert.False(MetadataNoiseRules.IsUnderVendorPayloadRoot(path));
+
+    [Fact]
+    public void An_unresolved_vendor_root_path_is_never_suppressed() =>
+        Assert.False(MetadataNoiseRules.IsUnderVendorPayloadRoot(null));
 }
