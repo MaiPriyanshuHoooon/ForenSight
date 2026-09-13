@@ -551,6 +551,77 @@ public sealed class LinuxArtifactsTests
         Assert.Equal("10.0.0.5:22222", remote);
     }
 
+    // D-J2: preauth/publickey-only failures that never write a "Failed password for" line at all.
+    [Theory]
+    [InlineData("Invalid user backdoor from 172.16.247.1 port 51000", "login_failure", "backdoor", "172.16.247.1:51000")]
+    [InlineData("Connection closed by invalid user backdoor 172.16.247.1 port 51000 [preauth]", "login_failure", "backdoor", "172.16.247.1:51000")]
+    [InlineData("Connection closed by authenticating user priyanshu 172.16.247.1 port 51000 [preauth]", "login_failure", "priyanshu", "172.16.247.1:51000")]
+    public void ClassifyAuthMessage_recognizes_preauth_failure_shapes(string message, string expectedEvent, string expectedUser, string expectedRemote)
+    {
+        var (eventType, user, remote, _) = LinuxAuthCollector.ClassifyAuthMessage(message);
+
+        Assert.Equal(expectedEvent, eventType);
+        Assert.Equal(expectedUser, user);
+        Assert.Equal(expectedRemote, remote);
+    }
+
+    // D-J2: "su: (to X) Y on Z" -- Y switched to X on tty/pts Z.
+    [Fact]
+    public void ClassifyAuthMessage_recognizes_su_switch()
+    {
+        var (eventType, user, _, detail) = LinuxAuthCollector.ClassifyAuthMessage("su: (to evidence2) root on none");
+
+        Assert.Equal("su", eventType);
+        Assert.Equal("root", user);
+        Assert.Equal("to evidence2 on none", detail);
+    }
+
+    // D-J1: sudo wraps a long command across several journal entries sharing one pid, each
+    // continuation prefixed "[...] " -- joined into the head before classification.
+    [Fact]
+    public void JoinSudoContinuationLines_merges_continuation_into_head_by_shared_pid()
+    {
+        JournaldParser.JournalEntry Entry(string message, string pid) => new(
+            0, 0, 0, "boot",
+            new Dictionary<string, string> { ["MESSAGE"] = message, ["_PID"] = pid }, 0);
+
+        var entries = new List<JournaldCollector.SourcedEntry>
+        {
+            new("/journal", Entry("priyanshu : TTY=pts/0 ; PWD=/home/priyanshu ; USER=root ; COMMAND=/usr/bin/apt", "5001")),
+            new("/journal", Entry("[...] install a-very-long-package-name-that-wrapped", "5001")),
+        };
+
+        var joinedList = LinuxAuthCollector.JoinSudoContinuationLines(entries, out var joined);
+
+        Assert.Equal(1, joined);
+        var merged = Assert.Single(joinedList);
+        // syslog_maxlen wraps at a fixed byte length, mid-word -- the continuation is concatenated
+        // verbatim, with no space re-inserted at the split point.
+        Assert.Equal(
+            "priyanshu : TTY=pts/0 ; PWD=/home/priyanshu ; USER=root ; COMMAND=/usr/bin/aptinstall a-very-long-package-name-that-wrapped",
+            merged.Entry.Fields["MESSAGE"]);
+    }
+
+    // D-J1 counterpart: a continuation-shaped line from a DIFFERENT pid must not be joined.
+    [Fact]
+    public void JoinSudoContinuationLines_does_not_join_a_different_pids_line()
+    {
+        JournaldParser.JournalEntry Entry(string message, string pid) => new(
+            0, 0, 0, "boot",
+            new Dictionary<string, string> { ["MESSAGE"] = message, ["_PID"] = pid }, 0);
+
+        var entries = new List<JournaldCollector.SourcedEntry>
+        {
+            new("/journal", Entry("priyanshu : TTY=pts/0 ; PWD=/home/priyanshu ; USER=root ; COMMAND=/usr/bin/apt", "5001")),
+            new("/journal", Entry("[...] unrelated continuation from another session", "9999")),
+        };
+
+        var joinedList = LinuxAuthCollector.JoinSudoContinuationLines(entries, out var joined);
+
+        Assert.Equal(0, joined);
+        Assert.Equal(2, joinedList.Count);
+    }
+
     // ---- Runtime OS gate (needs no real Linux host) -------------------------------------------------
 
     [Fact]
