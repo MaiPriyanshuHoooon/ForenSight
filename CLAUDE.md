@@ -113,6 +113,37 @@ move on; do not modify for the sake of it.
 - **Targeted scanning hits** — YARA, regex and PII hits **inside user files and non-system
   directories**.
 
+### 1a. The relevance test is DIRECT USER INTERACTION, not merely a user-controlled path (2026-09-13)
+
+**A path under `/Users`, `/home` or `~` is necessary but NOT sufficient.** The question every row must
+answer is narrower than "could a suspect have written here":
+
+> **Does this record an act a PERSON performed?** — opening, editing, saving, creating, deleting,
+> downloading, renaming, moving, running, printing, sharing, plugging in, logging in.
+
+Background machinery operating *on* a user's data is still machinery, and it is noise even when every
+byte of its path sits inside a home directory:
+
+- **cloud-sync daemons** reading and rewriting a library's internal databases and staging areas
+- **indexers, thumbnail and preview generators, media/photo analysis**
+- **automatic backup, versioning and snapshot churn**
+- **atomic-write staging, lock files, WAL/SHM/journal sidecars** — the write, not the document
+- **application auto-update, licence checks and telemetry** writing under a user profile
+
+**The heuristic, and it is a good one:** *if the person had been asleep, would this row still exist?*
+If yes, it is machinery, not interaction — exclude it regardless of where it sits.
+
+The worked example this rule came from: on a real sweep, `Users/x/Downloads/Screenshot 2026-09-11 at
+8.57.53 PM.png` and `Users/x/Pictures/Photos Library.photoslibrary/resources/cpl/cloudsync.noindex/…`
+share a home directory. The first is a person pressing a key. The second is `cloudphotod` talking to a
+database. Only the first is evidence, and a path rule alone cannot tell them apart.
+
+**The one exception, and it must be checked before excluding:** where a background record is the ONLY
+surviving evidence that a user object existed — a sync log naming a file since deleted, a backup
+catalogue entry for a wiped volume — it IS evidence, because the act it attests to is the user's even
+though the writer was a daemon. Exclude the daemon's *bookkeeping*, never a daemon's record that names
+a user object nothing else in the scan accounts for.
+
 ### 2. EXCLUDE — system operational noise (DO NOT PARSE)
 
 System-created operational files carry no direct triage value on-scene. Modules must actively skip:
