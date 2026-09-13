@@ -253,6 +253,13 @@ internal static class LinuxAuditCollector
         foreach (var group in RegroupSessionEvents(separated))
             facts.Add(ToConsolidatedFact(moduleId, group, path));
 
+        // Third pass: L-AUD-SESSION's instances are the unit sudo/pkexec elevation counts and cron/
+        // denial aggregation both build on, so all three run over the instance-level fact list, in
+        // this order (elevation counts need the still-unaggregated per-run cron/login facts).
+        facts = ComputeElevations(facts);
+        facts = AggregateCronSessions(facts, moduleId);
+        facts = AggregateDenialShapes(facts, moduleId);
+
         return facts;
     }
 
@@ -341,13 +348,22 @@ internal static class LinuxAuditCollector
         return groups;
     }
 
-    /// <summary>Audit types that are steps of ONE login, and of one logout. Listed rather than
-    /// pattern-matched on the "USER_" prefix: USER_AVC and USER_ERR are not session lifecycle.</summary>
-    private static readonly Dictionary<string, string> SessionPhase = new(StringComparer.Ordinal)
+    /// <summary>L-AUD-SESSION: audit types that are STEPS of a PAM session/elevation lifecycle, from
+    /// the initial USER_LOGIN probe through the kernel's auid/ses assignment (LOGIN/SYSCALL/
+    /// PROCTITLE) to the terminating USER_END/CRED_DISP/USER_LOGOUT. A group whose types are ALL in
+    /// this set is a candidate for the open/close instance model below; USER_AVC and USER_ERR are
+    /// deliberately absent -- they are not session lifecycle.</summary>
+    private static readonly HashSet<string> SessionLifecycleTypes = new(StringComparer.Ordinal)
     {
-        ["USER_ACCT"] = "login", ["CRED_ACQ"] = "login", ["USER_START"] = "login",
-        ["LOGIN"] = "login", ["USER_LOGIN"] = "login", ["USER_AUTH"] = "login",
-        ["USER_END"] = "logout", ["CRED_DISP"] = "logout", ["USER_LOGOUT"] = "logout",
+        "USER_LOGIN", "USER_AUTH", "USER_ACCT", "CRED_ACQ", "CRED_REFR", "USER_START",
+        "LOGIN", "SYSCALL", "PROCTITLE", "USER_END", "CRED_DISP", "USER_LOGOUT",
+    };
+
+    /// <summary>The records that CLOSE a session/elevation instance -- a later record for the same
+    /// (ses, exe) key after one of these is a NEW instance, never a continuation.</summary>
+    private static readonly HashSet<string> SessionCloseTypes = new(StringComparer.Ordinal)
+    {
+        "USER_END", "CRED_DISP", "USER_LOGOUT",
     };
 
     /// <summary>Unset auid/ses. auditd writes the u32 sentinel, and thousands of unrelated records
@@ -358,94 +374,254 @@ internal static class LinuxAuditCollector
     /// the sentinel) is rendered, instead of the raw u32 that reads as a real id.</summary>
     private const string NotYetAssigned = "not yet assigned";
 
-    /// <summary>auditd assigns the real session id only once PAM opens it (USER_START) — everything
-    /// BEFORE that in a login carries the unset ses sentinel by construction, on every login,
-    /// always (traced end-to-end on a real host: USER_LOGIN/USER_ACCT/CRED_ACQ,LOGIN,SYSCALL,
-    /// PROCTITLE all precede USER_START's real ses). Keying on (phase, pid, ses) therefore can
-    /// never join a login's own steps together — measured worst-case real-login span is 6.16s,
-    /// while a pid reused for a LATER, unrelated login is separated by orders of magnitude more
-    /// (measured minimum ~27,947s on the same host) — so a 30s chained gap joins every step of one
-    /// login and cannot fuse two distinct ones, even under fast pid recycling.</summary>
-    private const double LoginChainGapSeconds = 30;
-
-    private static IEnumerable<List<AuditRecord>> RegroupSessionEvents(IEnumerable<List<AuditRecord>> events)
+    /// <summary>First non-empty value for a field across a set of records, in order. Shared by
+    /// <see cref="ToConsolidatedFact"/> and <see cref="RegroupSessionEvents"/> so both read auditd's
+    /// "no value" placeholders identically.</summary>
+    private static string? PickField(IReadOnlyList<AuditRecord> records, string name)
     {
-        var pending = new Dictionary<string, List<AuditRecord>>(StringComparer.Ordinal);
-        var order = new List<string>();
-        var passthrough = new List<(int Index, List<AuditRecord> Group)>();
-        var emitted = new List<(int Index, List<AuditRecord> Group)>();
-        var loginChainByPid = new Dictionary<string, List<(int Index, AuditRecord Record)>>(StringComparer.Ordinal);
+        foreach (var r in records)
+            if (r.Fields.TryGetValue(name, out var v) && !string.IsNullOrEmpty(v) && v != "?" && v != "(null)")
+                return v;
+        return null;
+    }
+
+    /// <summary>D-A4: the first NON-SENTINEL value for a field across a set of records, falling back
+    /// to the sentinel only when every sibling carries it.</summary>
+    private static string? PickFieldPreferNonSentinel(IReadOnlyList<AuditRecord> records, string name)
+    {
+        string? sentinel = null;
+        foreach (var r in records)
+            if (r.Fields.TryGetValue(name, out var v) && !string.IsNullOrEmpty(v) && v != "?" && v != "(null)")
+            {
+                if (v != UnsetId) return v;
+                sentinel ??= v;
+            }
+        return sentinel;
+    }
+
+    /// <summary>
+    /// L-AUD-SESSION (subsumes D-A2): one PAM session or elevation is ONE row, open at its first
+    /// record and closed at USER_END/CRED_DISP/USER_LOGOUT. Grouped on the auditd-assigned SESSION ID
+    /// (real, never the sentinel) plus the actor executable -- ses is a small per-boot counter auditd
+    /// reuses, so a LATER record for the same (ses, exe) key after a close is a NEW instance, never a
+    /// continuation of one already closed. A sudo/pkexec elevation runs INSIDE the login's own ses but
+    /// under a DIFFERENT exe, so it opens its OWN instance under this same model rather than folding
+    /// into the login it belongs to -- <see cref="ComputeElevations"/> correlates the two afterward.
+    ///
+    /// Every step BEFORE PAM/the kernel assigns the real ses (USER_LOGIN/USER_AUTH/USER_ACCT/CRED_ACQ)
+    /// still carries the sentinel by construction. Those are held pending on the ACTOR's pid and
+    /// absorbed into the instance the moment a real-ses record for that SAME pid opens one -- the
+    /// existing pid-chain mechanism, now feeding an instance rather than emitting its own row. A pid
+    /// whose pending chain never resolves into a real session (a genuine failed login/auth attempt
+    /// that never reaches USER_START) is flushed as its OWN standalone row instead, the moment that
+    /// pid does anything else, or at the end of the file, whichever comes first -- never silently lost.
+    /// </summary>
+    private static IEnumerable<List<AuditRecord>> RegroupSessionEvents(IEnumerable<List<AuditRecord>> groups)
+    {
+        var openInstances = new Dictionary<(string Ses, string Exe), List<AuditRecord>>();
+        var pendingByPid = new Dictionary<string, (int FirstIndex, List<AuditRecord> Records)>(StringComparer.Ordinal);
+        var result = new List<(int Index, List<AuditRecord> Group)>();
         var index = 0;
 
-        foreach (var group in events)
+        foreach (var group in groups)
         {
-            var phase = group.Count == 1 ? SessionPhase.GetValueOrDefault(group[0].Type) : null;
-            var pid = group[0].Fields.GetValueOrDefault("pid");
-            var ses = group[0].Fields.GetValueOrDefault("ses");
+            var i = index++;
+            var types = new HashSet<string>(group.Select(r => r.Type), StringComparer.Ordinal);
+            var isLifecycleShape = types.Count > 0 && types.All(SessionLifecycleTypes.Contains);
+            var pid = PickField(group, "pid");
+            var hasRealPid = !string.IsNullOrEmpty(pid) && pid != UnsetId;
 
-            // Every login-phase record for a real pid is chained by time gap, REGARDLESS of its own
-            // ses value — USER_START carries the real ses while USER_LOGIN/USER_ACCT/CRED_ACQ
-            // earlier in the SAME login still carry the sentinel, and all of them are one login.
-            // The old (phase, pid, ses) key stays in place for LOGOUT (ses is real from the first
-            // logout record) and for every other phase; only login is relaxed here.
-            if (phase == "login" && !string.IsNullOrEmpty(pid) && pid != UnsetId)
+            if (isLifecycleShape)
             {
-                if (!loginChainByPid.TryGetValue(pid, out var chain))
-                    loginChainByPid[pid] = chain = new List<(int, AuditRecord)>();
-                chain.Add((index++, group[0]));
-                continue;
+                var ses = PickFieldPreferNonSentinel(group, "ses");
+                if (!string.IsNullOrEmpty(ses) && ses != UnsetId)
+                {
+                    // A real session id opens or continues an instance. First absorb anything
+                    // pending on the SAME pid -- the sentinel-ses steps of this exact login/elevation.
+                    var records = new List<AuditRecord>();
+                    var firstIndex = i;
+                    if (hasRealPid && pendingByPid.Remove(pid!, out var pend))
+                    {
+                        records.AddRange(pend.Records);
+                        // The pending chain started earlier in the log; the instance's position is
+                        // where IT began, not where the real-ses record that opened it landed.
+                        firstIndex = pend.FirstIndex;
+                    }
+                    records.AddRange(group);
+
+                    var exe = PickField(records, "exe") ?? "";
+                    var key = (ses, exe);
+                    if (openInstances.TryGetValue(key, out var bucket))
+                        bucket.AddRange(records);
+                    else
+                    {
+                        openInstances[key] = records;
+                        result.Add((firstIndex, records));
+                    }
+                    if (types.Overlaps(SessionCloseTypes))
+                        openInstances.Remove(key);
+                    continue;
+                }
+
+                if (hasRealPid)
+                {
+                    // Pre-session sentinel step: held pending until a real-ses record for this SAME
+                    // pid opens an instance (absorbed above), or until it is flushed below.
+                    if (pendingByPid.TryGetValue(pid!, out var existing))
+                        existing.Records.AddRange(group);
+                    else
+                        pendingByPid[pid!] = (i, new List<AuditRecord>(group));
+                    continue;
+                }
             }
 
-            // Only single-record session steps are regrouped, and only when the process AND session
-            // are both real: one pid in one session IS one login attempt.
-            if (phase is null || string.IsNullOrEmpty(pid) || string.IsNullOrEmpty(ses)
-                || ses == UnsetId || pid == UnsetId)
-            {
-                passthrough.Add((index++, group));
-                continue;
-            }
-
-            var key = $"{phase}|{pid}|{ses}";
-            if (!pending.TryGetValue(key, out var bucket))
-            {
-                pending[key] = bucket = new List<AuditRecord>();
-                order.Add(key);
-                emitted.Add((index++, bucket));
-            }
-            bucket.Add(group[0]);
+            // Not part of the session-lifecycle shape (or lifecycle-shaped with no pid at all):
+            // standalone. It also interrupts any pending chain on the same pid -- a pid reused for
+            // something unrelated proves that chain will never resolve into a real session, so it is
+            // flushed now, at its own original position, rather than left to wait forever.
+            if (hasRealPid && pendingByPid.Remove(pid!, out var stale))
+                result.Add((stale.FirstIndex, stale.Records));
+            result.Add((i, group));
         }
 
-        // Chain each pid's login-phase records: consecutive records join while the gap to the NEXT
-        // one is <=30s, so a pid reused hours or days later for an unrelated login starts a fresh
-        // group instead of fusing into the first (see LoginChainGapSeconds for the measured margin).
-        var chained = new List<(int Index, List<AuditRecord> Group)>();
-        foreach (var (_, records) in loginChainByPid)
-        {
-            List<AuditRecord>? current = null;
-            DateTimeOffset? lastTs = null;
-            foreach (var (idx, rec) in records)
-            {
-                var ts = ParseTimestamp(rec.Timestamp);
-                // A missing timestamp on either side cannot be proven within the gap, so it starts
-                // its own group rather than risk fusing two unrelated logins silently.
-                if (current is not null && lastTs is not null && ts is not null
-                    && (ts.Value - lastTs.Value).TotalSeconds <= LoginChainGapSeconds)
-                {
-                    current.Add(rec);
-                }
-                else
-                {
-                    current = new List<AuditRecord> { rec };
-                    chained.Add((idx, current));
-                }
-                if (ts is not null)
-                    lastTs = ts;
-            }
-        }
-        emitted.AddRange(chained);
+        // End of file: anything still pending never resolved into a real session -- a genuine failed
+        // login/auth attempt that never reached USER_START -- reported as its own row, not dropped.
+        foreach (var pend in pendingByPid.Values)
+            result.Add((pend.FirstIndex, pend.Records));
 
-        // Restore log order across both kinds.
-        return passthrough.Concat(emitted).OrderBy(x => x.Index).Select(x => x.Group);
+        return result.OrderBy(x => x.Index).Select(x => x.Group);
+    }
+
+    /// <summary>Executables that mean "an elevation", not a login -- sudo (both the classic and
+    /// sudo-rs `/usr/lib/cargo/bin/sudo` paths) and pkexec.</summary>
+    private static bool IsElevationExecutable(string? exe) =>
+        exe is not null && (exe.Contains("/sudo", StringComparison.Ordinal) || exe.EndsWith("/pkexec", StringComparison.Ordinal));
+
+    /// <summary>
+    /// §4B: stamps `elevations` on a session instance -- the count of sudo/pkexec instances sharing
+    /// its session id, correlated AFTER L-AUD-SESSION has built the instances (an elevation runs
+    /// inside the login's ses under a different exe, per <see cref="RegroupSessionEvents"/>) and
+    /// BEFORE cron/denial aggregation collapses the per-run rows this needs to see individually.
+    /// </summary>
+    internal static List<Fact> ComputeElevations(List<Fact> facts)
+    {
+        var elevationCountBySes = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var f in facts)
+        {
+            var ses = f.Fields.GetValueOrDefault("session_id");
+            if (!string.IsNullOrEmpty(ses) && ses != NotYetAssigned && IsElevationExecutable(f.Fields.GetValueOrDefault("executable")))
+                elevationCountBySes[ses] = elevationCountBySes.GetValueOrDefault(ses) + 1;
+        }
+        if (elevationCountBySes.Count == 0)
+            return facts;
+
+        return facts.Select(f =>
+        {
+            var ses = f.Fields.GetValueOrDefault("session_id");
+            // An elevation never carries its own sibling count as if it were the login it ran inside.
+            if (string.IsNullOrEmpty(ses) || ses == NotYetAssigned
+                || IsElevationExecutable(f.Fields.GetValueOrDefault("executable"))
+                || !elevationCountBySes.TryGetValue(ses, out var count))
+                return f;
+            var fields = new Dictionary<string, string?>(f.Fields, StringComparer.Ordinal) { ["elevations"] = count.ToString() };
+            return f with { Fields = fields };
+        }).ToList();
+    }
+
+    /// <summary>Executables that are the cron daemon opening a job's PAM session.</summary>
+    private static bool IsCronExecutable(string? exe) =>
+        exe is not null && (exe.EndsWith("/cron", StringComparison.Ordinal) || exe.EndsWith("/crond", StringComparison.Ordinal));
+
+    /// <summary>
+    /// L-AUD-CRON: §2c -- cron opens a fresh PAM session (its own L-AUD-SESSION instance) for every
+    /// job run, and auditd's own record carries no command (that lives in the System Journal CRON
+    /// line and the job definition in Persistence/cron). This artifact only attests THAT cron opened
+    /// a session for an account, so the intelligence here is the CADENCE, not the individual run --
+    /// one row per account, keyed on the ACTOR (`acct`, the field auditd fills from the crontab
+    /// owner), never the WRITER (every row here is written by cron itself, uid 0). Every original
+    /// raw_line survives, concatenated, so the underlying per-run evidence is never lost.
+    /// </summary>
+    internal static List<Fact> AggregateCronSessions(List<Fact> facts, string moduleId)
+    {
+        var cronRuns = facts.Where(f => IsCronExecutable(f.Fields.GetValueOrDefault("executable"))).ToList();
+        if (cronRuns.Count == 0)
+            return facts;
+
+        var others = facts.Where(f => !IsCronExecutable(f.Fields.GetValueOrDefault("executable"))).ToList();
+        foreach (var group in cronRuns.GroupBy(f => f.Fields.GetValueOrDefault("user_account") ?? "(unresolved)"))
+        {
+            var times = group
+                .Select(f => ParseTimestamp(f.Fields.GetValueOrDefault("session_start") ?? f.Fields.GetValueOrDefault("timestamp_utc")))
+                .Where(t => t is not null).Select(t => t!.Value).OrderBy(t => t).ToList();
+
+            var gaps = new List<double>();
+            for (var i = 1; i < times.Count; i++)
+                gaps.Add((times[i] - times[i - 1]).TotalSeconds);
+            gaps.Sort();
+            double? median = gaps.Count == 0 ? null
+                : gaps.Count % 2 == 1 ? gaps[gaps.Count / 2]
+                : (gaps[gaps.Count / 2 - 1] + gaps[gaps.Count / 2]) / 2;
+
+            var runs = group.ToList();
+            others.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            {
+                ["event_type"] = "cron_session",
+                ["user_account"] = group.Key,
+                ["executable"] = runs[0].Fields.GetValueOrDefault("executable"),
+                ["run_count"] = runs.Count.ToString(),
+                ["first_run_utc"] = times.Count > 0 ? times[0].ToString("O") : null,
+                ["last_run_utc"] = times.Count > 0 ? times[^1].ToString("O") : null,
+                ["median_interval_seconds"] = median?.ToString("F0"),
+                ["record_count"] = runs.Sum(r => int.TryParse(r.Fields.GetValueOrDefault("record_count"), out var c) ? c : 1).ToString(),
+                ["raw_line"] = string.Join("\n", runs.Select(r => r.Fields.GetValueOrDefault("raw_line")).Where(l => !string.IsNullOrEmpty(l))),
+                ["source_file"] = runs[0].Fields.GetValueOrDefault("source_file"),
+            }));
+        }
+        return others;
+    }
+
+    /// <summary>Record types a denial/anomaly shape is built from.</summary>
+    private static readonly HashSet<string> DenialTypes = new(StringComparer.Ordinal) { "AVC", "USER_AVC", "SECCOMP", "TRUSTED_APP" };
+
+    /// <summary>
+    /// L-AUD-DENIAL: §2c -- one row per DISTINCT denial shape (record type, apparmor verdict,
+    /// operation, profile, denied object name, comm, mask, account) rather than one row per
+    /// occurrence. The profile names the confined OBJECT, `comm` the ACTOR, `name`/`file_path` the
+    /// object denied -- all auditd's own fields, never a hand-built denylist. Nothing is removed: a
+    /// denial of a user-launched process still stays, once, with its `count`/`first_seen_utc`/
+    /// `last_seen_utc` and every original raw_line concatenated.
+    /// </summary>
+    internal static List<Fact> AggregateDenialShapes(List<Fact> facts, string moduleId)
+    {
+        bool IsDenial(Fact f) => f.Fields.GetValueOrDefault("event_type") is string t && DenialTypes.Contains(t);
+        var denials = facts.Where(IsDenial).ToList();
+        if (denials.Count == 0)
+            return facts;
+
+        var others = facts.Where(f => !IsDenial(f)).ToList();
+        string ShapeKey(Fact f) => string.Join('', new[]
+        {
+            f.Fields.GetValueOrDefault("event_type"), f.Fields.GetValueOrDefault("apparmor_verdict"),
+            f.Fields.GetValueOrDefault("operation"), f.Fields.GetValueOrDefault("apparmor_profile"),
+            f.Fields.GetValueOrDefault("file_path"), f.Fields.GetValueOrDefault("process_name"),
+            f.Fields.GetValueOrDefault("denied_mask"), f.Fields.GetValueOrDefault("user_account"),
+        });
+
+        foreach (var group in denials.GroupBy(ShapeKey))
+        {
+            var members = group.OrderBy(f => f.Fields.GetValueOrDefault("timestamp_utc"), StringComparer.Ordinal).ToList();
+            var timestamps = members.Select(m => m.Fields.GetValueOrDefault("timestamp_utc")).Where(t => !string.IsNullOrEmpty(t)).ToList();
+            var fields = new Dictionary<string, string?>(members[0].Fields, StringComparer.Ordinal)
+            {
+                ["count"] = members.Count.ToString(),
+                ["first_seen_utc"] = timestamps.Count > 0 ? timestamps.Min(StringComparer.Ordinal) : null,
+                ["last_seen_utc"] = timestamps.Count > 0 ? timestamps.Max(StringComparer.Ordinal) : null,
+                ["record_count"] = members.Sum(m => int.TryParse(m.Fields.GetValueOrDefault("record_count"), out var c) ? c : 1).ToString(),
+                ["raw_line"] = string.Join("\n", members.Select(m => m.Fields.GetValueOrDefault("raw_line")).Where(l => !string.IsNullOrEmpty(l))),
+            };
+            others.Add(members[0] with { Fields = fields });
+        }
+        return others;
     }
 
     /// <summary>
@@ -510,15 +686,34 @@ internal static class LinuxAuditCollector
         var outcome = reachedSession ? "Success" : Outcome(Pick("res")) ?? Outcome(Pick("success"));
 
         var types = records.Select(r => r.Type).Distinct(StringComparer.Ordinal).ToList();
+        var exe = Pick("exe");
+
+        // §4B: for a MERGED session/elevation/cron instance (L-AUD-SESSION), session_start/
+        // session_end/duration are the row's own act boundary -- meaningless noise on a genuine
+        // single-record standalone (an AVC, a config change), so left null there.
+        string? sessionStart = null, sessionEnd = null;
+        double? durationSeconds = null;
+        if (records.Count > 1)
+        {
+            sessionStart = first.Timestamp;
+            sessionEnd = records[^1].Timestamp;
+            var startTs = ParseTimestamp(sessionStart);
+            var endTs = ParseTimestamp(sessionEnd);
+            if (startTs is not null && endTs is not null)
+                durationSeconds = (endTs.Value - startTs.Value).TotalSeconds;
+        }
 
         return new Fact(moduleId, Sub, FactClassification.SystemContextMetric, EventFields(
             timestamp: first.Timestamp,
             eventId: string.Join(", ", records.Select(r => r.EventId).Distinct(StringComparer.Ordinal)),
-            // What the event WAS, in one label. A regrouped login reads "login", not whichever of
-            // USER_ACCT/CRED_ACQ/USER_START happened to be logged first.
-            eventType: types.Count > 1 && SessionPhase.TryGetValue(types[0], out var phase) ? phase : types[0],
+            // What the event WAS, in one label. A regrouped instance reads what KIND of session it
+            // is -- login, elevation or cron run -- not whichever sub-record happened to be logged
+            // first.
+            eventType: types.Count > 1
+                ? (IsElevationExecutable(exe) ? "elevation" : IsCronExecutable(exe) ? "cron_session" : "login")
+                : types[0],
             account: account,
-            executable: Pick("exe"),
+            executable: exe,
             // PROCTITLE carries the full argv, hex-encoded and NUL-separated. Undecoded it is an
             // unreadable blob in its own row; decoded and merged here it is the command that ran.
             commandLine: DecodeProctitle(Pick("proctitle")),
@@ -536,7 +731,15 @@ internal static class LinuxAuditCollector
             recordTypes: string.Join(", ", types),
             recordCount: records.Count.ToString(),
             rawLine: string.Join("\n", records.Select(r => r.RawLine)),
-            sourceFile: path));
+            sourceFile: path,
+            sessionStart: sessionStart,
+            sessionEnd: sessionEnd,
+            durationSeconds: durationSeconds?.ToString("F0"),
+            // §4A decode, AVC/SECCOMP only (null elsewhere) -- L-AUD-DENIAL's shape key.
+            apparmorVerdict: Pick("apparmor"),
+            operation: Pick("operation"),
+            apparmorProfile: Pick("profile") ?? Pick("label"),
+            deniedMask: Pick("denied_mask") ?? Pick("mask")));
     }
 
     /// <summary>
@@ -560,7 +763,9 @@ internal static class LinuxAuditCollector
         string? workingDirectory = null, string? filePath = null, string? terminal = null, string? remoteAddr = null,
         string? auditKey = null, string? syscall = null, string? pid = null, string? loginUid = null,
         string? sessionId = null, string? recordTypes = null, string? recordCount = null,
-        string? rawLine = null, string? sourceFile = null) =>
+        string? rawLine = null, string? sourceFile = null, string? sessionStart = null, string? sessionEnd = null,
+        string? durationSeconds = null, string? apparmorVerdict = null, string? operation = null,
+        string? apparmorProfile = null, string? deniedMask = null) =>
         new()
         {
             ["event_id"] = eventId,
@@ -586,6 +791,18 @@ internal static class LinuxAuditCollector
             ["record_types"] = recordTypes,
             ["record_count"] = recordCount,
             ["source_file"] = sourceFile,
+            // §4B: only meaningful on a merged L-AUD-SESSION instance (null on a single-record
+            // standalone row). `elevations` is stamped afterward by ComputeElevations, once every
+            // instance in the file is known — declared here so every row carries the same column.
+            ["session_start"] = sessionStart,
+            ["session_end"] = sessionEnd,
+            ["duration_seconds"] = durationSeconds,
+            ["elevations"] = null,
+            // §4A decode -- AVC/SECCOMP only, L-AUD-DENIAL's shape key; null on every other row.
+            ["apparmor_verdict"] = apparmorVerdict,
+            ["operation"] = operation,
+            ["apparmor_profile"] = EncryptionScan.Sanitize(apparmorProfile),
+            ["denied_mask"] = deniedMask,
         };
 
     private static DateTimeOffset? ParseTimestamp(string? iso) =>

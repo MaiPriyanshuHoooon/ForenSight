@@ -754,6 +754,137 @@ public sealed class LinuxArtifactsLabTests
     }
 
     // ================================================================================================
+    // L-AUD-SESSION / L-AUD-CRON / L-AUD-DENIAL
+    // ================================================================================================
+
+    // L-AUD-SESSION: the pre-session sentinel steps, the kernel's real-ses assignment and the close
+    // all collapse into ONE row, with session_start/session_end/duration derived from the merge.
+    [Fact]
+    public void AuditParseLines_collapses_a_full_login_lifecycle_into_one_session_row()
+    {
+        var lines = new[]
+        {
+            "type=USER_LOGIN msg=audit(1000.100:1): pid=100 exe=\"/usr/sbin/sshd\" ses=4294967295 auid=4294967295 res=success terminal=sshd",
+            "type=USER_ACCT msg=audit(1000.200:2): pid=100 exe=\"/usr/sbin/sshd\" acct=\"priyanshu\" ses=4294967295 res=success",
+            "type=USER_START msg=audit(1000.300:3): pid=100 exe=\"/usr/sbin/sshd\" ses=113 auid=1000 res=success",
+            "type=USER_END msg=audit(1005.300:4): pid=100 exe=\"/usr/sbin/sshd\" ses=113 res=success",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        var f = Assert.Single(facts);
+        Assert.Equal("4", f.Fields["record_count"]);
+        Assert.Equal("Success", f.Fields["outcome"]);
+        Assert.Equal("113", f.Fields["session_id"]);
+        Assert.Equal("priyanshu", f.Fields["user_account"]);
+        Assert.StartsWith("1970-01-01T00:16:40.100", f.Fields["session_start"]);
+        Assert.StartsWith("1970-01-01T00:16:45.300", f.Fields["session_end"]);
+        Assert.Equal("5", f.Fields["duration_seconds"]);
+    }
+
+    // L-AUD-SESSION (subsumes D-A2): a genuine failed login that NEVER reaches USER_START is flushed
+    // at end-of-file as its own standalone row -- not lost, not fused into anything else.
+    [Fact]
+    public void AuditParseLines_flushes_an_unresolved_login_attempt_as_its_own_row_at_end_of_file()
+    {
+        var lines = new[]
+        {
+            "type=USER_AUTH msg=audit(2000.100:1): pid=300 exe=\"/usr/sbin/sshd\" ses=4294967295 res=failed terminal=sshd",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        var f = Assert.Single(facts);
+        Assert.Equal("Failed", f.Fields["outcome"]);
+        Assert.Null(f.Fields["session_start"]); // a single-record row carries no session boundary
+    }
+
+    // L-AUD-SESSION: ses is a small per-boot counter auditd reuses -- a CLOSED instance's key must
+    // open a NEW instance on reuse, never re-absorb into the one already closed.
+    [Fact]
+    public void AuditParseLines_treats_a_reused_ses_after_close_as_a_new_instance()
+    {
+        var lines = new[]
+        {
+            "type=USER_START msg=audit(3000.100:1): pid=100 exe=\"/usr/sbin/sshd\" ses=50 res=success",
+            "type=USER_END msg=audit(3001.100:2): pid=100 exe=\"/usr/sbin/sshd\" ses=50 res=success",
+            "type=USER_START msg=audit(3100.100:3): pid=200 exe=\"/usr/sbin/sshd\" ses=50 res=success",
+            "type=USER_END msg=audit(3101.100:4): pid=200 exe=\"/usr/sbin/sshd\" ses=50 res=success",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        Assert.Equal(2, facts.Count);
+        Assert.All(facts, f => Assert.Equal("2", f.Fields["record_count"]));
+    }
+
+    // §4B: a sudo elevation runs INSIDE the login's ses under a DIFFERENT exe -- its own instance,
+    // correlated onto the login row as `elevations`, never folded into the login itself.
+    [Fact]
+    public void AuditParseLines_correlates_a_sudo_elevation_onto_its_parent_session_as_elevations_count()
+    {
+        var lines = new[]
+        {
+            "type=USER_START msg=audit(4000.100:1): pid=100 exe=\"/usr/sbin/sshd\" ses=113 res=success",
+            "type=USER_ACCT msg=audit(4001.100:2): pid=200 exe=\"/usr/lib/cargo/bin/sudo\" ses=113 res=success",
+            "type=USER_START msg=audit(4001.200:3): pid=200 exe=\"/usr/lib/cargo/bin/sudo\" ses=113 res=success",
+            "type=USER_END msg=audit(4001.300:4): pid=200 exe=\"/usr/lib/cargo/bin/sudo\" ses=113 res=success",
+            "type=USER_END msg=audit(4010.100:5): pid=100 exe=\"/usr/sbin/sshd\" ses=113 res=success",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        Assert.Equal(2, facts.Count);
+        var login = Assert.Single(facts, f => f.Fields["executable"] == "/usr/sbin/sshd");
+        var elevation = Assert.Single(facts, f => f.Fields["executable"] == "/usr/lib/cargo/bin/sudo");
+        Assert.Equal("1", login.Fields["elevations"]);
+        Assert.Null(elevation.Fields["elevations"]);
+    }
+
+    // L-AUD-CRON: cron opens a fresh PAM session per job run and carries no command -- two runs for
+    // the SAME account collapse into one row with the cadence, never one row per run.
+    [Fact]
+    public void AuditParseLines_aggregates_cron_sessions_by_account_with_cadence()
+    {
+        var lines = new[]
+        {
+            "type=USER_ACCT msg=audit(2000.000:1): pid=500 exe=\"/usr/sbin/cron\" acct=\"root\" ses=4294967295 res=success",
+            "type=USER_START msg=audit(2000.200:2): pid=500 exe=\"/usr/sbin/cron\" ses=10 res=success",
+            "type=USER_END msg=audit(2000.900:3): pid=500 exe=\"/usr/sbin/cron\" ses=10 res=success",
+            "type=USER_ACCT msg=audit(2780.000:4): pid=501 exe=\"/usr/sbin/cron\" acct=\"root\" ses=4294967295 res=success",
+            "type=USER_START msg=audit(2780.200:5): pid=501 exe=\"/usr/sbin/cron\" ses=11 res=success",
+            "type=USER_END msg=audit(2780.900:6): pid=501 exe=\"/usr/sbin/cron\" ses=11 res=success",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        var f = Assert.Single(facts);
+        Assert.Equal("cron_session", f.Fields["event_type"]);
+        Assert.Equal("root", f.Fields["user_account"]);
+        Assert.Equal("2", f.Fields["run_count"]);
+        Assert.Equal("780", f.Fields["median_interval_seconds"]);
+    }
+
+    // L-AUD-DENIAL: two occurrences of the SAME denial shape collapse into one row with a count,
+    // never one row per occurrence.
+    [Fact]
+    public void AuditParseLines_aggregates_identical_denial_shapes_with_a_count()
+    {
+        var lines = new[]
+        {
+            "type=AVC msg=audit(3000.000:10): apparmor=\"DENIED\" operation=\"open\" profile=\"snap.foo\" name=\"/etc/shadow\" comm=\"snap-confine\" denied_mask=\"r\" pid=700",
+            "type=AVC msg=audit(3600.000:11): apparmor=\"DENIED\" operation=\"open\" profile=\"snap.foo\" name=\"/etc/shadow\" comm=\"snap-confine\" denied_mask=\"r\" pid=701",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        var f = Assert.Single(facts);
+        Assert.Equal("2", f.Fields["count"]);
+        Assert.Equal("DENIED", f.Fields["apparmor_verdict"]);
+        Assert.Equal("snap.foo", f.Fields["apparmor_profile"]);
+    }
+
+    // ================================================================================================
     // LinuxArtifactsLabModule — runtime OS gate + Lab-Mode gate
     // ================================================================================================
 
