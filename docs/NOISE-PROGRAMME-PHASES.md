@@ -41,6 +41,11 @@ and real-host verification.
 - [ ] **L-FINDING-5** YARA never ran on Linux — `Exec format error`, wrong-arch `sidecar/yara/yr`.
 - [ ] **L-FINDING-6** `Cookies (Metadata)` aborts on an out-of-range cookie expiry.
 
+### Windows defects found in the W1 sweep
+- [ ] **W-FINDING-1** the deleted-record footprint text is STALE and now FALSE. It says stamped rows are *"KEPT IN FULL … Nothing here is removed from facts.json"* — but §2a (operator decision 2026-09-13) removes noise from both outputs and `ScanRunner.DropSystemNoise` does exactly that. Measured: 338,049 deleted records found → 334,243 suppressed as servicing/framework noise → 3,806 collected → **2,850 stamped and then dropped** → ~947 in the report. The disclosure describes behaviour the code no longer has.
+- [ ] **W-FINDING-2** 2,829 of 3,806 deleted records (74%) carry NO resolved path because the parent record was reused; unlocated records are kept only when the NAME looks like a user document/script/archive. A file deleted from a folder that was itself later deleted falls straight through that test. This is a RECALL problem, not a noise one.
+- [ ] **W-FINDING-3** a module that collects zero facts disappears from the report sidebar entirely — "ran and found nothing" reads identically to "was never run". Raised by the operator on the W1 report.
+
 ---
 
 ## Phase W — Windows  (REAL laptop `LAPTOP-VBA4PEFR`, `172.20.10.3`, Win 11 26200, AMD64, 7.8 GB RAM)
@@ -79,6 +84,18 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
 - [x] **x64 RAM capture verified** and the "NOT yet verified on x64" caveat removed everywhere. `64c5352`
 - [x] **DumpIt acquirer removed** from the sidecar — ForenRam replaced it and it was already unreachable. `e84efc2`
 - [x] **CLI published as `forensight.exe`**, not `triage.exe` — the exe name is what lands in a target's Prefetch and EDR alerts. `bff5dfd`
+
+### Release gate — MUST hold before publishing any OS package
+Every defect this programme finds ships with a regression test that asserts **at the enforcement
+site**, so the build fails rather than the package shipping. Standing list, to re-verify per OS at
+packaging time:
+
+- [x] sidebar/module order is the registry's, not the CLI argument order — `ModuleOrderIsCanonicalTests`
+- [x] dpkg usr-merge lookup (the off-by-one that inverted the filter) — `DpkgFileOwnershipTests`
+- [x] the RAM mechanism string names BOTH architectures and cannot regress to one — `RamAcquisitionModuleTests`
+- [ ] the full module set actually appears in the report on each OS — a module with zero facts currently VANISHES from the sidebar, so "ran and found nothing" is indistinguishable from "was not run". Decide: emit a zero-fact placeholder island, or list the run module set in the report header.
+- [ ] every noise rule's disclosed count is non-zero on a real sweep of that OS
+- [ ] footprint disclosures match SHIPPED behaviour (see the stale deleted-record text, below)
 
 ### Cross-OS, once all three are done
 - [ ] Update `docs/MODULE-INTELLIGENCE-PASS.md` — mark Phase 3 (macOS) and the Linux/Windows §1a passes complete.
