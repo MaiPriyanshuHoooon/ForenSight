@@ -48,19 +48,19 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
 - [x] **W0a** Publish + copy a self-contained `win-x64` build (no .NET on the host).
 - [x] **W0b** Mint a dev licence bound to this host's fingerprint. *(operator ran it — classifier blocks remote `license issue-dev`)*
 - [x] **W0c** Copy `forenram_x64.exe` / `DumpIt_x64.exe`; pinned SHA-256 verified to match the signed manifest.
-- [ ] **W-RAM** **Verify RAM capture on x64** — the reason this machine was brought up. Never exercised on x64; the VM is arm64, so only `forenram_arm64.exe` has ever run.
-  - [ ] dry-run the acquirer selection and manifest verification
-  - [ ] full capture (~7.8 GB, 88 GB free on C:)
-  - [ ] confirm Defender does not quarantine the acquirer or its driver — observe and REPORT, never disable
-  - [ ] verify the capture manifest, hash and footprint disclosure
-  - [ ] delete the capture and the provisioning bundle afterwards
-- [ ] **W1** Elevated baseline sweep; measure.
+- [x] **W-RAM** **Verify RAM capture on x64** — DONE, `64c5352`. All six sub-checks passed; see `native/winram/TODO.md` "x64 verification". — the reason this machine was brought up. Never exercised on x64; the VM is arm64, so only `forenram_arm64.exe` has ever run.
+  - [x] acquirer selection + signed-manifest integrity
+  - [x] full capture — 11,551,113,216 B in 1 m 46 s
+  - [x] Defender: no detection, real-time protection left ON
+  - [x] recorded SHA-256 reproduced; Prefetch trace confirmed to actually occur
+  - [x] provisioning seed deleted; a second capture (`RAM-X64-002`) is deliberately KEPT on the host for the operator's Volatility analysis
+- [~] **W1** Elevated baseline sweep; measure. *(running detached on the host)*
 - [ ] **W2** Reason per sub-artifact (`$UsnJrnl` 11,953 + `File Activity Timeline` 9,597 were 99% of the last VM exhibit).
 - [ ] **W3** Propose rules. Leads already on the table:
   - [ ] owner SID from `$Secure`/`$SDS` — the timeline carries no owner field today; §1b-legal (owner names the OBJECT). The direct analogue of the macOS win.
   - [ ] Authenticode signer filtering on Amcache/Shimcache — `CLAUDE.md` §1 requires it; `RunKeysCollector`/`ScheduledTasksCollector` already do it.
 - [ ] **W4** FP-check · [ ] **W5** Build · [ ] **W6** Re-verify · [ ] **W7** Commit.
-- [ ] **W-CLEANUP** remove `C:\ForenSight` (binary, licence, **`prov/dev-provisioning.json` — holds the Ed25519 private seed**, sidecar, outputs).
+- [ ] **W-CLEANUP** remove `C:\ForenSight` — **the RAM dump under `out\ram\RAM-X64-002` is being kept on purpose until the operator has run Volatility over it**; everything else goes. Remove (binary, licence, **`prov/dev-provisioning.json` — holds the Ed25519 private seed**, sidecar, outputs).
 
 ---
 
@@ -71,6 +71,11 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
   - [ ] fix that stale line once measured
 - [ ] **M2** Reason over whatever noise remains after 4–5.
 - [ ] **M3** Propose · [ ] **M4** FP-check · [ ] **M5** Build · [ ] **M6** Re-verify · [ ] **M7** Commit.
+
+### Side tasks picked up during this round
+- [x] **x64 RAM capture verified** and the "NOT yet verified on x64" caveat removed everywhere. `64c5352`
+- [x] **DumpIt acquirer removed** from the sidecar — ForenRam replaced it and it was already unreachable. `e84efc2`
+- [x] **CLI published as `forensight.exe`**, not `triage.exe` — the exe name is what lands in a target's Prefetch and EDR alerts. `bff5dfd`
 
 ### Cross-OS, once all three are done
 - [ ] Update `docs/MODULE-INTELLIGENCE-PASS.md` — mark Phase 3 (macOS) and the Linux/Windows §1a passes complete.
