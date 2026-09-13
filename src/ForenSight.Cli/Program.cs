@@ -603,6 +603,22 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             return 1;
         }
 
+        // Run in the REGISTRY's declared order, never the order the operator happened to type.
+        // Collection order is what the report narrates in — ReportGenerator orders modules by
+        // first-seen fact — so '-m windows.artifacts,crossplatform.osmetrics' put Windows Live above
+        // OS Artifacts in the sidebar while '-m crossplatform.osmetrics,windows.artifacts' did not.
+        // Two scans of the SAME machine came out in two different orders, decided by argument
+        // typing. ModuleRegistration.RegisterDefaults is the single place that order is declared
+        // (CLAUDE.md "one composition root"), and the 'all' and --template branches already honoured
+        // it; only the comma-list did not. An id the registry does not rank sorts last rather than
+        // being dropped — this reorders the operator's selection, it never changes what is in it.
+        var canonicalOrder = registry.All
+            .Select((m, i) => (m.Id, Index: i))
+            .ToDictionary(x => x.Id, x => x.Index, StringComparer.OrdinalIgnoreCase);
+        modules = modules
+            .OrderBy(m => canonicalOrder.TryGetValue(m.Id, out var at) ? at : int.MaxValue)
+            .ToList();
+
         // Lab-gated like --content-extraction/--carve-unallocated: lifting the hashing cap is a
         // deliberate lab-bench decision, never something an on-scene pass should do by accident.
         if (hashAll && !lab)
