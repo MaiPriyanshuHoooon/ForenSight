@@ -520,6 +520,95 @@ public sealed class LinuxContainersTests
             && e.Detail.Contains("1") && e.Detail.Contains("lower-layer"));
     }
 
+    // ---- L-PODMAN-SCAFFOLD: bind-mount destinations named in the container's own OCI spec are not
+    // the container's own act -- a real write to /etc/passwd still gets its own row. ---------------
+
+    [Fact]
+    public async Task Lab_tier_drops_bind_mount_scaffold_but_keeps_a_real_write()
+    {
+        using var storage = new TempDirectory();
+        File.WriteAllText(Path.Combine(EnsureDir(storage.Path, "overlay-containers"), "containers.json"), """
+            [ {"id":"c1","names":["evidence"],"image":"debian:latest","layer":"layer-upper","created":"2026-08-22T00:00:00Z"} ]
+            """);
+        File.WriteAllText(Path.Combine(EnsureDir(storage.Path, "overlay-containers", "c1", "userdata"), "config.json"), """
+            { "mounts": [
+                {"destination":"/etc/hosts","source":"/var/lib/containers/.../hosts"},
+                {"destination":"/etc/resolv.conf","source":"/var/lib/containers/.../resolv.conf"},
+                {"destination":"/run/.containerenv","source":"/var/lib/containers/.../.containerenv"}
+              ] }
+            """);
+
+        var upperDiff = EnsureDir(storage.Path, "overlay", "layer-upper", "diff");
+        Directory.CreateDirectory(Path.Combine(upperDiff, "etc"));
+        Directory.CreateDirectory(Path.Combine(upperDiff, "run"));
+        File.WriteAllText(Path.Combine(upperDiff, "etc", "hosts"), "");            // scaffold: exact destination
+        File.WriteAllText(Path.Combine(upperDiff, "run", ".containerenv"), "");    // scaffold: exact destination
+        File.WriteAllText(Path.Combine(upperDiff, "etc", "passwd"), "root:x:0:0:root:/root:/bin/bash\n"); // real write
+
+        var footprint = new FootprintLog();
+        var ctx = Ctx(footprint);
+        var facts = await LinuxPodmanLabCollector.CollectAsync("linux.containers.lab", storage.Path, ctx, CancellationToken.None);
+
+        // Scaffold entries -- and the /etc, /run ancestor DIRECTORIES that are ancestors of a
+        // destination -- are not reported as the container's own change.
+        Assert.DoesNotContain(facts, f => f.SubArtifact == "Podman Container Changes" && f.Fields["path"]!.EndsWith(Path.Combine("etc", "hosts")));
+        Assert.DoesNotContain(facts, f => f.SubArtifact == "Podman Container Changes" && f.Fields["path"]!.EndsWith(Path.Combine("run", ".containerenv")));
+        Assert.DoesNotContain(facts, f => f.SubArtifact == "Podman Container Changes" && f.Fields["entry_kind"] == "directory" && f.Fields["path"]!.EndsWith($"{Path.DirectorySeparatorChar}etc"));
+        // A real write to a NON-mounted path in the same layer keeps its own row.
+        Assert.Contains(facts, f => f.SubArtifact == "Podman Container Changes" && f.Fields["path"]!.EndsWith("passwd"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("bind-mount scaffold destination") && e.Detail.Contains("NOT reported"));
+    }
+
+    [Fact]
+    public async Task Lab_tier_drops_nothing_when_a_containers_config_json_is_unreadable()
+    {
+        using var storage = new TempDirectory();
+        File.WriteAllText(Path.Combine(EnsureDir(storage.Path, "overlay-containers"), "containers.json"), """
+            [ {"id":"c1","names":["evidence"],"image":"debian:latest","layer":"layer-upper","created":"2026-08-22T00:00:00Z"} ]
+            """);
+        // No userdata/config.json written for c1 at all.
+        var upperDiff = EnsureDir(storage.Path, "overlay", "layer-upper", "diff", "etc");
+        File.WriteAllText(Path.Combine(upperDiff, "hosts"), "");
+
+        var facts = await LinuxPodmanLabCollector.CollectAsync("linux.containers.lab", storage.Path, Ctx(), CancellationToken.None);
+
+        // No readable spec => never fall back to a name list -- the entry survives.
+        Assert.Contains(facts, f => f.SubArtifact == "Podman Container Changes" && f.Fields["path"]!.EndsWith("hosts"));
+    }
+
+    [Theory]
+    [InlineData("etc/hosts", false, true)]   // exact destination match, any entry kind
+    [InlineData("etc", true, true)]          // directory ancestor of a destination
+    [InlineData("etc", false, false)]        // a FILE named "etc" is not an ancestor of anything
+    [InlineData("etc/passwd", false, false)] // real file, not a destination or ancestor
+    public void IsMountScaffoldEntry_matches_exact_destination_or_directory_ancestor(string relPath, bool isDir, bool expected)
+    {
+        var destinations = new HashSet<string> { "etc/hosts", "etc/resolv.conf" };
+        Assert.Equal(expected, LinuxPodmanLabCollector.IsMountScaffoldEntry(relPath, isDir, destinations));
+    }
+
+    [Fact]
+    public void LoadMountDestinations_returns_null_when_config_json_is_missing()
+    {
+        using var storage = new TempDirectory();
+        Assert.Null(LinuxPodmanLabCollector.LoadMountDestinations(storage.Path, "missing-container"));
+    }
+
+    [Fact]
+    public void LoadMountDestinations_reads_destinations_relative_with_leading_slash_trimmed()
+    {
+        using var storage = new TempDirectory();
+        File.WriteAllText(Path.Combine(EnsureDir(storage.Path, "overlay-containers", "c1", "userdata"), "config.json"), """
+            { "mounts": [ {"destination":"/etc/hosts","source":"x"}, {"destination":"/sys","source":"y"} ] }
+            """);
+
+        var destinations = LinuxPodmanLabCollector.LoadMountDestinations(storage.Path, "c1");
+
+        Assert.NotNull(destinations);
+        Assert.Contains("etc/hosts", destinations);
+        Assert.Contains("sys", destinations);
+    }
+
     /// <summary>Premise check for step 6's delegation: the Lab tier's OWN coverage of a container's
     /// upper layer must not depend on overlay-layers/layers.json parsing, because the Live tier
     /// stands down whenever the Lab tier is merely SCHEDULED, not proven to have covered anything.

@@ -56,9 +56,20 @@ internal static class LinuxPodmanLabCollector
                 $"{LinuxPodmanCollector.SubLog}: not re-read by the Lab tier — collected once by the Live " +
                 "'Containers' module under the Gateway #21 amendment's security-indicator ruleset (2026-09-02).");
 
+        // L-PODMAN-SCAFFOLD: each container's own OCI spec names its bind-mount destinations
+        // (/etc/hosts, /etc/resolv.conf, /etc/hostname, /run/.containerenv, /sys, /proc, plus any
+        // volume mount) -- a write to one of those lands in the bind-mounted file/device, never in
+        // this layer, so an upper-layer entry that IS one, or a directory that is an ANCESTOR of one,
+        // is runtime scaffolding, not something the container did. No readable config.json for a
+        // container => drop nothing for it (never fall back to a name list).
+        var mountDestinationsByLayer = new Dictionary<string, HashSet<string>?>(StringComparer.Ordinal);
+        foreach (var c in containers)
+            mountDestinationsByLayer[c.Layer] = LoadMountDestinations(storageRoot, c.Id);
+
         var candidates = new List<(string Path, long? SizeBytes)>();
         var suppressedImageBaseline = 0;
         var imageBaselineLayerIds = new List<string>();
+        var scaffoldSuppressed = 0;
         long fileHashSkippedLowerLayer = 0, fileHashSkippedEmpty = 0;
         // Every container's OWN upper layer is walked regardless of whether layers.json parsed —
         // ListLayerIds' failure/malformed-file path (below) returns an empty list, which would
@@ -75,8 +86,9 @@ internal static class LinuxPodmanLabCollector
             ct.ThrowIfCancellationRequested();
             var diffDir = Path.Combine(storageRoot, "overlay", layerId, "diff");
             var isUpper = upperLayerIds.Contains(layerId);
-            var (layerFacts, layerCandidates, layerSuppressed, layerFhLower, layerFhEmpty) =
-                await WalkLayerAsync(moduleId, context, diffDir, layerId, isUpper, ct);
+            var mountDestinations = mountDestinationsByLayer.GetValueOrDefault(layerId);
+            var (layerFacts, layerCandidates, layerSuppressed, layerFhLower, layerFhEmpty, layerScaffold) =
+                await WalkLayerAsync(moduleId, context, diffDir, layerId, isUpper, mountDestinations, ct);
             facts.AddRange(layerFacts);
             candidates.AddRange(layerCandidates);
             if (layerSuppressed > 0)
@@ -86,7 +98,18 @@ internal static class LinuxPodmanLabCollector
             }
             fileHashSkippedLowerLayer += layerFhLower;
             fileHashSkippedEmpty += layerFhEmpty;
+            scaffoldSuppressed += layerScaffold;
         }
+
+        if (scaffoldSuppressed > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{SubLayerContent}: {scaffoldSuppressed:N0} upper-layer entrie(s) were NOT reported — each is a " +
+                "bind-mount scaffold destination named in the container's OWN OCI spec " +
+                "(overlay-containers/<id>/userdata/config.json, mounts[].destination — typically /etc/hosts, " +
+                "/etc/resolv.conf, /etc/hostname, /run/.containerenv, /sys, /proc, plus any volume mount) or a " +
+                "directory that is an ANCESTOR of one. A real write to a bind-mounted path lands in the mounted " +
+                "file/device, never in this layer — this is runtime scaffolding, not something the container " +
+                "did. A container with no readable config.json has nothing suppressed by this rule.");
 
         if (suppressedImageBaseline > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -148,13 +171,13 @@ internal static class LinuxPodmanLabCollector
         }
     }
 
-    private static async Task<(List<Fact> Facts, List<(string, long?)> Candidates, int SuppressedImageBaseline, long FileHashSkippedLowerLayer, long FileHashSkippedEmpty)> WalkLayerAsync(
-        string moduleId, CollectionContext context, string diffDir, string layerId, bool isUpper, CancellationToken ct)
+    private static async Task<(List<Fact> Facts, List<(string, long?)> Candidates, int SuppressedImageBaseline, long FileHashSkippedLowerLayer, long FileHashSkippedEmpty, int ScaffoldSuppressed)> WalkLayerAsync(
+        string moduleId, CollectionContext context, string diffDir, string layerId, bool isUpper, IReadOnlySet<string>? mountDestinations, CancellationToken ct)
     {
         var facts = new ConcurrentBag<Fact>();
         var candidates = new ConcurrentBag<(string, long?)>();
         if (!Directory.Exists(diffDir))
-            return (new List<Fact>(), new List<(string, long?)>(), 0, 0, 0);
+            return (new List<Fact>(), new List<(string, long?)>(), 0, 0, 0, 0);
 
         List<string> entries;
         try
@@ -166,25 +189,72 @@ internal static class LinuxPodmanLabCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubLayerContent}: walking '{diffDir}' failed ({ex.GetType().Name}) — skipped.");
-            return (new List<Fact>(), new List<(string, long?)>(), 0, 0, 0);
+            return (new List<Fact>(), new List<(string, long?)>(), 0, 0, 0, 0);
         }
 
         var suppressed = 0L;
         var fhLower = 0L;
         var fhEmpty = 0L;
+        var scaffold = 0L;
         await Parallel.ForEachAsync(entries, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Environment.ProcessorCount }, (path, _) =>
         {
-            var r = ClassifyLayerEntry(moduleId, layerId, isUpper, path, facts, candidates);
+            var r = ClassifyLayerEntry(moduleId, layerId, isUpper, diffDir, mountDestinations, path, facts, candidates);
             if (r.ImageBaselineSuppressed) Interlocked.Increment(ref suppressed);
             if (r.FileHashSkippedLowerLayer) Interlocked.Increment(ref fhLower);
             if (r.FileHashSkippedEmpty) Interlocked.Increment(ref fhEmpty);
+            if (r.ScaffoldSuppressed) Interlocked.Increment(ref scaffold);
             return ValueTask.CompletedTask;
         });
 
-        return (facts.ToList(), candidates.ToList(), (int)suppressed, fhLower, fhEmpty);
+        return (facts.ToList(), candidates.ToList(), (int)suppressed, fhLower, fhEmpty, (int)scaffold);
     }
 
-    internal readonly record struct LayerEntryResult(bool ImageBaselineSuppressed, bool FileHashSkippedLowerLayer, bool FileHashSkippedEmpty);
+    internal readonly record struct LayerEntryResult(bool ImageBaselineSuppressed, bool FileHashSkippedLowerLayer, bool FileHashSkippedEmpty, bool ScaffoldSuppressed = false);
+
+    /// <summary>L-PODMAN-SCAFFOLD: true when <paramref name="relPath"/> (forward-slash, no leading
+    /// slash, relative to the layer's own diff root) IS one of the container's own OCI mount
+    /// destinations, or — for a directory entry — is an ANCESTOR of one. Pure and unit-tested.</summary>
+    internal static bool IsMountScaffoldEntry(string relPath, bool isDir, IReadOnlySet<string> mountDestinations)
+    {
+        if (mountDestinations.Contains(relPath))
+            return true;
+        if (!isDir)
+            return false;
+        var prefix = relPath + "/";
+        foreach (var destination in mountDestinations)
+            if (destination.StartsWith(prefix, StringComparison.Ordinal))
+                return true;
+        return false;
+    }
+
+    /// <summary>Reads a container's own OCI spec for its <c>mounts[].destination</c> list (relative,
+    /// leading '/' trimmed). Null — never an empty set — when the spec is missing or malformed, so the
+    /// caller can tell "no readable config.json, drop nothing" apart from "a config.json with no
+    /// mounts at all".</summary>
+    internal static HashSet<string>? LoadMountDestinations(string storageRoot, string containerId)
+    {
+        var specPath = Path.Combine(storageRoot, "overlay-containers", containerId, "userdata", "config.json");
+        if (!File.Exists(specPath))
+            return null;
+        try
+        {
+            using var stream = File.OpenRead(specPath);
+            using var doc = JsonDocument.Parse(BoundedFileReader.ReadAllBytesCapped(stream));
+            var destinations = new HashSet<string>(StringComparer.Ordinal);
+            if (doc.RootElement.TryGetProperty("mounts", out var mounts) && mounts.ValueKind == JsonValueKind.Array)
+                foreach (var m in mounts.EnumerateArray())
+                {
+                    var destination = JsonHelpers.GetString(m, "destination");
+                    if (!string.IsNullOrEmpty(destination))
+                        destinations.Add(destination.TrimStart('/'));
+                }
+            return destinations;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            return null; // unreadable/malformed -- drop nothing for this container, never guess
+        }
+    }
 
     /// <summary>L5-R3: the exact lower-layer/empty-file test for one non-directory layer entry, reusing
     /// the SAME <paramref name="isUpper"/> signal 'Podman Image Baseline' already applies rather than a
@@ -204,7 +274,8 @@ internal static class LinuxPodmanLabCollector
     /// HARD-EXCLUDED as a display fact (image-baseline content); <see cref="LayerEntryResult.FileHashSkippedLowerLayer"/>
     /// and <see cref="LayerEntryResult.FileHashSkippedEmpty"/> report the SAME hard-exclude reused against the
     /// hashing candidate pool (L5-R3) — so the caller can tally and disclose both without re-walking anything.</summary>
-    private static LayerEntryResult ClassifyLayerEntry(string moduleId, string layerId, bool isUpper, string path, ConcurrentBag<Fact> facts, ConcurrentBag<(string, long?)> candidates)
+    private static LayerEntryResult ClassifyLayerEntry(string moduleId, string layerId, bool isUpper, string diffDir,
+        IReadOnlySet<string>? mountDestinations, string path, ConcurrentBag<Fact> facts, ConcurrentBag<(string, long?)> candidates)
     {
         bool isDir;
         try { isDir = File.GetAttributes(path).HasFlag(FileAttributes.Directory); }
@@ -235,13 +306,19 @@ internal static class LinuxPodmanLabCollector
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
+        // L-PODMAN-SCAFFOLD: computed once regardless of isUpper — only applied to the upper-layer
+        // display fact below, but the relPath itself is cheap and the check is upper-layer-only by
+        // construction (mountDestinations is only ever non-null for a container's OWN upper layer).
+        var relPath = Path.GetRelativePath(diffDir, path).Replace(Path.DirectorySeparatorChar, '/');
+        var isScaffold = isUpper && mountDestinations is not null && IsMountScaffoldEntry(relPath, isDir, mountDestinations);
+
         // Gateway #21 / CLAUDE.md §2a hard-exclude (2026-09-06): overlayfs's lower (image) layer is
         // mounted read-only to the running container by the KERNEL itself -- nothing short of
         // rebuilding the image can write here, so it is the vendor's manifest, never the suspect's
         // act. Measured on a real host: 1,335 of 1,473 layer rows (91%) were base-image files,
         // re-typing a Debian image's own shipped tree into the exhibit. Only the display Fact is
         // dropped here for a lower-layer (!isUpper) entry.
-        if (isUpper)
+        if (isUpper && !isScaffold)
             facts.Add(new Fact(moduleId, SubLayerContent, FactClassification.SystemContextMetric, new Dictionary<string, string?>
             {
                 ["layer_id"] = layerId,
@@ -252,16 +329,18 @@ internal static class LinuxPodmanLabCollector
             }));
 
         if (isDir)
-            return new LayerEntryResult(!isUpper, false, false);
+            return new LayerEntryResult(!isUpper, false, false, isScaffold);
 
         // L5-R3: the SAME lower-layer test now also gates the hashing candidate pool, not just the
         // display fact — a lower-layer entry never reaches 'File Hash' at all (see the disclosure in
         // CollectAsync for the trade-off this makes against poisoned-base-image detection). An empty
         // file (0 bytes) is dropped too: its hash is the fixed empty-file constant and can never match.
+        // Scaffold suppression is display-only (like the lower-layer test above) — hashing is
+        // untouched, and a scaffold placeholder is typically 0 bytes anyway, already excluded there.
         var fileResult = ClassifyFileEntry(isUpper, size);
-        if (fileResult == default)
+        if (!fileResult.ImageBaselineSuppressed && !fileResult.FileHashSkippedLowerLayer && !fileResult.FileHashSkippedEmpty)
             candidates.Add((path, size));
-        return fileResult;
+        return fileResult with { ScaffoldSuppressed = isScaffold };
     }
 
     private static (List<Fact> Facts, List<(string, long?)> Candidates, long EmptySkipped) CollectVolumeContent(string moduleId, string storageRoot, CollectionContext context)
