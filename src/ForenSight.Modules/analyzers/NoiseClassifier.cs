@@ -31,9 +31,15 @@ public sealed record NoiseRuleSet(
 ///
 /// The single most important thing about this type: **it never removes a fact.** It adds two fields
 /// — <c>noise_class</c> and <c>noise_reason</c> — to facts that match a high-churn path rule or fall
-/// outside an operator-supplied recency window. Collection is untouched, <c>facts.json</c> stays the
-/// complete evidentiary record, and the report hides classified rows behind a one-click toggle that
-/// states the count. §0 of the gateway explains why suppressing at COLLECTION was rejected: hiding a
+/// outside an operator-supplied recency window. Collection is untouched and every classified fact is
+/// still collected, so the malware/keyword pipeline reaches all of them.
+///
+/// What happens to a stamped fact AFTERWARDS is not this type's decision and has changed: under the
+/// operator policy of 2026-09-13 (CLAUDE.md §2a) <c>ScanRunner.DropSystemNoise</c> REMOVES stamped
+/// facts from both <c>facts.json</c> and <c>report.html</c> — they are not hidden behind a toggle any
+/// more. A fact an analyzer scored Medium or above, and every Critical finding, is kept regardless.
+/// That safety net is the reason to classify rather than hard-exclude at collection: a hard-exclude
+/// has no such net, because the fact never exists to be scored. §0 of the gateway explains why suppressing at COLLECTION was rejected: hiding a
 /// file in a high-churn directory is a known anti-forensics technique, and every tier-one tool
 /// (KAPE, FTK/EnCase KFF) reduces volume by allowlisting scope or hash-proving known-good
 /// (NOTE, 2026-09-13: OUTRIDER was named here too and has been removed. Its own documentation
@@ -310,10 +316,11 @@ public static class NoiseClassifier
     /// threshold discards, carrying the cardholder's name, date of birth, address and a
     /// Verhoeff-valid number.
     ///
-    /// This CLASSIFIES, exactly like every other rule in this file. The fact stays in facts.json in
-    /// full, stays in the report behind the one-click toggle that states its own count, and a fact
-    /// any analyzer scored Medium or above never reaches this method at all (the caller's severity
-    /// guard runs first). A misjudged heuristic therefore costs one click, never an artifact.
+    /// This CLASSIFIES, exactly like every other rule in this file — it does not remove anything here.
+    /// A fact any analyzer scored Medium or above never reaches this method at all (the caller's
+    /// severity guard runs first), so a misjudged heuristic can only ever reach an UNSCORED row. Under
+    /// the §2a policy the report stage then drops what this stamps, so the cost of a misjudgement is
+    /// the row, not one click — which is exactly why the severity guard above is load-bearing.
     /// </summary>
     private static (string Code, string Reason)? ContentNoiseReason(Fact fact, HashSet<string> pathsWithFindings)
     {

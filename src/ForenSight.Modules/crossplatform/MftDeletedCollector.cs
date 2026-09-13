@@ -303,14 +303,17 @@ internal static class MftDeletedCollector
 
         if (hiddenSystem > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: a further {hiddenSystem:N0} record(s) were KEPT IN FULL but stamped as system " +
-                "noise, so the report hides them behind its one-click toggle rather than listing them as " +
-                "human activity. These are records the OS deleted while maintaining itself whose CONTENT " +
-                "IS STILL ADDRESSABLE — resident in the MFT record, or reachable through its cluster runs " +
-                "— plus every unallocated executable, which with no resolved path cannot be told apart " +
-                "from a planted binary by its name. Nothing here is removed from facts.json: the malware " +
-                "pipeline keeps its own separate exclusion list and must be able to reach every one of " +
-                "them, and a row dropped at collection is one it could never examine.");
+                $"{Sub}: a further {hiddenSystem:N0} record(s) were stamped as system noise. These are " +
+                "records the OS deleted while maintaining itself whose CONTENT IS STILL ADDRESSABLE — " +
+                "resident in the MFT record, or reachable through its cluster runs — plus every " +
+                "unallocated executable, which with no resolved path cannot be told apart from a planted " +
+                "binary by its name. They are still COLLECTED, so the malware pipeline reaches every one " +
+                "of them: a row dropped at collection is one it could never examine. What happens to a " +
+                "stamped row AFTER that is the report stage's call, and under the current policy " +
+                "(CLAUDE.md §2a) it is REMOVED from both facts.json and report.html unless an analyzer " +
+                "scored it Medium or above. The exact number removed, per sub-artifact, is disclosed " +
+                "separately by the 'System-noise drop' entry — read the two together, because this count " +
+                "is what was stamped, not what survived.");
 
         if (parentGone + ancestryBroken > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
