@@ -131,7 +131,7 @@ public sealed class BrowserMetadataOnlyTests
         await using var conn2 = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly");
         await conn2.OpenAsync();
 
-        var facts = InvokePrivateReader(typeof(FirefoxBrowserCollector), "ReadCookies", conn2, "test.module", dir.Path);
+        var facts = InvokePrivateReader(typeof(FirefoxBrowserCollector), "ReadCookies", conn2, "test.module", dir.Path, null);
 
         var fact = Assert.Single(facts);
         AssertNoFieldContains(fact, Secret);

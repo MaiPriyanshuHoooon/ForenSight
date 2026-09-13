@@ -148,6 +148,21 @@ internal static class BrowserSqliteAcquisition
         catch (ArgumentOutOfRangeException) { return null; }
     }
 
+    /// <summary>D3: guards a raw UNIX-seconds field (Firefox's <c>moz_cookies.expiry</c> and any
+    /// similarly-stored field) against a single malformed/adversarial row whose value sits outside
+    /// <see cref="DateTimeOffset"/>'s representable range. Previously an unguarded
+    /// <c>DateTimeOffset.FromUnixTimeSeconds</c> call on one such cookie threw
+    /// <see cref="ArgumentOutOfRangeException"/> mid-row-loop, which <c>SubArtifactRunner</c> caught
+    /// at the SUB-ARTIFACT level — discarding every OTHER cookie in the profile along with it.
+    /// Degrades this one field to null instead; the row's other fields are unaffected.</summary>
+    public static DateTimeOffset? FromUnixSecondsSafe(long? seconds)
+    {
+        if (seconds is null)
+            return null;
+        try { return DateTimeOffset.FromUnixTimeSeconds(seconds.Value); }
+        catch (ArgumentOutOfRangeException) { return null; }
+    }
+
     private static readonly DateTimeOffset MacAbsoluteEpoch = new(2001, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     /// <summary>Apple "Core Data" / Cocoa epoch (seconds since 2001-01-01 UTC — used by

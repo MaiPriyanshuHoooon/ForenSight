@@ -182,7 +182,7 @@ internal static class FirefoxBrowserCollector
         {
             if (cookiesConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
-                    () => Task.FromResult(ReadCookies(cookiesConn, moduleId, profileDir)), ct);
+                    () => Task.FromResult(ReadCookies(cookiesConn, moduleId, profileDir, context.Footprint)), ct);
         }
 
         using (var formConn = await BrowserSqliteAcquisition.OpenAsync(
@@ -290,14 +290,24 @@ internal static class FirefoxBrowserCollector
     }
 
     // ---- Cookies (metadata only, §5 #4) ------------------------------------------------------
-    private static IReadOnlyList<Fact> ReadCookies(SqliteConnection conn, string moduleId, string profileDir)
+    // D3: ReadCookies must never let ONE row's bad field abort every other cookie in the profile —
+    // see BrowserSqliteAcquisition.FromUnixSecondsSafe for the ArgumentOutOfRangeException this
+    // used to throw straight out of the row loop.
+    internal static IReadOnlyList<Fact> ReadCookies(SqliteConnection conn, string moduleId, string profileDir, FootprintLog? footprint = null)
     {
         var facts = new List<Fact>();
+        var unconvertibleExpiry = 0;
         using var cmd = conn.CreateCommand();
         cmd.CommandText = $"SELECT host, name, path, creationTime, expiry, isSecure, isHttpOnly FROM moz_cookies LIMIT {RowCap};";
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
+            // expiry is seconds (not microseconds) since the Unix epoch in Firefox's schema.
+            long? expiryRaw = reader.IsDBNull(4) ? null : reader.GetInt64(4);
+            var expiresUtc = BrowserSqliteAcquisition.FromUnixSecondsSafe(expiryRaw);
+            if (expiryRaw is not null && expiresUtc is null)
+                unconvertibleExpiry++;
+
             facts.Add(new Fact(moduleId, SubCookies, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
@@ -307,8 +317,7 @@ internal static class FirefoxBrowserCollector
                     ["name"] = reader.IsDBNull(1) ? null : reader.GetString(1),
                     ["path"] = reader.IsDBNull(2) ? null : reader.GetString(2),
                     ["created_utc"] = BrowserSqliteAcquisition.FromFirefoxTime(reader.IsDBNull(3) ? null : reader.GetInt64(3))?.ToString("O"),
-                    // expiry is seconds (not microseconds) since the Unix epoch in Firefox's schema.
-                    ["expires_utc"] = reader.IsDBNull(4) ? null : DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(4)).ToString("O"),
+                    ["expires_utc"] = expiresUtc?.ToString("O"),
                     ["site_category"] = BrowserSemantics.SiteCategory(reader.IsDBNull(0) ? null : reader.GetString(0)),
                     ["account_hint"] = BrowserSemantics.AccountHint(
                         reader.IsDBNull(1) ? null : reader.GetString(1),
@@ -317,6 +326,13 @@ internal static class FirefoxBrowserCollector
                     ["http_only"] = reader.IsDBNull(6) ? null : (reader.GetInt64(6) != 0).ToString(),
                 }));
         }
+
+        if (unconvertibleExpiry > 0)
+            footprint?.Record(FootprintKind.Other, moduleId,
+                $"{SubCookies}: {unconvertibleExpiry} cookie(s) carried an expiry timestamp outside the " +
+                "representable date range (a malformed/adversarial value) — that field alone was set to null; " +
+                "every other field on those rows, and every other cookie in the profile, is still reported.");
+
         return facts;
     }
 
