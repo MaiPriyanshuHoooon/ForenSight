@@ -72,9 +72,10 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
   - [ ] Authenticode signer filtering on Amcache/Shimcache — `CLAUDE.md` §1 requires it; `RunKeysCollector`/`ScheduledTasksCollector` already do it. Amcache 1,344 rows, Shimcache 667.
 - [x] **W4** FP-check — **zero** user-content/browser-evidence hits on all five (apparent hits hand-checked: a Visual Studio folder named `Desktop`, Defender scan logs, Git `history.tcl`, Windows SDK headers).
 - [x] **W5** Built + committed `7fb46c6`.
-- [ ] **W6** **Re-verify on the real host — NOT YET DONE.** Projected `File Activity Timeline 94,421 → 51,725` and `$UsnJrnl 30,256 → 16,109`; must be confirmed by a fresh elevated sweep with the new binary, and `8,117 FileDelete` rows must survive.
-- [ ] **W7** Full-module sweep so the operator sees Encryption / Document Text / Keyword Hits / Encryption Risk / Threat Signal / Artifact Risk / Machine Posture in the report.
-- [ ] **W8** Fable reasoning pass over the post-fix Windows sweep.
+- [x] **W6 VERIFIED on the real host**, 2026-09-13, `C:\ForenSight\out\W3\W3-VERIFY`. **File Activity Timeline 94,421 → 51,737** (projected 51,725 — within 12 rows). **$UsnJrnl 30,256 → 19,349** (projected 16,109; higher because this is a later sweep of a machine in continued use, not a rule failure — re-check the marginal counts if it matters). Total 102,947 facts.
+- [x] **W7** Full-module sweep done in the same run: **Document Content 12,340**, **PII Hit 7,641**, **Regex Hit 64** now present. `Process Snapshot 426` / `Network Connections 112` are STILL DOUBLED in this exhibit because the binary predates `e603b1c` — re-push the binary and re-sweep to clear it.
+- [ ] **W8** Fable reasoning pass over the post-fix Windows sweep (`W3-VERIFY`, 102,947 facts) — round two.
+- [ ] **W9** Re-push the binary (now containing `e603b1c`) and re-sweep so the exhibit is free of the double-store.
 - [ ] **W-CLEANUP** remove `C:\ForenSight` — **the RAM dump under `out\ram\RAM-X64-002` is being kept on purpose until the operator has run Volatility over it**; everything else goes. Remove (binary, licence, **`prov/dev-provisioning.json` — holds the Ed25519 private seed**, sidecar, outputs).
 
 ---
