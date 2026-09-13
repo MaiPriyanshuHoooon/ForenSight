@@ -631,6 +631,128 @@ public sealed class LinuxArtifactsLabTests
         Assert.Equal("event_id", f.Fields.Keys.First());
     }
 
+    // D-A1: OpenSSH's "none"-auth probe writes USER_LOGIN res=failed on every ssh connection, success
+    // or not. A session that reached USER_START is Success regardless of that earlier probe record.
+    [Fact]
+    public void AuditParseLines_reports_success_when_group_reached_user_start_despite_earlier_failed_probe()
+    {
+        var lines = new[]
+        {
+            "type=USER_LOGIN msg=audit(1622547600.123:100): pid=100 uid=0 auid=1000 ses=5 res=failed terminal=sshd acct=\"priyanshu\"",
+            "type=USER_START msg=audit(1622547600.123:101): pid=100 uid=0 auid=1000 ses=5 res=success acct=\"priyanshu\"",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        var f = Assert.Single(facts);
+        Assert.Equal("Success", f.Fields["outcome"]);
+    }
+
+    // D-A1 counterpart: a genuine failure with NO session ever opened must stay Failed.
+    [Fact]
+    public void AuditParseLines_reports_failed_when_no_session_ever_opened()
+    {
+        var lines = new[]
+        {
+            "type=USER_LOGIN msg=audit(1622547600.123:100): pid=100 uid=0 auid=4294967295 ses=4294967295 res=failed terminal=sshd acct=\"priyanshu\"",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        var f = Assert.Single(facts);
+        Assert.Equal("Failed", f.Fields["outcome"]);
+    }
+
+    // D-A4: a sibling record later in the SAME event carries the real auid/ses; the sentinel on an
+    // earlier sibling must not shadow it.
+    [Fact]
+    public void AuditParseLines_prefers_non_sentinel_auid_and_ses_across_sibling_records()
+    {
+        var lines = new[]
+        {
+            "type=USER_LOGIN msg=audit(1622547600.123:100): pid=100 auid=4294967295 ses=4294967295 res=failed terminal=sshd",
+            "type=USER_START msg=audit(1622547600.123:101): pid=100 auid=1000 ses=113 res=success",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        var f = Assert.Single(facts);
+        Assert.Equal("1000", f.Fields["login_uid"]);
+        Assert.Equal("113", f.Fields["session_id"]);
+    }
+
+    // D-A4 counterpart: when EVERY sibling still carries the sentinel, render it as text, not the raw u32.
+    [Fact]
+    public void AuditParseLines_renders_persistent_sentinel_as_not_yet_assigned()
+    {
+        var lines = new[]
+        {
+            "type=USER_LOGIN msg=audit(1622547600.123:100): pid=100 auid=4294967295 ses=4294967295 res=failed terminal=sshd",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        var f = Assert.Single(facts);
+        Assert.Equal("not yet assigned", f.Fields["login_uid"]);
+        Assert.Equal("not yet assigned", f.Fields["session_id"]);
+    }
+
+    // D-A5: an ambient AVC=STATUS record sharing a millisecond with an unrelated real login (different
+    // pid) must NOT borrow that login's "not ambient" verdict once split apart — it is judged, and
+    // dropped, on its own.
+    [Fact]
+    public void AuditParseLines_drops_ambient_record_that_shares_a_millisecond_with_an_unrelated_real_event()
+    {
+        var lines = new[]
+        {
+            "type=AVC msg=audit(1622547600.123:100): apparmor=\"STATUS\" operation=\"profile_load\" pid=1 comm=\"apparmor_parser\"",
+            "type=USER_LOGIN msg=audit(1622547600.123:101): pid=200 uid=0 auid=1000 ses=4294967295 res=failed terminal=sshd acct=\"priyanshu\"",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        // Only the real login survives; the ambient AVC=STATUS record for the unrelated pid is dropped,
+        // not split off into its own surviving row.
+        var f = Assert.Single(facts);
+        Assert.Equal("USER_LOGIN", f.Fields["event_type"]);
+    }
+
+    // D-A5 (fusion half): a pid-less CONFIG_CHANGE must never glue onto an unrelated AVC that happens
+    // to be the currently-open group when it arrives — it is its own act.
+    [Fact]
+    public void AuditParseLines_does_not_fuse_pidless_config_change_onto_unrelated_avc()
+    {
+        var lines = new[]
+        {
+            "type=AVC msg=audit(1622547600.123:100): apparmor=\"DENIED\" operation=\"open\" pid=999 comm=\"snap-confine\" name=\"/etc/shadow\"",
+            "type=CONFIG_CHANGE msg=audit(1622547600.123:101): op=add_rule key=\"watch_etc\" list=4 res=1",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        // Two acts, two rows -- not one row whose event_type reads "AVC" while hiding the config change.
+        Assert.Equal(2, facts.Count);
+        Assert.Contains(facts, f => f.Fields["event_type"] == "AVC");
+        Assert.Contains(facts, f => f.Fields["event_type"] == "CONFIG_CHANGE");
+    }
+
+    // D-A6: a run of leading NUL bytes (auditd's zero-fill after an unclean shutdown) must not defeat
+    // the anchored line regex. Uses the allRecords=true overload directly so the assertion is about
+    // parsing, not entangled with the (correct, separate) ambient-drop DAEMON_START gets afterward.
+    [Fact]
+    public void AuditParseLines_trims_leading_nul_bytes_before_matching()
+    {
+        var lines = new[]
+        {
+            "\0\0\0type=DAEMON_START msg=audit(1622547600.123:100): op=\"start\" res=success",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log", allRecords: true, out _);
+
+        var f = Assert.Single(facts);
+        Assert.Equal("DAEMON_START", f.Fields["event_type"]);
+    }
+
     // ================================================================================================
     // LinuxArtifactsLabModule — runtime OS gate + Lab-Mode gate
     // ================================================================================================

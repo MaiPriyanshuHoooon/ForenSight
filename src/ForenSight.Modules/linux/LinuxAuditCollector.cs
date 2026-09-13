@@ -127,6 +127,10 @@ internal static class LinuxAuditCollector
             if (raw.Length == 0)
                 continue;
             var line = EncryptionScan.Sanitize(raw);
+            // D-A6: auditd zero-fills a block after an unclean shutdown, so a real record can be
+            // preceded by a run of NUL bytes (or the U+FFFD they decode to) that LineRe's anchored
+            // '^' then refuses to match at all -- the line survived only as a raw-line-only fact.
+            line = line.TrimStart('\0', '�');
 
             // S5 backstop: matchTimeout is defense-in-depth behind LinuxTextLogReader's per-line
             // length cap — degrade to the same "unmatched" shape a normal non-matching line already
@@ -206,6 +210,14 @@ internal static class LinuxAuditCollector
             siblings.Add(new AuditRecord(auditType, eventKey, timestamp, eventId, fields, line));
         }
 
+        // D-A5: split BEFORE judging ambient-ness. One millisecond can hold two unrelated records
+        // (a CONFIG_CHANGE with no pid alongside an unrelated AVC, a real event alongside an ambient
+        // one) -- judging IsAmbientKernelEvent on the WHOLE millisecond group let an ambient record
+        // borrow a real event's "not ambient" verdict by sharing its timestamp, and fused a
+        // CONFIG_CHANGE onto whatever AVC happened to land in the same millisecond. Splitting first
+        // means each judged group is the same one SplitByProcess will hand to RegroupSessionEvents.
+        var splitGroups = order.SelectMany(k => SplitByProcess(events[k])).ToList();
+
         // Ambient kernel and service bookkeeping, dropped before anything is emitted. auditd records
         // every AppArmor profile the kernel loads at boot, every systemd unit start and stop, every
         // BPF program load and every netfilter rule install. Measured on a real host they were 3,402
@@ -214,25 +226,25 @@ internal static class LinuxAuditCollector
         // An AVC is kept when it is a DENIAL -- something was blocked, which IS a security event --
         // and dropped when it is apparmor="STATUS", the kernel narrating its own profile loading.
         ambientDropped = 0;
+        IEnumerable<List<AuditRecord>> separated;
         if (!allRecords)
         {
-            var meaningful = new Dictionary<string, List<AuditRecord>>(StringComparer.Ordinal);
-            foreach (var key in order)
+            var kept = new List<List<AuditRecord>>();
+            foreach (var g in splitGroups)
             {
-                if (IsAmbientKernelEvent(events[key]))
+                if (IsAmbientKernelEvent(g))
                 {
                     ambientDropped++;
                     continue;
                 }
-                meaningful[key] = events[key];
+                kept.Add(g);
             }
-            order = order.Where(meaningful.ContainsKey).ToList();
-            events = meaningful;
+            separated = kept;
         }
-
-        // Split any instant whose records name different processes -- one millisecond can hold two
-        // programs, and they are two acts however close together they landed.
-        var separated = order.SelectMany(k => SplitByProcess(events[k]));
+        else
+        {
+            separated = splitGroups;
+        }
 
         // Second pass: a LOGIN is several audit EVENTS, not several records of one event. auditd
         // gives USER_ACCT, CRED_ACQ and USER_START their own serials milliseconds apart, so the
@@ -298,8 +310,12 @@ internal static class LinuxAuditCollector
             "event carrying a syscall or user record alongside. Re-run with --all-log-records for the full set.");
 
     /// <summary>Records at one instant, split by the process they name. A record carrying NO pid
-    /// (CWD and PROCTITLE never do) belongs to whichever group is open when it arrives — it is a
-    /// continuation of the record it follows, which is exactly how auditd writes them.</summary>
+    /// continues the group it follows ONLY when it is a genuinely descriptive sub-record (CWD and
+    /// PROCTITLE never carry a pid, and belong with the SYSCALL they describe). D-A5: a pid-less
+    /// record that is NOT one of those (a CONFIG_CHANGE observed with no pid on the real host) is a
+    /// standalone act, not a continuation, and must not silently glue onto whatever unrelated record
+    /// happened to open the group a moment before it — that is how 7 CONFIG_CHANGE rows fused onto an
+    /// unrelated AVC's fields on a real sweep.</summary>
     private static IEnumerable<List<AuditRecord>> SplitByProcess(List<AuditRecord> records)
     {
         var groups = new List<List<AuditRecord>>();
@@ -308,7 +324,10 @@ internal static class LinuxAuditCollector
         foreach (var r in records)
         {
             var pid = r.Fields.GetValueOrDefault("pid");
-            if (groups.Count == 0 || (!string.IsNullOrEmpty(pid) && currentPid is not null && pid != currentPid))
+            var startNew = groups.Count == 0
+                || (!string.IsNullOrEmpty(pid) && currentPid is not null && pid != currentPid)
+                || (string.IsNullOrEmpty(pid) && !SupportingTypes.Contains(r.Type));
+            if (startNew)
             {
                 groups.Add(new List<AuditRecord>());
                 currentPid = pid;
@@ -334,6 +353,10 @@ internal static class LinuxAuditCollector
     /// <summary>Unset auid/ses. auditd writes the u32 sentinel, and thousands of unrelated records
     /// share it — grouping on it would merge the whole log into one row.</summary>
     private const string UnsetId = "4294967295";
+
+    /// <summary>D-A4: how a genuinely-unassigned auid/ses (every sibling in the group still carries
+    /// the sentinel) is rendered, instead of the raw u32 that reads as a real id.</summary>
+    private const string NotYetAssigned = "not yet assigned";
 
     /// <summary>auditd assigns the real session id only once PAM opens it (USER_START) — everything
     /// BEFORE that in a login carries the unset ses sentinel by construction, on every login,
@@ -441,10 +464,26 @@ internal static class LinuxAuditCollector
             return null;
         }
 
+        // D-A4: auditd assigns auid/ses only once PAM opens the session (USER_START); every sibling
+        // record BEFORE that carries the u32 sentinel, which Pick's first-non-empty rule preferred
+        // over the real value a later sibling in the SAME group carries. Prefer any non-sentinel
+        // sighting; fall back to the sentinel only when every sibling carries it.
+        string? PickPreferNonSentinel(string name)
+        {
+            string? sentinel = null;
+            foreach (var r in records)
+                if (r.Fields.TryGetValue(name, out var v) && !string.IsNullOrEmpty(v) && v != "?" && v != "(null)")
+                {
+                    if (v != UnsetId) return v;
+                    sentinel ??= v;
+                }
+            return sentinel;
+        }
+
         var first = records[0];
         // auid is the LOGIN uid -- the human behind the act, preserved across su/sudo, which is
         // exactly what an investigator wants and what `uid` loses. acct is what USER_* records name.
-        var auid = Pick("auid");
+        var auid = PickPreferNonSentinel("auid");
         var uid = Pick("uid");
         // auditd's own enriched AUID=/UID= resolution (done at record time, on the record's OWN
         // host) is preferred over a local /etc/passwd lookup: ResolveAccount reads the SCANNING
@@ -454,12 +493,21 @@ internal static class LinuxAuditCollector
         // what machine is doing the analysis.
         var account = Pick("acct") ?? Pick("AUID") ?? Pick("UID") ?? ResolveAccount(auid) ?? ResolveAccount(uid);
 
+        // D-A1: OpenSSH's audit-linux.c writes a USER_LOGIN/USER_AUTH "res=failed" for the client's
+        // initial `none`-auth probe on EVERY ssh connection (terminal=sshd), success or not, and Pick
+        // takes the FIRST record in log order -- so the probe's failure shadowed the real USER_START/
+        // CRED_ACQ success that followed it in the same instance. A session that actually opened is
+        // Success regardless of what an earlier probe record in the group says; only a group with NO
+        // opened session falls back to the plain res=/success= reading, which is the genuine failure
+        // case (a login that never got as far as USER_START).
+        var reachedSession = records.Any(r =>
+            r.Type == "USER_START" || (r.Type == "LOGIN" && r.Fields.GetValueOrDefault("res") == "1"));
         // res=success/failed on USER_* records; success=yes/no on SYSCALL. One plain-language column.
         // res= is spelled success/failed on USER_* records and 1/0 on CONFIG_CHANGE; success= is
         // yes/no on SYSCALL. Each candidate is tried until one is RECOGNISED -- taking the first
         // present instead meant a CONFIG_CHANGE's "res=1" shadowed the SYSCALL's "success=yes" in
         // the same event and the row reported no outcome at all.
-        var outcome = Outcome(Pick("res")) ?? Outcome(Pick("success"));
+        var outcome = reachedSession ? "Success" : Outcome(Pick("res")) ?? Outcome(Pick("success"));
 
         var types = records.Select(r => r.Type).Distinct(StringComparer.Ordinal).ToList();
 
@@ -483,8 +531,8 @@ internal static class LinuxAuditCollector
             auditKey: Pick("key"),
             syscall: Pick("syscall"),
             pid: Pick("pid"),
-            loginUid: auid,
-            sessionId: Pick("ses"),
+            loginUid: auid == UnsetId ? NotYetAssigned : auid,
+            sessionId: PickPreferNonSentinel("ses") is var ses && ses == UnsetId ? NotYetAssigned : ses,
             recordTypes: string.Join(", ", types),
             recordCount: records.Count.ToString(),
             rawLine: string.Join("\n", records.Select(r => r.RawLine)),
