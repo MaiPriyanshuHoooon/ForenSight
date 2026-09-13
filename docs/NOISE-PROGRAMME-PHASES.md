@@ -31,7 +31,7 @@ and real-host verification.
 - [x] **L6** Re-swept the VM 2026-09-13. **16,321 → 11,848 facts (27.4%).** Every rule confirmed fired; no rule removed zero.
 - [x] **L7a** Committed `2bc79c2` + `5f786b7`.
 - [ ] **L7b** Update `docs/MODULE-INTELLIGENCE-PASS.md` Phase 3 entry.
-- [ ] **L8** Fable reasoning pass, round two. The first attempt died on a rate limit before producing anything. **Use the post-defect sweep `vm-results/linux/verify/full-sweep-defects-20260913T174407Z/` (15,413 facts)** — it is larger than 11,848 because auditd now reads its real history, which is recall, not new noise. Audit Log (auditd) 4,920 is now the largest artifact and has never been through §1a at this volume.
+- [~] **L8** Fable reasoning pass, round two. *(re-run 2026-09-13 23:45; deliverable `docs/ANALYSIS-LINUX-NOISE-R2.md`)* The first attempt died on a rate limit before producing anything. **Use the post-defect sweep `vm-results/linux/verify/full-sweep-defects-20260913T174407Z/` (15,413 facts)** — it is larger than 11,848 because auditd now reads its real history, which is recall, not new noise. Audit Log (auditd) 4,920 is now the largest artifact and has never been through §1a at this volume.
 
 ### L1 note
 `Auth / Logons (journald)` needs NO rule — see the "Declined" section below.
@@ -74,8 +74,11 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
 - [x] **W5** Built + committed `7fb46c6`.
 - [x] **W6 VERIFIED on the real host**, 2026-09-13, `C:\ForenSight\out\W3\W3-VERIFY`. **File Activity Timeline 94,421 → 51,737** (projected 51,725 — within 12 rows). **$UsnJrnl 30,256 → 19,349** (projected 16,109; higher because this is a later sweep of a machine in continued use, not a rule failure — re-check the marginal counts if it matters). Total 102,947 facts.
 - [x] **W7** Full-module sweep done in the same run: **Document Content 12,340**, **PII Hit 7,641**, **Regex Hit 64** now present. `Process Snapshot 426` / `Network Connections 112` are STILL DOUBLED in this exhibit because the binary predates `e603b1c` — re-push the binary and re-sweep to clear it.
-- [ ] **W8** Fable reasoning pass over the post-fix Windows sweep (`W3-VERIFY`, 102,947 facts) — round two.
-- [ ] **W9** Re-push the binary (now containing `e603b1c`) and re-sweep so the exhibit is free of the double-store.
+- [~] **W8** Fable reasoning pass, round two — re-targeted at the post-double-store sweep `w9-verify-real` (89,850 facts). Deliverable `docs/ANALYSIS-WINDOWS-NOISE-R2.md`.
+- [x] **W9** Re-pushed `8a00295` (contains `e603b1c`) and re-swept ATTACHED, 2026-09-13, `vm-results/windows/verify/w9-verify-real/` — **89,850 facts**. **Double-store gone on the real host: Process Snapshot 208 rows / 208 pids; Network Connections 78 rows, one 8-key shape** (was 464/160 in W1). Cookies 276 → 3,838 (D3 expiry fix, recall).
+  - `$UsnJrnl` 19,349 (W3) → **2,815** is HOST ACTIVITY, not a regression: a PnP/driver servicing event at 14:39Z rewrote `Windows\INF\setupapi.dev.log` and `System32\drivers`, and 27,575 ops collapsed into 30 disclosed burst rows (W1: 2,871 → 47).
+  - **W-FINDING-4 (defect, to confirm in W8):** a burst row's `files_changed` counts OPERATIONS, not distinct files — "6,098 files changed" over a `file_names` list that is `setupapi.dev.log` repeated.
+  - `NTFS $MFT (Deleted)` 947 → **23**, and **20 of the 23 are harness contamination** — the `._*` AppleDouble files from untarring a Mac-made archive, deleted by the orchestrator. Next push: `COPYFILE_DISABLE=1 tar`. Whether the rest is MFT reuse or recall loss goes to W8 (see W-FINDING-2).
 - [ ] **W-CLEANUP** remove `C:\ForenSight` — **the RAM dump under `out\ram\RAM-X64-002` is being kept on purpose until the operator has run Volatility over it**; everything else goes. Remove (binary, licence, **`prov/dev-provisioning.json` — holds the Ed25519 private seed**, sidecar, outputs).
 
 ---
