@@ -1,23 +1,83 @@
-# Noise programme — phase tracker
+# Noise programme — THE LIVE TASK LIST
 
-Live to-do list for the native-signal noise pass. Method and governing rules: `docs/HANDOFF-NOISE-PROGRAMME.md`
-and `CLAUDE.md` §1a/§1b/§2a/§2b/§2c. Update this file at every checkpoint; it is the thing to re-read
-after a `/clear`.
+This is where the work is up to. `docs/HANDOFF-NOISE-PROGRAMME.md` is the METHOD and the standing
+rules; this file is the state. Governing rules: `CLAUDE.md` §1a/§1b/§2a/§2b/§2c.
 
-Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked/declined (with the reason)
+**Tick items off here as they are done, and add any task discovered along the way.** This is the file
+to re-read after a `/clear`.
+
+Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked or declined (reason given)
+
+Per-OS the sequence is identical: sweep → measure → reason → propose → FP-check → build → re-verify →
+commit. A rule ships only with a measured non-zero count from a real sweep, a false-positive check,
+and real-host verification.
 
 ---
 
-## Phase L — Linux (first pass through §1a)
+## Phase L — Linux  (VM `172.16.247.129`, Ubuntu 26.04 aarch64)
 
-- [x] **L0** Reach the VM, run an elevated full sweep, get a current baseline.
-- [x] **L1** Measure the baseline exhibit and rank sub-artifacts by volume.
-- [x] **L2** Reason over the baseline per sub-artifact: what is machinery, what is a person.
-- [x] **L3** Propose native-signal rules (each with a measured non-zero count).
-- [~] **L4** False-positive check each rule against user content / cloud / browser / shell history.
-- [ ] **L5** Implement + unit tests.
-- [ ] **L6** Re-sweep the VM; verify the measured delta matches the projection; Real-Host Gate.
-- [ ] **L7** Commit; update `docs/MODULE-INTELLIGENCE-PASS.md`.
+- [x] **L0** Reach the VM; elevated `full-forensic-sweep --lab`.
+- [x] **L1** Measure the baseline; rank sub-artifacts by volume.
+- [x] **L2** Reason per sub-artifact: machinery vs. person.
+- [x] **L3** Propose native-signal rules, each with a measured count.
+- [x] **L4** False-positive check every rule (user content / cloud / browser / shell history).
+- [ ] **L5** Build the rules.
+  - [x] **L5-R4** systemd units — dpkg `.list` ownership + `.md5sums` integrity. **337 → 48.** `2bc79c2`
+  - [ ] **L5-R1** `ext4 Journal (Deleted)` — drop `path_confidence == "none"`, replace with one summary row. *4,189 of 5,483.*
+  - [ ] **L5-R3** container `File Hash` — skip image (lower) layers and empty files. *1,233 + 60 of 1,341.*
+  - [ ] **L5-R2** `Carved File` — drop unvalidated carves that ran to their size cap. *65 rows, 3.66 GB.*
+  - [ ] **L5-F4** fix the `Process Snapshot` / `Network Connections` double-store (L-FINDING-4).
+  - [ ] **L5-F7** drop kernel threads (`ppid == 2`) from `Process Snapshot` (L-FINDING-7). *144 of 281.*
+- [ ] **L6** Re-sweep the VM; confirm each measured delta; Real-Host Gate.
+- [ ] **L7** Commit; update `docs/MODULE-INTELLIGENCE-PASS.md` Phase 3 entry.
+
+### Linux defects to decide on separately (not noise rules)
+- [ ] **L-FINDING-1** rotated logs never read — `LinuxAuditCollector` hardcodes `audit.log`; `audit.log.1` is 8.4 MB.
+- [ ] **L-FINDING-2** carving writes GB to the output folder; filled the VM's `/tmp` and lost a footprint log.
+- [ ] **L-FINDING-3** `verify-linux-module.sh`'s own fact counter cannot parse a JSON-array `facts.json`.
+- [ ] **L-FINDING-5** YARA never ran on Linux — `Exec format error`, wrong-arch `sidecar/yara/yr`.
+- [ ] **L-FINDING-6** `Cookies (Metadata)` aborts on an out-of-range cookie expiry.
+
+---
+
+## Phase W — Windows  (REAL laptop `LAPTOP-VBA4PEFR`, `172.20.10.3`, Win 11 26200, AMD64, 7.8 GB RAM)
+
+Not a VM. Read-only discipline matters more here, and everything put on the machine gets cleaned up.
+
+- [x] **W0** Reach the host over SSH (key auth, `Admin=True`, full token).
+- [x] **W0a** Publish + copy a self-contained `win-x64` build (no .NET on the host).
+- [x] **W0b** Mint a dev licence bound to this host's fingerprint. *(operator ran it — classifier blocks remote `license issue-dev`)*
+- [x] **W0c** Copy `forenram_x64.exe` / `DumpIt_x64.exe`; pinned SHA-256 verified to match the signed manifest.
+- [ ] **W-RAM** **Verify RAM capture on x64** — the reason this machine was brought up. Never exercised on x64; the VM is arm64, so only `forenram_arm64.exe` has ever run.
+  - [ ] dry-run the acquirer selection and manifest verification
+  - [ ] full capture (~7.8 GB, 88 GB free on C:)
+  - [ ] confirm Defender does not quarantine the acquirer or its driver — observe and REPORT, never disable
+  - [ ] verify the capture manifest, hash and footprint disclosure
+  - [ ] delete the capture and the provisioning bundle afterwards
+- [ ] **W1** Elevated baseline sweep; measure.
+- [ ] **W2** Reason per sub-artifact (`$UsnJrnl` 11,953 + `File Activity Timeline` 9,597 were 99% of the last VM exhibit).
+- [ ] **W3** Propose rules. Leads already on the table:
+  - [ ] owner SID from `$Secure`/`$SDS` — the timeline carries no owner field today; §1b-legal (owner names the OBJECT). The direct analogue of the macOS win.
+  - [ ] Authenticode signer filtering on Amcache/Shimcache — `CLAUDE.md` §1 requires it; `RunKeysCollector`/`ScheduledTasksCollector` already do it.
+- [ ] **W4** FP-check · [ ] **W5** Build · [ ] **W6** Re-verify · [ ] **W7** Commit.
+- [ ] **W-CLEANUP** remove `C:\ForenSight` (binary, licence, **`prov/dev-provisioning.json` — holds the Ed25519 private seed**, sidecar, outputs).
+
+---
+
+## Phase M — macOS  (this host)
+
+- [ ] **M0** Re-sweep; confirm rounds 4–5 held on the real host.
+- [ ] **M1** Measure what the 2.33 GB NSRL known-good hashset actually suppresses. Nobody has. It IS provisioned and wired, contrary to a stale line in `docs/PRIORITY-BUILD.md`.
+  - [ ] fix that stale line once measured
+- [ ] **M2** Reason over whatever noise remains after 4–5.
+- [ ] **M3** Propose · [ ] **M4** FP-check · [ ] **M5** Build · [ ] **M6** Re-verify · [ ] **M7** Commit.
+
+### Cross-OS, once all three are done
+- [ ] Update `docs/MODULE-INTELLIGENCE-PASS.md` — mark Phase 3 (macOS) and the Linux/Windows §1a passes complete.
+- [ ] Refresh `docs/HANDOFF-NOISE-PROGRAMME.md` §2 with the final per-OS numbers.
+- [ ] Note in `docs/NOISE-REDUCTION-PLAYBOOK.md` what this round cost a round to learn.
+
+---
 
 ### L1 result — baseline, 2026-09-13, elevated `full-forensic-sweep --lab`
 `vm-results/linux/verify/full-sweep-baseline-20260913T111010Z/` — **16,321 facts**

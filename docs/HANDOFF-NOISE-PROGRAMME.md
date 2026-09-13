@@ -3,6 +3,11 @@
 **Written 2026-09-13.** Read this before touching any collector's filtering. It is the current state
 of the noise-reduction programme and, more importantly, the METHOD the operator wants used.
 
+> ## ⇒ THE LIVE TASK LIST IS `docs/NOISE-PROGRAMME-PHASES.md`
+> Every task for all three OSes, its state, and every measured result live there. **Read it second,
+> right after this file, and tick items off in it as they are done.** This file is the METHOD and the
+> standing rules; that file is WHERE THE WORK IS UP TO. Do not track progress anywhere else.
+
 ## 0. The method — this is the point, not the individual rules
 
 **Filter on a signal the OS already maintains about the object or the actor. Do not hand-build path
