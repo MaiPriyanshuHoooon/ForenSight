@@ -884,6 +884,58 @@ public sealed class LinuxArtifactsLabTests
         Assert.Equal("snap.foo", f.Fields["apparmor_profile"]);
     }
 
+    // L-JNL-CRON: `CRON[pid]: (account) CMD (command)` -- the same command run twice by the SAME
+    // account collapses into one row keyed on (account, command), never one row per run.
+    [Fact]
+    public void JournaldAggregateCronMessages_collapses_repeated_runs_by_account_and_command()
+    {
+        Fact CronFact(string message, string realtimeUtc) => new("linux.artifacts.lab", "System Journal (journald)",
+            FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            {
+                ["syslog_identifier"] = "CRON",
+                ["message"] = message,
+                ["realtime_utc"] = realtimeUtc,
+                // uid is cron itself (the WRITER, always root) -- must never be the aggregation key.
+                ["uid"] = "0",
+            });
+
+        var facts = new List<Fact>
+        {
+            CronFact("(root) CMD (/tmp/.systemd-helper 3)", "2026-09-02T03:04:00+00:00"),
+            CronFact("(root) CMD (/tmp/.systemd-helper 3)", "2026-09-02T03:17:00+00:00"),
+            CronFact("(evidence2) CMD (/usr/bin/env true)", "2026-09-02T03:16:00+00:00"),
+        };
+
+        var result = JournaldCollector.AggregateCronMessages(facts, "linux.artifacts.lab", out var matched, out var rows);
+
+        Assert.Equal(3, matched);
+        Assert.Equal(2, rows);
+        Assert.Equal(2, result.Count);
+        var rootRow = Assert.Single(result, f => f.Fields["account"] == "root");
+        Assert.Equal("/tmp/.systemd-helper 3", rootRow.Fields["command"]);
+        Assert.Equal("2", rootRow.Fields["run_count"]);
+        Assert.Equal("780", rootRow.Fields["median_interval_seconds"]);
+        Assert.Single(result, f => f.Fields["account"] == "evidence2");
+    }
+
+    // L-JNL-CRON counterpart: an unrecognised CRON line is kept, unmerged -- an examiner needs to
+    // see it for themselves.
+    [Fact]
+    public void JournaldAggregateCronMessages_keeps_an_unrecognised_cron_line_as_its_own_row()
+    {
+        var facts = new List<Fact>
+        {
+            new("linux.artifacts.lab", "System Journal (journald)", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?> { ["syslog_identifier"] = "CRON", ["message"] = "pam_unix(cron:session): session opened" }),
+        };
+
+        var result = JournaldCollector.AggregateCronMessages(facts, "linux.artifacts.lab", out var matched, out var rows);
+
+        Assert.Equal(0, matched);
+        Assert.Equal(0, rows);
+        Assert.Same(facts, result);
+    }
+
     // ================================================================================================
     // LinuxArtifactsLabModule — runtime OS gate + Lab-Mode gate
     // ================================================================================================
