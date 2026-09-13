@@ -408,6 +408,13 @@ internal static class LinuxDeletedCollector
             : new Dictionary<long, List<string>>();
 
         int nJournal = 0, nLiveMatched = 0, nLiveExistsNow = 0, nPartial = 0, nNameOnly = 0, nNone = 0, nRejected = 0, nAmbiguous = 0;
+        // L5-R1 (measured 2026-09-13: 4,189 of 5,483 rows, 76%): a row with path_confidence=none named
+        // NOTHING — no file_name, no full_path, only an inode number — so it answers none of CLAUDE.md
+        // §4C's who/what/when/where/why and §1a's "only surviving evidence of a user object" exception
+        // cannot apply to a row that names no object. Hard-excluded per-row below; tallied here instead
+        // so the bulk-deletion signal (itself anti-forensic evidence) survives as one summary fact.
+        long noneDropped = 0, noneDirs = 0, noneFiles = 0, noneSymlinks = 0;
+        uint? noneEarliestDtime = null, noneLatestDtime = null;
         foreach (var (ino, inode) in deleted)
         {
             if (facts.Count >= FactCap) break;
@@ -427,6 +434,23 @@ internal static class LinuxDeletedCollector
             {
                 (fullPath, confidence, note, existsNow) = ComputePath(ino, childLinks, chains, liveMatches, liveTreeAttempted);
             }
+            if (confidence == "none")
+            {
+                nNone++;
+                noneDropped++;
+                if (inode.Dtime != 0)
+                {
+                    if (noneEarliestDtime is null || inode.Dtime < noneEarliestDtime) noneEarliestDtime = inode.Dtime;
+                    if (noneLatestDtime is null || inode.Dtime > noneLatestDtime) noneLatestDtime = inode.Dtime;
+                }
+                switch (CategorizeForUnnamedDeletionSummary(inode))
+                {
+                    case "directory": noneDirs++; break;
+                    case "symlink": noneSymlinks++; break;
+                    default: noneFiles++; break;
+                }
+                continue; // never becomes its own row — see the consolidated summary fact below
+            }
             switch (confidence)
             {
                 case "complete_journal": nJournal++; break;
@@ -435,10 +459,24 @@ internal static class LinuxDeletedCollector
                 case "name_only": nNameOnly++; break;
                 case "rejected_impossible": nRejected++; break;
                 case "name_ambiguous": nAmbiguous++; break;
-                default: nNone++; break;
             }
             facts.Add(ToFact(moduleId, ino, link.Name, inode, fullPath, confidence, note, existsNow, nameCandidates));
         }
+
+        // One consolidated row replaces every dropped path_confidence=none inode — mass deletion is
+        // itself evidence even when not one of the deleted names survived (CLAUDE.md §2a).
+        if (noneDropped > 0)
+            facts.Add(BuildUnnamedDeletionSummaryFact(moduleId, noneDropped, noneEarliestDtime, noneLatestDtime, noneDirs, noneFiles, noneSymlinks));
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: {noneDropped:N0} of {deleted.Count:N0} recovered inode(s) carried path_confidence=none — no " +
+            "filename and no path recovered from the journal, only a bare inode number — and were HARD-EXCLUDED " +
+            "at collection; they are NOT in facts.json as individual rows. A row naming nothing answers none of " +
+            "CLAUDE.md §4C's who/what/when/where/why, and cannot fall under §1a's 'only surviving evidence of a " +
+            "user object' exception, since it names no object. Replaced with ONE consolidated summary fact " +
+            $"(directories_deleted={noneDirs:N0}, files_deleted={noneFiles:N0}, symlinks_deleted={noneSymlinks:N0}, " +
+            $"deletion window {UnixIso(noneEarliestDtime ?? 0) ?? "n/a"} .. {UnixIso(noneLatestDtime ?? 0) ?? "n/a"}) " +
+            "so the bulk-deletion signal itself is not lost.");
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"ext4 path recovery: of {deleted.Count} recovered inode(s) — {nJournal} reached ext4 root from " +
@@ -449,7 +487,8 @@ internal static class LinuxDeletedCollector
             "proves only 'this is who holds that inode NOW', not who held it at deletion time) — treat every " +
             $"complete_live_matched path as a lead to verify, not a proven location. {nPartial} partial (chain " +
             $"broke, unknown component marked '?'); {nNameOnly} name only (no parent); {nNone} inode only (no " +
-            $"name); {nAmbiguous} name_ambiguous (two or more corroborated names, neither reported — see the " +
+            "name; HARD-EXCLUDED individually and folded into the one bulk-deletion summary fact above); " +
+            $"{nAmbiguous} name_ambiguous (two or more corroborated names, neither reported — see the " +
             $"slack-carving disclosure above); {nRejected} REJECTED as structurally impossible (an assembled " +
             "path had a live filesystem entry that is not a directory sitting where a directory was required " +
             $"— never reported as a path). Chain walk to ext4 root inode {RootExt4Inode} capped at " +
@@ -750,6 +789,34 @@ internal static class LinuxDeletedCollector
         ino = (long)BitConverter.ToUInt64(buf, 0x20); // stx_ino offset in struct statx (frozen kernel uapi)
         return true;
     }
+
+    /// <summary>L5-R1: how one path_confidence=none inode counts toward the bulk-deletion summary.
+    /// Pure and unit-tested — this is the exact rule the production loop calls, not a re-implementation
+    /// of it, so a test against this function fails if the real classification ever regresses.</summary>
+    internal static string CategorizeForUnnamedDeletionSummary(Ext4Inode inode) =>
+        inode.IsDirectory ? "directory" : (inode.Mode & 0xF000) == 0xA000 ? "symlink" : "file"; // 0xA000 = S_IFLNK
+
+    /// <summary>L5-R1: builds the one consolidated fact that replaces every dropped path_confidence=none
+    /// row. Pure and unit-tested — the production loop calls this exact function, so a test against its
+    /// field mapping fails if the real summary fact ever silently loses or mislabels a field.</summary>
+    internal static Fact BuildUnnamedDeletionSummaryFact(string moduleId, long droppedInodeCount,
+        uint? earliestDtime, uint? latestDtime, long directoriesDeleted, long filesDeleted, long symlinksDeleted) =>
+        new(moduleId, Sub, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["summary_type"] = "bulk_deletion_unnamed",
+                ["dropped_inode_count"] = droppedInodeCount.ToString(),
+                ["earliest_deleted_time_utc"] = UnixIso(earliestDtime ?? 0),
+                ["latest_deleted_time_utc"] = UnixIso(latestDtime ?? 0),
+                ["directories_deleted"] = directoriesDeleted.ToString(),
+                ["files_deleted"] = filesDeleted.ToString(),
+                ["symlinks_deleted"] = symlinksDeleted.ToString(),
+                ["note"] = "summarises every deleted ext4 inode this run recovered NO filename and NO path for " +
+                    "(path_confidence=none). Each dropped inode carried no field naming what it was, so no " +
+                    "individual row was reported for it — but the VOLUME and TIME SPAN of the deletion is itself " +
+                    "anti-forensic evidence and is preserved here rather than lost with the rows.",
+                ["source"] = "ext4 jbd2 journal (pre-delete inode-table snapshot)",
+            });
 
     private static Fact ToFact(string moduleId, long ino, string? name, Ext4Inode inode, string? fullPath, string pathConfidence, string? pathNote, string? pathExistsNow, string? nameCandidates) =>
         new(moduleId, Sub, FactClassification.SystemContextMetric,

@@ -59,6 +59,7 @@ internal static class LinuxPodmanLabCollector
         var candidates = new List<(string Path, long? SizeBytes)>();
         var suppressedImageBaseline = 0;
         var imageBaselineLayerIds = new List<string>();
+        long fileHashSkippedLowerLayer = 0, fileHashSkippedEmpty = 0;
         // Every container's OWN upper layer is walked regardless of whether layers.json parsed —
         // ListLayerIds' failure/malformed-file path (below) returns an empty list, which would
         // otherwise silently drop Podman Container Changes and Podman Deleted File (Whiteout) for
@@ -74,7 +75,8 @@ internal static class LinuxPodmanLabCollector
             ct.ThrowIfCancellationRequested();
             var diffDir = Path.Combine(storageRoot, "overlay", layerId, "diff");
             var isUpper = upperLayerIds.Contains(layerId);
-            var (layerFacts, layerCandidates, layerSuppressed) = await WalkLayerAsync(moduleId, context, diffDir, layerId, isUpper, ct);
+            var (layerFacts, layerCandidates, layerSuppressed, layerFhLower, layerFhEmpty) =
+                await WalkLayerAsync(moduleId, context, diffDir, layerId, isUpper, ct);
             facts.AddRange(layerFacts);
             candidates.AddRange(layerCandidates);
             if (layerSuppressed > 0)
@@ -82,6 +84,8 @@ internal static class LinuxPodmanLabCollector
                 suppressedImageBaseline += layerSuppressed;
                 imageBaselineLayerIds.Add(layerId);
             }
+            fileHashSkippedLowerLayer += layerFhLower;
+            fileHashSkippedEmpty += layerFhEmpty;
         }
 
         if (suppressedImageBaseline > 0)
@@ -90,13 +94,32 @@ internal static class LinuxPodmanLabCollector
                 $"{string.Join(", ", imageBaselineLayerIds)} were NOT reported as '{SubImageBaseline}' facts — " +
                 "overlayfs's lower (image) layer is mounted read-only to the running container by the kernel " +
                 "itself, so nothing short of rebuilding the image can write here; it is the vendor's own file " +
-                "tree, not the suspect's act. Every one of these entries is STILL walked and STILL hashed against " +
-                "the known-bad sets exactly as before — this only stops re-typing the vendor's manifest into the " +
-                "exhibit. A poisoned base image still surfaces as its own File Hash fact.");
+                "tree, not the suspect's act. See the 'File Hash' disclosure below — as of L5-R3, the SAME test " +
+                "also removes these entries from hashing, so this stops re-typing the vendor's manifest into the " +
+                "exhibit AND stops re-hashing it once per storage root.");
 
-        var (volumeFacts, volumeCandidates) = CollectVolumeContent(moduleId, storageRoot, context);
+        var (volumeFacts, volumeCandidates, volumeEmptySkipped) = CollectVolumeContent(moduleId, storageRoot, context);
         facts.AddRange(volumeFacts);
         candidates.AddRange(volumeCandidates);
+        fileHashSkippedEmpty += volumeEmptySkipped;
+
+        // L5-R3 (measured 2026-09-13: 1,341 File Hash rows, 92% of the artifact): 1,233 were the SAME
+        // BusyBox binary re-hashed once per applet symlink across three storage roots, all inside ONE
+        // overlayfs lower (image) layer — the exact signal 'Podman Image Baseline' already excludes
+        // above, now reused here rather than a new one invented. A further 60 (here + volumes) were
+        // empty files, whose hash is the fixed empty-file constant and can never match a known-bad set.
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"File Hash: {fileHashSkippedLowerLayer:N0} lower-layer (image) entrie(s) and {fileHashSkippedEmpty:N0} " +
+            "empty file(s) (0 bytes) were HARD-EXCLUDED from hashing at collection and are NOT in facts.json. The " +
+            "lower-layer test is the SAME one 'Podman Image Baseline' applies (above): the entry sits in an " +
+            "overlayfs layer mounted read-only to the running container by the kernel, so it is the vendor's own " +
+            "file tree, never the suspect's act — repeatedly hashing it (once per storage root the container " +
+            "shares) inflated this sub-artifact to 92% vendor content on a measured host. TRADE-OFF, stated " +
+            "plainly: unlike the display-only exclusion above, this ALSO stops hashing that content, so a known-bad " +
+            "match inside a poisoned base image layer will no longer surface through this pass — verify base-image " +
+            "integrity independently (e.g. against its published digest) if that is in scope. A file in the " +
+            "container's OWN writable upper layer, or in a mounted volume, is still hashed and reported regardless " +
+            "of size.");
 
         facts.AddRange(HashCandidates(moduleId, candidates, context, ct));
         return facts;
@@ -125,13 +148,13 @@ internal static class LinuxPodmanLabCollector
         }
     }
 
-    private static async Task<(List<Fact> Facts, List<(string, long?)> Candidates, int SuppressedImageBaseline)> WalkLayerAsync(
+    private static async Task<(List<Fact> Facts, List<(string, long?)> Candidates, int SuppressedImageBaseline, long FileHashSkippedLowerLayer, long FileHashSkippedEmpty)> WalkLayerAsync(
         string moduleId, CollectionContext context, string diffDir, string layerId, bool isUpper, CancellationToken ct)
     {
         var facts = new ConcurrentBag<Fact>();
         var candidates = new ConcurrentBag<(string, long?)>();
         if (!Directory.Exists(diffDir))
-            return (new List<Fact>(), new List<(string, long?)>(), 0);
+            return (new List<Fact>(), new List<(string, long?)>(), 0, 0, 0);
 
         List<string> entries;
         try
@@ -143,29 +166,49 @@ internal static class LinuxPodmanLabCollector
         {
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubLayerContent}: walking '{diffDir}' failed ({ex.GetType().Name}) — skipped.");
-            return (new List<Fact>(), new List<(string, long?)>(), 0);
+            return (new List<Fact>(), new List<(string, long?)>(), 0, 0, 0);
         }
 
-        var suppressed = 0;
+        var suppressed = 0L;
+        var fhLower = 0L;
+        var fhEmpty = 0L;
         await Parallel.ForEachAsync(entries, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Environment.ProcessorCount }, (path, _) =>
         {
-            if (ClassifyLayerEntry(moduleId, layerId, isUpper, path, facts, candidates))
-                Interlocked.Increment(ref suppressed);
+            var r = ClassifyLayerEntry(moduleId, layerId, isUpper, path, facts, candidates);
+            if (r.ImageBaselineSuppressed) Interlocked.Increment(ref suppressed);
+            if (r.FileHashSkippedLowerLayer) Interlocked.Increment(ref fhLower);
+            if (r.FileHashSkippedEmpty) Interlocked.Increment(ref fhEmpty);
             return ValueTask.CompletedTask;
         });
 
-        return (facts.ToList(), candidates.ToList(), suppressed);
+        return (facts.ToList(), candidates.ToList(), (int)suppressed, fhLower, fhEmpty);
+    }
+
+    internal readonly record struct LayerEntryResult(bool ImageBaselineSuppressed, bool FileHashSkippedLowerLayer, bool FileHashSkippedEmpty);
+
+    /// <summary>L5-R3: the exact lower-layer/empty-file test for one non-directory layer entry, reusing
+    /// the SAME <paramref name="isUpper"/> signal 'Podman Image Baseline' already applies rather than a
+    /// new one. Pure and unit-tested — <see cref="ClassifyLayerEntry"/> calls this exact function, so a
+    /// test against it fails if the real hashing exclusion ever regresses.</summary>
+    internal static LayerEntryResult ClassifyFileEntry(bool isUpper, long? size)
+    {
+        if (!isUpper)
+            return new LayerEntryResult(true, true, false);
+        if (size == 0)
+            return new LayerEntryResult(false, false, true);
+        return default;
     }
 
     /// <summary>Classifies one layer entry, adding it to <paramref name="facts"/>/<paramref name="candidates"/>
-    /// as appropriate. Returns true when the entry was HARD-EXCLUDED as a display fact (image-baseline
-    /// content) while still being added to <paramref name="candidates"/> for hashing — so the caller can
-    /// tally and disclose the suppression without re-walking anything.</summary>
-    private static bool ClassifyLayerEntry(string moduleId, string layerId, bool isUpper, string path, ConcurrentBag<Fact> facts, ConcurrentBag<(string, long?)> candidates)
+    /// as appropriate. <see cref="LayerEntryResult.ImageBaselineSuppressed"/> is true when the entry was
+    /// HARD-EXCLUDED as a display fact (image-baseline content); <see cref="LayerEntryResult.FileHashSkippedLowerLayer"/>
+    /// and <see cref="LayerEntryResult.FileHashSkippedEmpty"/> report the SAME hard-exclude reused against the
+    /// hashing candidate pool (L5-R3) — so the caller can tally and disclose both without re-walking anything.</summary>
+    private static LayerEntryResult ClassifyLayerEntry(string moduleId, string layerId, bool isUpper, string path, ConcurrentBag<Fact> facts, ConcurrentBag<(string, long?)> candidates)
     {
         bool isDir;
         try { isDir = File.GetAttributes(path).HasFlag(FileAttributes.Directory); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return default; }
 
         // Q3: whiteout check only makes sense for non-directory entries — see LinuxWhiteoutDetector.
         if (!isDir && isUpper && LinuxWhiteoutDetector.LooksLikeWhiteout(path))
@@ -180,7 +223,7 @@ internal static class LinuxPodmanLabCollector
                                  "device (major/minor 0/0) has no registered driver to dispatch open() to. " +
                                  "No lstat P/Invoke (Gateway #21 §7 Q3).",
             }));
-            return false;
+            return default;
         }
 
         long? size = null;
@@ -197,9 +240,7 @@ internal static class LinuxPodmanLabCollector
         // rebuilding the image can write here, so it is the vendor's manifest, never the suspect's
         // act. Measured on a real host: 1,335 of 1,473 layer rows (91%) were base-image files,
         // re-typing a Debian image's own shipped tree into the exhibit. Only the display Fact is
-        // dropped for a lower-layer (!isUpper) entry -- candidates.Add below is UNCHANGED and
-        // unconditional, so the walk and the known-bad-hash pipeline see every entry exactly as
-        // before; a poisoned base image still surfaces as its own File Hash fact.
+        // dropped here for a lower-layer (!isUpper) entry.
         if (isUpper)
             facts.Add(new Fact(moduleId, SubLayerContent, FactClassification.SystemContextMetric, new Dictionary<string, string?>
             {
@@ -210,19 +251,27 @@ internal static class LinuxPodmanLabCollector
                 ["mtime_utc"] = mtime,
             }));
 
-        if (!isDir)
-            candidates.Add((path, size));
+        if (isDir)
+            return new LayerEntryResult(!isUpper, false, false);
 
-        return !isUpper;
+        // L5-R3: the SAME lower-layer test now also gates the hashing candidate pool, not just the
+        // display fact — a lower-layer entry never reaches 'File Hash' at all (see the disclosure in
+        // CollectAsync for the trade-off this makes against poisoned-base-image detection). An empty
+        // file (0 bytes) is dropped too: its hash is the fixed empty-file constant and can never match.
+        var fileResult = ClassifyFileEntry(isUpper, size);
+        if (fileResult == default)
+            candidates.Add((path, size));
+        return fileResult;
     }
 
-    private static (List<Fact> Facts, List<(string, long?)> Candidates) CollectVolumeContent(string moduleId, string storageRoot, CollectionContext context)
+    private static (List<Fact> Facts, List<(string, long?)> Candidates, long EmptySkipped) CollectVolumeContent(string moduleId, string storageRoot, CollectionContext context)
     {
         var volumesDir = Path.Combine(storageRoot, "volumes");
         var facts = new List<Fact>();
         var candidates = new List<(string, long?)>();
+        long emptySkipped = 0;
         if (!Directory.Exists(volumesDir))
-            return (facts, candidates);
+            return (facts, candidates, emptySkipped);
 
         try
         {
@@ -236,6 +285,9 @@ internal static class LinuxPodmanLabCollector
                     ["path"] = path,
                     ["size_bytes"] = size?.ToString(),
                 }));
+                // L5-R3: an empty file's hash is the fixed empty-file constant and can never match a
+                // known-bad set — dropped from the File Hash candidate pool, not from Volume Content.
+                if (size == 0) { emptySkipped++; continue; }
                 candidates.Add((path, size));
             }
         }
@@ -244,7 +296,7 @@ internal static class LinuxPodmanLabCollector
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{SubVolumeContent}: walking '{volumesDir}' failed ({ex.GetType().Name}) — skipped.");
         }
-        return (facts, candidates);
+        return (facts, candidates, emptySkipped);
     }
 
     // Mirrors FileCategoryModule's exact known-bad-set-driven hashing discipline (§keyword-hash MAG24):

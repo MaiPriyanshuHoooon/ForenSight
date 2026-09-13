@@ -130,9 +130,24 @@ public sealed class CarvingModule : ICollectorModule
                                     reassembly: reassembly, onScanned: OnScanned, ct: cancellationToken);
 
         int reassembled = 0;
+        // L5-R2 (measured 2026-09-13: 65 of 1,354 carves, 3.66 GB): a format with no structural
+        // validator whose determined length lands EXACTLY on that format's size cap is the carver
+        // saying "found a header, never found a footer, gave up at the wall" — not a recovered file.
+        // Dropped BEFORE any byte is written, so the output folder never grows for it (L-FINDING-2:
+        // a prior run filled a VM's 1.7 GB /tmp and lost its footprint log doing exactly this write).
+        long uncappedDropped = 0, uncappedDroppedBytes = 0;
+        var uncappedDroppedByFormat = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var hit in hits)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (IsUnvalidatedAtCap(hit))
+            {
+                uncappedDropped++;
+                uncappedDroppedBytes += hit.Length;
+                uncappedDroppedByFormat[hit.Signature.Name] = uncappedDroppedByFormat.GetValueOrDefault(hit.Signature.Name) + 1;
+                continue; // not written, not hashed, not reported — see the footprint disclosure below
+            }
 
             var fileName = $"{hit.Offset:x}_{hit.Signature.Name.Replace(' ', '_').Replace('/', '-')}" +
                            (hit.IsReassembled ? "_reassembled" : "") + $".{hit.Signature.Extension}";
@@ -184,6 +199,16 @@ public sealed class CarvingModule : ICollectorModule
             // more fact every few minutes, not nothing for an hour and then all of them.
             context.PublishFacts(new[] { carvedFact });
         }
+
+        var uncappedBreakdown = string.Join("; ", uncappedDroppedByFormat.OrderByDescending(e => e.Value).Select(e => $"{e.Key}={e.Value}"));
+        context.Footprint.Record(FootprintKind.Other, Id,
+            $"{Sub}: {uncappedDropped:N0} unvalidated carve(s) totalling {uncappedDroppedBytes:N0} byte(s) were " +
+            "DROPPED before a single byte was written to '--output/carved/' and are NOT in facts.json. Test: the " +
+            "format carries no structural validator (validated=false) AND the carve's determined length is " +
+            "EXACTLY that format's size cap — a header was found, no footer ever was, and the carve ran to the " +
+            "wall rather than recovering a real, bounded object. An unvalidated carve that stops SHORT of its " +
+            "cap is KEPT (a truncated real file is still evidence); only one that hit the cap exactly is dropped." +
+            (uncappedDropped > 0 ? $" Breakdown: {uncappedBreakdown}." : ""));
 
         bool cappedOut = facts.Count >= MaxFiles || carvedBytes >= MaxTotalBytes;
         context.Footprint.Record(FootprintKind.Other, Id,
@@ -251,6 +276,15 @@ public sealed class CarvingModule : ICollectorModule
             return (null, 0, raw, path);
         }
     }
+
+    /// <summary>L5-R2: the exact "header found, footer never found, ran to the wall" test — a format
+    /// with no structural validator whose determined length lands exactly on that format's size cap.
+    /// Pure and unit-tested; production calls this same function, so a test against it fails if the
+    /// real drop rule ever regresses. Deliberately NOT true for a validated format run to its cap (a
+    /// validator/footer confirmed the length independently) nor for an unvalidated carve that stopped
+    /// SHORT of the cap (a truncated real file, still evidence).</summary>
+    internal static bool IsUnvalidatedAtCap(SignatureCarver.CarveHit hit) =>
+        !hit.Signature.IsValidated && hit.Length == hit.Signature.MaxBytes;
 
     // internal: the carve-1 tripwire test asserts a real host's own volume root resolves to a device.
     internal static bool IsRawDevicePath(string p) =>

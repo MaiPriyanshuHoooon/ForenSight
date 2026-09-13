@@ -631,6 +631,56 @@ public sealed class LinuxDeletedRecoveryTests
             && !string.IsNullOrWhiteSpace(classified.Fields["noise_class"]));
     }
 
+    // ---- L5-R1: path_confidence=none is hard-excluded and folded into one summary fact -----------
+    // RecoverFromJournal (the orchestration loop that decides this) is private and needs a real raw
+    // block device, so these test the exact PURE functions that loop calls to categorize a dropped
+    // inode and to build the one consolidated fact — the enforcement site, not a re-implementation.
+
+    [Theory]
+    [InlineData(0x4000, "directory")]  // S_IFDIR
+    [InlineData(0xA000, "symlink")]    // S_IFLNK
+    [InlineData(0x8000, "file")]       // S_IFREG
+    [InlineData(0x1000, "file")]       // FIFO — neither directory nor symlink, buckets as "file"
+    public void CategorizeForUnnamedDeletionSummary_buckets_by_the_recovered_inodes_own_mode(int modeBits, string expected)
+    {
+        var inode = new LinuxDeletedCollector.Ext4Inode { Mode = (ushort)modeBits };
+        Assert.Equal(expected, LinuxDeletedCollector.CategorizeForUnnamedDeletionSummary(inode));
+    }
+
+    [Fact]
+    public void BuildUnnamedDeletionSummaryFact_carries_the_dropped_counts_and_deletion_window()
+    {
+        var earliest = (uint)DateTimeOffset.Parse("2026-09-01T00:00:00Z").ToUnixTimeSeconds();
+        var latest = (uint)DateTimeOffset.Parse("2026-09-10T00:00:00Z").ToUnixTimeSeconds();
+
+        var fact = LinuxDeletedCollector.BuildUnnamedDeletionSummaryFact(
+            "crossplatform.deletedfiles", droppedInodeCount: 4189, earliestDtime: earliest, latestDtime: latest,
+            directoriesDeleted: 100, filesDeleted: 3136, symlinksDeleted: 953);
+
+        Assert.Equal("crossplatform.deletedfiles", fact.ModuleId);
+        Assert.Equal("ext4 Journal (Deleted)", fact.SubArtifact);
+        Assert.Equal(FactClassification.SystemContextMetric, fact.Classification);
+        Assert.Null(fact.Severity); // collectors never score (CLAUDE.md §4C)
+        Assert.Equal("bulk_deletion_unnamed", fact.Fields["summary_type"]);
+        Assert.Equal("4189", fact.Fields["dropped_inode_count"]);
+        Assert.Equal("100", fact.Fields["directories_deleted"]);
+        Assert.Equal("3136", fact.Fields["files_deleted"]);
+        Assert.Equal("953", fact.Fields["symlinks_deleted"]);
+        Assert.StartsWith("2026-09-01", fact.Fields["earliest_deleted_time_utc"]);
+        Assert.StartsWith("2026-09-10", fact.Fields["latest_deleted_time_utc"]);
+    }
+
+    [Fact]
+    public void BuildUnnamedDeletionSummaryFact_reports_no_deletion_window_when_no_dtime_was_ever_seen()
+    {
+        var fact = LinuxDeletedCollector.BuildUnnamedDeletionSummaryFact(
+            "crossplatform.deletedfiles", droppedInodeCount: 3, earliestDtime: null, latestDtime: null,
+            directoriesDeleted: 0, filesDeleted: 3, symlinksDeleted: 0);
+
+        Assert.Null(fact.Fields["earliest_deleted_time_utc"]);
+        Assert.Null(fact.Fields["latest_deleted_time_utc"]);
+    }
+
     // ---- synthetic-structure builders -----------------------------------------------------------
 
     private static void WriteInlineExtent(Span<byte> iblock, uint logical, long physical, int len)

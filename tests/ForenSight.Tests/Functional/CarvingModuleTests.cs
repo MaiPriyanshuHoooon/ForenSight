@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 using ForenSight.Modules.Crossplatform;
 using ForenSight.Tests.ForensicIntegrity;
 using Xunit;
@@ -155,6 +156,68 @@ public sealed class CarvingModuleTests
             "would skip before reading a byte, silently.");
         Assert.True(CarvingModule.IsRawDevicePath(device!),
             $"--target '{root}' resolved to '{device}', which is not a raw device path the carver can open.");
+    }
+
+    // ---- L5-R2: an unvalidated carve that ran to its format's size cap is dropped, never written ---
+
+    [Fact]
+    public void IsUnvalidatedAtCap_is_true_only_for_an_unvalidated_hit_whose_length_equals_the_cap()
+    {
+        var noValidator = new SignatureCarver.CarveSignature("Test", "bin", new byte[] { 0xAB }, null, MaxBytes: 100);
+        var withValidator = noValidator with { Validator = (_, _) => true };
+
+        Assert.True(CarvingModule.IsUnvalidatedAtCap(new SignatureCarver.CarveHit(noValidator, 0, 100)));
+        Assert.False(CarvingModule.IsUnvalidatedAtCap(new SignatureCarver.CarveHit(noValidator, 0, 99))); // short of the cap — a truncated real file
+        Assert.False(CarvingModule.IsUnvalidatedAtCap(new SignatureCarver.CarveHit(withValidator, 0, 100))); // validated — the length was confirmed, not guessed
+    }
+
+    /// <summary>End to end via the real module: a bare GZIP header (no footer, no validator — the exact
+    /// measured shape) with nothing but zero bytes after it out to EXACTLY the format's real 50,000,000-byte
+    /// cap must never be written to '--output/carved/' and must never appear in facts.json. The sparse file
+    /// costs no real disk (matches the existing >2GiB test's technique) despite the 50MB nominal size.</summary>
+    [Fact]
+    public async Task Unvalidated_carve_that_hits_its_format_cap_is_dropped_before_a_byte_is_written()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        var targetFile = Path.Combine(target.Path, "evidence.img");
+        const long gzipCap = 50_000_000; // SignatureCarver's real "GZIP archive" MaxBytes
+
+        await using (var fs = new FileStream(targetFile, FileMode.Create, FileAccess.Write))
+        {
+            fs.Write(new byte[] { 0x1F, 0x8B, 0x08 }); // GZIP magic, no footer/LengthFromHeader/validator
+            fs.SetLength(gzipCap); // sparse — the rest reads as zero, never a candidate first byte
+        }
+
+        var ctx = NewContext(targetFile, output.Path, labMode: true, carveOptIn: true);
+        var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
+
+        Assert.Empty(facts); // not reported
+        Assert.False(Directory.Exists(Path.Combine(output.Path, "carved"))
+            && Directory.EnumerateFileSystemEntries(Path.Combine(output.Path, "carved")).Any()); // not written
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.StartsWith("Carved File:")
+            && e.Detail.Contains("1 unvalidated carve") && e.Detail.Contains(gzipCap.ToString("N0")));
+    }
+
+    /// <summary>The other half of the rule: an unvalidated carve that stops SHORT of its format's cap
+    /// (the surface simply ended, or a genuinely short object) is a truncated real file and is KEPT.</summary>
+    [Fact]
+    public async Task Unvalidated_carve_short_of_its_format_cap_is_kept()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        var targetFile = Path.Combine(target.Path, "evidence.img");
+        var content = Concat(new byte[] { 0x1F, 0x8B, 0x08 }, Noise(1000)); // far under the 50,000,000-byte cap
+        await File.WriteAllBytesAsync(targetFile, content);
+
+        var ctx = NewContext(targetFile, output.Path, labMode: true, carveOptIn: true);
+        var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
+
+        var fact = Assert.Single(facts);
+        Assert.Equal("GZIP archive", fact.Fields["format"]);
+        Assert.Equal("false", fact.Fields["validated"]);
+        Assert.True(Directory.Exists(Path.Combine(output.Path, "carved")));
+        Assert.Single(Directory.GetFiles(Path.Combine(output.Path, "carved")));
     }
 
     // ---- helpers --------------------------------------------------------------------------------

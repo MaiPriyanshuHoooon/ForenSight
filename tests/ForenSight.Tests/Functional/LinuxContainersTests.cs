@@ -461,11 +461,14 @@ public sealed class LinuxContainersTests
 
     // ---- Lab tier: Podman Image Baseline hard-exclude (CLAUDE.md §2a, 2026-09-06) -------------------
     // overlayfs's lower (image) layer is kernel-enforced read-only to the running container, so its
-    // per-file display Fact is dropped -- but the walk and the known-bad-hash pipeline must be
-    // completely unaffected, proven here by seeding a real known-bad hash inside the excluded layer.
+    // per-file display Fact is dropped. L5-R3 (2026-09-13, measured: 1,233 of 1,341 'File Hash' rows
+    // were one BusyBox binary re-hashed once per applet symlink, all inside one image layer) extended
+    // the SAME test to the hashing candidate pool, so a lower-layer entry no longer surfaces as a
+    // 'File Hash' fact either — a deliberate trade-off against poisoned-base-image detection, disclosed
+    // in the 'File Hash' footprint entry.
 
     [Fact]
-    public async Task Lab_tier_hard_excludes_the_image_baseline_display_fact_but_still_walks_and_hashes_it()
+    public async Task Lab_tier_hard_excludes_the_image_baseline_layer_from_both_display_and_hashing()
     {
         using var storage = new TempDirectory();
         using var sidecar = new TempDirectory();
@@ -505,13 +508,16 @@ public sealed class LinuxContainersTests
         // Untouched: the container's OWN change is still reported in full.
         Assert.Contains(facts, f => f.SubArtifact == "Podman Container Changes"
             && f.Fields["path"]!.EndsWith("dropped.sh"));
-        // The whole point: a known-bad hash INSIDE the excluded layer still surfaces as its own fact.
-        Assert.Contains(facts, f => f.SubArtifact == "File Hash"
+        // L5-R3: the SAME exclusion now also applies to hashing — a known-bad hash inside the excluded
+        // (lower/image) layer no longer surfaces as its own 'File Hash' fact.
+        Assert.DoesNotContain(facts, f => f.SubArtifact == "File Hash"
             && f.Fields["path"]!.EndsWith(Path.Combine("if-up.d", "base-file")));
         // Every hard-exclude is disclosed and counted (CLAUDE.md: "An undisclosed hard-exclude is not
         // acceptable"), naming the layer it came from.
         Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("Podman Image Baseline")
             && e.Detail.Contains("layer-lower") && e.Detail.Contains("NOT reported"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("File Hash:")
+            && e.Detail.Contains("1") && e.Detail.Contains("lower-layer"));
     }
 
     /// <summary>Premise check for step 6's delegation: the Lab tier's OWN coverage of a container's
@@ -535,6 +541,68 @@ public sealed class LinuxContainersTests
 
         Assert.Contains(facts, f => f.SubArtifact == "Podman Container Changes"
             && f.Fields["path"]!.EndsWith("dropped.sh"));
+    }
+
+    // ---- L5-R3: File Hash reuses the lower-layer test and additionally drops empty files -----------
+
+    [Theory]
+    [InlineData(false, null, true, true, false)]   // lower layer — hashing skipped regardless of size
+    [InlineData(false, 0L, true, true, false)]      // lower layer AND empty — still the lower-layer reason
+    [InlineData(true, 0L, false, false, true)]      // upper layer, empty — hash can never match anything
+    [InlineData(true, 100L, false, false, false)]   // upper layer, real content — kept
+    [InlineData(true, null, false, false, false)]   // upper layer, unknown size — kept (not provably empty)
+    public void ClassifyFileEntry_reuses_the_lower_layer_signal_and_adds_the_empty_file_test(
+        bool isUpper, long? size, bool expectImageBaselineSuppressed, bool expectFileHashSkippedLowerLayer, bool expectFileHashSkippedEmpty)
+    {
+        var r = LinuxPodmanLabCollector.ClassifyFileEntry(isUpper, size);
+        Assert.Equal(expectImageBaselineSuppressed, r.ImageBaselineSuppressed);
+        Assert.Equal(expectFileHashSkippedLowerLayer, r.FileHashSkippedLowerLayer);
+        Assert.Equal(expectFileHashSkippedEmpty, r.FileHashSkippedEmpty);
+    }
+
+    /// <summary>End to end: an empty file in the container's OWN (upper) layer never reaches 'File Hash' —
+    /// its hash is the fixed empty-file constant and can never match a known-bad set — while a non-empty
+    /// file in the same layer is still hashed exactly as before.</summary>
+    [Fact]
+    public async Task Lab_tier_drops_empty_files_from_File_Hash_but_keeps_non_empty_upper_layer_content()
+    {
+        using var storage = new TempDirectory();
+        using var sidecar = new TempDirectory();
+
+        File.WriteAllText(Path.Combine(EnsureDir(storage.Path, "overlay-containers"), "containers.json"), """
+            [ {"id":"c1","names":["evidence"],"image":"debian:latest","layer":"layer-upper","created":"2026-08-22T00:00:00Z"} ]
+            """);
+
+        // No extension (as the existing lower-layer test's "base-file" also uses) — a .txt/.log/etc.
+        // extension is Stage-1 INERT (InertFormatFilter) and is skipped before hashing for an unrelated
+        // reason, which would make this test about that filter rather than about L5-R3.
+        var upperDiff = EnsureDir(storage.Path, "overlay", "layer-upper", "diff");
+        File.WriteAllBytes(Path.Combine(upperDiff, "empty-file"), Array.Empty<byte>());
+        var realContent = "not-empty-and-not-known-bad";
+        File.WriteAllText(Path.Combine(upperDiff, "real-file"), realContent);
+        var knownBadHash = Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(realContent)));
+        // A size-less known-bad set forces every surviving candidate to be hashed (HashCandidates'
+        // sizeless-fallback path), independent of whether this particular hash matches anything.
+        File.WriteAllText(Path.Combine(EnsureDir(sidecar.Path, "hashsets", "known-bad"), "watchlist.txt"), knownBadHash + "\n");
+
+        var footprint = new FootprintLog();
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/tmp",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            HostOs = HostOs.Linux,
+            SidecarBaseDirectory = sidecar.Path,
+        };
+
+        var facts = await LinuxPodmanLabCollector.CollectAsync("linux.containers.lab", storage.Path, ctx, CancellationToken.None);
+
+        Assert.Contains(facts, f => f.SubArtifact == "File Hash" && f.Fields["path"]!.EndsWith("real-file"));
+        Assert.DoesNotContain(facts, f => f.SubArtifact == "File Hash" && f.Fields["path"]!.EndsWith("empty-file"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("File Hash:") && e.Detail.Contains("1")
+            && e.Detail.Contains("empty file"));
     }
 
     private static string EnsureDir(params string[] segments)
