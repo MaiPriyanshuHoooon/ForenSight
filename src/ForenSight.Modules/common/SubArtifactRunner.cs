@@ -16,7 +16,8 @@ internal static class SubArtifactRunner
         List<Fact> facts,
         string subArtifact,
         Func<Task<IReadOnlyList<Fact>>> collect,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool publishLive = true)
     {
         // Named BEFORE the work starts, not after: this is the only thing that tells an operator
         // which of a module's twenty sub-artifacts is the one taking four minutes. Every module built
@@ -29,9 +30,20 @@ internal static class SubArtifactRunner
             if (result.Count > 0)
             {
                 // Straight into the run's store, so the live fact count moves per sub-artifact instead
-                // of jumping when the whole module returns. ScanRunner de-duplicates by reference, so
+                // of jumping when the whole module returns. ScanRunner de-duplicates BY REFERENCE, so
                 // these same instances arriving again in the module's return value cost nothing.
-                context.PublishFacts(result);
+                //
+                // publishLive:false exists because reference de-duplication has one hole, and it is
+                // not theoretical: if the module REWRITES these facts after collection, the rewrite is
+                // a NEW Fact instance (`fact with { Fields = ... }`), the store has already serialised
+                // the published copy to SQLite, and both survive. Measured on real hosts — Linux 562
+                // rows for 281 processes and 30 for 15 sockets, Windows 464 for 232 and 160 for 78 —
+                // exactly the two sub-artifacts LiveIocModule enriches with process lineage and socket
+                // ownership, and no others. A caller that post-processes a sub-artifact must pass
+                // false; the facts still reach the store from the module's return value, only the
+                // live-grid timing changes.
+                if (publishLive)
+                    context.PublishFacts(result);
                 context.Progress.ReportItems(result.Count);
             }
         }

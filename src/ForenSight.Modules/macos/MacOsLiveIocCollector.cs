@@ -43,9 +43,9 @@ internal static class MacOsLiveIocCollector
         var facts = new List<Fact>();
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Process Snapshot",
-            () => CollectProcessSnapshotAsync(moduleId, context, ct), ct);
+            () => CollectProcessSnapshotAsync(moduleId, context, ct), ct, publishLive: false);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Network Connections",
-            () => CollectNetworkConnectionsAsync(moduleId, context, ct), ct);
+            () => CollectNetworkConnectionsAsync(moduleId, context, ct), ct, publishLive: false);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Connected Devices (ARP)",
             () => ActiveNetworkSweep.CollectConnectedDevicesAsync(
                 context, moduleId, () => CollectArpAsync(moduleId, context, ct), ct), ct);

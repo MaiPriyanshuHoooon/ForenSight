@@ -59,9 +59,9 @@ internal static class LinuxLiveIocCollector
         var facts = new List<Fact>();
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Process Snapshot",
-            () => Task.FromResult(CollectProcessSnapshot(moduleId, context)), ct);
+            () => Task.FromResult(CollectProcessSnapshot(moduleId, context)), ct, publishLive: false);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Network Connections",
-            () => Task.FromResult(CollectNetworkConnections(moduleId, context)), ct);
+            () => Task.FromResult(CollectNetworkConnections(moduleId, context)), ct, publishLive: false);
         await SubArtifactRunner.RunAsync(moduleId, context, facts, "Connected Devices (ARP)",
             () => ActiveNetworkSweep.CollectConnectedDevicesAsync(
                 context, moduleId, () => Task.FromResult(CollectArp(moduleId, context)), ct), ct);
