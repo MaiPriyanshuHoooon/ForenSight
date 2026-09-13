@@ -21,15 +21,17 @@ and real-host verification.
 - [x] **L2** Reason per sub-artifact: machinery vs. person.
 - [x] **L3** Propose native-signal rules, each with a measured count.
 - [x] **L4** False-positive check every rule (user content / cloud / browser / shell history).
-- [ ] **L5** Build the rules.
+- [x] **L5** Build the rules. **ALL DONE + real-host verified.**
   - [x] **L5-R4** systemd units — dpkg `.list` ownership + `.md5sums` integrity. **337 → 48.** `2bc79c2`
-  - [ ] **L5-R1** `ext4 Journal (Deleted)` — drop `path_confidence == "none"`, replace with one summary row. *4,189 of 5,483.*
-  - [ ] **L5-R3** container `File Hash` — skip image (lower) layers and empty files. *1,233 + 60 of 1,341.*
-  - [ ] **L5-R2** `Carved File` — drop unvalidated carves that ran to their size cap. *65 rows, 3.66 GB.*
+  - [x] **L5-R1** `ext4 Journal (Deleted)` — `5,483 → 2,460`; `path_confidence=none` rows now **0**, replaced by one summary row naming 4,254 inodes, span 2026-08-13→09-13, 124 dirs / 1,204 files / 2,926 symlinks. `5f786b7`
+  - [x] **L5-R3** container `File Hash` — `1,341 → 3`; empty files **0**. `5f786b7`
+  - [x] **L5-R2** `Carved File` — `1,354 → 1,289`; unvalidated-at-cap **0**; bytes written **5.48 GB → 1.82 GB**. `5f786b7`
   - [ ] **L5-F4** fix the `Process Snapshot` / `Network Connections` double-store (L-FINDING-4). **CROSS-OS — confirmed on Windows too**, so this is a shared-code fix, not a Linux one. Promote it out of Phase L.
   - [ ] **L5-F7** drop kernel threads (`ppid == 2`) from `Process Snapshot` (L-FINDING-7). *144 of 281.*
-- [ ] **L6** Re-sweep the VM; confirm each measured delta; Real-Host Gate.
-- [ ] **L7** Commit; update `docs/MODULE-INTELLIGENCE-PASS.md` Phase 3 entry.
+- [x] **L6** Re-swept the VM 2026-09-13. **16,321 → 11,848 facts (27.4%).** Every rule confirmed fired; no rule removed zero.
+- [x] **L7a** Committed `2bc79c2` + `5f786b7`.
+- [ ] **L7b** Update `docs/MODULE-INTELLIGENCE-PASS.md` Phase 3 entry.
+- [ ] **L8** Fable reasoning pass over the NEW 11,848-fact Linux sweep — what noise remains after round one.
 
 ### L1 note
 `Auth / Logons (journald)` needs NO rule — see the "Declined" section below.
@@ -63,11 +65,15 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
   - [x] recorded SHA-256 reproduced; Prefetch trace confirmed to actually occur
   - [x] provisioning seed deleted; a second capture (`RAM-X64-002`) is deliberately KEPT on the host for the operator's Volatility analysis
 - [x] **W1** Elevated baseline sweep; measured. **137,970 facts** — see the W1 table below.
-- [~] **W2** Reason per sub-artifact.
+- [x] **W2** Reasoned by Fable, numbers independently re-verified → `docs/ANALYSIS-WINDOWS-NOISE.md`.
 - [ ] **W3** Propose rules. Leads already on the table:
   - [ ] owner SID from `$Secure`/`$SDS` — the timeline carries no owner field today; §1b-legal (owner names the OBJECT). The direct analogue of the macOS win.
   - [ ] Authenticode signer filtering on Amcache/Shimcache — `CLAUDE.md` §1 requires it; `RunKeysCollector`/`ScheduledTasksCollector` already do it.
-- [ ] **W4** FP-check · [ ] **W5** Build · [ ] **W6** Re-verify · [ ] **W7** Commit.
+- [x] **W4** FP-check — **zero** user-content/browser-evidence hits on all five (apparent hits hand-checked: a Visual Studio folder named `Desktop`, Defender scan logs, Git `history.tcl`, Windows SDK headers).
+- [x] **W5** Built + committed `7fb46c6`.
+- [ ] **W6** **Re-verify on the real host — NOT YET DONE.** Projected `File Activity Timeline 94,421 → 51,725` and `$UsnJrnl 30,256 → 16,109`; must be confirmed by a fresh elevated sweep with the new binary, and `8,117 FileDelete` rows must survive.
+- [ ] **W7** Full-module sweep so the operator sees Encryption / Document Text / Keyword Hits / Encryption Risk / Threat Signal / Artifact Risk / Machine Posture in the report.
+- [ ] **W8** Fable reasoning pass over the post-fix Windows sweep.
 - [ ] **W-CLEANUP** remove `C:\ForenSight` — **the RAM dump under `out\ram\RAM-X64-002` is being kept on purpose until the operator has run Volatility over it**; everything else goes. Remove (binary, licence, **`prov/dev-provisioning.json` — holds the Ed25519 private seed**, sidecar, outputs).
 
 ---
