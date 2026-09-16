@@ -32,7 +32,24 @@ and real-host verification.
 - [x] **L7a** Committed `2bc79c2` + `5f786b7`.
 - [ ] **L7b** Update `docs/MODULE-INTELLIGENCE-PASS.md` Phase 3 entry.
 - [x] **L8** Fable round two over `full-sweep-defects-20260913T174407Z` (15,413) → `docs/ANALYSIS-LINUX-NOISE-R2.md`. **Every count re-verified by the orchestrator.** Corrections forced by premise checks: L-DPKG-STAGING 347 → **330** (17 at 10:52Z have no dpkg transaction — kept); L-ACCT-HUMAN gains an `/etc/shells` survival test; L-PODMAN-SCAFFOLD re-worded (`/etc`,`/run` are ancestors of OCI mount destinations, not destinations). 85.4% of auditd and 65.4% of journald auth are the Mac's own SSH sessions — measurement artifact, no rule.
-- [ ] **L9** Build (Sonnet, worktree). Defects first, then §2c aggregations, then the two small filters:
+- [x] **L9** Built and merged (`db2c5cf`). All defects + rules shipped EXCEPT L-CARVE-DUP.
+  - [!] **L-CARVE-DUP NOT BUILT — premise failed.** `CarvingModule` publishes each hit immediately (deliberate, for live progress on long carves) and `ScanRunner` de-dup cannot retract an already-published fact, so a collapsed row would ADD to the originals instead of replacing them. Needs buffering-to-end or a retract API. 100 rows of 1,289 — deferred, not hidden.
+- [x] **L10 RE-SWEPT AND VERIFIED ON THE REAL VM**, 2026-09-16, `vm-results/linux/verify/full-forensic-sweep-20260916T171929Z/` — **15,413 → 8,937 facts (−42.0%)**.
+
+| Sub-artifact | Before | After | Note |
+|---|---:|---:|---|
+| Audit Log (auditd) | 4,920 | **1,190** | −75.8%; projected ~1,146 |
+| Auth / Logons (journald) | 3,270 | 2,709 | no rule — journal vacuumed older entries (Aug-16 620 → 311). **Unclassified rows 53 → 6, `login_failure` 2 → 20** (D-J2 recall) |
+| ext4 Journal (Deleted) | 2,482 | **712** | −71.3%; `name_only` 2,382 → 44, bursts aggregated |
+| System Journal (journald) | 782 | **355** | −54.6%; projected 453 |
+| Podman Container Changes | 138 | **12** | −91.3%; projected 12–18 |
+| Accounts (passwd/group) | 135 | **14** | exactly as projected |
+| Package History (dpkg/apt) | 92 | 360 | **increase = recall**: 231 new dpkg entries from today's real package activity |
+
+  - **Defect fixes confirmed on the real host:** auditd `Failed` 1,139 → 42 with 1,130 Success (**D-A1: 885 successful SSH logins no longer mislabelled**); sentinel `session_id` 1,960 → **0** (D-A4); 1,170 rows now carry `duration_seconds`; `event_type` now plain (`login` 937, `elevation` 150); AVC 306 → 41 shapes.
+  - **SURVIVAL GATE PASSED** (re-seeded 2026-09-16, `crossplatform.deletedfiles-20260916T173125Z`): all **4/4** `FORENSIGHT-PATH-DEL-173108-L1..L4` recovered as their own rows with correct full paths; **0/4** LIVE negative controls wrongly reported deleted; all **200** deleted htree fixtures survive by name inside one 200-row burst.
+  - **Why the first survival check looked empty:** the VM's **512 MB ext4 journal had rolled over**. Named rows in the new sweep span only 09-13 (54) and 09-16 (551); the 11-Sep fixtures were overwritten by today's package activity (231 dpkg entries, an 855-file `libudev`/`libply` burst). Host state, not filtering — proved by re-seeding.
+- [ ] **L11** Optional: re-run with `--carve-free-space-only` (still unmeasured); L-CARVE-DUP if carving gains a retract path.
   - [ ] **D-A1** 885 successful SSH logins report `outcome=Failed` · [ ] **D-A4** sentinel ses/auid on 1,960 rows · [ ] **D-A5** ambient filter before per-process split (20 + 7) · [ ] **D-A6** NUL-prefixed lines (2)
   - [ ] **D-J2** 28 invalid-user SSH attempts + 3 `su` unclassified · [ ] **D-J1** 13 sudo `[...]` continuation fragments
   - [ ] **D-C1** content extraction indexes the sidecar + output root (46 hits)
@@ -40,7 +57,6 @@ and real-host verification.
   - [ ] **L-JNL-CRON** System Journal 782 → 453 · [ ] **L-CARVE-DUP** 1,289 → 1,189
   - [ ] **L-DPKG-STAGING** −330 (dpkg-corroborated) · [ ] **L-DEL-BURST** name-only bursts → one row, every name kept
   - [ ] **L-PODMAN-SCAFFOLD** 138 → 12–18 (OCI spec) · [ ] **L-ACCT-HUMAN** 135 → 14 (+ `/etc/shells` guard)
-- [ ] **L10** Re-sweep VM, survival gate (§3 of the analysis), commit docs with verified numbers.
 
 ### L1 note
 `Auth / Logons (journald)` needs NO rule — see the "Declined" section below.
