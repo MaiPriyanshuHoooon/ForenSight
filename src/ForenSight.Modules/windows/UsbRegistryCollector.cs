@@ -93,7 +93,13 @@ internal static class UsbRegistryCollector
                     new Dictionary<string, string?>
                     {
                         ["value_name"] = v.ValueName, // e.g. "\DosDevices\C:" or "\??\Volume{guid}"
-                        ["value_data"] = v.ValueData, // library-formatted (hex for REG_BINARY device signatures)
+                        // D-MACHEX: a removable-device value here is the device's PnP interface path
+                        // ("\??\STORAGE#RemovableMedia#7&...") written as UTF-16LE bytes, which the
+                        // library renders as a hex dump — every 6-byte window of which then LOOKS
+                        // like a MAC address to a shape-only regex (146 false hits, measured). Decode
+                        // to the real text (§4A); a fixed-disk signature that is genuinely binary
+                        // fails the decode and keeps the hex exactly as before.
+                        ["value_data"] = DecodeMountedDeviceValue(v.ValueDataRaw, v.ValueData),
                     }));
             }
         }
@@ -121,5 +127,40 @@ internal static class UsbRegistryCollector
         }
 
         return (Extract("Ven_"), Extract("Prod_"), Extract("Rev_"));
+    }
+
+    /// <summary>D-MACHEX: MountedDevices' REG_BINARY value for a removable device is the UTF-16LE
+    /// encoding of its PnP interface path — plain, printable ASCII text stored as bytes, not a
+    /// binary structure. Decoded to that text when the bytes actually look like it; otherwise (a
+    /// fixed-disk drive signature, genuinely binary) the caller's library-formatted hex is kept
+    /// unchanged. Internal for direct testing against real MountedDevices byte shapes.</summary>
+    internal static string? DecodeMountedDeviceValue(byte[]? raw, string? libraryFormattedFallback) =>
+        TryDecodeUtf16LeText(raw) ?? libraryFormattedFallback;
+
+    private static string? TryDecodeUtf16LeText(byte[]? raw)
+    {
+        if (raw is null || raw.Length == 0)
+            return null;
+
+        var bytes = raw;
+        // A device-signature string is conventionally NUL-terminated in UTF-16LE; strip exactly one
+        // trailing terminator before decoding, never more (a genuine empty trailing field is data).
+        if (bytes.Length >= 2 && bytes[^1] == 0 && bytes[^2] == 0)
+            bytes = bytes[..^2];
+        if (bytes.Length == 0 || bytes.Length % 2 != 0)
+            return null;
+
+        string decoded;
+        try { decoded = System.Text.Encoding.Unicode.GetString(bytes); }
+        catch (ArgumentException) { return null; }
+
+        if (decoded.Length == 0)
+            return null;
+        // Printable ASCII only — the device-path convention this value actually uses. Anything else
+        // (control bytes, non-ASCII) means the blob is not a UTF-16LE string and must stay hex.
+        foreach (var c in decoded)
+            if (c < 0x20 || c > 0x7E)
+                return null;
+        return decoded;
     }
 }
