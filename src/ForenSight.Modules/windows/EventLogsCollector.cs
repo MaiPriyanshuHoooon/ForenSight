@@ -34,6 +34,11 @@ internal static class EventLogsCollector
     // selection (§6 Q4) MUST run against the FULL parse, after curated filtering — see CollectChannel.
     private const int MaxRawRecordsPerFile = 2_000_000;
 
+    // D-RDP: the one channel whose 21-25 events fire for a LOCAL console session exactly as they do
+    // for a real RDP one — the channel name alone cannot tell RDP from Interactive, only the record's
+    // own Address field can (see the relabel in CollectChannel and ConsolidateInteractiveSessions).
+    private const string LsmChannel = "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational";
+
     public static IReadOnlyList<Fact> CollectLive(
         string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, CancellationToken ct)
     {
@@ -224,6 +229,11 @@ internal static class EventLogsCollector
         foreach (var r in selected)
         {
             var bucket = curatedOnly ? Bucket(channel, r.EventId)! : (Bucket(channel, r.EventId) ?? "Event Record");
+            // D-RDP label: LSM (see LsmChannel) fires 21-25 for a LOCAL console session too, not just
+            // RDP — "RDP Sessions" is reserved for a record whose OWN Address names a real remote
+            // one; LOCAL, or no Address at all (a shape this exhibit never showed), reads as local.
+            if (bucket == "RDP Sessions" && string.Equals(channel, LsmChannel, StringComparison.Ordinal))
+                bucket = IsRemoteLsmAddress(r.EventData.GetValueOrDefault("Address")) ? "RDP Sessions" : "Interactive Sessions";
             facts.Add(ToFact(moduleId, bucket, channel, r));
 
             if (r.EventId == 4688 && string.Equals(channel, "Security", StringComparison.Ordinal))
@@ -297,7 +307,136 @@ internal static class EventLogsCollector
     {
         var sessions = ConsolidateLogonSessions(moduleId, context, facts);
         var stacked = StackRepeatedLogons(moduleId, context.Footprint, sessions);
-        return ConsolidateScriptBlocks(moduleId, context.Footprint, stacked);
+        var episodes = ConsolidateInteractiveSessions(moduleId, context.Footprint, stacked);
+        return ConsolidateScriptBlocks(moduleId, context.Footprint, episodes);
+    }
+
+    /// <summary>Named field + column for each step of one RDP/Interactive session episode.</summary>
+    private static readonly Dictionary<string, string> LsmStepField = new(StringComparer.Ordinal)
+    {
+        ["21"] = "logon_time_utc",
+        ["22"] = "shell_start_time_utc",
+        ["24"] = "disconnect_time_utc",
+        ["25"] = "reconnect_time_utc",
+        ["23"] = "logoff_time_utc",
+    };
+
+    /// <summary>
+    /// D-RDP §2c: one logon episode — 21 (logon) → 22 (shell start) → any 24/25 (disconnect/
+    /// reconnect) → 23 (logoff) — is one act by the person at the keyboard, not four/five. Correlated
+    /// on SessionID AND ORDER, never SessionID alone: Windows reuses a SessionID across many separate
+    /// episodes over the lifetime of the log (measured on the real host: 34 SessionIDs, 204 episodes,
+    /// ~6 each), so a flat group-by SessionID would collapse 204 real logon episodes into 34 rows and
+    /// erase which happened when. A 21 for a SessionID that already has one open starts a NEW episode
+    /// (the old one never got a clean 23, e.g. a crash) rather than being folded into it; a 23 closes
+    /// the episode outright. A 22/23/24/25 with no open episode for its SessionID (the log's visible
+    /// window starts mid-episode) stands alone, unmerged — every raw event still reaches facts.json.
+    ///
+    /// Nothing is discarded: the merged row keeps every field of every absorbed record (first non-null
+    /// wins, as ConsolidateLogonSessions), lists the step timestamps by name, and computes duration
+    /// from logon to logoff when both are present.
+    /// </summary>
+    internal static IReadOnlyList<Fact> ConsolidateInteractiveSessions(
+        string moduleId, FootprintLog footprint, IReadOnlyList<Fact> facts)
+    {
+        var openEpisode = new Dictionary<string, int>(StringComparer.Ordinal);
+        var result = new List<Fact>(facts.Count);
+        var absorbed = 0;
+        var episodeCount = 0;
+
+        foreach (var fact in facts)
+        {
+            if (fact.SubArtifact is not ("RDP Sessions" or "Interactive Sessions")
+                || fact.Fields.GetValueOrDefault("data_SessionID") is not { Length: > 0 } sessionId
+                || fact.Fields.GetValueOrDefault("event_id") is not { } eventId
+                || !LsmStepField.TryGetValue(eventId, out var stepField))
+            {
+                result.Add(fact);
+                continue;
+            }
+
+            var at = fact.Fields.GetValueOrDefault("time_created_utc");
+
+            if (eventId != "21" && openEpisode.TryGetValue(sessionId, out var openIndex))
+            {
+                // A step of the CURRENTLY OPEN episode for this SessionID.
+                absorbed++;
+                var into = new Dictionary<string, string?>(result[openIndex].Fields);
+                foreach (var (k, v) in fact.Fields)
+                    if (!string.IsNullOrEmpty(v) && string.IsNullOrEmpty(into.GetValueOrDefault(k)))
+                        into[k] = v;
+
+                var ids = (into.GetValueOrDefault("session_events") ?? string.Empty).Split(',');
+                if (!ids.Contains(eventId))
+                    into["session_events"] = string.Join(",", ids.Append(eventId).OrderBy(x => x, StringComparer.Ordinal));
+                into[stepField] = at;
+                if (at is { Length: > 0 })
+                {
+                    if (string.CompareOrdinal(at, into.GetValueOrDefault("first_event_utc")) < 0) into["first_event_utc"] = at;
+                    if (string.CompareOrdinal(at, into.GetValueOrDefault("last_event_utc")) > 0) into["last_event_utc"] = at;
+                }
+                into["record_count"] = (int.Parse(into["record_count"]!) + 1).ToString();
+                result[openIndex] = result[openIndex] with { Fields = into };
+
+                // 23 (logoff) closes the episode outright — anything further for this SessionID is a
+                // new act, not a straggler of this one.
+                if (eventId == "23")
+                    openEpisode.Remove(sessionId);
+                continue;
+            }
+
+            // Either a genuine 21 (always starts a fresh episode, even over a stale unclosed one —
+            // the old row is left exactly as it stood, honestly missing a logoff), or a 22/23/24/25
+            // with no open episode for its SessionID (the log's visible window starts mid-episode).
+            // Either way this record seeds its OWN row; only a 21 is tracked as an OPEN episode that
+            // later steps can merge into.
+            var seeded = new Dictionary<string, string?>(fact.Fields)
+            {
+                ["session_events"] = eventId,
+                ["first_event_utc"] = at,
+                ["last_event_utc"] = at,
+                ["record_count"] = "1",
+                [stepField] = at,
+            };
+            if (eventId == "21")
+            {
+                episodeCount++;
+                openEpisode[sessionId] = result.Count;
+            }
+            result.Add(fact with { Fields = seeded });
+        }
+
+        for (var i = 0; i < result.Count; i++)
+        {
+            if (result[i].Fields.GetValueOrDefault("logon_time_utc") is not { Length: > 0 } logonAt
+                || result[i].Fields.GetValueOrDefault("logoff_time_utc") is not { Length: > 0 } logoffAt
+                || !DateTimeOffset.TryParse(logonAt, out var logon) || !DateTimeOffset.TryParse(logoffAt, out var logoff))
+                continue;
+            var fields = new Dictionary<string, string?>(result[i].Fields) { ["duration"] = FormatDuration(logoff - logon) };
+            result[i] = result[i] with { Fields = fields };
+        }
+
+        if (absorbed > 0)
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"RDP Sessions / Interactive Sessions: {absorbed + episodeCount:N0} LSM 21-25 record(s) describe " +
+                $"{episodeCount:N0} logon episode(s) and are reported as one row each — logon, shell start, any " +
+                "disconnect/reconnect, and logoff are steps of one act by the person at the keyboard, tied " +
+                "together by the OS's own SessionID and closed by the episode's own 23 (logoff). The merged row " +
+                "keeps every field of every record it absorbed, lists the step timestamps by name plus " +
+                "duration (logon to logoff), and carries record_count. Correlated on SessionID AND ORDER, never " +
+                "SessionID alone — the OS reuses a SessionID across many separate episodes.");
+
+        return result;
+    }
+
+    /// <summary>Short human duration for a session's logon-to-logoff span.</summary>
+    private static string FormatDuration(TimeSpan span)
+    {
+        if (span < TimeSpan.Zero) span = TimeSpan.Zero;
+        if (span.TotalDays >= 1) return $"{(int)span.TotalDays}d {span.Hours}h {span.Minutes}m";
+        if (span.TotalHours >= 1) return $"{(int)span.TotalHours}h {span.Minutes}m";
+        if (span.TotalMinutes >= 1) return $"{(int)span.TotalMinutes}m {span.Seconds}s";
+        return $"{span.Seconds}s";
     }
 
     /// <summary>Event ids that are steps in ONE logon session's lifecycle, and the EventData field
@@ -631,7 +770,7 @@ internal static class EventLogsCollector
         return result;
     }
 
-    private static Fact ToFact(string moduleId, string subArtifact, string channelFromPath, EvtxParser.EventRecord r)
+    internal static Fact ToFact(string moduleId, string subArtifact, string channelFromPath, EvtxParser.EventRecord r)
     {
         var fields = new Dictionary<string, string?>
         {
@@ -670,6 +809,12 @@ internal static class EventLogsCollector
                 fields.GetValueOrDefault("data_TargetUserSid"),
                 fields.GetValueOrDefault("data_TargetUserName")) is { } accountKind)
             fields["account_type"] = accountKind;
+
+        // D-RDP / §1b: LSM's <User> is the ACTOR who logged on; user_sid above is the WRITER (LSM
+        // always runs as SYSTEM, S-1-5-18) and names nobody who was ever at the keyboard.
+        if ((subArtifact is "RDP Sessions" or "Interactive Sessions")
+            && fields.GetValueOrDefault("data_User") is { Length: > 0 } lsmUser)
+            fields["user_account"] = lsmUser;
 
         return new Fact(moduleId, subArtifact, FactClassification.SystemContextMetric, fields);
     }
@@ -756,7 +901,7 @@ internal static class EventLogsCollector
             case "Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational":
                 if (eventId == 1149) return "RDP Sessions";
                 return null;
-            case "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational":
+            case LsmChannel:
                 if (eventId is 21 or 22 or 23 or 24 or 25) return "RDP Sessions";
                 return null;
             case "Microsoft-Windows-TaskScheduler/Operational":
@@ -766,4 +911,9 @@ internal static class EventLogsCollector
                 return null;
         }
     }
+
+    /// <summary>D-RDP: true only when the LSM record's own <c>Address</c> names something other than
+    /// the local console — never guessed from the channel, never from the writer SID (§1b).</summary>
+    internal static bool IsRemoteLsmAddress(string? address) =>
+        !string.IsNullOrWhiteSpace(address) && !string.Equals(address, "LOCAL", StringComparison.OrdinalIgnoreCase);
 }
