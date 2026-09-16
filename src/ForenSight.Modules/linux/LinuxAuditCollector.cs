@@ -416,10 +416,23 @@ internal static class LinuxAuditCollector
     /// that never reaches USER_START) is flushed as its OWN standalone row instead, the moment that
     /// pid does anything else, or at the end of the file, whichever comes first -- never silently lost.
     /// </summary>
+    /// <summary>D-A2-era guard, preserved: a pid reused hours or days later for an unrelated
+    /// login/elevation attempt must never fuse into an EARLIER pending chain on the same pid just
+    /// because neither has resolved yet. Measured worst-case real pending-chain span is seconds; a
+    /// pid reused for something unrelated is separated by orders of magnitude more. Without this
+    /// bound, two isolated same-pid sentinel records arbitrarily far apart merge into one row.</summary>
+    private const double PendingChainGapSeconds = 30;
+
     private static IEnumerable<List<AuditRecord>> RegroupSessionEvents(IEnumerable<List<AuditRecord>> groups)
     {
-        var openInstances = new Dictionary<(string Ses, string Exe), List<AuditRecord>>();
-        var pendingByPid = new Dictionary<string, (int FirstIndex, List<AuditRecord> Records)>(StringComparer.Ordinal);
+        // Closed is NOT removed from the dictionary the instant a close-type record arrives:
+        // USER_END and CRED_DISP are TWO steps of the same logout (D-A2/L-AUD-SESSION), and closing
+        // outright on the first of them stranded the second with nowhere to join, reporting one
+        // logout as two rows. A key stays resolvable, marked Closed, so a further close-type record
+        // for it still merges; only a NON-close-type record under the SAME reused key proves it is a
+        // genuinely new instance (ses reuse, D-A2's "254 pairs carry more than one LOGIN" case).
+        var openInstances = new Dictionary<(string Ses, string Exe), (List<AuditRecord> Records, bool Closed)>();
+        var pendingByPid = new Dictionary<string, (int FirstIndex, List<AuditRecord> Records, DateTimeOffset? LastTs)>(StringComparer.Ordinal);
         var result = new List<(int Index, List<AuditRecord> Group)>();
         var index = 0;
 
@@ -451,15 +464,21 @@ internal static class LinuxAuditCollector
 
                     var exe = PickField(records, "exe") ?? "";
                     var key = (ses, exe);
-                    if (openInstances.TryGetValue(key, out var bucket))
-                        bucket.AddRange(records);
+                    var isCloseTypeGroup = types.Overlaps(SessionCloseTypes);
+                    if (openInstances.TryGetValue(key, out var existingInstance) && !(existingInstance.Closed && !isCloseTypeGroup))
+                    {
+                        // Continuing the open instance, OR a further close-type record joining one
+                        // already marked Closed (the USER_END -> CRED_DISP case).
+                        existingInstance.Records.AddRange(records);
+                        openInstances[key] = (existingInstance.Records, existingInstance.Closed || isCloseTypeGroup);
+                    }
                     else
                     {
-                        openInstances[key] = records;
+                        // Either nothing under this key yet, or the key is Closed and this record is
+                        // NOT a close-type -- ses was reused for a genuinely new instance.
+                        openInstances[key] = (records, isCloseTypeGroup);
                         result.Add((firstIndex, records));
                     }
-                    if (types.Overlaps(SessionCloseTypes))
-                        openInstances.Remove(key);
                     continue;
                 }
 
@@ -467,10 +486,24 @@ internal static class LinuxAuditCollector
                 {
                     // Pre-session sentinel step: held pending until a real-ses record for this SAME
                     // pid opens an instance (absorbed above), or until it is flushed below.
-                    if (pendingByPid.TryGetValue(pid!, out var existing))
+                    var ts = ParseTimestamp(group[0].Timestamp);
+                    if (pendingByPid.TryGetValue(pid!, out var existing)
+                        && existing.LastTs is not null && ts is not null
+                        && (ts.Value - existing.LastTs.Value).TotalSeconds <= PendingChainGapSeconds)
+                    {
                         existing.Records.AddRange(group);
+                        pendingByPid[pid!] = (existing.FirstIndex, existing.Records, ts);
+                    }
                     else
-                        pendingByPid[pid!] = (i, new List<AuditRecord>(group));
+                    {
+                        // Either nothing pending yet, or the gap since the last pending record for
+                        // this pid is too large to be the SAME unresolved attempt -- flush the old
+                        // chain as its own standalone row (it is proven never to resolve, since this
+                        // pid is now doing something new) and start a fresh one.
+                        if (existing.Records is not null)
+                            result.Add((existing.FirstIndex, existing.Records));
+                        pendingByPid[pid!] = (i, new List<AuditRecord>(group), ts);
+                    }
                     continue;
                 }
             }
@@ -706,11 +739,15 @@ internal static class LinuxAuditCollector
         return new Fact(moduleId, Sub, FactClassification.SystemContextMetric, EventFields(
             timestamp: first.Timestamp,
             eventId: string.Join(", ", records.Select(r => r.EventId).Distinct(StringComparer.Ordinal)),
-            // What the event WAS, in one label. A regrouped instance reads what KIND of session it
-            // is -- login, elevation or cron run -- not whichever sub-record happened to be logged
-            // first.
-            eventType: types.Count > 1
-                ? (IsElevationExecutable(exe) ? "elevation" : IsCronExecutable(exe) ? "cron_session" : "login")
+            // What the event WAS, in one label. A regrouped SESSION/elevation/cron instance reads
+            // what kind it is, not whichever sub-record happened to be logged first -- but an
+            // ordinary multi-record merge that is NOT a session instance (SYSCALL+CWD+PROCTITLE for
+            // one exec, e.g.) must keep reading as its own real type, not be swept into "login".
+            eventType: types.Count > 1 && types.All(SessionLifecycleTypes.Contains)
+                ? (types.All(SessionCloseTypes.Contains) ? "logout"
+                   : IsElevationExecutable(exe) ? "elevation"
+                   : IsCronExecutable(exe) ? "cron_session"
+                   : "login")
                 : types[0],
             account: account,
             executable: exe,
