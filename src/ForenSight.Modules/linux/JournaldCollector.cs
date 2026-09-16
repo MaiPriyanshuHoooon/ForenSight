@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
 
@@ -62,9 +63,87 @@ internal static class JournaldCollector
             DiscloseAuthDelegation(moduleId, context, beforeDelegation.Count - facts.Count);
         }
 
+        facts = AggregateCronMessages(facts, moduleId, out var cronBefore, out var cronAfter);
+        if (cronBefore > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: {cronBefore:N0} cron CRON log line(s) were collapsed to {cronAfter:N0} row(s), one per " +
+                "(account, command) pair -- cron writes an identical line every run and carries no other detail, " +
+                "so the CADENCE across runs (run_count/first_run_utc/last_run_utc/median_interval_seconds) is the " +
+                "intelligence, not the individual line. Keyed on the ACCOUNT NAMED INSIDE THE MESSAGE (the crontab " +
+                "owner), never the row's uid, which is cron itself.");
+
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
     }
+
+    // L-JNL-CRON: `CRON[pid]: (account) CMD (command)` -- cron's own message shape, with no other field.
+    private static readonly Regex CronMessageRe = new(@"^\(([^)]+)\)\s+CMD\s+\((.*)\)$", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+
+    /// <summary>
+    /// L-JNL-CRON: §2c -- one row per (account, command) pair, never one row per run. cron's CRON
+    /// identifier writes the SAME line every invocation with no other distinguishing detail, so the
+    /// per-run rows carry no individual evidence; the cadence across them does. The account is
+    /// parsed OUT OF THE MESSAGE TEXT (`(account) CMD (command)`) -- the row's own `uid` field is
+    /// cron itself (the WRITER, always root), never the actor, per CLAUDE.md §1b.
+    /// </summary>
+    internal static List<Fact> AggregateCronMessages(List<Fact> facts, string moduleId, out int matchedCount, out int rowCount)
+    {
+        matchedCount = 0;
+        rowCount = 0;
+        bool IsCron(Fact f) => f.Fields.GetValueOrDefault("syslog_identifier") == "CRON";
+        var cronFacts = facts.Where(IsCron).ToList();
+        if (cronFacts.Count == 0)
+            return facts;
+
+        var matched = new List<(Fact Fact, string Account, string Command)>();
+        var unmatched = new List<Fact>();
+        foreach (var f in cronFacts)
+        {
+            var m = CronMessageRe.Match(f.Fields.GetValueOrDefault("message") ?? "");
+            if (m.Success)
+                matched.Add((f, m.Groups[1].Value, m.Groups[2].Value));
+            else
+                unmatched.Add(f); // an unrecognised CRON line is exactly what an examiner must see for themselves
+        }
+        if (matched.Count == 0)
+            return facts;
+
+        var others = facts.Where(f => !IsCron(f)).Concat(unmatched).ToList();
+        foreach (var group in matched.GroupBy(x => (x.Account, x.Command)))
+        {
+            var times = group
+                .Select(x => ParseRealtimeIso(x.Fact.Fields.GetValueOrDefault("realtime_utc")))
+                .Where(t => t is not null).Select(t => t!.Value).OrderBy(t => t).ToList();
+
+            var gaps = new List<double>();
+            for (var i = 1; i < times.Count; i++)
+                gaps.Add((times[i] - times[i - 1]).TotalSeconds);
+            gaps.Sort();
+            double? median = gaps.Count == 0 ? null
+                : gaps.Count % 2 == 1 ? gaps[gaps.Count / 2]
+                : (gaps[gaps.Count / 2 - 1] + gaps[gaps.Count / 2]) / 2;
+
+            var members = group.Select(x => x.Fact).ToList();
+            others.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            {
+                ["event_type"] = "cron_run_summary",
+                ["account"] = group.Key.Account,
+                ["command"] = group.Key.Command,
+                ["run_count"] = members.Count.ToString(),
+                ["first_run_utc"] = times.Count > 0 ? times[0].ToString("O") : null,
+                ["last_run_utc"] = times.Count > 0 ? times[^1].ToString("O") : null,
+                ["median_interval_seconds"] = median?.ToString("F0"),
+                ["raw_line"] = string.Join("\n", members.Select(m => m.Fields.GetValueOrDefault("message")).Where(l => !string.IsNullOrEmpty(l))),
+            }));
+            rowCount++;
+        }
+        matchedCount = matched.Count;
+        return others;
+    }
+
+    private static DateTimeOffset? ParseRealtimeIso(string? iso) =>
+        DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var dto) ? dto : null;
 
     /// <summary>
     /// True when this record is already reported, in classified form, by the Live tier's

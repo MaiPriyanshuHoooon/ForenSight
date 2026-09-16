@@ -637,11 +637,50 @@ internal static class LinuxAuthCollector
     /// Lab, because on systemd 258+ hosts sshd/logind write logons ONLY here — leaving this to Lab
     /// Mode would mean a live triage silently reports almost no logons at all. Reuses
     /// <see cref="JournaldCollector.ReadEntries"/> so there is one journald I/O path, not two.</summary>
+    /// <summary>
+    /// D-J1: sudo wraps a command line longer than syslog_maxlen across several journal entries that
+    /// share one pid, each continuation prefixed <c>"[...] "</c>. Reported separately, each is an
+    /// event-less orphan row AND the head row's COMMAND= is truncated -- joined here, before
+    /// classification, so <see cref="ClassifyAuthMessage"/> sees the complete line. Pure and
+    /// unit-testable against a synthetic two-record wrap.
+    /// </summary>
+    internal static List<JournaldCollector.SourcedEntry> JoinSudoContinuationLines(
+        IReadOnlyList<JournaldCollector.SourcedEntry> entries, out int joined)
+    {
+        joined = 0;
+        var result = new List<JournaldCollector.SourcedEntry>();
+        const string continuationPrefix = "[...] ";
+        foreach (var se in entries)
+        {
+            var message = se.Entry.Fields.GetValueOrDefault("MESSAGE");
+            var pid = se.Entry.Fields.GetValueOrDefault("_PID");
+            if (result.Count > 0 && message is not null
+                && message.StartsWith(continuationPrefix, StringComparison.Ordinal)
+                && !string.IsNullOrEmpty(pid)
+                && pid == result[^1].Entry.Fields.GetValueOrDefault("_PID"))
+            {
+                var prev = result[^1];
+                var mergedFields = new Dictionary<string, string>(prev.Entry.Fields, StringComparer.Ordinal)
+                {
+                    ["MESSAGE"] = (prev.Entry.Fields.GetValueOrDefault("MESSAGE") ?? "")
+                        + message[continuationPrefix.Length..],
+                };
+                result[^1] = prev with { Entry = prev.Entry with { Fields = mergedFields } };
+                joined++;
+                continue;
+            }
+            result.Add(se);
+        }
+        return result;
+    }
+
     private static IReadOnlyList<Fact> CollectJournaldLogons(string moduleId, CollectionContext context)
     {
         var facts = new List<Fact>();
         var machineSessions = 0;
-        foreach (var (file, e) in JournaldCollector.ReadEntries(moduleId, context, SubJournald))
+        var rawEntries = JournaldCollector.ReadEntries(moduleId, context, SubJournald);
+        var entries = JoinSudoContinuationLines(rawEntries, out var joinedContinuations);
+        foreach (var (file, e) in entries)
         {
             e.Fields.TryGetValue("_COMM", out var comm);
             e.Fields.TryGetValue("SYSLOG_IDENTIFIER", out var ident);
@@ -712,6 +751,14 @@ internal static class LinuxAuthCollector
                 "the lifecycle it absorbed, a 'record_count', and every original line in its 'raw_line'. An " +
                 "elevation whose command this build could not classify, or whose session was still open when the " +
                 "log ended, is left as its own row — an unaccounted-for elevation is the more interesting case.");
+
+        if (joinedContinuations > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{SubJournald}: {joinedContinuations:N0} sudo continuation record(s) were JOINED into the head " +
+                "line they wrap, not reported as their own row. sudo wraps a command line longer than " +
+                "syslog_maxlen across several journal entries sharing one pid, each continuation prefixed " +
+                "'[...] ' -- reporting them as separate event-less rows both inflated the count and truncated " +
+                "the COMMAND= text on the head row.");
 
         if (machineSessions > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -898,6 +945,14 @@ internal static class LinuxAuthCollector
     // fix). Matches the existing MacOsVolatileStateParsers precedent's TimeSpan.FromSeconds(1).
     private static readonly Regex AcceptedRe = new(@"Accepted (password|publickey|keyboard-interactive/pam) for (\S+) from (\S+) port (\d+)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
     private static readonly Regex FailedRe = new(@"Failed password for (invalid user )?(\S+) from (\S+) port (\d+)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    // D-J2: sshd logs "Invalid user X from IP port P" on its own (no "Failed password for" prefix)
+    // when the connection never reaches a password prompt at all — e.g. publickey-only auth against
+    // a non-existent account. FailedRe alone left these, and the "Connection closed by ..." lines
+    // that follow a preauth failure, completely unclassified.
+    private static readonly Regex InvalidUserRe = new(@"^Invalid user (\S+) from (\S+) port (\d+)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    private static readonly Regex ConnectionClosedRe = new(@"Connection closed by (invalid user |authenticating user )(\S+) (\S+) port (\d+)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    // D-J2: "su: (to X) Y on Z" -- Y (the invoking account) switched to X on tty/pts Z.
+    private static readonly Regex SuRe = new(@"su:\s*\(to (\S+)\)\s*(\S+) on (\S+)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
     private static readonly Regex SessionOpenRe = new(@"session opened for user (\S+?)(\(uid=\d+\))?\s*(by\s*\S+)?$", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
     private static readonly Regex SessionCloseRe = new(@"session closed for user (\S+)", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
     // The "sudo:" prefix is present in auth.log's text line and ABSENT from the same event in
@@ -956,6 +1011,11 @@ internal static class LinuxAuthCollector
             Match m;
             if ((m = AcceptedRe.Match(line)).Success) return ("login_success", m.Groups[2].Value, $"{m.Groups[3].Value}:{m.Groups[4].Value}", m.Groups[1].Value);
             if ((m = FailedRe.Match(line)).Success) return ("login_failure", m.Groups[2].Value, $"{m.Groups[3].Value}:{m.Groups[4].Value}", m.Groups[1].Success ? "invalid_user" : null);
+            // D-J2: the two OpenSSH shapes a preauth/publickey-only failure takes with no "Failed
+            // password for" line ever written at all.
+            if ((m = InvalidUserRe.Match(line)).Success) return ("login_failure", m.Groups[1].Value, $"{m.Groups[2].Value}:{m.Groups[3].Value}", "invalid_user");
+            if ((m = ConnectionClosedRe.Match(line)).Success) return ("login_failure", m.Groups[2].Value, $"{m.Groups[3].Value}:{m.Groups[4].Value}", m.Groups[1].Value.Trim().Replace(' ', '_'));
+            if ((m = SuRe.Match(line)).Success) return ("su", m.Groups[2].Value, null, $"to {m.Groups[1].Value} on {m.Groups[3].Value}");
             // Ahead of the session patterns: a sudo line names a user the same way, and losing the
             // executed command to a "session_opened" classification is the worse failure.
             if (line.Contains("COMMAND=", StringComparison.Ordinal) && (m = SudoRe.Match(line)).Success)

@@ -612,7 +612,13 @@ public sealed class LinuxLogTargetTests
     }
 
     /// <summary>A record that stands on its own -- a login, an execve, a config change -- makes the
-    /// whole event real however much ambient traffic shares its instant.</summary>
+    /// whole event real however much ambient traffic shares its instant. D-A5 (2026-09-14): the two
+    /// records here carry no pid at all and are UNRELATED acts (a systemd unit start, a PAM account
+    /// check) that merely happen to land in the same millisecond -- CLAUDE.md §2c's correlating key
+    /// (a shared pid/session/event id, not a coincidental timestamp) does not hold between them, so
+    /// they are split and judged independently: the ambient one is dropped, the real one survives on
+    /// its own. Updated from the pre-D-A5 assertion (both merged into one row) -- that was the exact
+    /// "ambient borrows a real record's verdict by sharing its timestamp" defect D-A5 fixed.</summary>
     [Fact]
     public void An_independent_record_sharing_an_instant_with_an_ambient_one_keeps_the_event()
     {
@@ -622,8 +628,10 @@ public sealed class LinuxLogTargetTests
             "type=USER_ACCT msg=audit(1788204030.523:301): acct=\"priyanshu\" res=success",
         };
 
-        var f = Assert.Single(LinuxAuditCollector.ParseLines("m", lines, "/var/log/audit/audit.log")).Fields;
-        Assert.Equal("2", f["record_count"]);
+        var facts = LinuxAuditCollector.ParseLines("m", lines, "/var/log/audit/audit.log");
+
+        var f = Assert.Single(facts).Fields; // SERVICE_START is ambient and dropped; only USER_ACCT survives
+        Assert.Equal("1", f["record_count"]);
         Assert.Equal("priyanshu", f["user_account"]);
     }
 

@@ -295,6 +295,59 @@ public sealed class LinuxArtifactsTests
         Assert.Equal("alice,bob", f.Fields["members"]);
     }
 
+    // ---- L-ACCT-HUMAN: keep uid 0 / UID_MIN..UID_MAX / /home / a shell in /etc/shells --------------
+
+    [Fact]
+    public void ParseLoginDefs_extracts_all_four_bounds()
+    {
+        var lines = new[] { "# comment", "UID_MIN\t1000", "UID_MAX   60000", "GID_MIN 1000", "GID_MAX\t60000" };
+
+        var range = LinuxRecentMountCollector.ParseLoginDefs(lines);
+
+        Assert.NotNull(range);
+        Assert.Equal(1000, range!.Value.UidMin);
+        Assert.Equal(60000, range.Value.UidMax);
+        Assert.Equal(1000, range.Value.GidMin);
+        Assert.Equal(60000, range.Value.GidMax);
+    }
+
+    [Fact]
+    public void ParseLoginDefs_returns_null_when_any_bound_is_missing()
+    {
+        var lines = new[] { "UID_MIN 1000", "UID_MAX 60000" }; // no GID_MIN/GID_MAX
+
+        Assert.Null(LinuxRecentMountCollector.ParseLoginDefs(lines));
+    }
+
+    [Theory]
+    [InlineData("0", "/root", "/bin/bash", true)]          // uid 0
+    [InlineData("1000", "/opt/weird", "/bin/false", true)] // inside UID_MIN..UID_MAX regardless of home/shell
+    [InlineData("42", "/home/svc", "/usr/sbin/nologin", true)] // system uid, but home under /home
+    // the orchestrator's survival test: useradd -r -s /bin/bash backdoor -- non-standard uid, non-/home,
+    // but a REAL login shell listed in /etc/shells.
+    [InlineData("42", "/nonexistent", "/bin/bash", true)]
+    [InlineData("42", "/nonexistent", "/usr/sbin/nologin", false)] // none of the four signals apply
+    public void IsHumanUser_applies_all_four_survival_signals(string uid, string home, string shell, bool expected)
+    {
+        var range = new LinuxRecentMountCollector.LoginDefsRange(1000, 60000, 1000, 60000);
+        var shells = new HashSet<string> { "/bin/bash", "/bin/sh", "/bin/zsh" };
+        var fields = new Dictionary<string, string?> { ["uid"] = uid, ["home_dir"] = home, ["shell"] = shell };
+
+        Assert.Equal(expected, LinuxRecentMountCollector.IsHumanUser(fields, range, shells));
+    }
+
+    [Theory]
+    [InlineData(null, "1000", true)]      // inside GID_MIN..GID_MAX
+    [InlineData(null, "1", false)]        // system gid, no members
+    [InlineData("alice,bob", "1", true)]  // has members
+    public void IsHumanGroup_keeps_membership_or_gid_range(string? members, string gid, bool expected)
+    {
+        var range = new LinuxRecentMountCollector.LoginDefsRange(1000, 60000, 1000, 60000);
+        var fields = new Dictionary<string, string?> { ["members"] = members, ["gid"] = gid };
+
+        Assert.Equal(expected, LinuxRecentMountCollector.IsHumanGroup(fields, range));
+    }
+
     // ---- LinuxSshCollector: key-line splitting + fingerprint ----------------------------------------
 
     [Fact]
@@ -549,6 +602,77 @@ public sealed class LinuxArtifactsTests
         Assert.Equal("login_success", eventType);
         Assert.Equal("alice", user);
         Assert.Equal("10.0.0.5:22222", remote);
+    }
+
+    // D-J2: preauth/publickey-only failures that never write a "Failed password for" line at all.
+    [Theory]
+    [InlineData("Invalid user backdoor from 172.16.247.1 port 51000", "login_failure", "backdoor", "172.16.247.1:51000")]
+    [InlineData("Connection closed by invalid user backdoor 172.16.247.1 port 51000 [preauth]", "login_failure", "backdoor", "172.16.247.1:51000")]
+    [InlineData("Connection closed by authenticating user priyanshu 172.16.247.1 port 51000 [preauth]", "login_failure", "priyanshu", "172.16.247.1:51000")]
+    public void ClassifyAuthMessage_recognizes_preauth_failure_shapes(string message, string expectedEvent, string expectedUser, string expectedRemote)
+    {
+        var (eventType, user, remote, _) = LinuxAuthCollector.ClassifyAuthMessage(message);
+
+        Assert.Equal(expectedEvent, eventType);
+        Assert.Equal(expectedUser, user);
+        Assert.Equal(expectedRemote, remote);
+    }
+
+    // D-J2: "su: (to X) Y on Z" -- Y switched to X on tty/pts Z.
+    [Fact]
+    public void ClassifyAuthMessage_recognizes_su_switch()
+    {
+        var (eventType, user, _, detail) = LinuxAuthCollector.ClassifyAuthMessage("su: (to evidence2) root on none");
+
+        Assert.Equal("su", eventType);
+        Assert.Equal("root", user);
+        Assert.Equal("to evidence2 on none", detail);
+    }
+
+    // D-J1: sudo wraps a long command across several journal entries sharing one pid, each
+    // continuation prefixed "[...] " -- joined into the head before classification.
+    [Fact]
+    public void JoinSudoContinuationLines_merges_continuation_into_head_by_shared_pid()
+    {
+        JournaldParser.JournalEntry Entry(string message, string pid) => new(
+            0, 0, 0, "boot",
+            new Dictionary<string, string> { ["MESSAGE"] = message, ["_PID"] = pid }, 0);
+
+        var entries = new List<JournaldCollector.SourcedEntry>
+        {
+            new("/journal", Entry("priyanshu : TTY=pts/0 ; PWD=/home/priyanshu ; USER=root ; COMMAND=/usr/bin/apt", "5001")),
+            new("/journal", Entry("[...] install a-very-long-package-name-that-wrapped", "5001")),
+        };
+
+        var joinedList = LinuxAuthCollector.JoinSudoContinuationLines(entries, out var joined);
+
+        Assert.Equal(1, joined);
+        var merged = Assert.Single(joinedList);
+        // syslog_maxlen wraps at a fixed byte length, mid-word -- the continuation is concatenated
+        // verbatim, with no space re-inserted at the split point.
+        Assert.Equal(
+            "priyanshu : TTY=pts/0 ; PWD=/home/priyanshu ; USER=root ; COMMAND=/usr/bin/aptinstall a-very-long-package-name-that-wrapped",
+            merged.Entry.Fields["MESSAGE"]);
+    }
+
+    // D-J1 counterpart: a continuation-shaped line from a DIFFERENT pid must not be joined.
+    [Fact]
+    public void JoinSudoContinuationLines_does_not_join_a_different_pids_line()
+    {
+        JournaldParser.JournalEntry Entry(string message, string pid) => new(
+            0, 0, 0, "boot",
+            new Dictionary<string, string> { ["MESSAGE"] = message, ["_PID"] = pid }, 0);
+
+        var entries = new List<JournaldCollector.SourcedEntry>
+        {
+            new("/journal", Entry("priyanshu : TTY=pts/0 ; PWD=/home/priyanshu ; USER=root ; COMMAND=/usr/bin/apt", "5001")),
+            new("/journal", Entry("[...] unrelated continuation from another session", "9999")),
+        };
+
+        var joinedList = LinuxAuthCollector.JoinSudoContinuationLines(entries, out var joined);
+
+        Assert.Equal(0, joined);
+        Assert.Equal(2, joinedList.Count);
     }
 
     // ---- Runtime OS gate (needs no real Linux host) -------------------------------------------------

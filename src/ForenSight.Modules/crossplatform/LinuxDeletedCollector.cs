@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using ForenSight.Core;
 
 namespace ForenSight.Modules.Crossplatform;
@@ -415,10 +416,28 @@ internal static class LinuxDeletedCollector
         // so the bulk-deletion signal (itself anti-forensic evidence) survives as one summary fact.
         long noneDropped = 0, noneDirs = 0, noneFiles = 0, noneSymlinks = 0;
         uint? noneEarliestDtime = null, noneLatestDtime = null;
+
+        // L-DPKG-STAGING: loaded ONCE, outside the per-inode loop. dpkg.log is LOCAL time (a trap for
+        // the examiner's own machine's zone) — resolved from the TARGET's /etc/localtime, never the
+        // scanning host's. Unresolvable => drop nothing (never guess at an offset).
+        var dpkgTimestampsUtc = LoadDpkgLogTimestampsUtc(out var dpkgTimezoneResolved);
+        long dpkgStagingDropped = 0;
+
         foreach (var (ino, inode) in deleted)
         {
             if (facts.Count >= FactCap) break;
             childLinks.TryGetValue(ino, out var link);
+
+            // L-DPKG-STAGING: the name describes what the OBJECT IS (dpkg's own atomic-write/control
+            // naming); the nearby dpkg.log transaction corroborates the ACTOR was dpkg itself, not a
+            // suspect naming a file the same way outside any package operation.
+            if (dpkgTimezoneResolved && IsDpkgStagingOrControlName(link.Name)
+                && HasNearbyDpkgTransaction(dpkgTimestampsUtc, inode.Dtime))
+            {
+                dpkgStagingDropped++;
+                continue;
+            }
+
             string? fullPath, confidence, note, existsNow, nameCandidates = null;
             if (ambiguousNames.TryGetValue(ino, out var candidateNames))
             {
@@ -493,6 +512,39 @@ internal static class LinuxDeletedCollector
             "path had a live filesystem entry that is not a directory sitting where a directory was required " +
             $"— never reported as a path). Chain walk to ext4 root inode {RootExt4Inode} capped at " +
             $"{ChainDepthCap} directory levels and guarded against cycles in a corrupt '..' chain.");
+
+        if (!dpkgTimezoneResolved)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: L-DPKG-STAGING (dpkg atomic-write staging/control file exclusion) did NOT run — the " +
+                "target's own timezone could not be resolved from /etc/localtime (dpkg.log timestamps are LOCAL " +
+                "time and must be converted using the TARGET's zone, never the examiner's) — nothing was " +
+                "excluded by this rule this run.");
+        else if (dpkgStagingDropped > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: {dpkgStagingDropped:N0} dpkg atomic-write staging/control-file deletion(s) were " +
+                "HARD-EXCLUDED — the recovered name matches dpkg's own atomic-write suffix " +
+                "('.dpkg-tmp'/'.dpkg-new'/'.dpkg-old'/'.dpkg-dist') or a dpkg-deb control-member name, AND the " +
+                "deletion falls within ±120s of a dpkg.log transaction (converted from the target's own local " +
+                "timezone). The name describes what the OBJECT IS; the transaction corroborates the ACTOR was " +
+                "dpkg itself, not a suspect naming a file the same way outside any package operation, which is " +
+                "why an UNCORROBORATED staging/control-named deletion is KEPT, not excluded.");
+
+        // L-DEL-BURST: run AFTER L-DPKG-STAGING so the corrected (uncorroborated) staging rows that
+        // survive above are eligible to chain into a burst too. Removes nothing -- only collapses a
+        // long chain of name_only rows into one row carrying every name.
+        var burstAggregated = AggregateDeletionBursts(facts, moduleId, out var burstAbsorbed, out var burstRows);
+        if (burstAbsorbed > 0)
+        {
+            facts.Clear();
+            facts.AddRange(burstAggregated);
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: {burstAbsorbed:N0} name_only row(s) were not individually removed but COLLAPSED into " +
+                $"{burstRows:N0} burst summary row(s) (a chain of 20 or more name_only deletions with gaps of 5s " +
+                "or less between them is one bulk-deletion act, e.g. 'rm -rf', not one row per name) — every " +
+                "recovered name is preserved in the summary row's 'names' field, and count/first_deleted_utc/" +
+                "last_deleted_utc/directories_deleted/files_deleted/symlinks_deleted describe the burst. A " +
+                "shorter run of name_only rows (fewer than 20, or gaps over 5s) is untouched.");
+        }
     }
 
     private static long? FindSelfIno(IReadOnlyList<(long Inode, string Name, byte FileType)> entries)
@@ -1367,4 +1419,178 @@ internal static class LinuxDeletedCollector
 
     internal static string? UnixIso(uint seconds) =>
         seconds == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime.ToString("O");
+
+    // ---- L-DPKG-STAGING: dpkg atomic-write staging + control-file name/transaction corroboration ----
+
+    private static readonly Regex DpkgStagingNameRe = new(@"\.dpkg-(tmp|new|old|dist)$",
+        RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    private static readonly Regex DpkgControlNameRe = new(
+        @"\.(md5sums|list|preinst|postinst|prerm|postrm|triggers|shlibs|symbols|conffiles|templates|config)$",
+        RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    private const int DpkgTransactionWindowSeconds = 120;
+
+    /// <summary>dpkg's own atomic-write naming (dpkg(1)) or dpkg-deb(1) control-member name — describes
+    /// what the OBJECT is, not who wrote it (CLAUDE.md §1a). Pure, unit-tested.</summary>
+    internal static bool IsDpkgStagingOrControlName(string? name) =>
+        !string.IsNullOrEmpty(name) && (DpkgStagingNameRe.IsMatch(name) || DpkgControlNameRe.IsMatch(name));
+
+    /// <summary>True when any dpkg.log transaction timestamp (already converted to UTC by the caller)
+    /// falls within ±120s of a deletion's dtime. Pure, unit-tested.</summary>
+    internal static bool HasNearbyDpkgTransaction(IReadOnlyList<DateTimeOffset> dpkgTimestampsUtc, uint dtimeUnixSeconds)
+    {
+        if (dtimeUnixSeconds == 0 || dpkgTimestampsUtc.Count == 0)
+            return false;
+        var dtime = DateTimeOffset.FromUnixTimeSeconds(dtimeUnixSeconds);
+        foreach (var t in dpkgTimestampsUtc)
+            if (Math.Abs((t - dtime).TotalSeconds) <= DpkgTransactionWindowSeconds)
+                return true;
+        return false;
+    }
+
+    /// <summary>Reads every timestamp out of /var/log/dpkg.log(.1), converting from the TARGET's own
+    /// local timezone (resolved via /etc/localtime) to UTC — dpkg.log is written in LOCAL time, and
+    /// converting with the EXAMINER's own zone instead is exactly the trap this rule exists to avoid.
+    /// <paramref name="timezoneResolved"/> is false, and the returned list is empty, when the target's
+    /// zone cannot be determined — the caller must then exclude nothing rather than guess at an offset.</summary>
+    private static List<DateTimeOffset> LoadDpkgLogTimestampsUtc(out bool timezoneResolved)
+    {
+        timezoneResolved = false;
+        var times = new List<DateTimeOffset>();
+        var tz = ResolveTargetTimeZone();
+        if (tz is null)
+            return times;
+        timezoneResolved = true;
+
+        foreach (var path in new[] { "/var/log/dpkg.log", "/var/log/dpkg.log.1" })
+        {
+            if (!File.Exists(path))
+                continue;
+            try
+            {
+                foreach (var line in File.ReadLines(path))
+                {
+                    if (line.Length < 19)
+                        continue;
+                    if (!DateTime.TryParseExact(line[..19], "yyyy-MM-dd HH:mm:ss",
+                            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var local))
+                        continue;
+                    var offset = tz.GetUtcOffset(local);
+                    times.Add(new DateTimeOffset(local, offset).ToUniversalTime());
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* this file's contribution is simply unavailable */ }
+        }
+        return times;
+    }
+
+    /// <summary>Resolves the TARGET's own timezone from the /etc/localtime symlink (points at
+    /// /usr/share/zoneinfo/&lt;Region&gt;/&lt;City&gt; on every mainstream distro) — never the examiner's
+    /// scanning-host zone. Null when /etc/localtime is not a symlink, or names a zone this runtime does
+    /// not recognise (e.g. a TZif copy rather than a symlink — a rarer layout, disclosed as unresolved
+    /// rather than guessed at).</summary>
+    private static TimeZoneInfo? ResolveTargetTimeZone()
+    {
+        const string localtimePath = "/etc/localtime";
+        try
+        {
+            var target = File.ResolveLinkTarget(localtimePath, returnFinalTarget: true)?.FullName;
+            if (target is null)
+                return null;
+            var marker = "zoneinfo/";
+            var idx = target.Replace('\\', '/').IndexOf(marker, StringComparison.Ordinal);
+            if (idx < 0)
+                return null;
+            var id = target[(idx + marker.Length)..];
+            return TimeZoneInfo.FindSystemTimeZoneById(id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    // ---- L-DEL-BURST: a chain of >=20 name_only deletions with gaps <=5s is one act -----------------
+
+    private const int DeletionBurstMinCount = 20;
+    private const double DeletionBurstMaxGapSeconds = 5;
+
+    /// <summary>
+    /// L-DEL-BURST: §2c -- a bulk-deletion act (e.g. <c>rm -rf</c>) writes many name_only rows in
+    /// rapid succession; reporting one row per name buries the act among its own volume. Chains
+    /// name_only rows (sorted by deleted_time_utc) whenever the gap to the next one is &lt;=5s; a chain
+    /// reaching &gt;=20 members collapses into ONE summary row carrying every name, the dir/file/symlink
+    /// split, and the burst's own time span. Removes nothing: a shorter run stays as individual rows.
+    /// Pure and unit-tested.
+    /// </summary>
+    internal static List<Fact> AggregateDeletionBursts(List<Fact> facts, string moduleId, out int absorbedCount, out int burstRowCount)
+    {
+        absorbedCount = 0;
+        burstRowCount = 0;
+        var withTime = facts
+            .Select(f => (Fact: f, Time: TryParseIso(f.Fields.GetValueOrDefault("deleted_time_utc"))))
+            .Where(x => x.Fact.Fields.GetValueOrDefault("path_confidence") == "name_only" && x.Time is not null)
+            .OrderBy(x => x.Time)
+            .ToList();
+        if (withTime.Count == 0)
+            return facts;
+
+        var bursts = new List<List<Fact>>();
+        List<Fact>? current = null;
+        DateTimeOffset? last = null;
+        foreach (var (fact, time) in withTime)
+        {
+            if (current is not null && last is not null && (time!.Value - last.Value).TotalSeconds <= DeletionBurstMaxGapSeconds)
+                current.Add(fact);
+            else
+            {
+                current = new List<Fact> { fact };
+                bursts.Add(current);
+            }
+            last = time;
+        }
+
+        var qualifying = bursts.Where(b => b.Count >= DeletionBurstMinCount).ToList();
+        if (qualifying.Count == 0)
+            return facts;
+
+        var burstMembers = new HashSet<Fact>(qualifying.SelectMany(b => b), ReferenceEqualityComparer.Instance);
+        var others = facts.Where(f => !burstMembers.Contains(f)).ToList();
+        foreach (var burst in qualifying)
+        {
+            var dirs = burst.Count(f => f.Fields.GetValueOrDefault("is_directory") == "true");
+            var symlinks = burst.Count(f => IsSymlinkMode(f.Fields.GetValueOrDefault("mode_octal")));
+            var files = burst.Count - dirs - symlinks;
+            var times = burst.Select(f => TryParseIso(f.Fields.GetValueOrDefault("deleted_time_utc"))).Where(t => t is not null).Select(t => t!.Value).ToList();
+
+            others.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+            {
+                ["summary_type"] = "deletion_burst",
+                ["count"] = burst.Count.ToString(),
+                ["first_deleted_utc"] = times.Count > 0 ? times.Min().ToString("O") : null,
+                ["last_deleted_utc"] = times.Count > 0 ? times.Max().ToString("O") : null,
+                ["directories_deleted"] = dirs.ToString(),
+                ["files_deleted"] = files.ToString(),
+                ["symlinks_deleted"] = symlinks.ToString(),
+                ["names"] = string.Join("; ", burst.Select(f => f.Fields.GetValueOrDefault("file_name")).Where(n => !string.IsNullOrEmpty(n))),
+                ["note"] = $"a chain of {burst.Count:N0} name_only deletions with gaps <=5s between them -- one " +
+                    "bulk-deletion act (e.g. 'rm -rf'), not one row per name. Every recovered name is in 'names'.",
+                ["source"] = "ext4 jbd2 journal (pre-delete inode-table snapshot)",
+            }));
+            burstRowCount++;
+        }
+        absorbedCount = burstMembers.Count;
+        return others;
+    }
+
+    private static bool IsSymlinkMode(string? modeOctal)
+    {
+        if (string.IsNullOrEmpty(modeOctal))
+            return false;
+        try { return (Convert.ToInt32(modeOctal, 8) & 0xF000) == 0xA000; }
+        catch (Exception ex) when (ex is FormatException or OverflowException) { return false; }
+    }
+
+    private static DateTimeOffset? TryParseIso(string? iso) =>
+        DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var dto) ? dto : null;
 }
