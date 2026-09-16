@@ -203,9 +203,10 @@ public static class UserDeletionScope
         /// <summary>Report it: this is what a person did.</summary>
         Keep,
 
-        /// <summary>Keep the fact, stamp it as noise, let the report hide it behind its toggle. For
-        /// anything a SUSPECT COULD HAVE PLANTED — CLAUDE.md §2a draws exactly this line, and an
-        /// unallocated executable is its clearest case. Never used to make a row disappear.</summary>
+        /// <summary>Stamp the fact as noise so the malware pipeline still reaches it, then let
+        /// CLAUDE.md §2a decide: a stamped row is REMOVED from both facts.json and report.html unless
+        /// an analyzer scores it Medium or above — there is no toggle, and this verdict is exactly for
+        /// anything a SUSPECT COULD HAVE PLANTED, an unallocated executable being its clearest case.</summary>
         Hide,
 
         /// <summary>Do not emit. Reserved for records that are provably the OS talking to itself and

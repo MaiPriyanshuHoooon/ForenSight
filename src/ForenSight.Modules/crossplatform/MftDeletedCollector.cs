@@ -207,13 +207,22 @@ internal static class MftDeletedCollector
     /// <summary>Fill each recovered record's <c>path</c> from the directory index built during the
     /// walk. Rewrites only the facts this walk added (<paramref name="firstFact"/> onward), never the
     /// trash tier's.</summary>
-    private static void ResolvePaths(string moduleId, CollectionContext context, List<Fact> facts,
+    internal static void ResolvePaths(string moduleId, CollectionContext context, List<Fact> facts,
         int firstFact, Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)> directories,
         NtfsCollectionScope scope,
         ServicingArtifactFilter.Tally tally, bool filterServicing, bool userDeletionsOnly)
     {
         var systemDeletions = 0;
-        var hiddenSystem = 0;
+        // D-DELETED-DISCLOSURE item 1: Hide and Drop-but-addressable were counted together as
+        // "hiddenSystem" — both get the SAME stamp-as-noise treatment, but they are different
+        // verdicts and the next sweep needs to see which one is eating a record.
+        var hideCount = 0;
+        var dropAddressableCount = 0;
+        // D-DELETED-DISCLOSURE item 3: an unlocated (no resolved path) record with verdict Drop used
+        // to be silently discarded (`continue`) — the Linux R1 pattern (5f786b7) replaces that with
+        // ONE summary row per (parent_record, extension class), naming every dropped file so 100% of
+        // the record survives at a fraction of the row count.
+        var unlocatedDrops = new Dictionary<(long ParentRecord, string ExtClass), UnlocatedDropGroup>();
         var memo = new Dictionary<long, string?> { [RootDirectoryEntry] = string.Empty };
         // The two causes are counted apart because they mean different things, and because a walk that
         // simply MISSED directory records would otherwise look identical to a volume whose deleted
@@ -251,9 +260,9 @@ internal static class MftDeletedCollector
                 // decision, whatever the verdict says. The malware pipeline (carving -> KFF -> YARA)
                 // is a SEPARATE pipeline with its own exclusion list, and a row deleted here is a row
                 // it can never examine. Hiding costs one toggle click; dropping is unrecoverable.
-                if (verdict is UserDeletionScope.Verdict.Hide || (verdict is UserDeletionScope.Verdict.Drop
-                        && (fields.GetValueOrDefault("resident_content_base64") is { Length: > 0 }
-                            || fields.GetValueOrDefault("content_clusters") is { Length: > 0 })))
+                var isAddressable = fields.GetValueOrDefault("resident_content_base64") is { Length: > 0 }
+                    || fields.GetValueOrDefault("content_clusters") is { Length: > 0 };
+                if (verdict is UserDeletionScope.Verdict.Hide || (verdict is UserDeletionScope.Verdict.Drop && isAddressable))
                 {
                     fields[NoiseClassifier.NoiseClassField] = NoiseClassifier.ClassSystemNoise;
                     fields[NoiseClassifier.NoiseReasonField] =
@@ -262,11 +271,22 @@ internal static class MftDeletedCollector
                         "examine it; it is only hidden from the human-activity view. An unallocated " +
                         "executable with no resolved path cannot be told apart from a planted one by name " +
                         "alone — an Authenticode or execution-artifact signal is what promotes it back.";
-                    hiddenSystem++;
+                    if (verdict is UserDeletionScope.Verdict.Hide) hideCount++; else dropAddressableCount++;
                 }
                 else if (verdict is UserDeletionScope.Verdict.Drop)
                 {
                     systemDeletions++;
+                    if (path is null)
+                    {
+                        // Unlocated: the record's own $FILE_NAME still names a parent record number
+                        // even though the directory chain to it did not resolve — group on that
+                        // rather than discarding the only correlating key this record carries.
+                        var key = (parent, ExtensionClass(fields.GetValueOrDefault("file_name")));
+                        if (!unlocatedDrops.TryGetValue(key, out var group))
+                            unlocatedDrops[key] = group = new UnlocatedDropGroup();
+                        group.Add(fields.GetValueOrDefault("file_name"),
+                            fields.GetValueOrDefault("si_mft_changed_utc"));
+                    }
                     continue;
                 }
             }
@@ -283,37 +303,59 @@ internal static class MftDeletedCollector
             kept.Add(facts[i] with { Fields = fields });
         }
         PairRecycleBinRecords(kept);
+        foreach (var ((parentRecord, extClass), group) in unlocatedDrops)
+            kept.Add(BuildUnlocatedDropSummaryFact(moduleId, parentRecord, extClass, group));
 
         facts.RemoveRange(firstFact, facts.Count - firstFact);
         facts.AddRange(kept);
 
         if (systemDeletions > 0)
+        {
+            var unlocatedCount = unlocatedDrops.Values.Sum(g => g.Count);
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {systemDeletions:N0} deleted record(s) were NOT reported because they are the " +
-                "operating system deleting its own files — records resolving under \\Windows, " +
+                $"{Sub}: {systemDeletions:N0} deleted record(s) were NOT reported as individual rows because " +
+                "they are the operating system deleting its own files — records resolving under \\Windows, " +
                 "\\Program Files, \\Program Files (x86), \\ProgramData or \\System Volume Information, " +
-                "plus unlocated records whose name is not a user document, script or archive type. This " +
-                "walk is running in USER-DELETED-ONLY mode, which reports what a PERSON deleted and not " +
-                "what Windows Update, the component store or an application removed while maintaining " +
-                "itself. The trade is stated plainly: a payload an intruder staged and deleted inside a " +
-                "system tree is NOT reported in this mode. Every folder a person created is still in " +
+                $"plus {unlocatedCount:N0} unlocated record(s) whose name is not a user document, script or " +
+                "archive type. This walk is running in USER-DELETED-ONLY mode, which reports what a PERSON " +
+                "deleted and not what Windows Update, the component store or an application removed while " +
+                "maintaining itself. The trade is stated plainly: a payload an intruder staged and deleted " +
+                "inside a system tree is NOT reported in this mode. Every folder a person created is still in " +
                 "scope, including one at the volume root such as \\Work or \\cases — the mode drops the " +
                 "five named vendor trees, it does not keep only a blessed list. Re-run with " +
-                "--include-system-deletions to report every deleted record regardless of who deleted it.");
+                "--include-system-deletions to report every deleted record regardless of who deleted it. " +
+                $"D-DELETED-DISCLOSURE item 3: the {unlocatedCount:N0} unlocated record(s) among these are NOT " +
+                $"silently gone — they survive as {unlocatedDrops.Count:N0} summary row(s) below, one per " +
+                "(parent record, extension class), each naming every file it stands for.");
+        }
 
-        if (hiddenSystem > 0)
+        if (hideCount + dropAddressableCount > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: a further {hiddenSystem:N0} record(s) were stamped as system noise. These are " +
-                "records the OS deleted while maintaining itself whose CONTENT IS STILL ADDRESSABLE — " +
-                "resident in the MFT record, or reachable through its cluster runs — plus every " +
-                "unallocated executable, which with no resolved path cannot be told apart from a planted " +
-                "binary by its name. They are still COLLECTED, so the malware pipeline reaches every one " +
-                "of them: a row dropped at collection is one it could never examine. What happens to a " +
-                "stamped row AFTER that is the report stage's call, and under the current policy " +
+                $"{Sub}: a further {hideCount + dropAddressableCount:N0} record(s) were stamped as system " +
+                $"noise — {hideCount:N0} verdict=Hide (an unallocated executable/image/script with no " +
+                "resolved path, which cannot be told apart from a planted one by name alone) and " +
+                $"{dropAddressableCount:N0} verdict=Drop-but-addressable (an OS self-maintenance record whose " +
+                "content is still recoverable — resident in the MFT record, or reachable through its cluster " +
+                "runs). Both get the SAME treatment: they are still COLLECTED, so the malware pipeline reaches " +
+                "every one of them — a row dropped at collection is one it could never examine. What happens " +
+                "to a stamped row AFTER that is the report stage's call, and under the current policy " +
                 "(CLAUDE.md §2a) it is REMOVED from both facts.json and report.html unless an analyzer " +
                 "scored it Medium or above. The exact number removed, per sub-artifact, is disclosed " +
                 "separately by the 'System-noise drop' entry — read the two together, because this count " +
                 "is what was stamped, not what survived.");
+
+        if (unlocatedDrops.Count > 0)
+        {
+            var byExtClass = unlocatedDrops
+                .GroupBy(kv => kv.Key.ExtClass)
+                .Select(g => (Ext: g.Key, Count: g.Sum(kv => kv.Value.Count)))
+                .OrderByDescending(x => x.Count);
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: unlocated-and-dropped record(s), by extension class — " +
+                $"{string.Join(", ", byExtClass.Select(x => $"{x.Ext}={x.Count:N0}"))} — so the next sweep can " +
+                "measure what the name test eats. An unlocated record's extension is the ONLY signal it " +
+                "carries; this is exactly the breakdown the D-DELETED-DISCLOSURE finding asked for.");
+        }
 
         if (parentGone + ancestryBroken > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -375,6 +417,63 @@ internal static class MftDeletedCollector
             kept[i] = kept[i] with { Fields = fields };
         }
     }
+
+    /// <summary>D-DELETED-DISCLOSURE item 3: one bucket of unlocated-and-dropped records sharing a
+    /// (parent_record, extension class) key — accumulates the names and the deletion-time span so the
+    /// summary row that replaces them carries 100% of the record.</summary>
+    private sealed class UnlocatedDropGroup
+    {
+        public int Count { get; private set; }
+        public List<string> Names { get; } = new();
+        public string? EarliestUtc { get; private set; }
+        public string? LatestUtc { get; private set; }
+
+        public void Add(string? name, string? whenUtc)
+        {
+            Count++;
+            if (name is { Length: > 0 })
+                Names.Add(name);
+            if (whenUtc is { Length: > 0 })
+            {
+                if (EarliestUtc is null || string.CompareOrdinal(whenUtc, EarliestUtc) < 0) EarliestUtc = whenUtc;
+                if (LatestUtc is null || string.CompareOrdinal(whenUtc, LatestUtc) > 0) LatestUtc = whenUtc;
+            }
+        }
+    }
+
+    /// <summary>The extension class an unlocated record's name carries — the ONLY signal such a
+    /// record has, so this is what both the disclosure tally and the summary-row grouping key are
+    /// built on.</summary>
+    private static string ExtensionClass(string? fileName)
+    {
+        if (string.IsNullOrEmpty(fileName))
+            return "(no name)";
+        var dot = fileName.LastIndexOf('.');
+        return dot < 0 ? "(no extension)" : fileName[dot..].ToLowerInvariant();
+    }
+
+    /// <summary>D-DELETED-DISCLOSURE item 3 — the Linux R1 pattern (5f786b7): one consolidated row
+    /// replaces every unlocated record this group's name test dropped, naming every file so 100% of
+    /// the record survives the merge (CLAUDE.md §2c) at a fraction of the row count.</summary>
+    private static Fact BuildUnlocatedDropSummaryFact(
+        string moduleId, long parentRecord, string extClass, UnlocatedDropGroup group) =>
+        new(moduleId, Sub, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["summary_type"] = "unlocated_deletion_dropped",
+                ["parent_record"] = parentRecord.ToString(),
+                ["extension_class"] = extClass,
+                ["dropped_record_count"] = group.Count.ToString(),
+                ["earliest_utc"] = group.EarliestUtc,
+                ["latest_utc"] = group.LatestUtc,
+                ["file_names"] = string.Join("; ", group.Names),
+                ["note"] = $"summarises {group.Count:N0} unlocated deleted record(s) sharing this parent " +
+                    "record number and extension class, none of which resolved to a full path (the parent " +
+                    "directory's own record is gone or its chain is broken) and whose name is not a user " +
+                    "document/script/archive type — the USER-DELETED-ONLY posture's default for that shape " +
+                    "is Drop. Every file name this group stands for is listed in file_names rather than " +
+                    "lost with the individual rows.",
+            });
 
     /// <summary>Entry number of the NTFS volume root directory.</summary>
     private const long RootDirectoryEntry = 5;
