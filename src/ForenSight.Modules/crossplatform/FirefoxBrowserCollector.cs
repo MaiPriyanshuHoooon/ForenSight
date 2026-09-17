@@ -149,6 +149,21 @@ internal static class FirefoxBrowserCollector
         }
     }
 
+    /// <summary>W-FFLOCAL/W-BROWSERINT: every profile LEAF directory NAME this one home's own
+    /// profiles.ini declares — the same validated, security-audited discovery <see cref="Collect"/>
+    /// itself uses (path-traversal rejection included), reused verbatim rather than a second ini
+    /// reader. A leaf name is what a <c>Profiles\&lt;dir&gt;</c> tree is called under EITHER the
+    /// Roaming root (user data) or its disposable Local twin — Firefox uses the identical leaf name
+    /// in both, which is what lets a caller derive one from the other.</summary>
+    internal static IReadOnlyList<string> DiscoverProfileLeafNames(
+        HostOs os, string home, string moduleId, FootprintLog footprint) =>
+        FirefoxRoots(os, home)
+            .SelectMany(root => DiscoverProfileDirs(root, moduleId, footprint))
+            .Select(dir => Path.GetFileName(dir.TrimEnd('\\', '/')))
+            .Where(name => !string.IsNullOrEmpty(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
     // ---- Per-profile collection -------------------------------------------------------------
     private static async Task CollectProfileAsync(
         string moduleId, string profileDir, string scratchDir,

@@ -171,6 +171,11 @@ internal static class UsnJrnlCollector
             var byEntry = raw.EntryIndex(moduleId, context);
             var directoryPaths = new Dictionary<uint, string?> { [WindowsRawVolumeReader.RootDirectory] = string.Empty };
             var scope = NtfsCollectionScope.For(context, drive + ":\\");
+            // W-FFLOCAL: resolved ONCE per scan — see FirefoxLocalProfileScope's own remarks.
+            var firefoxLocalMarkers = filterServicing
+                ? FirefoxLocalProfileScope.Resolve(moduleId, context, drive + ":\\")
+                : Array.Empty<string>();
+            var ffLocalStamped = 0;
             if (byEntry is null)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"{Sub}: the $MFT of this volume did not parse, so no journal record could be resolved to a " +
@@ -207,9 +212,9 @@ internal static class UsnJrnlCollector
                 FilterOperations(operations, filterServicing);
             var (singles, bursts) = CollapseBursts(filteredOperations);
             foreach (var op in singles)
-                facts.Add(ToFact(moduleId, op));
+                facts.Add(FirefoxLocalProfileScope.TryStamp(ToFact(moduleId, op), firefoxLocalMarkers, ref ffLocalStamped));
             foreach (var burst in bursts)
-                facts.Add(BurstToFact(moduleId, burst));
+                facts.Add(FirefoxLocalProfileScope.TryStamp(BurstToFact(moduleId, burst), firefoxLocalMarkers, ref ffLocalStamped));
 
             if (bursts.Count > 0)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -242,6 +247,14 @@ internal static class UsnJrnlCollector
             var servicingDisclosure = tally.Describe(Sub, facts.Count);
             if (servicingDisclosure is not null)
                 context.Footprint.Record(FootprintKind.Other, moduleId, servicingDisclosure);
+
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: W-FFLOCAL stamped {ffLocalStamped:N0} row(s) under a Firefox LOCAL profile " +
+                "directory (AppData\\Local\\Mozilla\\Firefox\\Profiles\\<dir>, resolved per real user from " +
+                "that user's own Roaming profiles.ini). Classify-then-drop, not a hard exclude — AppData " +
+                "is suspect-writable, so a Medium+ scored hit inside it still survives. The Roaming twin " +
+                "— the user's actual browser data — is never touched by this rule." +
+                (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
 
             // docs/ANALYSIS-WINDOWS-NOISE.md §2 — disclosed EVERY run, counts included even when zero
             // (CLAUDE.md §2a). W-PATHLESS-ATTR's wording spells out the constraint in §3 of that doc:

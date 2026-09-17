@@ -118,7 +118,14 @@ internal static class MftTimelineCollector
         var vendorRootDropped = 0;
         // Gateway #24 §7: the walk still parses every FILE record — a parent chain cannot be resolved
         // without the table — but only records resolving INSIDE the declared scope become facts.
-        var scope = NtfsCollectionScope.For(context, RawVolume.DriveLetter(context.TargetPath) is { } d ? d + ":\\" : null);
+        var volumeRoot = RawVolume.DriveLetter(context.TargetPath) is { } driveLetter ? driveLetter + ":\\" : null;
+        var scope = NtfsCollectionScope.For(context, volumeRoot);
+        // W-FFLOCAL: resolved ONCE per scan (not per record) — every real user's Firefox LOCAL
+        // profile marker path, built from that same user's own Roaming profiles.ini.
+        var firefoxLocalMarkers = filterServicing
+            ? FirefoxLocalProfileScope.Resolve(moduleId, context, volumeRoot)
+            : Array.Empty<string>();
+        var ffLocalStamped = 0;
         foreach (var record in mft.FileRecords.Values)
         {
             ct.ThrowIfCancellationRequested();
@@ -159,6 +166,10 @@ internal static class MftTimelineCollector
                         vendorRootDropped++;
                         continue;
                     }
+                    // W-FFLOCAL: AppData is suspect-writable, so this is classify-then-drop, not a
+                    // hard exclude — a Medium+ scored hit inside it (a PII/keyword match already its
+                    // own fact) survives CLAUDE.md §2a's net regardless of this stamp.
+                    fact = FirefoxLocalProfileScope.TryStamp(fact, firefoxLocalMarkers, ref ffLocalStamped);
                     if (fact.Fields["path"] is null)
                         unresolvedPaths++;
                     facts.Add(fact);
@@ -197,6 +208,15 @@ internal static class MftTimelineCollector
                 : " — SKIPPED this run: --keep-servicing-artifacts is set, so all three counts above are 0 " +
                   "by opt-out, not because nothing matched.") +
             " Re-run with --keep-servicing-artifacts to report them.");
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: W-FFLOCAL stamped {ffLocalStamped:N0} record(s) under a Firefox LOCAL profile " +
+            "directory (AppData\\Local\\Mozilla\\Firefox\\Profiles\\<dir>, resolved per real user from " +
+            "that user's own Roaming profiles.ini — a user with no profiles.ini contributes nothing, so " +
+            "nothing is dropped for them). Classify-then-drop, not a hard exclude: AppData is " +
+            "suspect-writable, so a Medium+ scored hit inside it still survives. The Roaming twin — the " +
+            "user's actual browser data — is never touched by this rule." +
+            (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
 
         // §7.2: the roots walked are listed verbatim, always — a summarised scope is indistinguishable
         // from a hidden denylist.
