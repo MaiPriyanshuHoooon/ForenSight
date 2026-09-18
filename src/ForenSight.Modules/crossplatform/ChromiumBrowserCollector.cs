@@ -47,6 +47,8 @@ internal static class ChromiumBrowserCollector
     /// </summary>
     private readonly record struct ChromiumRoot(string Browser, string Path, bool MultiProfile, string? CacheBase = null);
 
+    // publishLive:false on every sub-artifact below: BrowserArtifactsModule.StampDefaultBrowser rewrites every
+    // returned fact afterward, so a live-published pre-stamp copy would double every row (D-DOUBLE-BROWSER).
     public static async Task<IReadOnlyList<Fact>> CollectAsync(
         string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
     {
@@ -202,22 +204,22 @@ internal static class ChromiumBrowserCollector
             if (historyConn is not null)
             {
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubHistory,
-                    () => Task.FromResult(ReadHistory(historyConn, moduleId, browser, profileDir)), ct);
+                    () => Task.FromResult(ReadHistory(historyConn, moduleId, browser, profileDir)), ct, publishLive: false);
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDownloads,
-                    () => Task.FromResult(ReadDownloads(historyConn, moduleId, browser, profileDir)), ct);
+                    () => Task.FromResult(ReadDownloads(historyConn, moduleId, browser, profileDir)), ct, publishLive: false);
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSearchTerms,
-                    () => Task.FromResult(ReadSearchTerms(historyConn, moduleId, browser, profileDir)), ct);
+                    () => Task.FromResult(ReadSearchTerms(historyConn, moduleId, browser, profileDir)), ct, publishLive: false);
 
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubTopSites,
-                    () => ReadTopSitesAsync(historyConn, moduleId, browser, profileDir, scratchDir, context, ct), ct);
+                    () => ReadTopSitesAsync(historyConn, moduleId, browser, profileDir, scratchDir, context, ct), ct, publishLive: false);
 
                 if (context.LabMode)
                     await SubArtifactRunner.RunAsync(moduleId, context, facts, SubResidue,
-                        () => ReadHistoryResidueAsync(historyConn, moduleId, browser, profileDir, scratchDir, context, ct), ct);
+                        () => ReadHistoryResidueAsync(historyConn, moduleId, browser, profileDir, scratchDir, context, ct), ct, publishLive: false);
 
                 if (context.LabMode)
                     await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDeletedHistory,
-                        () => Task.FromResult(ReadDeletedHistory(historyConn, moduleId, browser, profileDir, historyPath, context.Footprint, ct)), ct);
+                        () => Task.FromResult(ReadDeletedHistory(historyConn, moduleId, browser, profileDir, historyPath, context.Footprint, ct)), ct, publishLive: false);
             }
             else if (context.LabMode)
             {
@@ -228,10 +230,10 @@ internal static class ChromiumBrowserCollector
         }
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubBookmarks,
-            () => Task.FromResult(ReadBookmarks(moduleId, browser, profileDir)), ct);
+            () => Task.FromResult(ReadBookmarks(moduleId, browser, profileDir)), ct, publishLive: false);
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubExtensions,
-            () => Task.FromResult(ReadExtensions(moduleId, browser, profileDir)), ct);
+            () => Task.FromResult(ReadExtensions(moduleId, browser, profileDir)), ct, publishLive: false);
 
         // Cookies live under Network/Cookies since Chrome ~96; fall back to the legacy path.
         var cookiesPath = System.IO.Path.Combine(profileDir, "Network", "Cookies");
@@ -242,7 +244,7 @@ internal static class ChromiumBrowserCollector
         {
             if (cookiesConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
-                    () => Task.FromResult(ReadCookies(cookiesConn, moduleId, browser, profileDir)), ct);
+                    () => Task.FromResult(ReadCookies(cookiesConn, moduleId, browser, profileDir)), ct, publishLive: false);
         }
 
         using (var webDataConn = await BrowserSqliteAcquisition.OpenAsync(
@@ -250,7 +252,7 @@ internal static class ChromiumBrowserCollector
         {
             if (webDataConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubAutofill,
-                    () => Task.FromResult(ReadAutofill(webDataConn, moduleId, browser, profileDir)), ct);
+                    () => Task.FromResult(ReadAutofill(webDataConn, moduleId, browser, profileDir)), ct, publishLive: false);
         }
 
         using (var loginConn = await BrowserSqliteAcquisition.OpenAsync(
@@ -258,14 +260,14 @@ internal static class ChromiumBrowserCollector
         {
             if (loginConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubLogins,
-                    () => Task.FromResult(ReadLogins(loginConn, moduleId, browser, profileDir)), ct);
+                    () => Task.FromResult(ReadLogins(loginConn, moduleId, browser, profileDir)), ct, publishLive: false);
         }
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSessions,
-            () => Task.FromResult(ReadSessionMetadata(moduleId, browser, profileDir)), ct);
+            () => Task.FromResult(ReadSessionMetadata(moduleId, browser, profileDir)), ct, publishLive: false);
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCache,
-            () => Task.FromResult(ReadCacheMetadata(moduleId, browser, profileDir, cacheDir)), ct);
+            () => Task.FromResult(ReadCacheMetadata(moduleId, browser, profileDir, cacheDir)), ct, publishLive: false);
     }
 
     // ---- History / Downloads / Search terms (History DB) ------------------------------------

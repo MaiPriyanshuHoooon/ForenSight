@@ -1,5 +1,5 @@
 {
-  "_comment": "Gateway #19 §5 Q2. High-churn OS directories where the operating system itself creates and deletes files constantly, so their presence in a triage exhibit is volume without signal. These rules CLASSIFY ONLY: a matched fact is still collected, still written to facts.json in full, and still shown in the report behind a one-click toggle. Nothing here excludes anything from collection. Every rule carries a 'reason' that is printed next to the fact — never a bare boolean. Override this file by placing your own 'noise-rules.json' in the tool's sidecar directory; the sidecar copy REPLACES this one wholesale and its use is disclosed in the footprint log.",
+  "_comment": "Gateway #19 §5 Q2. High-churn OS directories where the operating system itself creates and deletes files constantly, so their presence in a triage exhibit is volume without signal. These rules CLASSIFY ONLY: a matched fact is still collected and still written to facts.json in full AT THIS STAGE. What happens next is CLAUDE.md §2a's call, not this file's: ScanRunner.DropSystemNoise then REMOVES every stamped fact from both facts.json and report.html unless an analyzer scored it Medium or above — there is no one-click toggle. Nothing here excludes anything from collection; the removal happens downstream. Every rule carries a 'reason' that is printed next to the fact — never a bare boolean. Override this file by placing your own 'noise-rules.json' in the tool's sidecar directory; the sidecar copy REPLACES this one wholesale and its use is disclosed in the footprint log.",
   "version": 3,
   "rules": [
     {
@@ -920,7 +920,7 @@
       "os": "Linux",
       "glob": "**/.cache/**",
       "sub": "ext4 Journal (Deleted)",
-      "reason": "Per-user application cache — gstreamer registries, thumbnailers, font caches (19 rows on the measured host). Suspect-ACCESSIBLE, which is exactly why this is classified and hidden behind the report's toggle rather than hard-excluded at collection (CLAUDE.md §2a): someone can stage a file in a cache directory, so the row must remain in facts.json and remain reachable."
+      "reason": "Per-user application cache — gstreamer registries, thumbnailers, font caches (19 rows on the measured host). Suspect-ACCESSIBLE, which is exactly why this is classified rather than hard-excluded at collection (CLAUDE.md §2a): the row is removed from both facts.json and report.html unless an analyzer scores it Medium or above — there is no toggle — because someone can stage a file in a cache directory, so a scored hit must still be reachable."
     },
     {
       "id": "mac-doc-ableton",

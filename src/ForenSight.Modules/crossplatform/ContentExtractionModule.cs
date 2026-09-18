@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
+using ForenSight.Modules.Windows;
 
 namespace ForenSight.Modules.Crossplatform;
 
@@ -214,7 +215,13 @@ public sealed class ContentExtractionModule : ICollectorModule
                     }
                 });
 
-            return DropTextlessFacts(facts, context, Id);
+            var kept = DropTextlessFacts(facts, context, Id);
+            // W-VENDORROOT/W-INSTALLROOT (docs/ANALYSIS-WINDOWS-NOISE-R2.md §2.3): this walk's own
+            // "path" is an absolute OS path, not the volume-relative form the timeline/journal
+            // collectors use, so both are re-applied here rather than assumed already covered.
+            if (context.HostOs == HostOs.Windows && OperatingSystem.IsWindows())
+                kept = DocumentContentWindowsRules.Apply(kept, context, Id, cancellationToken);
+            return kept;
         }
         finally
         {
@@ -310,11 +317,27 @@ public sealed class ContentExtractionModule : ICollectorModule
     {
         var kept = new List<Fact>();
         var droppedByFormat = new Dictionary<string, int>(StringComparer.Ordinal);
+        // D-OCRFAIL: "not provisioned" is a SIDECAR-WIDE condition, not a per-file one — every
+        // image/PDF on a run with no tesseract fails with the identical sentence, so one row (and
+        // one footprint line) per file just repeats it thousands of times. Bucketed by source_root
+        // instead; every OTHER coverage gap (cap/timeout/encrypted/corrupt/incompatible) is still
+        // kept per file below, because those genuinely differ file to file.
+        var notProvisionedByRoot = new Dictionary<string, int>(StringComparer.Ordinal);
+        string? notProvisionedError = null;
 
         foreach (var fact in facts)
         {
             var hasText = fact.Fields.TryGetValue("text_content", out var text) && !string.IsNullOrWhiteSpace(text);
             var hasFailure = fact.Fields.TryGetValue("extraction_error", out var error) && !string.IsNullOrWhiteSpace(error);
+
+            if (hasFailure && IsOcrNotProvisioned(error!))
+            {
+                notProvisionedError ??= error;
+                var root = fact.Fields.TryGetValue("source_root", out var r) && !string.IsNullOrWhiteSpace(r) ? r! : "(unresolved)";
+                notProvisionedByRoot[root] = notProvisionedByRoot.GetValueOrDefault(root) + 1;
+                continue;
+            }
+
             // A binary/ciphertext body carries no text BY DESIGN — ContentSanitizer replaced it with
             // a SHA-256 and a hex preview rather than printing control bytes as a string. That is a
             // finding in its own right (the `passphrase.json` that started this was a key blob), so
@@ -329,6 +352,29 @@ public sealed class ContentExtractionModule : ICollectorModule
 
             var format = fact.Fields.TryGetValue("format", out var f) && !string.IsNullOrWhiteSpace(f) ? f! : "unknown";
             droppedByFormat[format] = droppedByFormat.GetValueOrDefault(format) + 1;
+        }
+
+        foreach (var (root, count) in notProvisionedByRoot)
+        {
+            kept.Add(new Fact(moduleId, "Document Content", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["path"] = $"{count:N0} image/PDF file(s) in this source root — OCR not provisioned this run",
+                    ["source_root"] = root,
+                    ["extraction_error"] = notProvisionedError,
+                    ["ocr_not_provisioned_count"] = count.ToString(),
+                }));
+        }
+
+        if (notProvisionedByRoot.Count > 0)
+        {
+            var total = notProvisionedByRoot.Values.Sum();
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: OCR is not provisioned on this sidecar — {total:N0} image/PDF file(s) " +
+                $"across {notProvisionedByRoot.Count:N0} source root(s) could not be transcribed. Reported as " +
+                "one summary row per source root (naming the count), not one row per file. Per-file OCR " +
+                "failures (a specific image that timed out, or an incompatible sidecar binary) are still " +
+                "reported per file below — this bucket is only the sidecar-wide 'nothing to OCR with' case.");
         }
 
         if (droppedByFormat.Count > 0)
@@ -356,6 +402,12 @@ public sealed class ContentExtractionModule : ICollectorModule
         || error.Contains("incompatible", StringComparison.OrdinalIgnoreCase)
         || error.Contains("encrypted", StringComparison.OrdinalIgnoreCase)
         || error.Contains("password", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>D-OCRFAIL: the ONE sidecar-wide coverage gap (never a per-file one) — the exact
+    /// message <see cref="OcrSidecarRunner"/> returns when the tesseract binary/tessdata is absent,
+    /// identical for every image/PDF this run touches.</summary>
+    private static bool IsOcrNotProvisioned(string error) =>
+        error.Contains("not provisioned on sidecar", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>LOW-3 hardening (security audit): a failed purge used to be swallowed silently —
     /// decoded attachment bytes and rendered page images can be real evidentiary content, so a

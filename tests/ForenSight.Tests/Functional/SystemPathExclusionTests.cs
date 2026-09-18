@@ -57,6 +57,8 @@ public sealed class SystemPathExclusionTests
     [InlineData(@"C:\Windows\WinSxS\amd64_something\file.dll", true)]
     [InlineData(@"C:\Windows\System32\drivers\etc\hosts", true)]
     [InlineData(@"C:\Windows\Installer\1a2b3c.msi", true)]
+    [InlineData(@"C:\Windows\Logs\MeasuredBoot\0000000001-0000000001.log", true)] // W-INSTALLROOT round two
+    [InlineData(@"C:\Windows\Logs\CBS\CBS.log", true)]
     [InlineData(@"C:\Users\suspect\Desktop\ledger.xlsx", false)]
     [InlineData(@"C:\Program Files\Custom\app.exe", false)]
     public void Windows_stock_trees_are_skipped(string path, bool skipped)

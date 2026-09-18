@@ -27,6 +27,8 @@ internal static class FirefoxBrowserCollector
     private const string SubDisclosure = "Recoverability Disclosure";
     private const string SubDeletedHistory = "Deleted History (Recovered)";
 
+    // publishLive:false on every sub-artifact below: BrowserArtifactsModule.StampDefaultBrowser rewrites every
+    // returned fact afterward, so a live-published pre-stamp copy would double every row (D-DOUBLE-BROWSER).
     public static async Task<IReadOnlyList<Fact>> CollectAsync(
         string moduleId, string scratchDir, CollectionContext context, CancellationToken ct)
     {
@@ -147,6 +149,21 @@ internal static class FirefoxBrowserCollector
         }
     }
 
+    /// <summary>W-FFLOCAL/W-BROWSERINT: every profile LEAF directory NAME this one home's own
+    /// profiles.ini declares — the same validated, security-audited discovery <see cref="Collect"/>
+    /// itself uses (path-traversal rejection included), reused verbatim rather than a second ini
+    /// reader. A leaf name is what a <c>Profiles\&lt;dir&gt;</c> tree is called under EITHER the
+    /// Roaming root (user data) or its disposable Local twin — Firefox uses the identical leaf name
+    /// in both, which is what lets a caller derive one from the other.</summary>
+    internal static IReadOnlyList<string> DiscoverProfileLeafNames(
+        HostOs os, string home, string moduleId, FootprintLog footprint) =>
+        FirefoxRoots(os, home)
+            .SelectMany(root => DiscoverProfileDirs(root, moduleId, footprint))
+            .Select(dir => Path.GetFileName(dir.TrimEnd('\\', '/')))
+            .Where(name => !string.IsNullOrEmpty(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
     // ---- Per-profile collection -------------------------------------------------------------
     private static async Task CollectProfileAsync(
         string moduleId, string profileDir, string scratchDir,
@@ -159,15 +176,15 @@ internal static class FirefoxBrowserCollector
             if (placesConn is not null)
             {
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubHistory,
-                    () => Task.FromResult(ReadHistory(placesConn, moduleId, profileDir)), ct);
+                    () => Task.FromResult(ReadHistory(placesConn, moduleId, profileDir)), ct, publishLive: false);
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDownloads,
-                    () => Task.FromResult(ReadDownloads(placesConn, moduleId, profileDir)), ct);
+                    () => Task.FromResult(ReadDownloads(placesConn, moduleId, profileDir)), ct, publishLive: false);
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubBookmarks,
-                    () => Task.FromResult(ReadBookmarks(placesConn, moduleId, profileDir)), ct);
+                    () => Task.FromResult(ReadBookmarks(placesConn, moduleId, profileDir)), ct, publishLive: false);
 
                 if (context.LabMode)
                     await SubArtifactRunner.RunAsync(moduleId, context, facts, SubDeletedHistory,
-                        () => Task.FromResult(ReadDeletedHistory(placesConn, moduleId, profileDir, placesPath, context.Footprint, ct)), ct);
+                        () => Task.FromResult(ReadDeletedHistory(placesConn, moduleId, profileDir, placesPath, context.Footprint, ct)), ct, publishLive: false);
             }
             else if (context.LabMode)
             {
@@ -182,7 +199,7 @@ internal static class FirefoxBrowserCollector
         {
             if (cookiesConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubCookies,
-                    () => Task.FromResult(ReadCookies(cookiesConn, moduleId, profileDir, context.Footprint)), ct);
+                    () => Task.FromResult(ReadCookies(cookiesConn, moduleId, profileDir, context.Footprint)), ct, publishLive: false);
         }
 
         using (var formConn = await BrowserSqliteAcquisition.OpenAsync(
@@ -190,14 +207,14 @@ internal static class FirefoxBrowserCollector
         {
             if (formConn is not null)
                 await SubArtifactRunner.RunAsync(moduleId, context, facts, SubFormHistory,
-                    () => Task.FromResult(ReadFormHistory(formConn, moduleId, profileDir)), ct);
+                    () => Task.FromResult(ReadFormHistory(formConn, moduleId, profileDir)), ct, publishLive: false);
         }
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubExtensions,
-            () => Task.FromResult(ReadExtensions(moduleId, profileDir)), ct);
+            () => Task.FromResult(ReadExtensions(moduleId, profileDir)), ct, publishLive: false);
 
         await SubArtifactRunner.RunAsync(moduleId, context, facts, SubSessions,
-            () => Task.FromResult(ReadSessionTabs(moduleId, profileDir, context)), ct);
+            () => Task.FromResult(ReadSessionTabs(moduleId, profileDir, context)), ct, publishLive: false);
     }
 
     // ---- History / Downloads / Bookmarks (places.sqlite) ------------------------------------

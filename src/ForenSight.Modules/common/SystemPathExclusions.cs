@@ -55,6 +55,10 @@ public static class SystemPathExclusions
         @"\windows\sychpe32\",        // ARM64 x86-compatible syscall thunks
         @"\windows\syschpe32\",
         @"\program files\windowsapps\", // MSIX/APPX vendor payload — the tree NtfsCollectionScope narrows
+        // W-INSTALLROOT round two: TCG measured-boot logs (BINARY/ENCRYPTED_BLOB by content, 607 rows
+        // on the real host) — admin-only OS boot-attestation state, no neighbour of it was ever kept
+        // either (winsxs/system32/servicing above are the same class of tree).
+        @"\windows\logs\",
         // NOT excluded, deliberately: \windows\inf (setupapi.dev.log is USB first-insert evidence),
         // \windows\prefetch, \windows\tasks, \windows\temp. NtfsCollectionScope keeps the same
         // subtrees for the same reason — they record an actor's actions, not the vendor's.
@@ -150,6 +154,20 @@ public static class SystemPathExclusions
             if (isOutput) return true;
         }
         return false;
+    }
+
+    /// <summary>True when <paramref name="path"/> contains one of <see cref="BrowserInternalFragments"/>
+    /// — a browser's own component/preference plumbing directory or write-sidecar naming. Exposed
+    /// standalone (rather than only via <see cref="IsStockSystemPath"/>) for W-BROWSERINT
+    /// (docs/ANALYSIS-WINDOWS-NOISE-R2.md §1.4/§2.1/§2.2): a rule scoped to INSIDE a specific resolved
+    /// Firefox profile root needs just the fragment test, not the OS-prefix/dependency-cache/own-
+    /// output checks that come with the full stock-system-path decision.</summary>
+    public static bool ContainsBrowserInternalFragment(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+        var normalized = path.Replace('\\', '/');
+        return BrowserInternalFragments.Any(f => normalized.Contains(f, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

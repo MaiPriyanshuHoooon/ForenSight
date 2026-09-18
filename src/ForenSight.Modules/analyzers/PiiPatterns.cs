@@ -141,6 +141,15 @@ internal static class PiiPatterns
     /// exactly what the report shows.</summary>
     private const int ContextRadius = 80;
 
+    /// <summary>D-IPV6: the compressed-IPv6 pattern's own boundary lets it match the tail of a
+    /// namespace/scope token ("Service::", "Lib::Class"), because the name is not a hex digit. A
+    /// real compressed address still carries at least 3 non-empty colon-separated groups
+    /// ("2001:db8::1" = 3, "fe80::1ff:fe23:4567:890a" = 5); every measured false positive had 1-2
+    /// ("ce::", "A::", "b::C"). The two genuine 2-group literals ("::1", "::") are named explicitly
+    /// rather than counted.</summary>
+    private static bool IsCredibleCompressedIpv6(string value) =>
+        value is "::1" or "::" || value.Split(':').Count(g => g.Length > 0) >= 3;
+
     // ---- the table -----------------------------------------------------------------------------
 
     public static readonly IReadOnlyList<PiiPattern> All = new PiiPattern[]
@@ -261,8 +270,8 @@ internal static class PiiPatterns
             Rx(@"(?<![0-9A-Fa-f:.])(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}(?![0-9A-Fa-f:.])"),
             Prefilter: ":", HumanTextOnly: true),
         new(PiiKind.IpAddress,
-            Rx(@"(?<![0-9A-Fa-f:.])(?:[0-9A-Fa-f]{1,4}:){1,6}:(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,5})?(?![0-9A-Fa-f:.])"),
-            Prefilter: "::", HumanTextOnly: true),
+            Rx(@"(?<![0-9A-Za-z_:.])(?:[0-9A-Fa-f]{1,4}:){1,6}:(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,5})?(?![0-9A-Za-z_:.])"),
+            Prefilter: "::", HumanTextOnly: true, Accept: IsCredibleCompressedIpv6),
 
         new(PiiKind.MacAddress, Rx(@"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b"),
             Accept: IsRealMac, HumanTextOnly: true),
