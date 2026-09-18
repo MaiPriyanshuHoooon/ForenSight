@@ -172,6 +172,26 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
 - [x] **DumpIt acquirer removed** from the sidecar — ForenRam replaced it and it was already unreachable. `e84efc2`
 - [x] **CLI published as `forensight.exe`**, not `triage.exe` — the exe name is what lands in a target's Prefetch and EDR alerts. `bff5dfd`
 
+## RECALL TRACK — operator priority, 2026-09-18. Deleted-file recovery is a PREMIUM feature.
+
+Operator's call, and it outranks any remaining noise work: **"recall is worse than noise"** — the
+deleted-files feature is the one being sold, so it has to be right. These are not noise rules and they
+do not wait for macOS.
+
+- [ ] **W-FINDING-2 — 2,829 of 3,806 Windows deleted records (74%) carry NO resolved path.** The parent
+  record was reused, so `UserDeletionScope.Classify` falls to its path-null branch and keeps a record
+  only when the NAME looks like a user document/script/archive. **A file deleted from a folder that was
+  itself later deleted falls straight through that test** — and under §2a a dropped row leaves no trace
+  in either output. Compounding it: a deleted record carries no hash field, so nothing can score it
+  Medium+ and the "scored rows survive" safety net is empty for this artifact. The analysis' three
+  sub-items (`docs/ANALYSIS-WINDOWS-NOISE-R2.md` §1.2): disclose the Hide/Drop split by extension class
+  ✅ shipped in `b36e6d2`; **hash the addressable content** so the net can fire ⏸ deferred, its own
+  step; invert the unlocated default to a summary row ✅ shipped. **The recall hole itself is still open.**
+- [ ] **W-FINDING-5 — Firefox `cache2` is never parsed.** `Cache (Metadata)` returns 2 rows, both Edge.
+  The 20,079 hash-named timeline rows were that cache's only trace in the exhibit, and W-FFLOCAL now
+  removes them — so this gap must close, not just be logged beside the rule that hid its shadow.
+- [ ] **Order:** land these with the Windows W11 verification, before Phase M (macOS) starts.
+
 ### Release gate — MUST hold before publishing any OS package
 Every defect this programme finds ships with a regression test that asserts **at the enforcement
 site**, so the build fails rather than the package shipping. Standing list, to re-verify per OS at
@@ -183,6 +203,17 @@ packaging time:
 - [x] a module that RAN but found nothing still appears (and says so); one never selected does not — already the shipped behaviour, verified 2026-09-13, see W-FINDING-3
 - [ ] every noise rule's disclosed count is non-zero on a real sweep of that OS
 - [ ] footprint disclosures match SHIPPED behaviour (see the stale deleted-record text, below)
+- [ ] **the `ForensicIntegrity` suite passes deterministically.** Operator priority, 2026-09-18.
+  Measured on CLEAN `main` (changes stashed, 2026-09-18): **4–7 of these fail per run, a DIFFERENT set
+  each time** — `CliScanIntegrityTests`, `Encryption*`, `LiveIoc*`, `MultiCollector*`, `FileCategory*`,
+  `RamAcquisition*`, `WalletDeepParse*`, all on "unexpected new entries in `/var/folders/…/T/`". The
+  entries are **sibling integrity tests' own temp directories**, so this is test isolation, not a
+  product leak — the tests each snapshot the shared temp dir and trip over each other under parallel
+  execution, plus leftovers from a previous run. **Fix the isolation, not the assertion.**
+  This is a publishing blocker, not a nuisance: these are the tests that assert ForenSight never writes
+  outside its declared output directory — the read-only guarantee the whole tool rests on. "Our
+  forensic-soundness suite is flaky but we are confident anyway" is not a defensible sentence.
+  Scheduled before Phase M, since macOS will mean more collector changes this suite is meant to guard.
 
 ### Cross-OS, once all three are done
 - [ ] Update `docs/MODULE-INTELLIGENCE-PASS.md` — mark Phase 3 (macOS) and the Linux/Windows §1a passes complete.
