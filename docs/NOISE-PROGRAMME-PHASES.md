@@ -92,6 +92,33 @@ and real-host verification.
     was simply never pushed to the laptop — the same provisioning gap as **W-OCR-PROVISION**. Push it at
     W11 and YARA runs there too. Real x86_64 Linux targets were always covered by `yara-linux-x86_64`.
 
+- [x] **L13 CONFIRMATION SWEEP — real VM, 2026-09-18**, `vm-results/linux/verify/full-forensic-sweep-20260918T020656Z/`.
+  Not a noise round: this verifies that the epoch-guard fix (`31198f3`+`a1ab5d9`) did not silently empty
+  any collector, and that YARA evaluates rules end-to-end. **8,843 facts** vs L10's 8,937 (−1.1%).
+  - **No sub-artifact disappeared.** Every one of the five collectors the epoch guards rewrote is
+    producing facts: `Auth / Logons (journald)` 2,761 · `Audit Log (auditd)` 1,271 ·
+    `Package History (dpkg/apt)` 481 · `Installed Applications` 90 · `Persistence (Live Snapshot)` 37.
+    This is the check that matters — a parsing change is exactly what turns a working collector into a
+    silently-empty one, and the suite cannot tell those apart.
+  - Remaining drift is host activity, as before: ext4 deleted 712 → 437, auditd 1,190 → 1,271,
+    `System Journal` 355 → **355 exactly**.
+  - **Emitted timestamps kept their original `+00:00` shape** (verified in the deletion-burst row), so
+    the schema change an early draft of the guard introduced did not reach a real sweep.
+  - **YARA RAN END-TO-END FOR THE FIRST TIME ON LINUX.** Footprint: binary `yara-linux-aarch64` loaded
+    (sha256 `191518b3…`, the build from L12), `rules.yar` loaded, `compile` spawned, then
+    `scan -C -m --output-format=ndjson` spawned per candidate. **No wrong-architecture error.**
+    **0 rule matches** on the 3 candidates that reached the tier (`evil.sh` in three container overlays)
+    — now a legitimate forensic result, where before it was a silent skip. Note how few candidates reach
+    YARA: tiers 1–2 (known-good suppression, known-bad hashing) resolve almost everything first, which is
+    by design but means the tier's real-world value is still barely exercised. Worth a seeded
+    rule-matching fixture before release, so "YARA found nothing" is known to be trustworthy.
+  - **Harness contamination, disclosed:** the 2,398-entry deletion burst at 01:55Z is this session's own
+    `rm -rf /var/tmp/yara-x` (the 1.3 GB build tree from L12), correctly aggregated into ONE row per §2c.
+  - **Runner defect (minor):** `rsync` could not pull the root-owned `memory-*.lime` RAM image
+    ("Permission denied"); its `.md5`/`.sha256` came through. The runner exits 0 regardless, so a failed
+    pull is invisible — `verify-linux-module.sh` should either sudo-chown the output before rsync or fail
+    loudly. Same class as L-FINDING-3.
+
 ### L1 note
 `Auth / Logons (journald)` needs NO rule — see the "Declined" section below.
 
