@@ -293,9 +293,9 @@ internal static class MacInstallLogCollector
                     ["label"] = reader.IsDBNull(0) ? null : reader.GetString(0),
                     ["requirement"] = reader.IsDBNull(1) ? null : reader.GetString(1),
                     ["allow"] = reader.IsDBNull(2) ? null : reader.GetInt64(2).ToString(),
-                    ["timestamp_utc"] = reader.IsDBNull(3)
-                        ? null
-                        : DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(3)).ToString("O"),
+                    // D3: the Gatekeeper authority db is suspect-controlled; an out-of-range timestamp
+                    // degrades just this field to null instead of throwing out of the row loop.
+                    ["timestamp_utc"] = reader.IsDBNull(3) ? null : EpochTime.FromUnixSeconds(reader.GetInt64(3))?.ToString("O"),
                     ["source_db"] = dbPath,
                 }));
         }

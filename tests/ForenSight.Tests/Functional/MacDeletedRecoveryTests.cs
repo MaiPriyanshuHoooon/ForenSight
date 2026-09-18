@@ -110,7 +110,7 @@ public sealed class MacDeletedRecoveryTests
         Assert.NotNull(snap);
         Assert.Equal("snap", snap!.Value.Name);
         Assert.Equal(9001, snap.Value.SblockOid);
-        Assert.True(snap.Value.Create.Year >= 2023);
+        Assert.True(snap.Value.Create!.Value.Year >= 2023);
     }
 
     /// <summary>

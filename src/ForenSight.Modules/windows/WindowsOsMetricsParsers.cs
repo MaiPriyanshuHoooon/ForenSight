@@ -1,4 +1,5 @@
 using System.Globalization;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Windows;
 
@@ -94,10 +95,12 @@ internal static class WindowsOsMetricsParsers
         }
     }
 
-    /// <summary>Unix-epoch REG_DWORD (CurrentVersion InstallDate) to an ISO-8601 UTC stamp.</summary>
+    /// <summary>Unix-epoch REG_DWORD (CurrentVersion InstallDate) to an ISO-8601 UTC stamp. D3: the
+    /// value is long.TryParse'd off a string, not bounded by REG_DWORD's 32-bit width — an
+    /// out-of-range value degrades to null rather than throwing.</summary>
     public static string? UnixSecondsToUtc(string? value) =>
-        long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds) && seconds > 0
-            ? DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime.ToString("o")
+        long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds)
+            ? EpochTime.FromUnixSeconds(seconds)?.UtcDateTime.ToString("o")
             : null;
 
     /// <summary>NetworkList NameType: the OS's own network-category code.</summary>

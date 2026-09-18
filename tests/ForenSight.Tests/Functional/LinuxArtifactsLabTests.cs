@@ -631,6 +631,32 @@ public sealed class LinuxArtifactsLabTests
         Assert.Equal("event_id", f.Fields.Keys.First());
     }
 
+    /// <summary>
+    /// D3 regression: the audit-line timestamp used to combine sec*1000L + msec BEFORE any range
+    /// check, so a corrupted/adversarial epoch-seconds field could overflow a long, and a directly
+    /// out-of-range one threw ArgumentOutOfRangeException -- out of the same line-loop that every
+    /// other audit record shares. One poisoned line must degrade only its own timestamp_utc, never
+    /// take the sibling records with it (modelled on CookieTimestampFixTests).
+    /// </summary>
+    [Fact]
+    public void AuditParseLines_a_line_with_an_overflowing_epoch_still_yields_every_other_line()
+    {
+        var lines = new[]
+        {
+            "type=SYSCALL msg=audit(1622547600.123:100): pid=100 comm=\"good1\" key=\"k\"",
+            $"type=SYSCALL msg=audit({long.MaxValue}.999:200): pid=200 comm=\"bad\" key=\"k\"",
+            "type=SYSCALL msg=audit(1622547700.456:300): pid=300 comm=\"good2\" key=\"k\"",
+        };
+
+        var facts = LinuxAuditCollector.ParseLines("linux.artifacts.lab", lines, "/var/log/audit/audit.log");
+
+        Assert.Equal(3, facts.Count);
+        var bad = Assert.Single(facts, f => f.Fields["process_name"] == "bad");
+        Assert.Null(bad.Fields["timestamp_utc"]);
+        foreach (var name in new[] { "good1", "good2" })
+            Assert.NotNull(Assert.Single(facts, f => f.Fields["process_name"] == name).Fields["timestamp_utc"]);
+    }
+
     // D-A1: OpenSSH's "none"-auth probe writes USER_LOGIN res=failed on every ssh connection, success
     // or not. A session that reached USER_START is Success regardless of that earlier probe record.
     [Fact]

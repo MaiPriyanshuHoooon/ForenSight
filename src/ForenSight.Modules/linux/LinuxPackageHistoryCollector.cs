@@ -145,7 +145,9 @@ internal static class LinuxPackageHistoryCollector
                     ["version"] = info.Version,
                     ["release"] = info.Release,
                     ["arch"] = info.Arch,
-                    ["install_time_utc"] = info.InstallTimeUtcSeconds is { } t ? DateTimeOffset.FromUnixTimeSeconds(t).ToString("O") : null,
+                    // D3: the rpm db blob is suspect-controlled; an out-of-range install time degrades
+                    // just this field to null instead of throwing out of the row loop.
+                    ["install_time_utc"] = info.InstallTimeUtcSeconds is { } t ? EpochTime.FromUnixSeconds(t)?.ToString("O") : null,
                 }));
         }
         return facts;

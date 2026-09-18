@@ -548,8 +548,9 @@ internal static class MacDeletedCollector
         return facts;
     }
 
-    private static string? ApfsIso(long nanos) =>
-        nanos <= 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(nanos / 1_000_000).UtcDateTime.ToString("O");
+    // D3: raw on-disk APFS metadata is attacker-controlled; a crafted/corrupt nanosecond value
+    // degrades this one field to null instead of throwing out of the fact-building loop.
+    private static string? ApfsIso(long nanos) => EpochTime.FromUnixMilliseconds(nanos / 1_000_000)?.UtcDateTime.ToString("O");
 
     // ---- pure parsers (no I/O — the tested core) ------------------------------------------------
 
@@ -671,7 +672,7 @@ internal static class MacDeletedCollector
     /// extentref_tree_oid(8) sblock_oid(8) create_time(8) change_time(8) inum(8) extentref_tree_type(4)
     /// flags(4) name_len(2) name[]. Times are APFS nanoseconds since the Unix epoch. THE tested parser —
     /// EnumerateSnapshots calls this rather than re-implementing the same decode (F13).</summary>
-    internal static (string Name, long SblockOid, DateTimeOffset Create, DateTimeOffset Change)? ParseSnapMetadata(ReadOnlySpan<byte> val)
+    internal static (string Name, long SblockOid, DateTimeOffset? Create, DateTimeOffset? Change)? ParseSnapMetadata(ReadOnlySpan<byte> val)
     {
         if (val.Length < 0x2E)
             return null;
@@ -685,8 +686,10 @@ internal static class MacDeletedCollector
         return (name, sblockOid, FromApfsNanos(createNs), FromApfsNanos(changeNs));
     }
 
-    private static DateTimeOffset FromApfsNanos(long ns) =>
-        DateTimeOffset.FromUnixTimeMilliseconds(ns / 1_000_000);
+    // D3: raw on-disk APFS metadata is attacker-controlled; an out-of-range nanosecond value
+    // degrades to null rather than throwing out of ParseSnapMetadata (which would abort the whole
+    // snapshot enumeration, not just this one snapshot's timestamps).
+    private static DateTimeOffset? FromApfsNanos(long ns) => EpochTime.FromUnixMilliseconds(ns / 1_000_000);
 
     // ---- device I/O helpers (macOS-only; not unit-tested here) -----------------------------------
 
