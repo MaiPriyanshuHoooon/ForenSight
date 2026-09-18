@@ -69,11 +69,28 @@ and real-host verification.
 
   *(All of the above shipped in the `db2c5cf` L9 merge and were host-verified in L10 — the boxes were stale,
   ticked 2026-09-18 against `git log db2c5cf~12..db2c5cf`, not re-run.)*
-- [ ] **L12 YARA has never run on Linux or Windows.** Confirmed again on the VM 2026-09-18:
-  `file ~/sidecar/yara/yr` → **`Mach-O 64-bit arm64 executable`**, and executing it gives
-  `cannot execute binary file: Exec format error`. The failure is disclosed honestly (`bd559f9`, L-FINDING-5),
-  but zero rules have ever been evaluated on two of the three shipped OSes. Needs an operator decision on
-  provisioning: the VM's apt offers `yara 4.5.5-1`, but the sidecar convention is a bundled `yr` per arch.
+- [x] **L12 YARA now RUNS ON LINUX — first rule evaluation ever on this OS**, 2026-09-18. Root cause was
+  **the binary's NAME, not a missing binary.** The operator's real USB sidecar has carried all four
+  yara-x 1.19.0 builds since August (`yara.exe` PE32+ · `yara-linux-x86_64` ELF static-pie ·
+  `yara-macOS-arm64` · `yara-macOS-x86_64`). The repo-side `sidecar/yara/yr` was **byte-identical to
+  `yara-macOS-arm64`** (`cf46b1b0…`) — the macOS build under a generic name — and
+  `KeywordHashAnalyzerModule.ResolveYaraBinary` tries `yr` **first, on every OS**, before any
+  architecture-specific name. Pushing that sidecar to the VM is how a Mach-O reached Linux.
+  - **No code change.** The resolver is already correct against a properly-named sidecar; a magic-byte
+    architecture check was considered and **rejected as code to detect a problem a rename prevents**.
+  - Local `sidecar/yara/yr` renamed to `yara-macOS-arm64`; the VM's shadowing `yr` deleted.
+  - `docs/manual/07-sidecar-provisioning.md` was the *cause* — it literally said `cp yr sidecar/yara/`.
+    Rewritten: rename-on-copy, why, and a per-target release-asset table.
+  - **aarch64 was the one genuine gap** — VirusTotal publishes no aarch64 Linux asset. Built from source
+    on the VM (`cargo build --release -p yara-x-cli`, v1.19.0 tag) → ELF aarch64, `yara-x-cli 1.19.0`,
+    the exact version `YaraRunner` §20 says the NDJSON parser was verified against. Installed as
+    `~/sidecar/yara/yara-linux-aarch64`, sha256 `191518b3…`. 1.3 GB build tree removed.
+  - **Real-host proof, not "empty is allowed":** 7.4 MB `rules.yar` compiled in 3.2 s, and the exact
+    invocation `YaraRunner` issues (`scan -C -m --output-format=ndjson`) against EICAR returned a real
+    hit — `TRELLIX_ARC_Malw_Eicar` — in precisely the `{"path":…,"rules":[…]}` shape `ParseOutput` expects.
+  - **Windows YARA was never a missing binary either**: `yara.exe` has been on the sidecar all along and
+    was simply never pushed to the laptop — the same provisioning gap as **W-OCR-PROVISION**. Push it at
+    W11 and YARA runs there too. Real x86_64 Linux targets were always covered by `yara-linux-x86_64`.
 
 ### L1 note
 `Auth / Logons (journald)` needs NO rule — see the "Declined" section below.
@@ -127,6 +144,12 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
   - [ ] Amcache/Shimcache Authenticode fields (measurement prerequisite)
 - [ ] **W11** Re-publish, push (`COPYFILE_DISABLE=1`), re-sweep attached, survival gate (§6 of the analysis), commit docs with verified numbers.
   - [ ] **W-OCR-PROVISION** OCR NEVER RAN on W9: all 8,211 images failed `tesseract/tessdata not provisioned` because the laptop's `C:\ForenSight\sidecar` has no `ocr\` folder (harness setup gap — the repo has `sidecar/ocr/windows-x64` 56 MB + `sidecar/ocr/tessdata` 5 MB, the layout `OcrSidecarRunner` expects). Push both before W11, confirm `tesseract.exe --version` runs on the host, and confirm the footprint discloses the tesseract spawn/Prefetch trace. Check the Linux VM's sidecar the same way before L10.
+  - [ ] **W-YARA-PROVISION** — same gap, same push. `yara.exe` (PE32+ x86-64, yara-x 1.19.0) has been on
+    the operator's sidecar since August and was never copied to the laptop, so YARA has never evaluated a
+    rule on Windows either. Push `yara.exe` **under that exact name** (never as `yr` — see L12) plus
+    `yara-rules/rules.yar`, then confirm on the host with the same proof Linux got: `yara.exe compile`
+    succeeds, and `scan -C -m --output-format=ndjson` over an EICAR file returns a real rule hit. A clean
+    YARA result on a host where no rules ran is not "no malware".
 - [ ] **W-FINDING-5** Firefox `cache2` is never parsed (recall) — the 20,079 timeline rows W-FFLOCAL removes were its only trace.
 - [x] **W9** Re-pushed `8a00295` (contains `e603b1c`) and re-swept ATTACHED, 2026-09-13, `vm-results/windows/verify/w9-verify-real/` — **89,850 facts**. **Double-store gone on the real host: Process Snapshot 208 rows / 208 pids; Network Connections 78 rows, one 8-key shape** (was 464/160 in W1). Cookies 276 → 3,838 (D3 expiry fix, recall).
   - `$UsnJrnl` 19,349 (W3) → **2,815** is HOST ACTIVITY, not a regression: a PnP/driver servicing event at 14:39Z rewrote `Windows\INF\setupapi.dev.log` and `System32\drivers`, and 27,575 ops collapsed into 30 disclosed burst rows (W1: 2,871 → 47).
