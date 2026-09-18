@@ -205,15 +205,40 @@ Operator's call, and it outranks any remaining noise work: **"recall is worse th
 deleted-files feature is the one being sold, so it has to be right. These are not noise rules and they
 do not wait for macOS.
 
-- [ ] **W-FINDING-2 — 2,829 of 3,806 Windows deleted records (74%) carry NO resolved path.** The parent
-  record was reused, so `UserDeletionScope.Classify` falls to its path-null branch and keeps a record
-  only when the NAME looks like a user document/script/archive. **A file deleted from a folder that was
-  itself later deleted falls straight through that test** — and under §2a a dropped row leaves no trace
-  in either output. Compounding it: a deleted record carries no hash field, so nothing can score it
-  Medium+ and the "scored rows survive" safety net is empty for this artifact. The analysis' three
-  sub-items (`docs/ANALYSIS-WINDOWS-NOISE-R2.md` §1.2): disclose the Hide/Drop split by extension class
-  ✅ shipped in `b36e6d2`; **hash the addressable content** so the net can fire ⏸ deferred, its own
-  step; invert the unlocated default to a summary row ✅ shipped. **The recall hole itself is still open.**
+- [ ] **W-FINDING-2 — READ THE CODE 2026-09-18; the hole is NARROWER and more precise than this entry
+  used to say.** 2,829 of 3,806 Windows deleted records (74%) carry no resolved path. Two of the three
+  sub-items already shipped, and `MftDeletedCollector.ResolvePaths` is genuinely careful — it routes
+  rather than drops (`isAddressable` → stamped and kept, never destroyed by a noise decision), and
+  unlocated `Drop` records already survive as one summary row per (parent_record, extension class)
+  naming every file (`b36e6d2`). **So names are not being silently lost.** What IS lost is this:
+
+  **The single remaining defect: `Hide` is a synonym for `Drop` on this artifact, and the code still
+  reasons as though it is not.** An unlocated record classified `Hide` is stamped
+  `noise_class=system-noise` and kept — then `ScanRunner.DropSystemNoise` removes it unless an analyzer
+  scored it **Medium or above**. But a deleted record **carries no hash field**, so `KeywordHashAnalyzer`
+  can never match it, nothing can ever promote it, and the removal is unconditional in practice. The
+  stamp's own reason text promises "the malware pipeline can examine it" — a promise the pipeline cannot
+  keep for a row with nothing to match on.
+
+  **Why that matters commercially: IMAGES are in the `Hide` set.** So a deleted photo whose parent
+  chain did not resolve is removed from both outputs. On a suspect's machine, deleted images are among
+  the highest-value evidence there is.
+
+  **And the measurement that justified putting images there cannot answer the question it was used to
+  answer.** The comment records: of 133 unlocated images "on a machine nobody had deleted a picture on",
+  every one was shipped app art. That measures the false-POSITIVE rate on a stock host; it says nothing
+  about the false-NEGATIVE cost on a real case, because the sample contained no deleted user photos by
+  construction. Same class of error as measuring Linux noise against a log file that had rotated away —
+  **the sample could not contain the thing being looked for.**
+
+  **Fix, in order:**
+  1. **Item 2 — hash the addressable content at collection** (`resident_content_base64`, or the first
+     cluster run) into `sha256`. This is the unblocking change: it is what makes the Medium+ survival
+     clause non-empty for this artifact, and every other improvement here depends on it.
+  2. **Then re-decide the image classification under §2a semantics.** The `Hide` verdict was chosen when
+     `Hide` meant "shown behind a toggle"; §2a (2026-09-13) redefined it as "removed". A decision made
+     under the old meaning was never revisited under the new one.
+  3. Correct the stamp's reason text, which currently describes the pre-§2a behaviour.
 - [ ] **W-FINDING-5 — Firefox `cache2` is never parsed.** `Cache (Metadata)` returns 2 rows, both Edge.
   The 20,079 hash-named timeline rows were that cache's only trace in the exhibit, and W-FFLOCAL now
   removes them — so this gap must close, not just be logged beside the rule that hid its shadow.
