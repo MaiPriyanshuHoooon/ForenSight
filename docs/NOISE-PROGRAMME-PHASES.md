@@ -30,7 +30,10 @@ and real-host verification.
   - [x] **L5-F7 / D5** kernel threads — `pid==2 || ppid==2` AND no exe link AND no cmdline; both halves required so a real process is never dropped. **Real host: 143 excluded, Process Snapshot 564 → 139, all pids distinct.** The disclosure states that a malicious kernel-module thread is indistinguishable here.
 - [x] **L6** Re-swept the VM 2026-09-13. **16,321 → 11,848 facts (27.4%).** Every rule confirmed fired; no rule removed zero.
 - [x] **L7a** Committed `2bc79c2` + `5f786b7`.
-- [ ] **L7b** Update `docs/MODULE-INTELLIGENCE-PASS.md` Phase 3 entry.
+- [x] **L7b** `docs/MODULE-INTELLIGENCE-PASS.md` updated 2026-09-18 — added the "Phase 1 §1a pass"
+  superseding note. The section above it claimed Linux had no filterable noise left and told future
+  sessions not to look; two host-verified rounds (−27.4%, then −42.0%) falsified that, and it had been
+  measured against an exhibit whose two largest artifacts were truncated by log rotation.
 - [x] **L8** Fable round two over `full-sweep-defects-20260913T174407Z` (15,413) → `docs/ANALYSIS-LINUX-NOISE-R2.md`. **Every count re-verified by the orchestrator.** Corrections forced by premise checks: L-DPKG-STAGING 347 → **330** (17 at 10:52Z have no dpkg transaction — kept); L-ACCT-HUMAN gains an `/etc/shells` survival test; L-PODMAN-SCAFFOLD re-worded (`/etc`,`/run` are ancestors of OCI mount destinations, not destinations). 85.4% of auditd and 65.4% of journald auth are the Mac's own SSH sessions — measurement artifact, no rule.
 - [x] **L9** Built and merged (`db2c5cf`). All defects + rules shipped EXCEPT L-CARVE-DUP.
   - [!] **L-CARVE-DUP NOT BUILT — premise failed.** `CarvingModule` publishes each hit immediately (deliberate, for live progress on long carves) and `ScanRunner` de-dup cannot retract an already-published fact, so a collapsed row would ADD to the originals instead of replacing them. Needs buffering-to-end or a retract API. 100 rows of 1,289 — deferred, not hidden.
