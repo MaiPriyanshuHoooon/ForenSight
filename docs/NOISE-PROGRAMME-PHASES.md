@@ -255,7 +255,7 @@ packaging time:
 - [x] a module that RAN but found nothing still appears (and says so); one never selected does not — already the shipped behaviour, verified 2026-09-13, see W-FINDING-3
 - [ ] every noise rule's disclosed count is non-zero on a real sweep of that OS
 - [ ] footprint disclosures match SHIPPED behaviour (see the stale deleted-record text, below)
-- [ ] **`ForensicIntegrity` temp-dir assertion is FRAGILE BY DESIGN — not a product defect, but a real
+- [x] **`ForensicIntegrity` temp-dir assertion — FIXED 2026-09-18. Was fragile by design — not a product defect, but a real
   test bug worth fixing.** Diagnosed across three wrong answers on 2026-09-18; the history matters
   because two of them were confidently asserted.
   - **Not a product leak, on all evidence.** ForenSight is not writing outside its output directory.
@@ -272,12 +272,17 @@ packaging time:
     unrelated process. Any program on the machine — a browser, Spotlight, the OS itself — can fail this
     assertion at any time. Concurrent `dotnet test` runs are one instance of a general problem, not the
     problem.
-  - **The fix, which also STRENGTHENS the assertion:** the fixtures already build a `ProcessStartInfo`
-    for the CLI (`CliScanIntegrityFixture.cs:137`, `psi.Environment[…]` at `:161`), so set a **private
-    `TMPDIR`/`TEMP`/`TMP` per spawned CLI** and assert *that* directory gained nothing. It becomes
-    deterministic and it tests something sharper than today's check — today a stray ForenSight write
-    could in principle hide among third-party temp noise; scoped, nothing can. Keep the shared-dir
-    snapshot only as a soft, non-failing diagnostic if it is wanted at all.
+  - **FIXED and verified, `528482a`.** New `tests/…/ForensicIntegrity/CliTempScope.cs` gives each spawned
+    CLI a private `TMPDIR`/`TEMP`/`TMP`; all 11 fixtures now watch that directory instead of the shared
+    one. `Path.GetTempPath()` reads those vars, so the child's temp writes land where nothing else on the
+    machine writes. No allowlist of ignorable names was added and no assertion was weakened — this is
+    **stronger** than before, because a stray ForenSight write can no longer hide among third-party noise.
+  - **Proven NOT VACUOUS, which was the real risk.** Scoping an assertion can silently make it
+    always-pass. A deliberate stray write was injected into `ScanRunner.RunAsync` and **every fixture
+    caught it by name** (`forensight-STRAY-WRITE-PROOF.txt`), then the mutation was reverted.
+  - **Verification:** 3 consecutive clean integrity runs (123/123 each), plus one green run **while
+    `BlobRegistryFiles-*` dirs were being created mid-run** — the exact condition that used to fail.
+    Full suite 3,199 passed. Failure messages now name the directory actually watched.
   - **Method lesson, worth more than the fix:** "flaky" measured on a busy machine is not evidence, and
     "passes when idle" is not proof of correctness either. Both were asserted here before the actual
     failing entry was read. **Read the failure message before theorising about it.**
