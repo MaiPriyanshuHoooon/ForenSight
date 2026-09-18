@@ -149,6 +149,100 @@ public sealed class NoiseAggregationPassTests
         Assert.Equal(25, burst.Members.Count);
     }
 
+    // ---- W-REWRITE: same path, same change type, 20+ times -> one row ----
+
+    private static UsnJrnlCollector.UsnOperation RewriteOp(long usn, string path, UsnJrnlCollector.UsnReason reason, int recordCount = 1) =>
+        new(usn, usn, (ulong)usn, path.Split('\\')[^1], path,
+            new DateTime(2026, 9, 1, 14, 0, 0, DateTimeKind.Utc).AddSeconds(usn).ToFileTimeUtc(),
+            new DateTime(2026, 9, 1, 14, 0, 0, DateTimeKind.Utc).AddSeconds(usn).ToFileTimeUtc(),
+            (uint)reason, 0, recordCount);
+
+    [Fact]
+    public void Twenty_plus_operations_on_the_same_path_and_reason_collapse_to_one_row()
+    {
+        var ops = Enumerable.Range(0, 30)
+            .Select(i => RewriteOp(1000 + i, @"Users\alice\AppData\Local\Mozilla\Firefox\data.safe.bin",
+                UsnJrnlCollector.UsnReason.FileDelete))
+            .ToList();
+
+        var (kept, groups) = UsnJrnlCollector.CollapseRewrites(ops);
+
+        Assert.Empty(kept);
+        var group = Assert.Single(groups);
+        Assert.Equal(30, group.Occurrences.Count);
+        var fact = UsnJrnlCollector.RewriteToFact("windows.artifacts", group);
+        Assert.Equal("30", fact.Fields["occurrences"]);
+        Assert.Equal("30", fact.Fields["record_count"]); // 100% of the record survives (1 each)
+    }
+
+    [Fact]
+    public void W_REWRITE_has_no_never_collapse_exception_for_deletions_unlike_burst_collapse()
+    {
+        // CollapseBursts refuses to fold FileDelete rows together; W-REWRITE deliberately does,
+        // because the SAME path being deleted 20+ times is an atomic-replace loop, not rm -rf on
+        // 20 distinct files. This is the defining difference between the two aggregations.
+        var ops = Enumerable.Range(0, 25)
+            .Select(i => RewriteOp(2000 + i, @"Users\alice\AppData\Local\Mozilla\Firefox\recovery.jsonlz4",
+                UsnJrnlCollector.UsnReason.FileDelete))
+            .ToList();
+
+        var (kept, groups) = UsnJrnlCollector.CollapseRewrites(ops);
+        Assert.Empty(kept);
+        Assert.Single(groups);
+    }
+
+    [Fact]
+    public void Below_the_rewrite_threshold_nothing_collapses()
+    {
+        var ops = Enumerable.Range(0, UsnJrnlCollector.RewriteMinOccurrences - 1)
+            .Select(i => RewriteOp(3000 + i, @"Windows\INF\setupapi.dev.log", UsnJrnlCollector.UsnReason.DataOverwrite))
+            .ToList();
+
+        var (kept, groups) = UsnJrnlCollector.CollapseRewrites(ops);
+        Assert.Empty(groups);
+        Assert.Equal(ops.Count, kept.Count);
+    }
+
+    [Fact]
+    public void Different_paths_never_merge_even_with_the_same_reason()
+    {
+        var ops = Enumerable.Range(0, 25).Select(i => RewriteOp(4000 + i, $@"Users\alice\Documents\report{i}.docx",
+            UsnJrnlCollector.UsnReason.DataOverwrite)).ToList();
+
+        var (kept, groups) = UsnJrnlCollector.CollapseRewrites(ops);
+        Assert.Empty(groups); // 25 DISTINCT paths, one occurrence each -- not one path repeated
+        Assert.Equal(25, kept.Count);
+    }
+
+    [Fact]
+    public void A_pathless_operation_is_never_grouped_into_a_rewrite()
+    {
+        var ops = Enumerable.Range(0, 25)
+            .Select(i => new UsnJrnlCollector.UsnOperation(5000 + i, 5000 + i, (ulong)(5000 + i), "f.dat", null,
+                DateTime.UtcNow.ToFileTimeUtc(), DateTime.UtcNow.ToFileTimeUtc(),
+                (uint)UsnJrnlCollector.UsnReason.SecurityChange, 0, 1))
+            .ToList();
+
+        var (kept, groups) = UsnJrnlCollector.CollapseRewrites(ops);
+        Assert.Empty(groups);
+        Assert.Equal(25, kept.Count);
+    }
+
+    [Fact]
+    public void Rewrite_row_carries_the_full_usn_range_so_every_raw_record_can_be_re_read()
+    {
+        var ops = Enumerable.Range(0, 20)
+            .Select(i => RewriteOp(6000 + i, @"AppData\Local\Mozilla\Firefox\x.tmp", UsnJrnlCollector.UsnReason.FileCreate, recordCount: 2))
+            .ToList();
+
+        var (_, groups) = UsnJrnlCollector.CollapseRewrites(ops);
+        var fact = UsnJrnlCollector.RewriteToFact("windows.artifacts", Assert.Single(groups));
+
+        Assert.Equal("6000", fact.Fields["first_usn"]);
+        Assert.Equal("6019", fact.Fields["last_usn"]);
+        Assert.Equal("40", fact.Fields["record_count"]); // 20 occurrences x 2 records each
+    }
+
     // ---- step 6: process lineage ----
 
     private static Fact Process(string pid, string ppid, string image) => new(

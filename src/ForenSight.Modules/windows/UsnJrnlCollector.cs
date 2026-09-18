@@ -211,8 +211,14 @@ internal static class UsnJrnlCollector
             var (filteredOperations, pathlessAttrDropped, nciDropped) =
                 FilterOperations(operations, filterServicing);
             var (singles, bursts) = CollapseBursts(filteredOperations);
-            foreach (var op in singles)
+            // W-REWRITE, after CollapseBursts: the folder-churn burst above is MANY objects in one
+            // place at once; this is the SAME object repeating the SAME operation, so it runs on
+            // what folder-churn collapse left as singles.
+            var (rewriteSingles, rewriteGroups) = CollapseRewrites(singles);
+            foreach (var op in rewriteSingles)
                 facts.Add(FirefoxLocalProfileScope.TryStamp(ToFact(moduleId, op), firefoxLocalMarkers, ref ffLocalStamped));
+            foreach (var group in rewriteGroups)
+                facts.Add(FirefoxLocalProfileScope.TryStamp(RewriteToFact(moduleId, group), firefoxLocalMarkers, ref ffLocalStamped));
             foreach (var burst in bursts)
                 facts.Add(FirefoxLocalProfileScope.TryStamp(BurstToFact(moduleId, burst), firefoxLocalMarkers, ref ffLocalStamped));
 
@@ -231,6 +237,14 @@ internal static class UsnJrnlCollector
                     "stand alone however many land in one run. Nor is an operation whose parent directory could " +
                     "not be resolved: it cannot be attributed to a folder, and grouping the unlocated ones would " +
                     "invent a burst.");
+
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: W-REWRITE collapsed {rewriteGroups.Sum(g => g.Occurrences.Count):N0} row(s) sharing " +
+                $"the SAME path and the SAME change type into {rewriteGroups.Count:N0} summary row(s) — an " +
+                "atomic-replace or telemetry loop rewriting one file 20+ times inside the journal window " +
+                "(Firefox Glean's create/rename/delete cycle on data.safe.bin was the measured case), not a " +
+                "person acting repeatedly. Removes nothing: each row carries occurrences, first/last change " +
+                "time, the summed record_count and the full USN range to re-read every raw record.");
 
             if (kept.Count > operations.Count)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -701,6 +715,82 @@ internal static class UsnJrnlCollector
                 bursts.Add(new UsnBurst(key.Dir, runsByKey[key]));
         }
         return (kept, bursts);
+    }
+
+    /// <summary>One path that underwent the SAME change type <see cref="RewriteMinOccurrences"/>+
+    /// times inside the journal window — an atomic-replace/telemetry loop, reported as one row.</summary>
+    internal sealed record UsnRewriteGroup(string Path, uint ReasonMask, IReadOnlyList<UsnOperation> Occurrences);
+
+    /// <summary>Same object, same operation, this many times before it reads as a daemon's loop
+    /// rather than 20+ separate acts on the identical file. Measured on the real Windows 11 host:
+    /// Firefox Glean's atomic-replace of <c>data.safe.bin</c> (create/rename/delete, each cycle a
+    /// NEW file reference) absorbed 1,276 of 2,815 journal rows into 10 groups.</summary>
+    internal const int RewriteMinOccurrences = 20;
+
+    /// <summary>
+    /// Collapse repeated (path, change_types) operations into one row (CLAUDE.md §2c). Unlike
+    /// <see cref="CollapseBursts"/>, this has NO "never collapse deletions/renames" exception — a file
+    /// deleted 530 times was also re-created 529 times AT THE SAME PATH, which is a daemon's
+    /// atomic-replace loop, not <c>rm -rf</c> on 530 distinct files; the row still says "deleted 530
+    /// times" rather than hiding the operation. Grouped by path (case-insensitive — NTFS paths are)
+    /// and the exact union reason mask, deliberately NOT by folder or time window: this is the SAME
+    /// object repeating, where <see cref="CollapseBursts"/> is MANY objects in one place at once.
+    ///
+    /// Removes nothing (it is an aggregation, not a filter — every occurrence's record_count and the
+    /// full USN range survive on the merged row for re-reading the raw records).
+    /// </summary>
+    internal static (IReadOnlyList<UsnOperation> Kept, IReadOnlyList<UsnRewriteGroup> Groups) CollapseRewrites(
+        IReadOnlyList<UsnOperation> operations)
+    {
+        var byKey = new Dictionary<(string Path, uint Reason), List<UsnOperation>>();
+        var kept = new List<UsnOperation>();
+        foreach (var op in operations)
+        {
+            if (op.Path is null)
+            {
+                kept.Add(op);
+                continue;
+            }
+            var key = (op.Path.ToUpperInvariant(), op.ReasonMask);
+            if (!byKey.TryGetValue(key, out var members))
+                byKey[key] = members = new List<UsnOperation>();
+            members.Add(op);
+        }
+
+        var groups = new List<UsnRewriteGroup>();
+        foreach (var members in byKey.Values)
+        {
+            if (members.Count >= RewriteMinOccurrences)
+                groups.Add(new UsnRewriteGroup(members[0].Path!, members[0].ReasonMask, members));
+            else
+                kept.AddRange(members);
+        }
+        return (kept, groups);
+    }
+
+    internal static Fact RewriteToFact(string moduleId, UsnRewriteGroup group)
+    {
+        var members = group.Occurrences;
+        return new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["file_name"] = members[0].FileName,
+                ["path"] = group.Path,
+                ["first_change_utc"] = FileTimeIso(members.Min(m => m.FirstTimestamp)),
+                ["last_change_utc"] = FileTimeIso(members.Max(m => m.LastTimestamp)),
+                ["change_types"] = FlagsDecoder.Decode<UsnReason>(group.ReasonMask),
+                ["occurrences"] = members.Count.ToString(),
+                ["record_count"] = members.Sum(m => m.RecordCount).ToString(),
+                ["first_usn"] = members.Min(m => m.FirstUsn).ToString(),
+                ["last_usn"] = members.Max(m => m.LastUsn).ToString(),
+                ["rewrite_summary"] =
+                    $"{members.Count:N0} separate operations on this SAME path all carried the SAME change " +
+                    $"type ({FlagsDecoder.Decode<UsnReason>(group.ReasonMask)}) inside this journal window — " +
+                    "an atomic-replace or telemetry loop (e.g. Firefox Glean's create/rename/delete cycle on " +
+                    "one file), not a person acting 20+ times. Collapsed to one row; every occurrence's " +
+                    "record count and the full USN range to re-read the raw records are on this row. Nothing " +
+                    "is discarded.",
+            });
     }
 
     /// <summary>The parent folder of a resolved path, or null when the record has no usable one —
