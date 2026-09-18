@@ -1,5 +1,6 @@
 using ForenSight.Core;
 using ForenSight.Modules.Analyzers;
+using ForenSight.Modules.Common;
 using Registry;
 
 namespace ForenSight.Modules.Windows;
@@ -24,11 +25,6 @@ namespace ForenSight.Modules.Windows;
 internal static class InstallRootScope
 {
     private const int MaxUserProfiles = 200; // targeted enumeration, never a full-disk crawl
-
-    private static readonly string[] UserContentRootNames =
-    {
-        "desktop", "documents", "downloads", "pictures", "videos", "music", "onedrive",
-    };
 
     /// <summary>Every safe, volume-relative <c>InstallLocation</c> found across HKLM (64-bit +
     /// WOW6432Node) and every readable user's HKCU — deduplicated, hostile/unsafe ones already
@@ -126,7 +122,7 @@ internal static class InstallRootScope
             && segments[3] is "Roaming" or "Local" or "LocalLow")
             return true; // "Users\<name>\AppData\(Roaming|Local|LocalLow)" itself
 
-        if (segments.Length == 3 && UserContentRootNames.Contains(segments[2], StringComparer.OrdinalIgnoreCase))
+        if (segments.Length == 3 && UserContentRoots.Names.Contains(segments[2], StringComparer.OrdinalIgnoreCase))
             return true; // equals a user-content root, e.g. "Users\<name>\Documents"
 
         return false;

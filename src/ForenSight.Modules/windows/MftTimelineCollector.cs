@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Analyzers;
 using ForenSight.Modules.Common;
 using MFT;
 using MFT.Attributes;
@@ -195,6 +196,12 @@ internal static class MftTimelineCollector
             }
         }
 
+        // W-BULKCREATE (CLAUDE.md §2c, non-user roots only — operator's explicit call: under a user
+        // content root each file's own MACB timestamps ARE the evidence, so those runs are left as
+        // one row per file). Runs after every classify-then-drop stamp above so an already-noise-
+        // stamped row (bound for removal anyway) never anchors or pads out a bulk-create summary.
+        (facts, var bulkCreateGroups, var bulkCreateAbsorbed) = CollapseBulkCreates(moduleId, facts);
+
         // ONE disclosure for the whole walk. This call sat INSIDE the record loop, so once the first
         // servicing artifact was suppressed every subsequent record appended another copy of the same
         // sentence: a real Windows sweep wrote a 123 MB footprint.json — a disclosure log larger than
@@ -247,6 +254,17 @@ internal static class MftTimelineCollector
             "content root (Desktop/Documents/Downloads/Pictures/Videos/Music/OneDrive) is rejected before it " +
             "can ever become a marker — a malicious installer cannot claim one of those to hide behind." +
             (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: W-BULKCREATE collapsed {bulkCreateAbsorbed:N0} row(s) — {BulkCreateMinFiles}+ files " +
+            $"created in ONE non-user-root folder with consecutive si_created_utc gaps of " +
+            $"{BulkCreateWindowSeconds}s or less — into {bulkCreateGroups:N0} summary row(s): an extraction, " +
+            "install or build, not that many separate acts. NEVER applied under a user-content root " +
+            "(Desktop/Documents/Downloads/Pictures/Videos/Music/OneDrive) — there, each file's own MACB " +
+            "timestamps ARE the evidence (a photo's original timestamps, a build tree's own order), so every " +
+            "row in those trees stays one-per-file regardless of how many land in one window. Nothing is " +
+            "discarded: each summary row carries the folder, the count, the time span, the record_number " +
+            "range and every file name.");
 
         // §7.2: the roots walked are listed verbatim, always — a summarised scope is indistinguishable
         // from a hidden denylist.
@@ -340,6 +358,119 @@ internal static class MftTimelineCollector
                 ["fn_modified_utc"] = IsoOrNull(info.ContentModifiedOn),
                 ["fn_mft_changed_utc"] = IsoOrNull(info.RecordModifiedOn),
                 ["fn_accessed_utc"] = IsoOrNull(info.LastAccessedOn),
+            });
+    }
+
+    /// <summary>Files created in one non-user-root folder inside the window before it reads as an
+    /// extraction/install/build sweep rather than a person saving files one at a time. Same shape and
+    /// threshold as <see cref="UsnJrnlCollector.BurstMinFiles"/>/<c>BurstWindowSeconds</c>.</summary>
+    internal const int BulkCreateMinFiles = 20;
+    internal const int BulkCreateWindowSeconds = 5;
+
+    /// <summary>W-BULKCREATE (CLAUDE.md §2c): ≥<see cref="BulkCreateMinFiles"/> FILES (never
+    /// directories) created in one parent folder with consecutive <c>si_created_utc</c> gaps of
+    /// <see cref="BulkCreateWindowSeconds"/>s or less collapse to one summary row. Reuses
+    /// <see cref="GapRunGrouper"/> — the same gap-run rule <see cref="UsnJrnlCollector.CollapseBursts"/>
+    /// uses — rather than a second aggregation helper.
+    ///
+    /// Deliberately excludes: directories, unresolved paths, missing/unparseable si_created_utc, any
+    /// fact already stamped noise by W-FFLOCAL/W-BROWSERINT/W-INSTALLROOT above (bound for removal
+    /// anyway — aggregating it would anchor or pad out a summary row with a fact that will not exist
+    /// in the output), and — the operator's explicit call — anything under a user-content root
+    /// (<see cref="UserContentRoots"/>), where each file's own MACB times are the evidence.</summary>
+    internal static (List<Fact> Facts, int Groups, int Absorbed) CollapseBulkCreates(string moduleId, List<Fact> facts)
+    {
+        var byDir = new Dictionary<string, List<Fact>>();
+        foreach (var fact in facts)
+        {
+            var path = fact.Fields.GetValueOrDefault("path");
+            if (fact.Fields.GetValueOrDefault("is_directory") != "false" || path is null)
+                continue;
+            if (fact.Fields.ContainsKey(NoiseClassifier.NoiseClassField))
+                continue;
+            if (UserContentRoots.IsUnder(path))
+                continue;
+            if (CreatedSeconds(fact) is null)
+                continue;
+            var cut = path.LastIndexOf('\\');
+            if (cut <= 0)
+                continue; // volume-root file -- nothing to group by
+            var dir = path[..cut];
+            if (!byDir.TryGetValue(dir, out var members))
+                byDir[dir] = members = new List<Fact>();
+            members.Add(fact);
+        }
+
+        // Absorbed membership is tracked by REFERENCE (not record value-equality — two files created
+        // in the same second with an otherwise-empty size/attribute set could genuinely compare equal
+        // by value), so a plain reference-equality set is used rather than relying on Fact's
+        // synthesized record Equals.
+        var absorbed = new HashSet<Fact>(ReferenceEqualityComparer.Instance);
+        var groups = new List<(string Dir, List<Fact> Members)>();
+        foreach (var (dir, members) in byDir)
+        {
+            var runs = GapRunGrouper.SplitIntoRuns(members, f => CreatedSeconds(f)!.Value, BulkCreateWindowSeconds);
+            foreach (var run in runs)
+            {
+                if (run.Count < BulkCreateMinFiles)
+                    continue;
+                groups.Add((dir, run));
+                foreach (var f in run) absorbed.Add(f);
+            }
+        }
+        if (groups.Count == 0)
+            return (facts, 0, 0);
+
+        // Kept rows stay in walk order; summary rows are appended in first-appearance order — row
+        // order in facts.json is not the presentation order (the report sorts by its own primary
+        // timestamp column), matching every other aggregation in this suite.
+        var result = new List<Fact>(facts.Count);
+        foreach (var fact in facts)
+            if (!absorbed.Contains(fact))
+                result.Add(fact);
+        foreach (var (dir, members) in groups)
+            result.Add(BulkCreateToFact(moduleId, dir, members));
+
+        return (result, groups.Count, absorbed.Count);
+    }
+
+    private static long? CreatedSeconds(Fact fact)
+    {
+        var iso = fact.Fields.GetValueOrDefault("si_created_utc");
+        if (iso is null)
+            return null;
+        return DateTimeOffset.TryParse(iso, null,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var dt)
+            ? dt.ToUnixTimeSeconds()
+            : null;
+    }
+
+    private static Fact BulkCreateToFact(string moduleId, string directory, IReadOnlyList<Fact> members)
+    {
+        var names = members.Select(f => f.Fields.GetValueOrDefault("file_name") ?? "").ToList();
+        var recordNumbers = members
+            .Select(f => long.TryParse(f.Fields.GetValueOrDefault("record_number"), out var n) ? n : (long?)null)
+            .Where(n => n is not null).Select(n => n!.Value).ToList();
+        var created = members.Select(CreatedSeconds).Where(s => s is not null).Select(s => s!.Value).ToList();
+
+        return new Fact(moduleId, Sub, FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["file_name"] = $"{members.Count:N0} file(s) created in this folder",
+                ["path"] = directory,
+                ["is_directory"] = "false",
+                ["bulk_create_count"] = members.Count.ToString(),
+                ["first_created_utc"] = created.Count > 0 ? DateTimeOffset.FromUnixTimeSeconds(created.Min()).UtcDateTime.ToString("O") : null,
+                ["last_created_utc"] = created.Count > 0 ? DateTimeOffset.FromUnixTimeSeconds(created.Max()).UtcDateTime.ToString("O") : null,
+                ["record_number_range"] = recordNumbers.Count > 0 ? $"{recordNumbers.Min()}-{recordNumbers.Max()}" : null,
+                // 100% of the evidentiary record survives the merge (CLAUDE.md §2c) — every file this
+                // row stands for is named here (distinct by construction on NTFS).
+                ["file_names"] = string.Join("; ", names),
+                ["bulk_create_summary"] =
+                    $"{members.Count:N0} files created in this one folder, each within {BulkCreateWindowSeconds} " +
+                    "seconds of the next — the shape of an extraction, an install or a build, not a person " +
+                    "saving files one at a time. Collapsed to one row; every file name, the time span and the " +
+                    "record_number range to re-locate each record are all on this row.",
             });
     }
 
