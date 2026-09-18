@@ -236,20 +236,32 @@ noise rather than hiding it has never saved a single row. A YARA hit or a known-
 suspect-writable path produces a *finding* that survives, while the **source row it describes — name,
 timestamps, size, record number — is deleted from both outputs.**
 
-**Why a fix is not trivial:** `Fact` is `record Fact(ModuleId, SubArtifact, Classification, Fields,
+**Why a fix was not trivial:** `Fact` is `record Fact(ModuleId, SubArtifact, Classification, Fields,
 Severity?)` — **there is no fact identity**. A finding references its source only by
-`sourceModuleId` + `sourceSubArtifact` + `path` (+ `md5`/`sha256`). Options, for the operator to choose:
+`sourceModuleId` + `sourceSubArtifact` + `path` (+ `md5`/`sha256`).
 
-1. **Exempt on `(sourceModuleId, sourceSubArtifact, path)`** — contained, no schema change, and it
-   matches the stated intent ("never dropped for its ADDRESS alone" presupposes it has an address).
-   Does nothing for rows with no path.
-2. **Give `Fact` a stable id** — correct and general, but touches Core and every producer.
-3. **Let an analyzer re-emit its source fact promoted.** The pattern exists already
-   (`ProcessLineage.Apply` returns `fact with { Fields = … }`) — but that is exactly the mechanism
-   behind the double-store bug (L-FINDING-4), so it needs the de-dup story settled first.
-
-**Until this is decided, do not describe the Medium+ floor as a protection in any disclosure text** —
-the footprint currently tells the reader it exists.
+- [x] **FIXED, operator chose option 1 — `adc4d68`.** `DropSystemNoise` now also keeps a stamped row when
+  a **scored fact names the same path**. Deliberately NOT narrowed by module/sub-artifact: several
+  modules legitimately describe one object (timeline, deleted, content walk), and over-keeping is the
+  safe direction when the alternative is deleting an artifact a rule already recognised.
+  - **The guard that makes it safe: an empty path never matches.** Without it, one pathless finding
+    would exempt every pathless stamped row and quietly disable the whole noise drop — and an unlocated
+    deleted record is exactly that shape. Pinned by its own test.
+  - **Verified by mutation:** disabling the rescue turns the two rescue-asserting tests red while the two
+    drop-asserting tests stay green. Full suite 3,204 passed.
+  - Rescues are counted and disclosed in the footprint, and the drop disclosure now states the limit
+    plainly instead of promising blanket protection.
+  - [ ] **NOT YET MEASURED ON A REAL HOST.** The Linux VM went offline (no ping, no SSH) before the
+    confirming sweep could run, so **how many rows this actually rescues in practice is unknown** — it
+    could be zero. §2a requires a rule that changes nothing on a real sweep to be visible as such, and
+    the same applies in reverse to a rescue. On the next Linux sweep, read the footprint for the
+    "were KEPT because an analyzer scored a finding against the same path" line and record the count
+    here. The last pre-fix sweep dropped 11,449 rows (ext4 deleted 10,892 · Document Content 556 ·
+    Binary Integrity 1), which is the baseline this is measured against.
+  - **Known residual, by design:** a stamped row with **no resolved path** still cannot be rescued. That
+    is W-FINDING-2's territory, below — options 2 (a stable `Fact` id) and 3 (analyzer re-emits its
+    source promoted, the `ProcessLineage.Apply` pattern — blocked on the double-store/de-dup story,
+    L-FINDING-4) remain available if pathless coverage is ever needed.
 
 ## RECALL TRACK — operator priority, 2026-09-18. Deleted-file recovery is a PREMIUM feature.
 
