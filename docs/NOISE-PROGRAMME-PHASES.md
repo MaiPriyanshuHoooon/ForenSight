@@ -49,14 +49,31 @@ and real-host verification.
   - **Defect fixes confirmed on the real host:** auditd `Failed` 1,139 → 42 with 1,130 Success (**D-A1: 885 successful SSH logins no longer mislabelled**); sentinel `session_id` 1,960 → **0** (D-A4); 1,170 rows now carry `duration_seconds`; `event_type` now plain (`login` 937, `elevation` 150); AVC 306 → 41 shapes.
   - **SURVIVAL GATE PASSED** (re-seeded 2026-09-16, `crossplatform.deletedfiles-20260916T173125Z`): all **4/4** `FORENSIGHT-PATH-DEL-173108-L1..L4` recovered as their own rows with correct full paths; **0/4** LIVE negative controls wrongly reported deleted; all **200** deleted htree fixtures survive by name inside one 200-row burst.
   - **Why the first survival check looked empty:** the VM's **512 MB ext4 journal had rolled over**. Named rows in the new sweep span only 09-13 (54) and 09-16 (551); the 11-Sep fixtures were overwritten by today's package activity (231 dpkg entries, an 855-file `libudev`/`libply` burst). Host state, not filtering — proved by re-seeding.
-- [ ] **L11** Optional: re-run with `--carve-free-space-only` (still unmeasured); L-CARVE-DUP if carving gains a retract path.
-  - [ ] **D-A1** 885 successful SSH logins report `outcome=Failed` · [ ] **D-A4** sentinel ses/auid on 1,960 rows · [ ] **D-A5** ambient filter before per-process split (20 + 7) · [ ] **D-A6** NUL-prefixed lines (2)
-  - [ ] **D-J2** 28 invalid-user SSH attempts + 3 `su` unclassified · [ ] **D-J1** 13 sudo `[...]` continuation fragments
-  - [ ] **D-C1** content extraction indexes the sidecar + output root (46 hits)
-  - [ ] **L-AUD-SESSION** 4,920 → 1,672 · [ ] **L-AUD-CRON** → 1,521 · [ ] **L-AUD-DENIAL** → 1,168
-  - [ ] **L-JNL-CRON** System Journal 782 → 453 · [ ] **L-CARVE-DUP** 1,289 → 1,189
-  - [ ] **L-DPKG-STAGING** −330 (dpkg-corroborated) · [ ] **L-DEL-BURST** name-only bursts → one row, every name kept
-  - [ ] **L-PODMAN-SCAFFOLD** 138 → 12–18 (OCI spec) · [ ] **L-ACCT-HUMAN** 135 → 14 (+ `/etc/shells` guard)
+- [x] **L11 `--carve-free-space-only` MEASURED ON THE REAL VM**, 2026-09-18. **It was never measurable on the
+  sweep**: `AllocationMap` recognises FAT16/FAT32/exFAT only, so on the VM's ext4 root the flag fails open to
+  the full surface by design — the sweep would have measured nothing. Measured instead on a 64 MB FAT32
+  loopback (8 allocated JPEGs interleaved with 8 deleted 300 KB PDFs), carved twice:
+  - Map read as **FAT32 (129,022 clusters, 512-byte cluster)**; **8 free extents totalling 63,596,032 B =
+    94.8% of the surface**; the allocated 5.2% skipped, and the footprint says so in full.
+  - **Zero recall loss:** both runs returned the same 8 PDFs at the same offsets with identical SHA-256 and
+    `validated=true` at the full 307,215 bytes. Free-space-only is safe on a surface it recognises.
+  - Incidental confirmation: `FormatStructure.JpegSkeleton` correctly rejected all 8 synthetic false SOI
+    headers (SOI + APP0 then raw bytes, no SOS) — the fixture was invalid, the walker was right.
+  - [x] **D-A1** 885 successful SSH logins report `outcome=Failed` · [x] **D-A4** sentinel ses/auid on 1,960 rows · [x] **D-A5** ambient filter before per-process split (20 + 7) · [x] **D-A6** NUL-prefixed lines (2)
+  - [x] **D-J2** 28 invalid-user SSH attempts + 3 `su` unclassified · [x] **D-J1** 13 sudo `[...]` continuation fragments
+  - [x] **D-C1** content extraction indexes the sidecar + output root (46 hits)
+  - [x] **L-AUD-SESSION** 4,920 → 1,672 · [x] **L-AUD-CRON** → 1,521 · [x] **L-AUD-DENIAL** → 1,168
+  - [x] **L-JNL-CRON** System Journal 782 → 453 · [!] **L-CARVE-DUP** 1,289 → 1,189 — declined, see L9
+  - [x] **L-DPKG-STAGING** −330 (dpkg-corroborated) · [x] **L-DEL-BURST** name-only bursts → one row, every name kept
+  - [x] **L-PODMAN-SCAFFOLD** 138 → 12–18 (OCI spec) · [x] **L-ACCT-HUMAN** 135 → 14 (+ `/etc/shells` guard)
+
+  *(All of the above shipped in the `db2c5cf` L9 merge and were host-verified in L10 — the boxes were stale,
+  ticked 2026-09-18 against `git log db2c5cf~12..db2c5cf`, not re-run.)*
+- [ ] **L12 YARA has never run on Linux or Windows.** Confirmed again on the VM 2026-09-18:
+  `file ~/sidecar/yara/yr` → **`Mach-O 64-bit arm64 executable`**, and executing it gives
+  `cannot execute binary file: Exec format error`. The failure is disclosed honestly (`bd559f9`, L-FINDING-5),
+  but zero rules have ever been evaluated on two of the three shipped OSes. Needs an operator decision on
+  provisioning: the VM's apt offers `yara 4.5.5-1`, but the sidecar convention is a bundled `yr` per arch.
 
 ### L1 note
 `Auth / Logons (journald)` needs NO rule — see the "Declined" section below.

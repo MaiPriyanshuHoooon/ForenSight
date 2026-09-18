@@ -195,6 +195,42 @@ there are not any. Look instead for:
 rows that read as a complete attacker playbook. Volume and value are not correlated, and this
 programme should stop treating them as if they were.
 
+### Phase 1 §1a pass — DONE AND REAL-HOST VERIFIED. The section above was wrong; here is why it mattered.
+
+**Superseding note, 2026-09-18.** Everything above this line predates `CLAUDE.md` §1a/§1b/§2a/§2c and
+its central claim — *"after round one there is no meaningful system noise left in the Linux exhibit to
+filter … do not open a Linux round three looking for rows to hide"* — was **falsified twice on the real
+VM**. Live state is `docs/NOISE-PROGRAMME-PHASES.md` Phase L; analysis in
+`docs/ANALYSIS-LINUX-NOISE-R2.md`. Both rounds are built, merged and host-verified:
+
+| Round | Sweep | Facts | Δ |
+|---|---|---:|---:|
+| §1a round one | `full-sweep-baseline-20260913T111010Z` | 16,321 → 11,848 | **−27.4%** |
+| §1a round two | `full-forensic-sweep-20260916T171929Z` | 15,413 → **8,937** | **−42.0%** |
+
+auditd 4,920 → 1,190 · ext4 deleted 2,482 → 712 · system journal 782 → 355 · podman 138 → 12 ·
+accounts 135 → 14. Survival gate passed: 4/4 planted deleted files recovered with full paths, 0/4 live
+controls wrongly reported deleted, all 200 htree fixtures kept by name inside one burst row.
+
+**Why the earlier conclusion was wrong, and what Phase 3 (macOS) should take from it:**
+
+- **It measured the wrong thing.** Round two was planned against an 11,570-fact exhibit in which the two
+  Linux giants were *already truncated* — `audit.log` had rotated to `audit.log.1` and the collector
+  read only the active file (L-FINDING-1). The artifact looked clean because 90% of it was missing.
+  **Before concluding an artifact is clean, prove you are looking at all of it.**
+- **"No rows to hide" and "no work to do" are different claims.** The −42% came mostly from §2c
+  aggregation, not suppression: auditd writes 7–10 sub-records per act and sudo/PAM writes three, so one
+  human action was being reported as ten. 100% of the evidentiary record survives in those merged rows.
+  An exhibit with zero filterable noise can still be several times more inflated than the machine was busy.
+- **The enrichment/defect items it listed were real and are also now shipped** — they were simply not
+  *instead of* noise work. Missing time signal, the Windows-shaped mechanism vocabularies and the
+  `ext4 Journal (Deleted)` plausibility guard were all closed in the same programme.
+
+Still open on Linux, both recorded in the phases file: **L-CARVE-DUP** (declined with reason — carving
+publishes each hit immediately, so a collapsed row would add to the originals rather than replace them)
+and **L12 — the shipped `sidecar/yara/yr` is a macOS arm64 Mach-O, so YARA has never run on Linux or
+Windows at all.** `--carve-free-space-only` is measured as of 2026-09-18 (L11).
+
 ## Phase 3 — macOS: ROUND ONE BUILT AND VERIFIED 2026-09-07
 
 > **Round one is done.** Nine steps, `PLAN-SYSTEM-NOISE-FILTERING.md` §10, real-host verified against
