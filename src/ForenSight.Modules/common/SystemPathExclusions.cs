@@ -55,6 +55,10 @@ public static class SystemPathExclusions
         @"\windows\sychpe32\",        // ARM64 x86-compatible syscall thunks
         @"\windows\syschpe32\",
         @"\program files\windowsapps\", // MSIX/APPX vendor payload — the tree NtfsCollectionScope narrows
+        // W-INSTALLROOT round two: TCG measured-boot logs (BINARY/ENCRYPTED_BLOB by content, 607 rows
+        // on the real host) — admin-only OS boot-attestation state, no neighbour of it was ever kept
+        // either (winsxs/system32/servicing above are the same class of tree).
+        @"\windows\logs\",
         // NOT excluded, deliberately: \windows\inf (setupapi.dev.log is USB first-insert evidence),
         // \windows\prefetch, \windows\tasks, \windows\temp. NtfsCollectionScope keeps the same
         // subtrees for the same reason — they record an actor's actions, not the vendor's.

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
+using ForenSight.Modules.Windows;
 
 namespace ForenSight.Modules.Crossplatform;
 
@@ -208,7 +209,13 @@ public sealed class ContentExtractionModule : ICollectorModule
                     }
                 });
 
-            return DropTextlessFacts(facts, context, Id);
+            var kept = DropTextlessFacts(facts, context, Id);
+            // W-VENDORROOT/W-INSTALLROOT (docs/ANALYSIS-WINDOWS-NOISE-R2.md §2.3): this walk's own
+            // "path" is an absolute OS path, not the volume-relative form the timeline/journal
+            // collectors use, so both are re-applied here rather than assumed already covered.
+            if (context.HostOs == HostOs.Windows && OperatingSystem.IsWindows())
+                kept = DocumentContentWindowsRules.Apply(kept, context, Id, cancellationToken);
+            return kept;
         }
         finally
         {
