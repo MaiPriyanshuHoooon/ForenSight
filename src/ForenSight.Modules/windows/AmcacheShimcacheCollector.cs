@@ -1,4 +1,5 @@
 using ForenSight.Core;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Windows;
 
@@ -46,12 +47,14 @@ internal static class AmcacheShimcacheCollector
                 if (facts.Count >= FactCap)
                     break;
                 var values = entry.Values.ToDictionary(v => v.ValueName, v => v.ValueData, StringComparer.OrdinalIgnoreCase);
+                var path = Get(values, "LowerCaseLongPath");
+                var sig = SignatureFieldsFor(path);
                 facts.Add(new Fact(moduleId, AmcacheSub, FactClassification.SystemContextMetric,
                     new Dictionary<string, string?>
                     {
                         ["schema"] = "modern (Root\\InventoryApplicationFile)",
                         ["key"] = entry.KeyName,
-                        ["path"] = Get(values, "LowerCaseLongPath"),
+                        ["path"] = path,
                         ["product_name"] = Get(values, "ProductName"),
                         ["publisher"] = Get(values, "Publisher"),
                         ["version"] = Get(values, "Version"),
@@ -61,6 +64,11 @@ internal static class AmcacheShimcacheCollector
                         ["size_bytes"] = Get(values, "Size"),
                         ["program_id"] = Get(values, "ProgramId"),
                         ["key_last_write_utc"] = entry.LastWriteTime?.UtcDateTime.ToString("o"),
+                        // Measurement prerequisite (CLAUDE.md §1, docs/ANALYSIS-WINDOWS-NOISE-R2.md §4):
+                        // FIELDS ONLY, no filtering this round — a signer rule needs this measured first.
+                        ["signature_status"] = sig.Status,
+                        ["signature_signer"] = sig.Signer,
+                        ["risk_indicator"] = sig.Risk,
                     }));
             }
         }
@@ -82,6 +90,8 @@ internal static class AmcacheShimcacheCollector
                     if (facts.Count >= FactCap)
                         break;
                     var values = entry.Values.ToDictionary(v => v.ValueName, v => v.ValueData, StringComparer.OrdinalIgnoreCase);
+                    var path = Get(values, "15");
+                    var sig = SignatureFieldsFor(path);
                     facts.Add(new Fact(moduleId, AmcacheSub, FactClassification.SystemContextMetric,
                         new Dictionary<string, string?>
                         {
@@ -90,10 +100,13 @@ internal static class AmcacheShimcacheCollector
                             ["product_name"] = Get(values, "0"),
                             ["company_name"] = Get(values, "1"),
                             ["size_bytes"] = Get(values, "6"),
-                            ["path"] = Get(values, "15"),
+                            ["path"] = path,
                             ["program_id"] = Get(values, "100"),
                             ["sha1"] = StripSha1Prefix(Get(values, "101")),
                             ["key_last_write_utc"] = entry.LastWriteTime?.UtcDateTime.ToString("o"),
+                            ["signature_status"] = sig.Status,
+                            ["signature_signer"] = sig.Signer,
+                            ["risk_indicator"] = sig.Risk,
                         }));
                 }
             }
@@ -118,6 +131,24 @@ internal static class AmcacheShimcacheCollector
 
     private static string? Get(Dictionary<string, string> values, string key) =>
         values.TryGetValue(key, out var v) ? v : null;
+
+    /// <summary>Authenticode fields for a row whose path resolves (CLAUDE.md §1, docs/ANALYSIS-
+    /// WINDOWS-NOISE-R2.md §4) — FIELDS ONLY this round, no filtering; the measurement prerequisite
+    /// for a future signer-based noise rule. Exactly the same call <c>RunKeysCollector.cs:127-147</c>
+    /// already makes (<see cref="AuthenticodeVerifier.Verify"/> /
+    /// <see cref="AuthenticodeVerifier.RiskIndicator"/>), reused rather than duplicated. Null for a
+    /// row with no path (Shimcache's packaged MSIX/APPX rows, an Amcache entry the hive left blank) —
+    /// there is nothing to verify, and a "no binary path to check" status would misreport that as a
+    /// finding about the row rather than an absence of the field it never had.</summary>
+    /// <summary>internal (not private) so the pure field-mapping logic is unit-testable without a
+    /// live Windows host or a synthetic registry hive.</summary>
+    internal static (string? Status, string? Signer, string? Risk) SignatureFieldsFor(string? path)
+    {
+        if (path is null)
+            return (null, null, null);
+        var sig = AuthenticodeVerifier.Verify(path);
+        return (sig.Status.ToString(), sig.Signer, AuthenticodeVerifier.RiskIndicator(path, sig.Status));
+    }
 
     /// <summary>Amcache SHA1 fields are conventionally a "0000"-prefixed 40-hex-char SHA1 (44 chars
     /// total) — strip the prefix so the fact carries a plain hash. Anything shorter/unprefixed is
@@ -182,6 +213,7 @@ internal static class AmcacheShimcacheCollector
         foreach (var entry in entries.Take(FactCap))
         {
             ct.ThrowIfCancellationRequested();
+            var sig = SignatureFieldsFor(entry.Path);
             facts.Add(new Fact(moduleId, ShimcacheSub, FactClassification.SystemContextMetric,
                 new Dictionary<string, string?>
                 {
@@ -199,6 +231,9 @@ internal static class AmcacheShimcacheCollector
                     ["raw_entry"] = entry.Package?.RawDescriptor,
                     ["last_modified_utc"] = entry.LastModifiedUtc?.UtcDateTime.ToString("o"),
                     ["executed_heuristic"] = entry.ExecutedHeuristic?.ToString(),
+                    ["signature_status"] = sig.Status,
+                    ["signature_signer"] = sig.Signer,
+                    ["risk_indicator"] = sig.Risk,
                 }));
         }
 
