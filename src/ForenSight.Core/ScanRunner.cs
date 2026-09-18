@@ -861,12 +861,39 @@ public static class ScanRunner
         static bool Noise(Fact f) =>
             f.Fields.TryGetValue(noiseClassField, out var v) && !string.IsNullOrWhiteSpace(v);
 
+        // FINDING-SCORED-FLOOR (2026-09-18). Scored() alone can NEVER be true for a collector-produced
+        // row: collectors emit Severity = null by hard rule, ThreatAnomaly is set only by analyzers, and
+        // no analyzer writes a severity back onto its source — every analyzer builds a NEW fact. Measured
+        // on a real sweep: of 900 facts where Scored() held, 893 came from analyzers.keywordhash, 6 from
+        // analyzers.liveioc, 1 from analyzers.posture, and ZERO from any collector. So the floor this
+        // method's own disclosure promises had never once saved a row: a known-bad hash or YARA hit kept
+        // the FINDING while the row it described — name, timestamps, size, record number — was deleted.
+        //
+        // Path is the only correlator a finding carries (Fact has no identity field), so exempt a stamped
+        // row when a scored fact names the same path. Deliberately not narrowed by module/sub-artifact:
+        // several modules legitimately describe one object, and over-keeping is the safe direction here.
+        // An empty path must never match, or one pathless finding would exempt every pathless row.
+        var scoredPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var fact in facts)
+            if (Scored(fact) && fact.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p))
+                scoredPaths.Add(p);
+
+        bool ScoredElsewhere(Fact f) =>
+            f.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p) && scoredPaths.Contains(p);
+
         var kept = new List<Fact>(facts.Count);
         var dropped = new Dictionary<(string Module, string Sub), int>();
+        var rescued = 0;
         foreach (var fact in facts)
         {
             if (Noise(fact) && !Scored(fact))
             {
+                if (ScoredElsewhere(fact))
+                {
+                    rescued++;
+                    kept.Add(fact);
+                    continue;
+                }
                 var key = (fact.ModuleId, fact.SubArtifact);
                 dropped[key] = dropped.GetValueOrDefault(key) + 1;
                 continue;
@@ -874,14 +901,27 @@ public static class ScanRunner
             kept.Add(fact);
         }
 
+        if (rescued > 0)
+            footprint.Record(FootprintKind.Other, "report",
+                $"System-noise drop: {rescued:N0} classified fact(s) were KEPT because an analyzer scored a " +
+                "finding against the same path — the Medium-and-above floor, applied to the collector row the " +
+                "finding describes and not only to the finding itself. Before 2026-09-18 this floor could never " +
+                "fire for a collector row (a finding is a separate fact and carries the severity), so a scored " +
+                "artifact's own row was removed along with the rest of its folder. Matching is by path, the only " +
+                "correlator a finding carries; a row with no resolved path cannot be rescued this way and is " +
+                "still governed by its own module's disclosure.");
+
         if (dropped.Count == 0)
             return kept;
 
         footprint.Record(FootprintKind.Other, "report",
             $"System-noise drop: {dropped.Values.Sum():N0} fact(s) classified as system noise were removed from " +
             "this run's output — they are in NEITHER facts.json NOR report.html. A deliberate, operator-directed " +
-            "reduction so the record carries user activity rather than OS churn. Facts an analyzer scored Medium " +
-            "or above, and every Critical finding, were NOT dropped regardless of where they sat. Per sub-artifact: " +
+            "reduction so the record carries user activity rather than OS churn. Analyzer findings themselves are " +
+            "never dropped, and a classified row is kept when a finding scored Medium or above names THE SAME PATH " +
+            "— so an artifact any rule recognised keeps its own row, wherever it sat. The limit of that, stated " +
+            "plainly: the rescue is keyed on path, because a finding carries no other reference to its source, so " +
+            "a classified row with NO resolved path cannot be rescued by it. Per sub-artifact: " +
             string.Join("; ", dropped.OrderByDescending(kv => kv.Value)
                 .Select(kv => $"{kv.Key.Module}/{kv.Key.Sub} {kv.Value:N0}")));
         return kept;
