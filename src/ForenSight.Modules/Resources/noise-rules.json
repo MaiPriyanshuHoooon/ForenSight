@@ -920,7 +920,7 @@
       "os": "Linux",
       "glob": "**/.cache/**",
       "sub": "ext4 Journal (Deleted)",
-      "reason": "Per-user application cache — gstreamer registries, thumbnailers, font caches (19 rows on the measured host). Suspect-ACCESSIBLE, which is exactly why this is classified and hidden behind the report's toggle rather than hard-excluded at collection (CLAUDE.md §2a): someone can stage a file in a cache directory, so the row must remain in facts.json and remain reachable."
+      "reason": "Per-user application cache — gstreamer registries, thumbnailers, font caches (19 rows on the measured host). Suspect-ACCESSIBLE, which is exactly why this is classified rather than hard-excluded at collection (CLAUDE.md §2a): the row is removed from both facts.json and report.html unless an analyzer scores it Medium or above — there is no toggle — because someone can stage a file in a cache directory, so a scored hit must still be reachable."
     },
     {
       "id": "mac-doc-ableton",

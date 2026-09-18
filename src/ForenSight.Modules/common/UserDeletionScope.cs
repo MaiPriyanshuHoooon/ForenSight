@@ -171,11 +171,11 @@ public static class UserDeletionScope
     /// <summary>Loadable code. An unlocated one of these is the hardest case in this whole module: it
     /// is either a stock OS binary a Windows update replaced (916 of them on the 2026-09-05 host) or
     /// an intruder's payload, and with no resolved path there is nothing in the NAME that separates
-    /// the two. So it is neither kept in the human view nor destroyed — it is HIDDEN
-    /// (<see cref="Verdict.Hide"/>), which keeps the row in facts.json for the malware pipeline while
-    /// keeping it out of a timeline that is supposed to show what a person did. A content signal
-    /// (Authenticode) or an execution signal (Prefetch/Amcache correlation) is what promotes one back
-    /// into view; until then, one click on the report's noise toggle shows them all.</summary>
+    /// the two. So it is neither kept in the human view nor destroyed outright — it is STAMPED
+    /// (<see cref="Verdict.Hide"/>), which keeps it reachable to the malware pipeline (a Medium+
+    /// scored hit still survives) but REMOVES it from both facts.json and report.html per CLAUDE.md
+    /// §2a — there is no toggle. A content signal (Authenticode) or an execution signal (Prefetch/
+    /// Amcache correlation) is what promotes one to a score that survives the drop.</summary>
     private static readonly HashSet<string> ExecutableExtensions =
         new(StringComparer.OrdinalIgnoreCase)
         {
@@ -191,8 +191,8 @@ public static class UserDeletionScope
             // the next disk. And it would have to contain 'Dog.png', 'Cat.png', 'Bike.png' and
             // 'Backpack.png' (Paint's sample assets) plus 'Mock.ps1', 'Match.ps1' and 'Utility.psm1' —
             // names a real person's photos and scripts genuinely have. A list like that silently eats
-            // a suspect's pet photos on the next machine. Hiding by TYPE-WHEN-UNLOCATED costs one
-            // toggle click, needs no list, and cannot rot.
+            // a suspect's pet photos on the next machine. Hiding by TYPE-WHEN-UNLOCATED costs a row
+            // that a Medium+ score can still promote back into view, needs no list, and cannot rot.
             ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".webp",
             ".ps1", ".psm1", ".ps1xml",
         };
