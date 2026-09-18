@@ -42,6 +42,14 @@ public sealed class ContentExtractionCliIntegrityFixture : IAsyncLifetime
     private readonly string _scratchRoot =
         Path.Combine(Path.GetTempPath(), "forensight-contentextraction-integrity-" + Guid.NewGuid().ToString("N"));
 
+    // See CliTempScope's doc: scopes the OuterTemp assertion to a dir only this fixture's child
+    // process can write to, instead of the shared, nondeterministic OS temp dir.
+    private readonly CliTempScope _cliTempScope = new();
+
+    /// <summary>The private temp dir the spawned CLI was given; what the outer-temp assertion
+    /// actually watches, so a failure message names the directory it really checked.</summary>
+    public string CliTempDir => _cliTempScope.Path;
+
     public string CorpusDir { get; private set; } = null!;
     public string OutputDirOff { get; private set; } = null!;
     public string OutputDirOn { get; private set; } = null!;
@@ -132,6 +140,7 @@ public sealed class ContentExtractionCliIntegrityFixture : IAsyncLifetime
     {
         try { Directory.Delete(_scratchRoot, recursive: true); }
         catch { /* best-effort cleanup of our own scratch dir */ }
+        _cliTempScope.Dispose();
         return Task.CompletedTask;
     }
 
@@ -141,7 +150,7 @@ public sealed class ContentExtractionCliIntegrityFixture : IAsyncLifetime
     /// blanket "forensight-" filter, so this module's OWN leaked "forensight-content-scratch-*"
     /// dir (if the finally-block purge ever regressed) stays VISIBLE and fails the test.</summary>
     private HashSet<string> SnapshotOuterTemp() =>
-        Directory.EnumerateFileSystemEntries(Path.GetTempPath())
+        Directory.EnumerateFileSystemEntries(_cliTempScope.Path)
             .Select(Path.GetFileName)
             .Where(n => n is not null)
             .Select(n => n!)
@@ -206,6 +215,7 @@ public sealed class ContentExtractionCliIntegrityFixture : IAsyncLifetime
         if (contentExtraction)
             psi.ArgumentList.Add("--content-extraction");
         psi.Environment["DOTNET_ROLL_FORWARD"] = "LatestMajor";
+        _cliTempScope.Apply(psi);
 
         using var proc = Process.Start(psi)!;
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));

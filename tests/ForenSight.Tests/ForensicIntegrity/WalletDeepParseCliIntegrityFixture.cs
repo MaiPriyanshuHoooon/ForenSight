@@ -29,6 +29,14 @@ public sealed class WalletDeepParseCliIntegrityFixture : IAsyncLifetime
     private readonly string _scratchRoot =
         Path.Combine(Path.GetTempPath(), "forensight-walletdeepparse-integrity-" + Guid.NewGuid().ToString("N"));
 
+    // See CliTempScope's doc: scopes the OuterTemp assertion to a dir only this fixture's child
+    // process can write to, instead of the shared, nondeterministic OS temp dir.
+    private readonly CliTempScope _cliTempScope = new();
+
+    /// <summary>The private temp dir the spawned CLI was given; what the outer-temp assertion
+    /// actually watches, so a failure message names the directory it really checked.</summary>
+    public string CliTempDir => _cliTempScope.Path;
+
     /// <summary>A directory that exists and holds no reference data at all — the sidecar these runs
     /// are meant to have. Created under this fixture's own scratch root, so it is deleted with it.</summary>
     private string EmptySidecarDir => Path.Combine(_scratchRoot, "sidecar-empty");
@@ -119,6 +127,7 @@ public sealed class WalletDeepParseCliIntegrityFixture : IAsyncLifetime
     {
         try { Directory.Delete(_scratchRoot, recursive: true); }
         catch { /* best-effort cleanup of our own scratch dir */ }
+        _cliTempScope.Dispose();
         return Task.CompletedTask;
     }
 
@@ -238,7 +247,7 @@ public sealed class WalletDeepParseCliIntegrityFixture : IAsyncLifetime
     /// (if the finally-block purge in FileCategoryModule.RunWalletDeepParseAsync ever regressed)
     /// stays VISIBLE and fails the test.</summary>
     private HashSet<string> SnapshotOuterTemp() =>
-        Directory.EnumerateFileSystemEntries(Path.GetTempPath())
+        Directory.EnumerateFileSystemEntries(_cliTempScope.Path)
             .Select(Path.GetFileName)
             .Where(n => n is not null)
             .Select(n => n!)
@@ -307,6 +316,7 @@ public sealed class WalletDeepParseCliIntegrityFixture : IAsyncLifetime
         psi.Environment["DOTNET_ROLL_FORWARD"] = "LatestMajor";
         // The injection seam this whole fixture depends on — scoped to THIS child process only.
         psi.Environment["HOME"] = HomeDir;
+        _cliTempScope.Apply(psi);
 
         using var proc = Process.Start(psi)!;
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));

@@ -42,6 +42,14 @@ public sealed class OsArtifactsCliIntegrityFixture : IAsyncLifetime
     private readonly string _scratchRoot =
         Path.Combine(Path.GetTempPath(), "forensight-osartifacts-integrity-" + Guid.NewGuid().ToString("N"));
 
+    // See CliTempScope's doc: scopes the OuterTemp assertion to a dir only this fixture's child
+    // process can write to, instead of the shared, nondeterministic OS temp dir.
+    private readonly CliTempScope _cliTempScope = new();
+
+    /// <summary>The private temp dir the spawned CLI was given; what the outer-temp assertion
+    /// actually watches, so a failure message names the directory it really checked.</summary>
+    public string CliTempDir => _cliTempScope.Path;
+
     /// <summary>True on a non-Unix host — the HOME-env injection seam is Unix-only; tests skip
     /// cleanly (not fail), matching the runtime gating discipline.</summary>
     public bool Skipped { get; private set; }
@@ -109,14 +117,14 @@ public sealed class OsArtifactsCliIntegrityFixture : IAsyncLifetime
 
         var triageDllPath = FindTriageDll();
         WorkingDir = Path.GetDirectoryName(triageDllPath)!;
-        OuterTempBefore = SnapshotTopLevel(Path.GetTempPath(), _scratchRoot);
+        OuterTempBefore = SnapshotTopLevel(_cliTempScope.Path);
         WorkingDirBefore = SnapshotTopLevel(WorkingDir);
 
         (ExitCode, StdOut, StdErr) = await RunCliAsync(triageDllPath);
 
         HomeAfter = SnapshotTree(HomeDir);
         TargetAfter = SnapshotTree(TargetDir);
-        OuterTempAfter = SnapshotTopLevel(Path.GetTempPath(), _scratchRoot);
+        OuterTempAfter = SnapshotTopLevel(_cliTempScope.Path);
         WorkingDirAfter = SnapshotTopLevel(WorkingDir);
 
         var factsPath = Path.Combine(OutputDir, "facts.json");
@@ -129,6 +137,7 @@ public sealed class OsArtifactsCliIntegrityFixture : IAsyncLifetime
     {
         try { Directory.Delete(_scratchRoot, recursive: true); }
         catch { /* best-effort cleanup of our own scratch dir */ }
+        _cliTempScope.Dispose();
         return Task.CompletedTask;
     }
 
@@ -300,6 +309,7 @@ public sealed class OsArtifactsCliIntegrityFixture : IAsyncLifetime
         psi.Environment["DOTNET_ROLL_FORWARD"] = "LatestMajor";
         // Scoped to THIS child process only, never the test host — the synthetic-home seam.
         psi.Environment["HOME"] = HomeDir;
+        _cliTempScope.Apply(psi);
 
         using var proc = Process.Start(psi)!;
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));

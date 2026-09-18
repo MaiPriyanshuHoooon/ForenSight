@@ -40,6 +40,14 @@ public sealed class FileCategoryCliIntegrityFixture : IAsyncLifetime
     private readonly string _scratchRoot =
         Path.Combine(Path.GetTempPath(), "forensight-filecategory-integrity-" + Guid.NewGuid().ToString("N"));
 
+    // See CliTempScope's doc: scopes the OuterTemp assertion to a dir only this fixture's child
+    // process can write to, instead of the shared, nondeterministic OS temp dir.
+    private readonly CliTempScope _cliTempScope = new();
+
+    /// <summary>The private temp dir the spawned CLI was given; what the outer-temp assertion
+    /// actually watches, so a failure message names the directory it really checked.</summary>
+    public string CliTempDir => _cliTempScope.Path;
+
     /// <summary>A directory that exists and holds no reference data at all — the sidecar these runs
     /// are meant to have. Created under this fixture's own scratch root, so it is deleted with it.</summary>
     private string EmptySidecarDir => Path.Combine(_scratchRoot, "sidecar-empty");
@@ -134,6 +142,7 @@ public sealed class FileCategoryCliIntegrityFixture : IAsyncLifetime
 
         try { Directory.Delete(_scratchRoot, recursive: true); }
         catch { /* best-effort cleanup of our own scratch dir */ }
+        _cliTempScope.Dispose();
         return Task.CompletedTask;
     }
 
@@ -225,7 +234,7 @@ public sealed class FileCategoryCliIntegrityFixture : IAsyncLifetime
     /// assertion exists to catch. What's left after filtering is a genuine stray write.
     /// </summary>
     private HashSet<string> SnapshotOuterTemp() =>
-        Directory.EnumerateFileSystemEntries(Path.GetTempPath())
+        Directory.EnumerateFileSystemEntries(_cliTempScope.Path)
             .Select(Path.GetFileName)
             .Where(n => n is not null)
             .Select(n => n!)
@@ -295,6 +304,7 @@ public sealed class FileCategoryCliIntegrityFixture : IAsyncLifetime
         // The injection seam this whole fixture depends on: scoped to THIS child process only,
         // never the test host process (see class doc).
         psi.Environment["HOME"] = HomeDir;
+        _cliTempScope.Apply(psi);
 
         using var proc = Process.Start(psi)!;
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));

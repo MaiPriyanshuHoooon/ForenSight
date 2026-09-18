@@ -20,6 +20,14 @@ public sealed class CliScanIntegrityFixture : IAsyncLifetime
     private readonly string _scratchRoot =
         Path.Combine(Path.GetTempPath(), "forensight-integrity-" + Guid.NewGuid().ToString("N"));
 
+    // See CliTempScope's doc: scopes the OuterTemp assertion to a dir only this fixture's child
+    // process can write to, instead of the shared, nondeterministic OS temp dir.
+    private readonly CliTempScope _cliTempScope = new();
+
+    /// <summary>The private temp dir the spawned CLI was given; what the outer-temp assertion
+    /// actually watches, so a failure message names the directory it really checked.</summary>
+    public string CliTempDir => _cliTempScope.Path;
+
     public string TargetDir { get; private set; } = null!;
     public string OutputDir { get; private set; } = null!;
     public IReadOnlyList<string> SyntheticFiles { get; private set; } = Array.Empty<string>();
@@ -73,13 +81,13 @@ public sealed class CliScanIntegrityFixture : IAsyncLifetime
 
         var triageDllPath = FindTriageDll();
         WorkingDir = Path.GetDirectoryName(triageDllPath)!;
-        OuterTempBefore = SnapshotTopLevel(Path.GetTempPath(), _scratchRoot);
+        OuterTempBefore = SnapshotTopLevel(_cliTempScope.Path);
         WorkingDirBefore = SnapshotTopLevel(WorkingDir);
 
         (ExitCode, StdOut, StdErr) = await RunCliAsync(triageDllPath);
 
         TargetAfter = CaptureTargetSnapshot();
-        OuterTempAfter = SnapshotTopLevel(Path.GetTempPath(), _scratchRoot);
+        OuterTempAfter = SnapshotTopLevel(_cliTempScope.Path);
         WorkingDirAfter = SnapshotTopLevel(WorkingDir);
     }
 
@@ -87,6 +95,7 @@ public sealed class CliScanIntegrityFixture : IAsyncLifetime
     {
         try { Directory.Delete(_scratchRoot, recursive: true); }
         catch { /* best-effort cleanup of our own scratch dir */ }
+        _cliTempScope.Dispose();
         return Task.CompletedTask;
     }
 
@@ -159,6 +168,7 @@ public sealed class CliScanIntegrityFixture : IAsyncLifetime
         // Only the .NET 9 SDK is guaranteed installed on the grading box; the app targets
         // net8.0, so it needs an explicit roll-forward to run under the net9 runtime.
         psi.Environment["DOTNET_ROLL_FORWARD"] = "LatestMajor";
+        _cliTempScope.Apply(psi);
 
         using var proc = Process.Start(psi)!;
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));

@@ -33,6 +33,14 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
     private readonly string _scratchRoot =
         Path.Combine(Path.GetTempPath(), "forensight-multicollector-integrity-" + Guid.NewGuid().ToString("N"));
 
+    // See CliTempScope's doc: scopes the OuterTemp assertion to a dir only this fixture's child
+    // process can write to, instead of the shared, nondeterministic OS temp dir.
+    private readonly CliTempScope _cliTempScope = new();
+
+    /// <summary>The private temp dir the spawned CLI was given; what the outer-temp assertion
+    /// actually watches, so a failure message names the directory it really checked.</summary>
+    public string CliTempDir => _cliTempScope.Path;
+
     /// <summary>True on a non-Unix host — the HOME-env injection seam is Unix-only; tests must
     /// skip cleanly, not fail, when true (same discipline as the other HOME-seam fixtures).</summary>
     public bool Skipped { get; private set; }
@@ -120,7 +128,7 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
 
         var triageDllPath = FindTriageDll();
         WorkingDir = Path.GetDirectoryName(triageDllPath)!;
-        OuterTempBefore = SnapshotTopLevel(Path.GetTempPath(), _scratchRoot);
+        OuterTempBefore = SnapshotTopLevel(_cliTempScope.Path);
         WorkingDirBefore = SnapshotTopLevel(WorkingDir);
 
         (ExitCodeAll, StdOutAll, StdErrAll) = await RunCliAsync(triageDllPath, "all", OutputDirAll, injectHome: true);
@@ -138,7 +146,7 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
         (ExitCodeSeparatorOnly, _, _) = await RunCliAsync(triageDllPath, ",", OutputDirSeparatorOnly, injectHome: false);
 
         TargetAfter = SyntheticFiles.ToDictionary(f => f, FileStat.Capture);
-        OuterTempAfter = SnapshotTopLevel(Path.GetTempPath(), _scratchRoot);
+        OuterTempAfter = SnapshotTopLevel(_cliTempScope.Path);
         WorkingDirAfter = SnapshotTopLevel(WorkingDir);
 
         var reportPath = Path.Combine(OutputDirAll, "report.html");
@@ -152,6 +160,7 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
     {
         try { Directory.Delete(_scratchRoot, recursive: true); }
         catch { /* best-effort cleanup of our own scratch dir */ }
+        _cliTempScope.Dispose();
         return Task.CompletedTask;
     }
 
@@ -229,6 +238,7 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
         // collector (and therefore HOME) is ever touched.
         if (injectHome)
             psi.Environment["HOME"] = HomeDir;
+        _cliTempScope.Apply(psi);
 
         using var proc = Process.Start(psi)!;
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));

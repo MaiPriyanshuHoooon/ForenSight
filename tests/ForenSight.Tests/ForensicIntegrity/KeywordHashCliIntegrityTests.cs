@@ -163,7 +163,7 @@ public sealed class KeywordHashCliIntegrityTests : IClassFixture<KeywordHashCliI
 
         var newTempEntries = _f.OuterTempAfter.Except(_f.OuterTempBefore).ToList();
         Assert.True(newTempEntries.Count == 0,
-            $"Unexpected new entries in {Path.GetTempPath()}: {string.Join(", ", newTempEntries)}");
+            $"Unexpected new entries in {_f.CliTempDir}: {string.Join(", ", newTempEntries)}");
 
         var expected = new HashSet<string?> { "facts.json", "footprint.json", "report.html" };
         Assert.Equal(expected, Directory.GetFiles(_f.OutputDirNoHash).Select(Path.GetFileName).ToHashSet());

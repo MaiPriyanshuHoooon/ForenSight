@@ -76,7 +76,7 @@ public sealed class CliScanIntegrityTests : IClassFixture<CliScanIntegrityFixtur
         // The OS temp area (minus our own scratch dir) must gain nothing.
         var newTempEntries = _fixture.OuterTempAfter.Except(_fixture.OuterTempBefore).ToList();
         Assert.True(newTempEntries.Count == 0,
-            $"Unexpected new entries in {Path.GetTempPath()}: {string.Join(", ", newTempEntries)}");
+            $"Unexpected new entries in {_fixture.CliTempDir}: {string.Join(", ", newTempEntries)}");
 
         // The CLI's own working directory must gain nothing (no stray log/crash file next
         // to the binary).

@@ -27,6 +27,14 @@ public sealed class LiveIocCliIntegrityFixture : IAsyncLifetime
     private readonly string _scratchRoot =
         Path.Combine(Path.GetTempPath(), "forensight-liveioc-integrity-" + Guid.NewGuid().ToString("N"));
 
+    // See CliTempScope's doc: scopes the OuterTemp assertion to a dir only this fixture's child
+    // process can write to, instead of the shared, nondeterministic OS temp dir.
+    private readonly CliTempScope _cliTempScope = new();
+
+    /// <summary>The private temp dir the spawned CLI was given; what the outer-temp assertion
+    /// actually watches, so a failure message names the directory it really checked.</summary>
+    public string CliTempDir => _cliTempScope.Path;
+
     public string TargetDir { get; private set; } = null!;
     public string OutputDirOff { get; private set; } = null!;
     public string OutputDirOn { get; private set; } = null!;
@@ -76,7 +84,7 @@ public sealed class LiveIocCliIntegrityFixture : IAsyncLifetime
 
         var triageDllPath = FindTriageDll();
         WorkingDir = Path.GetDirectoryName(triageDllPath)!;
-        OuterTempBefore = SnapshotTopLevel(Path.GetTempPath(), _scratchRoot);
+        OuterTempBefore = SnapshotTopLevel(_cliTempScope.Path);
         WorkingDirBefore = SnapshotTopLevel(WorkingDir);
 
         (ExitCode1, StdOut1, StdErr1) = await RunCliAsync(triageDllPath, OutputDirOff, screenshot: false);
@@ -85,7 +93,7 @@ public sealed class LiveIocCliIntegrityFixture : IAsyncLifetime
         (ExitCode2, StdOut2, StdErr2) = await RunCliAsync(triageDllPath, OutputDirOn, screenshot: true);
         TargetAfterRun2 = SyntheticFiles.ToDictionary(f => f, FileStat.Capture);
 
-        OuterTempAfter = SnapshotTopLevel(Path.GetTempPath(), _scratchRoot);
+        OuterTempAfter = SnapshotTopLevel(_cliTempScope.Path);
         WorkingDirAfter = SnapshotTopLevel(WorkingDir);
 
         FactsJson1 = await ReadIfExists(Path.Combine(OutputDirOff, "facts.json"));
@@ -98,6 +106,7 @@ public sealed class LiveIocCliIntegrityFixture : IAsyncLifetime
     {
         try { Directory.Delete(_scratchRoot, recursive: true); }
         catch { /* best-effort cleanup of our own scratch dir */ }
+        _cliTempScope.Dispose();
         return Task.CompletedTask;
     }
 
@@ -166,6 +175,7 @@ public sealed class LiveIocCliIntegrityFixture : IAsyncLifetime
         if (screenshot)
             psi.ArgumentList.Add("--screenshot");
         psi.Environment["DOTNET_ROLL_FORWARD"] = "LatestMajor";
+        _cliTempScope.Apply(psi);
 
         using var proc = Process.Start(psi)!;
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));

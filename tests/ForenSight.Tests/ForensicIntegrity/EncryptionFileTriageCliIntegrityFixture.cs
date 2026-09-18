@@ -31,6 +31,14 @@ public sealed class EncryptionFileTriageCliIntegrityFixture : IAsyncLifetime
     private readonly string _scratchRoot =
         Path.Combine(Path.GetTempPath(), "forensight-encryptiontriage-integrity-" + Guid.NewGuid().ToString("N"));
 
+    // See CliTempScope's doc: scopes the OuterTemp assertion to a dir only this fixture's child
+    // process can write to, instead of the shared, nondeterministic OS temp dir.
+    private readonly CliTempScope _cliTempScope = new();
+
+    /// <summary>The private temp dir the spawned CLI was given; what the outer-temp assertion
+    /// actually watches, so a failure message names the directory it really checked.</summary>
+    public string CliTempDir => _cliTempScope.Path;
+
     /// <summary>True on a non-Unix host — this fixture's HOME-env injection seam (shared with
     /// the other CLI integrity fixtures) is Unix-only; tests must skip cleanly, not fail.</summary>
     public bool Skipped { get; private set; }
@@ -137,6 +145,7 @@ public sealed class EncryptionFileTriageCliIntegrityFixture : IAsyncLifetime
     {
         try { Directory.Delete(_scratchRoot, recursive: true); }
         catch { /* best-effort cleanup of our own scratch dir */ }
+        _cliTempScope.Dispose();
         return Task.CompletedTask;
     }
 
@@ -147,7 +156,7 @@ public sealed class EncryptionFileTriageCliIntegrityFixture : IAsyncLifetime
     /// [Collection("CliIntegrity")] and runs serially, so the sibling temp race that once justified
     /// it is gone — a leaked tool scratch dir must stay VISIBLE to fail the zero-footprint assertion.</summary>
     private HashSet<string> SnapshotOuterTemp() =>
-        Directory.EnumerateFileSystemEntries(Path.GetTempPath())
+        Directory.EnumerateFileSystemEntries(_cliTempScope.Path)
             .Select(Path.GetFileName)
             .Where(n => n is not null)
             .Select(n => n!)
@@ -211,6 +220,7 @@ public sealed class EncryptionFileTriageCliIntegrityFixture : IAsyncLifetime
         // The injection seam this whole fixture depends on: scoped to THIS child process only,
         // never the test host process (see FileCategoryCliIntegrityFixture's class doc).
         psi.Environment["HOME"] = HomeDir;
+        _cliTempScope.Apply(psi);
 
         using var proc = Process.Start(psi)!;
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));

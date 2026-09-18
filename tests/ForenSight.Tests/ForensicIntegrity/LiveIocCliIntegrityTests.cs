@@ -60,7 +60,7 @@ public sealed class LiveIocCliIntegrityTests : IClassFixture<LiveIocCliIntegrity
     {
         var newTempEntries = _f.OuterTempAfter.Except(_f.OuterTempBefore).ToList();
         Assert.True(newTempEntries.Count == 0,
-            $"Unexpected new entries in {Path.GetTempPath()}: {string.Join(", ", newTempEntries)}");
+            $"Unexpected new entries in {_f.CliTempDir}: {string.Join(", ", newTempEntries)}");
 
         var newWorkingDirEntries = _f.WorkingDirAfter.Except(_f.WorkingDirBefore).ToList();
         Assert.True(newWorkingDirEntries.Count == 0,

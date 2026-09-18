@@ -156,7 +156,7 @@ public sealed class OsArtifactsCliIntegrityTests : IClassFixture<OsArtifactsCliI
         // The suite's own SQLite scratch dirs (forensight-macartifacts-scratch-*) are created under
         // temp and MUST be cleaned up in the module's finally block — a leak shows up right here.
         Assert.True(newTempEntries.Count == 0,
-            $"Unexpected new entries in {Path.GetTempPath()} (leaked scratch dir / log / crash dump?): {string.Join(", ", newTempEntries)}");
+            $"Unexpected new entries in {_f.CliTempDir} (leaked scratch dir / log / crash dump?): {string.Join(", ", newTempEntries)}");
 
         var newWorkingDirEntries = _f.WorkingDirAfter.Except(_f.WorkingDirBefore).ToList();
         Assert.True(newWorkingDirEntries.Count == 0,
