@@ -178,21 +178,44 @@ Two requirements, and **both** filenames matter.
 
 | Item | Location | Accepted names |
 |---|---|---|
-| Binary | `sidecar/yara/` | `yr`, `yara`; or `yr.exe`/`yara.exe` (Windows); or `yara-macOS-arm64` / `yara-macOS-x86_64` / `yara-linux-aarch64` / `yara-linux-x86_64` |
+| Binary | `sidecar/yara/` | `yara-macOS-arm64` / `yara-macOS-x86_64` / `yara-linux-aarch64` / `yara-linux-x86_64` / `yara.exe` — **use these.** Bare `yr` / `yara` / `yr.exe` are still accepted, for one binary on a single-platform stick only |
 | Rules | `sidecar/yara-rules/` | **`rules.yar` — exactly this** |
 
 A rules file under any other name is **not found**. This catches people out: `yara-forge-core.yar`
 sitting in the right folder does nothing.
 
+> **Name the binary for its architecture. Do not use the bare name `yr`.** The release archives all
+> unpack to a file called `yr`, so copying it in unrenamed produces a sidecar whose binary does not
+> say what CPU it is for — and the resolver tries `yr` **first, on every OS**, before any
+> architecture-specific name. A stick carrying a correctly-named `yara-linux-x86_64` *and* a leftover
+> macOS `yr` will pick the `yr` on Linux and fail with `Exec format error`, evaluating **zero rules**.
+>
+> This is not hypothetical: it is how a macOS `yr` reached the Linux VM and made YARA silently
+> unrunnable there for weeks (`docs/NOISE-PROGRAMME-PHASES.md` L12, L-FINDING-5). The failure is
+> disclosed rather than hidden — but a disclosed skip is still a skip, and a clean YARA result on a
+> host where no rules ran is not "no malware". Rename on copy, every time.
+
 ```bash
-# macOS Apple Silicon, verified against yara-x 1.19.0
+# macOS Apple Silicon, verified against yara-x 1.19.0. Rename on copy -- the archive's file is `yr`.
 curl -fsSL -o yx.tar.gz \
   https://github.com/VirusTotal/yara-x/releases/download/v1.19.0/yara-x-v1.19.0-aarch64-apple-darwin.tar.gz
-tar xzf yx.tar.gz && mkdir -p sidecar/yara && cp yr sidecar/yara/ && chmod +x sidecar/yara/yr
-xattr -d com.apple.quarantine sidecar/yara/yr 2>/dev/null
+tar xzf yx.tar.gz && mkdir -p sidecar/yara
+cp yr sidecar/yara/yara-macOS-arm64 && chmod +x sidecar/yara/yara-macOS-arm64
+xattr -d com.apple.quarantine sidecar/yara/yara-macOS-arm64 2>/dev/null
 
 cp your-ruleset.yar sidecar/yara-rules/rules.yar
 ```
+
+Release assets per target, all from the same `v1.19.0` tag — provision the one matching the host the
+scan will RUN on, not the one you are building the stick from:
+
+| Sidecar name | yara-x release asset |
+|---|---|
+| `yara-macOS-arm64` | `yara-x-v1.19.0-aarch64-apple-darwin.tar.gz` |
+| `yara-macOS-x86_64` | `yara-x-v1.19.0-x86_64-apple-darwin.tar.gz` |
+| `yara-linux-x86_64` | `yara-x-v1.19.0-x86_64-unknown-linux-gnu.tar.gz` |
+| `yara-linux-aarch64` | no published asset — build from source (`cargo build --release -p yara-x-cli`) |
+| `yara.exe` | `yara-x-v1.19.0-x86_64-pc-windows-msvc.zip` |
 
 The tier is Lab-only and runs **only on residue** — files neither known-good-suppressed nor
 known-bad-matched — bounded by extension and a 64 MB size cap. Absent binary or rules is a normal,
