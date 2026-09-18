@@ -152,6 +152,20 @@ public static class SystemPathExclusions
         return false;
     }
 
+    /// <summary>True when <paramref name="path"/> contains one of <see cref="BrowserInternalFragments"/>
+    /// — a browser's own component/preference plumbing directory or write-sidecar naming. Exposed
+    /// standalone (rather than only via <see cref="IsStockSystemPath"/>) for W-BROWSERINT
+    /// (docs/ANALYSIS-WINDOWS-NOISE-R2.md §1.4/§2.1/§2.2): a rule scoped to INSIDE a specific resolved
+    /// Firefox profile root needs just the fragment test, not the OS-prefix/dependency-cache/own-
+    /// output checks that come with the full stock-system-path decision.</summary>
+    public static bool ContainsBrowserInternalFragment(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+        var normalized = path.Replace('\\', '/');
+        return BrowserInternalFragments.Any(f => normalized.Contains(f, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>
     /// True when <paramref name="path"/> lies in a stock OS directory AND the operator did not
     /// explicitly target that directory.

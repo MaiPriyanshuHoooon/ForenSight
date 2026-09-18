@@ -126,6 +126,11 @@ internal static class MftTimelineCollector
             ? FirefoxLocalProfileScope.Resolve(moduleId, context, volumeRoot)
             : Array.Empty<string>();
         var ffLocalStamped = 0;
+        // W-BROWSERINT: same "resolve once" posture, but against the ROAMING profile root.
+        var browserIntMarkers = filterServicing
+            ? FirefoxBrowserInternalsScope.Resolve(moduleId, context, volumeRoot)
+            : Array.Empty<string>();
+        var browserIntStamped = 0;
         foreach (var record in mft.FileRecords.Values)
         {
             ct.ThrowIfCancellationRequested();
@@ -170,6 +175,7 @@ internal static class MftTimelineCollector
                     // hard exclude — a Medium+ scored hit inside it (a PII/keyword match already its
                     // own fact) survives CLAUDE.md §2a's net regardless of this stamp.
                     fact = FirefoxLocalProfileScope.TryStamp(fact, firefoxLocalMarkers, ref ffLocalStamped);
+                    fact = FirefoxBrowserInternalsScope.TryStamp(fact, browserIntMarkers, ref browserIntStamped);
                     if (fact.Fields["path"] is null)
                         unresolvedPaths++;
                     facts.Add(fact);
@@ -216,6 +222,14 @@ internal static class MftTimelineCollector
             "nothing is dropped for them). Classify-then-drop, not a hard exclude: AppData is " +
             "suspect-writable, so a Medium+ scored hit inside it still survives. The Roaming twin — the " +
             "user's actual browser data — is never touched by this rule." +
+            (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: W-BROWSERINT stamped {browserIntStamped:N0} record(s) under a browser-internal plumbing " +
+            "subdirectory (safebrowsing, datareporting, crashpad, shader cache and similar) of a resolved " +
+            "Firefox ROAMING profile root. Classify-then-drop, not a hard exclude. A loose file directly at " +
+            "the profile root (tabnotes.sqlite, logins.db, credentialstate.sqlite, places.sqlite …) is never " +
+            "touched by this rule." +
             (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
 
         // §7.2: the roots walked are listed verbatim, always — a summarised scope is indistinguishable

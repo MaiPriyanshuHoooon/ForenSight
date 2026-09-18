@@ -176,6 +176,16 @@ internal static class UsnJrnlCollector
                 ? FirefoxLocalProfileScope.Resolve(moduleId, context, drive + ":\\")
                 : Array.Empty<string>();
             var ffLocalStamped = 0;
+            // W-BROWSERINT: same "resolve once" posture, against the ROAMING profile root.
+            var browserIntMarkers = filterServicing
+                ? FirefoxBrowserInternalsScope.Resolve(moduleId, context, drive + ":\\")
+                : Array.Empty<string>();
+            var browserIntStamped = 0;
+            Fact StampFirefox(Fact f)
+            {
+                f = FirefoxLocalProfileScope.TryStamp(f, firefoxLocalMarkers, ref ffLocalStamped);
+                return FirefoxBrowserInternalsScope.TryStamp(f, browserIntMarkers, ref browserIntStamped);
+            }
             if (byEntry is null)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
                     $"{Sub}: the $MFT of this volume did not parse, so no journal record could be resolved to a " +
@@ -216,11 +226,11 @@ internal static class UsnJrnlCollector
             // what folder-churn collapse left as singles.
             var (rewriteSingles, rewriteGroups) = CollapseRewrites(singles);
             foreach (var op in rewriteSingles)
-                facts.Add(FirefoxLocalProfileScope.TryStamp(ToFact(moduleId, op), firefoxLocalMarkers, ref ffLocalStamped));
+                facts.Add(StampFirefox(ToFact(moduleId, op)));
             foreach (var group in rewriteGroups)
-                facts.Add(FirefoxLocalProfileScope.TryStamp(RewriteToFact(moduleId, group), firefoxLocalMarkers, ref ffLocalStamped));
+                facts.Add(StampFirefox(RewriteToFact(moduleId, group)));
             foreach (var burst in bursts)
-                facts.Add(FirefoxLocalProfileScope.TryStamp(BurstToFact(moduleId, burst), firefoxLocalMarkers, ref ffLocalStamped));
+                facts.Add(StampFirefox(BurstToFact(moduleId, burst)));
 
             if (bursts.Count > 0)
                 context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -268,6 +278,14 @@ internal static class UsnJrnlCollector
                 "that user's own Roaming profiles.ini). Classify-then-drop, not a hard exclude — AppData " +
                 "is suspect-writable, so a Medium+ scored hit inside it still survives. The Roaming twin " +
                 "— the user's actual browser data — is never touched by this rule." +
+                (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
+
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: W-BROWSERINT stamped {browserIntStamped:N0} row(s) under a browser-internal plumbing " +
+                "subdirectory (safebrowsing, datareporting, crashpad, shader cache and similar) of a resolved " +
+                "Firefox ROAMING profile root. Classify-then-drop, not a hard exclude. A loose file directly " +
+                "at the profile root (tabnotes.sqlite, logins.db, credentialstate.sqlite, places.sqlite …) is " +
+                "never touched by this rule." +
                 (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
 
             // docs/ANALYSIS-WINDOWS-NOISE.md §2 — disclosed EVERY run, counts included even when zero
