@@ -202,6 +202,55 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
 - [x] **DumpIt acquirer removed** from the sidecar — ForenRam replaced it and it was already unreachable. `e84efc2`
 - [x] **CLI published as `forensight.exe`**, not `triage.exe` — the exe name is what lands in a target's Prefetch and EDR alerts. `bff5dfd`
 
+## ⚠ FINDING-SCORED-FLOOR — the §2a safety net has NEVER fired. Cross-OS, architectural. 2026-09-18.
+
+**Found while scoping W-FINDING-2. It is bigger than W-FINDING-2 and it must be decided before that
+work is specified, because it changes what that fix has to do.**
+
+`ScanRunner.DropSystemNoise` removes every `noise_class`-stamped fact unless `Scored(f)` holds:
+
+```csharp
+static bool Scored(Fact f) =>
+    f.Severity is not null and not Severity.Low || f.Classification == FactClassification.ThreatAnomaly;
+```
+
+The comment above that call states the policy this floor exists to make defensible: *"anything an
+analyzer actually SCORED (Medium and above, and every Critical) survives wherever it sat, so a planted
+artifact that any rule recognised is never dropped for its address alone."*
+
+**That floor cannot fire for a collector-produced fact, by construction:**
+
+- Collectors emit `Severity = null` without exception — a hard `CLAUDE.md` rule, enforced in tests.
+- `FactClassification.ThreatAnomaly` is set **only** by the four analyzers, and only on findings they
+  construct themselves.
+- **No analyzer ever writes a severity back onto a source fact.** `grep -rn "with { Severity" src/`
+  returns **zero** matches. Analyzers build NEW `Fact`s (`BuildHashFinding`, `BuildYaraFinding`, …)
+  and leave the source row untouched.
+
+**Measured on the real Linux sweep** (`full-forensic-sweep-20260918T020656Z`, 8,843 facts): of the 900
+facts for which `Scored()` is true, **893 came from `analyzers.keywordhash`, 6 from `analyzers.liveioc`,
+1 from `analyzers.posture` — and ZERO from any collector module.**
+
+**So every stamped fact is dropped unconditionally, on every OS.** The exemption that justifies removing
+noise rather than hiding it has never saved a single row. A YARA hit or a known-bad hash on a file in a
+suspect-writable path produces a *finding* that survives, while the **source row it describes — name,
+timestamps, size, record number — is deleted from both outputs.**
+
+**Why a fix is not trivial:** `Fact` is `record Fact(ModuleId, SubArtifact, Classification, Fields,
+Severity?)` — **there is no fact identity**. A finding references its source only by
+`sourceModuleId` + `sourceSubArtifact` + `path` (+ `md5`/`sha256`). Options, for the operator to choose:
+
+1. **Exempt on `(sourceModuleId, sourceSubArtifact, path)`** — contained, no schema change, and it
+   matches the stated intent ("never dropped for its ADDRESS alone" presupposes it has an address).
+   Does nothing for rows with no path.
+2. **Give `Fact` a stable id** — correct and general, but touches Core and every producer.
+3. **Let an analyzer re-emit its source fact promoted.** The pattern exists already
+   (`ProcessLineage.Apply` returns `fact with { Fields = … }`) — but that is exactly the mechanism
+   behind the double-store bug (L-FINDING-4), so it needs the de-dup story settled first.
+
+**Until this is decided, do not describe the Medium+ floor as a protection in any disclosure text** —
+the footprint currently tells the reader it exists.
+
 ## RECALL TRACK — operator priority, 2026-09-18. Deleted-file recovery is a PREMIUM feature.
 
 Operator's call, and it outranks any remaining noise work: **"recall is worse than noise"** — the
