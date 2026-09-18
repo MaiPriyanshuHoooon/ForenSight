@@ -203,17 +203,30 @@ packaging time:
 - [x] a module that RAN but found nothing still appears (and says so); one never selected does not — already the shipped behaviour, verified 2026-09-13, see W-FINDING-3
 - [ ] every noise rule's disclosed count is non-zero on a real sweep of that OS
 - [ ] footprint disclosures match SHIPPED behaviour (see the stale deleted-record text, below)
-- [ ] **the `ForensicIntegrity` suite passes deterministically.** Operator priority, 2026-09-18.
-  Measured on CLEAN `main` (changes stashed, 2026-09-18): **4–7 of these fail per run, a DIFFERENT set
-  each time** — `CliScanIntegrityTests`, `Encryption*`, `LiveIoc*`, `MultiCollector*`, `FileCategory*`,
-  `RamAcquisition*`, `WalletDeepParse*`, all on "unexpected new entries in `/var/folders/…/T/`". The
-  entries are **sibling integrity tests' own temp directories**, so this is test isolation, not a
-  product leak — the tests each snapshot the shared temp dir and trip over each other under parallel
-  execution, plus leftovers from a previous run. **Fix the isolation, not the assertion.**
-  This is a publishing blocker, not a nuisance: these are the tests that assert ForenSight never writes
-  outside its declared output directory — the read-only guarantee the whole tool rests on. "Our
-  forensic-soundness suite is flaky but we are confident anyway" is not a defensible sentence.
-  Scheduled before Phase M, since macOS will mean more collector changes this suite is meant to guard.
+- [ ] **the `ForensicIntegrity` suite passes deterministically — RE-MEASURE ON AN IDLE MACHINE FIRST.**
+  Observed 2026-09-18: **4–7 fail per run, a DIFFERENT set each time** — `CliScanIntegrityTests`,
+  `Encryption*`, `LiveIoc*`, `MultiCollector*`, `FileCategory*`, `RamAcquisition*`, `WalletDeepParse*` —
+  all on "unexpected new entries in `/var/folders/…/T/`", where the entries are other fixtures'
+  `forensight-*-integrity-*` scratch dirs. **Not a product leak.**
+  - **The obvious in-process fix is ALREADY SHIPPED and is not the answer.** All nine classes carry
+    `[Collection("CliIntegrity")]` against `[CollectionDefinition(..., DisableParallelization = true)]`,
+    so xUnit already runs them serially inside one process. Verified by inspection, 2026-09-18 — do not
+    "fix" this by re-adding an attribute that is already there.
+  - **Leading hypothesis is CROSS-PROCESS, and it is probably our own orchestration.** Every fixture
+    snapshots the *shared* OS temp dir, which no in-process collection can protect: a second
+    `dotnet test` running concurrently in an agent worktree writes its own `forensight-*-integrity-*`
+    dirs into the same `/var/folders/…/T/`. The tell: a run filtered to `CliScanIntegrityTests` ALONE
+    still reported `forensight-encryption-integrity-*` and `forensight-liveioc-integrity-*` — names that
+    process could not have created. A Windows build agent was running its suite throughout every
+    measurement above.
+  - **So the first action is a measurement, not a fix:** run the full suite with NO agent, build or
+    sweep running anywhere on the machine, after clearing stale `forensight-*` temp dirs. If it is
+    green, this was an orchestration artifact and the remaining work is a guard against concurrent runs
+    (e.g. scope each fixture's snapshot to a private `TMPDIR` per test process) rather than a bug hunt.
+    If it still fails, it is real and blocks publishing.
+  - It matters either way because these are the tests asserting ForenSight never writes outside its
+    declared output directory — the read-only guarantee the tool rests on. Scheduled before Phase M,
+    since macOS means more collector changes this suite is meant to guard.
 
 ### Cross-OS, once all three are done
 - [ ] Update `docs/MODULE-INTELLIGENCE-PASS.md` — mark Phase 3 (macOS) and the Linux/Windows §1a passes complete.
