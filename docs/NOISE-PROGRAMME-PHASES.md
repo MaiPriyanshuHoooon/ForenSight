@@ -230,30 +230,32 @@ packaging time:
 - [x] a module that RAN but found nothing still appears (and says so); one never selected does not — already the shipped behaviour, verified 2026-09-13, see W-FINDING-3
 - [ ] every noise rule's disclosed count is non-zero on a real sweep of that OS
 - [ ] footprint disclosures match SHIPPED behaviour (see the stale deleted-record text, below)
-- [ ] **the `ForensicIntegrity` suite passes deterministically — RE-MEASURE ON AN IDLE MACHINE FIRST.**
-  Observed 2026-09-18: **4–7 fail per run, a DIFFERENT set each time** — `CliScanIntegrityTests`,
-  `Encryption*`, `LiveIoc*`, `MultiCollector*`, `FileCategory*`, `RamAcquisition*`, `WalletDeepParse*` —
-  all on "unexpected new entries in `/var/folders/…/T/`", where the entries are other fixtures'
-  `forensight-*-integrity-*` scratch dirs. **Not a product leak.**
-  - **The obvious in-process fix is ALREADY SHIPPED and is not the answer.** All nine classes carry
-    `[Collection("CliIntegrity")]` against `[CollectionDefinition(..., DisableParallelization = true)]`,
-    so xUnit already runs them serially inside one process. Verified by inspection, 2026-09-18 — do not
-    "fix" this by re-adding an attribute that is already there.
-  - **Leading hypothesis is CROSS-PROCESS, and it is probably our own orchestration.** Every fixture
-    snapshots the *shared* OS temp dir, which no in-process collection can protect: a second
-    `dotnet test` running concurrently in an agent worktree writes its own `forensight-*-integrity-*`
-    dirs into the same `/var/folders/…/T/`. The tell: a run filtered to `CliScanIntegrityTests` ALONE
-    still reported `forensight-encryption-integrity-*` and `forensight-liveioc-integrity-*` — names that
-    process could not have created. A Windows build agent was running its suite throughout every
-    measurement above.
-  - **So the first action is a measurement, not a fix:** run the full suite with NO agent, build or
-    sweep running anywhere on the machine, after clearing stale `forensight-*` temp dirs. If it is
-    green, this was an orchestration artifact and the remaining work is a guard against concurrent runs
-    (e.g. scope each fixture's snapshot to a private `TMPDIR` per test process) rather than a bug hunt.
-    If it still fails, it is real and blocks publishing.
-  - It matters either way because these are the tests asserting ForenSight never writes outside its
-    declared output directory — the read-only guarantee the tool rests on. Scheduled before Phase M,
-    since macOS means more collector changes this suite is meant to guard.
+- [ ] **`ForensicIntegrity` temp-dir assertion is FRAGILE BY DESIGN — not a product defect, but a real
+  test bug worth fixing.** Diagnosed across three wrong answers on 2026-09-18; the history matters
+  because two of them were confidently asserted.
+  - **Not a product leak, on all evidence.** ForenSight is not writing outside its output directory.
+    Idle runs of the whole suite pass 123/123, twice consecutively.
+  - **Wrong answer #1 — "the suite is flaky, this blocks publishing."** Measured while a build agent ran
+    its own `dotnet test` concurrently. Contaminated evidence.
+  - **Wrong answer #2 — "already serialized, nothing to do."** The in-process serialization *is* correct
+    and already shipped (`[Collection("CliIntegrity")]` +
+    `[CollectionDefinition(..., DisableParallelization = true)]`) — but concluding from that that
+    nothing was wrong was an over-correction.
+  - **The actual defect.** Each fixture snapshots the **shared OS temp dir** before and after, and
+    asserts it gained *nothing*. On a live desktop that can never be reliable: the failing entry on the
+    post-merge run was **`BlobRegistryFiles-aT8aDMP9`**, a macOS/WebKit system temp dir created by an
+    unrelated process. Any program on the machine — a browser, Spotlight, the OS itself — can fail this
+    assertion at any time. Concurrent `dotnet test` runs are one instance of a general problem, not the
+    problem.
+  - **The fix, which also STRENGTHENS the assertion:** the fixtures already build a `ProcessStartInfo`
+    for the CLI (`CliScanIntegrityFixture.cs:137`, `psi.Environment[…]` at `:161`), so set a **private
+    `TMPDIR`/`TEMP`/`TMP` per spawned CLI** and assert *that* directory gained nothing. It becomes
+    deterministic and it tests something sharper than today's check — today a stray ForenSight write
+    could in principle hide among third-party temp noise; scoped, nothing can. Keep the shared-dir
+    snapshot only as a soft, non-failing diagnostic if it is wanted at all.
+  - **Method lesson, worth more than the fix:** "flaky" measured on a busy machine is not evidence, and
+    "passes when idle" is not proof of correctness either. Both were asserted here before the actual
+    failing entry was read. **Read the failure message before theorising about it.**
 
 ### Cross-OS, once all three are done
 - [ ] Update `docs/MODULE-INTELLIGENCE-PASS.md` — mark Phase 3 (macOS) and the Linux/Windows §1a passes complete.
