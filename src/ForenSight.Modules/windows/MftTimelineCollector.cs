@@ -131,6 +131,12 @@ internal static class MftTimelineCollector
             ? FirefoxBrowserInternalsScope.Resolve(moduleId, context, volumeRoot)
             : Array.Empty<string>();
         var browserIntStamped = 0;
+        // W-INSTALLROOT: resolved ONCE per scan — every guarded InstallLocation Windows' own
+        // Uninstall registry keys record, across HKLM and every readable user's HKCU.
+        var installRootMarkers = filterServicing
+            ? InstallRootScope.Resolve(moduleId, context, raw, ct)
+            : Array.Empty<string>();
+        var installRootStamped = 0;
         foreach (var record in mft.FileRecords.Values)
         {
             ct.ThrowIfCancellationRequested();
@@ -176,6 +182,7 @@ internal static class MftTimelineCollector
                     // own fact) survives CLAUDE.md §2a's net regardless of this stamp.
                     fact = FirefoxLocalProfileScope.TryStamp(fact, firefoxLocalMarkers, ref ffLocalStamped);
                     fact = FirefoxBrowserInternalsScope.TryStamp(fact, browserIntMarkers, ref browserIntStamped);
+                    fact = InstallRootScope.TryStamp(fact, installRootMarkers, ref installRootStamped);
                     if (fact.Fields["path"] is null)
                         unresolvedPaths++;
                     facts.Add(fact);
@@ -230,6 +237,15 @@ internal static class MftTimelineCollector
             "Firefox ROAMING profile root. Classify-then-drop, not a hard exclude. A loose file directly at " +
             "the profile root (tabnotes.sqlite, logins.db, credentialstate.sqlite, places.sqlite …) is never " +
             "touched by this rule." +
+            (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: W-INSTALLROOT stamped {installRootStamped:N0} record(s) under an InstallLocation " +
+            "Windows' own Uninstall registry keys record (HKLM + WOW6432Node + every readable user's HKCU). " +
+            "Classify-then-drop, not a hard exclude. GUARDED: a location that is a volume root, a bare " +
+            "profile root, AppData/Roaming/Local/LocalLow themselves, or equals/is an ancestor of a user-" +
+            "content root (Desktop/Documents/Downloads/Pictures/Videos/Music/OneDrive) is rejected before it " +
+            "can ever become a marker — a malicious installer cannot claim one of those to hide behind." +
             (filterServicing ? "" : " SKIPPED this run: --keep-servicing-artifacts is set."));
 
         // §7.2: the roots walked are listed verbatim, always — a summarised scope is indistinguishable
