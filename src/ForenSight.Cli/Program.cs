@@ -315,6 +315,18 @@ var carveUnallocatedOption = new Option<bool>("--carve-unallocated")
                   "block device, or file) for file signatures and carves bodies (no filenames) into " +
                   "--output/carved/, each hashed. Slow + false-positive-heavy; off by default.",
 };
+var noCarveOption = new Option<bool>("--no-carve")
+{
+    Description = "Turn unallocated-space carving OFF even when the chosen --template asks for it. " +
+                  "Template flags are otherwise OR-ed with the command line, so before this there was " +
+                  "no way to decline the carve in full-forensic-sweep: an operator wanting the sweep's " +
+                  "module set on-scene was forced into a multi-hour pass over every unallocated cluster " +
+                  "of the target. Carving is the one forced flag with an open-ended runtime, which is " +
+                  "why it alone gets an override -- RAM capture is bounded by the size of RAM and is " +
+                  "the volatile evidence that cannot be collected later, so it stays non-negotiable. " +
+                  "The footprint records that carving was declined, so a report with no Carved File " +
+                  "rows can never be mistaken for a carve that found nothing.",
+};
 var carveFreeSpaceOnlyOption = new Option<bool>("--carve-free-space-only")
 {
     Description = "OPT-IN: restrict carving to the filesystem's FREE extents (allocation-map guided) " +
@@ -414,6 +426,7 @@ scanCommand.Options.Add(allContainerLogsOption);
 scanCommand.Options.Add(allEventIdsOption);
 scanCommand.Options.Add(allLogRecordsOption);
 scanCommand.Options.Add(carveUnallocatedOption);
+scanCommand.Options.Add(noCarveOption);
 scanCommand.Options.Add(carveFreeSpaceOnlyOption);
 scanCommand.Options.Add(recoverFileVaultSnapshotsOption);
 scanCommand.Options.Add(recoverMemorySwapFilesOption);
@@ -454,6 +467,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var allEventIds = parseResult.GetValue(allEventIdsOption);
         var allLogRecords = parseResult.GetValue(allLogRecordsOption);
         var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
+        var noCarve = parseResult.GetValue(noCarveOption);
         var carveFreeSpaceOnly = parseResult.GetValue(carveFreeSpaceOnlyOption);
         var recoverFileVaultSnapshots = parseResult.GetValue(recoverFileVaultSnapshotsOption);
         var recoverMemorySwapFiles = parseResult.GetValue(recoverMemorySwapFilesOption);
@@ -682,6 +696,23 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             {
                 indexExporter = ForenSight.Modules.Search.ContentIndexExporter.WithPassphrase(indexPassphrase!, softCap);
             }
+        }
+
+        // --no-carve VETOES the carve, whether it came from a template or from --carve-unallocated.
+        // Every other flag merges by OR (a template never turns off what the operator asked for), but
+        // carving is the one with an open-ended runtime -- a full-forensic-sweep on a large volume
+        // spends hours on unallocated clusters, and before this there was no way to decline it without
+        // abandoning the template's whole module set. Applied here rather than inside the template
+        // block so it holds even when no template was named.
+        if (noCarve && carveUnallocated)
+        {
+            carveUnallocated = false;
+            footprint.Record(FootprintKind.Other, "scan",
+                "Carving: DECLINED by --no-carve. Unallocated-space signature carving was requested (by " +
+                "--carve-unallocated or by the chosen template) and deliberately turned off for this run, so " +
+                "NO unallocated space was examined and no Carved File rows can appear. An absent Carved File " +
+                "section in this report therefore means the carve was never run, NOT that it ran and recovered " +
+                "nothing. RAM capture is unaffected: volatile memory cannot be collected after the fact.");
         }
 
         // Shared with ForenSight.Gui — the actual scan execution lives in ForenSight.Core.ScanRunner,
