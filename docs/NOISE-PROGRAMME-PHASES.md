@@ -200,6 +200,29 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
     target's own disk. `-m` is a COMMA-SEPARATED list in ONE flag, not a repeated flag — `scan`
     declares it `Option<string?>`, so nine `--module` flags would have silently run one module.
   - **`--target /Users/priyanshu`, deliberately NOT `/`** — see M-FINDING-1 directly below.
+- [x] **M0 RESULT (2026-09-21).** 18 min wall, 573,745 items examined, exit 0.
+  **300,262 facts collected → 256,577 dropped as system noise → 43,685 shipped. 85.4% removed.**
+  1,857 analyzer hits. Severity: 1,286 Medium, 321 Low, 252 High, 1 CriticalFde.
+
+  | dropped | sub-artifact | kept | % dropped |
+  |---|---|---|---|
+  | 252,374 | `macos.artifacts.lab` / macOS FSEvents | 15,348 | 94.3% |
+  | 4,132 | `crossplatform.contentextraction` / Document Content | 1,016 | 80.3% |
+  | 71 | `crossplatform.liveioc` / Binary Integrity | 378 | 15.8% |
+
+  **The scored-floor rescue FIRED — 14 times.** This is the answer to the open question left by
+  the Linux sweep, where it measured ZERO and the honest reading was "it may protect a case that
+  does not occur". It occurs. The rescued rows are FSEvents and Document Content rows under
+  `~/Library/Caches`, `~/Library/Containers/com.microsoft.Word/…/uls`, and
+  `private/var/folders/…/mobileassetd`, each named by a keywordhash finding — exactly the
+  suspect-writable buckets §2a says to CLASSIFY rather than hard-exclude, precisely so a scored
+  hit inside them can still surface. Reading the rescue detail is what exposed M-FINDING-2.
+
+  Still to reason about in M2: **FSEvents is 35% of the entire shipped output** (15,348 of 43,685)
+  even after 94.3% of it was removed, and browser artifacts are another 32% (13,983).
+  `crossplatform.deletedfiles` returned only 16 facts (14 Trash, 1 Recoverability Disclosure,
+  1 APFS Recovery Volume) — reached real data, so not the broken-vs-empty ambiguity, but thin.
+
 - [ ] **M1** Measure what the 2.33 GB NSRL known-good hashset actually suppresses. Nobody has. It IS provisioned and wired, contrary to a stale line in `docs/PRIORITY-BUILD.md`.
   - [ ] fix that stale line once measured
 - [ ] **M2** Reason over whatever noise remains after 4–5.
@@ -209,6 +232,43 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
 - [x] **x64 RAM capture verified** and the "NOT yet verified on x64" caveat removed everywhere. `64c5352`
 - [x] **DumpIt acquirer removed** from the sidecar — ForenRam replaced it and it was already unreachable. `e84efc2`
 - [x] **CLI published as `forensight.exe`**, not `triage.exe` — the exe name is what lands in a target's Prefetch and EDR alerts. `bff5dfd`
+
+## ⚠ M-FINDING-2 — a Low finding was exempting noise rows the disclosure promised only Medium+ could save. FIXED 2026-09-21.
+
+Found by reading the M0 rescue detail rather than the rescue COUNT — the count (14) looked like a
+plain success after Linux's zero.
+
+`DropSystemNoise` built its exemption set from `Scored()`:
+
+```csharp
+static bool Scored(Fact f) =>
+    f.Severity is not null and not Severity.Low || f.Classification == FactClassification.ThreatAnomaly;
+```
+
+That predicate answers **two different questions**, and only one of them is the §2a floor:
+
+1. *May this fact be dropped?* — no, if it is an analyzer finding. The `ThreatAnomaly` arm is
+   correct here and must stay: an analyzer's output ships whatever its severity.
+2. *Does this fact EXEMPT a stamped collector row sharing its path?* — CLAUDE.md §2a is explicit:
+   **"scored Medium or above, and every Critical finding"**. The footprint disclosure repeated that
+   promise word for word.
+
+Because every analyzer finding is `ThreatAnomaly`, question 2 was silently answered at the **Low**
+bar. Measured on M0: **14 rescues, 11 driven by a Low keywordhash hit; 21 of 507 exempted paths had
+no Medium+ scorer at all.** Four rescues in five were outside the bar the report claimed.
+
+The direction is over-keeping, which is the safe direction for recall — but the defect is not the
+extra rows, it is that **the footprint an investigator reads to learn what was removed and why was
+overstating its own threshold.** In a tool whose disclosures are the evidentiary record, a
+disclosure that does not match the code is the bug.
+
+Fixed by splitting the predicate — `RescueBar()` is severity-only, `Scored()` keeps its
+`ThreatAnomaly` arm for survival. Findings still never drop; M0's rescues go 14 → 3, all Medium+.
+Pinned by `A_low_severity_finding_does_not_rescue_the_row_it_names`.
+
+**Generalisation worth carrying:** this is the same shape as §1b. One predicate was asked to mean
+two things, and the looser meaning won silently. When a helper is reused in a second place, re-ask
+what it MEANS there, not just whether it compiles.
 
 ## ⚠ M-FINDING-1 — system-path exclusions are defeated whenever the System volume is also mounted under `/Volumes`. 2026-09-21.
 
