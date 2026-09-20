@@ -334,10 +334,25 @@ internal static class UsnJrnlCollector
                     "unrecognized layout). This is NOT corruption: V4 means write-range tracking is " +
                     "enabled on this volume (its extra fields are simply not read); V1 is paper-only.");
 
+            // W-FINDING-7 (2026-09-21). Reported in BYTES, because `skipped` counts 8-byte REALIGNMENT
+            // STEPS, not records — and the old wording ("N corrupt/unrecognized record span(s)") read as
+            // N lost records. On the W11 sweep that printed 147,759 against 223,136 parsed records, which
+            // states a two-thirds data loss to anyone reading the exhibit. The true figure was 1.13 MiB
+            // of 33.04 MiB, 3.4%: the same defect class as the noise-drop disclosure that promised a
+            // Medium+ floor it did not apply. A number in an exhibit is read by someone deciding whether
+            // to trust the artifact, so its UNIT has to be the one the sentence implies.
             if (skipped > 0)
+            {
+                long skippedBytes = (long)skipped * 8;
                 context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"{Sub}: {skipped:N0} corrupt/unrecognized record span(s) were skipped during the walk — " +
-                    "every record successfully parsed before and after each one is kept.");
+                    $"{Sub}: {skippedBytes:N0} byte(s) of the {buffer.Length:N0} read ({(double)skippedBytes / buffer.Length:P2}) " +
+                    "did not parse as USN records and were stepped over. Counted as bytes deliberately: the walk " +
+                    "realigns in 8-byte increments (the journal's own record alignment) across a bad region, so " +
+                    $"this was {skipped:N0} realignment step(s), NOT {skipped:N0} lost records — do not read it as " +
+                    "a record count. Expected causes are the wrap boundary and the partial record at the start of " +
+                    "a cluster-aligned raw read, neither of which is corruption of live data. Every record " +
+                    "successfully parsed before and after each region is kept.");
+            }
         }
         finally
         {

@@ -293,6 +293,59 @@ rules work AND satisfy §4C, in one change. Same shape as the Linux jbd2 name-re
 its lesson applies here too — an MFT entry can be REUSED, so a parent resolved from a later state
 can name the wrong directory for an earlier record. Sequence it after the recall track.
 
+## ⚠ W-FINDING-7 — the corrupt-span disclosure stated a step count in a sentence that reads as records. FIXED 2026-09-21.
+
+The W11 footprint said: *"147,759 corrupt/unrecognized record span(s) were skipped during the walk"*,
+against 223,136 records parsed. Read plainly, that is a two-thirds data loss on a premium artifact,
+and it is what I first concluded from it.
+
+**It is not a record count.** `WalkBuffer` increments `skipped` once per **8-byte realignment step**
+across a non-record region (`skipped++; pos += 8;`), which is the journal's own record alignment. The
+true figure:
+
+```
+147,759 steps x 8 bytes = 1,182,072 bytes = 1.13 MiB of 33.04 MiB read = 3.4%
+```
+
+Consistent with the wrap boundary and the partial record at the start of a cluster-aligned raw read —
+neither is corruption of live data. **Nothing was lost; the sentence was wrong, by a factor of ~50.**
+
+Now reported in BYTES with a percentage, and says in terms that it is a realignment-step count and must
+not be read as records. Third disclosure defect this programme has found (M-FINDING-2's Medium+ floor,
+M-FINDING-3's false FSEvents coverage claim, this) and they share one shape: **the code was right and
+the sentence describing it was not.** In a tool whose footprint IS part of the evidentiary record, a
+number is read by someone deciding whether to trust the artifact — so its UNIT must be the one the
+sentence implies. Worth a sweep of the other footprint strings for the same class.
+
+## ⚠ W-FINDING-8 — why $UsnJrnl paths do not resolve: the parent index holds ALLOCATED records only
+
+Opened while acting on the approved decision to fix path resolution rather than filter by name. The
+conclusion is partly negative and is recorded as such.
+
+`ResolvePath` → `WindowsRawVolumeReader.ResolveDirectory` already does the right thing: it walks
+`ParentFileReferenceNumber` up to the root, memoised, cycle-bounded, with the root pre-seeded as `""`.
+The logic is sound. It fails because of what is IN the index, not how it walks it:
+
+- `_entryIndex` is built from `mft.FileRecords.Values`, and `MftTimelineCollector`'s own disclosure
+  names those as **"allocated FILE records"**. Deleted directories are therefore absent.
+- The USN journal **outlives the records it names**. The 87.6% pathless rows are dominated by Appx /
+  Edge / Copilot update staging — directories created, written, and then deleted wholesale. By scan
+  time the parent is gone, so no amount of walking will name it.
+
+**So most of this is INHERENT, not a bug**, and the collector already handles it correctly by keeping
+the record unlocated rather than dropping it. My first framing of W-FINDING-6 ("something is making it
+fail, fix that") was too confident and is corrected here.
+
+**The improvable part:** a deleted parent directory's FILE record often still exists unallocated —
+`crossplatform.deletedfiles` reads exactly those (856 rows this run). Adding unallocated directory
+records to the parent-resolution index would resolve a share of the 87.6%. **It carries a known trap:**
+an unallocated record's slot may have been REUSED, so its name can belong to a different object than
+the one the journal meant. That is the same failure this repo already documented for ext4 (resolve by
+transaction sequence, not arrival order) and for slack records (live records outrank carves). Any
+implementation must validate the **sequence number** in the file reference, exactly as `Consolidate`
+already does when grouping. NOT BUILT — needs its own measurement of how many parents it actually
+recovers before it is worth the reuse risk.
+
 ## ⚠ M-FINDING-2 — a Low finding was exempting noise rows the disclosure promised only Medium+ could save. FIXED 2026-09-21.
 
 Found by reading the M0 rescue detail rather than the rescue COUNT — the count (14) looked like a
