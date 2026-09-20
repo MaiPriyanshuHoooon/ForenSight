@@ -274,9 +274,13 @@ Copilot 153.0.4234.x) and 76+63 are Appx package manifests — i.e. what the art
 
 Three consequences, and the first is the one that matters:
 
-1. **Every noise rule this round built for $UsnJrnl keys on path, so none of them can fire on 87.6%
-   of the artifact.** The rules are not wrong; they are unreachable. This is why one artifact grew
-   4.3× against the trend — it is the only one where the filter has nothing to match on.
+1. **CORRECTED, same day, before anything was built on it.** The first version of this finding said
+   no rule could fire on a pathless row. That is FALSE and the footprint says so: **W-PATHLESS-ATTR
+   suppressed 8,217 pathless operations** this run — those with no resolved path AND no substantive
+   change type. A previous round had already reasoned this exact bucket. The true statement is
+   narrower: the pathless rows that REMAIN are the ones carrying a real change type (3,233 FileDelete,
+   1,565 FileCreate, 4,162 SecurityChange), which W-PATHLESS-ATTR deliberately keeps. The artifact
+   grew because the volume saw a Microsoft update cycle, not because the filter is unreachable.
 2. The scored-floor rescue is also path-keyed, so these rows can never be rescued either. That limit
    is already stated honestly in the drop disclosure; this measures how much of one artifact it covers.
 3. §4C requires every surviving column to answer "Where is the evidence?". A bare `LOCK` with no
