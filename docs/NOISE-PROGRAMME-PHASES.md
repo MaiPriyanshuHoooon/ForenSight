@@ -194,6 +194,12 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
 ## Phase M — macOS  (this host)
 
 - [ ] **M0** Re-sweep; confirm rounds 4–5 held on the real host.
+  - Launched 2026-09-21 as 9 modules (`crossplatform.ramacquisition` and `crossplatform.carving`
+    EXCLUDED — M0 measures noise; an 8 GB dump and a multi-hour carve add nothing to that).
+    Output and log on the external SSD (`/Volumes/APFS`), so ForenSight writes nothing to the
+    target's own disk. `-m` is a COMMA-SEPARATED list in ONE flag, not a repeated flag — `scan`
+    declares it `Option<string?>`, so nine `--module` flags would have silently run one module.
+  - **`--target /Users/priyanshu`, deliberately NOT `/`** — see M-FINDING-1 directly below.
 - [ ] **M1** Measure what the 2.33 GB NSRL known-good hashset actually suppresses. Nobody has. It IS provisioned and wired, contrary to a stale line in `docs/PRIORITY-BUILD.md`.
   - [ ] fix that stale line once measured
 - [ ] **M2** Reason over whatever noise remains after 4–5.
@@ -203,6 +209,45 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
 - [x] **x64 RAM capture verified** and the "NOT yet verified on x64" caveat removed everywhere. `64c5352`
 - [x] **DumpIt acquirer removed** from the sidecar — ForenRam replaced it and it was already unreachable. `e84efc2`
 - [x] **CLI published as `forensight.exe`**, not `triage.exe` — the exe name is what lands in a target's Prefetch and EDR alerts. `bff5dfd`
+
+## ⚠ M-FINDING-1 — system-path exclusions are defeated whenever the System volume is also mounted under `/Volumes`. 2026-09-21.
+
+Found while choosing `--target` for M0, BEFORE the sweep ran — so this cost no wasted hours, but it
+would have silently poisoned the entire macOS baseline had `--target /` been used.
+
+`SystemPathExclusions` matches on an **absolute path prefix**, ordinal:
+
+```csharp
+HostOs.MacOS => MacPrefixes.Any(p => path.StartsWith(p, StringComparison.Ordinal)),
+// MacPrefixes = "/System/", "/usr/share/", "/usr/lib/", "/usr/libexec/", "/Library/Caches/", ...
+```
+
+On this host — and on a normal Mac, this is the ordinary state, not a quirk — the System volume is
+ALSO mounted at `/Volumes/Macintosh HD`. Verified: it is a real mount with a populated `System/`,
+not the unmounted stub `DriveInfo.GetDrives()` reports. Therefore a walk of `/` reaches every
+system file by a SECOND path, and:
+
+1. `/Volumes/Macintosh HD/System/Library/…` does not start with `/System/`, so **none of the
+   exclusions fire on the second copy**. The stock OS tree this programme exists to remove is walked
+   in full.
+2. Worse, `IsUserDataRoot` counts `path.StartsWith("/Volumes/")` as **user data** — correct for an
+   examiner's external evidence drive, and exactly wrong for the machine's own system volume
+   appearing there. The re-walked OS tree is filed as evidence of user activity.
+
+Net effect of `--target /` on macOS: the system volume walked twice, exclusions applied to one copy
+only, and the unexcluded copy promoted to user data. For a NOISE BASELINE that is not a minor
+inflation — it inverts the measurement.
+
+**Not fixed yet; M0 sidesteps it by targeting the home directory.** The fix is not a `/Volumes/`
+denylist — external evidence drives legitimately mount there and must stay user data. It has to
+resolve the volume actually holding a path (the `stat -f %Sd` → `diskutil info` route
+`MacDeletedCollector.ResolveTargetAsync` already uses) and treat a path on the System/Data volume as
+that volume regardless of which mount point reached it. Same root cause as the firmlink trap in
+CLAUDE.md: on macOS, a path is not an identity — the volume is.
+
+Note the shape, because it is the third time this programme has hit it: a rule keyed on a string that
+merely *looks* like the thing it means. §1b says a filter must describe the OBJECT or the ACTOR.
+`"/System/"` is neither — it is a guess about where the object lives.
 
 ## ⚠ FINDING-SCORED-FLOOR — the §2a safety net has NEVER fired. Cross-OS, architectural. 2026-09-18.
 
