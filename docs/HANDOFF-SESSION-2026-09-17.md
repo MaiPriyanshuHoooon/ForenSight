@@ -64,7 +64,11 @@ The obvious next track while Windows is unavailable: re-sweep this Mac, confirm 
 - Linux VM `ssh priyanshu@172.16.247.129`, passwordless sudo, repo at `~/ForenSight`, sidecar at
   `~/sidecar` (has OCR arm64 + tessdata). Push with `tools/vm-seed/push-to-linux-vm.sh`; sweep with
   `tools/vm-seed/verify-linux-module.sh full-forensic-sweep --lab --content-extraction --encryption-file-triage --sidecar /home/priyanshu/sidecar`.
-- Windows laptop `ssh -l "manisha malik" 172.20.10.3`, `C:\ForenSight`. Default shell is `cmd.exe`.
+- Windows laptop `ssh -l "manisha malik" <ip>`, `C:\ForenSight`. **The IP moves** — 172.20.10.3 was the
+  laptop, then became this Mac (2026-09-21); it was at 172.20.10.2 then. Identify it by MAC
+  `3c:21:9c:17:70:96` via a /28 ping sweep + `arp -a`. Default shell is `cmd.exe`, but **use
+  `powershell -NoProfile -Command` for anything non-trivial**: chaining cmd with `&` and `2>nul` over
+  ssh silently swallowed a `dir` and made an intact `C:\ForenSight` look deleted.
 - **This Mac's disk was 100% full.** Freed 6.8 GB by deleting two old `.lime` RAM test images from
   `vm-results/linux/verify/` (hashes kept). ~7 GB free at handoff — watch it before any sweep.
 - Two tests fail for environmental reasons, not regressions: the Spotlight parser tests read this

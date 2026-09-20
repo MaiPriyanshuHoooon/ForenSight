@@ -139,7 +139,9 @@ and real-host verification.
 
 ---
 
-## Phase W — Windows  (REAL laptop `LAPTOP-VBA4PEFR`, `172.20.10.3`, Win 11 26200, AMD64, 7.8 GB RAM)
+## Phase W — Windows  (REAL laptop `LAPTOP-VBA4PEFR`, Win 11 26200, AMD64, 7.8 GB RAM)
+
+**HOST ADDRESS IS NOT STABLE — verify by MAC, not by IP.** On 2026-09-21 the iPhone hotspot had swapped assignments: the laptop was at **172.20.10.2** and the MAC had taken 172.20.10.3, so pinging the recorded address answered instantly from the Mac's own interface and every port read as refused. The laptop's MAC is `3c:21:9c:17:70:96`; find it with a ping sweep of 172.20.10.0/28 then `arp -a`. An ARP entry marked `permanent` is a local interface, i.e. this Mac, not the target.
 
 Not a VM. Read-only discipline matters more here, and everything put on the machine gets cleaned up.
 
