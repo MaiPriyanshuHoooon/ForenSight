@@ -233,6 +233,62 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
 - [x] **DumpIt acquirer removed** from the sidecar — ForenRam replaced it and it was already unreachable. `e84efc2`
 - [x] **CLI published as `forensight.exe`**, not `triage.exe` — the exe name is what lands in a target's Prefetch and EDR alerts. `bff5dfd`
 
+## W11 SURVIVAL GATE — PASSED, with one artifact the rules cannot reach. 2026-09-21.
+
+Full-template sweep on `LAPTOP-VBA4PEFR`, elevated, `--lab --content-extraction
+--encryption-file-triage`. **136,881 facts collected → 84,189 dropped → 52,692 shipped.**
+Common subset (minus Carved File 281 and the 1 RAM Capture Manifest) = **52,410 vs W9's 89,850,
+−41.7%.**
+
+**The gate is about what SURVIVED, and it passes exactly.** The three sub-artifacts R2 ruled
+"user interaction by definition — no rule" are unchanged to the row:
+
+| | W9 | W11 |
+|---|---:|---:|
+| `JumpList (AutomaticDestinations)` | 877 | **877** |
+| `LNK Files` | 617 | **617** |
+| `ShellBags` | 381 | **381** |
+
+41.7% of the output removed without disturbing a single user-interaction row.
+
+**Predicted reductions landed to the exact number** — R2 computed the real counts behind
+D-DOUBLE-BROWSER and both are hit precisely: Browsing History 4,668 → **2,334** (predicted 2,334),
+Cookies 3,838 → **1,919** (predicted 1,919). Document Content −10,560, PII Hit −6,455, Timeline
+−26,027 (−50.3%).
+
+`Prefetch` 515 → 368 (−147) is NOT a rule: Prefetch appears nowhere in the drop disclosure's
+per-sub-artifact list. Windows caps Prefetch at 1,024 entries and ages them out; eight days of
+different use is the cause. `NTFS $MFT (Deleted)` 23 → **856** is a large recall GAIN.
+
+### ⚠ W-FINDING-6 — `$UsnJrnl` is 87.6% PATHLESS, so path-keyed rules cannot touch it
+
+The one artifact that moved the wrong way: **$UsnJrnl 2,815 → 12,060 (+9,245, 4.3×)** while every
+other artifact shrank. It is not the harness — only 48 of 12,060 rows mention `C:\ForenSight`, the
+RAM dump or the output folder, so the sweep's own 11 GB write is NOT what inflated it.
+
+**Measured cause: 10,565 of 12,060 rows (87.6%) have a completely EMPTY `path` field.** They carry
+`file_name` alone — `LOCK`, `LOG`, `cache.lock`, `content.bin`, `000003.log`. Of the 1,495 rows that
+DO resolve a path, 1,192 are `Program Files*` stock-application self-update churn (Edge, EdgeWebView,
+Copilot 153.0.4234.x) and 76+63 are Appx package manifests — i.e. what the artifact grew on between
+2026-09-13 and 2026-09-21 was a Microsoft update cycle, which §2 names explicitly as noise.
+
+Three consequences, and the first is the one that matters:
+
+1. **Every noise rule this round built for $UsnJrnl keys on path, so none of them can fire on 87.6%
+   of the artifact.** The rules are not wrong; they are unreachable. This is why one artifact grew
+   4.3× against the trend — it is the only one where the filter has nothing to match on.
+2. The scored-floor rescue is also path-keyed, so these rows can never be rescued either. That limit
+   is already stated honestly in the drop disclosure; this measures how much of one artifact it covers.
+3. §4C requires every surviving column to answer "Where is the evidence?". A bare `LOCK` with no
+   directory does not, and 10,565 rows are in that shape.
+
+**The fix is not another rule.** USN records carry a `ParentFileReferenceNumber`, not a path — a
+path only exists once that parent is resolved against the MFT. 12,028 of the rows already carry
+`mft_entry_number`, so the input is there. Resolving parents into real paths would make the existing
+rules work AND satisfy §4C, in one change. Same shape as the Linux jbd2 name-resolution work; note
+its lesson applies here too — an MFT entry can be REUSED, so a parent resolved from a later state
+can name the wrong directory for an earlier record. Sequence it after the recall track.
+
 ## ⚠ M-FINDING-2 — a Low finding was exempting noise rows the disclosure promised only Medium+ could save. FIXED 2026-09-21.
 
 Found by reading the M0 rescue detail rather than the rescue COUNT — the count (14) looked like a
