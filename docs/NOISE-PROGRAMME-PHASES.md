@@ -251,13 +251,26 @@ Severity?)` — **there is no fact identity**. A finding references its source o
     drop-asserting tests stay green. Full suite 3,204 passed.
   - Rescues are counted and disclosed in the footprint, and the drop disclosure now states the limit
     plainly instead of promising blanket protection.
-  - [ ] **NOT YET MEASURED ON A REAL HOST.** The Linux VM went offline (no ping, no SSH) before the
-    confirming sweep could run, so **how many rows this actually rescues in practice is unknown** — it
-    could be zero. §2a requires a rule that changes nothing on a real sweep to be visible as such, and
-    the same applies in reverse to a rescue. On the next Linux sweep, read the footprint for the
-    "were KEPT because an analyzer scored a finding against the same path" line and record the count
-    here. The last pre-fix sweep dropped 11,449 rows (ext4 deleted 10,892 · Document Content 556 ·
-    Binary Integrity 1), which is the baseline this is measured against.
+  - [x] **MEASURED ON THE REAL VM 2026-09-20** (`full-forensic-sweep-20260920T181215Z`, 8,195 facts).
+    **THE RESCUE FIRED ZERO TIMES.** No "were KEPT because an analyzer scored a finding against the same
+    path" entry appears in the footprint, because the count was 0. Reported as a null result per §2a,
+    not absorbed silently.
+    - **Why zero here, and it is structural rather than a bug:** on this host the two things simply do
+      not overlap. What gets stamped and dropped is `ext4 Journal (Deleted)` 9,887 (deleted inodes,
+      overwhelmingly with no resolved path — the one shape the path rescue can never reach) and
+      `Document Content` 556 (system-tree documents). What gets scored is PII hits on **user** files,
+      which are not stamped in the first place. Only **54 distinct paths** are named by any scored fact
+      in the whole run, and none of them is a stamped row.
+    - **One stamped row did survive, but NOT via the rescue:** an `analyzers.keywordhash :: PII Hit`
+      that is itself `ThreatAnomaly`, so plain `Scored()` kept it. Counted here so the zero is not
+      confused with "one row was saved".
+    - **This does not make the fix wrong** — the structural defect was real and is closed. But its value
+      is unproven, and the honest expectation is that it matters more on **Windows**, where stamped rows
+      include user-space paths (`AppData`, temp, vendor roots) that a hash or YARA finding can also name.
+      **Re-read this line on the W11 sweep**; if it is zero there too, the rescue is protecting a case
+      that does not occur in practice and that is worth knowing before it is relied on in court.
+    - Baseline for comparison: the pre-fix 2026-09-18 sweep dropped 11,449 rows (ext4 deleted 10,892 ·
+      Document Content 556 · Binary Integrity 1). Differences between the two sweeps are host activity.
   - **Known residual, by design:** a stamped row with **no resolved path** still cannot be rescued. That
     is W-FINDING-2's territory, below — options 2 (a stable `Fact` id) and 3 (analyzer re-emits its
     source promoted, the `ProcessLineage.Apply` pattern — blocked on the double-store/de-dup story,
