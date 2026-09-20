@@ -873,9 +873,19 @@ public static class ScanRunner
         // row when a scored fact names the same path. Deliberately not narrowed by module/sub-artifact:
         // several modules legitimately describe one object, and over-keeping is the safe direction here.
         // An empty path must never match, or one pathless finding would exempt every pathless row.
+        //
+        // M-FINDING-2 (2026-09-21). Scored() must NOT build scoredPaths: its two clauses are two
+        // different bars. The ThreatAnomaly arm exists so an analyzer's own finding is never dropped,
+        // whatever its severity — a Low PII hit is still the analyzer's output and still ships. The
+        // §2a EXEMPTION bar is narrower and stated plainly: "Medium or above". Reusing Scored() here
+        // conflated them and let a Low finding exempt every stamped row sharing its path, while the
+        // disclosure below promised Medium+. Measured on the macOS M0 sweep: 14 rescues, of which 11
+        // were driven by a Low keywordhash hit — 21 of 507 exempted paths had no Medium+ scorer at all.
+        static bool RescueBar(Fact f) => f.Severity is not null and not Severity.Low;
+
         var scoredPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var fact in facts)
-            if (Scored(fact) && fact.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p))
+            if (RescueBar(fact) && fact.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p))
                 scoredPaths.Add(p);
 
         bool ScoredElsewhere(Fact f) =>

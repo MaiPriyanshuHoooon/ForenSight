@@ -58,6 +58,28 @@ public sealed class NoiseDropScoredFloorTests
                 ["noise_reason"] = "stock OS tree",
             });
 
+    /// <summary>M-FINDING-2. A LOW finding must not exempt anything. CLAUDE.md §2a sets the floor at
+    /// "Medium or above", and the footprint disclosure repeats that promise verbatim — but the rescue
+    /// was built from Scored(), whose ThreatAnomaly arm is true for EVERY analyzer finding including
+    /// Low ones. That arm is there so a finding is never dropped, which is a different question from
+    /// which findings exempt a collector row. On the macOS M0 sweep the conflation drove 11 of 14
+    /// rescues off Low hits alone.</summary>
+    [Fact]
+    public async Task A_low_severity_finding_does_not_rescue_the_row_it_names()
+    {
+        const string path = "/Users/x/Library/Caches/com.microsoft.Word/uls/log.txt";
+
+        var facts = await RunAsync(
+            new[] { StampedRow("Files", path) },
+            new[] { ScoredFinding(path) with { Severity = Severity.Low } });
+
+        // The finding itself still ships -- an analyzer's output is never dropped.
+        Assert.Contains(facts, f => f.ModuleId == "analyzers.keywordhash");
+        // ...but it must NOT drag the stamped collector row through with it.
+        Assert.DoesNotContain(facts, f =>
+            f.ModuleId == "crossplatform.osmetrics" && f.Fields.GetValueOrDefault("path") == path);
+    }
+
     private static Fact ScoredFinding(string? path) =>
         new("analyzers.keywordhash", "Hash Match", FactClassification.ThreatAnomaly,
             new Dictionary<string, string?>
