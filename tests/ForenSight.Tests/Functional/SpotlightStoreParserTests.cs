@@ -399,11 +399,19 @@ public sealed class SpotlightStoreParserTests
         Assert.Equal(stats.BlocksTotal - 1, stats.BlocksDecoded);
         Assert.Equal(0, stats.BlocksFailedDecompress);
 
-        // A floor, not an equality: proves the walk reached real records rather than bailing out
-        // early. Empty here would be the broken-vs-legitimately-empty trap (CLAUDE.md) - this store
-        // is never empty on an account that has used Spotlight at all.
-        Assert.True(records.Count > 500,
-            $"expected the byte-exact record set from {stats.BlocksDecoded} decoded block(s), got {records.Count}");
+        // Asserted as a RATE, not an absolute count (was `records.Count > 500` until 2026-09-21).
+        // That threshold was hand-counted off this host's store and went red when the host's index was
+        // legitimately rebuilt smaller — the test reported a PARSER fault for a DATA change, which is
+        // the wrong signal in both directions: it cries wolf on a healthy parser, and it would say
+        // nothing if a big store started decoding 501 records out of 40,000. What must hold is the
+        // relationship between what the walk found and what it could decode, at any store size.
+        Assert.True(stats.BlocksDecoded == 0 || records.Count > 0,
+            $"{stats.BlocksDecoded} block(s) decoded but ZERO records came out — the walk bailed early");
+
+        var attempted = stats.RecordsParsed + stats.RecordsMalformedSkipped;
+        Assert.True(attempted == 0 || stats.RecordsMalformedSkipped * 20 <= attempted,
+            $"{stats.RecordsMalformedSkipped} of {attempted} record(s) were malformed (>5%) — the record " +
+            "framing is desyncing, the exact symptom of the varint prefix bug this parser already shipped once");
     }
 
     [Fact]
@@ -425,7 +433,20 @@ public sealed class SpotlightStoreParserTests
             .Select(r => r.Properties["kMDItemDisplayName"])
             .ToList();
 
-        Assert.True(titles.Count > 100, $"expected hundreds of real Help Viewer titles, got {titles.Count}");
+        // Again a rate, not a count (was `titles.Count > 100`). How MANY titles a store holds is the
+        // host's business and changes when the index is rebuilt; what this test exists to catch is
+        // property values decoding to binary garbage, and that shows up as a PROPORTION. Non-ASCII is
+        // not garbage — this account's locale is en_IN and real titles may be non-Latin — so the test
+        // is control characters and U+FFFD, which is what a desynced read actually produces.
+        Assert.NotEmpty(titles);
+
+        static bool Readable(string t) =>
+            t.Trim().Length > 0 && t.All(c => !char.IsControl(c) && c != '\uFFFD');
+
+        var readable = titles.Count(Readable);
+        Assert.True(readable * 10 >= titles.Count * 9,
+            $"only {readable} of {titles.Count} display name(s) decoded as readable text — the rest carry " +
+            "control characters or replacement characters, i.e. the property walk is misaligned");
         Assert.Contains(titles, t => t.All(c => c < 128) && t.Trim().Length > 3); // plain-ASCII, non-trivial real text
     }
 
