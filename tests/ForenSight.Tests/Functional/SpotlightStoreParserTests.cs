@@ -503,6 +503,41 @@ public sealed class MacSpotlightCollectorTests
         Assert.Empty(facts);
     }
 
+    /// <summary>M-FINDING-3 tripwire. The per-user CoreSpotlight store was collected by NOTHING until
+    /// 2026-09-21, while FsEventsCollector deleted rows about it citing coverage that did not exist.
+    /// On the M0 sweep the whole Spotlight sub-artifact shipped ONE fact with 60 MB of readable index
+    /// on disk. This fails if the enumerator stops finding a store that IS present — the same
+    /// silent-empty class as the FsEventsCollector bug, which no synthetic fixture can catch.</summary>
+    [Fact]
+    public void PerUserStoreDirs_finds_the_real_store_when_one_exists_on_this_host()
+    {
+        if (!OperatingSystem.IsMacOS()) return; // wrong OS — skip cleanly
+
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var coreSpotlight = Path.Combine(home, "Library", "Metadata", "CoreSpotlight");
+        if (!Directory.Exists(coreSpotlight)) return; // this account has no CoreSpotlight tree at all
+
+        // Ground truth read independently of the code under test: any domain holding a store.db.
+        var expected = Directory.EnumerateDirectories(coreSpotlight)
+            .Select(d => Path.Combine(d, "index.spotlightV3"))
+            .Where(d => File.Exists(Path.Combine(d, "store.db")) || File.Exists(Path.Combine(d, ".store.db")))
+            .ToList();
+        if (expected.Count == 0) return; // genuinely no index on this host — nothing to assert against
+
+        var ctx = new CollectionContext
+        {
+            TargetPath = "/",
+            OutputDirectory = Path.GetTempPath(),
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.MacOS,
+        };
+
+        var found = ForenSight.Modules.MacOS.MacSpotlightCollector.PerUserStoreDirs("macos.artifacts.lab", ctx);
+
+        Assert.All(expected, e => Assert.Contains(e, found));
+    }
+
     /// <summary>Tripwire: fails if every candidate <c>.Spotlight-V100</c> location is absent on a
     /// real macOS host — the exact failure mode a hardcoded-wrong-path bug would produce (see
     /// CLAUDE.md's FsEventsCollector precedent: a collector rooted at the wrong fixed path returns a

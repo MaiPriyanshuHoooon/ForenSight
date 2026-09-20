@@ -346,14 +346,45 @@ public static class ScanRunner
                     IReadOnlyList<Fact>? facts = await module.CollectAsync(context, moduleToken);
                     // Whatever the collector already published live is in the store; add only the rest,
                     // so a module may publish, return, or both without ever double-storing a fact.
+                    int collectedByThisModule;
                     lock (publishGate)
-                        factStore.AddRange(facts.Where(f => !publishedThisModule.Contains(f)).ToList());
+                    {
+                        var unpublished = facts.Where(f => !publishedThisModule.Contains(f)).ToList();
+                        factStore.AddRange(unpublished);
+                        // Counted HERE, from the two sources a module can produce facts by, rather than
+                        // by diffing the store: EphemeralFactStore has no cheap Count and All() would
+                        // materialise every fact in the run (760 MB at the $MFT walk) once per module.
+                        collectedByThisModule = publishedThisModule.Count + unpublished.Count;
+                    }
                     // Drop the collector's own list the moment it is stored. RunAsync is async, so
                     // every local that lives across an await is hoisted into the state machine as a
                     // FIELD — and fields are not liveness-tracked, so without this the previous
                     // collector's output stays rooted while the NEXT collector runs (the $MFT timeline
                     // walk alone is 310k facts, ~760 MB) and again through report generation.
                     facts = null;
+
+                    // FINDING-SILENT-ZERO (2026-09-21). A collector that FAILS is disclosed below, and
+                    // one the operator SKIPS is disclosed above — but until now a collector that ran
+                    // clean and produced NOTHING was credited as a normal run and said nothing at all.
+                    // That is the one outcome an investigator cannot tell apart from a broken module,
+                    // and this codebase's own rule (degrade to empty, never throw) guarantees a broken
+                    // module lands exactly here. It is the runtime half of the Real-Host Verification
+                    // Gate: tests cannot catch it because a synthetic fixture never touches the real OS
+                    // path. Found when macos.artifacts.lab's Spotlight sub-artifact went from 38,127
+                    // records to ONE between two sweeps and nothing in the product remarked on it --
+                    // a person remembering the old number is not a control.
+                    // Absence of a section is invisible; a stated zero is not.
+                    if (collectedByThisModule == 0)
+                        footprint.Record(FootprintKind.Other, module.Id,
+                            $"Collector '{module.DisplayName}' ran to completion successfully and produced " +
+                            "ZERO facts. This is disclosed rather than left silent because an empty result and " +
+                            "a broken collector are indistinguishable from the outside: both finish without " +
+                            "error and both report nothing. Treat it as a result to be explained, not as a " +
+                            "clean bill of health -- confirm the artifact this module reads genuinely does not " +
+                            "exist on this host (the module's own per-artifact entries above say which paths it " +
+                            "tried and whether each was absent, denied, or empty) before concluding there is " +
+                            "nothing here to find.");
+
                     modulesRun.Add(new(module.Id, module.DisplayName));
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

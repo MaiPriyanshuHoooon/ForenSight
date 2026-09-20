@@ -146,9 +146,18 @@ internal static class FsEventsCollector
         // below is a real count from that sweep, and the whole set false-positive-checked at ZERO
         // matches under Desktop, Documents, Downloads, Pictures, Movies, Music or .ssh.
         //
-        // CoreSpotlight (5,881): the Spotlight index THIS SAME MODULE parses properly as its own
-        // "Spotlight Store" sub-artifact — the knowledgeC.db precedent exactly. FSEvents rows about an
-        // index another collector reads are redundant, not lost evidence.
+        // CoreSpotlight (5,881): the Spotlight index parsed properly as the "Spotlight Store"
+        // sub-artifact — the knowledgeC.db precedent exactly. FSEvents rows about an index another
+        // collector reads are redundant, not lost evidence.
+        //
+        // CORRECTED 2026-09-21 (M-FINDING-3). Until that date this comment said "THIS SAME MODULE
+        // parses properly", and that was FALSE: MacSpotlightCollector only walked volume-level
+        // '.Spotlight-V100/Store-V2', never '~/Library/Metadata/CoreSpotlight/<domain>/
+        // index.spotlightV3'. Nothing in the codebase opened the per-user store, so this rule was
+        // deleting 15,416 rows (M0 sweep) on a coverage claim nothing honoured. The claim is now
+        // true — PerUserStoreDirs collects it — so the exclusion stands on the grounds it always
+        // stated. Do not restore this rule's standing on a sibling's behaviour without checking that
+        // the sibling actually does it: a justification is a load-bearing claim, not a note.
         "Library/Metadata/CoreSpotlight/",
         // Apple daemon and on-device-intelligence state (3,393 combined): Siri vocabulary, the Duet
         // expert center, media analysis, ad/media-services bookkeeping, identity services, translation

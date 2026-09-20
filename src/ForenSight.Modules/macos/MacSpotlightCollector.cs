@@ -1,5 +1,6 @@
 using ForenSight.Core;
 using ForenSight.Modules.Crossplatform;
+using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.MacOS;
 
@@ -187,6 +188,23 @@ internal static class MacSpotlightCollector
             }
         }
 
+        // M-FINDING-3 (2026-09-21). The PER-USER CoreSpotlight store was never collected by anything.
+        // This class's own doc cites it as one of the two stores the decoder is proven against
+        // ("thousands of clean, coherent multi-property records"), and FsEventsCollector hard-excludes
+        // 'Library/Metadata/CoreSpotlight/' on the written grounds that "the Spotlight index THIS SAME
+        // MODULE parses properly as its own Spotlight Store sub-artifact" — but no code path ever
+        // opened it, so that justification was false and those rows were dropped for nothing.
+        // Measured on the M0 sweep: the volume stores yielded ONE fact while 60 MB of readable
+        // per-user index sat untouched, and FSEvents deleted 15,416 rows pointing at it.
+        // Layout differs from the volume store and that is why it needs its own walk: there is no
+        // 'Store-V2/<uuid>' level — 'index.spotlightV3' IS the store directory. It is also owned by
+        // the user (mode 0700), so unlike the volume store it needs no elevation.
+        foreach (var storeDir in PerUserStoreDirs(moduleId, context))
+        {
+            anyStoreDirFound = true;
+            CollectOneStoreDir(moduleId, context, Path.GetDirectoryName(storeDir) ?? storeDir, storeDir, facts);
+        }
+
         if (!anyStoreDirFound)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: no 'Store-V2/<uuid>' directory was found on any candidate volume this run — " +
@@ -196,6 +214,64 @@ internal static class MacSpotlightCollector
 
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
+    }
+
+    /// <summary>Every per-user CoreSpotlight store directory, across all user homes:
+    /// <c>~/Library/Metadata/CoreSpotlight/&lt;domain&gt;/index.spotlightV3</c>. The domain level is
+    /// enumerated rather than named — a real host carries several ('Priority',
+    /// 'NSFileProtectionCompleteUntilFirstUserAuthentication', and more appear with OS releases), and
+    /// hardcoding the ones this Mac happens to have is how the FsEvents '/.fseventsd' bug shipped.
+    /// Like the volume walk above, EnumerateDirectories is the ONLY call allowed to decide absent vs
+    /// denied, because Directory.Exists swallows EACCES and would report a denial as absence.</summary>
+    internal static IReadOnlyList<string> PerUserStoreDirs(string moduleId, CollectionContext context)
+    {
+        var storeDirs = new List<string>();
+        foreach (var home in BrowserHomes.ResolveHomeDirectories(moduleId, context))
+        {
+            var coreSpotlight = Path.Combine(home, "Library", "Metadata", "CoreSpotlight");
+            IReadOnlyList<string> domains;
+            try
+            {
+                domains = Directory.EnumerateDirectories(coreSpotlight).Take(MaxVolumes).ToList();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{Sub}: listing '{coreSpotlight}' was DENIED (Permission denied) — this user's " +
+                    "per-user Spotlight index could not be reached. A denial, not an empty index.");
+                continue;
+            }
+            catch (DirectoryNotFoundException) { continue; }
+            catch (IOException ex)
+            {
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"{Sub}: listing '{coreSpotlight}' failed ({ex.GetType().Name}) — skipped, other homes unaffected.");
+                continue;
+            }
+
+            foreach (var domain in domains)
+            {
+                var candidate = Path.Combine(domain, "index.spotlightV3");
+                // A store directory is identified by the file the parser actually needs, not by the
+                // directory existing: several CoreSpotlight domains are present but hold no index.
+                try
+                {
+                    if (File.Exists(Path.Combine(candidate, "store.db"))
+                        || File.Exists(Path.Combine(candidate, ".store.db")))
+                        storeDirs.Add(candidate);
+                }
+                catch (IOException) { /* unreadable domain, other domains unaffected */ }
+                catch (UnauthorizedAccessException) { /* ditto */ }
+            }
+        }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            storeDirs.Count == 0
+                ? $"{Sub}: no per-user CoreSpotlight store (~/Library/Metadata/CoreSpotlight/<domain>/" +
+                  "index.spotlightV3) was found in any home this run."
+                : $"{Sub}: {storeDirs.Count:N0} per-user CoreSpotlight store(s) found and parsed — " +
+                  string.Join(", ", storeDirs));
+        return storeDirs;
     }
 
     /// <summary>Every candidate location for <c>.Spotlight-V100</c>: the pre-Catalina/non-split root,
