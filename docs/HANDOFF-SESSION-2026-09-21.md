@@ -103,24 +103,12 @@ Cookies 3,838→1,919). The rescue fired **658 times** on Windows (vs 14 macOS, 
 
 Remaining, in order:
 
-1. **W12 — read the $UsnJrnl measurement that was LEFT RUNNING at the end of the session.**
-   `C:\ForenSight\bin\forensight.exe scan -m windows.artifacts.lab --target C: --output
-   C:\ForenSight\out\W12-USN --case-number W12-USN --license C:\ForenSight\license.forensight
-   --lab --sidecar C:\ForenSight\sidecar`, started 2026-09-21 ~02:30 IST with the
-   parent-reference fix already deployed into `C:\ForenSight\bin\`. **It finishes on its own; the
-   output is a file on disk, so just read it.** If `C:\ForenSight\out\W12-USN\W12-USN\facts.json`
-   is absent or the run died, re-run that exact command — it is only one module.
+1. **W12 is DONE — measured, recorded, nothing to re-run.** Parent-reference burst grouping cut
+   $UsnJrnl output density from 46.4% to 31.0% of operations (a 33% relative reduction) while the
+   journal window itself carried 48.6% MORE activity; burst absorption rose 9.3x. Full table in
+   `docs/NOISE-PROGRAMME-PHASES.md` under "W12". Output on the laptop at
+   `C:\ForenSight\out\W12-USN` if you want to re-read it.
 
-   The question it answers: **how far does parent-reference burst grouping cut the 12,060 $UsnJrnl
-   rows?** Baseline to compare against: **W11's 12,060 rows, of which 10,565 (87.6%) had no path**
-   (3,233 FileDelete, 1,565 FileCreate, 4,162 SecurityChange). Pull facts.json across with
-   `ssh -l "manisha malik" 172.20.10.2 'cmd /c type <path>' > local.json` — that route works and
-   `scp` from a `C:/...` source path does not. Count with
-   `python3 -c "import json,collections; rows=[json.loads(l) for l in open('local.json') if l.strip()]; print(collections.Counter(r['SubArtifact'] for r in rows).most_common(20))"`.
-   Expect new `parent_record_number` / `path_status` fields on burst rows whose folder name is gone.
-   If the result is still large, the operator has already decided (2026-09-21) to **drop routine
-   Windows-update churn as system noise even when the path does not resolve** — see the open
-   decision below.
 2. **The operator's standing decision, NOT YET IMPLEMENTED.** After seeing the W12 numbers, apply a
    drop for routine Windows/Store/Edge update churn in `$UsnJrnl`. Context you must not lose:
    - I recommended AGAINST a filename-only rule, because it re-proposes the DECLINED W-DIGESTNAME

@@ -293,6 +293,37 @@ rules work AND satisfy §4C, in one change. Same shape as the Linux jbd2 name-re
 its lesson applies here too — an MFT entry can be REUSED, so a parent resolved from a later state
 can name the wrong directory for an earlier record. Sequence it after the recall track.
 
+## W12 — parent-reference burst grouping, MEASURED on the real host. 2026-09-21.
+
+`-m windows.artifacts.lab` on `LAPTOP-VBA4PEFR` with `ac0202c` deployed. **The journal window MOVED
+between W11 and W12** (two hours of churn: an 11 GB RAM dump, 281 carved files, DLL copies), so raw
+row counts are not comparable — normalise on operations.
+
+| | W11 | W12 |
+|---|---:|---:|
+| journal records | 43,984 | 68,821 |
+| file operations | 25,976 | **38,610** (+48.6%) |
+| absorbed by folder-churn collapse | 1,348 ops → 34 rows | **12,579 ops → 104 rows** |
+| rows shipped | 12,060 | **11,954** |
+| **rows per operation** | **46.4%** | **31.0%** |
+
+**W12 saw half again as much filesystem activity and still shipped fewer rows.** Output density fell
+46.4% → 31.0%, a **33% relative reduction**; against W11's own journal that projects to roughly 8,000
+rows rather than 12,060. Burst absorption rose **9.3×** (1,348 → 12,579 operations), which is the
+mechanism — those are the Appx/Edge staging folders that had no resolvable name and were previously
+skipped outright.
+
+The mass-deletion caveat held on the real host: deletions and renames are still never collapsed.
+
+W-FINDING-7's fix is live and reads correctly: *"547,472 byte(s) of the 34,201,592 read (1.60 %) did
+not parse as USN records … this was 68,434 realignment step(s), NOT 68,434 lost records"*. Compare
+against the sentence it replaced, which would have printed "68,434 corrupt/unrecognized record
+span(s)" next to 68,821 parsed records — i.e. an apparent 99% loss, for a real 1.6%.
+
+**Still open after this:** the operator's decision (2026-09-21) to drop routine Windows-update churn
+even where the path does not resolve. Not implemented. See the handoff for the full context, including
+the objection I raised and that the operator overruled it.
+
 ## ⚠ W-FINDING-7 — the corrupt-span disclosure stated a step count in a sentence that reads as records. FIXED 2026-09-21.
 
 The W11 footprint said: *"147,759 corrupt/unrecognized record span(s) were skipped during the walk"*,
