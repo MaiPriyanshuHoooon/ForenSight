@@ -244,9 +244,10 @@ internal static class UsnJrnlCollector
                     "change types, the summed record_count and the USN range to re-read the raw records. " +
                     "DELETIONS AND RENAMES ARE NEVER COLLAPSED — a mass deletion is exactly the act (rm -rf, an " +
                     "emptied folder, anti-forensic wiping) this module exists to show, so those rows always " +
-                    "stand alone however many land in one run. Nor is an operation whose parent directory could " +
-                    "not be resolved: it cannot be attributed to a folder, and grouping the unlocated ones would " +
-                    "invent a burst.");
+                    "stand alone however many land in one run. An operation whose parent directory could not be " +
+                    "NAMED is still grouped, by its MFT parent reference — one specific folder, reported with " +
+                    "parent_record_number and path_status instead of a path. The unlocated rows are never lumped " +
+                    "together as one burst; each parent reference is its own group.");
 
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: W-REWRITE collapsed {rewriteGroups.Sum(g => g.Occurrences.Count):N0} row(s) sharing " +
@@ -575,7 +576,14 @@ internal static class UsnJrnlCollector
     /// <summary>One file operation, merged from the run of journal records NTFS wrote for it.</summary>
     internal sealed record UsnOperation(
         long FirstUsn, long LastUsn, ulong FileReferenceNumber, string FileName, string? Path,
-        long FirstTimestamp, long LastTimestamp, uint ReasonMask, uint FileAttributes, int RecordCount);
+        long FirstTimestamp, long LastTimestamp, uint ReasonMask, uint FileAttributes, int RecordCount,
+        // W-FINDING-8. Carried so folder-churn collapse can group rows whose PATH never resolved.
+        // The journal outlives the directories it names (an Appx/Edge update creates a staging folder,
+        // writes it, deletes it), so 87.6% of rows on the W11 sweep had no path and were therefore
+        // invisible to every rule keyed on one. The parent REFERENCE is still an OS-assigned object
+        // identifier for "the folder these files were in" -- §1b-clean, and unlike a file name it is
+        // not something a suspect chooses.
+        ulong ParentFileReferenceNumber = 0);
 
     /// <summary>Collapse a USN-ordered record list into one row per file operation (CLAUDE.md §2c).
     ///
@@ -616,7 +624,8 @@ internal static class UsnJrnlCollector
             {
                 openIndex[e.FileReferenceNumber] = operations.Count;
                 operations.Add(new UsnOperation(e.Usn, e.Usn, e.FileReferenceNumber, e.FileName, path,
-                    e.TimestampFileTime, e.TimestampFileTime, e.Reason, e.FileAttributes, 1));
+                    e.TimestampFileTime, e.TimestampFileTime, e.Reason, e.FileAttributes, 1,
+                    e.ParentFileReferenceNumber));
             }
 
             if ((e.Reason & (uint)UsnReason.Close) != 0)
@@ -674,6 +683,10 @@ internal static class UsnJrnlCollector
     /// <see cref="BurstWindowSeconds"/>-second window — one automated act, reported as one row.</summary>
     internal sealed record UsnBurst(string Directory, IReadOnlyList<UsnOperation> Members);
 
+    /// <summary>Marks a burst key built from the MFT parent REFERENCE because the parent's name could
+    /// not be resolved. Starts with NUL so it can never collide with a real NTFS path.</summary>
+    internal const string UnresolvedDirPrefix = "\u0000ref:";
+
     /// <summary>Files changed in one folder inside the window before it reads as an automated sweep
     /// rather than a person working. Measured on the real Windows 11 host: at 20 files / 5 s the
     /// journal's 31,568 rows carried 58 such bursts absorbing 4,151 rows, and every one of them was
@@ -690,9 +703,17 @@ internal static class UsnJrnlCollector
     /// THE PLAN'S HARD CAVEAT, and the reason this is not a general grouper: a mass DELETION burst is
     /// <c>rm -rf</c>, which is evidence, not churn. An operation whose reason mask carries FileDelete,
     /// RenameOldName or RenameNewName is never absorbed — those rows always stand alone, however many
-    /// of them land in one window. Nor is an operation with no resolved parent directory: a record
-    /// whose path could not be rebuilt cannot be attributed to a folder, and lumping the unlocated
-    /// ones together would invent a burst that never happened.
+    /// of them land in one window.
+    ///
+    /// REVISED 2026-09-21 (W-FINDING-8). This used to skip any operation with no resolved parent
+    /// directory, reasoning that "a record whose path could not be rebuilt cannot be attributed to a
+    /// folder, and lumping the unlocated ones together would invent a burst that never happened".
+    /// The second half of that is right and still holds — the unlocated rows are NOT lumped together.
+    /// The first half was wrong: such a record IS attributable, by its MFT PARENT REFERENCE, which
+    /// names one specific folder even when that folder's own record no longer yields a name. Grouping
+    /// on the reference invents nothing; it is the same folder identity, minus the label. This
+    /// mattered because on the W11 sweep 87.6% of rows had no resolved path — the artifact's largest
+    /// group was structurally unreachable by this collapse and by every path-keyed rule.
     ///
     /// Nothing is discarded. The summary carries every member's file name, the union of their reason
     /// masks, the summed record_count, the time span and the USN range to re-read the raw records.
@@ -709,7 +730,16 @@ internal static class UsnJrnlCollector
         foreach (var op in operations)
         {
             if ((op.ReasonMask & NeverCollapse) != 0) continue;
-            if (ParentDirectory(op.Path) is not { } dir) continue;
+            // W-FINDING-8: fall back to the PARENT REFERENCE when the path never resolved, instead of
+            // skipping the row. Previously `continue` here, which is why the artifact's largest group
+            // -- 87.6% of rows on W11, Appx/Edge update staging whose folders were deleted before the
+            // scan -- could not be collapsed at all. Grouping is by folder identity either way; a
+            // resolved name is nicer to read, but the reference identifies the same folder.
+            var dir = ParentDirectory(op.Path)
+                      ?? (op.ParentFileReferenceNumber != 0
+                            ? UnresolvedDirPrefix + op.ParentFileReferenceNumber.ToString("x")
+                            : null);
+            if (dir is null) continue;
             if (FileTimeSeconds(op.FirstTimestamp) is null) continue;
             if (!byDir.TryGetValue(dir, out var members)) byDir[dir] = members = new List<UsnOperation>();
             members.Add(op);
@@ -863,7 +893,23 @@ internal static class UsnJrnlCollector
                 // The File Name column has to say what this row IS — it stands for many operations.
                 ["file_name"] = $"{members.Count:N0} operation{(members.Count == 1 ? "" : "s")} on " +
                     $"{byFile.Count:N0} file{(byFile.Count == 1 ? "" : "s")}",
-                ["path"] = burst.Directory,
+                // A burst grouped on an UNRESOLVED parent must not print the internal sentinel, and
+                // must not print a blank that reads like "no folder". It says which folder identity
+                // the rows share (the MFT parent reference) and that its NAME is gone -- §4C: the
+                // column still answers "where", as precisely as the volume still allows.
+                ["path"] = burst.Directory.StartsWith(UnresolvedDirPrefix, StringComparison.Ordinal)
+                    ? null
+                    : burst.Directory,
+                ["parent_record_number"] = burst.Directory.StartsWith(UnresolvedDirPrefix, StringComparison.Ordinal)
+                    ? burst.Directory[UnresolvedDirPrefix.Length..]
+                    : null,
+                ["path_status"] = burst.Directory.StartsWith(UnresolvedDirPrefix, StringComparison.Ordinal)
+                    ? "UNRESOLVED — these operations share one parent directory (named by its MFT parent "
+                      + "reference above), but that directory's own record no longer resolves to a name on "
+                      + "this volume. Typical cause: the folder was created, written and deleted before the "
+                      + "scan, which is what an application update does. The grouping is still evidence-safe "
+                      + "— it is one real folder, not the unlocated rows lumped together."
+                    : null,
                 ["first_change_utc"] = FileTimeIso(members.Min(m => m.FirstTimestamp)),
                 ["last_change_utc"] = FileTimeIso(members.Max(m => m.LastTimestamp)),
                 ["change_types"] = FlagsDecoder.Decode<UsnReason>(reasons),

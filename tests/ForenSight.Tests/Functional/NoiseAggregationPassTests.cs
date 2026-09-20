@@ -214,6 +214,75 @@ public sealed class NoiseAggregationPassTests
         Assert.Equal(25, kept.Count);
     }
 
+    // ---- W-FINDING-8: bursts whose parent directory has no resolvable NAME ----
+
+    private static UsnJrnlCollector.UsnOperation PathlessOp(
+        long usn, string name, ulong parentRef, DateTime when, UsnJrnlCollector.UsnReason reason) =>
+        new(usn, usn, (ulong)usn, name, null, when.ToFileTimeUtc(), when.ToFileTimeUtc(),
+            (uint)reason, 0, 1, parentRef);
+
+    /// <summary>On the W11 sweep 87.6% of $UsnJrnl rows had NO resolved path — Appx/Edge update
+    /// staging folders, created, written and deleted before the scan. Burst collapse skipped every one
+    /// of them, so the artifact's largest group was unreachable by this aggregation AND by every
+    /// path-keyed noise rule, and it grew 4.3x while every other artifact shrank.</summary>
+    [Fact]
+    public void A_burst_whose_folder_name_is_gone_still_collapses_on_its_parent_reference()
+    {
+        var at = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ops = Enumerable.Range(0, 25)
+            .Select(i => PathlessOp(7000 + i, $"asset{i}.js", parentRef: 4242, at.AddMilliseconds(i * 10),
+                UsnJrnlCollector.UsnReason.DataExtend))
+            .ToList();
+
+        var (kept, bursts) = UsnJrnlCollector.CollapseBursts(ops);
+
+        var burst = Assert.Single(bursts);
+        Assert.Equal(25, burst.Members.Count);
+        Assert.Empty(kept);
+
+        // The row must not leak the internal sentinel, and must not print a blank that reads as
+        // "no folder" — it says WHICH folder by reference, and that the name is gone.
+        var fact = UsnJrnlCollector.BurstToFact("windows.artifacts.lab", burst);
+        Assert.Null(fact.Fields["path"]);
+        Assert.Equal("1092", fact.Fields["parent_record_number"]);   // 0x4242 rendered as hex string
+        Assert.Contains("UNRESOLVED", fact.Fields["path_status"]!);
+    }
+
+    /// <summary>The half of the original objection that still stands: the unlocated rows must NOT be
+    /// lumped together. Two different parent references are two different folders, and neither on its
+    /// own reaches the burst threshold — so grouping must invent no burst at all.</summary>
+    [Fact]
+    public void Operations_under_different_unresolved_parents_are_not_merged_into_one_burst()
+    {
+        var at = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ops = Enumerable.Range(0, 30)
+            .Select(i => PathlessOp(8000 + i, $"f{i}.tmp", parentRef: (ulong)(i % 2 == 0 ? 11 : 22),
+                at.AddMilliseconds(i * 10), UsnJrnlCollector.UsnReason.DataExtend))
+            .ToList();
+
+        var (kept, bursts) = UsnJrnlCollector.CollapseBursts(ops);
+
+        Assert.Empty(bursts);          // 15 each, both under the 20-file threshold
+        Assert.Equal(30, kept.Count);
+    }
+
+    /// <summary>The caveat that must survive this change: a mass DELETION is rm -rf, which is the act
+    /// this module exists to show. Losing its name must not make it collapsible.</summary>
+    [Fact]
+    public void A_pathless_mass_deletion_is_still_never_collapsed()
+    {
+        var at = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ops = Enumerable.Range(0, 40)
+            .Select(i => PathlessOp(9000 + i, $"doc{i}.pdf", parentRef: 555, at.AddMilliseconds(i * 10),
+                UsnJrnlCollector.UsnReason.FileDelete))
+            .ToList();
+
+        var (kept, bursts) = UsnJrnlCollector.CollapseBursts(ops);
+
+        Assert.Empty(bursts);
+        Assert.Equal(40, kept.Count);
+    }
+
     [Fact]
     public void A_pathless_operation_is_never_grouped_into_a_rewrite()
     {
