@@ -28,10 +28,23 @@ Supersedes `docs/HANDOFF-SESSION-2026-09-17.md`. Read that one only for VM conne
   Display/sleep timeouts are now set to 0 (2026-09-21) so the box no longer sleeps mid-sweep;
   `hiberfil.sys` (3.34 GB) was deliberately left intact — never run `powercfg /h off`, it destroys a
   forensic artifact this tool parses.
-- **Transferring a binary to it:** `scp` with `-l` is a BANDWIDTH LIMIT, not a login name, and
-  `-o "User=manisha malik"` fails on the space. What works: `scp file "manisha malik@172.20.10.2:name.exe"`
-  into the home directory (48 s for 112 MB), then run it from `$HOME`. Piping through PowerShell
-  stdin ran at ~170 KB/min — do not use it.
+- **Deploying a code change to it — do NOT ship a new exe.** `C:\ForenSight\bin\` is a FOLDER
+  deployment (253 files), so a rebuild only needs its two managed DLLs replaced:
+  ```
+  dotnet build ForenSight.sln -c Release
+  scp src/ForenSight.Modules/bin/Release/net8.0/ForenSight.Modules.dll \
+      src/ForenSight.Core/bin/Release/net8.0/ForenSight.Core.dll "manisha malik@172.20.10.2:"
+  ssh -l "manisha malik" 172.20.10.2 'powershell -NoProfile -Command "Copy-Item $HOME\ForenSight.Modules.dll,$HOME\ForenSight.Core.dll -Destination C:\ForenSight\bin\ -Force"'
+  ```
+  Seconds, not minutes. Verify by comparing `Length` against the local DLL.
+- **Two traps that cost this session an hour**, if you ever do publish a whole binary:
+  - `scp -l` is a BANDWIDTH LIMIT, not a login name, and `-o "User=manisha malik"` fails on the
+    space. What works is `scp file "manisha malik@172.20.10.2:name.exe"` into the home directory
+    (48 s for 112 MB). Piping through PowerShell stdin ran at ~170 KB/min — never use it.
+  - **A single-file `-c Debug` publish CANNOT LOAD SQLITE** — it dies with
+    `TypeInitializationException` on `Microsoft.Data.Sqlite.SqliteConnection`, because native
+    libraries are not extracted. Add `/p:IncludeNativeLibrariesForSelfExtract=true`, or publish to a
+    folder, or just replace the DLLs as above.
 - **Release publish is BLOCKED** by `Directory.Build.targets` FSG8001: `license-pubkey.bin` is still
   the committed DEV placeholder whose private half is in the repo. `-c Debug` bypasses it for a
   local smoke test. **This is the publishing blocker and it is still open.**
@@ -90,10 +103,21 @@ Cookies 3,838→1,919). The rescue fired **658 times** on Windows (vs 14 macOS, 
 
 Remaining, in order:
 
-1. **W12 — finish the $UsnJrnl measurement that is IN FLIGHT.** A scan of `windows.artifacts.lab`
-   with the new binary at `$HOME\forensight-w12.exe` on the laptop, output `C:\ForenSight\out\W12-USN`.
+1. **W12 — read the $UsnJrnl measurement that was LEFT RUNNING at the end of the session.**
+   `C:\ForenSight\bin\forensight.exe scan -m windows.artifacts.lab --target C: --output
+   C:\ForenSight\out\W12-USN --case-number W12-USN --license C:\ForenSight\license.forensight
+   --lab --sidecar C:\ForenSight\sidecar`, started 2026-09-21 ~02:30 IST with the
+   parent-reference fix already deployed into `C:\ForenSight\bin\`. **It finishes on its own; the
+   output is a file on disk, so just read it.** If `C:\ForenSight\out\W12-USN\W12-USN\facts.json`
+   is absent or the run died, re-run that exact command — it is only one module.
+
    The question it answers: **how far does parent-reference burst grouping cut the 12,060 $UsnJrnl
-   rows?** Baseline to compare against: W11's 12,060 rows, of which 10,565 (87.6%) had no path.
+   rows?** Baseline to compare against: **W11's 12,060 rows, of which 10,565 (87.6%) had no path**
+   (3,233 FileDelete, 1,565 FileCreate, 4,162 SecurityChange). Pull facts.json across with
+   `ssh -l "manisha malik" 172.20.10.2 'cmd /c type <path>' > local.json` — that route works and
+   `scp` from a `C:/...` source path does not. Count with
+   `python3 -c "import json,collections; rows=[json.loads(l) for l in open('local.json') if l.strip()]; print(collections.Counter(r['SubArtifact'] for r in rows).most_common(20))"`.
+   Expect new `parent_record_number` / `path_status` fields on burst rows whose folder name is gone.
    If the result is still large, the operator has already decided (2026-09-21) to **drop routine
    Windows-update churn as system noise even when the path does not resolve** — see the open
    decision below.
