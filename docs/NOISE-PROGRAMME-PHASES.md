@@ -192,6 +192,101 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
 
 ---
 
+## Phase W — ROUND THREE, 2026-09-21. The modules rounds one and two never looked at.
+
+Full analysis and every measured count: `docs/ANALYSIS-WINDOWS-NOISE-R3.md`.
+Handoff: `docs/HANDOFF-SESSION-2026-09-21b.md`.
+
+**Started because the OPERATOR read the report and found vendor packages in Document Content.** Rounds
+one and two reasoned about `File Activity Timeline` and `$UsnJrnl` because they were 90% of the
+exhibit; the other eleven sub-artifacts were never reasoned about at all (§2b: reason per sub-module).
+
+### The finding that matters more than any rule here
+
+**Four features were correctly implemented and had NEVER ONCE RUN.** The logic was right in every
+case; something upstream meant it never saw real data, and this codebase's degrade-to-empty rule made
+all four look exactly like "nothing to report". A green suite said nothing about any of them.
+
+- [x] **R3-D1 — `W-VENDORROOT` on Document Content was INERT.** `ContentExtractionModule` published
+  every fact during its walk, then filtered; `ScanRunner` de-dups by REFERENCE and both filters return
+  new instances, so the stamped copy was dropped and the unstamped original shipped. Measured on W11:
+  5,454 stamped, **1,019 vendor-root rows shipped anyway (72% of the artifact)**, and **286 paths
+  present TWICE — once stamped, once not, 100% of all duplicated paths**. Same mechanism as
+  L-CARVE-DUP and L-FINDING-4. `913994c`
+- [x] **R3-D2 — D-RDP's actor extraction and the §2c episode merge were DEAD CODE.** `EvtxParser`
+  never followed a nested BinXML fragment in a substitution slot, which is how manifest-based
+  `UserData` arrives, so all 796 `Interactive Sessions` rows carried ZERO `data_*` fields. `user_sid`
+  stayed `S-1-5-18` — the WRITER, the exact §1b trap — while the real `<User>`, `<SessionID>` and
+  `<Address>` sat unparsed inside `raw_xml`. `ed6f3ad`
+- [x] **R3-2 — the Amcache/Shimcache signer filter §1 has always required.** Round two built the
+  Authenticode fields as a measurement prerequisite and shipped no rule; this is the rule. Needs BOTH
+  `Trusted` AND a vendor payload root — the signer describes the OBJECT, while the path alone must
+  never decide an EXECUTION artifact. **Real host: Amcache 1,215 dropped.** Unsigned (383), Untrusted
+  (25), unreadable-signature (390), `\Users` (190) and pathless rows all survive. `ed6f3ad`
+- [x] **D-RESCUE-VENDOR — the §2a rescue was being fed the vendor's own copyright notices.** After the
+  publish fix, 93 of 425 stamped rows still shipped, rescued by 178 Medium PII hits. Reading the hits
+  rather than the count (the M-FINDING-2 lesson): **every one was an EMAIL ADDRESS IN A COPYRIGHT
+  HEADER** — `kenw@sybase.com`, Unicode Inc. 1999, in antiword's ISO-8859 tables; the Vim maintainers
+  in `vim91/doc`. A vendor-payload stamp is now non-rescuable, on §1's own wording that these hits
+  count *"inside user files and non-system directories"*. Suspect-writable buckets still rescue
+  normally, pinned by its own test. `ed6f3ad`
+
+**Verified on the real host (W15, `--target 'C:\Program Files\Git'`):** Document Content rows under a
+vendor root **1,019 → 93 → 0**; duplicated paths **286 → 0**.
+
+### Other defects fixed this round
+
+- [x] **OCR text was MOJIBAKE.** `ProcessRunner` never set `StandardOutputEncoding`, so .NET decoded
+  every sidecar's UTF-8 with the console's OEM code page. We shipped `eng+hin` OCR whose Devanagari
+  could not survive being read (`5ΓÇ£ αÑ»αÑ¼`). Silent evidence corruption, on yara-x's NDJSON too. `913994c`
+- [x] **§4C empty-column suppression did not exist.** Columns empty on every row of a view shipped
+  anyway. Entirely-empty only — a hash on one row in a thousand is the row an examiner wants. `913994c`
+- [x] **§4A raw field names as headers** — `sha256` / `source_doc_sha256` read as duplicates and are
+  not: one hashes the file, the other what was extracted out of it. `913994c`
+- [x] **`extraction_method` now outranks `format` in the capped facet bar** (operator request).
+  Field-declaration order was silently deciding which cuts an investigator got. `913994c`
+- [x] **~1,300 of the operator's own photos vanished as textless.** Now one summary row per
+  (user folder, format) per §2c, so the work is visible. `913994c`
+- [x] **R3-8 — the content walk was OCR-ing the application-payload tree and then deleting the rows.**
+  MEASURED on W11: **7,586 tesseract spawns produced 91 surviving image rows**, and 81.2% of those
+  spawns were outside the user's own folders (AppData 3,833, Program Files 843, Program Files (x86)
+  759, Windows 626). A full-volume sweep was projecting **ELEVEN HOURS**. On Windows this costs no
+  recall at all — those rows are already dropped non-rescuably. Deliberately a SECOND predicate, not
+  an addition to `IsStockSystemPath`, which is shared with `PrefetchCollector` where a Program Files
+  reference is real signal. `4dffccd`
+- [x] **M-FINDING-1 CLOSED — the macOS System volume under `/Volumes`.** Open since the morning.
+  Identified by volume identity, never a `/Volumes/` denylist; a plain `File.Exists` stat, no child
+  process. **Real-host verified on this Mac and pinned by a tripwire**: `/Volumes` held `Macintosh HD`
+  (marker present, now correctly excluded and no longer user space) alongside APFS, Sample and exFAT,
+  all three still user data. `c34d276`
+
+### Declined / recorded as results, not gaps
+
+- [!] **R3-3 — no noise rule on `Browsing History` (2,334) or `Cookies` (1,919).** §1 names browser
+  history and cookies verbatim as KEEP, and a URL a person visited passes §1a's own test. The one
+  candidate considered — suppressing cookies by host against a tracker list — is a hand-built denylist
+  that rots, and a tracking cookie still proves the site was visited.
+- [!] **R3-4 — `Process Snapshot` (203), `Log Integrity` (227), `Event Record` (28) are CLEAN.**
+  Checked and left alone per §2b.
+- [!] **R3-5 — `--include-system-deletions` stays OFF.** Operator considered it and kept
+  USER-DELETED-ONLY as the default for `crossplatform.deletedfiles`.
+
+### Open after round three
+
+- [ ] **R3-6 — correlate carved offsets against deleted `$MFT` cluster runs.** OPERATOR-APPROVED, not
+  built. The one route by which a carved body regains a filename (a filename lives in the `$MFT`, not
+  in the file's bytes — carving cannot recover one). Shares its read with W-FINDING-2 item 1.
+- [ ] **R3-7 — `--carve-free-space-only` is a NO-OP on NTFS/ext4/APFS** and the operator is not told
+  their flag did nothing. `AllocationMap` reads FAT16/FAT32/exFAT only and fails open to the full
+  surface. `docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md` is NOT STARTED and deliberately keeps full surface
+  as the default (free-space-only never scans file slack).
+- [ ] **W17 verification sweep** — the four changes above that no real host has exercised yet: the
+  vendor-payload walk scope and its elapsed time, R3-1's `user_account`/`session_id` and the 796 → ~207
+  merge, R3-2 on Shimcache, and D's USN parent-resolution counters. See the handoff for exactly what
+  to read.
+
+---
+
 ## Phase M — macOS  (this host)
 
 - [ ] **M0** Re-sweep; confirm rounds 4–5 held on the real host.
