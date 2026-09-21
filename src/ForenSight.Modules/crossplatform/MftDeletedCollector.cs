@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using ForenSight.Core;
 using ForenSight.Modules.Analyzers;
 using ForenSight.Modules.Common;
@@ -23,6 +24,13 @@ internal static class MftDeletedCollector
 {
     private const string Sub = "NTFS $MFT (Deleted)";
     private const int ResidentInlineCap = 4096;   // inline recover resident $DATA up to this many bytes
+
+    /// <summary>W-FINDING-2 item 1. Largest deleted body this walk will read back off the platter to
+    /// hash. The hash has to be of the WHOLE content or it is worthless: a partial digest matches
+    /// nothing in any hashset, so a body over this cap gets NO hash rather than a misleading one. The
+    /// cap covers documents, scripts, archives and essentially every photograph, which is the material
+    /// the finding is about.</summary>
+    private const long ContentHashCapBytes = 64L * 1024 * 1024;
     private const long RecordScanCap = 4_000_000; // bound the FILE-record walk (triage, not forensic image)
     private const int FactCap = 200_000;
 
@@ -87,6 +95,7 @@ internal static class MftDeletedCollector
     private static void ReadMft(string moduleId, Stream vol, CollectionContext context, List<Fact> facts, CancellationToken ct)
     {
         var tally = new ServicingArtifactFilter.Tally();
+        var hashTally = new HashTally();
         var filterServicing = !context.KeepServicingArtifactsOptIn;
         // $Boot geometry is shared with WindowsRawVolumeReader — one parse, one set of range checks
         // (NtfsBootSector). This ALSO closes a real gap: the OEM-ID check inside TryParse means a
@@ -183,9 +192,41 @@ internal static class MftDeletedCollector
                 if (tally.ShouldSuppressScratchDirectory(rec.FileName, rec.IsDirectory, rec.RealSize, filterServicing))
                     continue;
 
-                facts.Add(ToFact(moduleId, rec));
+                var fact = ToFact(moduleId, rec);
+                // W-FINDING-2 item 1: hash the content while the volume handle is open and the runs
+                // are in hand. Without this a deleted record carries NO hash field, so
+                // KeywordHashAnalyzer can never match it, nothing can ever promote it, and the
+                // "kept unless an analyzer scored it Medium or above" clause its own noise stamp
+                // promises is unconditionally empty for this artifact — the row is removed whatever
+                // it contained. This is what makes that clause reachable.
+                var digest = TryHashContent(vol, geometry.BytesPerCluster, rec, ref hashTally);
+                if (digest is not null)
+                {
+                    var withHash = new Dictionary<string, string?>(fact.Fields)
+                    {
+                        ["sha256"] = digest.Value.Sha256,
+                        ["md5"] = digest.Value.Md5,
+                        ["hashed_bytes"] = digest.Value.Bytes.ToString(),
+                        ["hash_source"] = digest.Value.Source,
+                    };
+                    fact = fact with { Fields = withHash };
+                }
+                facts.Add(fact);
             }
         }
+
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"{Sub}: content HASHING — {hashTally.Resident:N0} record(s) hashed from $DATA resident inside " +
+            $"the MFT record itself (no extra read), {hashTally.NonResident:N0} read back off the platter " +
+            $"through their cluster runs. NOT hashed: {hashTally.NoContent:N0} with no recoverable content " +
+            $"(zero-length, or a directory), {hashTally.Sparse:N0} whose runs include a SPARSE hole (the body " +
+            $"cannot be reconstructed, so any digest would be of something that never existed on disk), " +
+            $"{hashTally.OverCap:N0} larger than the {ContentHashCapBytes / (1024 * 1024)}MB cap, and " +
+            $"{hashTally.ReadFailed:N0} whose clusters could not be read. A hash is emitted ONLY for the " +
+            "COMPLETE body: a partial digest matches nothing in any hashset and would read as a failed " +
+            "lookup rather than as the absent measurement it is. These digests are what let the known-bad " +
+            "hashset and the Medium+ survival clause reach this artifact at all — before them, a deleted " +
+            "record had nothing any analyzer could match on.");
 
         // ponytail: the FactCap above is spent on PRE-scope records — a parent chain cannot be resolved
         // until the directory index is complete, so the scope can only be applied here, after the walk.
@@ -265,12 +306,22 @@ internal static class MftDeletedCollector
                 if (verdict is UserDeletionScope.Verdict.Hide || (verdict is UserDeletionScope.Verdict.Drop && isAddressable))
                 {
                     fields[NoiseClassifier.NoiseClassField] = NoiseClassifier.ClassSystemNoise;
+                    // W-FINDING-2 item 3: this text used to say the row was "only hidden from the
+                    // human-activity view". That described the pre-§2a world. Since 2026-09-13 a
+                    // stamped row is REMOVED from facts.json and report.html unless an analyzer scored
+                    // it Medium or above — so "hidden" was simply false, and it was the sentence an
+                    // examiner would have relied on. It now says what actually happens, and names the
+                    // one thing that brings the row back.
                     fields[NoiseClassifier.NoiseReasonField] =
-                        "the operating system deleted this while maintaining itself, not a person. The " +
-                        "record is KEPT and its content is still addressable, so the malware pipeline can " +
-                        "examine it; it is only hidden from the human-activity view. An unallocated " +
-                        "executable with no resolved path cannot be told apart from a planted one by name " +
-                        "alone — an Authenticode or execution-artifact signal is what promotes it back.";
+                        "the operating system deleted this while maintaining itself, not a person. Its " +
+                        "content is still addressable — resident in the MFT record, or reachable through " +
+                        "its cluster runs — and this walk hashes it, so the known-bad hashset and YARA " +
+                        "reach it. BE CLEAR ABOUT WHAT HAPPENS NEXT: under CLAUDE.md §2a a stamped row is " +
+                        "REMOVED from both facts.json and report.html, not hidden behind a toggle. It " +
+                        "survives only if an analyzer scores a finding at Medium or above against its path " +
+                        "OR its content hash. An unallocated executable with no resolved path cannot be " +
+                        "told apart from a planted one by name alone — a hash match, an Authenticode or an " +
+                        "execution-artifact signal is what promotes it back.";
                     if (verdict is UserDeletionScope.Verdict.Hide) hideCount++; else dropAddressableCount++;
                 }
                 else if (verdict is UserDeletionScope.Verdict.Drop)
@@ -546,6 +597,66 @@ internal static class MftDeletedCollector
         if (chain.Count == 0)
             memo[entry] = basePath;
         return memo[entry];
+    }
+
+    /// <summary>Why each deleted record did or did not get a content hash. Every bucket is disclosed:
+    /// "not hashed" has five distinct causes and they are not interchangeable to an examiner.</summary>
+    private struct HashTally
+    {
+        public int Resident, NonResident, NoContent, Sparse, OverCap, ReadFailed;
+    }
+
+    /// <summary>W-FINDING-2 item 1 — the digest of a deleted file's body, from the MFT record when the
+    /// $DATA is resident, or read back through the cluster runs when it is not. Returns null when the
+    /// body cannot be reconstructed IN FULL, and says which of the five reasons applied via
+    /// <paramref name="tally"/>. Never partial: see <see cref="ContentHashCapBytes"/>.</summary>
+    private static (string Sha256, string Md5, long Bytes, string Source)? TryHashContent(
+        Stream vol, long bytesPerCluster, MftRecord rec, ref HashTally tally)
+    {
+        if (rec.IsDirectory) { tally.NoContent++; return null; }
+
+        if (rec.ResidentContent is { Length: > 0 } resident)
+        {
+            tally.Resident++;
+            return (Convert.ToHexString(SHA256.HashData(resident)).ToLowerInvariant(),
+                    Convert.ToHexString(MD5.HashData(resident)).ToLowerInvariant(),
+                    resident.Length, "resident $DATA inside the MFT record");
+        }
+
+        var size = rec.RealSize ?? 0;
+        if (size <= 0 || rec.DataRuns.Count == 0) { tally.NoContent++; return null; }
+        if (size > ContentHashCapBytes) { tally.OverCap++; return null; }
+        // A sparse hole has no bytes on the platter. Substituting zeros would digest a body that never
+        // existed, and the result would look exactly like a real hash to everything downstream.
+        if (rec.DataRuns.Any(r => r.StartLcn < 0)) { tally.Sparse++; return null; }
+
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        var remaining = size;
+        foreach (var run in rec.DataRuns)
+        {
+            if (remaining <= 0) break;
+            var runBytes = run.LengthClusters * bytesPerCluster;
+            var offset = run.StartLcn * bytesPerCluster;
+            for (long done = 0; done < runBytes && remaining > 0;)
+            {
+                // Read a cluster at a time: bounded memory regardless of how big the body is, and a
+                // single unreadable cluster fails this record rather than the walk.
+                var want = (int)Math.Min(bytesPerCluster, remaining);
+                var chunk = RawVolume.ReadAt(vol, offset + done, (int)bytesPerCluster);
+                if (chunk is null || chunk.Length < want) { tally.ReadFailed++; return null; }
+                sha.AppendData(chunk, 0, want);
+                md5.AppendData(chunk, 0, want);
+                done += bytesPerCluster;
+                remaining -= want;
+            }
+        }
+        if (remaining > 0) { tally.ReadFailed++; return null; } // runs did not cover the stated size
+
+        tally.NonResident++;
+        return (Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant(),
+                Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant(),
+                size, "read back through the record's cluster runs");
     }
 
     /// <summary>Depth bound for the parent-chain walk — a real path is nowhere near this deep, so any

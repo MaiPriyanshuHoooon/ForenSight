@@ -915,9 +915,26 @@ public static class ScanRunner
         static bool RescueBar(Fact f) => f.Severity is not null and not Severity.Low;
 
         var scoredPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // W-FINDING-2 (2026-09-21). Path is not the only correlator, and for the artifact this floor was
+        // MOST needed on it is not available at all: 2,586 of 3,563 deleted $MFT records carry no
+        // resolved path, because the directory that held them was itself deleted. Those are precisely
+        // the rows a known-bad hash should save — an unallocated executable or a deleted photograph
+        // whose parent chain is gone — and a path-keyed rescue can never reach one of them.
+        //
+        // So a scored finding's HASH is a correlator too. It is a stronger one than path: a digest
+        // identifies content, not a location, and cannot collide the way a shared directory can. This
+        // pays off only because deleted records now carry a real full-content digest at all
+        // (MftDeletedCollector.TryHashContent) — before that this set would have had nothing to match.
+        var scoredHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var fact in facts)
-            if (RescueBar(fact) && fact.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p))
+        {
+            if (!RescueBar(fact)) continue;
+            if (fact.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p))
                 scoredPaths.Add(p);
+            foreach (var key in new[] { "sha256", "md5" })
+                if (fact.Fields.TryGetValue(key, out var h) && !string.IsNullOrWhiteSpace(h))
+                    scoredHashes.Add(h);
+        }
 
         // D-RESCUE-VENDOR (2026-09-21). The rescue must NOT fire for a row stamped as vendor payload,
         // and the reason is CLAUDE.md §1's own scope for these findings: "Targeted scanning hits — YARA,
@@ -942,9 +959,18 @@ public static class ScanRunner
               && reason is not null
               && reason.Contains("vendor-pay", StringComparison.OrdinalIgnoreCase));
 
-        bool ScoredElsewhere(Fact f) =>
-            RescuableStamp(f)
-            && f.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p) && scoredPaths.Contains(p);
+        bool ScoredByPath(Fact f) =>
+            f.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p) && scoredPaths.Contains(p);
+
+        bool ScoredByHash(Fact f)
+        {
+            foreach (var key in new[] { "sha256", "md5" })
+                if (f.Fields.TryGetValue(key, out var h) && !string.IsNullOrWhiteSpace(h) && scoredHashes.Contains(h))
+                    return true;
+            return false;
+        }
+
+        bool ScoredElsewhere(Fact f) => RescuableStamp(f) && (ScoredByPath(f) || ScoredByHash(f));
 
         var kept = new List<Fact>(facts.Count);
         var dropped = new Dictionary<(string Module, string Sub), int>();

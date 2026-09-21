@@ -209,4 +209,91 @@ public sealed class NoiseDropScoredFloorTests
         Assert.Contains(facts, f =>
             f.ModuleId == "crossplatform.osmetrics" && f.Fields.GetValueOrDefault("path") == path);
     }
+
+    // ---- W-FINDING-2: the rescue must reach a row that has no path at all ------------------------
+
+    /// <summary>The artifact this floor was most needed on cannot use it: 2,586 of 3,563 deleted $MFT
+    /// records carry NO resolved path, because the directory that held them was deleted too. A
+    /// known-bad hash on a deleted, unallocated executable is exactly the case the floor exists for,
+    /// and a path-keyed rescue can never reach one. The content hash is the correlator that can.</summary>
+    [Fact]
+    public async Task A_scored_hash_rescues_a_PATHLESS_row_carrying_the_same_content()
+    {
+        const string sha = "aa11bb22cc33dd44ee55ff6677889900aa11bb22cc33dd44ee55ff6677889900";
+
+        var pathless = new Fact("crossplatform.osmetrics", "NTFS $MFT (Deleted)", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["path"] = null,                      // the parent chain is gone -- the whole problem
+                ["file_name"] = "payload.exe",
+                ["sha256"] = sha,
+                [NoiseClass] = "system-noise",
+                ["noise_reason"] = "OS self-maintenance, content still addressable",
+            });
+        var finding = ScoredFinding(null) with
+        {
+            Fields = new Dictionary<string, string?> { ["sha256"] = sha, ["path"] = null },
+        };
+
+        var facts = await RunAsync(new[] { pathless }, new[] { finding });
+
+        Assert.Contains(facts, f =>
+            f.SubArtifact == "NTFS $MFT (Deleted)" && f.Fields.GetValueOrDefault("file_name") == "payload.exe");
+    }
+
+    /// <summary>The other half, so the hash correlator cannot quietly disable the noise drop the way a
+    /// pathless PATH match would: a row whose hash nothing scored is still removed.</summary>
+    [Fact]
+    public async Task A_pathless_row_whose_hash_nothing_scored_is_still_dropped()
+    {
+        var pathless = new Fact("crossplatform.osmetrics", "NTFS $MFT (Deleted)", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["path"] = null,
+                ["file_name"] = "ordinary.tmp",
+                ["sha256"] = "1111111111111111111111111111111111111111111111111111111111111111",
+                [NoiseClass] = "system-noise",
+                ["noise_reason"] = "OS self-maintenance, content still addressable",
+            });
+        var finding = ScoredFinding(null) with
+        {
+            Fields = new Dictionary<string, string?>
+            {
+                ["sha256"] = "2222222222222222222222222222222222222222222222222222222222222222",
+            },
+        };
+
+        var facts = await RunAsync(new[] { pathless }, new[] { finding });
+
+        Assert.DoesNotContain(facts, f =>
+            f.SubArtifact == "NTFS $MFT (Deleted)" && f.Fields.GetValueOrDefault("file_name") == "ordinary.tmp");
+    }
+
+    /// <summary>A LOW hash finding must not rescue either — the Medium+ bar applies to the hash
+    /// correlator exactly as M-FINDING-2 established it applies to the path one.</summary>
+    [Fact]
+    public async Task A_low_severity_hash_finding_does_not_rescue_a_pathless_row()
+    {
+        const string sha = "bb11bb22cc33dd44ee55ff6677889900aa11bb22cc33dd44ee55ff6677889900";
+
+        var pathless = new Fact("crossplatform.osmetrics", "NTFS $MFT (Deleted)", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["path"] = null,
+                ["file_name"] = "low.bin",
+                ["sha256"] = sha,
+                [NoiseClass] = "system-noise",
+                ["noise_reason"] = "OS self-maintenance",
+            });
+        var finding = ScoredFinding(null) with
+        {
+            Fields = new Dictionary<string, string?> { ["sha256"] = sha },
+            Severity = Severity.Low,
+        };
+
+        var facts = await RunAsync(new[] { pathless }, new[] { finding });
+
+        Assert.DoesNotContain(facts, f =>
+            f.SubArtifact == "NTFS $MFT (Deleted)" && f.Fields.GetValueOrDefault("file_name") == "low.bin");
+    }
 }
