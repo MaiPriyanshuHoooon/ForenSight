@@ -56,25 +56,88 @@ packages in the report; the PII rescue was caught by reading the hits rather tha
 the EVTX gap by noticing `user_sid` was `S-1-5-18` on all 796 rows. **A green suite said nothing about
 any of them.**
 
-## What is NOT yet verified on a real host
+## VERIFIED ON THE REAL HOST — W18, 2026-09-21, 10.6 minutes, exit 0
 
-W17 (`C:\ForenSight\out\W17-VERIFY`, modules `contentextraction,artifacts,artifacts.lab,eventlogs.lab`)
-was launched to close all four at once. If it did not finish, these are what to look for:
+`windows.artifacts,windows.artifacts.lab,windows.eventlogs.lab`, elevated, no content extraction —
+which is the point: R3-1, R3-2 and D need no content walk, so they verify in **ten minutes** instead
+of the hours a full-volume `--content-extraction` sweep costs. **49,560 facts, 62,075 dropped.**
 
-- [ ] **Vendor-payload walk scope** — the `Content Extraction: N file(s) under the operating system's
-  own APPLICATION-PAYLOAD tree were NOT read` footprint line, and the elapsed time. Baseline to beat:
-  W14 projected **eleven hours** at 29,390 candidates; with the scope on, W16 enumerated **21,945**.
-- [ ] **R3-1 Interactive Sessions** — `user_account`, `session_id` and `address` must now be populated,
-  and 796 rows should collapse to roughly **207** episodes.
-- [ ] **R3-2 on Shimcache** — Amcache is confirmed at **1,215 dropped**; Shimcache's projected 64 needs
-  a run where the hive is read.
-- [ ] **D — USN parent resolution** — the new footprint line reporting parents recovered from deleted
-  directory records, chains refused as reused slots, and how many were the next incarnation. Also the
-  `Raw-volume reader: N ... name a parent directory whose record now holds a DIFFERENT incarnation`
-  line: **if that count is non-zero, the sequence fix has to widen past `$UsnJrnl`** to the timeline
-  and every OS-locked read.
-- [ ] **Survival gate** — JumpList / LNK / ShellBags. W15 showed 882 / 617 / 384 against W11's
-  877 / 617 / 381, consistent with ordinary use and no rule touching them.
+### R3-1 Interactive Sessions — WORKS, and the artifact went from useless to usable
+
+| | W11 | W18 |
+|---|---|---|
+| rows | 796 | **394** |
+| `data_User` / `data_SessionID` populated | **0** | **394 / 394** |
+| `user_account` (the ACTOR) | absent | **394**, `LAPTOP-VBA4PEFR\Manisha Malik` |
+| merged episodes (`record_count` > 1) | 0 | **210**, with `duration` |
+
+A real merged row now reads: `session_events=21,22,23`, `record_count=3`,
+`logon_time_utc` → `shell_start_time_utc` → `logoff_time_utc`, **`duration = 1h 17m`**, SessionID 13.
+34 distinct sessions. Before this it was 796 rows whose only identity column said `S-1-5-18`.
+
+The 184 unmerged rows are event 24 (disconnect) with no open episode — the log window starting
+mid-episode, which the merge deliberately leaves standing alone rather than inventing a parent.
+
+### R3-2 signer rule — Amcache confirmed; **Shimcache measured ZERO**
+
+- **Amcache: 807 stamped** by R3-2, 1,215 dropped overall. Working as measured.
+- **Shimcache: 0 stamped.** The projection from W11 was 64. A rule that removes zero on a real sweep
+  is a **release-gate item** (*"every noise rule's disclosed count is non-zero on a real sweep of that
+  OS"*), so this is flagged, not absorbed: either the projection was wrong, or this host's Shimcache
+  simply carries no Trusted-signed vendor-root row. **Re-measure before release; do not assume.**
+
+### D — USN parent resolution: the RECALL half delivered nothing, the CORRECTNESS half is large
+
+This is the opposite of what was expected and it is the more valuable result.
+
+| | W18 |
+|---|---:|
+| rows given a path ONLY a deleted directory record could supply | **0** |
+| chains REFUSED because the slot now holds a different object | **1,005** |
+| — of those, the very next incarnation (sequence + 1) | **911** |
+
+**1,005 paths that the previous sequence-blind resolver would have produced CONFIDENTLY AND WRONGLY**
+are now reported unlocated instead. That is the same defect class that once put 387 Windows Update
+files inside ForenSight's own deployment folder. The deleted-parent index recovered nothing on this
+host — worth keeping for the case it was built for, but its value is unproven and should be said so.
+
+**The 911 sequence+1 refusals are an open question with data behind it.** If NTFS bumps the sequence
+on DELETE (rather than on reuse) for these operations, those 911 are the same folder freshly unlinked
+and are legitimately resolvable. They are counted and refused rather than guessed, deliberately.
+Resolving that needs a controlled fixture, not a live host.
+
+### The blast-radius question is answered: **0**
+
+`Raw-volume reader: 0 of the allocated file(s) ... name a parent directory whose record now holds a
+DIFFERENT incarnation`. The operator's call to fix `$UsnJrnl` and only MEASURE `BuildPathIndex` was
+right: **the sequence check does not need to widen** to the timeline or the OS-locked reads. Recorded
+as a measured null result, not an untested assumption.
+
+### Survival gate — untouched
+
+JumpList **882**, LNK **617**, ShellBags **384** (W11: 877 / 617 / 381). Eight days of ordinary use,
+no rule near them.
+
+### NOT verified, and why
+
+- **The vendor-payload walk scope (R3-8).** Candidate count is confirmed down **29,390 → 21,949
+  (−25.3%)** and the rule removes **1,622 of 7,586** OCR spawns. But the full sweep could not be
+  completed — see R3-9 below, which is the real reason.
+
+## R3-9 — THE DOMINANT OCR COST IS IMAGE RESOLUTION, NOT SCOPE. Measured, not built.
+
+The scope fix is real and worth having, but it is not what makes a full sweep take hours. Measured
+directly on the host: **3 files in 243 seconds** — roughly **80 seconds per image** — on photos like
+`Acer_Wallpaper_01_5000x2814.jpg` and the operator's own 4000px camera JPEGs.
+
+**There is no resolution cap before OCR.** `grep` for `Resize` / `MaxDimension` / downscale across
+`OcrSidecarRunner` and `ContentExtraction` returns nothing — tesseract is handed the full-resolution
+image. At ~80 s each, the 988 images in `Pictures` alone are ~22 hours.
+
+Downscaling to ~2,000 px on the long edge before the spawn is the standard remedy and typically costs
+little text recall (text large enough to matter survives; tesseract's own guidance is ~300 DPI for the
+TEXT, not for the whole frame). **Measure recall against a fixture before shipping it** — this is a
+recall/speed trade and must not be taken on the speed argument alone.
 
 ## Next, in order
 
