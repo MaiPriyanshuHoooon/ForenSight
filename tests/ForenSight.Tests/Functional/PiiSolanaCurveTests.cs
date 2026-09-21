@@ -98,6 +98,33 @@ public sealed class PiiSolanaCurveTests
         Assert.True(Checksums.Ed25519IsOnCurve("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"));
     }
 
+    // M6 REGRESSION, found on the verification sweep and this is the test that would have caught it.
+    // The context window is ContextRadius(80)*2 + the match, ~203 chars. A Google search URL's query
+    // is far longer, so a match deep inside one sees no "https://" and no "?key=" — and this value is
+    // on-curve, so it shipped at HIGH. The FIELD NAME is the deterministic signal: a browser history
+    // row's `url` holds a URL and nothing else.
+    [Theory]
+    [InlineData("url")]
+    [InlineData("other_urls")]
+    [InlineData("source_url")]
+    public void A_match_in_a_url_typed_field_is_not_reported_however_long_the_url(string fieldName)
+    {
+        // Verbatim from the M6 sweep: the escape, with no URL marker inside the context window.
+        var buried = new string('Z', 200) + "-ARY3BdwAXgAkAEAmAHAAaABmA6qAQQwLjEyuAEDyAEA-" + new string('Q', 200);
+        Assert.DoesNotContain(PiiEngine.FindMatches(fieldName, buried),
+            h => h.Kind is PiiKind.SolanaAddress);
+    }
+
+    // The other half: the field-name rule must not swallow a legitimate address that merely sits in
+    // free text, which is where a wallet export or a chat message puts one.
+    [Fact]
+    public void The_field_rule_does_not_suppress_an_address_in_ordinary_text()
+    {
+        Assert.Contains(PiiEngine.FindMatches("text_content",
+            "wallet: EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"),
+            h => h.Kind is PiiKind.SolanaAddress);
+    }
+
     // Bitcoin, Tron and Ethereum have REAL checksums and must be untouched by this change.
     [Fact]
     public void Other_chains_keep_their_own_validators()

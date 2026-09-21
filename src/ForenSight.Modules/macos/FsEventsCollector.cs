@@ -555,15 +555,20 @@ internal static class FsEventsCollector
         }
 
         var sweepRoots = ResolveSweepRoots(moduleId, context);
+        var loggedOutputDirs = OutputDirectoriesNamedByTheLog(accumulators.Keys);
         var facts = new List<Fact>(accumulators.Count);
         var ownOutputRows = 0;
         var ownOutputRecords = 0;
+        var fromLogOnly = 0;
         foreach (var (key, acc) in accumulators)
         {
-            if (IsOwnReportOutputRow(key.Volume, key.Path))
+            var onDisk = IsOwnReportOutputRow(key.Volume, key.Path);
+            var inLog = !onDisk && IsUnderLoggedOutputDir(key.Volume, key.Path, loggedOutputDirs);
+            if (onDisk || inLog)
             {
                 ownOutputRows++;
                 ownOutputRecords += acc.RecordCount;
+                if (inLog) fromLogOnly++;
                 continue;
             }
             facts.Add(ToAggregatedFact(moduleId, key.Volume, key.Path, acc, sweepRoots));
@@ -574,10 +579,13 @@ internal static class FsEventsCollector
                 $"{Sub}: {ownOutputRows:N0} aggregated row(s) covering {ownOutputRecords:N0} raw record(s) were " +
                 "excluded as THIS TOOL'S OWN REPORT OUTPUT — a directory holding both 'facts.json' and " +
                 "'report.html', i.e. a folder a previous ForenSight run wrote. A previous run's output is not " +
-                "evidence about the target. Measured on the 2026-09-22 whole-disk sweep this was 5,312 rows, " +
-                "34.6% of the entire artifact. TWO LIMITS, both of which fail toward KEEPING a row: the test " +
-                "asks the filesystem as it is NOW, so an output folder since DELETED is not recognised and its " +
-                "rows are still reported; and a directory is only matched when BOTH marker files are present.");
+                $"evidence about the target. Of those, {fromLogOnly:N0} were identified from THE LOG ITSELF " +
+                $"({loggedOutputDirs.Count:N0} directory/directories in which FSEvents recorded both marker " +
+                "files) rather than from the live filesystem — that is what reaches an output folder which has " +
+                "since been DELETED, and on the 2026-09-22 verification sweep it was the difference between " +
+                "1,805 and 5,298 rows removed. REMAINING LIMIT, and it fails toward KEEPING a row: a marker " +
+                "file whose creation fell outside the surviving log window and whose directory is now gone " +
+                "cannot be recognised by either route, so its rows are still reported.");
 
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
@@ -619,6 +627,73 @@ internal static class FsEventsCollector
         {
             return false; // an unusable path is kept, never dropped on an error
         }
+    }
+
+    /// <summary>
+    /// Directories in which THE LOG ITSELF records both <c>facts.json</c> and <c>report.html</c> —
+    /// a previous ForenSight output folder, identified from the evidence rather than from the disk.
+    ///
+    /// WHY THIS EXISTS. <see cref="IsOwnReportOutputRow"/> asks the live filesystem, so it cannot see
+    /// an output folder that has since been DELETED — a real and disclosed ceiling. Measured on the
+    /// M6 verification sweep it was the dominant case: of 5,298 own-output rows, the filesystem route
+    /// reached 1,805 and <b>3,493 belonged to seven deleted output directories</b> that FSEvents had
+    /// faithfully recorded being written. The artifact knows what the disk has forgotten, which is
+    /// the whole reason an FSEvents store is worth reading.
+    ///
+    /// Same marker pair and therefore the same false-positive profile as the filesystem route: both
+    /// names must appear, in the same directory, on the same volume.
+    /// </summary>
+    private static HashSet<(string Volume, string Dir)> OutputDirectoriesNamedByTheLog(
+        IEnumerable<(string Volume, string Path)> keys)
+    {
+        var seen = new Dictionary<(string, string), (bool Facts, bool Report)>();
+        foreach (var (volume, path) in keys)
+        {
+            var name = PosixFileName(path);
+            var isFacts = string.Equals(name, "facts.json", StringComparison.Ordinal);
+            var isReport = string.Equals(name, "report.html", StringComparison.Ordinal);
+            if (!isFacts && !isReport)
+                continue;
+            var key = (volume, PosixDirectory(path));
+            var cur = seen.GetValueOrDefault(key);
+            seen[key] = (cur.Facts || isFacts, cur.Report || isReport);
+        }
+        return seen.Where(kv => kv.Value.Facts && kv.Value.Report).Select(kv => kv.Key).ToHashSet();
+    }
+
+    /// <summary>True when <paramref name="path"/> sits at or below one of the log-identified output
+    /// directories. Walks the same bounded ancestor chain the filesystem route uses, because carved
+    /// output and per-case subfolders sit a level or two below the folder carrying the markers.</summary>
+    private static bool IsUnderLoggedOutputDir(
+        string volume, string path, HashSet<(string Volume, string Dir)> outputDirs)
+    {
+        if (outputDirs.Count == 0)
+            return false;
+        var dir = PosixDirectory(path);
+        for (var depth = 0; depth < 6 && dir.Length > 0; depth++)
+        {
+            if (outputDirs.Contains((volume, dir)))
+                return true;
+            var next = PosixDirectory(dir);
+            if (next == dir)
+                break;
+            dir = next;
+        }
+        return false;
+    }
+
+    /// <summary>FSEvents paths are stored volume-relative with '/' separators whatever the host, so
+    /// they are split explicitly rather than through Path.*, which would follow the platform.</summary>
+    private static string PosixDirectory(string path)
+    {
+        var i = path.LastIndexOf('/');
+        return i <= 0 ? string.Empty : path[..i];
+    }
+
+    private static string PosixFileName(string path)
+    {
+        var i = path.LastIndexOf('/');
+        return i < 0 ? path : path[(i + 1)..];
     }
 
     /// <summary>The current user's (or, elevated, every resolved user's) high-value document roots

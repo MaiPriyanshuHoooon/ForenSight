@@ -36,7 +36,7 @@ internal sealed record PiiPattern(
     Func<string, bool>? Checksum = null,
     Func<string, bool>? Accept = null,
     bool HumanTextOnly = false,
-    Func<string, string, bool>? AcceptInContext = null);
+    Func<string, string, string, bool>? AcceptInContext = null);
 
 internal static class PiiPatterns
 {
@@ -287,7 +287,7 @@ internal static class PiiPatterns
 
         new(PiiKind.IpAddress,
             Rx(@"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])"),
-            HumanTextOnly: true, AcceptInContext: IsCredibleIpv4),
+            HumanTextOnly: true, AcceptInContext: (v, c, _) => IsCredibleIpv4(v, c)),
 
         // IPv6 in full form, and the '::'-compressed forms. Restricted to human-text fields for the
         // same reason as IPv4 — a network collector's own address fields are the machine's data,
@@ -370,18 +370,35 @@ internal static class PiiPatterns
     /// found it. Cross-kind overlap with the bespoke detectors is handled by the caller.
     /// </summary>
     /// <summary>
-    /// False when the match sits inside URL text — a query string, a percent-encoded fragment or an
-    /// http(s) span. The residue the ed25519 curve test cannot reach is exactly this shape: a Google
-    /// <c>ved=</c> or OAuth <c>as=</c> parameter that happens to land on the curve (measured: 5 of
-    /// the 229 curve-survivors on the real host). A genuine address quoted in a document, a wallet
-    /// export or a chat message is not wrapped in one.
+    /// False when the match sits inside URL text — a Google <c>ved=</c> or OAuth <c>as=</c>
+    /// parameter, which is the residue the ed25519 curve test cannot reach (5 of the 229
+    /// curve-survivors on the real host land on the curve by chance).
+    ///
+    /// TWO TESTS, AND THE FIRST IS THE ONE THAT MATTERS. The FIELD NAME is a deterministic statement
+    /// that the whole value is a URL — a browser history row's <c>url</c> holds nothing else — so it
+    /// is checked first and needs no window at all. The context regex is the fallback for a URL
+    /// sitting inline in free text, where no field name can say so.
+    ///
+    /// WHY THE FIELD CHECK HAD TO BE ADDED (M6, 2026-09-22). The context test alone was measured on
+    /// the M0-R exhibit, where it looked perfect, and then MISSED on the verification sweep: with
+    /// <see cref="ContextRadius"/> at 80 the window is ~203 characters, and a Google search URL's
+    /// query is far longer, so a match deep inside it sees no <c>https://</c> and no <c>?key=</c>.
+    /// The value that escaped — <c>ARY3Bdw…</c> in a <c>url</c> field — is on-curve, so it shipped at
+    /// High. A sliding window is a guess about where the object begins; the field name is a fact
+    /// about what the object IS (CLAUDE.md §1b).
     ///
     /// Deliberately NOT a blanket "no URLs" rule: an address in a block-explorer path
-    /// (<c>solscan.io/account/&lt;addr&gt;</c>) carries no <c>?key=</c> or percent-encoding around
-    /// the match and is still reported.
+    /// (<c>solscan.io/account/&lt;addr&gt;</c>) sits in no URL-typed field and carries no query
+    /// string or percent-encoding around the match, so it is still reported.
     /// </summary>
-    private static bool NotEmbeddedInUrl(string value, string context) =>
-        !UrlContext.IsMatch(context);
+    private static bool NotEmbeddedInUrl(string value, string context, string fieldName) =>
+        !UrlBearingField.IsMatch(fieldName) && !UrlContext.IsMatch(context);
+
+    /// <summary>Field names whose value IS a URL, so any match inside one is inside a URL by
+    /// definition. Taken from the fields that actually carried the escapes on the real sweep —
+    /// browser history's <c>url</c> and <c>other_urls</c>, a download's <c>source_url</c>.</summary>
+    private static readonly Regex UrlBearingField =
+        Rx(@"^(?:.*_)?(?:url|urls|uri|href|link|referrer)$", ignoreCase: true);
 
     private static readonly Regex UrlContext =
         Rx(@"https?://|%2[46F]|%3[ADF]|[?&][A-Za-z_][A-Za-z0-9_]{0,11}=");
@@ -405,7 +422,7 @@ internal static class PiiPatterns
                 if (pattern.Accept is not null && !pattern.Accept(m.Value))
                     continue;
                 if (pattern.AcceptInContext is not null
-                    && !pattern.AcceptInContext(m.Value, text[Math.Max(0, m.Index - ContextRadius)..Math.Min(text.Length, m.Index + m.Length + ContextRadius)]))
+                    && !pattern.AcceptInContext(m.Value, text[Math.Max(0, m.Index - ContextRadius)..Math.Min(text.Length, m.Index + m.Length + ContextRadius)], fieldName))
                     continue;
                 spans.Add((m.Index, m.Index + m.Length));
                 hits.Add(new PiiHit(pattern.Kind, m.Value, m.Index, pattern.Checksum?.Invoke(m.Value) ?? false));
