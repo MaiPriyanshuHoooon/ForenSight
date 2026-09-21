@@ -832,7 +832,29 @@ do not wait for macOS.
      `Hide` meant "shown behind a toggle"; §2a (2026-09-13) redefined it as "removed". A decision made
      under the old meaning was never revisited under the new one.
   3. Correct the stamp's reason text, which currently describes the pre-§2a behaviour.
-- [ ] **W-FINDING-5 — Firefox `cache2` is never parsed.** `Cache (Metadata)` returns 2 rows, both Edge.
+- [x] **W-FINDING-5 — DONE and REAL-HOST VERIFIED, 2026-09-21.** Firefox `cache2` is now parsed.
+  `FirefoxCache2Key` + a `Cache (Metadata)` tier on `FirefoxBrowserCollector`, aggregated per site
+  (§2c — one page view writes dozens of entries).
+  - **Format established EMPIRICALLY against 8 random real entries**, not from documentation: metadata
+    offset in the last 4 bytes (BE), then a per-chunk hash array of 2 bytes per 262,144-byte chunk,
+    then a 4-byte header hash, then 8 BE uint32s, then the key. The chunk-hash array is the detail a
+    first attempt missed — it produced plausible-looking garbage (fetchCount 196,608, timestamps in
+    1985 and 2058) rather than failing.
+  - Key shape: a comma-terminated tag list, then `:`, then the URI. Every tag value that could hold a
+    colon is percent-encoded, so the FIRST colon is the separator — true on all 8. `partitionKey` is
+    decoded into `loaded_under_sites`: the TOP-LEVEL site the resource was loaded under, which says
+    which page the person was on rather than which CDN served a sprite.
+  - **REAL HOST, W19: 0 → 144 rows (143 sites + summary), and 10,000 of 10,000 entries parsed with
+    ZERO unreadable.** youtube.com 1,518 entries / 1,768 fetches, bing.com 851, mail.google.com 333,
+    myherbalife.com and chatgpt.com visible as partition keys. The profile holds 19,499 entries
+    totalling 1.06 GB; the walk stops at the 10,000 `RowCap` and DISCLOSES that it sampled.
+  - **THE GATE EARNED ITS KEEP.** The first deployed build returned **0 Firefox cache rows** — the
+    Windows cache lives under `AppData\Local` while `places.sqlite` lives under `AppData\Roaming`,
+    and the derivation counted four `..` where its own comment named five hops, so it looked under
+    `AppData\Roaming\Local`. Zero rows is indistinguishable from "this profile has no cache". Fixed
+    by naming the ancestor (`AncestorNamed(profileDir, "Roaming")`) instead of counting.
+- [ ] **W-FINDING-5 (residual) — the 10,000-entry cap samples a 19,499-entry cache.** Honest and
+  disclosed, but a full walk would need ~3 min on this host. Decide at packaging time.
   The 20,079 hash-named timeline rows were that cache's only trace in the exhibit, and W-FFLOCAL now
   removes them — so this gap must close, not just be logged beside the rule that hid its shadow.
 - [ ] **Order:** land these with the Windows W11 verification, before Phase M (macOS) starts.
