@@ -512,20 +512,35 @@ which a path-shaped round cannot see. Full working in `docs/ANALYSIS-WINDOWS-NOI
 - [x] **M2 REASONED 2026-09-22.** The two artifacts that are 67% of the shipped exhibit.
   `docs/ANALYSIS-MACOS-NOISE-M2.md`.
 - [x] **M3 PROPOSED.** Two rules and one decline, each with a measured count:
-  - [ ] **M2-1 — FSEvents: ForenSight's own report output, 5,305 rows (34.6% of the artifact).**
-    `Users/priyanshu/Desktop/Forensic Tool/ForenSight/vm-results/linux`. A DEFECT, not a missing rule:
-    `SystemPathExclusions.IsOwnReportOutput` exists, has exactly two call sites
-    (`HighValueHashTargets.cs:72` and its own `IsStockSystemPath`), and **`FsEventsCollector` names it
-    in a comment and never calls it**. Sixth instance of this programme's "built and never ran" theme.
-    - Build must handle two things: FSEvents paths are VOLUME-RELATIVE (compose with the row's
-      `volume` before `File.Exists`), and FSEvents is HISTORICAL while `File.Exists` answers about
-      now (a since-deleted output folder is not recognised — a disclosed ceiling, fails toward KEEP).
-    - **Honest limit:** 5,305 is what a DEVELOPER's machine produces. On a suspect's Mac this fires
-      only where ForenSight ran before. Correctness, not a 34.6% saving to expect on a real case.
-  - [ ] **M2-2 — FSEvents: Office `SolutionPackages` vendor payload, 4,588 rows (29.9%).**
-    `Library/Group Containers/UBF8T346G9.Office/SolutionPackages/<md5>/PackageResources/...` —
-    Microsoft's own addin JS/chunk bundles cached under the profile. `noise-rules.json`, no new code.
-    §1a "application auto-update … writing under a user profile"; the macOS face of `W-VENDORROOT`.
+  - [x] **M2-1 — BUILT + tested + FP-checked, 2026-09-22. FSEvents own report output, 5,312 rows.**
+    `SystemPathExclusions.IsOwnReportOutput` existed with exactly two call sites and
+    `FsEventsCollector` named it in a comment without ever calling it — sixth "built and never ran".
+    - **Why it could not just be reused:** an FSEvents path is stored VOLUME-RELATIVE (`Users/x/…`,
+      no leading slash — a property of the on-disk format) while the helper takes an ABSOLUTE path
+      and asks the filesystem. Handed the raw path it resolves against the process working directory
+      and silently never fires — indistinguishable from "no output folder here". Composition against
+      the row's own `volume` verified on the host first:
+      `/System/Volumes/Data/Users/.../vm-results/.../facts.json` resolves.
+    - Applied per DISTINCT `(volume, path)` in the aggregation loop, not per raw record — at most one
+      test per shipped row instead of one per 267,722 records, on top of the helper's own memoisation.
+    - **FP-CHECK, MEASURED ON THE REAL HOST, not assumed: all 37 directories on this Mac holding BOTH
+      `facts.json` and `report.html` are ForenSight output. ZERO false positives.** Both markers are
+      required, and the one-marker cases are asserted on the keep side.
+    - **✅ REAL-HOST VERIFIED (mechanism): `-m macos.artifacts.lab` on this Mac — 6 rows excluded,
+      the disclosure fired, and 0 `vm-results` rows survived.** Run was UNELEVATED, so
+      `/System/Volumes/Data/.fseventsd` returned UnauthorizedAccessException and only 121 FSEvents
+      rows were reachable. **Mechanism proven, magnitude (5,312) still pending an ELEVATED sweep.**
+    - Ceiling disclosed in the footprint: FSEvents is historical, `File.Exists` answers about NOW, so
+      a since-DELETED output folder is not recognised and its rows are kept. Fails toward KEEP.
+    - Tests: `FsEventsOwnOutputTests` (9), including a non-vacuity test pinning that the RAW
+      volume-relative path does NOT resolve — if that ever goes true, the composition was removed.
+  - [x] **M2-2 — BUILT 2026-09-22. `mac-office-solution-packages` in `noise-rules.json`, no new code.**
+    `**/Group Containers/UBF8T346G9.Office/SolutionPackages/**`. 4,588 rows, identical on both sweeps.
+    Scoped to `SolutionPackages`, NOT the Office container — Office AutoRecovery under a group
+    container IS a user document. Probe before shipping: AutoRecovery 0 · OfficeFileCache 0 ·
+    Recent/Drafts/User Content 0 · all 91 document-extension rows are vendor LICENSE/robots/build
+    .txt inside `PackageResources`. The other 10 Office rows stay visible (§2b — too few to rule on).
+    - [ ] NOT YET HOST-VERIFIED — needs the elevated sweep.
   - [!] **M2-3 — Browser (13,983 rows, 32%) — DECLINED, measured, not a gap.** Consistent with
     `ANALYSIS-WINDOWS-NOISE-R3.md` §3 (§1 names browser data as KEEP) and confirmed on its own macOS
     evidence: top hosts are a person's browsing (google 2,618, youtube 1,778, github 156, amazon 106,

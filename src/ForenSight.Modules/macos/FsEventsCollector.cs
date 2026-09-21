@@ -556,11 +556,69 @@ internal static class FsEventsCollector
 
         var sweepRoots = ResolveSweepRoots(moduleId, context);
         var facts = new List<Fact>(accumulators.Count);
+        var ownOutputRows = 0;
+        var ownOutputRecords = 0;
         foreach (var (key, acc) in accumulators)
+        {
+            if (IsOwnReportOutputRow(key.Volume, key.Path))
+            {
+                ownOutputRows++;
+                ownOutputRecords += acc.RecordCount;
+                continue;
+            }
             facts.Add(ToAggregatedFact(moduleId, key.Volume, key.Path, acc, sweepRoots));
+        }
+
+        if (ownOutputRows > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: {ownOutputRows:N0} aggregated row(s) covering {ownOutputRecords:N0} raw record(s) were " +
+                "excluded as THIS TOOL'S OWN REPORT OUTPUT — a directory holding both 'facts.json' and " +
+                "'report.html', i.e. a folder a previous ForenSight run wrote. A previous run's output is not " +
+                "evidence about the target. Measured on the 2026-09-22 whole-disk sweep this was 5,312 rows, " +
+                "34.6% of the entire artifact. TWO LIMITS, both of which fail toward KEEPING a row: the test " +
+                "asks the filesystem as it is NOW, so an output folder since DELETED is not recognised and its " +
+                "rows are still reported; and a directory is only matched when BOTH marker files are present.");
 
         context.Progress.ReportItems(facts.Count);
         return Task.FromResult<IReadOnlyList<Fact>>(facts);
+    }
+
+    /// <summary>
+    /// True when an aggregated <c>(volume, path)</c> row describes a file inside a folder a previous
+    /// ForenSight run wrote its report into — <see cref="SystemPathExclusions.IsOwnReportOutput"/>'s
+    /// 'facts.json' + 'report.html' marker pair. The tool reading its own output back is not evidence
+    /// about the target, and that reasoning is already this codebase's (the shared helper's own
+    /// comment records a 5.2 GB carve output contributing 743 files on an earlier host).
+    ///
+    /// WHY THIS IS HERE AND NOT SIMPLY REUSED. The shared helper takes an ABSOLUTE path and asks the
+    /// filesystem. An FSEvents path is stored VOLUME-RELATIVE ('Users/x/…', no leading slash — a
+    /// property of the on-disk format), so handing it over unchanged resolves against the process
+    /// working directory rather than the volume, and the check silently never fires. That is exactly
+    /// how this went unnoticed: the helper had been WRITTEN, this collector even names it in a
+    /// comment, and it had never been called here. Measured on the whole-disk sweep of 2026-09-22 it
+    /// was worth 5,312 rows — 34.6% of the entire FSEvents artifact.
+    ///
+    /// CEILING, disclosed rather than hidden: FSEvents is a HISTORICAL log and File.Exists answers
+    /// about the filesystem as it is NOW, so an output folder that has since been deleted is not
+    /// recognised and its rows are kept. That direction is the safe one — the failure mode is
+    /// reporting too much, never silently dropping evidence.
+    ///
+    /// The composed path is checked per DISTINCT (volume, path) rather than per raw record, so a
+    /// run with 267,722 records makes at most one test per aggregated row, and the shared helper
+    /// memoises per directory on top of that.
+    /// </summary>
+    internal static bool IsOwnReportOutputRow(string volume, string relativePath)
+    {
+        if (string.IsNullOrEmpty(relativePath))
+            return false;
+        try
+        {
+            return SystemPathExclusions.IsOwnReportOutput(Path.Combine(volume, relativePath));
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return false; // an unusable path is kept, never dropped on an error
+        }
     }
 
     /// <summary>The current user's (or, elevated, every resolved user's) high-value document roots

@@ -997,6 +997,12 @@
       "sub": "macOS FSEvents",
       "glob": "**/Preferences/Ableton/**",
       "reason": "docs/MODULE-INTELLIGENCE-PASS.md Phase 3 round two: Ableton Live's own installed resource tree (factory packs, presets, samples, and the _autoupdates staging directory) — vendor-shipped content the application ships and rewrites on every update, never something a person authored here directly. Measured at 18,572 rows on a real elevated macOS sweep, the largest remaining Application Support bucket after the app-bundle-interior hard-exclude. Same vendor-noise judgement already made for GForce, iZotope, MeldaProduction, Line 6 and Avid. False-positive-checked against the same sweep: zero overlap with Desktop, Documents, Downloads, Pictures, Movies or Music."
+    },
+    {
+      "id": "mac-office-solution-packages",
+      "os": "MacOS",
+      "glob": "**/Group Containers/UBF8T346G9.Office/SolutionPackages/**",
+      "reason": "docs/ANALYSIS-MACOS-NOISE-M2.md M2-2: Microsoft Office's own web-addin payload, downloaded and cached under the user's group container — PackageResources/OfflineFiles/*.js, fluidhost/static/js/*.chunk.js and their LICENSE.txt. CLAUDE.md §1a names the class verbatim (application auto-update writing under a user profile); it is the macOS face of W-VENDORROOT. Measured 4,588 rows on the 2026-09-22 whole-disk sweep, 29.9% of the entire FSEvents artifact, IDENTICAL on the two sweeps 24h apart. SCOPED TO SolutionPackages DELIBERATELY, not to the Office container: Office AutoRecovery under a group container IS a user document. Probed before shipping — AutoRecovery 0, OfficeFileCache 0, Recent/Drafts/User Content 0, and all 91 document-extension rows are vendor LICENSE/robots/build .txt inside PackageResources. The other 10 Office rows (lck* locks, PropertyStore, MicrosoftRegistrationDB) are left visible — too few to earn a rule (§2b)."
     }
   ]
 }
