@@ -197,6 +197,10 @@ export const FILTER_FIELD_LABELS = {
   checksumValid: "checksum validated",
   sourceModuleId: "Source Module",
 };
+/** Order the capped facet bar offers high-value fields in, most useful cut first. Anything not
+ * listed keeps its field-declaration order behind those that are. */
+const FILTER_FIELD_PRIORITY = ["extraction_method", "source_root", "entity_hits", "content_class", "format"];
+
 const HIGH_VALUE_FIELD_MAX_DISTINCT = 24;
 
 // A facet with more distinct values than this is offered as its TOP N BY COUNT rather than dropped.
@@ -214,15 +218,25 @@ const TOP_VALUE_CHIPS = 15;
 export function collectColumns(facts) {
   const columns = [];
   const seen = new Set();
+  const hasValue = new Set();
   for (const fact of facts) {
-    for (const key of Object.keys(fact.Fields ?? {})) {
+    for (const [key, value] of Object.entries(fact.Fields ?? {})) {
       if (!seen.has(key)) {
         seen.add(key);
         columns.push(key);
       }
+      if (value != null && value !== "") hasValue.add(key);
     }
   }
-  return columns;
+  // CLAUDE.md §4C: "Suppress columns that are predominantly empty/NULL/N-A." A column that is empty
+  // on EVERY row of a view answers none of the five triage questions and costs horizontal space the
+  // columns that do answer them need. Measured on the W11 real-host sweep: Document Content carried
+  // `sha256`, `hex_preview`, `container_path`, `container_depth`, `page_count` and `ocr_confidence`
+  // as columns that were null on every single row of some views.
+  // ENTIRELY-empty only, deliberately, not "mostly": a hash or a timestamp present on one row in a
+  // thousand is exactly the row an examiner is looking for, and §4C's own carve-out for chain of
+  // custody means a populated hash column is never dropped.
+  return columns.filter((c) => hasValue.has(c));
 }
 
 /** Every non-sensitive, low-cardinality field on `facts` that's a genuine
@@ -298,9 +312,20 @@ export function qualifyingCategoricalFields(facts, max = Infinity) {
   // Named high-value fields are offered first, ahead of whatever generically qualifies, so a scan
   // whose facts happen to carry some other low-cardinality column cannot crowd out the field the
   // investigator came to filter by.
-  const ordered = [...collectColumns(facts)].sort(
-    (a, b) => (HIGH_VALUE_FILTER_FIELDS.has(b) ? 1 : 0) - (HIGH_VALUE_FILTER_FIELDS.has(a) ? 1 : 0),
-  );
+  const ordered = [...collectColumns(facts)].sort((a, b) => {
+    const rank = (k) => (HIGH_VALUE_FILTER_FIELDS.has(k) ? 1 : 0);
+    if (rank(a) !== rank(b)) return rank(b) - rank(a);
+    // Within the high-value set, an explicit order rather than the order the collector happens to
+    // declare its fields in. The facet bar is capped, so field-declaration order silently decided
+    // which cuts an investigator got: on Document Content, `format` is declared before
+    // `extraction_method` and took the slot, leaving no way to separate OCR'd images from text
+    // parsed straight out of a document. HOW the text was obtained is the more useful cut, and it is
+    // the one an operator asked for by name.
+    const pa = FILTER_FIELD_PRIORITY.indexOf(a);
+    const pb = FILTER_FIELD_PRIORITY.indexOf(b);
+    if (pa !== pb) return (pa < 0 ? Infinity : pa) - (pb < 0 ? Infinity : pb);
+    return 0;
+  });
   for (const col of ordered) {
     if (out.length >= max) break;
     if (CREDENTIAL_KEY_PATTERN.test(col)) continue;

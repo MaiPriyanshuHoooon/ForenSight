@@ -20,6 +20,24 @@
 /** Explicit headers where prettifying the key is not good enough. */
 const FIELD_LABELS = {
   is_directory: "Item Type",
+  // §4A: raw field names never ship as headers. These two are also easy to read as duplicates —
+  // they are not. One hashes the FILE on disk, the other the text/bytes this tool extracted out of
+  // it, and an examiner needs to know which is which before quoting either in a report.
+  sha256: "Extracted Content SHA-256",
+  source_doc_sha256: "Source File SHA-256",
+  md5: "MD5",
+  extraction_method: "How Text Was Obtained",
+  ocr_confidence: "OCR Confidence %",
+  content_class: "Content Type",
+  content_class_reason: "Why Classified",
+  entity_hits: "Entities Found",
+  source_root: "Source Folder",
+  text_content: "Extracted Text",
+  hex_preview: "Hex Preview",
+  container_path: "Found Inside",
+  container_depth: "Nesting Depth",
+  page_count: "Pages",
+  extraction_error: "Extraction Problem",
   file_name: "File Name",
   path: "File Path",
   size_bytes: "File Size",

@@ -42,6 +42,15 @@ internal static class ProcessRunner
             FileName = fileName,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            // UTF-8, explicitly, because the DEFAULT here is the console's active code page and on
+            // Windows that is an OEM one (437/850). Every sidecar this runs emits UTF-8 — tesseract's
+            // transcription, yara-x's NDJSON — so the default silently reinterpreted their bytes.
+            // MEASURED on the W11 real-host sweep: OCR was configured 'eng+hin' and every non-ASCII
+            // character came back mojibake — a real row read "5ΓÇ£ αÑ»αÑ¼" where ΓÇÿ is U+2018 and the
+            // αÑ.. runs are Devanagari. The Hindi transcription we shipped could not survive being
+            // read. This corrupts evidence silently, which is why it is pinned by a test.
+            StandardOutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+            StandardErrorEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
             UseShellExecute = false,
             CreateNoWindow = true,
             // Pin CWD when the caller needs the child's relative-path writes confined off-target

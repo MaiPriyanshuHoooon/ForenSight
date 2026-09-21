@@ -155,6 +155,15 @@ public sealed class ContentExtractionModule : ICollectorModule
             // hours says nothing about whether it is moving.
             var extracted = 0;
             var facts = new ConcurrentBag<Fact>();
+            // THE FILTERS RUN BEFORE ANYTHING IS PUBLISHED, and that ordering is the whole point.
+            // ScanRunner de-duplicates published facts by REFERENCE; a stamped or dropped fact is a
+            // different instance, so filtering after publication left the unstamped original in the
+            // store and only ever removed the copy. Measured on the W11 real-host sweep: W-VENDORROOT
+            // stamped 5,454 Document Content records and 1,019 vendor-root rows shipped regardless,
+            // 286 paths appearing TWICE — once stamped, once not. Both rules were inert in practice.
+            // Resolved once here, applied per file below, disclosed once after the walk.
+            var textless = new TextlessFilter();
+            var windowsRules = DocumentContentWindowsRules.CreateIfWindows(context, Id, cancellationToken);
             await Parallel.ForEachAsync(candidates,
                 // One core left free, deliberately. This module runs IN-PROCESS with the GUI, and it
                 // is the only collector that also spawns a child process per image (tesseract, via
@@ -183,7 +192,11 @@ public sealed class ContentExtractionModule : ICollectorModule
                         // Rewritten BEFORE publishing, never after: ScanRunner de-duplicates published
                         // facts by reference, so publishing the original and later returning a rewritten
                         // copy would store both.
-                        var stamped = fileFacts.Select(f => WithSourceRoot(f, sweepRoots)).ToList();
+                        var stamped = fileFacts
+                            .Select(f => WithSourceRoot(f, sweepRoots))
+                            .Where(textless.Keep)
+                            .Select(f => windowsRules is null ? f : windowsRules.Classify(f))
+                            .ToList();
                         foreach (var fact in stamped)
                             facts.Add(fact);
                         if (stamped.Count > 0)
@@ -215,12 +228,21 @@ public sealed class ContentExtractionModule : ICollectorModule
                     }
                 });
 
-            var kept = DropTextlessFacts(facts, context, Id);
+            // Both filters already ran, per file, before publication. All that is left is the
+            // aggregate disclosure and the summary rows the textless filter stands up in place of
+            // the per-file rows it withheld. Those rows are NEW and have never been published, so
+            // returning them here stores exactly one copy of each.
+            var kept = facts.ToList();
+            var summaries = textless.Finish(context, Id);
+            if (summaries.Count > 0)
+            {
+                kept.AddRange(summaries);
+                context.PublishFacts(summaries);
+            }
             // W-VENDORROOT/W-INSTALLROOT (docs/ANALYSIS-WINDOWS-NOISE-R2.md §2.3): this walk's own
             // "path" is an absolute OS path, not the volume-relative form the timeline/journal
             // collectors use, so both are re-applied here rather than assumed already covered.
-            if (context.HostOs == HostOs.Windows && OperatingSystem.IsWindows())
-                kept = DocumentContentWindowsRules.Apply(kept, context, Id, cancellationToken);
+            windowsRules?.Disclose(context, Id);
             return kept;
         }
         finally
@@ -315,27 +337,39 @@ public sealed class ContentExtractionModule : ICollectorModule
     /// </summary>
     internal static List<Fact> DropTextlessFacts(IEnumerable<Fact> facts, CollectionContext context, string moduleId)
     {
-        var kept = new List<Fact>();
-        var droppedByFormat = new Dictionary<string, int>(StringComparer.Ordinal);
-        // D-OCRFAIL: "not provisioned" is a SIDECAR-WIDE condition, not a per-file one — every
-        // image/PDF on a run with no tesseract fails with the identical sentence, so one row (and
-        // one footprint line) per file just repeats it thousands of times. Bucketed by source_root
-        // instead; every OTHER coverage gap (cap/timeout/encrypted/corrupt/incompatible) is still
-        // kept per file below, because those genuinely differ file to file.
-        var notProvisionedByRoot = new Dictionary<string, int>(StringComparer.Ordinal);
-        string? notProvisionedError = null;
+        var filter = new TextlessFilter();
+        var kept = facts.Where(filter.Keep).ToList();
+        kept.AddRange(filter.Finish(context, moduleId));
+        return kept;
+    }
 
-        foreach (var fact in facts)
+    /// <summary>The textless decision, per fact, with its aggregate tallies held across the walk.
+    /// Per-fact rather than per-batch because this has to run BEFORE a fact is published — see
+    /// <see cref="DocumentContentWindowsRules.CreateIfWindows"/> for why publishing first was a
+    /// defect. Thread-safe: the content walk calls <see cref="Keep"/> from a parallel loop.</summary>
+    internal sealed class TextlessFilter
+    {
+        private readonly object _gate = new();
+        private readonly Dictionary<string, int> _droppedByFormat = new(StringComparer.Ordinal);
+        // Same drop, bucketed by the USER document root it came from — see EmitUserRootSummaries.
+        private readonly Dictionary<(string Root, string Format), int> _droppedByUserRoot = new();
+        private readonly Dictionary<string, int> _notProvisionedByRoot = new(StringComparer.Ordinal);
+        private string? _notProvisionedError;
+
+        public bool Keep(Fact fact)
         {
             var hasText = fact.Fields.TryGetValue("text_content", out var text) && !string.IsNullOrWhiteSpace(text);
             var hasFailure = fact.Fields.TryGetValue("extraction_error", out var error) && !string.IsNullOrWhiteSpace(error);
 
             if (hasFailure && IsOcrNotProvisioned(error!))
             {
-                notProvisionedError ??= error;
                 var root = fact.Fields.TryGetValue("source_root", out var r) && !string.IsNullOrWhiteSpace(r) ? r! : "(unresolved)";
-                notProvisionedByRoot[root] = notProvisionedByRoot.GetValueOrDefault(root) + 1;
-                continue;
+                lock (_gate)
+                {
+                    _notProvisionedError ??= error;
+                    _notProvisionedByRoot[root] = _notProvisionedByRoot.GetValueOrDefault(root) + 1;
+                }
+                return false;
             }
 
             // A binary/ciphertext body carries no text BY DESIGN — ContentSanitizer replaced it with
@@ -343,17 +377,83 @@ public sealed class ContentExtractionModule : ICollectorModule
             // finding in its own right (the `passphrase.json` that started this was a key blob), so
             // it must survive the textless drop the same way a coverage gap does.
             var hasBinaryBody = fact.Fields.TryGetValue("content_class", out var cls) && !string.IsNullOrWhiteSpace(cls);
-
             if (hasText || hasBinaryBody || (hasFailure && IsCoverageGap(error!)))
-            {
-                kept.Add(fact);
-                continue;
-            }
+                return true;
 
             var format = fact.Fields.TryGetValue("format", out var f) && !string.IsNullOrWhiteSpace(f) ? f! : "unknown";
-            droppedByFormat[format] = droppedByFormat.GetValueOrDefault(format) + 1;
+            var dropRoot = fact.Fields.TryGetValue("source_root", out var sr) && !string.IsNullOrWhiteSpace(sr) ? sr! : "(unresolved)";
+            lock (_gate)
+            {
+                _droppedByFormat[format] = _droppedByFormat.GetValueOrDefault(format) + 1;
+                if (IsUserDocumentRoot(dropRoot))
+                    _droppedByUserRoot[(dropRoot, format)] = _droppedByUserRoot.GetValueOrDefault((dropRoot, format)) + 1;
+            }
+            return false;
         }
 
+        public List<Fact> Finish(CollectionContext context, string moduleId)
+        {
+            var kept = EmitSummaries(context, moduleId, _droppedByFormat, _notProvisionedByRoot, _notProvisionedError);
+            kept.AddRange(EmitUserRootSummaries(context, moduleId, _droppedByUserRoot));
+            return kept;
+        }
+    }
+
+    /// <summary>A source_root that is one of the user's own document folders, rather than the
+    /// catch-all bucket for everything else on the volume.</summary>
+    private static bool IsUserDocumentRoot(string root) =>
+        !string.Equals(root, "(other)", StringComparison.Ordinal)
+        && !string.Equals(root, "(unresolved)", StringComparison.Ordinal);
+
+    /// <summary>A file the user put in Pictures, Desktop or Downloads that was opened and yielded no
+    /// readable text is dropped as textless — correctly, since Document Content reports CONTENT and a
+    /// photo of a person has none. But dropping ~1,300 of the operator's own photos into a single
+    /// footprint line made the exhibit look as though the image sweep had not run.
+    ///
+    /// MEASURED on the W11 real-host sweep: tesseract ran on 7,586 images — 988 in Pictures, 357 on
+    /// Desktop, 82 in Downloads — and 91 OCR rows reached the report. The work was done and the
+    /// result was invisible.
+    ///
+    /// So the count is reported as a ROW per (user root, format), not per file: §2c aggregation, a
+    /// handful of rows instead of thousands, and the same shape the OCR-not-provisioned bucket above
+    /// already uses. The files themselves remain fully reported by the file-metadata artifacts, which
+    /// is where a file that has no content belongs.</summary>
+    private static List<Fact> EmitUserRootSummaries(
+        CollectionContext context, string moduleId, Dictionary<(string Root, string Format), int> byRoot)
+    {
+        var rows = new List<Fact>();
+        if (byRoot.Count == 0)
+            return rows;
+
+        foreach (var ((root, format), count) in byRoot.OrderByDescending(kv => kv.Value))
+            rows.Add(new Fact(moduleId, "Document Content", FactClassification.SystemContextMetric,
+                new Dictionary<string, string?>
+                {
+                    ["path"] = $"{count:N0} {format} file(s) in this folder were examined and contained no readable text",
+                    ["source_root"] = root,
+                    ["format"] = format,
+                    ["extraction_method"] = "examined-no-text",
+                    ["textless_file_count"] = count.ToString(),
+                }));
+
+        var total = byRoot.Values.Sum();
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Content Extraction: {total:N0} file(s) in the user's OWN document folders were opened " +
+            "successfully and contained no readable text — most often a photograph with no writing in it. " +
+            $"Reported as {rows.Count:N0} summary row(s), one per folder and format, rather than one row per " +
+            "file: the files are individually reported by the file-metadata artifacts, and a thousand " +
+            "empty-bodied rows here would bury the documents that DO carry text. The count is stated so the " +
+            "absence of image rows is never mistaken for the image sweep not having run.");
+        return rows;
+    }
+
+    private static List<Fact> EmitSummaries(
+        CollectionContext context, string moduleId,
+        Dictionary<string, int> droppedByFormat,
+        Dictionary<string, int> notProvisionedByRoot,
+        string? notProvisionedError)
+    {
+        var kept = new List<Fact>();
         foreach (var (root, count) in notProvisionedByRoot)
         {
             kept.Add(new Fact(moduleId, "Document Content", FactClassification.SystemContextMetric,
