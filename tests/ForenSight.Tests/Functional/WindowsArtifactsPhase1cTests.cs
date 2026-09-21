@@ -676,7 +676,9 @@ public sealed class WindowsArtifactsPhase1cTests
     [InlineData((uint)UsnJrnlCollector.UsnReason.DataOverwrite)]
     [InlineData((uint)UsnJrnlCollector.UsnReason.DataExtend)]
     [InlineData((uint)UsnJrnlCollector.UsnReason.DataTruncation)]
-    [InlineData((uint)UsnJrnlCollector.UsnReason.SecurityChange)]
+    // SecurityChange is deliberately NOT in this list any more — see
+    // A_pathless_security_only_operation_is_now_W_usn_acl_territory below for why, and for the
+    // narrower guarantee that replaced it.
     [InlineData((uint)UsnJrnlCollector.UsnReason.StreamChange)]
     [InlineData((uint)UsnJrnlCollector.UsnReason.EncryptionChange)]
     public void Every_pathless_operation_signal_reason_survives_W_pathless_attr(uint reasonBits)
@@ -687,6 +689,34 @@ public sealed class WindowsArtifactsPhase1cTests
 
         Assert.Single(kept);
         Assert.Equal(0, pathlessAttrDropped);
+    }
+
+    /// <summary>SecurityChange used to sit in the Theory above, because §3 of
+    /// docs/ANALYSIS-WINDOWS-NOISE.md listed it among the reasons a pathless operation must never be
+    /// dropped for. W-USN-ACL narrows that, and the narrowing is an ORDERING argument rather than a
+    /// judgement call:
+    ///
+    ///   USN records are appended in USN order and the journal is trimmed from the OLDEST end. So if
+    ///   an ACL stamp on object X is still in the journal, any LATER FileDelete on X is still in the
+    ///   journal too — nothing between them can be selectively removed. "The delete rolled out but
+    ///   the earlier SecurityChange survived" cannot happen within one journal.
+    ///
+    /// W-USN-ACL's third clause checks the whole journal for a delete or rename of that object, so
+    /// every deletion story that exists to be caught IS caught, and what is left is an installer
+    /// stamping permissions. The guarantee W-PATHLESS-ATTR gives is unchanged and still asserted
+    /// here: it does not drop this row. A DIFFERENT, later rule does, and only with all three of its
+    /// clauses satisfied.</summary>
+    [Fact]
+    public void A_pathless_security_only_operation_is_now_W_usn_acl_territory()
+    {
+        var tally = new UsnJrnlCollector.DecisionTally();
+        var (kept, pathlessAttrDropped, _) = UsnJrnlCollector.FilterOperations(
+            new[] { Op(null, UsnJrnlCollector.UsnReason.SecurityChange | UsnJrnlCollector.UsnReason.Close) },
+            filterServicing: true, tally);
+
+        Assert.Equal(0, pathlessAttrDropped);   // W-PATHLESS-ATTR's own promise is intact
+        Assert.Equal(1, tally.AclStampDropped); // the removal is W-USN-ACL's, and counted as such
+        Assert.Empty(kept);
     }
 
     [Theory]
@@ -889,5 +919,92 @@ public sealed class WindowsArtifactsPhase1cTests
         Assert.Equal(3, allKept.Count);
         Assert.Equal(0, offDecisions.VendorRootDropped);
         Assert.Equal(0, offDecisions.AppxPkgDropped);
+    }
+
+    // ================================================================================================
+    // W-USN-ACL (U1) — an installer stamping a security descriptor, measured on the real W11 host
+    // ================================================================================================
+
+    private static UsnJrnlCollector.UsnOperation AclOp(
+        string? path, UsnJrnlCollector.UsnReason reason, ulong fileRef, string fileName = "index.js") =>
+        new(1, 1, fileRef, fileName, path, 0, 0, (uint)reason, 0, 1);
+
+    private const UsnJrnlCollector.UsnReason SecOnly =
+        UsnJrnlCollector.UsnReason.SecurityChange | UsnJrnlCollector.UsnReason.Close;
+
+    /// <summary>The rule itself: pathless, SecurityChange and nothing else, object never deleted.</summary>
+    [Fact]
+    public void W_usn_acl_drops_a_pathless_security_only_operation()
+    {
+        var tally = new UsnJrnlCollector.DecisionTally();
+        var (kept, _, _) = UsnJrnlCollector.FilterOperations(
+            new[] { AclOp(null, SecOnly, fileRef: 10) }, filterServicing: true, tally);
+
+        Assert.Empty(kept);
+        Assert.Equal(1, tally.AclStampDropped);
+    }
+
+    /// <summary>Clause 2. A security change on a file whose path DID resolve stays — a suspect taking
+    /// ownership of a file to reach it is a real act, and pathlessness is the only thing separating
+    /// that from an installer's bulk ACL sweep.</summary>
+    [Fact]
+    public void W_usn_acl_never_touches_a_security_change_that_resolved_a_path()
+    {
+        var tally = new UsnJrnlCollector.DecisionTally();
+        var (kept, _, _) = UsnJrnlCollector.FilterOperations(
+            new[] { AclOp(@"Users\suspect\Documents\ledger.xlsx", SecOnly, fileRef: 11) },
+            filterServicing: true, tally);
+
+        Assert.Single(kept);
+        Assert.Equal(0, tally.AclStampDropped);
+    }
+
+    /// <summary>Clause 1. SecurityChange alongside a data write is not an ACL stamp — the file's
+    /// contents changed, which is an act on the object.</summary>
+    [Fact]
+    public void W_usn_acl_never_touches_a_security_change_that_also_wrote_data()
+    {
+        var tally = new UsnJrnlCollector.DecisionTally();
+        var (kept, _, _) = UsnJrnlCollector.FilterOperations(
+            new[] { AclOp(null, SecOnly | UsnJrnlCollector.UsnReason.DataExtend, fileRef: 12) },
+            filterServicing: true, tally);
+
+        Assert.Single(kept);
+        Assert.Equal(0, tally.AclStampDropped);
+    }
+
+    /// <summary>Clause 3, and the one a measurement forced. 3,136 of the 3,137 addressable
+    /// non-SecurityChange pathless rows on the real host belong to an object the journal records being
+    /// deleted. A rule that judges each row alone would keep "this file was deleted" — spared by
+    /// operator decision — while discarding "this file was created and written at 02:14". So an ACL
+    /// stamp on an object that is deleted ANYWHERE in the journal is kept, even though the row being
+    /// judged satisfies the other two clauses on its own.</summary>
+    [Fact]
+    public void W_usn_acl_spares_an_acl_stamp_on_an_object_that_is_deleted_elsewhere()
+    {
+        var tally = new UsnJrnlCollector.DecisionTally();
+        var (kept, _, _) = UsnJrnlCollector.FilterOperations(
+            new[]
+            {
+                AclOp(null, SecOnly, fileRef: 20, fileName: "evidence.docx"),
+                AclOp(null, UsnJrnlCollector.UsnReason.FileDelete | UsnJrnlCollector.UsnReason.Close,
+                      fileRef: 20, fileName: "evidence.docx"),
+            },
+            filterServicing: true, tally);
+
+        Assert.Equal(2, kept.Count);
+        Assert.Equal(0, tally.AclStampDropped);
+    }
+
+    /// <summary>The opt-out still governs this rule like the other five.</summary>
+    [Fact]
+    public void W_usn_acl_is_a_no_op_under_keep_servicing_artifacts()
+    {
+        var tally = new UsnJrnlCollector.DecisionTally();
+        var (kept, _, _) = UsnJrnlCollector.FilterOperations(
+            new[] { AclOp(null, SecOnly, fileRef: 30) }, filterServicing: false, tally);
+
+        Assert.Single(kept);
+        Assert.Equal(0, tally.AclStampDropped);
     }
 }

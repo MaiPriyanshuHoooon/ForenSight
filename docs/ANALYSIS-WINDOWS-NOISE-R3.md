@@ -364,3 +364,123 @@ clause — the same clause W-FINDING-2 item 1 exists to make non-empty.
 
 **R3-6 is NOT declined and NOT refuted. It is blocked on W-CARVE-BUDGET**, and its measurement must be
 re-taken on a sweep where carving has actually seen the disk.
+
+---
+
+# ROUND FOUR, 2026-09-21 — the class of noise rounds 1–3 were not built to see
+
+## Why there is a round four
+
+The operator asked a direct question: *"is the filtering of system noise majorly done for each
+module, specially the heavy lab ones?"* Measured against the W11 exhibit rather than answered from
+impression, and the answer was **no**.
+
+Rounds 1–3 cut **OS churn** — component store, servicing, Appx, vendor roots. They worked: overall
+136,881 collected → 52,692 shipped, **61.5% removed**. But:
+
+- `File Activity Timeline` + `NTFS $UsnJrnl` were still **71.8% of the shipped exhibit** (37,801 of 52,692).
+- And **76.3% of the 25,741 surviving Timeline rows were still machinery** — just a different class.
+
+| rows | % of Timeline | what it is |
+|---:|---:|---|
+| 9,076 | 35.3% | Nuitka compiler build output — `module.pandas.core.groupby.grouper.obj/.c/.const` |
+| 4,564 | 17.7% | Zoom application state under `AppData\Roaming\Zoom` |
+| 2,873 | 11.2% | OEM vendor — Acer CareCenter DebugLog, OEM Preload, `Recovery\OEM`, Norton |
+| 2,785 | 10.8% | unpacked driver-installer payload — Brother `license.txt` × 30 languages, Realtek `0x0404.ini`… |
+
+**Every one fails CLAUDE.md §1a's own test and sits inside a user directory**, which is precisely why
+a path-shaped round could not see it. If the person had been asleep, would `module.pandas.io.formats
+.style_render.c` exist? Yes — a compiler wrote it. The evidentiary facts are *"the suspect built a
+Python tool"* and *"the suspect downloaded a printer driver"*: **two acts, rendered as 11,861 rows.**
+
+`docs/NOISE-PROGRAMME-PHASES.md` confirms the gap structurally — its section titled **"Phase W —
+Windows (first pass through §1a)"** has `W1` and `W2..W7` unticked. **Windows never had a §1a pass.**
+macOS did, and it removed 85.4%.
+
+## R4 rules — all in `noise-rules.json`, no new code
+
+Data, not constants in a collector (§2a: *"where one shared rule file is easier to reason about"*).
+**MEASURED by replaying the real W11 exhibit through the real `NoiseClassifier`**, not simulated:
+
+| rule | stamped | signal |
+|---|---:|---|
+| `win-build-intermediates` (`**/*.build/**`) | **5,485** | build-system output convention |
+| `win-oem-preload` (`**/OEM/**`) | **3,131** | manufacturer preload tree |
+| `win-zoom-avatar-cache` | **2,761** | hashed avatar cache |
+| `win-nuitka-cache` | **1,890** | compiler cache |
+| `win-embedded-webview` (`**/EBWebView/**`) | **1,692** | Microsoft's fixed WebView2 profile folder name |
+| `win-pycache` (`**/__pycache__/**`) | **176** | PEP 3147, a language convention |
+| `win-panther` | **70** | setup/rollback working area |
+| `win-nortonlifelock-silent` | **30** | preinstalled suite working files |
+| | **15,235** | of which **14,839** are Timeline |
+
+**`File Activity Timeline`: 25,741 → 10,902 (−57.6%).** Every rule non-zero on a real sweep, so the
+release gate holds.
+
+### The trap this round nearly walked into, recorded because it nearly shipped
+
+**A blanket `Zoom` rule would have deleted a chat store.** `AppData\Roaming\Zoom\data` holds 4,564
+rows — but 2,759 are `ConfAvatar\conf_avatar_<md5>_2` and 1,656 are `EBWebView` browser internals,
+while the remaining 149 include **`zoomus.enc.db`** (the chat and contact store CLAUDE.md §1 names
+as KEEP) and **three `@xmpp.zoom.us` account directories** that identify the user's Zoom accounts.
+The rules are scoped to the two machinery subtrees and the chat store is asserted on the keep side
+of `TimelineRound4NoiseTests`.
+
+Same discipline on the build tree: `.build` is matched, **`.dist` is not** — that is the
+distributable the suspect actually produced, and it sits right beside the scratch.
+
+### DECLINED — the unpacked installer payload (2,785 rows)
+
+Not ruled on, and not aggregated either. `W-BULKCREATE` records the operator's explicit call that
+**under a user content root each file's own MACB timestamps ARE the evidence**, so burst collapse is
+barred there. No suppression rule was found that keys on anything better than "this folder looks like
+an unpacked installer", which is a heuristic, not a native signal (§2b). **Recorded as a decision.**
+
+## U1 / `W-USN-ACL` — `$UsnJrnl`, and a wider rule the data refused
+
+The operator observed that `$UsnJrnl` is mostly pathless and asked what the point of the module is
+without paths. Two corrections, both measured:
+
+1. **The pathless rows are not anonymous.** All **10,565** carry a `file_name`, a change type,
+   timestamps and an MFT entry. *"`invoice.xlsx` was deleted at 14:32"* is evidence without a folder.
+2. **The paths cannot be recovered, and this was already tried.** `afae127` (this session) resolves
+   USN parents against deleted directories by incarnation. W18 real-host result: **0** rows gained a
+   path, **1,005** chains refused because the slot now holds a different object. Pushing harder means
+   accepting those refusals — the defect class that once put 387 Windows Update files inside
+   ForenSight's own deployment folder. **Chasing paths here fabricates them.**
+
+Content hashing (W-FINDING-2) does not apply: a USN record is a journal entry, not a file — there is
+no content to hash and the file usually no longer exists.
+
+### The wider rule the measurement killed
+
+The obvious move was to drop every *addressable* pathless row (7,299 of them). **Measured: 3,136 of
+the 3,137 non-`SecurityChange` addressable pathless rows belong to an object the journal records
+being DELETED elsewhere.** Those rows are the earlier chapters of a deletion story whose delete row
+the operator's own spare-deletes decision protects. Dropping them would keep *"file X was deleted"*
+and discard *"file X was created and written at 02:14"*. **DECLINED on measured evidence.**
+
+### What shipped
+
+**`W-USN-ACL`: pathless AND `SecurityChange` is the only reason bit AND the object is never deleted
+or renamed anywhere in the journal → dropped. 4,162 candidates, 663 spared, net 3,499 (29% of the
+artifact).** An installer stamping ACLs in bulk; no human hand-edits permissions on 3,499 files.
+
+**It narrows `docs/ANALYSIS-WINDOWS-NOISE.md` §3**, which listed `SecurityChange` among the reasons a
+pathless row must never be dropped for. The narrowing is an **ordering argument, not a judgement**:
+USN records are appended in USN order and the journal is trimmed from the OLDEST end, so if an ACL
+stamp on X survives, any LATER delete of X survives too — nothing between them can be selectively
+removed. The case §3 protects therefore always presents with its delete record present, and clause 3
+keeps it. Pinned by `A_pathless_security_only_operation_is_now_W_usn_acl_territory`.
+
+## Round four, combined
+
+| | before | after | |
+|---|---:|---:|---|
+| File Activity Timeline | 25,741 | **10,902** | −57.6% |
+| NTFS `$UsnJrnl` | 12,060 | **8,561** | −29.0% |
+| whole exhibit | 52,692 | **~33,958** | −35.6% |
+| the two heavy lab artifacts as a share of the exhibit | 71.8% | **57.3%** | |
+
+**NOT YET HOST-VERIFIED.** Every number above is a replay of the W11 exhibit through the real rules,
+which is stronger than a projection but is not a sweep. The Real-Host Verification Gate still applies.

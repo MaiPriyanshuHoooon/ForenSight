@@ -51,6 +51,54 @@
       "reason": "WinINet content cache, rewritten continuously by any process that fetches over HTTP."
     },
     {
+      "id": "win-build-intermediates",
+      "os": "Windows",
+      "glob": "**/*.build/**",
+      "reason": "Compiler scratch tree. A build system generated every file here from source the user wrote; the user's ACT was running a build, and the evidence of it is the source and the resulting binary, not the intermediates. Measured on a real Windows 11 host: two Nuitka '.build' trees under Downloads held 5,485 of the 25,741 File Activity Timeline rows -- module.pandas.core.groupby.grouper.obj/.c/.const and thousands like them. The sibling '.dist' tree is deliberately NOT matched: that is the distributable the suspect actually produced."
+    },
+    {
+      "id": "win-pycache",
+      "os": "Windows",
+      "glob": "**/__pycache__/**",
+      "reason": "Python bytecode cache (PEP 3147). Written by the interpreter, never authored, and regenerated on demand from the .py files beside it -- which ARE reported. A language convention, not a vendor name."
+    },
+    {
+      "id": "win-nuitka-cache",
+      "os": "Windows",
+      "glob": "**/AppData/Local/Nuitka/**",
+      "reason": "Nuitka compiler cache. 1,837 rows on the measured host. Same reasoning as the .build tree: the compiler's working store, not anything a person opened or saved."
+    },
+    {
+      "id": "win-embedded-webview",
+      "os": "Windows",
+      "glob": "**/EBWebView/**",
+      "reason": "Embedded WebView2 profile store. 'EBWebView' is the fixed folder name Microsoft's WebView2 runtime uses for an application's embedded browser profile, so this is a platform convention rather than a vendor denylist. The contents are browser-engine internals -- Session Storage, LOG, parcel_tracking_db -- belonging to a control the application draws, not to browsing a person did. Measured: 1,656 rows inside Zoom alone. A real browser profile is a different artifact and is reported by the browser module."
+    },
+    {
+      "id": "win-zoom-avatar-cache",
+      "os": "Windows",
+      "glob": "**/Zoom/data/ConfAvatar/**",
+      "reason": "Cached meeting-participant avatar images, named by hash (conf_avatar_<md5>_2). 2,759 rows on the measured host. SCOPED DELIBERATELY TIGHT: the parent 'Zoom/data' folder also holds zoomus.enc.db -- the chat and contact store CLAUDE.md section 1 names as KEEP -- and three '@xmpp.zoom.us' account directories that identify the user's Zoom accounts. All of those are OUTSIDE this rule and are reported in full. A blanket Zoom rule would have removed a chat store."
+    },
+    {
+      "id": "win-oem-preload",
+      "os": "Windows",
+      "glob": "**/OEM/**",
+      "reason": "Manufacturer preload and support tree (Acer CareCenter debug logs, OEM/Preload, Recovery/OEM restore customisation). Shipped by the vendor before the machine reached the user; 2,405 rows on the measured host, of which 2,074 were a single CareCenter DebugLog folder. Nothing here records an act a person performed."
+    },
+    {
+      "id": "win-nortonlifelock-silent",
+      "os": "Windows",
+      "glob": "**/NortonLifeLock/**",
+      "reason": "Preinstalled security-suite working files under Users/Public. Vendor machinery, not user content."
+    },
+    {
+      "id": "win-panther",
+      "os": "Windows",
+      "glob": "**/Windows/Panther/**",
+      "reason": "Windows setup and upgrade-rollback working area (FolderMoveLog, LogRestore). Written by servicing, read by nobody."
+    },
+    {
       "id": "win-explorer-thumbs",
       "os": "Windows",
       "glob": "**/AppData/Local/Microsoft/Windows/Explorer/**",

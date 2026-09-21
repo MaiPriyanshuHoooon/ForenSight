@@ -341,10 +341,26 @@ internal static class UsnJrnlCollector
                 "removing or renaming a file is preserved here even under a name this rule otherwise " +
                 "matches; what is dropped is an update writing its own package members. Adopted 2026-09-21 " +
                 "as an explicit operator decision, over a recorded objection to filtering this artifact on " +
-                "name at all" +
+                "name at all. " +
+                $"W-USN-ACL suppressed {decisions.AclStampDropped:N0} operation(s) that are a security " +
+                "descriptor being stamped and nothing else — SecurityChange with NO create, delete, rename, " +
+                "data-write, stream or reparse bit alongside it, no resolved path, and no deletion or " +
+                "rename of that same object anywhere else in the journal. All three clauses are required. " +
+                "WHY EACH: with only SecurityChange set, nothing about the file is different afterwards but " +
+                "its ACL; with no path, the directory that held it is gone, so it was staging rather than " +
+                "something a person filed somewhere — a PATHED security change is NOT touched, because a " +
+                "suspect taking ownership of a file to reach it is a real act and deserves to stay visible; " +
+                "and the journal-wide delete/rename check stops this rule removing the early chapters of a " +
+                "deletion story whose later rows are deliberately spared. MEASURED on the W11 sweep: 4,162 " +
+                "pathless SecurityChange-only rows, of which 663 belong to an object deleted elsewhere and " +
+                "were KEPT, leaving 3,499 — an installer applying permissions in bulk. The measurement that " +
+                "SHAPED this rule is worth recording too: a wider version, dropping every addressable " +
+                "pathless row, was rejected because 3,136 of the 3,137 non-SecurityChange rows it would " +
+                "have taken belong to objects the journal records being deleted, and removing them would " +
+                "keep 'this file was deleted' while discarding 'this file was created and written'" +
                 (filterServicing
                     ? "."
-                    : " — SKIPPED this run: --keep-servicing-artifacts is set, so all five counts above " +
+                    : " — SKIPPED this run: --keep-servicing-artifacts is set, so all six counts above " +
                       "are 0 by opt-out, not because nothing matched.") +
                 " Re-run with --keep-servicing-artifacts to report them.");
 
@@ -724,7 +740,17 @@ internal static class UsnJrnlCollector
     {
         public int VendorRootDropped;
         public int AppxPkgDropped;
+        public int AclStampDropped;
     }
+
+    /// <summary>W-USN-ACL (U1). The reason bits that mean the object's CONTENT or NAME changed. A
+    /// row carrying none of them, whose only reason is a security-descriptor change, records an ACL
+    /// being stamped — not an act performed on the file's data.</summary>
+    private const uint ContentOrNameReasons = (uint)(
+        UsnReason.FileCreate | UsnReason.FileDelete | UsnReason.RenameOldName | UsnReason.RenameNewName |
+        UsnReason.DataOverwrite | UsnReason.DataExtend | UsnReason.DataTruncation |
+        UsnReason.NamedDataOverwrite | UsnReason.NamedDataExtend | UsnReason.NamedDataTruncation |
+        UsnReason.StreamChange | UsnReason.EncryptionChange | UsnReason.ReparsePointChange);
 
     /// <summary>Applies W-PATHLESS-ATTR, W-NCI, W-VENDORROOT and W-APPXPKG
     /// (docs/ANALYSIS-WINDOWS-NOISE.md §2, docs/ANALYSIS-WINDOWS-NOISE-R2.md) to consolidated
@@ -741,6 +767,18 @@ internal static class UsnJrnlCollector
     {
         if (!filterServicing)
             return (operations, 0, 0);
+
+        // W-USN-ACL (U1) needs to know, for a given object, whether the journal records it being
+        // deleted or renamed ANYWHERE — not just on the row being judged. Measured on the real W11
+        // host: 3,136 of the 3,137 addressable non-SecurityChange pathless rows belong to an object
+        // that IS deleted elsewhere in the journal, so those rows are the earlier chapters of a
+        // deletion the operator's spare-deletes decision protects. Dropping them would keep "file X
+        // was deleted" and discard "file X was created and written at 02:14". One pre-pass, so the
+        // rule can tell an ACL stamp on a doomed object from one on an object nothing ever removed.
+        var everDeletedOrRenamed = new HashSet<ulong>();
+        foreach (var op in operations)
+            if ((op.ReasonMask & DeleteOrRenameReasons) != 0)
+                everDeletedOrRenamed.Add(op.FileReferenceNumber);
 
         var kept = new List<UsnOperation>(operations.Count);
         var pathlessAttrDropped = 0;
@@ -779,6 +817,37 @@ internal static class UsnJrnlCollector
                 {
                     if (decisions is not null)
                         decisions.AppxPkgDropped++;
+                    continue;
+                }
+                // W-USN-ACL (U1, measured 2026-09-21): an installer stamping a security descriptor.
+                // THREE clauses, and each one is load-bearing:
+                //   * SecurityChange is the ONLY reason bit — no content was written, no name
+                //     changed. Nothing about the file itself is different afterwards.
+                //   * no path resolved — the directory that held it is gone, so this is staging, not
+                //     a file sitting somewhere a person put it. A PATHED security change under
+                //     \Users stays visible: a suspect taking ownership of a file to reach it is a
+                //     real act, and pathlessness is what separates that from bulk machinery.
+                //   * the object is never deleted or renamed anywhere in the journal — so this row
+                //     is not one chapter of a deletion story whose other rows are being kept.
+                // Measured on W11: 4,162 pathless SecurityChange-only rows, of which 663 belong to an
+                // object deleted elsewhere and are KEPT. Net 3,499 — 29% of the whole artifact. No
+                // human hand-edits permissions on three and a half thousand files.
+                //
+                // THIS NARROWS docs/ANALYSIS-WINDOWS-NOISE.md §3, which listed SecurityChange among
+                // the reasons a pathless row must never be dropped for. The narrowing rests on an
+                // ordering argument, not a judgement: USN records are appended in USN order and the
+                // journal is trimmed from the OLDEST end, so if an ACL stamp on X survives, any LATER
+                // delete of X survives too — nothing between them can be selectively removed. The
+                // case §3 was protecting ("the only surviving trace of an act on a file since gone")
+                // therefore always presents with its delete record still present, and clause 3 keeps
+                // it. What is left over is bulk permission stamping.
+                if (op.Path is null
+                    && (op.ReasonMask & (uint)UsnReason.SecurityChange) != 0
+                    && (op.ReasonMask & ContentOrNameReasons) == 0
+                    && !everDeletedOrRenamed.Contains(op.FileReferenceNumber))
+                {
+                    if (decisions is not null)
+                        decisions.AclStampDropped++;
                     continue;
                 }
             }

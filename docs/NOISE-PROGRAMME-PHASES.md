@@ -308,6 +308,45 @@ vendor root **1,019 → 93 → 0**; duplicated paths **286 → 0**.
 
 ---
 
+## Phase W — ROUND FOUR, 2026-09-21. The §1a pass Windows never had.
+
+Triggered by the operator's question: *"is the filtering of system noise majorly done for each
+module, specially the heavy lab ones?"* Measured, not asserted. **Answer was no.** Rounds 1–3 cut OS
+churn; what survived was third-party application machinery and build output INSIDE user directories,
+which a path-shaped round cannot see. Full working in `docs/ANALYSIS-WINDOWS-NOISE-R3.md`.
+
+- [x] **R4-1 Timeline rules — `noise-rules.json`, no new code.** Replayed through the real
+  `NoiseClassifier` over the real W11 exhibit: `win-build-intermediates` **5,485**, `win-oem-preload`
+  **3,131**, `win-zoom-avatar-cache` **2,761**, `win-nuitka-cache` **1,890**, `win-embedded-webview`
+  **1,692**, `win-pycache` **176**, `win-panther` **70**, `win-nortonlifelock-silent` **30**.
+  **File Activity Timeline 25,741 → 10,902 (−57.6%).** Every rule non-zero — release gate holds.
+- [x] **U1 / `W-USN-ACL`** — pathless AND `SecurityChange`-only AND never deleted/renamed anywhere in
+  the journal. 4,162 candidates, 663 spared, **net 3,499 (−29% of `$UsnJrnl`)**. Narrows
+  `ANALYSIS-WINDOWS-NOISE.md` §3 on an ORDERING argument (journals trim oldest-first, so a surviving
+  ACL stamp implies any later delete also survives), not a judgement call.
+- [!] **The wider USN rule — DECLINED on measured evidence.** Dropping every addressable pathless row
+  (7,299) was the obvious move. **3,136 of the 3,137 non-SecurityChange ones belong to an object the
+  journal records being deleted**, so they are the earlier chapters of deletions the operator's
+  spare-deletes decision protects. It would keep "file X was deleted" and discard "file X was created
+  and written". Not a gap — a result.
+- [!] **USN path recovery — DECLINED, already measured at ZERO.** `afae127` resolves USN parents
+  against deleted directories; W18 gave **0** paths recovered and **1,005** chains refused. Pushing
+  harder fabricates paths. Content hashing does not apply: a USN record has no content.
+- [!] **Unpacked installer payload (2,785 Timeline rows) — NOT ruled on.** `W-BULKCREATE` records the
+  operator's call that under a user content root each file's own MACB timestamps ARE the evidence, so
+  burst collapse is barred; and no native signal distinguishes "unpacked installer" from a folder of
+  user files. Heuristic-only, so declined per §2b.
+- [x] **The Zoom trap, recorded because it nearly shipped.** A blanket `Zoom` rule would have deleted
+  `zoomus.enc.db` — the chat store §1 names as KEEP — and three `@xmpp.zoom.us` account directories.
+  Rules are scoped to `ConfAvatar` and `EBWebView`; the chat store is asserted on the KEEP side of
+  `TimelineRound4NoiseTests`. Same discipline on `.build` vs `.dist`.
+- [ ] **R4 REAL-HOST VERIFICATION — NOT DONE.** Every number above is a replay of the W11 exhibit
+  through the real rules. Stronger than a projection, still not a sweep. Gate applies.
+
+**Projected combined: exhibit 52,692 → ~33,958 (−35.6%); Timeline+USN share 71.8% → 57.3%.**
+
+---
+
 ## Phase M — macOS  (this host)
 
 - [ ] **M0** Re-sweep; confirm rounds 4–5 held on the real host.
