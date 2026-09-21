@@ -71,8 +71,12 @@ public sealed class WindowsArtifactsModule : ICollectorModule
         using var raw = WindowsRawVolumeReader.TryOpen(Id, context);
 
         RunTier("Prefetch", () => PrefetchCollector.Collect(Id, context, raw, cancellationToken));
-        RunTier("Amcache", () => AmcacheShimcacheCollector.CollectAmcache(Id, context, raw, cancellationToken));
-        RunTier("Shimcache", () => AmcacheShimcacheCollector.CollectShimcache(Id, context, raw, cancellationToken));
+        // R3-2: the signer filter CLAUDE.md §1 requires on both, applied where the tier's facts are
+        // assembled so the rule sees the finished row (signature_status + path together).
+        RunTier("Amcache", () => ExecutionSignerRule.Apply(
+            AmcacheShimcacheCollector.CollectAmcache(Id, context, raw, cancellationToken), context, Id, "Amcache"));
+        RunTier("Shimcache", () => ExecutionSignerRule.Apply(
+            AmcacheShimcacheCollector.CollectShimcache(Id, context, raw, cancellationToken), context, Id, "Shimcache"));
         RunTier("USBSTOR/MountedDevices", () => UsbRegistryCollector.Collect(Id, context, raw, cancellationToken));
         RunTier("Run Keys", () => RunKeysCollector.Collect(Id, context, raw, cancellationToken));
         RunTier("LNK/JumpLists", () => LnkJumpListCollector.Collect(Id, context, raw, cancellationToken));

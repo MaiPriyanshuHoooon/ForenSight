@@ -1,0 +1,294 @@
+# Windows noise analysis, round THREE — the modules rounds one and two never looked at
+
+**Source:** `C:\ForenSight\out\W11-VERIFY` pulled to this Mac 2026-09-21 — `LAPTOP-VBA4PEFR`,
+Windows 11 x64, elevated, `--lab --content-extraction --encryption-file-triage`, all 10 modules.
+**47,000 facts** (JSON Lines). Every count below was computed with `python3` over that `facts.json`
+by the main session. Nothing here is estimated.
+
+## Why there is a round three
+
+Rounds one and two took `File Activity Timeline` and `NTFS $UsnJrnl` from 124,677 to 67,834 and then
+through the W11 survival gate at **−41.7% overall**. Both rounds reasoned about **those two artifacts**,
+because they were 90% of the exhibit.
+
+**The other eleven sub-artifacts were never reasoned about at all.** The operator found this by reading
+the report, not the numbers: *"in the document text module ... there are many facts which are like
+should have been excluded right like vs code packages?"* They were right, and the cause turned out to
+be a defect rather than a missing rule — see R3-D1.
+
+The rule this round exists to honour is `CLAUDE.md` §2b: **reason per sub-module, do not pattern-match.**
+
+---
+
+## 0. The defect that made round two's Document Content rules inert — FIXED, `913994c`
+
+Before any new rule: `crossplatform.contentextraction` published every fact to the store DURING its
+walk, then filtered afterwards. `ScanRunner` de-duplicates published facts **by reference**, and both
+filters return new instances, so the unstamped original stayed in the store and the noise drop only
+ever removed the copy.
+
+| | measured on W11 |
+|---|---:|
+| `W-VENDORROOT` stamped | 5,454 |
+| vendor-root rows that shipped anyway | **1,019** |
+| paths appearing TWICE (once stamped, once not) | **286** (100% of all duplicated paths) |
+| share of the whole artifact under `Program Files`/`ProgramData` | **72%** |
+
+Same mechanism as the already-known `L-CARVE-DUP` and `L-FINDING-4`. Fixed by filtering per file
+BEFORE publication; pinned by a test asserting every published fact is reference-identical to one the
+module returns, verified non-vacuous by mutation.
+
+**No new Document Content rule is proposed this round. The rules that exist were never allowed to
+run.** Measure them working first — that is what the W14 sweep is for.
+
+---
+
+## 1. `Interactive Sessions` (796) — every one of §1b, §2c, §4A and §4B fails on one artifact
+
+R2 approved D-RDP as *"784 LOCAL console rows → 'Interactive Sessions', actor from EventXML, §2c
+episodes → 204"*. **The relabel landed. The actor extraction and the episode merge did not.**
+
+Measured composition — 796 rows are **four sub-records of the same sessions**:
+
+| event | meaning | rows |
+|---|---|---:|
+| 21 | session logon | 207 |
+| 22 | shell start | 207 |
+| 23 | session logoff | 200 |
+| 24 | session disconnect | 182 |
+
+Populated fields on all 796: `record_id, time_created_utc, event_id, provider, channel, computer,`
+`user_sid, process_id, level, task, keywords, raw_xml`. That is the problem in one line:
+
+- **`user_sid` is `S-1-5-18` on ALL 796** — LocalSystem, the **writer** of the record. §1b names this
+  exact trap: *a filtering signal must describe the OBJECT or the ACTOR, never the WRITER.* Here it is
+  not even a filter, it is the only identity column the artifact has, and it names the wrong party on
+  every row.
+- **The real actor is sitting unparsed inside `raw_xml`**: `<User>LAPTOP-VBA4PEFR\Manisha Malik</User>`,
+  `<SessionID>12</SessionID>`, `<Address>LOCAL</Address>`. Distinct parsed `session_id` values across
+  the artifact: **1** (i.e. the field does not exist).
+- **`raw_xml` ships in full on every row** — §4B is "intelligence over raw dumps", and this is the dump.
+- §4C asks every column to answer *Who did it? When? Where is the evidence?* This artifact currently
+  answers **none** of them, while holding the answers in a string.
+
+### R3-1 — proposal
+
+1. **Parse `EventXML`**: emit `user_account`, `session_id`, `address` (and label `LOCAL` plainly as a
+   console session, which is what R2 established these are — not RDP).
+2. **§2c merge into episodes** keyed on `(SessionID, User)`, ordered by time: logon → shell start →
+   disconnect → logoff becomes ONE row carrying `first/last_activity_utc`, a `session_state` string
+   the way the Linux sudo merge already does, and `record_count`.
+3. Keep every original `raw_xml` on the merged row so 100% of the evidentiary record survives (§2c).
+4. Drop `keywords`, `task`, `level`, `provider`, `channel`, `computer` from the table — constant or
+   near-constant across every row (§4C).
+
+**Projected: 796 → ~207 rows**, each naming a real person, a real session and a real time range.
+**This is aggregation, not suppression — nothing is removed.**
+
+**What must survive, named:** all 207 logons and all 200 logoffs, every distinct `SessionID`, and the
+full `raw_xml` of all 796 source records.
+
+---
+
+## 2. `Amcache` (1,397) and `Shimcache` (668) — the signer field exists and is unused
+
+`CLAUDE.md` §1 requires these be *"filtered to non-standard/user binaries"*. R2 approved building the
+Authenticode fields as a measurement prerequisite with no filter. **They are built and populated** —
+this is the measurement R2 asked for.
+
+| | Amcache | Shimcache |
+|---|---:|---:|
+| `Trusted` | 836 | 92 |
+| `Unsigned` | 373 | 10 |
+| `Untrusted` | 18 | 7 |
+| `Unreadable` | 126 | 264 |
+| (absent) | 44 | 295 |
+| under `Program Files`/`(x86)`/`ProgramData` | 1,233 | ~220 |
+| under `Users` | 106 | 84 |
+
+### R3-2 — proposal
+
+**Drop only where BOTH hold: `signature_status == Trusted` AND the path is under a vendor payload
+root.** Never on either alone.
+
+The signer describes the OBJECT (§1b-legal). The path alone must not decide it, because R2 settled that
+for artifacts of EXECUTION *"real, launchable software is kept visible"* — a suspect running a stock
+signed binary from Program Files is still execution evidence only if something else marks it, and a
+**Trusted** signature is what says "this is the vendor's own unmodified binary".
+
+| | rows | dropped | kept |
+|---|---:|---:|---:|
+| Amcache | 1,397 | **751** | 646 |
+| Shimcache | 668 | **64** | 604 |
+
+**What must survive, named and counted:** every `Unsigned` (383) and `Untrusted` (25) row **wherever it
+sits**; every `Unreadable` row (390) — an unreadable signature is a reason to look, not to hide; all
+190 rows under `Users`; every row with no path at all.
+
+Shimcache's 295 rows with no signer are the MSIX/packaged-application descriptors R2 documented — they
+carry no file on disk, so the rule cannot reach them and they are kept.
+
+---
+
+## 3. `Browsing History` (2,334) and `Cookies (Metadata)` (1,919) — NO RULE, and that is the finding
+
+Measured populated fields:
+
+- History: `browser, profile, url, visit_count, visit_time_utc, is_default_browser` on all 2,334;
+  `title` on 1,530; 271 rows already §2c-grouped (`url_count`, `other_urls`).
+- Cookies: `browser, profile, host, name, path, created_utc, secure, http_only` on all 1,919.
+
+**Browsing history IS the artifact §1 calls high-priority user activity** — *"browser profile data
+(history, cookies, downloads, stored credentials)"* is named verbatim as KEEP. A URL a person visited
+is direct user interaction under §1a's own test: if the person had been asleep, the row would not exist.
+
+**DECLINED, recorded as a result, not a gap:** no noise rule on either. The one candidate considered and
+rejected was suppressing cookies by `host` against a tracker list — that is a hand-built denylist that
+rots (§2b prefers a native signal), and a tracking cookie still proves the site was visited.
+
+`is_default_browser` is constant-per-browser and is a §4C column-pruning candidate, nothing more.
+
+---
+
+## 4. `Process Snapshot` (203) — clean, no rule
+
+Fields: `pid, ppid, image, is_path_verified, ceiling, process_lineage, execution_sources, parent_process`.
+Already carries lineage and a path-verification flag, already de-doubled (L-FINDING-4 fix confirmed on
+the real host: 203 rows, 203 pids). The Linux kernel-thread rule has no Windows equivalent worth
+building at this count. **No rule. Say so and move on (§2b).**
+
+---
+
+## 5. `Log Integrity` (227) and `Event Record` (28) — no rule
+
+`Log Integrity` is the negative-space evidence the survival gate exists to protect (gaps, clears,
+rollovers). `Event Record` is already the residual bucket after the typed sub-artifacts took their
+share. Neither is noise.
+
+---
+
+## Summary of round three
+
+| Proposal | Artifact | Mechanism | Rows |
+|---|---|---|---|
+| **R3-D1** | Document Content | DEFECT, fixed `913994c` | 72% vendor payload → measure on W14 |
+| **R3-1** | Interactive Sessions | §2c aggregate + §4A/§4B decode | 796 → ~207, nothing removed |
+| **R3-2** | Amcache + Shimcache | signer AND vendor root | −815 of 2,065 |
+| **R3-3** | Browsing History, Cookies | **DECLINED** — §1 names these as KEEP | 0 |
+| **R3-4** | Process Snapshot, Log Integrity, Event Record | **clean, no rule** | 0 |
+
+Total proposed removal: **815 rows**, plus 589 rows of aggregation that removes nothing.
+Round three is deliberately small in suppression and large in **intelligence** — which is what §4 asks
+for, and what the two big artifacts got in rounds one and two and these never did.
+
+---
+
+## 6. Operator questions, 2026-09-21 — carving vs. deleted files
+
+Raised while reading the W11 exhibit. Both are recorded because the answer to each is a decision,
+not a clarification.
+
+### 6.1 "If carving recovers deleted files, why is the name not in the deleted-files module?"
+
+**Because a filename is not in the file.** A name is `$FILE_NAME` metadata in the `$MFT`; a carved
+object is a run of bytes matched by signature. A JPEG contains no record of what it was called, so
+there is nothing to recover — which is why carved objects are named by byte offset
+(`101038_SQLite_database.sqlite`). Carving is also filesystem-blind: it cannot tell a live file from a
+deleted one, so a carved hit could not be filed as "deleted" even if it had a name. On W11 the carve
+ran the FULL surface, so an unknown share of the 281 objects are live files.
+
+**Permanently deleted files ARE already reported**, and that is what `NTFS $MFT (Deleted)` (856 rows on
+W11) is: a shift-deleted or bin-emptied file keeps its `$MFT` record, with name, path, timestamps and
+size, until that record is REUSED. Only after reuse is the name gone from the volume entirely.
+
+Two things follow, and both are worth building:
+
+- [!] **R3-5 — DECLINED by the operator, 2026-09-21. USER-DELETED-ONLY stays the default.** The
+  proposal was to sweep with `--include-system-deletions`, or to reconsider the default, since the
+  module suppresses records under `\Windows`, `\Program Files`, `\Program Files (x86)`, `\ProgramData`
+  and `\System Volume Information`. **The operator considered it and kept the default as it stands.**
+  Recorded as a decision, not a gap: the flag remains available per-run for the case where a system-tree
+  deletion matters, and the footprint already states the trade in terms (*"a payload an intruder staged
+  and deleted inside a system tree is NOT reported in this mode"*). Do not re-propose without new
+  evidence.
+- [x] **R3-6 — APPROVED by the operator 2026-09-21. Correlate carved offsets against deleted `$MFT` cluster runs.** A deleted record whose
+  data runs cover the offset an object was carved from NAMES that object. This is the one route by
+  which a carved body can regain a filename, and it is the natural extension of W-FINDING-2 item 1
+  (hash the addressable deleted content): the same cluster-run read serves both. **The trap is the one
+  this repo already documented twice** — a reused record names a different object, so the match must
+  be corroborated (run overlap AND plausible size AND a sequence check), and an uncorroborated match
+  must stay unnamed rather than be guessed at. Measure how many of the 281 carved objects any deleted
+  record actually covers before deciding it earns its complexity.
+
+### 6.2 "Was carving not unallocated free space only?"
+
+**No — full surface, deliberately, and the flag is a no-op on NTFS today.** The W11 footprint states
+it verbatim: *"SCOPE: full surface (allocation-aware free-space-only prioritisation is available via
+`--carve-free-space-only`)."*
+
+`docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md` is **NOT STARTED**, and it explicitly REJECTS making
+free-space-only the default: restricting to free extents never scans **file slack** (the tail of a live
+file's last cluster — allocated by definition, and frequently decisive), volume slack, or
+partially-overwritten allocated regions. `AllocationMap` recognises FAT16/FAT32/exFAT only, so on the
+laptop's NTFS volume the flag fails open to the full surface regardless.
+
+- [ ] **R3-7 — disclose the no-op.** `--carve-free-space-only` currently accepts the flag and silently
+  carves everything on NTFS, ext4 and APFS. The fail-open IS disclosed in the carve scope line, but an
+  operator who passes the flag deserves to be told THEIR FLAG did nothing, in those terms.
+
+
+---
+
+## VERIFIED ON THE REAL HOST — W15, 2026-09-21
+
+Targeted sweep, `--target 'C:\Program Files\Git'`, `crossplatform.contentextraction,windows.artifacts`,
+`--lab --content-extraction`, exit 0. A vendor-heavy subtree was chosen deliberately: it is the exact
+material the operator found in the report, and it verifies in minutes what a full-volume sweep needed
+eleven hours to reach (the W14 full sweep was stopped at 688 of 29,390 content candidates for that
+reason — it is OCR-bound, not blocked).
+
+| | W11 (before) | W15 run 1 | W15 run 2 |
+|---|---:|---:|---:|
+| Document Content rows under a vendor root | **1,019** | 93 | **0** |
+| duplicated (path, container) pairs | **286** | **0** | **0** |
+| `W-VENDORROOT` stamped | 5,454 (inert) | 425 (live) | 425 (live) |
+| Amcache dropped by R3-2 | — | **1,215** | **1,215** |
+
+**Run 1 proved the publish-before-filter fix**: duplicates 286 → 0 and the rule finally bites.
+**Run 2 closed the last 93**, which exposed a second defect worth more than the first.
+
+### D-RESCUE-VENDOR — the §2a rescue was being fed the vendor's own copyright notices
+
+After the publish fix, 93 of the 425 stamped rows still shipped. They were **rescued** — 178 Medium PII
+hits scored against them. Reading the hits rather than the count (the M-FINDING-2 lesson, applied):
+
+```
+entityType   = EMAIL_ADDRESS
+matchedValue = kenw@sybase.com
+path         = C:\Program Files\Git\mingw64\share\antiword\8859-10.txt
+context      = "# Copyright (c) 1999 Unicode, Inc. All Rights reserved."
+```
+
+**Every one was an email address in a COPYRIGHT HEADER** inside software Git ships — the Unicode
+consortium in antiword's ISO-8859 tables, the Vim maintainers in `vim91/doc`. The PII engine was right
+that they are email addresses. They are the vendor's notices, not a suspect's contacts, and they were
+resurrecting precisely the bundled documentation the rule exists to remove.
+
+**Fixed by making a vendor-payload stamp non-rescuable**, on CLAUDE.md §1's own wording: targeted
+PII/regex/YARA hits count *"inside user files and non-system directories"*. A vendor payload root is
+neither, so a hit there is out of scope by definition and cannot save the row describing it.
+
+**The net is NOT weakened where §2a intends it.** A suspect-writable bucket — AppData, temp staging, a
+third-party sandbox — still rescues normally, which is the whole reason those are classified rather
+than hard-excluded. Both halves are pinned:
+`A_scored_finding_does_not_rescue_a_vendor_payload_row` and
+`A_scored_finding_still_rescues_a_suspect_writable_row`.
+
+### Still to verify on a full sweep
+
+- **R3-1** (Interactive Sessions) — the EVTX nested-UserData fix landed after W15 and needs an
+  event-log sweep to confirm `user_account`, `session_id` and the 796 → ~207 episode merge.
+- **R3-2** on Shimcache — Amcache is confirmed at 1,215 dropped; Shimcache's 64 needs a run where the
+  hive is read.
+- The W11 survival gate (JumpList 877 / LNK 617 / ShellBags 381) — W15 shows **882 / 617 / 384**,
+  consistent with eight days of ordinary use and no rule touching them.

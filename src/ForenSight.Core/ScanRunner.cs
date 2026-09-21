@@ -919,8 +919,32 @@ public static class ScanRunner
             if (RescueBar(fact) && fact.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p))
                 scoredPaths.Add(p);
 
+        // D-RESCUE-VENDOR (2026-09-21). The rescue must NOT fire for a row stamped as vendor payload,
+        // and the reason is CLAUDE.md §1's own scope for these findings: "Targeted scanning hits — YARA,
+        // regex and PII hits INSIDE USER FILES AND NON-SYSTEM DIRECTORIES." A vendor payload root is
+        // neither, so a hit there is out of scope by definition and cannot be the thing that saves the
+        // row describing it.
+        //
+        // MEASURED on the W15 real-host run: of 425 Document Content rows stamped under W-VENDORROOT,
+        // 93 survived because 178 Medium PII hits scored against them. Every one of those hits was an
+        // EMAIL ADDRESS IN A COPYRIGHT HEADER inside software Git ships — 'kenw@sybase.com' (Unicode
+        // Inc., 1999) in antiword's ISO-8859 tables, the Vim maintainers in vim91/doc. The engine was
+        // right that those are email addresses. They are the vendor's notices, not a suspect's contacts,
+        // and they were resurrecting the exact bundled documentation the rule exists to remove.
+        //
+        // The net is NOT weakened where it matters. §2a's whole point is that a suspect-writable bucket
+        // — AppData, temp staging, a third-party sandbox — is CLASSIFIED rather than hard-excluded so a
+        // scored hit inside it still surfaces. Those stamps are untouched here. Only a stamp that says
+        // "this sits where the OS puts vendor payload", a location an unprivileged suspect cannot write
+        // to, is made non-rescuable, because a finding there describes the vendor's file.
+        static bool RescuableStamp(Fact f) =>
+            !(f.Fields.TryGetValue("noise_reason", out var reason)
+              && reason is not null
+              && reason.Contains("vendor-pay", StringComparison.OrdinalIgnoreCase));
+
         bool ScoredElsewhere(Fact f) =>
-            f.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p) && scoredPaths.Contains(p);
+            RescuableStamp(f)
+            && f.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p) && scoredPaths.Contains(p);
 
         var kept = new List<Fact>(facts.Count);
         var dropped = new Dictionary<(string Module, string Sub), int>();
@@ -950,7 +974,17 @@ public static class ScanRunner
                 "fire for a collector row (a finding is a separate fact and carries the severity), so a scored " +
                 "artifact's own row was removed along with the rest of its folder. Matching is by path, the only " +
                 "correlator a finding carries; a row with no resolved path cannot be rescued this way and is " +
-                "still governed by its own module's disclosure.");
+                "still governed by its own module's disclosure. TWO LIMITS, both deliberate: a row with no " +
+                "resolved path cannot be rescued (the rescue is path-keyed), and a row stamped as VENDOR " +
+                "PAYLOAD is not rescuable at all. The second is CLAUDE.md §1's own scope for these findings " +
+                "— targeted PII/regex/YARA hits count INSIDE USER FILES AND NON-SYSTEM DIRECTORIES — so a hit " +
+                "in a vendor payload root is out of scope by definition and cannot save the row describing " +
+                "it. Measured cause: on a real host, 178 Medium PII hits on bundled software turned out to be " +
+                "email addresses in COPYRIGHT HEADERS (the Unicode consortium, the Vim maintainers) and were " +
+                "resurrecting the vendor documentation the rule exists to remove. Suspect-writable buckets — " +
+                "AppData, temp staging, third-party sandboxes — are unaffected and still rescue normally, " +
+                "which is the case §2a classifies rather than hard-excludes precisely so a planted artifact " +
+                "surfaces.");
 
         if (dropped.Count == 0)
             return kept;

@@ -704,20 +704,42 @@ internal static class EvtxParser
         Dictionary<int, BinXmlElement> templateCache, Dictionary<string, string?> outMap)
     {
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
-        void Walk(BinXmlElement el)
+        void Walk(BinXmlElement el, IReadOnlyList<ResolvedValue> scope, int depth)
         {
+            if (depth > MaxElementDepth)
+                return;
             foreach (var c in el.Children)
             {
+                // A manifest-based UserData payload arrives as a NESTED BinXML FRAGMENT in a
+                // substitution slot inside <UserData>, not as literal child elements — so a walk that
+                // only follows BinXmlElement children steps straight over it and the record flattens
+                // to NOTHING. The caller already handles this shape one level up, at <Event>; it was
+                // never handled here.
+                //
+                // MEASURED on the W11 real-host sweep: all 796 'Interactive Sessions' rows carried
+                // ZERO data_* fields. Their <User>, <SessionID> and <Address> sat unparsed inside
+                // raw_xml, so the actor never reached user_account (leaving user_sid = S-1-5-18, the
+                // WRITER — the exact §1b trap), the SessionID never reached data_SessionID, and the
+                // §2c episode merge keyed on it could not fire on a single record. Both of those
+                // features were correctly built and were dead code against a real host.
+                if (c is Subst s2 && s2.Index < scope.Count)
+                {
+                    var _unused = RenderValue(data, chunkBase, chunkEnd, scope[s2.Index], templateCache, 0,
+                        out var nestedRoot, out var nestedValues);
+                    if (nestedRoot is not null)
+                        Walk(nestedRoot, nestedValues, depth + 1);
+                    continue;
+                }
                 if (c is not BinXmlElement child)
                     continue;
                 if (child.Children.OfType<BinXmlElement>().Any())
                 {
-                    Walk(child);
+                    Walk(child, scope, depth + 1);
                     continue;
                 }
                 var nameAttr = child.Attributes.FirstOrDefault(a => a.Name == "Name").Value;
                 var key = (nameAttr is not null
-                    ? ResolvePlaceholder(nameAttr, data, chunkBase, chunkEnd, values, templateCache, 0, out _, out _)
+                    ? ResolvePlaceholder(nameAttr, data, chunkBase, chunkEnd, scope, templateCache, 0, out _, out _)
                     : null) ?? child.Name;
                 if (seen.TryGetValue(key, out var n))
                 {
@@ -733,14 +755,14 @@ internal static class EvtxParser
                 {
                     if (gc is Subst or string)
                     {
-                        text = ResolvePlaceholder(gc, data, chunkBase, chunkEnd, values, templateCache, 0, out _, out _);
+                        text = ResolvePlaceholder(gc, data, chunkBase, chunkEnd, scope, templateCache, 0, out _, out _);
                         if (text is not null) break;
                     }
                 }
                 outMap[key] = text;
             }
         }
-        Walk(container);
+        Walk(container, values, 0);
     }
 
     /// <summary>Best-effort, BOUNDED XML text rendering — Lab-tier only (§ Q3). Not a faithful

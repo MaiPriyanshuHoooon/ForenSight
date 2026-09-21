@@ -166,4 +166,47 @@ public sealed class NoiseDropScoredFloorTests
         Assert.Equal(2, facts.Count(f =>
             f.ModuleId == "crossplatform.osmetrics" && f.Fields.GetValueOrDefault("path") == bad));
     }
+
+    /// <summary>D-RESCUE-VENDOR (2026-09-21). The rescue must NOT fire for a row stamped as VENDOR
+    /// PAYLOAD, because CLAUDE.md §1 scopes these findings to "user files and non-system directories"
+    /// and a vendor payload root is neither.
+    ///
+    /// MEASURED cause on the W15 real-host run: W-VENDORROOT stamped 425 Document Content rows and 93
+    /// survived, rescued by 178 Medium PII hits that were every one an EMAIL ADDRESS IN A COPYRIGHT
+    /// HEADER inside software Git ships — 'kenw@sybase.com' (Unicode Inc., 1999) in antiword's ISO-8859
+    /// tables, the Vim maintainers in vim91/doc. The engine was right that those are email addresses;
+    /// they are the vendor's notices, and they were resurrecting exactly the bundled documentation the
+    /// rule exists to remove.</summary>
+    [Fact]
+    public async Task A_scored_finding_does_not_rescue_a_vendor_payload_row()
+    {
+        const string path = @"C:\Program Files\Git\mingw64\share\antiword\8859-10.txt";
+        var vendorRow = StampedRow("Document Content", path);
+        var fields = new Dictionary<string, string?>(vendorRow.Fields)
+        {
+            ["noise_reason"] = "under Program Files, Program Files (x86) or ProgramData — Windows' own "
+                               + "reserved vendor-payload roots (W-VENDORROOT).",
+        };
+
+        var facts = await RunAsync(new[] { vendorRow with { Fields = fields } }, new[] { ScoredFinding(path) });
+
+        // The finding still ships — an analyzer's output is never dropped.
+        Assert.Contains(facts, f => f.ModuleId == "analyzers.keywordhash");
+        // The vendor row it names does not.
+        Assert.DoesNotContain(facts, f =>
+            f.ModuleId == "crossplatform.osmetrics" && f.Fields.GetValueOrDefault("path") == path);
+    }
+
+    /// <summary>The half that matters more, and the one §2a exists for: a SUSPECT-WRITABLE bucket is
+    /// classified rather than hard-excluded precisely so a scored hit inside it still surfaces. If this
+    /// ever fails, the vendor carve-out above has been widened into the net itself.</summary>
+    [Fact]
+    public async Task A_scored_finding_still_rescues_a_suspect_writable_row()
+    {
+        const string path = @"C:\Users\suspect\AppData\Local\Temp\payload.txt";
+        var facts = await RunAsync(new[] { StampedRow("Files", path) }, new[] { ScoredFinding(path) });
+
+        Assert.Contains(facts, f =>
+            f.ModuleId == "crossplatform.osmetrics" && f.Fields.GetValueOrDefault("path") == path);
+    }
 }
