@@ -31,6 +31,18 @@ internal static class OcrSidecarRunner
     // timeout ever fires). Generous headroom over one invocation's budget for a multi-page file.
     private static readonly TimeSpan AggregateOcrDeadlinePerFile = TimeSpan.FromSeconds(180);
 
+    /// <summary>R3-9. The long edge a large image is screened at before it is OCR'd for real.
+    /// MEASURED on this host against the real sidecar tesseract 5.5.1, 2026-09-21 (fixtures and
+    /// timings in docs/ANALYSIS-WINDOWS-NOISE-R3.md):
+    ///
+    ///   photograph, 5000px long edge  7.07s | 4000px 6.74s | 3000px 6.26s | 2500px 1.49s | 2000px 0.98s
+    ///
+    /// The cost is a CLIFF between 3000 and 2500, not a curve, and it is driven by CONTENT as much as
+    /// by pixel count: the same 5000x2814 canvas costs 7.07s as a photograph and 0.70s as a clean
+    /// document, because what burns the time is tesseract's layout analysis over high-frequency
+    /// natural detail, looking for text that is not there.</summary>
+    private const int ScreeningLongEdge = 2000;
+
     // Max PDF pages rasterized+OCR'd per file (§6 Q8) — bounds worst-case OCR wall-clock on a
     // huge scanned PDF; pages beyond this are disclosed as not-scanned, never silently dropped.
     public const int MaxOcrPagesPerPdf = 20;
@@ -159,6 +171,31 @@ internal static class OcrSidecarRunner
     /// Returns a degraded (Error-set) result if tesseract/tessdata are not provisioned — never
     /// throws, never fakes a transcription.</summary>
     public static async Task<OcrResult> OcrImageAsync(string moduleId, string imagePath, CollectionContext context, CancellationToken ct)
+        => await OcrImageAsync(moduleId, imagePath, context, scratchDir: null, ct);
+
+    /// <summary>As above, plus the R3-9 screening pass when <paramref name="scratchDir"/> is supplied:
+    /// a large image is OCR'd once at <see cref="ScreeningLongEdge"/> and only re-OCR'd at full
+    /// resolution if that cheap pass found any text at all.
+    ///
+    /// WHY A SCREEN AND NOT A CAP. The obvious fix was to downscale every image before the spawn and
+    /// keep only the fast result. Measured against a document fixture carrying text at seven sizes,
+    /// that loses evidence: at 2400px the 16px and 12px lines disappear, and the email address comes
+    /// back as 'tharrington@...' instead of 't.harrington@...'. A dropped character is not a cosmetic
+    /// loss in this codebase — UI.md fixes Medium→High promotion on a CHECKSUM (Luhn, Base58Check,
+    /// EIP-55), so one corrupted digit in a card number or a wallet address silently demotes a High
+    /// finding, and the operator's standing call is that recall outranks noise.
+    ///
+    /// Screening keeps both. The expensive images are overwhelmingly photographs with NO text, which
+    /// have nothing to lose by being judged at 2000px: measured, the photograph fixture yields 0
+    /// alphanumeric characters at 2000px and the document fixture yields 166. A text-bearing image
+    /// still gets its full-resolution pass, so its characters are exactly what they always were, at a
+    /// cost of one extra ~1s screen.
+    ///
+    /// THE CEILING, disclosed rather than hidden: an image whose ONLY text is too small to survive the
+    /// downscale is screened out and never OCR'd at full resolution. The threshold is therefore ANY
+    /// recognised alphanumeric character, not a word count or a confidence floor.</summary>
+    public static async Task<OcrResult> OcrImageAsync(
+        string moduleId, string imagePath, CollectionContext context, string? scratchDir, CancellationToken ct)
     {
         var binary = TesseractBinaryPath(context);
         var tessdata = TessdataDir(context);
@@ -198,6 +235,41 @@ internal static class OcrSidecarRunner
         // "tessedit_create_tsv 1", so setting that variable directly with -c gets identical output
         // while removing the configs/ directory from the sidecar's provisioning contract entirely.
         var languages = OcrLanguages(context);
+
+        // R3-9 screening pass. Anything that goes wrong here — an undecodable image, a scratch write
+        // that fails, a screen that finds text — falls through to the full-resolution OCR below, so a
+        // failure of the optimisation can only cost time, never recall.
+        if (scratchDir is not null && Directory.Exists(scratchDir))
+        {
+            var proxyPath = Path.Combine(scratchDir, $"ocrscreen_{Guid.NewGuid():N}.png");
+            // TryDownscale is itself the gate: it refuses an image already within the cap, so anything
+            // at or under ScreeningLongEdge is never screened and takes the unchanged path.
+            if (ThumbnailStage.TryDownscale(absoluteImagePath, ScreeningLongEdge, proxyPath, out var downscaleNote))
+            {
+                try
+                {
+                    var screen = await SpawnTesseractAsync(binary, proxyPath, languages, tessdata, moduleId, context, ct);
+                    if (screen.HasValue && !screen.Value.Text.Any(char.IsLetterOrDigit))
+                    {
+                        context.Footprint.Record(FootprintKind.Other, moduleId,
+                            $"Content Extraction: OCR of '{imagePath}' was SCREENED OUT — a {ScreeningLongEdge}px " +
+                            $"proxy ({downscaleNote}) yielded no alphanumeric character at all, so the image was not " +
+                            "OCR'd at full resolution. Measured basis: a photograph costs ~7x more to OCR than the " +
+                            "same canvas as a document, and yields nothing. DISCLOSED CEILING: an image whose ONLY " +
+                            "text is too small to survive the downscale is screened out here and its text is NOT " +
+                            "recovered. Any single recognised character is enough to send an image to the full pass.");
+                        return new OcrResult(null, null, false, null);
+                    }
+                }
+                finally
+                {
+                    // The proxy is ephemeral by construction — purged the moment it has served, whether
+                    // or not OCR of it worked, so a long walk cannot accumulate megabytes of scratch.
+                    try { File.Delete(proxyPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                }
+            }
+        }
+
         var args = new List<string> { absoluteImagePath, "stdout", "-l", languages, "--tessdata-dir", tessdata, "-c", "tessedit_create_tsv=1" };
         try
         {
@@ -231,6 +303,29 @@ internal static class OcrSidecarRunner
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Content Extraction: OCR invocation failed for '{imagePath}' — {ex.GetType().Name}: {ex.Message}. Treated as no transcription for this file.");
             return new OcrResult(null, null, false, $"{ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>One tesseract spawn, for the R3-9 screening pass only. Null means the screen could not
+    /// be trusted (spawn failed, or the output was not the TSV shape we asked for) — the caller then
+    /// runs the full-resolution pass, because "the screen broke" must never be read as "no text".</summary>
+    private static async Task<(string Text, double? Confidence)?> SpawnTesseractAsync(
+        string binary, string imagePath, string languages, string tessdata, string moduleId,
+        CollectionContext context, CancellationToken ct)
+    {
+        var args = new List<string> { imagePath, "stdout", "-l", languages, "--tessdata-dir", tessdata, "-c", "tessedit_create_tsv=1" };
+        try
+        {
+            var (exit, stdout, _) = await ProcessRunner.RunAsync(
+                binary, args, moduleId, "OCR screen (tesseract)", context.Footprint, ct, timeout: OcrTimeBudget);
+            if (exit != 0 && string.IsNullOrWhiteSpace(stdout)) return null;
+            var (text, confidence, looksLikeTsv) = ParseTsv(stdout);
+            if (!looksLikeTsv && !string.IsNullOrWhiteSpace(stdout)) return null;
+            return (text ?? string.Empty, confidence);
+        }
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return null;
         }
     }
 

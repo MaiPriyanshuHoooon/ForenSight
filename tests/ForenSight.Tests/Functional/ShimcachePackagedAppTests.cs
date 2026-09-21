@@ -124,4 +124,21 @@ public sealed class ShimcachePackagedAppTests
             Assert.Equal(value, entry.Path);
         }
     }
+
+    /// <summary>R3-2. The EXACT blob read off the real Windows 11 host's live registry on 2026-09-21:
+    /// a valid 1809+ header (0x34) followed by 48 zero bytes and not one entry. The parser must
+    /// RECOGNISE it (not null — that is the unsupported-format path, a different disclosure) and
+    /// return no entries. That combination is what W18 hit, and it is why "R3-2 stamped 0 on
+    /// Shimcache" was a measurement of an empty artifact and not of a failed rule.</summary>
+    [Fact]
+    public void A_header_only_cache_is_recognised_and_yields_no_entries()
+    {
+        var blob = new byte[52];
+        BitConverter.GetBytes(0x34).CopyTo(blob, 0); // everything after the header stays zero
+
+        var entries = ShimcacheParser.Parse(blob);
+
+        Assert.NotNull(entries); // recognised: NOT the fail-closed "unknown signature" null
+        Assert.Empty(entries!);
+    }
 }

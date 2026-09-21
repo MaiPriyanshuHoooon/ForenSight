@@ -208,7 +208,7 @@ internal static class ContentExtraction
                 "text" => Single(ExtractPlainText(moduleId, path, containerPath, depth)),
                 "eml" => await ExtractEmlAsync(moduleId, path, context, scratchDir, containerPath, depth, budget, ct),
                 "msg" => await ExtractMsgAsync(moduleId, path, context, scratchDir, containerPath, depth, budget, ct),
-                "image" => Single(await ExtractImageAsync(moduleId, path, context, containerPath, depth, budget, ct)),
+                "image" => Single(await ExtractImageAsync(moduleId, path, context, scratchDir, containerPath, depth, budget, ct)),
                 _ => Array.Empty<Fact>(),
             };
         }
@@ -934,7 +934,7 @@ internal static class ContentExtraction
 
     // ---- standalone raster image -> Tier 2 OCR directly -----------------------------------------
 
-    private static async Task<Fact> ExtractImageAsync(string moduleId, string path, CollectionContext context, string? containerPath, int depth, OcrBudget ocrBudget, CancellationToken ct)
+    private static async Task<Fact> ExtractImageAsync(string moduleId, string path, CollectionContext context, string scratchDir, string? containerPath, int depth, OcrBudget ocrBudget, CancellationToken ct)
     {
         // MEDIUM-1 hardening: skip OCR outright once this top-level file's aggregate budget is
         // spent — a crafted mail with dozens of image attachments must not run unbounded OCR just
@@ -949,7 +949,10 @@ internal static class ContentExtraction
                 "aggregate per-file/container OCR time budget exhausted before this image could be OCR'd", probabilistic: false);
         }
 
-        var result = await OcrSidecarRunner.OcrImageAsync(moduleId, path, context, ct);
+        // R3-9: the scratch dir is what enables the screening pass. Passing it is not optional
+        // plumbing — without it the screen is dead code, which is precisely how four features in this
+        // codebase came to be correctly implemented and never once run.
+        var result = await OcrSidecarRunner.OcrImageAsync(moduleId, path, context, scratchDir, ct);
         return result.Error is not null && result.Text is null
             ? BuildFact(moduleId, path, "image", "ocr-tesseract", null, false, 1, null, containerPath, depth, result.Error, probabilistic: false)
             : BuildFact(moduleId, path, "image", "ocr-tesseract", result.Text, result.Truncated, 1, result.Confidence, containerPath, depth, null, probabilistic: true);

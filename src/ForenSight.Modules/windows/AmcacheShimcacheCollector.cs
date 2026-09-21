@@ -248,6 +248,29 @@ internal static class AmcacheShimcacheCollector
                 "the undecoded descriptor in the path column, which read as a corrupt path rather than as the " +
                 "package identity it is; nothing was lost then and nothing is added now beyond the decode.");
 
+        // R3-2 (2026-09-21). A RECOGNISED but EMPTY cache used to produce zero rows and zero words,
+        // which is the one shape this codebase's own real-host gate says must never be silent: it is
+        // indistinguishable from a broken collector. It is also evidence in its own right. Verified on
+        // the real host: `AppCompatCache` read `34000000` followed by 48 zero bytes — a valid Windows 10
+        // 1809+ header with NOT ONE entry behind it. Windows only flushes this cache to the hive at
+        // SHUTDOWN, so an empty one means the execution history it held has been discarded since the
+        // last clean shutdown — ordinarily by a reboot, and this is also exactly what clearing it looks
+        // like. An examiner shown nothing would conclude the artifact was never read.
+        //
+        // This is the answer to "R3-2 measured 0 against a projected 64" (W18): the signer rule did not
+        // fail and was never reached. W11 read 1,024 entries off a SYSTEM hive written before a reboot;
+        // by W18 that hive had been rewritten with an empty cache. Nothing was wrong with the rule.
+        if (facts.Count == 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{ShimcacheSub}: the AppCompatCache value EXISTS and its header parsed cleanly, but it " +
+                $"contains ZERO entries ({value.ValueDataRaw.Length:N0} byte(s) of blob). This is a real, " +
+                "reportable state, not a failed read and not an unsupported format — both of those are " +
+                "disclosed separately above. Windows flushes this cache to the hive at SHUTDOWN, so an " +
+                "empty one means every execution record it held has been discarded since the last clean " +
+                "shutdown. The ordinary cause is a reboot; deliberate clearing of execution history looks " +
+                "the same from here, and this artifact cannot tell the two apart. Absence of Shimcache " +
+                "rows in this report means the cache was empty, NOT that nothing was executed.");
+
         if (facts.Count > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{ShimcacheSub}: executed_heuristic is a HEURISTIC, on all {facts.Count:N0} entries — Windows 10 " +

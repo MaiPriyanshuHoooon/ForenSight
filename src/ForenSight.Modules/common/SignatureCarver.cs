@@ -37,6 +37,12 @@ internal static class SignatureCarver
     {
         /// <summary>True when this body was stitched from more than one non-adjacent range.</summary>
         public bool IsReassembled => Fragments is { Count: > 1 };
+
+        /// <summary>A header was found, no footer ever was, and the carve ran to the format's wall — so
+        /// <see cref="Length"/> is a GUESS of the whole size cap, not a determined length.
+        /// <c>CarvingModule</c> drops these before writing a byte, and the budget must not be billed for
+        /// them (W-CARVE-BUDGET). One predicate, two consumers: they cannot drift apart.</summary>
+        public bool IsUnvalidatedAtCap => !Signature.IsValidated && Length == Signature.MaxBytes;
     }
 
     /// <summary>Bounds for bifragment reassembly. Reassembly is attempted ONLY for signatures carrying a
@@ -172,7 +178,8 @@ internal static class SignatureCarver
             {
                 yield return hit;
                 count++;
-                total += hit.Length;
+                // W-CARVE-BUDGET: a guessed length is never written, so it costs no output bytes.
+                if (!hit.IsUnvalidatedAtCap) total += hit.Length;
                 if (count >= maxFiles || total >= maxTotalBytes) yield break;
             }
         }
@@ -288,8 +295,16 @@ internal static class SignatureCarver
                 }
                 if (len <= 0) continue;
 
-                yield return new CarveHit(sig, pos, len, fragments);
-                if (++count >= maxFiles || (total += len) >= maxTotalBytes) yield break;
+                var hit = new CarveHit(sig, pos, len, fragments);
+                yield return hit;
+                // W-CARVE-BUDGET (measured on W11, 2026-09-21): `total += len` used to charge the budget
+                // for EVERY hit, and for a footer-less family `len` is the whole size cap guessed — see
+                // the note directly below. 85 three-byte GZIP/7-Zip magic matches, all of them dropped
+                // before a byte was written, consumed 98.1% of the 5 GiB budget and ended the carve at
+                // 0.06% of a 256 GB volume. A body that is never written costs no output bytes, so it is
+                // not billed; the hit is still yielded, counted and disclosed by the module.
+                if (!hit.IsUnvalidatedAtCap) total += len;
+                if (++count >= maxFiles || total >= maxTotalBytes) yield break;
                 // Resume past the FIRST fragment, not the last. Fragment 2 can be far downstream (22 MB
                 // away in the real-host FAT32 case), and everything between the two fragments is ordinary
                 // unallocated space that may hold other deleted files — jumping to the end of fragment 2

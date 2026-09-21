@@ -349,6 +349,60 @@ public sealed class SignatureCarverTests
         }
     }
 
+    // ---- W-CARVE-BUDGET: a candidate that is never written must never be billed to the byte budget ---
+
+    /// <summary>Measured on the real Windows 11 host, 2026-09-21: 85 bare GZIP/7-Zip magic matches — each
+    /// one a three-byte header with no footer, each one DROPPED by CarvingModule before a byte was written —
+    /// were charged their full guessed size cap against the 5 GiB budget, spending 98.1% of it and ending
+    /// the carve at 0.0625% of a 256 GB volume. Everything past that offset was never looked at, and the
+    /// run reported success. The fixture is that shape in miniature: several at-cap unvalidated hits
+    /// standing between the scan start and one REAL, validated object, with a budget far too small to pay
+    /// for the junk. The real object is what must still be found.</summary>
+    [Fact]
+    public void An_unvalidated_at_cap_carve_does_not_spend_the_byte_budget_and_the_scan_continues_past_it()
+    {
+        // Headerless + footerless + no validator: DetermineLength clamps to MaxBytes, so every hit of this
+        // family is at-cap by construction — the exact GZIP/7-Zip shape.
+        var junk = new SignatureCarver.CarveSignature("Test Junk", "bin",
+            new byte[] { 0xAB, 0xCD }, Footer: null, MaxBytes: 100);
+        // Footered AND validated: its length is confirmed, not guessed, so it is kept and written.
+        var real = new SignatureCarver.CarveSignature("Test Real", "bin",
+            new byte[] { 0x11, 0x22 }, Footer: new byte[] { 0x33, 0x44 }, MaxBytes: 1000,
+            Validator: (_, _) => true);
+
+        var parts = new List<byte[]>();
+        for (var i = 0; i < 5; i++)
+            parts.Add(Concat(new byte[] { 0xAB, 0xCD }, Noise(200))); // 5 at-cap junk hits, 100 bytes "each"
+        parts.Add(Concat(new byte[] { 0x11, 0x22 }, Noise(50), new byte[] { 0x33, 0x44 }));
+        var data = Concat(parts.ToArray());
+
+        // A budget that 3 junk hits alone would exhaust under the old accounting (3 x 100 >= 300).
+        var hits = SignatureCarver.Carve(data, new[] { junk, real }, maxFiles: 100, maxTotalBytes: 300).ToList();
+
+        Assert.Equal(5, hits.Count(h => h.Signature.Name == "Test Junk"));
+        Assert.All(hits.Where(h => h.Signature.Name == "Test Junk"), h => Assert.True(h.IsUnvalidatedAtCap));
+        // The one that matters: the scan reached the real object instead of stopping on junk it discards.
+        var kept = Assert.Single(hits, h => h.Signature.Name == "Test Real");
+        Assert.False(kept.IsUnvalidatedAtCap);
+    }
+
+    /// <summary>The other half, so the fix cannot become "the budget never applies": a body that IS written
+    /// is still billed, and the budget still ends the scan.</summary>
+    [Fact]
+    public void A_written_body_is_still_billed_to_the_byte_budget()
+    {
+        var real = new SignatureCarver.CarveSignature("Test Real", "bin",
+            new byte[] { 0x11, 0x22 }, Footer: new byte[] { 0x33, 0x44 }, MaxBytes: 1000,
+            Validator: (_, _) => true);
+        var one = Concat(new byte[] { 0x11, 0x22 }, Noise(50), new byte[] { 0x33, 0x44 }); // 54 bytes
+        var data = Concat(one, one, one, one);
+
+        var hits = SignatureCarver.Carve(data, new[] { real }, maxFiles: 100, maxTotalBytes: 100).ToList();
+
+        // 54 + 54 >= 100 ends the scan: two carved, the remaining two never reached.
+        Assert.Equal(2, hits.Count);
+    }
+
     private static byte[] Noise(int n) => CarveFixtures.Noise(n);
     private static byte[] Concat(params byte[][] parts) => CarveFixtures.Concat(parts);
 }

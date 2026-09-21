@@ -255,6 +255,63 @@ public static class ThumbnailStage
         return (outcome.Base64, outcome.Mime, outcome.ExifFields);
     }
 
+    /// <summary>R3-9: writes a long-edge-capped copy of <paramref name="sourcePath"/> to
+    /// <paramref name="destPath"/>, for a caller that wants to hand a cheap proxy to an expensive
+    /// consumer. Returns false (with <paramref name="reason"/> set) when the source cannot be decoded
+    /// safely or is already within the cap — in which case the caller uses the original and loses
+    /// nothing.
+    ///
+    /// It lives HERE, on the thumbnail stage, because this is the codebase's one audited image-decode
+    /// path: the read-only share mode, the 25MB source-byte window, the 40-megapixel
+    /// decompression-bomb cap and the <see cref="FirstFrameOnly"/> GIF/TIFF configuration were all
+    /// argued through a security round against exactly this threat model (feeding a codec raw seized
+    /// bytes). A second decoder elsewhere would be a second set of those guards to keep in step, and
+    /// the first one to drift would be the one nobody re-audited.</summary>
+    public static bool TryDownscale(string sourcePath, int maxEdge, string destPath, out string? reason)
+    {
+        try
+        {
+            using var stream = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length == 0 || stream.Length > MaxSourceBytes)
+            {
+                reason = $"{stream.Length:N0} bytes is outside the 0 < n <= {MaxSourceBytes / (1024 * 1024)}MB decode window";
+                return false;
+            }
+
+            var info = Image.Identify(FirstFrameOnly, stream);
+            if (info is null) { reason = "no recognised image format in the header"; return false; }
+
+            if (Math.Max(info.Width, info.Height) <= maxEdge)
+            {
+                reason = $"already within the {maxEdge}px cap at {info.Width}x{info.Height}";
+                return false;
+            }
+            var declaredPixels = (long)info.Width * info.Height;
+            if (declaredPixels > MaxSourcePixels)
+            {
+                reason = $"declared canvas {info.Width}x{info.Height} ({declaredPixels:N0}px) exceeds the " +
+                         $"{MaxSourcePixels:N0}px decode cap (decompression-bomb guard)";
+                return false;
+            }
+
+            stream.Position = 0;
+            using var image = Image.Load(FirstFrameOnly, stream);
+            image.Mutate(x => x.Resize(new ResizeOptions { Mode = ResizeMode.Max, Size = new Size(maxEdge, maxEdge) }));
+            // PNG, not JPEG: a lossy re-encode of a proxy that exists to be read by OCR would add
+            // compression artifacts to the very glyph edges the consumer is trying to resolve.
+            image.SaveAsPng(destPath);
+            reason = $"{info.Width}x{info.Height} -> {image.Width}x{image.Height}";
+            return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Corrupt, truncated, encrypted, or not an image behind an image extension — all of which
+            // are ordinary shapes for seized media. The caller falls back to the original.
+            reason = $"{ex.GetType().Name}: {ex.Message}";
+            return false;
+        }
+    }
+
     private static RenderOutcome Render(string path)
     {
         var opened = false;

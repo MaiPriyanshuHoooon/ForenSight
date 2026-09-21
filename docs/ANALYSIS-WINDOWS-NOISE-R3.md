@@ -292,3 +292,75 @@ than hard-excluded. Both halves are pinned:
   hive is read.
 - The W11 survival gate (JumpList 877 / LNK 617 / ShellBags 381) — W15 shows **882 / 617 / 384**,
   consistent with eight days of ordinary use and no rule touching them.
+
+---
+
+## R3-6 MEASURED, 2026-09-21 — the answer is 0, and the reason is two defects, not a refuted premise
+
+The operator's condition on R3-6 was *"measure how many of the 281 carved objects any deleted record
+actually covers before deciding it's worth the complexity."* Measured over `w11/facts.json` with
+`python3`. **Zero.** But the zero says nothing about R3-6, because neither side of the join had data
+in it.
+
+| | measured on W11 |
+|---|---:|
+| Carved objects | 281 |
+| Highest carve offset | 160,104,448 — **0.0625% of the 256,060,514,304-byte surface** |
+| Deleted records shipped | 856 |
+| …carrying any `content_clusters` (the only records that CAN name anything) | **7** |
+| Carve offsets covered by one of those 7 cluster runs | **0** |
+
+The 7 runs all begin past 244 MB. The carve stopped at 160 MB. The two sets cannot intersect by
+construction — this is not a measurement of whether deleted records name carved bodies.
+
+### Cause 1 — W-CARVE-BUDGET: the carve budget is spent on candidates the module then throws away
+
+`SignatureCarver.CarveRange` charges every hit's length against the 5 GiB budget:
+
+```csharp
+if (++count >= maxFiles || (total += len) >= maxTotalBytes) yield break;
+```
+
+For a footer-less format `len` is a **guess** — the comment eight lines below says so in terms
+(*"a footer-less, structure-less family (GZIP, TIFF, RAR, 7z) has its length guessed as the whole
+MaxBytes budget"*). The arithmetic closes exactly:
+
+- 78 GZIP × 50,000,000 cap + 7 × 7-Zip × 200,000,000 cap = **5,300,000,000** — the exact figure the
+  footprint discloses as dropped
+- plus 100,197,809 bytes actually kept = **5,400,197,809** ≥ the 5,368,709,120 cap
+
+**85 three-byte magic-number false positives consumed 98.1% of the entire carve budget**, the carver
+hit `yield break`, and the run ended having seen 0.06% of the volume. Bytes that were never written
+to disk were billed to a budget whose only purpose is bounding what gets written.
+
+**And the operator was told nothing.** `CarvingModule` computes `cappedOut` from POST-DROP numbers —
+`facts.Count` (281) against `MaxFiles` (50,000) and `carvedBytes` (100 MB written) against
+`MaxTotalBytes` (5 GiB) — so both tests were false and the *"RUN STOPPED AT A CAP — the surface past
+the last carved offset was NOT scanned; absence of a result beyond it means nothing"* disclosure never
+fired. The one sentence that would have revealed this is guarded by a condition that cannot be true
+when the bug bites.
+
+This is the fifth instance of this session's theme and the worst of them: not a feature that never
+ran, a feature that ran on 0.06% of its input and reported success.
+
+### Cause 2 — the namer pool is destroyed before anything can read it
+
+The footprint discloses **2,297 records stamped `verdict=Drop-but-addressable`** — *"an OS
+self-maintenance record whose content is still recoverable — resident in the MFT record, or reachable
+through its cluster runs"* — and then `System-noise drop` removes **2,707** rows from that
+sub-artifact. The records that carry cluster runs are precisely the ones being removed. **2,304
+candidate namers exist at collection; 7 survive into `facts.json`.**
+
+That is W-FINDING-2's *"`Hide` is a synonym for `Drop`"* with a second consequence nobody had costed:
+it does not only delete deleted-image evidence, it deletes **R3-6's entire input**.
+
+### What this settles about R3-6's architecture
+
+R3-6 belongs in the **analyzer layer**. `ScanRunner` runs analyzers over the full immutable snapshot
+*before* `DropSystemNoise`, so an analyzer sees all 2,304 addressable records and all 281 carved
+objects, needs no collector change, no cross-module coupling, and stays OS-agnostic. A scored
+correlation would additionally rescue the deleted row on the way out through the Medium+ survival
+clause — the same clause W-FINDING-2 item 1 exists to make non-empty.
+
+**R3-6 is NOT declined and NOT refuted. It is blocked on W-CARVE-BUDGET**, and its measurement must be
+re-taken on a sweep where carving has actually seen the disk.

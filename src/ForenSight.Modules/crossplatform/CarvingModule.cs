@@ -118,7 +118,15 @@ public sealed class CarvingModule : ICollectorModule
         // carve that goes ten minutes without a hit used to leave the status line on a stale offset,
         // which is the same thing a stuck scan looks like.
         var carvedSoFar = 0;
-        void OnScanned(long offset) => context.Progress.SetActivity(
+        // W-CARVE-BUDGET: the furthest offset the sweep actually reached, kept so the footprint can state
+        // real coverage instead of inferring it from counts that are false exactly when it matters.
+        long scannedTo = 0;
+        void OnScanned(long offset)
+        {
+            scannedTo = Math.Max(scannedTo, offset);
+            SetScanActivity(offset);
+        }
+        void SetScanActivity(long offset) => context.Progress.SetActivity(
             length > 0
                 ? $"scanning 0x{offset:x} — {100.0 * offset / length:F1}% of the surface, {carvedSoFar:N0} object(s) carved"
                 : $"scanning 0x{offset:x} — {carvedSoFar:N0} object(s) carved");
@@ -210,7 +218,18 @@ public sealed class CarvingModule : ICollectorModule
             "cap is KEPT (a truncated real file is still evidence); only one that hit the cap exactly is dropped." +
             (uncappedDropped > 0 ? $" Breakdown: {uncappedBreakdown}." : ""));
 
+        // W-CARVE-BUDGET (measured on W11, 2026-09-21): this used to be the ONLY early-stop signal, and it
+        // is computed from POST-DROP numbers — so when 85 discarded candidates spent the byte budget and
+        // ended the carve at 0.06% of a 256 GB volume, `facts.Count` was 281 against a 50,000 cap and
+        // `carvedBytes` 100 MB against 5 GiB. Both false; nothing was disclosed. Coverage is now stated
+        // unconditionally, from the offset the sweep actually reached, and the warning keys on THAT.
         bool cappedOut = facts.Count >= MaxFiles || carvedBytes >= MaxTotalBytes;
+        // One window of slack: OnScanned fires at each window START, so a completed scan's last report is
+        // up to a window short of the end.
+        bool sweptToEnd = length <= 0 || scannedTo >= length - SignatureCarver.DefaultWindowBytes;
+        var coverage = length > 0
+            ? $"{100.0 * Math.Min(scannedTo, length) / length:F2}% of the surface ({scannedTo:N0} of {length:N0} byte(s))"
+            : $"{scannedTo:N0} byte(s) (the device reported no length, so coverage is unknowable)";
         context.Footprint.Record(FootprintKind.Other, Id,
             $"Carving: {facts.Count} object(s) carved to '{carvedDir}'" +
             (reassembled > 0
@@ -221,9 +240,13 @@ public sealed class CarvingModule : ICollectorModule
             " Formats carrying no checksum able to CONFIRM a join (JPEG, GIF, PDF, ZIP, TIFF, SQLite, WAV and " +
             "the archive families) are NEVER stitched — for those a fragmented file still recovers only its " +
             "first fragment, which is a deliberate refusal to fabricate, not a gap in coverage." +
-            (cappedOut ? $" RUN STOPPED AT A CAP ({MaxFiles:N0} objects / {MaxTotalBytes:N0} bytes) — the surface " +
-                         "past the last carved offset was NOT scanned; absence of a result beyond it means nothing."
-                       : ""));
+            $" SURFACE SWEPT: {coverage}." +
+            (cappedOut ? $" RUN STOPPED AT A CAP ({MaxFiles:N0} objects / {MaxTotalBytes:N0} bytes)." : "") +
+            (!sweptToEnd
+                ? " THE SCAN DID NOT REACH THE END OF THE SURFACE — everything past the swept offset above " +
+                  "was NOT looked at, and absence of a result beyond it means NOTHING. Re-run against the " +
+                  "unscanned remainder, or narrow the surface, before treating this carve as complete."
+                : ""));
         return facts;
     }
 
@@ -283,8 +306,7 @@ public sealed class CarvingModule : ICollectorModule
     /// real drop rule ever regresses. Deliberately NOT true for a validated format run to its cap (a
     /// validator/footer confirmed the length independently) nor for an unvalidated carve that stopped
     /// SHORT of the cap (a truncated real file, still evidence).</summary>
-    internal static bool IsUnvalidatedAtCap(SignatureCarver.CarveHit hit) =>
-        !hit.Signature.IsValidated && hit.Length == hit.Signature.MaxBytes;
+    internal static bool IsUnvalidatedAtCap(SignatureCarver.CarveHit hit) => hit.IsUnvalidatedAtCap;
 
     // internal: the carve-1 tripwire test asserts a real host's own volume root resolves to a device.
     internal static bool IsRawDevicePath(string p) =>

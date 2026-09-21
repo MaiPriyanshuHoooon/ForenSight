@@ -348,4 +348,66 @@ public sealed class ThumbnailStageTests
         Assert.True(after.AtimeEpoch >= before.AtimeEpoch,
             "atime moved backwards, which would indicate something stranger than a normal read.");
     }
+
+    // ---- R3-9: the downscale helper the OCR screening pass rides on ------------------------------
+
+    /// <summary>The happy path: an oversized image becomes a long-edge-capped PNG, aspect preserved.</summary>
+    [Fact]
+    public void TryDownscale_caps_the_long_edge_and_preserves_aspect_ratio()
+    {
+        using var dir = new TempDirectory();
+        var src = WritePng(dir.Path, "big.png", 5000, 2500, alpha: false);
+        var dest = Path.Combine(dir.Path, "proxy.png");
+
+        Assert.True(ThumbnailStage.TryDownscale(src, 2000, dest, out var note));
+
+        using var got = Image.Load(dest);
+        Assert.Equal(2000, got.Width);
+        Assert.Equal(1000, got.Height);
+        Assert.Contains("5000x2500", note);
+    }
+
+    /// <summary>An image already inside the cap is REFUSED, not copied. The OCR screen uses this
+    /// refusal as its gate — a screen of an image that is already small buys nothing and would spend
+    /// a tesseract spawn to learn it.</summary>
+    [Fact]
+    public void TryDownscale_refuses_an_image_already_within_the_cap()
+    {
+        using var dir = new TempDirectory();
+        var src = WritePng(dir.Path, "small.png", 1200, 800, alpha: false);
+        var dest = Path.Combine(dir.Path, "proxy.png");
+
+        Assert.False(ThumbnailStage.TryDownscale(src, 2000, dest, out var note));
+        Assert.False(File.Exists(dest));
+        Assert.Contains("already within", note);
+    }
+
+    /// <summary>Non-image bytes behind an image extension are an ordinary shape for seized media: a
+    /// refusal with a reason, never a throw, so the caller falls back to the original and loses
+    /// nothing.</summary>
+    [Fact]
+    public void TryDownscale_refuses_undecodable_bytes_without_throwing()
+    {
+        using var dir = new TempDirectory();
+        var src = Path.Combine(dir.Path, "not-really.jpg");
+        File.WriteAllBytes(src, new byte[] { 0x00, 0x01, 0x02, 0x03, 0x04 });
+        var dest = Path.Combine(dir.Path, "proxy.png");
+
+        Assert.False(ThumbnailStage.TryDownscale(src, 2000, dest, out var note));
+        Assert.False(string.IsNullOrWhiteSpace(note));
+    }
+
+    /// <summary>The decompression-bomb cap is shared with the thumbnail path, and must still apply
+    /// here — the OCR screen feeds this method raw seized bytes exactly as the thumbnail pass does.</summary>
+    [Fact]
+    public void TryDownscale_refuses_a_canvas_over_the_decode_pixel_cap()
+    {
+        using var dir = new TempDirectory();
+        var src = WritePng(dir.Path, "bomb.png", 7000, 7000, alpha: false); // 49MP > the 40MP cap
+        var dest = Path.Combine(dir.Path, "proxy.png");
+
+        Assert.False(ThumbnailStage.TryDownscale(src, 2000, dest, out var note));
+        Assert.Contains("decompression-bomb guard", note);
+        Assert.False(File.Exists(dest));
+    }
 }

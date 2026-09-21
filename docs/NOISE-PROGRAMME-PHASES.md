@@ -273,9 +273,30 @@ vendor root **1,019 → 93 → 0**; duplicated paths **286 → 0**.
 
 ### Open after round three
 
-- [ ] **R3-6 — correlate carved offsets against deleted `$MFT` cluster runs.** OPERATOR-APPROVED, not
-  built. The one route by which a carved body regains a filename (a filename lives in the `$MFT`, not
-  in the file's bytes — carving cannot recover one). Shares its read with W-FINDING-2 item 1.
+- [~] **R3-6 — correlate carved offsets against deleted `$MFT` cluster runs.** OPERATOR-APPROVED.
+  The one route by which a carved body regains a filename (a filename lives in the `$MFT`, not in the
+  file's bytes — carving cannot recover one). Shares its read with W-FINDING-2 item 1.
+  **MEASURED 2026-09-21 — the gate condition returned 0 of 281, and the 0 is meaningless.** Neither
+  side of the join had data in it: the carve reached 160,104,448 bytes of a 256,060,514,304-byte
+  surface (**0.0625%**), and only **7 of 856** shipped deleted records carry `content_clusters` at all,
+  all of them past 244 MB. Two defects, both below. Full working in
+  `docs/ANALYSIS-WINDOWS-NOISE-R3.md`. **NOT declined and NOT refuted — blocked on W-CARVE-BUDGET**,
+  and the measurement must be re-taken on a sweep where carving has actually seen the disk.
+  - **Architecture is settled by cause 2:** R3-6 is an **ANALYZER**, not a collector change.
+    `ScanRunner` runs analyzers over the full snapshot BEFORE `DropSystemNoise`, so an analyzer sees
+    all 2,304 addressable deleted records and all 281 carved objects, with no cross-module coupling,
+    and a scored correlation additionally rescues the deleted row through the Medium+ survival clause.
+- [ ] **W-CARVE-BUDGET — the carve budget is billed for candidates the module then discards, so the
+  carve stops early and says nothing.** Found while measuring R3-6, 2026-09-21. `SignatureCarver
+  .CarveRange` does `(total += len) >= maxTotalBytes`, and for a footer-less format `len` is a GUESS
+  of the whole size cap — the comment eight lines below says so itself. Measured on W11: 78 GZIP ×
+  50,000,000 + 7 × 7-Zip × 200,000,000 = **5,300,000,000** (the exact footprint figure for dropped
+  carves) + 100,197,809 kept = **5,400,197,809** against the 5,368,709,120 cap. **85 three-byte magic
+  matches ate 98.1% of the carve budget** and the run ended at 0.06% of the volume.
+  **And it is undisclosed:** `CarvingModule` computes `cappedOut` from POST-DROP counts (281 facts,
+  100 MB written), so both cap tests are false exactly when the bug bites and the *"RUN STOPPED AT A
+  CAP … absence of a result beyond it means nothing"* line never prints. Fifth instance of this
+  session's theme, and the worst: a feature that ran on 0.06% of its input and reported success.
 - [ ] **R3-7 — `--carve-free-space-only` is a NO-OP on NTFS/ext4/APFS** and the operator is not told
   their flag did nothing. `AllocationMap` reads FAT16/FAT32/exFAT only and fails open to the full
   surface. `docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md` is NOT STARTED and deliberately keeps full surface
