@@ -231,6 +231,104 @@ public static class SystemPathExclusions
     /// rows an examiner cannot act on — measured on a real host, 276 /etc files and 53 /var files
     /// with no entity, PII or keyword hit between them.
     ///
+    /// <summary>
+    /// The OS's own APPLICATION-PAYLOAD tree, per OS — the files an installer laid down, as opposed to
+    /// anything a person authored. Applied by the CONTENT WALK ONLY.
+    ///
+    /// DELIBERATELY NOT part of <see cref="IsStockSystemPath"/>, and that separation is the point.
+    /// That predicate is shared with <c>PrefetchCollector</c>, which filters a program's
+    /// REFERENCED-FILE list — and there a Program Files reference is real signal, because it says
+    /// which application files a process actually loaded. The same path means different things to the
+    /// two consumers, so it gets two predicates. (M-FINDING-2 is the cost of getting this wrong: one
+    /// helper asked to mean two things, and the looser meaning won silently.)
+    ///
+    /// WHY THIS COSTS NO RECALL ON WINDOWS, which is what makes it safe rather than merely fast:
+    /// every Document Content row under these roots is already stamped by W-VENDORROOT and dropped
+    /// NON-RESCUABLY (D-RESCUE-VENDOR). The walk was reading, OCR-ing and hashing files whose rows are
+    /// then deleted. Skipping them changes the output by nothing and the runtime by a lot.
+    ///
+    /// MEASURED on the W11 real-host sweep: 7,586 tesseract spawns produced 91 surviving image rows.
+    /// 6,158 of those spawns (81.2%) were outside the user's own folders — Program Files 843,
+    /// Program Files (x86) 759, Windows 626, ProgramData 20, OEM 51 — and the full-volume sweep was
+    /// projecting ELEVEN HOURS, almost entirely in OCR that gets thrown away.
+    ///
+    /// A file the operator names directly with --target is still walked: IsExplicitlyTargeted wins,
+    /// exactly as it does for the stock-path rule.
+    /// </summary>
+    private static readonly string[] WindowsVendorPayloadFragments =
+    {
+        "/program files/", "/program files (x86)/", "/programdata/",
+    };
+
+    /// <summary>macOS application payload. An app BUNDLE's interior is machinery by §1a — nobody
+    /// authored the PNGs inside <c>Safari.app/Contents/Resources</c> — and this repo already treats it
+    /// that way elsewhere: FsEventsCollector hard-excludes <c>app-bundle-interior</c> for the same
+    /// reason. /Applications is the direct equivalent of Program Files and was missing from the macOS
+    /// list, which is why M0 only looked scoped: the operator targeted their home directory rather
+    /// than /, and the code would not have saved a --target / run.</summary>
+    private static readonly string[] MacVendorPayloadPrefixes =
+    {
+        "/Applications/", "/System/Applications/", "/Library/Application Support/",
+        "/private/var/db/", "/opt/homebrew/Cellar/", "/opt/homebrew/Caskroom/",
+    };
+
+    /// <summary>Linux application payload beyond the stock prefixes already listed. /usr/local and
+    /// /opt stay OUT of this list, deliberately and for the reason already recorded against the stock
+    /// list: locally installed software is where a tampered or planted binary blends in.</summary>
+    private static readonly string[] LinuxVendorPayloadPrefixes =
+    {
+        "/var/lib/flatpak/", "/var/lib/snapd/", "/usr/share/doc/", "/usr/share/man/",
+        "/usr/share/locale/", "/usr/share/icons/", "/usr/share/themes/",
+    };
+
+    /// <summary>Is this the OS's application-payload tree? CONTENT WALK ONLY — see the remarks on
+    /// <see cref="WindowsVendorPayloadFragments"/> for why this is not folded into
+    /// <see cref="IsStockSystemPath"/>.</summary>
+    public static bool IsVendorPayloadTree(string path, string targetPath, HostOs os)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+
+        // The operator asked for this subtree by name. Their explicit scope beats the default — and it
+        // has to be checked against THESE lists, not the stock ones: IsExplicitlyTargeted only knows
+        // the stock trees, so `--target 'C:\Program Files\Git'` would not have registered as a
+        // deliberate choice and the walk would have returned nothing for a directory the operator
+        // pointed at by hand. (That is not hypothetical — it is how the W15 verification run was
+        // scoped.)
+        if (!string.IsNullOrEmpty(targetPath)
+            && (IsExplicitlyTargeted(targetPath, os) || IsExplicitlyTargetedVendorTree(targetPath, os)))
+            return false;
+
+        var normalized = os == HostOs.Windows ? path.Replace('\\', '/') : path;
+        return os switch
+        {
+            HostOs.Windows => WindowsVendorPayloadFragments.Any(
+                f => normalized.Contains(f, StringComparison.OrdinalIgnoreCase)),
+            HostOs.MacOS => MacVendorPayloadPrefixes.Any(p => path.StartsWith(p, StringComparison.Ordinal)),
+            HostOs.Linux => LinuxVendorPayloadPrefixes.Any(p => path.StartsWith(p, StringComparison.Ordinal)),
+            _ => false,
+        };
+    }
+
+    /// <summary>Did the operator point --target INTO an application-payload tree? Mirrors
+    /// <see cref="IsExplicitlyTargeted"/> against the vendor lists, so naming one by hand turns the
+    /// skip off for that run exactly as naming a stock tree does.</summary>
+    private static bool IsExplicitlyTargetedVendorTree(string targetPath, HostOs os)
+    {
+        var trimmed = targetPath.TrimEnd('/', '\\');
+        if (trimmed.Length == 0 || trimmed.EndsWith(':'))
+            return false;
+
+        return os switch
+        {
+            HostOs.Linux => LinuxVendorPayloadPrefixes.Any(p => (targetPath + "/").StartsWith(p, StringComparison.Ordinal)),
+            HostOs.MacOS => MacVendorPayloadPrefixes.Any(p => (targetPath + "/").StartsWith(p, StringComparison.Ordinal)),
+            HostOs.Windows => WindowsVendorPayloadFragments.Any(
+                f => (targetPath.Replace('\\', '/') + "/").Contains(f, StringComparison.OrdinalIgnoreCase)),
+            _ => false,
+        };
+    }
+
     /// Separate from <see cref="IsStockSystemPath"/> and NOT applied by it: a modified /etc file IS
     /// evidence, and a hash sweep or IOC scan must still reach one. Only the text sweep opts in.
     /// </summary>

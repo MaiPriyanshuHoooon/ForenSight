@@ -616,6 +616,7 @@ public sealed class ContentExtractionModule : ICollectorModule
 
         var results = new List<string>();
         var skippedSystem = 0;
+        var skippedVendor = 0;
         var prunedPseudoFs = new List<string>();
         var prunedSelfExclusion = new List<string>();
         var failedSubtrees = new List<(string Dir, string Reason)>();
@@ -631,6 +632,23 @@ public sealed class ContentExtractionModule : ICollectorModule
             return results;
 
         Walk(targetPath, depth: 0);
+
+        if (skippedVendor > 0)
+            footprint.Record(FootprintKind.Other, moduleId,
+                $"Content Extraction: {skippedVendor:N0} file(s) under the operating system's own " +
+                "APPLICATION-PAYLOAD tree were NOT read — on Windows anything under Program Files, " +
+                "Program Files (x86) or ProgramData; on macOS /Applications, /System/Applications and the " +
+                "shared Application Support and Homebrew payload trees; on Linux the flatpak/snap payload " +
+                "and the packaged doc/man/locale/icon/theme trees. These hold what an INSTALLER laid down, " +
+                "not what a person wrote. ON WINDOWS THIS COSTS NOTHING AT ALL, and that is why it is safe " +
+                "rather than merely fast: a Document Content row under those roots is already stamped by " +
+                "W-VENDORROOT and dropped non-rescuably, so the walk was reading, OCR-ing and hashing files " +
+                "whose rows are deleted before the report is written. MEASURED on the real host that " +
+                "justified this: 7,586 OCR spawns produced 91 surviving image rows, and 81.2% of those " +
+                "spawns were outside the user's own folders. Deliberately NOT skipped: /usr/local and /opt " +
+                "on Linux, where locally installed software is exactly where a planted binary blends in; " +
+                "and every user profile on every OS. A tree the operator names directly with --target is " +
+                "always walked, so pointing --target at one of these turns this off for that run.");
 
         if (skippedSystem > 0)
             footprint.Record(FootprintKind.Other, moduleId,
@@ -709,6 +727,14 @@ public sealed class ContentExtractionModule : ICollectorModule
                         || SystemPathExclusions.IsDelegatedConfigTree(entry, targetPath, hostOs))
                     {
                         skippedSystem++;
+                        continue;
+                    }
+                    // The OS's application-payload tree. Counted separately from the stock-path skip
+                    // above because it is a different claim with a different justification, and each
+                    // has to be defensible on its own in the footprint.
+                    if (SystemPathExclusions.IsVendorPayloadTree(entry, targetPath, hostOs))
+                    {
+                        skippedVendor++;
                         continue;
                     }
                     results.Add(entry);
