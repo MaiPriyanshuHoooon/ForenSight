@@ -300,6 +300,12 @@ vendor root **1,019 → 93 → 0**; duplicated paths **286 → 0**.
   100 MB written), so both cap tests are false exactly when the bug bites and the *"RUN STOPPED AT A
   CAP … absence of a result beyond it means nothing"* line never prints. Fifth instance of this
   session's theme, and the worst: a feature that ran on 0.06% of its input and reported success.
+- [ ] **CARVING OPTIMISATION — planned, NOT STARTED, deferred 2026-09-22.** See
+  `docs/PLAN-CARVING-OPTIMISATION.md`. Covers unallocated-only carving, per-format min-size, format
+  selection and NSRL filtering. **It carries one measured premise correction worth knowing before
+  anyone starts:** the 5 GiB budget is NOT spent by tiny browser-cache files. 30,798 objects under
+  4 KB hold 0.9% of the carved bytes, while 1,750 Bitmap/SQLite/ZIP objects hold 92%. R3-7 below is
+  step 2 of that plan's recommended order.
 - [ ] **R3-7 — `--carve-free-space-only` is a NO-OP on NTFS/ext4/APFS** and the operator is not told
   their flag did nothing. `AllocationMap` reads FAT16/FAT32/exFAT only and fails open to the full
   surface. `docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md` is NOT STARTED and deliberately keeps full surface
