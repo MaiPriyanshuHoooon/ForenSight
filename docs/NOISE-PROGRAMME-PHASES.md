@@ -320,9 +320,118 @@ not parse as USN records … this was 68,434 realignment step(s), NOT 68,434 los
 against the sentence it replaced, which would have printed "68,434 corrupt/unrecognized record
 span(s)" next to 68,821 parsed records — i.e. an apparent 99% loss, for a real 1.6%.
 
-**Still open after this:** the operator's decision (2026-09-21) to drop routine Windows-update churn
-even where the path does not resolve. Not implemented. See the handoff for the full context, including
-the objection I raised and that the operator overruled it.
+**Closed by W13 below.**
+
+## W13 — the operator's update-churn decision, BUILT and VERIFIED on the real host. 2026-09-21.
+
+`-m windows.artifacts.lab` on `LAPTOP-VBA4PEFR`, elevated, exit 0. Closes the standing decision carried
+into this session. **The decision was made twice**: first to drop the churn including its deletions and
+renames, then reversed the same day to protect them. The reversal is what shipped.
+
+**The finding that changed the shape of the task: most of this was never a name problem.** Round one
+built **W-VENDORROOT** (*"the path's first component is Program Files, Program Files (x86) or
+ProgramData"* — Windows' own reserved vendor-payload roots) and wired it into the **File Activity
+Timeline only**. It was never applied to `$UsnJrnl`. That was not a deliberate exclusion: in W1 the
+journal window held almost nothing under those roots, so the rule was not worth it there and was never
+re-measured. On the W12 exhibit the position is reversed — **1,228 of the 1,559 path-resolved rows
+(78.8%) sit under a vendor root, 1,186 of them Edge / EdgeCore / EdgeWebView / EdgeUpdate / Copilot.**
+That is the "routine Windows/Store/Edge update churn" the decision named, and reaching it needs no
+filename and carries no new ceiling.
+
+| Rule | Basis | Reached | Spared (delete/rename) | Dropped |
+|---|---|---:|---:|---:|
+| **W-VENDORROOT** on `$UsnJrnl` | existing rule, path's first component | 1,228 | 243 | **985** |
+| **W-APPXPKG** (new) | the six names Microsoft's Appx/MSIX format reserves | 472 | 280 | **192** |
+
+W-APPXPKG's vocabulary is the fixed spec set and nothing wider: `AppxBlockMap.xml` 138 ·
+`AppxManifest.xml` 122 · `Package.appx` 108 · `AppxSignature.p7x` 47 · `AppxMetadata` 34 ·
+`AppxBundleManifest.xml` 23. FP evidence available from this artifact: **all 6 rows carrying one of
+those names whose path DID resolve sat under `Program Files (x86)\Microsoft\{Edge,Copilot}\Application`.**
+
+### Three decisions inside the build, each recorded because each could have gone the other way
+
+1. **Deletions and renames are SPARED by both rules** (operator, reversing the earlier call the same
+   day). An update *writing* files is churn; the record of something being *removed or renamed* is what
+   this artifact uniquely preserves once the MFT record is reused.
+2. **Both rules had to move from the record loop into `FilterOperations`.** They were first written as
+   per-record checks. That is WRONG once deletions are exempt: NTFS writes a record every time the
+   reason mask changes during one act, so a single record of a deletion may carry only `Close`. Judging
+   records individually would have dropped pieces of the very deletions the exemption protects. They
+   now decide on the CONSOLIDATED operation's union reason mask.
+3. **W-APPXPKG is confined to rows with NO resolved path.** Caught while writing its test, which had
+   asserted that `Users\suspect\Downloads\AppxManifest.xml` would be dropped — a real recall loss the
+   decision never asked for. With a location in hand there is always a better signal than the name, and
+   W-VENDORROOT already covers the vendor case. Costs nothing measured (all 6 path-resolved instances
+   were vendor payload) and removes an FP class.
+
+### W13 result — the rules removed what they were aimed at and nothing else
+
+| | W12 (before) | W13 (after) |
+|---|---:|---:|
+| vendor-root rows shipped | 1,228 | **240** |
+| — of which delete/rename | 243 | **240 (100%)** |
+| pathless Appx rows shipped | 472 | **309** |
+| — of which delete/rename | 280 | **309 (100%)** |
+| `File Activity Timeline` | 25,701 | 25,706 (+5, host drift) |
+| `NTFS $UsnJrnl` | 11,954 | 11,365 |
+
+**Every surviving row under both rules is a deletion or a rename — non-delete churn went to zero in
+both buckets.** Disclosed counts on the real host: **W-VENDORROOT 2,117 operation(s), W-APPXPKG 184
+operation(s)** — both non-zero, so the release gate holds. (Those are operation counts before burst
+collapse and on a later journal window, so they are larger than the row figures above; the two are not
+the same unit and the disclosure says which it is.)
+
+Timeline +5 is the control that matters for regression: the existing W-VENDORROOT behaviour on the
+File Activity Timeline is unchanged.
+
+**What this run does NOT verify:** it is USN-scoped (`windows.artifacts.lab`), so `JumpList`, `LNK` and
+`ShellBags` were not produced and the W11 survival gate is not re-exercised. The change is confined to
+`UsnJrnlCollector` plus one predicate used only there, so those three are untouched by construction —
+but that is an argument, not a measurement. Re-confirm at the next full-template sweep.
+
+## B — footprint disclosure sweep (the W-FINDING-7 / M-FINDING-2 / M-FINDING-3 class). 2026-09-21.
+
+Nobody had swept the remaining footprint strings for the defect class those three share: **the code is
+right and the sentence describing it is wrong.** Done here over all **720** `Footprint.Record` sites.
+
+Method: extract every disclosure block, pair each interpolated counter with the noun it is rendered
+against, and read the counter's increment site to see whether the units agree; separately, grep for
+sentences that assert another component's behaviour. Two defects, both fixed; the rest verified clean.
+
+- [x] **B-FINDING-1 — `MftDeletedCollector`: asserted malware-pipeline coverage the pipeline cannot
+  provide, and offered a survival clause that is impossible for half the rows it covers.** The string
+  said stamped deleted records *"are still COLLECTED, so the malware pipeline reaches every one of
+  them"*, removed *"unless an analyzer scored it Medium or above"*. Verified in code: the collector
+  writes **no `sha256` and no `md5` field at all** (0 occurrences in the file), `HashMatcher.MatchFact`
+  returns NoMatch when both are absent, and YARA candidacy additionally requires a non-empty path — so
+  hash matching and YARA can never reach these rows. Keyword/regex/PII over their text fields *can*
+  (a file NAME can produce a finding; its content cannot). Worse, for `verdict=Hide` rows the path is
+  null by definition and the §2a rescue is path-keyed, so **both survival routes are closed and the
+  removal is unconditional**, not "unless". Same shape as M-FINDING-3. Rewritten to state exactly what
+  reaches these rows, which clause is live for which verdict, and that W-FINDING-2 item 1 (hash the
+  addressable content) is what would close it.
+- [x] **B-FINDING-2 — `FsEventsCollector`: a page-abandonment counter rendered as record spans, with a
+  recovery promise the code does not keep.** The string said *"N corrupt/unrecognized page or record
+  span(s) were skipped across all files — every record successfully parsed before and after each one is
+  kept."* `FsEventsParser` increments that counter once per **page abandoned part-way through**, and
+  each increment is followed by a `break` out of the page loop, after which the walk resumes at the
+  **next page**. So intact records sitting after the fault *within the same page* are never parsed —
+  "after" was false, and an FSEvents page holds many records, so N is a floor and not a total. Rewritten
+  to say page count, what is actually lost, and that N is a floor. **Impact on the measured sweep: zero
+  — the entry does not appear in the M0 footprint, so the counter was 0 on that host.** A latent
+  disclosure defect, fixed before it could mislead, not a measured data loss.
+
+**Verified clean, checked and left alone** (CLAUDE.md: say so and move on):
+- `JournaldCollector` "every object parsed before and after each one is kept" — the `break` exits a
+  **switch case**, not the loop, so one increment is genuinely one object and the sentence is true.
+- `VssEnumerationCollector` corrupt catalog slots — `corrupt++` then `pos += EntrySize`; the walk
+  continues, so "before and after" holds.
+- `MftTimelineCollector` skipped FILE records — per-record `catch` inside the record loop; unit correct.
+- `FsEventsCollector`'s *"already parsed properly by another module"* — this is M-FINDING-3's fix, and
+  it is now TRUE: `MacSpotlightCollector` collects `~/Library/Metadata/CoreSpotlight` as of `2bd4171`,
+  which is the `home-prefix:Library/Metadata/CoreSpotlight/=15416` rule that sentence covers.
+- `LinuxPodmanLabCollector`'s lower-layer hashing claim — cross-references a rule in the same module,
+  states its measured basis, verifiable in place.
 
 ## ⚠ W-FINDING-7 — the corrupt-span disclosure stated a step count in a sentence that reads as records. FIXED 2026-09-21.
 

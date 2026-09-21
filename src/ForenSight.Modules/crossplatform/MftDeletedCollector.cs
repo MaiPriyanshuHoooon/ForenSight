@@ -336,13 +336,25 @@ internal static class MftDeletedCollector
                 "resolved path, which cannot be told apart from a planted one by name alone) and " +
                 $"{dropAddressableCount:N0} verdict=Drop-but-addressable (an OS self-maintenance record whose " +
                 "content is still recoverable — resident in the MFT record, or reachable through its cluster " +
-                "runs). Both get the SAME treatment: they are still COLLECTED, so the malware pipeline reaches " +
-                "every one of them — a row dropped at collection is one it could never examine. What happens " +
-                "to a stamped row AFTER that is the report stage's call, and under the current policy " +
-                "(CLAUDE.md §2a) it is REMOVED from both facts.json and report.html unless an analyzer " +
-                "scored it Medium or above. The exact number removed, per sub-artifact, is disclosed " +
-                "separately by the 'System-noise drop' entry — read the two together, because this count " +
-                "is what was stamped, not what survived.");
+                "runs). Both get the SAME treatment: they are still COLLECTED rather than discarded at " +
+                "collection, so they reach the analyzers at all. WHAT THE ANALYZERS CAN ACTUALLY DO WITH " +
+                "THEM IS NARROWER THAN 'COLLECTED' SUGGESTS, AND THE DIFFERENCE IS STATED HERE RATHER THAN " +
+                "LEFT TO BE ASSUMED: a deleted record carries NO hash field — this collector computes none, " +
+                "because the content behind an unallocated record is not read — so known-bad and known-good " +
+                "hash matching can never match one, and YARA candidacy (which requires both a hash and a " +
+                "resolved path) can never select one. What DOES reach them is keyword, regex and PII " +
+                "matching over their text fields: a file NAME can still produce a finding, its content " +
+                "cannot. What happens to a stamped row AFTER that is the report stage's call, and under the " +
+                "current policy (CLAUDE.md §2a) it is REMOVED from both facts.json and report.html unless a " +
+                "finding scored Medium or above names the same path. FOR THE verdict=Hide ROWS THAT CLAUSE " +
+                "CANNOT FIRE AT ALL: those rows have no resolved path by definition, and the rescue is " +
+                "keyed on path, so their removal is unconditional in practice — not 'unless', simply always. " +
+                "It is the verdict=Drop-but-addressable rows, which do carry a path, for which the clause is " +
+                "a live possibility. Closing that gap needs the addressable content hashed at collection " +
+                "(docs/NOISE-PROGRAMME-PHASES.md, W-FINDING-2 item 1); until that ships, this paragraph " +
+                "describes the limit rather than implying protection that is not there. The exact number " +
+                "removed, per sub-artifact, is disclosed separately by the 'System-noise drop' entry — read " +
+                "the two together, because this count is what was stamped, not what survived.");
 
         if (unlocatedDrops.Count > 0)
         {

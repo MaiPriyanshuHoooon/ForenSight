@@ -81,9 +81,22 @@ it was wrong.** In a tool whose footprint is part of the evidentiary record, tha
   reads as two-thirds data loss. The counter counts 8-BYTE REALIGNMENT STEPS: the real figure was
   1.13 MiB of 33.04 MiB, 3.4%. Now reported in bytes.
 
-**A remaining task falls straight out of this: sweep the other footprint strings for the same class.**
-Nobody has. Look for counters whose unit is not the unit the sentence implies, and for justifications
-that assert another module's behaviour.
+**That sweep is DONE, 2026-09-21** — all 720 `Footprint.Record` sites, method and results under "B"
+in `docs/NOISE-PROGRAMME-PHASES.md`. **Two more of the same class, both fixed:**
+
+- **B-FINDING-1** — `MftDeletedCollector` claimed stamped deleted records are *"still COLLECTED, so the
+  malware pipeline reaches every one of them"*. The collector writes **no hash field at all**, so hash
+  matching and YARA can never reach them; and for `verdict=Hide` rows (no path) the §2a rescue is
+  path-keyed too, so the advertised *"unless an analyzer scored it Medium or above"* **can never fire**
+  — removal is unconditional, not conditional. M-FINDING-3's shape exactly.
+- **B-FINDING-2** — `FsEventsCollector` reported a count of **abandoned pages** in a sentence reading as
+  record spans, and promised *"every record parsed before and after each one is kept"*. The increment is
+  followed by a `break` out of the page loop, so intact records after the fault **within that page** are
+  never parsed. W-FINDING-7's shape exactly. Measured impact zero (the counter was 0 on M0) — a latent
+  defect fixed before it could mislead.
+
+Four other candidates were checked and are genuinely clean (journald, VSS, MFT timeline, the FSEvents
+"another module" claim, which M-FINDING-3's fix made true) — listed there so nobody re-checks them.
 
 ### FINDING-SILENT-ZERO — the systemic fix, applies to all 19 collectors
 
@@ -109,20 +122,24 @@ Remaining, in order:
    `docs/NOISE-PROGRAMME-PHASES.md` under "W12". Output on the laptop at
    `C:\ForenSight\out\W12-USN` if you want to re-read it.
 
-2. **The operator's standing decision, NOT YET IMPLEMENTED.** After seeing the W12 numbers, apply a
-   drop for routine Windows/Store/Edge update churn in `$UsnJrnl`. Context you must not lose:
-   - I recommended AGAINST a filename-only rule, because it re-proposes the DECLINED W-DIGESTNAME
-     ("the name is the SOLE basis and a suspect controls it") and because the §2a rescue net is
-     PATH-KEYED, so pathless rows would have no safety net at all.
-   - **The operator heard that and decided to drop them anyway.** That is their call and it stands.
-     Implement it, disclose it per §2a with counts, and state the ceiling honestly in the footprint.
-   - Prefer the tightest possible signal: the Appx/MSIX package-format vocabulary is fixed by
-     Microsoft's spec (`AppxBlockMap.xml`, `AppxManifest.xml`, `AppxSignature.p7x`,
-     `AppxBundleManifest.xml`, `Package.appx`), which is a far better basis than `index.js`.
-   - Note the §2b point that justifies treating this differently from Amcache/Shimcache: the
-     existing rules say "Deliberately NOT Program Files — real, launchable software is kept visible",
-     and that is CORRECT for artifacts of EXECUTION. For `$UsnJrnl`, "Edge's updater wrote 1,192
-     files" is churn, not execution. Same path, different artifact, different answer.
+2. **DONE 2026-09-21 — built and host-verified (W13).** Full write-up in
+   `docs/NOISE-PROGRAMME-PHASES.md` under "W13". The short version, because the shape changed:
+   **most of it was never a name problem.** `W-VENDORROOT` — round one's already-approved "path's
+   first component is Program Files / Program Files (x86) / ProgramData" rule — had been wired into
+   the File Activity Timeline only and never into `$UsnJrnl`. Extending it reached 1,228 of the 1,559
+   path-resolved rows (78.8%), 1,186 of them Edge/Copilot self-update churn, with no filename
+   involved. Only the pathless remainder needed a name rule (`W-APPXPKG`, the six reserved Appx/MSIX
+   package members, 472 rows).
+   - **The operator reversed the scope mid-build, and the reversal is what shipped:** both rules now
+     SPARE any operation whose reason mask records a deletion or a rename. Measured on the real host,
+     every surviving row under either rule is a delete/rename — non-delete churn went to zero in both.
+   - **That reversal forced a code change, not just a condition.** Both rules had to move out of the
+     per-record loop into `FilterOperations`: NTFS writes a record per reason-mask change, so a single
+     record of a deletion may carry only `Close`, and judging records individually would have dropped
+     pieces of the very deletions the exemption exists to protect.
+   - `W-APPXPKG` is confined to rows with NO resolved path — with a location in hand there is always a
+     better signal than the name, and it keeps the rule off a user's own `Downloads\AppxManifest.xml`.
+   - Disclosed non-zero on the real host: W-VENDORROOT 2,117 operation(s), W-APPXPKG 184 operation(s).
 3. **W-FINDING-8 part two — resolve parents against DELETED directory records.** Not built.
    `_entryIndex` holds **allocated** records only, so a deleted staging folder can never be named.
    `MftDeletedCollector` ALREADY builds the index you need (`directories`, around line 139) covering

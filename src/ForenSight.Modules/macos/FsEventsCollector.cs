@@ -528,8 +528,15 @@ internal static class FsEventsCollector
 
         if (totalSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: {totalSkipped:N0} corrupt/unrecognized page or record span(s) were skipped across all " +
-                "files — every record successfully parsed before and after each one is kept.");
+                $"{Sub}: {totalSkipped:N0} page(s) across all files were ABANDONED PART-WAY THROUGH — a " +
+                "record ran past the page boundary with no path terminator, or the space left could not " +
+                "hold a full trailer. Read this as a page count, not a record count, and note what is lost: " +
+                "records already parsed from that page are kept, but the REMAINDER OF THAT PAGE IS NOT " +
+                "PARSED — the walk resumes at the next page boundary, so any intact records sitting after " +
+                "the fault within the same page are not recovered. Records in every other page, before and " +
+                "after, are unaffected. An FSEvents page holds many records, so N here is a floor on what " +
+                "was skipped and never a total. Expected causes are a truncated trailing page and a gzip " +
+                "member that ended mid-record, neither of which is corruption of the records already read.");
         if (capHit)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: hit the {FsEventsParser.MaxRecords:N0}-record cap for this run — the timeline is TRUNCATED.");

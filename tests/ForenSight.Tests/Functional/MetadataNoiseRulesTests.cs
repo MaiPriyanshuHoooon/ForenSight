@@ -292,4 +292,35 @@ public sealed class MetadataNoiseRulesTests
     [Fact]
     public void An_unresolved_vendor_root_path_is_never_suppressed() =>
         Assert.False(MetadataNoiseRules.IsUnderVendorPayloadRoot(null));
+
+    [Theory]
+    [InlineData("AppxBlockMap.xml")]
+    [InlineData("AppxManifest.xml")]
+    [InlineData("AppxSignature.p7x")]
+    [InlineData("AppxBundleManifest.xml")]
+    [InlineData("AppxMetadata")]
+    [InlineData("Package.appx")]
+    [InlineData("appxmanifest.XML")] // the format reserves the name, not its casing
+    public void W_appxpkg_reserved_package_members_are_suppressed(string name) =>
+        Assert.True(MetadataNoiseRules.IsAppxPackageMember(name), name);
+
+    // The vocabulary is deliberately the fixed Microsoft spec set and nothing wider: these names were
+    // measured in the same pathless block and REJECTED, because they are what a suspect's own files
+    // look like. A widening is a policy change, not a tweak — this test is where it has to argue.
+    [Theory]
+    [InlineData("setup.exe")]
+    [InlineData("index.js")]
+    [InlineData("manifest.json")]
+    [InlineData("Manifest.xml")]        // generic; NOT the Appx-reserved AppxManifest.xml
+    [InlineData("urlmap.ini")]
+    [InlineData("msedge_7z.data")]
+    [InlineData("MyAppxManifest.xml")]  // substring, not the reserved name
+    [InlineData("AppxManifest.xml.bak")]
+    [InlineData("holiday.appx")]        // a package a person downloaded is not Package.appx
+    public void W_appxpkg_never_reaches_a_name_outside_the_reserved_set(string name) =>
+        Assert.False(MetadataNoiseRules.IsAppxPackageMember(name), name);
+
+    [Fact]
+    public void An_absent_file_name_is_never_an_appx_package_member() =>
+        Assert.False(MetadataNoiseRules.IsAppxPackageMember(null));
 }

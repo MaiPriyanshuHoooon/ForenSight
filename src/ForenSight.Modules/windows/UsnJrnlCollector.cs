@@ -218,8 +218,9 @@ internal static class UsnJrnlCollector
             }
 
             var operations = Consolidate(kept);
+            var decisions = new DecisionTally();
             var (filteredOperations, pathlessAttrDropped, nciDropped) =
-                FilterOperations(operations, filterServicing);
+                FilterOperations(operations, filterServicing, decisions);
             var (singles, bursts) = CollapseBursts(filteredOperations);
             // W-REWRITE, after CollapseBursts: the folder-churn burst above is MANY objects in one
             // place at once; this is the SAME object repeating the SAME operation, so it runs on
@@ -303,15 +304,45 @@ internal static class UsnJrnlCollector
                 "RenameNewName/DataOverwrite/DataExtend/DataTruncation/SecurityChange/StreamChange/" +
                 "EncryptionChange — pure attribute, hard-link, EA or index churn on a record whose file is " +
                 "already gone. A pathless operation that DOES record one of those ops is NEVER dropped by " +
-                "this rule, on any run: it is this artifact's only surviving trace of a deletion/rename/" +
+                "THIS rule, on any run: it is this artifact's only surviving trace of a deletion/rename/" +
                 "overwrite after the MFT record describing it was reused, which is the highest-value thing " +
-                "this walk contributes on an anti-forensics case. " +
+                "this walk contributes on an anti-forensics case. The two rules added below hold to the " +
+                "same line: neither removes an operation whose reason mask records a deletion or a rename, " +
+                "wherever it sits and whatever it is called. " +
                 $"W-NCI suppressed {nciDropped:N0} operation(s) carrying FILE_ATTRIBUTE_NOT_CONTENT_INDEXED " +
                 "in their own $STANDARD_INFORMATION — an OBJECT property, inherited from the folder's " +
-                "\"don't index\" setting, not a name denylist" +
+                "\"don't index\" setting, not a name denylist. " +
+                $"W-VENDORROOT suppressed {decisions.VendorRootDropped:N0} operation(s) whose resolved " +
+                "path's first component is Program Files, Program Files (x86) or ProgramData — Windows' own " +
+                "reserved vendor-payload roots, a statement about where the OS itself puts vendor payload " +
+                "and not a name denylist. The same rule has always governed the File Activity Timeline, " +
+                "which reports nothing under those roots at all; extending it to this artifact makes the " +
+                "two consistent. MEASURED on the real-host sweep it was built against: of the 1,228 rows it " +
+                "reached, 1,186 were Edge, EdgeCore, EdgeWebView, EdgeUpdate and Copilot self-update churn, " +
+                "0 resolved under any user-content folder, and 243 recorded a deletion or a rename and were " +
+                "therefore SPARED — 985 dropped. " +
+                $"W-APPXPKG suppressed {decisions.AppxPkgDropped:N0} operation(s) whose file name is one of " +
+                "the six members Microsoft's Appx/MSIX package format reserves — AppxBlockMap.xml, " +
+                "AppxManifest.xml, AppxSignature.p7x, AppxBundleManifest.xml, AppxMetadata, Package.appx. " +
+                "ITS CEILING, STATED PLAINLY BECAUSE IT IS THE ONLY RULE ON THIS ARTIFACT THAT CARRIES ONE: " +
+                "the file NAME is the sole basis, and a suspect controls file names, so a record " +
+                "deliberately given one of those six names is removed on that alone. It exists because this " +
+                "journal's records are overwhelmingly PATHLESS once the directory they named has itself " +
+                "been deleted (87.0% on the sweep it was measured against), and a pathless record offers no " +
+                "locational signal to reason from. It is confined to exactly that case: an operation whose " +
+                "path DID resolve is never judged on its name here, so a file a person put in their own " +
+                "Downloads folder is out of this rule's reach however it is named. The remaining " +
+                "consequence is not hidden either: a pathless row cannot be rescued by the scored-finding " +
+                "floor, which is keyed on path, so this removal has NO safety net. What " +
+                "bounds it is the deletion/rename exemption above — MEASURED: of the 472 rows the name set " +
+                "reached, 280 recorded a deletion or a rename and were SPARED, 192 dropped. So the act of " +
+                "removing or renaming a file is preserved here even under a name this rule otherwise " +
+                "matches; what is dropped is an update writing its own package members. Adopted 2026-09-21 " +
+                "as an explicit operator decision, over a recorded objection to filtering this artifact on " +
+                "name at all" +
                 (filterServicing
                     ? "."
-                    : " — SKIPPED this run: --keep-servicing-artifacts is set, so all three counts above " +
+                    : " — SKIPPED this run: --keep-servicing-artifacts is set, so all five counts above " +
                       "are 0 by opt-out, not because nothing matched.") +
                 " Re-run with --keep-servicing-artifacts to report them.");
 
@@ -644,12 +675,34 @@ internal static class UsnJrnlCollector
         UsnReason.DataOverwrite | UsnReason.DataExtend | UsnReason.DataTruncation |
         UsnReason.SecurityChange | UsnReason.StreamChange | UsnReason.EncryptionChange);
 
-    /// <summary>Applies W-PATHLESS-ATTR and W-NCI (docs/ANALYSIS-WINDOWS-NOISE.md §2) to consolidated
+    /// <summary>The reason bits recording a deletion or a rename. W-VENDORROOT and W-APPXPKG below
+    /// both spare an operation carrying one of these (operator decision 2026-09-21, reversing an
+    /// earlier call the same day): an update that merely writes files is churn, but the record of
+    /// something being REMOVED or RENAMED is the act this artifact uniquely preserves once the MFT
+    /// record describing it has been reused, and it is kept wherever it sits.</summary>
+    private const uint DeleteOrRenameReasons = (uint)(
+        UsnReason.FileDelete | UsnReason.RenameOldName | UsnReason.RenameNewName);
+
+    /// <summary>Marginal drop counts for the two rules added 2026-09-21, carried out by reference so
+    /// <see cref="FilterOperations"/> keeps the signature its existing callers use.</summary>
+    internal sealed class DecisionTally
+    {
+        public int VendorRootDropped;
+        public int AppxPkgDropped;
+    }
+
+    /// <summary>Applies W-PATHLESS-ATTR, W-NCI, W-VENDORROOT and W-APPXPKG
+    /// (docs/ANALYSIS-WINDOWS-NOISE.md §2, docs/ANALYSIS-WINDOWS-NOISE-R2.md) to consolidated
     /// operations, in that order, so each row is counted under the first rule that matches it — the
-    /// same marginal-count discipline the measured analysis used. Both are a no-op when
-    /// <paramref name="filterServicing"/> is false (the <c>--keep-servicing-artifacts</c> opt-out).</summary>
+    /// same marginal-count discipline the measured analysis used. All four are a no-op when
+    /// <paramref name="filterServicing"/> is false (the <c>--keep-servicing-artifacts</c> opt-out).
+    ///
+    /// The last two decide on the CONSOLIDATED operation and could not be applied per record: NTFS
+    /// writes a record every time the reason mask changes during one act, so a single record of a
+    /// deletion may carry only <c>Close</c>. Judging records individually would drop pieces of the
+    /// very deletions the exemption exists to protect.</summary>
     internal static (IReadOnlyList<UsnOperation> Kept, int PathlessAttrDropped, int NciDropped) FilterOperations(
-        IReadOnlyList<UsnOperation> operations, bool filterServicing)
+        IReadOnlyList<UsnOperation> operations, bool filterServicing, DecisionTally? decisions = null)
     {
         if (!filterServicing)
             return (operations, 0, 0);
@@ -673,6 +726,26 @@ internal static class UsnJrnlCollector
             {
                 nciDropped++;
                 continue;
+            }
+            // W-VENDORROOT and W-APPXPKG, both spared for a deletion or a rename — see DeleteOrRenameReasons.
+            if ((op.ReasonMask & DeleteOrRenameReasons) == 0)
+            {
+                // W-VENDORROOT: the resolved path's first component is one of Windows' own reserved
+                // vendor-payload roots. The File Activity Timeline has always applied this rule.
+                if (MetadataNoiseRules.IsUnderVendorPayloadRoot(op.Path))
+                {
+                    if (decisions is not null)
+                        decisions.VendorRootDropped++;
+                    continue;
+                }
+                // W-APPXPKG: a name Microsoft's Appx/MSIX format reserves, and ONLY where no path
+                // resolved — with a location in hand there is a better signal than the name.
+                if (op.Path is null && MetadataNoiseRules.IsAppxPackageMember(op.FileName))
+                {
+                    if (decisions is not null)
+                        decisions.AppxPkgDropped++;
+                    continue;
+                }
             }
             kept.Add(op);
         }

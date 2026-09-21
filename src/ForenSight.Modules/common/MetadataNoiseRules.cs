@@ -163,6 +163,26 @@ public static class MetadataNoiseRules
         return VendorPayloadRoots.Contains(first, StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>W-APPXPKG — the fixed file names Microsoft's Appx/MSIX package format reserves for a
+    /// package's own structural members. Unlike every other rule in this file this one is a NAME and
+    /// nothing else, which is why it is scoped to $UsnJrnl alone (see <c>UsnJrnlCollector</c>): it exists
+    /// to reach that artifact's pathless rows, where no locational signal survives. Operator decision
+    /// 2026-09-21, taken over a recorded objection — the ceiling is that a suspect controls file names,
+    /// and is disclosed at the call site every run. MEASURED on the W12 real-host sweep: 472 pathless
+    /// rows (AppxBlockMap.xml 138, AppxManifest.xml 122, Package.appx 108, AppxSignature.p7x 47,
+    /// AppxMetadata 34, AppxBundleManifest.xml 23). FP evidence: all 6 rows carrying one of these names
+    /// whose path DID resolve sat under Program Files (x86)\Microsoft\{Edge,Copilot}\Application.</summary>
+    private static readonly HashSet<string> AppxPackageMembers =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "AppxBlockMap.xml", "AppxManifest.xml", "AppxSignature.p7x",
+            "AppxBundleManifest.xml", "AppxMetadata", "Package.appx",
+        };
+
+    /// <summary>W-APPXPKG — see <see cref="AppxPackageMembers"/>. Name-only, by design and by decision.</summary>
+    public static bool IsAppxPackageMember(string? fileName) =>
+        fileName is not null && AppxPackageMembers.Contains(fileName);
+
     /// <summary>MSIX/AppX resource qualifiers — Windows' own MRT naming convention, appended by the
     /// packaging toolchain and emitted nowhere else: <c>Square150x150Logo.scale-200.png</c>,
     /// <c>AppList.targetsize-96_altform-lightunplated.png</c>,

@@ -648,8 +648,8 @@ public sealed class WindowsArtifactsPhase1cTests
     // ================================================================================================
 
     private static UsnJrnlCollector.UsnOperation Op(
-        string? path, UsnJrnlCollector.UsnReason reason, uint fileAttributes = 0) =>
-        new(1, 1, 1, "f.dat", path, 0, 0, (uint)reason, fileAttributes, 1);
+        string? path, UsnJrnlCollector.UsnReason reason, uint fileAttributes = 0, string fileName = "f.dat") =>
+        new(1, 1, 1, fileName, path, 0, 0, (uint)reason, fileAttributes, 1);
 
     /// <summary>THE regression this rule exists not to repeat: docs/ANALYSIS-WINDOWS-NOISE.md §3 is a
     /// hard constraint that a pathless FileDelete is this artifact's ONLY surviving trace of a
@@ -779,5 +779,115 @@ public sealed class WindowsArtifactsPhase1cTests
         Assert.Equal(2, kept.Count);
         Assert.Equal(0, pathlessAttrDropped);
         Assert.Equal(0, nciDropped);
+    }
+
+    // ================================================================================================
+    // W-VENDORROOT / W-APPXPKG on $UsnJrnl — operator decision 2026-09-21. Measured on the W12
+    // real-host sweep: W-VENDORROOT 1,228 rows reached, 243 spared, 985 dropped; W-APPXPKG 472
+    // reached, 280 spared, 192 dropped.
+    // ================================================================================================
+
+    [Theory]
+    [InlineData(@"Program Files (x86)\Microsoft\EdgeCore\153.0.4234.1\msedge.dll")]
+    [InlineData(@"Program Files\Vendor\App\payload.bin")]
+    [InlineData(@"ProgramData\Microsoft\Windows Defender\Platform\mpengine.dll")]
+    public void W_vendorroot_drops_an_update_write_under_a_vendor_payload_root(string path)
+    {
+        var decisions = new UsnJrnlCollector.DecisionTally();
+        var (kept, _, _) = UsnJrnlCollector.FilterOperations(
+            new[] { Op(path, UsnJrnlCollector.UsnReason.DataExtend | UsnJrnlCollector.UsnReason.Close) },
+            filterServicing: true, decisions);
+
+        Assert.Empty(kept);
+        Assert.Equal(1, decisions.VendorRootDropped);
+    }
+
+    /// <summary>The operator's reversal of 2026-09-21, pinned. An update WRITING under a vendor root
+    /// is churn; the record of something being REMOVED or RENAMED there is the act this artifact
+    /// uniquely preserves, and it is kept however stock the path looks. If this starts failing, the
+    /// deletion exemption has been dropped.</summary>
+    [Theory]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.FileDelete)]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.RenameOldName)]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.RenameNewName)]
+    public void A_deletion_or_rename_under_a_vendor_root_survives_W_vendorroot(uint reasonBits)
+    {
+        var decisions = new UsnJrnlCollector.DecisionTally();
+        var (kept, _, _) = UsnJrnlCollector.FilterOperations(
+            new[]
+            {
+                Op(@"Program Files (x86)\Microsoft\EdgeCore\152.0.1\msedge.dll",
+                    (UsnJrnlCollector.UsnReason)reasonBits | UsnJrnlCollector.UsnReason.Close),
+            },
+            filterServicing: true, decisions);
+
+        Assert.Single(kept);
+        Assert.Equal(0, decisions.VendorRootDropped);
+    }
+
+    [Fact]
+    public void W_appxpkg_drops_a_pathless_package_member_write()
+    {
+        var decisions = new UsnJrnlCollector.DecisionTally();
+        var (kept, _, _) = UsnJrnlCollector.FilterOperations(
+            new[]
+            {
+                Op(null, UsnJrnlCollector.UsnReason.DataExtend | UsnJrnlCollector.UsnReason.Close,
+                    fileName: "AppxBlockMap.xml"),
+            },
+            filterServicing: true, decisions);
+
+        Assert.Empty(kept);
+        Assert.Equal(1, decisions.AppxPkgDropped);
+    }
+
+    /// <summary>The same exemption on the name rule, and the sharper case of it: 280 of the 472 rows
+    /// W-APPXPKG reached on the measured sweep were pathless FileDeletes — exactly the shape
+    /// <see cref="A_pathless_FileDelete_survives_W_pathless_attr"/> exists to protect. They survive.</summary>
+    [Theory]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.FileDelete)]
+    [InlineData((uint)UsnJrnlCollector.UsnReason.RenameOldName)]
+    public void A_pathless_deletion_or_rename_survives_W_appxpkg(uint reasonBits)
+    {
+        var decisions = new UsnJrnlCollector.DecisionTally();
+        var (kept, _, _) = UsnJrnlCollector.FilterOperations(
+            new[]
+            {
+                Op(null, (UsnJrnlCollector.UsnReason)reasonBits | UsnJrnlCollector.UsnReason.Close,
+                    fileName: "AppxBlockMap.xml"),
+            },
+            filterServicing: true, decisions);
+
+        Assert.Single(kept);
+        Assert.Equal(0, decisions.AppxPkgDropped);
+    }
+
+    [Fact]
+    public void Neither_new_rule_touches_a_user_file_or_fires_under_the_opt_out()
+    {
+        var ops = new[]
+        {
+            Op(@"Users\suspect\Documents\ledger.xlsx", UsnJrnlCollector.UsnReason.DataExtend),
+            Op(@"Users\suspect\Downloads\AppxManifest.xml", UsnJrnlCollector.UsnReason.DataExtend,
+                fileName: "AppxManifest.xml"),
+            Op(@"Program Files\Vendor\App\payload.bin", UsnJrnlCollector.UsnReason.DataExtend),
+        };
+
+        var onDecisions = new UsnJrnlCollector.DecisionTally();
+        var (kept, _, _) = UsnJrnlCollector.FilterOperations(ops, filterServicing: true, onDecisions);
+
+        // The user's own Downloads copy survives: W-APPXPKG is confined to rows with NO resolved path,
+        // because with a location in hand there is always a better signal than the file's name.
+        Assert.Equal(2, kept.Count);
+        Assert.Equal(@"Users\suspect\Downloads\AppxManifest.xml", kept[1].Path);
+        Assert.Equal(1, onDecisions.VendorRootDropped);
+        Assert.Equal(0, onDecisions.AppxPkgDropped);
+
+        var offDecisions = new UsnJrnlCollector.DecisionTally();
+        var (allKept, _, _) = UsnJrnlCollector.FilterOperations(ops, filterServicing: false, offDecisions);
+
+        Assert.Equal(3, allKept.Count);
+        Assert.Equal(0, offDecisions.VendorRootDropped);
+        Assert.Equal(0, offDecisions.AppxPkgDropped);
     }
 }
