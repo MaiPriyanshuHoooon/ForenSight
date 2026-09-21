@@ -169,7 +169,9 @@ internal static class UsnJrnlCollector
             // resolved. The entry index comes from the SAME $MFT parse the raw route already did for
             // this volume, so this costs no second full-table parse.
             var byEntry = raw.EntryIndex(moduleId, context);
-            var directoryPaths = new Dictionary<uint, string?> { [WindowsRawVolumeReader.RootDirectory] = string.Empty };
+            var freeDirectories = raw.FreeDirectoryIndex(moduleId, context);
+            var directoryPaths = new Dictionary<long, string?>();
+            var parentStats = new WindowsRawVolumeReader.ParentResolutionStats();
             var scope = NtfsCollectionScope.For(context, drive + ":\\");
             // W-FFLOCAL: resolved ONCE per scan — see FirefoxLocalProfileScope's own remarks.
             var firefoxLocalMarkers = filterServicing
@@ -208,7 +210,7 @@ internal static class UsnJrnlCollector
                     sidecarDropped++;
                     continue;
                 }
-                var path = ResolvePath(e, byEntry, directoryPaths);
+                var path = ResolvePath(e, byEntry, freeDirectories, directoryPaths, parentStats);
                 if (!scope.Contains(path))
                     continue;
                 // Second half of the name/extension rules — needs the resolved path (see the tally).
@@ -345,6 +347,28 @@ internal static class UsnJrnlCollector
                     : " — SKIPPED this run: --keep-servicing-artifacts is set, so all five counts above " +
                       "are 0 by opt-out, not because nothing matched.") +
                 " Re-run with --keep-servicing-artifacts to report them.");
+
+            // W-FINDING-8 part two — disclosed every run, counts included even when zero (CLAUDE.md §2a).
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: parent-directory resolution. A USN record names its parent by an NTFS file " +
+                "reference — an entry number PLUS a 16-bit sequence number that NTFS bumps whenever it " +
+                "reuses a freed record. Both halves are used here. " +
+                $"{parentStats.ResolvedFromDeletedParent:N0} row(s) were given a path that ONLY a deleted " +
+                "directory record could supply: the journal outlives the folders it names, so an " +
+                "installer's staging directory that was created, written and then removed leaves records " +
+                "whose parent no longer exists as a live directory. Those are read from the $MFT's freed " +
+                $"records. {parentStats.RefusedSlotReused:N0} chain(s) were REFUSED because the record now " +
+                "in that slot is a different object than the journal meant — each one is a path the " +
+                "previous sequence-blind resolver would have produced CONFIDENTLY AND WRONGLY, placing a " +
+                "file in a folder it was never in. Those rows are reported unlocated instead, which is the " +
+                "honest answer: the parent is gone, not somewhere else. " +
+                $"Of those refusals {parentStats.RefusedNextIncarnation:N0} were the very next incarnation " +
+                "of the same slot (sequence + 1), which MIGHT be the same folder freshly unlinked or might " +
+                "be an unrelated one — NTFS bumps the sequence on delete for some operations and on reuse " +
+                "for others. They are counted here and never resolved on that basis, because a wrong guess " +
+                "puts evidence in the wrong folder. A row left unlocated still carries its parent " +
+                "reference, and folder-churn grouping uses it, so the folder identity survives without its " +
+                "name.");
 
             // §7.2: the roots walked are listed verbatim, always.
             context.Footprint.Record(FootprintKind.Other, moduleId, scope.Describe(Sub, facts.Count));
@@ -592,15 +616,26 @@ internal static class UsnJrnlCollector
     /// directory on this volume. Best-effort by nature: the journal outlives the records it names, so a
     /// parent entry can since have been deleted and its slot reused — which is why an unresolved path
     /// keeps the record rather than dropping it.</summary>
+    /// <summary>W-FINDING-8 part two. The parent reference is a full NTFS file reference — 48-bit
+    /// entry number in the low bits, 16-bit SEQUENCE in the high ones. This used to mask the sequence
+    /// off and throw it away, which is what let a reused directory record name an old journal record
+    /// into a folder it was never in. Both halves are now used: the sequence identifies WHICH
+    /// incarnation of that slot the journal meant, and deleted directory records are searched too, so
+    /// a folder that was created, written and then removed can still be named.</summary>
     private static string? ResolvePath(
-        UsnEntry e, Dictionary<uint, MFT.FileRecord>? byEntry, Dictionary<uint, string?> memo)
+        UsnEntry e, Dictionary<uint, MFT.FileRecord>? byEntry,
+        Dictionary<uint, MFT.FileRecord>? freeDirectories,
+        Dictionary<long, string?> memo,
+        WindowsRawVolumeReader.ParentResolutionStats stats)
     {
         if (byEntry is null || string.IsNullOrEmpty(e.FileName))
             return null;
         var parent = e.ParentFileReferenceNumber & 0x0000_FFFF_FFFF_FFFF;
         if (parent > uint.MaxValue)
             return null;
-        var dir = WindowsRawVolumeReader.ResolveDirectory((uint)parent, byEntry, memo);
+        var sequence = (ushort)(e.ParentFileReferenceNumber >> 48);
+        var dir = WindowsRawVolumeReader.ResolveDirectoryOfIncarnation(
+            (uint)parent, sequence, byEntry, freeDirectories, memo, stats);
         return dir is null ? null : dir.Length == 0 ? e.FileName : dir + "\\" + e.FileName;
     }
 

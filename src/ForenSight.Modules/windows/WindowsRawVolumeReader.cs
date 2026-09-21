@@ -76,6 +76,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     // $ATTRIBUTE_LIST extension records by MFT entry number (they carry no reconstructable path of
     // their own — only the base record does).
     private Dictionary<uint, FileRecord>? _entryIndex;
+    private Dictionary<uint, FileRecord>? _freeDirectoryIndex;
 
     // The 16-cluster compression-unit assumption is disclosed once per scan, not once per artifact.
     private bool _compressionUnitDisclosed;
@@ -1197,6 +1198,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
 
         Dictionary<string, FileRecord> index;
         int recordCount;
+        int staleParentReferences;
         try
         {
             using var mftStream = OpenMftStream();
@@ -1229,7 +1231,15 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             foreach (var record in mft.FileRecords.Values)
                 byEntry[record.EntryNumber] = record;
             _entryIndex = byEntry; // OpenNamedStream's $ATTRIBUTE_LIST extension-record lookup
-            index = BuildPathIndex(byEntry, recordCount);
+            // W-FINDING-8 part two: the library parses DELETED records into a separate dictionary that
+            // nothing here ever read. Only directories are kept — this index exists solely to name a
+            // parent whose own record is gone, and a deleted FILE can never be anyone's parent.
+            var freeDirectories = new Dictionary<uint, FileRecord>();
+            foreach (var record in mft.FreeFileRecords.Values)
+                if (record.IsDirectory())
+                    freeDirectories[record.EntryNumber] = record;
+            _freeDirectoryIndex = freeDirectories;
+            index = BuildPathIndex(byEntry, recordCount, out staleParentReferences);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -1246,6 +1256,20 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 "path. The scan continues; nothing was written.");
             return null;
         }
+
+        // W-FINDING-8 part two, measurement only — see BuildPathIndex. Disclosed even at zero,
+        // because zero is the result that says the fix does NOT need to widen past $UsnJrnl.
+        context.Footprint.Record(FootprintKind.Other, moduleId,
+            $"Raw-volume reader: {staleParentReferences:N0} of the allocated file(s) indexed from the $MFT "
+            + "of '" + _volumePath + "' name a parent directory whose record now holds a DIFFERENT "
+            + "incarnation than the reference asks for (the file reference's 16-bit sequence number does "
+            + "not match the record's). This index resolves parents WITHOUT checking that sequence, so "
+            + "each one is a path built from a reused directory record. It is reported and not yet fixed, "
+            + "deliberately: unlike $UsnJrnl — a historical log whose parents are routinely gone, where "
+            + "the check IS now enforced — this index is a current-state snapshot of live files, where a "
+            + "stale parent should be vanishingly rare. A non-zero count here is the signal that the "
+            + "sequence check has to widen to every artifact this index feeds (File Activity Timeline, "
+            + "and every OS-locked read: SYSTEM/SOFTWARE/NTUSER.DAT, Shimcache, Run Keys, USB history).");
 
         // Tripwire for the exact failure above: a volume with records but NOTHING resolvable is a
         // broken index, not a legitimately empty one, and it degrades every caller to the standard
@@ -1285,6 +1309,17 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         return _entryIndex;
     }
 
+    /// <summary>Deleted DIRECTORY records, by entry number (W-FINDING-8 part two). A historical
+    /// artifact such as $UsnJrnl names parents that may since have been unlinked, so resolving one
+    /// needs the record of a directory that no longer exists. Feed it to
+    /// <see cref="ResolveDirectoryOfIncarnation"/>, which is the only safe way to read it — see the
+    /// sequence-number reasoning there.</summary>
+    public Dictionary<uint, FileRecord>? FreeDirectoryIndex(string moduleId, CollectionContext context)
+    {
+        PathIndex(moduleId, context);
+        return _freeDirectoryIndex;
+    }
+
     /// <summary>NTFS reserves FILE record 5 for the volume root directory — the anchor every parent
     /// chain must terminate at for a path to be considered resolved.</summary>
     private const uint RootDirectoryEntry = 5;
@@ -1299,10 +1334,17 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// <see cref="MaxParentDepth"/>, hits a missing/non-directory parent, or dies on a nameless
     /// record yields NO entry for that file — refuse rather than key a record under a half-built path
     /// that would attribute one file's bytes to another's name.</summary>
-    internal static Dictionary<string, FileRecord> BuildPathIndex(Dictionary<uint, FileRecord> byEntry, int recordCount)
+    internal static Dictionary<string, FileRecord> BuildPathIndex(
+        Dictionary<uint, FileRecord> byEntry, int recordCount, out int staleParentReferences)
     {
         var directoryPaths = new Dictionary<uint, string?> { [RootDirectoryEntry] = string.Empty };
         var index = new Dictionary<string, FileRecord>(recordCount, StringComparer.Ordinal);
+        // W-FINDING-8 part two, MEASUREMENT ONLY — this index deliberately keeps its sequence-blind
+        // behaviour for now (operator's call: fix $UsnJrnl, measure the rest). Unlike the journal,
+        // this is a CURRENT-STATE snapshot of allocated files, so a live file's parent should still
+        // be the same incarnation; a non-zero count here says that assumption does not hold and the
+        // fix has to widen to every artifact this index feeds.
+        var stale = 0;
 
         foreach (var record in byEntry.Values)
         {
@@ -1318,6 +1360,9 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 var name = fileInfo.FileName;
                 if (string.IsNullOrEmpty(name) || fileInfo.ParentMftRecord is not { } parentRef)
                     continue;
+                if (byEntry.TryGetValue(parentRef.MftEntryNumber, out var parentRecord)
+                    && parentRecord.SequenceNumber != parentRef.MftSequenceNumber)
+                    stale++;
                 if (ResolveDirectoryPath(parentRef.MftEntryNumber, byEntry, directoryPaths) is not { } parent)
                     continue;
                 var full = NormalizePath(parent.Length == 0 ? name : parent + "\\" + name);
@@ -1325,6 +1370,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                     index[full] = record; // last writer wins on a hardlink/name collision — same body either way
             }
         }
+        staleParentReferences = stale;
         return index;
     }
 
@@ -1359,6 +1405,171 @@ internal sealed class WindowsRawVolumeReader : IDisposable
 
     /// <summary>Entry number of the NTFS volume root directory.</summary>
     internal const uint RootDirectory = RootDirectoryEntry;
+
+    /// <summary>What <see cref="ResolveDirectoryOfIncarnation"/> did, counted for disclosure. Every
+    /// field is a measurement the W-FINDING-8 decision rests on, so none of them is silent.</summary>
+    internal sealed class ParentResolutionStats
+    {
+        /// <summary>Parents named ONLY because the deleted-directory index was consulted.</summary>
+        public int ResolvedFromDeletedParent;
+        /// <summary>Chains refused because the record now in that slot is a different object. Each
+        /// one is a WRONG PATH that the old sequence-blind resolver would have produced.</summary>
+        public int RefusedSlotReused;
+        /// <summary>Of those refusals, the ones where the slot holds the very next incarnation
+        /// (sequence + 1). Counted, never accepted — see the note in the resolver.</summary>
+        public int RefusedNextIncarnation;
+    }
+
+    /// <summary>Resolve a parent directory to a full path, requiring the record in that slot to be the
+    /// SAME INCARNATION the caller asked for, and consulting deleted directory records as well as
+    /// allocated ones.
+    ///
+    /// WHY THE SEQUENCE CHECK IS THE POINT, not a detail: an NTFS file reference is a 48-bit entry
+    /// number plus a 16-bit sequence, and NTFS bumps that sequence when it reuses a freed record. A
+    /// historical artifact ($UsnJrnl) names parents as they were, so a bare entry number can now hold
+    /// an unrelated directory. <see cref="ResolveDirectoryPath"/> does not check it, and this codebase
+    /// has already paid for that once: MftDeletedCollector reported 387 Windows Update files inside
+    /// ForenSight's own deployment folder, confidently and wrongly, because that folder had been
+    /// deleted and recreated often enough to inherit the record. Refusing is the honest answer — the
+    /// parent is gone, not somewhere else.
+    ///
+    /// ONLY AN EXACT SEQUENCE MATCH NAMES A PATH. Whether NTFS bumps the sequence on delete or on
+    /// reuse varies by operation, so a record whose sequence is one past what the caller asked for
+    /// MIGHT be the same object freshly unlinked — or an unrelated one. That is a guess, and a wrong
+    /// guess puts a file in a folder it was never in. Those cases are counted in
+    /// <see cref="ParentResolutionStats.RefusedNextIncarnation"/> so a real-host sweep can say how
+    /// large the class is, and are never resolved on that basis.</summary>
+    internal static string? ResolveDirectoryOfIncarnation(
+        uint entry, ushort expectedSequence,
+        Dictionary<uint, FileRecord> byEntry,
+        Dictionary<uint, FileRecord>? freeDirectories,
+        Dictionary<long, string?> memo,
+        ParentResolutionStats stats)
+    {
+        // The volume root is never reused and carries no meaningful sequence of its own.
+        if (entry == RootDirectoryEntry)
+            return string.Empty;
+
+        var key = Key(entry, expectedSequence);
+        if (memo.TryGetValue(key, out var cached))
+            return cached;
+
+        var chain = new List<long>();
+        var seen = new HashSet<long>();
+        string? basePath = null;
+        var usedDeletedParent = false;
+        var current = entry;
+        var wantSequence = expectedSequence;
+        while (true)
+        {
+            if (current == RootDirectoryEntry) { basePath = string.Empty; break; }
+            var stepKey = Key(current, wantSequence);
+            if (memo.TryGetValue(stepKey, out var hit)) { basePath = hit; break; }
+            if (!seen.Add(stepKey) || chain.Count >= MaxParentDepth) break; // cyclic or absurdly deep
+
+            var record = PickIncarnation(current, wantSequence, byEntry, freeDirectories, stats, ref usedDeletedParent);
+            if (record is null) break;
+            chain.Add(stepKey);
+            if (record.GetFileNameAttributeFromFileRecord()?.FileInfo?.ParentMftRecord is not { } parentRef)
+                break;
+            current = parentRef.MftEntryNumber;
+            wantSequence = (ushort)parentRef.MftSequenceNumber;
+        }
+
+        // Walk back down, naming and memoizing each level. Once basePath is null every level below it
+        // stays null — a directory whose own ancestry is unresolved has no resolved path either.
+        for (var i = chain.Count - 1; i >= 0; i--)
+        {
+            if (basePath is not null)
+            {
+                var (e, s) = Unkey(chain[i]);
+                var rec = byEntry.TryGetValue(e, out var alloc) && alloc.SequenceNumber == s
+                    ? alloc
+                    : freeDirectories is not null && freeDirectories.TryGetValue(e, out var free) && free.SequenceNumber == s
+                        ? free
+                        : null;
+                var name = rec is null ? null : DirectoryName(rec);
+                basePath = string.IsNullOrEmpty(name) ? null
+                    : basePath.Length == 0 ? name : basePath + "\\" + name;
+            }
+            memo[chain[i]] = basePath;
+        }
+        if (chain.Count == 0)
+            memo[key] = basePath;
+        var result = memo[key];
+        if (result is not null && usedDeletedParent)
+            stats.ResolvedFromDeletedParent++;
+        return result;
+    }
+
+    /// <summary>The record currently occupying <paramref name="entry"/> IF it is the incarnation
+    /// asked for — allocated first (a live directory outranks a freed one in the same slot), then the
+    /// deleted index. Anything else is a reused slot: counted, refused.</summary>
+    private static FileRecord? PickIncarnation(
+        uint entry, ushort wantSequence,
+        Dictionary<uint, FileRecord> byEntry,
+        Dictionary<uint, FileRecord>? freeDirectories,
+        ParentResolutionStats stats,
+        ref bool usedDeletedParent)
+    {
+        var hasAllocated = byEntry.TryGetValue(entry, out var allocated) && allocated.IsDirectory();
+        FileRecord? deleted = null;
+        var hasDeleted = freeDirectories is not null && freeDirectories.TryGetValue(entry, out deleted);
+        var choice = ChooseIncarnation(
+            hasAllocated, hasAllocated ? (ushort)allocated!.SequenceNumber : (ushort)0,
+            hasDeleted, hasDeleted ? (ushort)deleted!.SequenceNumber : (ushort)0,
+            wantSequence, out var nextIncarnation);
+
+        if (choice == IncarnationChoice.RefusedSlotReused)
+        {
+            stats.RefusedSlotReused++;
+            if (nextIncarnation)
+                stats.RefusedNextIncarnation++;
+            return null;
+        }
+        if (choice == IncarnationChoice.Deleted)
+        {
+            usedDeletedParent = true;
+            return deleted;
+        }
+        return choice == IncarnationChoice.Allocated ? allocated : null;
+    }
+
+    internal enum IncarnationChoice { None, Allocated, Deleted, RefusedSlotReused }
+
+    /// <summary>The whole sequence-number decision, kept free of the MFT library's types so it can be
+    /// tested directly — it is the branch that decides whether a recovered file is placed in the right
+    /// folder or a confidently wrong one. An ALLOCATED directory in the slot shadows a freed one (a
+    /// live record outranks a freed record of the same slot); only an exact sequence match names a
+    /// path; a slot holding the next incarnation is reported through <paramref name="nextIncarnation"/>
+    /// for measurement and still refused.</summary>
+    internal static IncarnationChoice ChooseIncarnation(
+        bool hasAllocated, ushort allocatedSequence,
+        bool hasDeleted, ushort deletedSequence,
+        ushort wantSequence, out bool nextIncarnation)
+    {
+        nextIncarnation = false;
+        if (hasAllocated)
+        {
+            if (allocatedSequence == wantSequence)
+                return IncarnationChoice.Allocated;
+            nextIncarnation = allocatedSequence == (ushort)(wantSequence + 1);
+            return IncarnationChoice.RefusedSlotReused;
+        }
+        if (hasDeleted)
+        {
+            if (deletedSequence == wantSequence)
+                return IncarnationChoice.Deleted;
+            nextIncarnation = deletedSequence == (ushort)(wantSequence + 1);
+            return IncarnationChoice.RefusedSlotReused;
+        }
+        return IncarnationChoice.None;
+    }
+
+    private static long Key(uint entry, ushort sequence) => ((long)entry << 16) | sequence;
+
+    private static (uint Entry, ushort Sequence) Unkey(long key) =>
+        ((uint)(key >> 16), (ushort)(key & 0xFFFF));
 
     private static string? ResolveDirectoryPath(
         uint entry, Dictionary<uint, FileRecord> byEntry, Dictionary<uint, string?> memo)

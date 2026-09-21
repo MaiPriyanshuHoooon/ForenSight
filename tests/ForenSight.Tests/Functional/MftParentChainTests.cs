@@ -1,4 +1,5 @@
 using ForenSight.Modules.Crossplatform;
+using ForenSight.Modules.Windows;
 using Xunit;
 
 namespace ForenSight.Tests.Functional;
@@ -110,5 +111,106 @@ public sealed class MftParentChainTests
         };
 
         Assert.Null(MftDeletedCollector.ResolveDirectory(42, dirs, Memo(), expectedSequence: 1));
+    }
+
+    // ================================================================================================
+    // W-FINDING-8 part two — WindowsRawVolumeReader.ChooseIncarnation. This is the branch that decides
+    // whether a $UsnJrnl record is placed in the right folder or a confidently wrong one.
+    // ================================================================================================
+
+    [Fact]
+    public void An_exact_sequence_match_on_a_live_directory_is_used()
+    {
+        var choice = WindowsRawVolumeReader.ChooseIncarnation(
+            hasAllocated: true, allocatedSequence: 7, hasDeleted: false, deletedSequence: 0,
+            wantSequence: 7, out var next);
+
+        Assert.Equal(WindowsRawVolumeReader.IncarnationChoice.Allocated, choice);
+        Assert.False(next);
+    }
+
+    /// <summary>The recall gain D exists for: the folder is gone, but its freed record still names it.</summary>
+    [Fact]
+    public void A_deleted_directory_with_a_matching_sequence_names_the_path()
+    {
+        var choice = WindowsRawVolumeReader.ChooseIncarnation(
+            hasAllocated: false, allocatedSequence: 0, hasDeleted: true, deletedSequence: 4,
+            wantSequence: 4, out var next);
+
+        Assert.Equal(WindowsRawVolumeReader.IncarnationChoice.Deleted, choice);
+        Assert.False(next);
+    }
+
+    /// <summary>THE regression this must never repeat: MftDeletedCollector once reported 387 Windows
+    /// Update files inside ForenSight's own deployment folder because that folder had been deleted and
+    /// recreated often enough to inherit the record number. A reused slot is refused, never named.</summary>
+    [Theory]
+    [InlineData(9)]   // slot reused several times since
+    [InlineData(200)]
+    public void A_reused_directory_record_is_refused_not_named(ushort nowSequence)
+    {
+        var choice = WindowsRawVolumeReader.ChooseIncarnation(
+            hasAllocated: true, allocatedSequence: nowSequence, hasDeleted: false, deletedSequence: 0,
+            wantSequence: 3, out var next);
+
+        Assert.Equal(WindowsRawVolumeReader.IncarnationChoice.RefusedSlotReused, choice);
+        Assert.False(next);
+    }
+
+    /// <summary>Sequence + 1 might be the same folder freshly unlinked, or an unrelated one. It is
+    /// COUNTED so a real sweep can size the class, and still refused — a wrong guess puts evidence in
+    /// a folder it was never in. If this ever returns a usable choice, that decision was taken without
+    /// the measurement it depends on.</summary>
+    [Fact]
+    public void The_next_incarnation_of_a_slot_is_counted_but_still_refused()
+    {
+        var allocated = WindowsRawVolumeReader.ChooseIncarnation(
+            hasAllocated: true, allocatedSequence: 8, hasDeleted: false, deletedSequence: 0,
+            wantSequence: 7, out var nextAllocated);
+        Assert.Equal(WindowsRawVolumeReader.IncarnationChoice.RefusedSlotReused, allocated);
+        Assert.True(nextAllocated);
+
+        var deleted = WindowsRawVolumeReader.ChooseIncarnation(
+            hasAllocated: false, allocatedSequence: 0, hasDeleted: true, deletedSequence: 5,
+            wantSequence: 4, out var nextDeleted);
+        Assert.Equal(WindowsRawVolumeReader.IncarnationChoice.RefusedSlotReused, deleted);
+        Assert.True(nextDeleted);
+    }
+
+    /// <summary>A live directory in the slot shadows a freed one — same rule as "live records outrank
+    /// slack carves". A stale freed record must never be preferred over the record actually there.</summary>
+    [Fact]
+    public void An_allocated_record_shadows_a_freed_one_in_the_same_slot()
+    {
+        var choice = WindowsRawVolumeReader.ChooseIncarnation(
+            hasAllocated: true, allocatedSequence: 9, hasDeleted: true, deletedSequence: 4,
+            wantSequence: 4, out _);
+
+        // The freed record matches what was asked for, but the slot is LIVE now: refuse, never
+        // resolve through a record the filesystem has already replaced.
+        Assert.Equal(WindowsRawVolumeReader.IncarnationChoice.RefusedSlotReused, choice);
+    }
+
+    [Fact]
+    public void A_parent_absent_from_both_indexes_is_simply_unresolved()
+    {
+        var choice = WindowsRawVolumeReader.ChooseIncarnation(
+            hasAllocated: false, allocatedSequence: 0, hasDeleted: false, deletedSequence: 0,
+            wantSequence: 3, out var next);
+
+        Assert.Equal(WindowsRawVolumeReader.IncarnationChoice.None, choice);
+        Assert.False(next);
+    }
+
+    /// <summary>An NTFS file reference packs the sequence in the top 16 bits and the entry number in
+    /// the low 48. ResolvePath splits it exactly this way; get it wrong and every sequence check
+    /// silently compares garbage, which would look like "the rule works" while naming nothing.</summary>
+    [Fact]
+    public void A_file_reference_splits_into_entry_and_sequence_the_way_ResolvePath_reads_it()
+    {
+        const ulong reference = ((ulong)7 << 48) | 0x0000_0000_0001_E240UL; // sequence 7, entry 123,456
+
+        Assert.Equal(123_456UL, reference & 0x0000_FFFF_FFFF_FFFF);
+        Assert.Equal((ushort)7, (ushort)(reference >> 48));
     }
 }
