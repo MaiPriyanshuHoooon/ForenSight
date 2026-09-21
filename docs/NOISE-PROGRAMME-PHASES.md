@@ -461,12 +461,27 @@ which a path-shaped round cannot see. Full working in `docs/ANALYSIS-WINDOWS-NOI
     `checksumValid=False` so correctly Medium. `43-40-38-34-32-30` is a DAW preset list;
     `3c:21:9c:17:70:96` is a real MAC in a shell transcript the user wrote — arguably a correct hit.
     Open question: should `text_content` be eligible for network-identifier patterns at all?
-  - **M2-4 — Spotlight `CoreSpotlight`: 1,870 rows M0 never reached, and the obvious rule is WRONG.**
-    Spotlight Store 1 → 1,871, all new rows from `~/Library/Metadata/CoreSpotlight/{Priority,NSFile…}`.
-    **100% carry a `com.apple.*` bundle id** — and dropping on that deletes `public.contact` 353,
-    `public.calendar-event` 204 and 35 Notes/Shortcuts rows, i.e. the user's contacts and calendar.
-    The Zoom trap a third time. **Key on `content_type` (the OBJECT, §1b), not the writing daemon:
-    drop `com.apple.systempreference.prefpane` 715 + duetexpertd `public.item` 513 = −1,228, keep 642.**
+  - [x] **M2-4 — BUILT + REAL-HOST VERIFIED 2026-09-22. Spotlight OS catalogue, −1,308 rows.**
+    The per-user CoreSpotlight index (`~/Library/Metadata/CoreSpotlight`) contributed 1,870 rows the
+    home-directory sweep never reached, and **100% carry a `com.apple.*` bundle id.**
+    - **The obvious rule was a trap, the third time this programme hit that shape.** Dropping on the
+      bundle id deletes **353 contacts, 204 calendar events and 35 notes/shortcuts rows** — the
+      user's own address book and diary, filed under Apple's name because an Apple daemon
+      (`contactsd`, `CalendarUI`) writes the index. §1b in one line: **the bundle id names the
+      WRITER, the content type names the OBJECT.**
+    - Keyed on `kMDItemContentType`, hard-excluded at collection beside the existing
+      `_kMDItemOwnerUserID` rule: `com.apple.systempreference.prefpane` (715, the stock System
+      Settings pane list) and `public.item` (598, duetexpertd's Siri suggested-action entries whose
+      payload is an app menu-item id — `…menuitemcom.apple.Terminal`).
+    - **`public.item` is a GENERIC UTI and was checked for exclusivity before being listed: all 598
+      rows belong to duetexpertd, none to any user-facing producer.** A generic UTI shared with one
+      would not have been safe.
+    - **✅ REAL-HOST VERIFIED — `-m macos.artifacts.lab` on this Mac. Spotlight 1,984 → 671 (−66.2%).**
+      Both excluded types **0**. Footprint discloses **1,308 hard-excluded**.
+      **SURVIVAL GATE EXACT TO THE ROW: `public.contact` 353/353 · `public.calendar-event` 204/204 ·
+      `com.apple.notes.spotlightrecord` 17/17**; window-tab 20 → 26 (live data grew, no rule touches it).
+    - Tests: `SpotlightOsCatalogueTests` (15) — the survival list is asserted content-type by
+      content-type with its measured count, plus a guard that the exclusion set stays at exactly 2.
   - **M2-5 — Spotlight `other_properties` is a 4.96 MB raw dump** across 1,870 rows (mean 2,653 chars,
     max 16,891; **42 rows carry an undecoded `0x62706C697374…` hex bplist**). Raw `kMDItem*` field
     names = §4A; undecoded blobs = §4B, same ruling as auditd's hex `PROCTITLE`. Decode the few

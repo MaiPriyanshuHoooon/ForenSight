@@ -349,6 +349,18 @@ internal static class MacSpotlightCollector
                 generations.Add((generation, records));
         }
         facts.AddRange(MergeGenerationsIntoFacts(moduleId, spotlightRoot, storeDir, generations));
+        if (OsCatalogueSkipped > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: {OsCatalogueSkipped:N0} record(s) were hard-excluded as OS CATALOGUE — the indexed " +
+                "object is one the operating system lists for itself rather than anything a person did: a " +
+                "System Settings pane (com.apple.systempreference.prefpane) or a Siri/Spotlight suggested-action " +
+                "entry written by com.apple.duetexpertd (public.item, whose payload is an application menu-item " +
+                "id). They are in NEITHER facts.json NOR report.html. The filter is on the record's CONTENT " +
+                "TYPE — what the indexed object IS — and deliberately NOT on its bundle id: every row in the " +
+                "per-user CoreSpotlight index carries a com.apple.* bundle id, so a bundle-id rule would also " +
+                "have removed the user's own contacts, calendar events and notes, which Apple daemons write. " +
+                "Contacts, calendar events, notes, reminders, shortcuts and window tabs are kept in full.");
+
         if (NonHumanOwnedSkipped > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"{Sub}: {NonHumanOwnedSkipped:N0} record(s) were hard-excluded as SYSTEM-OWNED — the indexed " +
@@ -427,6 +439,39 @@ internal static class MacSpotlightCollector
     /// system-owned, so the collector can disclose the count rather than absorb it silently.</summary>
     internal static int NonHumanOwnedSkipped { get; private set; }
 
+    /// <summary>M2-4 count — OS-catalogue rows dropped by content type. Surfaced for the footprint
+    /// disclosure and asserted by the tests, never inferred from a total.</summary>
+    internal static int OsCatalogueSkipped { get; private set; }
+
+    /// <summary>
+    /// Content types that are the operating system's own catalogue rather than anything a person
+    /// did, measured on the whole-disk macOS sweep of 2026-09-22:
+    ///
+    ///   com.apple.systempreference.prefpane  715 rows — the stock System Settings pane list.
+    ///   public.item                          598 rows — Siri/Spotlight "suggested action" entries
+    ///                                        written by com.apple.duetexpertd, whose payload is a
+    ///                                        menu-item domain id (…menuitemcom.apple.Terminal).
+    ///
+    /// Both fail CLAUDE.md §1a's test outright: had the person been asleep, the OS would still
+    /// index its own settings panes and its own menu bars.
+    ///
+    /// KEYED ON THE CONTENT TYPE, NOT THE BUNDLE ID, AND THAT IS THE WHOLE POINT. Every row in the
+    /// per-user CoreSpotlight index carries a com.apple.* bundle id — contacts are written by
+    /// com.apple.contactsd, calendar events by com.apple.CalendarUI — so a bundle-id rule would have
+    /// deleted 353 contacts, 204 calendar events and 35 notes/shortcuts rows: the user's own address
+    /// book, filed under Apple's name because an Apple daemon is what wrote the index. §1b in one
+    /// line — the bundle id names the WRITER, the content type names the OBJECT.
+    ///
+    /// public.item was checked for exclusivity before being listed: all 598 rows belong to
+    /// duetexpertd and none to any other producer. A generic UTI shared with a user-facing producer
+    /// would not be safe here.
+    /// </summary>
+    internal static readonly HashSet<string> OsCatalogueContentTypes = new(StringComparer.Ordinal)
+    {
+        "com.apple.systempreference.prefpane",
+        "public.item",
+    };
+
     internal static IReadOnlyList<Fact> MergeGenerationsIntoFacts(
         string moduleId, string spotlightRoot, string storeDir,
         IReadOnlyList<(string Generation, IReadOnlyList<SpotlightStoreParser.SpotlightRecord> Records)> generations)
@@ -464,6 +509,7 @@ internal static class MacSpotlightCollector
         static int GenerationRank(string g) => g == "store.db" ? 0 : 1;
 
         var nonHumanOwned = 0;
+        var osCatalogue = 0;
 
         foreach (var (itemId, entries) in byItemId)
         {
@@ -492,6 +538,20 @@ internal static class MacSpotlightCollector
                 nonHumanOwned++;
                 continue;
             }
+
+            // M2-4. The per-user CoreSpotlight index (~/Library/Metadata/CoreSpotlight) holds the
+            // OS's own catalogues alongside the user's records. 100% of its rows carry a com.apple.*
+            // bundle id, so the obvious rule — drop on the bundle id — deletes the user's contacts,
+            // calendar and notes. That field names the DAEMON THAT WROTE the record (contactsd,
+            // CalendarUI), which CLAUDE.md §1b says can never carry a filter. The CONTENT TYPE names
+            // the OBJECT, so that is what is keyed on here.
+            if (canonical.Properties.TryGetValue("kMDItemContentType", out var catalogueType)
+                && OsCatalogueContentTypes.Contains(catalogueType))
+            {
+                osCatalogue++;
+                continue;
+            }
+
             var sourceGenerations = entries.Select(e => e.Generation).Distinct().OrderBy(GenerationRank);
 
             var fields = new Dictionary<string, string?>
@@ -598,6 +658,7 @@ internal static class MacSpotlightCollector
         }
 
         NonHumanOwnedSkipped = nonHumanOwned;
+        OsCatalogueSkipped = osCatalogue;
         return facts;
     }
 
