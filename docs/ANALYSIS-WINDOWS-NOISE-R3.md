@@ -484,3 +484,75 @@ keeps it. Pinned by `A_pathless_security_only_operation_is_now_W_usn_acl_territo
 
 **NOT YET HOST-VERIFIED.** Every number above is a replay of the W11 exhibit through the real rules,
 which is stronger than a projection but is not a sweep. The Real-Host Verification Gate still applies.
+
+---
+
+## ROUND FOUR — VERIFIED ON THE REAL HOST, W20, 2026-09-21, 3.5 minutes, exit 0
+
+`windows.artifacts,windows.artifacts.lab`, elevated, `--lab`. **33,604 facts.**
+
+### File Activity Timeline — the projection held
+
+| | W11 | W20 |
+|---|---:|---:|
+| collected | 80,105 | 79,800 |
+| dropped as noise | 54,364 | **68,877** |
+| **shipped** | **25,741** | **10,923** |
+
+**−57.6%, against a replay projection of 10,902 — 21 rows apart** on a host that has had eight days
+of ordinary use. The collected totals (80,105 vs 79,800) confirm the two runs are comparable.
+
+### Every R4 bucket is gone, and what remains is explained
+
+| bucket | rows left | |
+|---|---:|---|
+| `*.build` tree | **0** | |
+| Nuitka cache | **0** | |
+| OEM tree | **0** | |
+| `Windows\Panther` | **0** | |
+| `__pycache__` | 12 | the container DIRECTORY records — `**/__pycache__/**` needs a child, so the folder's own record is not matched. Its existence and MACB times are one row, not noise. |
+| `EBWebView` / `ConfAvatar` / Norton | 7 / 19 / 1 | same, plus §2a rescues below |
+
+**256 of the 10,923 shipped Timeline rows carry a noise stamp and were KEPT — and all 256 have an
+analyzer finding on the same path.** That is CLAUDE.md §2a's Medium+ floor working exactly as
+designed, not a leak. The footprint's own count is 281 rescues across all artifacts.
+
+### The keep side, checked by name
+
+| | rows |
+|---|---:|
+| `.dist` tree — the distributable the suspect PRODUCED | **1,566** |
+| Zoom chat store (`zoomus*.enc.db`) | **4** |
+| `Pictures` | 1,491 |
+| `Downloads` | 4,686 |
+| `Desktop` (incl. the `vivo phone` backup) | 433 |
+| `Documents` | 173 |
+
+The Timeline now reads as what a person did: Downloads 4,681 · AppData 3,688 · Pictures 1,490 ·
+Desktop 430 · Documents 169.
+
+### SURVIVAL GATE — PASSED, identical to W18
+
+JumpList **882**, LNK **617**, ShellBags **384**. Byte-for-byte the same as the pre-R4 sweep.
+
+### W-USN-ACL fired — 2,736
+
+Non-zero on a real sweep, so the release gate holds. The other five rules on this artifact also fired:
+`W-SIDECAR` 34,840 · `W-NCI` 4,721 · `W-PATHLESS-ATTR` 4,597 · `W-VENDORROOT` 1,689 · `W-APPXPKG` 432.
+
+**`$UsnJrnl` is NOT comparable across the two sweeps and must not be reported as a regression.**
+W20 collected 22,948 journal operations against W11's 13,753 — the journal grew with eight days of
+use plus this session's own pushes and scans. The rule's count is the measurement that matters here,
+not the shipped total.
+
+### W-FINDING-5 verified in the same session, W19
+
+Firefox `cache2`, previously unparsed: **0 → 144 rows** (143 sites + summary), **10,000 of 10,000
+entries parsed with ZERO unreadable**. youtube.com 1,518 entries / 1,768 fetches, bing.com 851,
+mail.google.com 333. The profile holds 19,499 entries / 1.06 GB; the walk stops at the 10,000 cap and
+says so.
+
+**The gate earned its keep twice this session.** The first deployed cache2 build returned **0 rows**:
+the Windows cache sits under `AppData\Local` while `places.sqlite` is under `AppData\Roaming`, and
+the derivation counted four `..` where its own comment named five hops. Zero rows is
+indistinguishable from "this profile has no cache". Fixed by naming the ancestor instead of counting.

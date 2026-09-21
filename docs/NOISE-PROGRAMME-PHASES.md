@@ -340,8 +340,21 @@ which a path-shaped round cannot see. Full working in `docs/ANALYSIS-WINDOWS-NOI
   `zoomus.enc.db` — the chat store §1 names as KEEP — and three `@xmpp.zoom.us` account directories.
   Rules are scoped to `ConfAvatar` and `EBWebView`; the chat store is asserted on the KEEP side of
   `TimelineRound4NoiseTests`. Same discipline on `.build` vs `.dist`.
-- [ ] **R4 REAL-HOST VERIFICATION — NOT DONE.** Every number above is a replay of the W11 exhibit
-  through the real rules. Stronger than a projection, still not a sweep. Gate applies.
+- [x] **R4 REAL-HOST VERIFIED — W20, 2026-09-21, 3.5 min, exit 0.** 33,604 facts.
+  **File Activity Timeline 25,741 → 10,923 (−57.6%)**, against a replay projection of 10,902 — 21
+  rows apart. Collected totals 80,105 (W11) vs 79,800 (W20) confirm the runs are comparable.
+  - **Every bucket gone:** `.build` 0, Nuitka cache 0, OEM 0, Panther 0. What remains is each
+    bucket's own container DIRECTORY record (the globs need a child) plus §2a rescues.
+  - **256 shipped Timeline rows carry a noise stamp — all 256 have an analyzer finding on the same
+    path.** The Medium+ floor working as designed, not a leak. Footprint: 281 rescues overall.
+  - **Keep side by name:** `.dist` 1,566 · Zoom chat store 4 · Pictures 1,491 · Downloads 4,686 ·
+    Desktop 433 · Documents 173.
+  - **SURVIVAL GATE PASSED, identical to W18:** JumpList 882 · LNK 617 · ShellBags 384.
+  - **`W-USN-ACL` fired 2,736** — non-zero, release gate holds. Also firing: `W-SIDECAR` 34,840,
+    `W-NCI` 4,721, `W-PATHLESS-ATTR` 4,597, `W-VENDORROOT` 1,689, `W-APPXPKG` 432.
+  - **`$UsnJrnl` totals are NOT comparable across the two sweeps** — W20 collected 22,948 operations
+    against W11's 13,753 because the journal grew with eight days of use and this session's own
+    pushes. The rule's own count is the measurement, not the shipped total.
 
 **Projected combined: exhibit 52,692 → ~33,958 (−35.6%); Timeline+USN share 71.8% → 57.3%.**
 
