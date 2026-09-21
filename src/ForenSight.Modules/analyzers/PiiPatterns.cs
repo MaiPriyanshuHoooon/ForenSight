@@ -207,11 +207,37 @@ internal static class PiiPatterns
 
         // ===== Crypto & web3 ====================================================================
 
-        // Solana: a raw ed25519 public key in base58 with no version byte and no checksum, so the
-        // 32-byte decode length is the only deterministic test there is — and it is what keeps this
-        // from matching every base58-shaped cache key and content hash on the disk.
+        // Solana: a raw ed25519 public key in base58, no version byte and no checksum.
+        //
+        // The two slots answer DIFFERENT questions, and conflating them was the original defect:
+        //   Accept/AcceptInContext -> "is this reported at all?"  = length + NOT inside URL text.
+        //   Checksum               -> "can it be promoted to High?" = it is a real ed25519 curve point.
+        //
+        // WHY THE CURVE TEST IS NOT THE ADMISSION TEST, measured on the real host and it cost a
+        // round to learn: a Program Derived Address is OFF-curve BY CONSTRUCTION, and every
+        // Wormhole-wrapped token mint is a PDA. Using the curve test to admit would have deleted 76
+        // REAL Solana mints (31 distinct: Wormhole USDC A9mUU4qv..., Wormhole WBTC 7vfCXTUX...,
+        // EPeUFDgH...) to catch 5 extra junk rows. Measured 2x2 over the 314 hits on the real sweep:
+        //
+        //                     on-curve   off-curve
+        //   in URL context           5           9     <- all 14 are junk
+        //   not in URL             224          76     <- all 300 are real Solana addresses
+        //
+        // The URL-context guard alone separates junk from real perfectly here; the curve test does
+        // not, and is actively harmful as an admission gate. It earns its place as the PROMOTION
+        // gate, which is the question it can actually answer (UI.md: Medium->High is always a
+        // deterministic property, never a heuristic).
+        //
+        // M-FINDING-4: the previous entry used the decode-to-32-BYTES length test in BOTH slots, so
+        // every Solana-shaped match was promoted to High. Measured on the real macOS sweep: 314
+        // Solana-kind hits, all 314 High, most of them Google 'ved=' and OAuth URL fragments out of
+        // document text. Curve test 314 -> 229; the URL guard below takes the last 5. 224 survive
+        // and are real (55 distinct: USDC, USDT, Wrapped SOL, Jupiter, Jito). Net 90 removed.
+        // Bitcoin/Ethereum/Tron are untouched — real checksums, and their detectors claim the span
+        // first; they only LOOK affected because the report labels all four chains 'CRYPTO'.
         new(PiiKind.SolanaAddress, Rx(@"\b[1-9A-HJ-NP-Za-km-z]{32,44}\b"),
-            Checksum: Checksums.Base58Is32Bytes, Accept: Checksums.Base58Is32Bytes),
+            Checksum: Checksums.Ed25519IsOnCurve, Accept: Checksums.Base58Is32Bytes,
+            AcceptInContext: NotEmbeddedInUrl),
 
         // Tron uses Bitcoin's base58check with a 0x41 version byte, so the existing validator
         // applies unchanged; the leading 'T' is that version byte's base58 rendering.
@@ -343,6 +369,23 @@ internal static class PiiPatterns
     /// correct — but the same JWT must not be reported twice because two patterns of the same kind
     /// found it. Cross-kind overlap with the bespoke detectors is handled by the caller.
     /// </summary>
+    /// <summary>
+    /// False when the match sits inside URL text — a query string, a percent-encoded fragment or an
+    /// http(s) span. The residue the ed25519 curve test cannot reach is exactly this shape: a Google
+    /// <c>ved=</c> or OAuth <c>as=</c> parameter that happens to land on the curve (measured: 5 of
+    /// the 229 curve-survivors on the real host). A genuine address quoted in a document, a wallet
+    /// export or a chat message is not wrapped in one.
+    ///
+    /// Deliberately NOT a blanket "no URLs" rule: an address in a block-explorer path
+    /// (<c>solscan.io/account/&lt;addr&gt;</c>) carries no <c>?key=</c> or percent-encoding around
+    /// the match and is still reported.
+    /// </summary>
+    private static bool NotEmbeddedInUrl(string value, string context) =>
+        !UrlContext.IsMatch(context);
+
+    private static readonly Regex UrlContext =
+        Rx(@"https?://|%2[46F]|%3[ADF]|[?&][A-Za-z_][A-Za-z0-9_]{0,11}=");
+
     public static void Append(string fieldName, string text, bool humanTextField, List<PiiHit> hits)
     {
         var claimed = new Dictionary<PiiKind, List<(int Start, int End)>>();

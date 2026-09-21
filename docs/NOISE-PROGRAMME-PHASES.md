@@ -401,10 +401,150 @@ which a path-shaped round cannot see. Full working in `docs/ANALYSIS-WINDOWS-NOI
   `crossplatform.deletedfiles` returned only 16 facts (14 Trash, 1 Recoverability Disclosure,
   1 APFS Recovery Volume) — reached real data, so not the broken-vs-empty ambiguity, but thin.
 
-- [ ] **M1** Measure what the 2.33 GB NSRL known-good hashset actually suppresses. Nobody has. It IS provisioned and wired, contrary to a stale line in `docs/PRIORITY-BUILD.md`.
-  - [ ] fix that stale line once measured
-- [ ] **M2** Reason over whatever noise remains after 4–5.
-- [ ] **M3** Propose · [ ] **M4** FP-check · [ ] **M5** Build · [ ] **M6** Re-verify · [ ] **M7** Commit.
+- [x] **M0-R DONE 2026-09-22, exit 0 — the first whole-disk macOS baseline.** `--target /`,
+  M-FINDING-1 fixed (`c34d276`). **861,308 items examined → 57,326 facts, 9,667 hits**
+  (M0: 573,745 / 43,685 / 1,857). Output `/Volumes/APFS/forensight-m0/M0R-TARGET-ROOT/2026-MAC-M0R`.
+  Full delta in `docs/ANALYSIS-MACOS-NOISE-M2.md` §M0-R.
+  - **⚠ M-FINDING-4 — the Solana "checksum" is a LENGTH TEST. FIXED + tested 2026-09-22.**
+    `PiiPatterns.cs:213` used `Base58Is32Bytes` in BOTH the admission and the promotion slot, so
+    **all 314 Solana-kind hits shipped at High**, most of them Google `ved=`/OAuth URL fragments out
+    of document text. The comment claimed the 32-byte decode *"keeps this from matching every
+    base58-shaped cache key on the disk"*; **measured, 95.06% of RANDOM 43-char base58 strings pass
+    it** (43 × log58/log256 ≈ 31.5 B). Violates UI.md's *"Medium→High promotion is always a
+    checksum, never a heuristic."*
+    - **⚠ FIRST READING WAS WRONG, corrected before anything was built on it.** It said "2,279 of
+      2,584 High findings (88.2%)" — **overstated by 7×**. The report labels Bitcoin, Ethereum, Tron
+      and Solana all as `CRYPTO`, so filtering on that label counts four chains. By `matchKind`:
+      Ethereum 1,306 · Bitcoin 610 · **Solana 314** · Tron 49. The other three have real checksums and
+      their detectors claim the span first — the Solana pattern never matched them.
+    - **The operator rejected the first fix (downgrade to Medium) and was right twice over:** the URL
+      junk should be EXCLUDED not downgraded, and a genuine Solana address is a crypto address and
+      belongs at High — no checksum must not cost it the severity other chains get.
+    - **The real test: a Solana address IS a compressed ed25519 public key, so its 32 bytes must
+      decompress to a point ON the curve** (RFC 8032 §5.1.3; quadratic residue by Euler's criterion —
+      one modexp, no square root). Ground-truthed first against System Program, SPL Token, Wrapped
+      SOL, USDC, Serum — all pass.
+    - **⚠ AND THE OBVIOUS APPLICATION OF IT WAS WRONG — it cost a round, exactly as the playbook
+      warns.** The first build used the curve test as BOTH admission and promotion. **A Program
+      Derived Address is OFF-curve by construction, and every Wormhole-wrapped token mint is a PDA.**
+      Measured 2×2 over the 314 hits:
+
+      |                    | on-curve | off-curve |
+      |--------------------|---------:|----------:|
+      | in URL context     |        5 |         9 |
+      | **not in URL**     |  **224** |    **76** |
+
+      Read by ROW: all 14 URL-context hits are junk; **all 300 non-URL hits are real Solana
+      addresses** — the 76 off-curve are Wormhole USDC `A9mUU4qv…`, Wormhole WBTC `7vfCXTUX…` etc.
+      The URL guard alone separates junk from real perfectly; the curve test as an admission gate
+      would have **deleted 76 real mints to catch 5 extra junk rows**. Same shape as M-FINDING-2:
+      one predicate asked to answer two different questions.
+    - **WHAT SHIPPED — two slots, two questions.** `Accept: Base58Is32Bytes` +
+      `AcceptInContext: NotEmbeddedInUrl` decide *is it reported*; `Checksum: Ed25519IsOnCurve`
+      decides *can it be promoted to High*. Off-curve + non-URL ⇒ reported at **Medium** — present
+      and findable, not promoted, because it cannot be proven offline. Nothing real is lost.
+    - **MEASURED: 314 → 300 reported (224 High / 76 Medium). 14 removed (4.5%), every one a URL
+      fragment. High-severity PII 2,584 → 2,494.**
+    - **✅ REAL-HOST VERIFIED — M5, 2026-09-22**, `crossplatform.contentextraction` over the
+      BraveWallet tree, two scans differing only in that one line:
+      **644 rows / 83 distinct / all High** (wrong rule) → **770 rows / 98 distinct / 644 High +
+      126 Medium** (corrected). **15 distinct REAL addresses recovered.**
+      - **Non-vacuity stated precisely:** this scan does NOT prove the junk removal — the Google URL
+        fragments are not in that tree. That is proven by `PiiSolanaCurveTests` (fixtures are the
+        verbatim values *with their surrounding URL text*) and by the M0-R replay. The scan proves
+        the PDA recovery, the severity split, and no regression.
+    - **Ceiling disclosed:** an off-curve address cannot be proven offline, so it sits at Medium
+      rather than High. Real and unprovable — the tool says so instead of guessing.
+    - Tests: `PiiSolanaCurveTests` **16 tests**, KEEP side asserted for both on-curve and off-curve
+      real addresses. **Full suite 3,374 passed / 0 failed.**
+  - **Not fixed, recorded: MAC_ADDRESS 23 → 1,386.** All from `text_content`, all
+    `checksumValid=False` so correctly Medium. `43-40-38-34-32-30` is a DAW preset list;
+    `3c:21:9c:17:70:96` is a real MAC in a shell transcript the user wrote — arguably a correct hit.
+    Open question: should `text_content` be eligible for network-identifier patterns at all?
+  - **M2-4 — Spotlight `CoreSpotlight`: 1,870 rows M0 never reached, and the obvious rule is WRONG.**
+    Spotlight Store 1 → 1,871, all new rows from `~/Library/Metadata/CoreSpotlight/{Priority,NSFile…}`.
+    **100% carry a `com.apple.*` bundle id** — and dropping on that deletes `public.contact` 353,
+    `public.calendar-event` 204 and 35 Notes/Shortcuts rows, i.e. the user's contacts and calendar.
+    The Zoom trap a third time. **Key on `content_type` (the OBJECT, §1b), not the writing daemon:
+    drop `com.apple.systempreference.prefpane` 715 + duetexpertd `public.item` 513 = −1,228, keep 642.**
+  - **M2-5 — Spotlight `other_properties` is a 4.96 MB raw dump** across 1,870 rows (mean 2,653 chars,
+    max 16,891; **42 rows carry an undecoded `0x62706C697374…` hex bplist**). Raw `kMDItem*` field
+    names = §4A; undecoded blobs = §4B, same ruling as auditd's hex `PROCTITLE`. Decode the few
+    human keys (`kMDItemTitle`, `kMDItemDisplayName`, `kMDItemKeywords`), drop the rest. Not costed.
+  - **M2-1 and M2-2 RE-VERIFIED on the new sweep** — own-output `vm-results` 5,305 → **5,312** (+7
+    files written between sweeps), Office `SolutionPackages` 4,588 → **4,588** identical. Stable
+    across two independent sweeps 24 h apart.
+  - **M-FINDING-1 was NOT exercised by this run, and the run must not be read as verifying it.**
+    `/Volumes/Macintosh HD` is a SYMLINK to `/` on this host today (not the real mount of 2026-09-21),
+    and the content walk sets `AttributesToSkip = FileAttributes.ReparsePoint`, so the second copy is
+    skipped before the volume-identity check is reached.
+  - Document Content +1,824 is the expected and ONLY intended effect of the target change — it is the
+    sole module reading `--target`. App Usage −184 / Browsing History −51 / Search Terms −9 are
+    consistent with 24 h of live use; no rule was touched that could cause them. Stated, not verified.
+  - **Noise rescues 148 → 1,096** (Document Content 1 → 439). The §2a floor working, but fed largely
+    by the M-FINDING-4 false positives — **re-measure after that fix**, do not reason about it now.
+  - **Only `crossplatform.contentextraction` reads `--target`** — verified by grep; every other
+    module is a fixed-location collector. So M0-R moves Document Content and nothing else. FSEvents
+    and browser numbers below are unaffected by it and did not wait on it.
+  - **This host cannot exercise M-FINDING-1 today.** `/Volumes/Macintosh HD` is currently a SYMLINK
+    to `/` (not the real mount it was on 2026-09-21), and the content walk sets
+    `AttributesToSkip = FileAttributes.ReparsePoint`, so the second copy is skipped before the
+    volume-identity check is reached. The fix is correct; today's run does not verify it. Say so.
+
+- [x] **M1 MEASURED 2026-09-22 — 2.33 GB of NSRL suppresses 163 facts (0.37%).** Never measured on
+  any OS before. Full working in `docs/ANALYSIS-MACOS-NOISE-M2.md` §M1.
+  - 72,877,109 entries loaded. `analyzers.keywordhash` 161 + `analyzers.liveioc` 2 = **163**.
+  - **The set is not underperforming — it is under-fed.** Only **748 of 43,685 facts (1.71%) carry a
+    hash at all**, and NSRL hit **21.8%** of those. 91.8% of the exhibit is event/log records with no
+    file to hash (FSEvents 15,348, Browsing History 6,559, App Usage 5,642) — the same "a journal
+    entry is not a file" reasoning `$UsnJrnl` already carries.
+  - **Architectural:** NSRL is a PASSIVE consumer. `HashsetLoader.KnownBadSizeIndexResult` is
+    known-BAD only, so nothing is hashed *because* the known-good set exists.
+  - **The overlap nobody had put side by side:** NSRL's best-measured coverage is macOS `/usr/lib`
+    **61.4%** and `C:\Windows\System32` **33.0%** — and BOTH are already hard-excluded by
+    `SystemPathExclusions`. The 2.33 GB set is clearing trees a string prefix removed for free.
+    `/Applications` (48.1%) is NOT excluded, which is where its real value sits.
+  - **RECOMMENDED: keep as shipped, disclose the 163.** Feeding it the 5,072 high-value candidates
+    trades on-scene speed for a 0.37% suppression; a hand-scoped smaller set rots (§2b).
+  - [ ] fix the stale line — `PRIORITY-BUILD.md:71-73` and `CAPABILITY-GAPS.md:650` report
+    **coverage**, not **suppression**; the two differ by two orders of magnitude and nothing said so.
+
+- [x] **M2 REASONED 2026-09-22.** The two artifacts that are 67% of the shipped exhibit.
+  `docs/ANALYSIS-MACOS-NOISE-M2.md`.
+- [x] **M3 PROPOSED.** Two rules and one decline, each with a measured count:
+  - [ ] **M2-1 — FSEvents: ForenSight's own report output, 5,305 rows (34.6% of the artifact).**
+    `Users/priyanshu/Desktop/Forensic Tool/ForenSight/vm-results/linux`. A DEFECT, not a missing rule:
+    `SystemPathExclusions.IsOwnReportOutput` exists, has exactly two call sites
+    (`HighValueHashTargets.cs:72` and its own `IsStockSystemPath`), and **`FsEventsCollector` names it
+    in a comment and never calls it**. Sixth instance of this programme's "built and never ran" theme.
+    - Build must handle two things: FSEvents paths are VOLUME-RELATIVE (compose with the row's
+      `volume` before `File.Exists`), and FSEvents is HISTORICAL while `File.Exists` answers about
+      now (a since-deleted output folder is not recognised — a disclosed ceiling, fails toward KEEP).
+    - **Honest limit:** 5,305 is what a DEVELOPER's machine produces. On a suspect's Mac this fires
+      only where ForenSight ran before. Correctness, not a 34.6% saving to expect on a real case.
+  - [ ] **M2-2 — FSEvents: Office `SolutionPackages` vendor payload, 4,588 rows (29.9%).**
+    `Library/Group Containers/UBF8T346G9.Office/SolutionPackages/<md5>/PackageResources/...` —
+    Microsoft's own addin JS/chunk bundles cached under the profile. `noise-rules.json`, no new code.
+    §1a "application auto-update … writing under a user profile"; the macOS face of `W-VENDORROOT`.
+  - [!] **M2-3 — Browser (13,983 rows, 32%) — DECLINED, measured, not a gap.** Consistent with
+    `ANALYSIS-WINDOWS-NOISE-R3.md` §3 (§1 names browser data as KEEP) and confirmed on its own macOS
+    evidence: top hosts are a person's browsing (google 2,618, youtube 1,778, github 156, amazon 106,
+    reddit 73, leetcode 43, an EPF portal 40, chess.com 14); **Search Terms is 2,081 DISTINCT terms
+    across 2,088 rows — 99.7% unique**, each a string a person typed; 2,208 History rows are already
+    §2c-grouped. Collapsing SSO/redirect chains was considered and rejected — the browser does not
+    record the chain, so it would have to be inferred from timing (a heuristic, §2b).
+- [x] **M4 FP-check — the Zoom-trap check on M2-2, DONE and it is why the rule is scoped.**
+  Probed the Office container before proposing: `AutoRecovery` **0**, `OfficeFileCache` **0**,
+  `Recent`/`Drafts`/`User Content` **0**; all 91 document-extension rows are `*.LICENSE.txt`,
+  `robots.txt`, `build.txt` inside `PackageResources`; all 5 `Outlook` rows are `outlook_strings*.js`.
+  A blanket `UBF8T346G9.Office` rule would have been the Zoom mistake — Office AutoRecovery under a
+  group container IS a user document, and only this host's absence of one hid that.
+  - [ ] M2-1 still needs its own FP-check (a suspect folder holding BOTH `facts.json` and
+    `report.html`).
+- [ ] **M5** Build · [ ] **M6** Re-verify on the real host · [ ] **M7** Commit.
+
+**M2+M3 projected: exhibit 43,685 → 33,792 (−22.6%); FSEvents 35.1% → 14.2% of output.**
+Replay counts over the M0 exhibit, NOT a sweep — the Real-Host Verification Gate still applies.
 
 ### Side tasks picked up during this round
 - [x] **x64 RAM capture verified** and the "NOT yet verified on x64" caveat removed everywhere. `64c5352`

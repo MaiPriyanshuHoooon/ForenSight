@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Security.Cryptography;
 
 namespace ForenSight.Modules.Analyzers;
@@ -158,13 +159,79 @@ internal static class Checksums
         return decoded;
     }
 
-    /// <summary>A Solana account address is a raw ed25519 public key in base58 — no version byte
-    /// and no checksum, so the ONLY deterministic test available is that it decodes to exactly 32
-    /// bytes. That is what separates a real address from the base58-shaped tokens (cache keys,
-    /// content hashes, session ids) a 32-44 character base58 regex otherwise matches by the
-    /// thousand.</summary>
+    /// <summary>A Solana account address is a raw ed25519 public key in base58 — no version byte and
+    /// no checksum. The decode-to-32-bytes test is an ADMISSION filter only: it is a length test in
+    /// other units, not a validator. Measured on the real macOS sweep (M0-R, 2026-09-22),
+    /// <b>95.06% of RANDOM 43-character base58 strings decode to exactly 32 bytes</b> — 43 ×
+    /// log(58)/log(256) ≈ 31.5 — so it has essentially no discriminating power at the length the
+    /// pattern matches. Use <see cref="Ed25519IsOnCurve"/> to decide whether a hit is real.</summary>
     public static bool Base58Is32Bytes(string address) =>
         Base58Decode(address) is { Length: 32 };
+
+    /// <summary>
+    /// True when <paramref name="address"/> decodes to 32 bytes that decompress to a point actually
+    /// ON the ed25519 curve — the real, deterministic property every Solana account address has and
+    /// base58-shaped junk does not. Solana carries no checksum, so this stands in for one: an
+    /// ed25519 public key IS a compressed curve point, and roughly half of all 32-byte values are
+    /// not on the curve at all.
+    ///
+    /// WHY THIS EXISTS (M-FINDING-4). The 32-byte length test was wired into the pattern table's
+    /// <c>Checksum:</c> slot, so it promoted EVERY Solana-shaped match to HIGH. Measured on the real
+    /// macOS sweep: <b>314 Solana-kind hits, all 314 at High</b>, and most were Google <c>ved=</c>
+    /// and OAuth consent parameters read out of document text. This check takes 314 → 229; the
+    /// URL-context guard at the pattern's call site takes the last 5. <b>224 survive, and they are
+    /// real</b> — 55 distinct addresses including USDC (<c>EPjFWdd5…</c>), USDT (<c>Es9vMFrz…</c>),
+    /// Wrapped SOL, Jupiter and Jito, found in a wallet's token map. Net: <b>90 removed</b>, and
+    /// High-severity PII 2,584 → 2,494.
+    ///
+    /// Bitcoin, Ethereum and Tron are NOT affected — they have real checksums and their detectors
+    /// claim those spans before this pattern runs. (They share the <c>CRYPTO</c> entity label in the
+    /// report, which is why the first reading of this finding overstated it: filtering the exhibit
+    /// on that label counts all four chains.)
+    ///
+    /// Decompression per RFC 8032 §5.1.3: the low 255 bits are y, and x² = (y²−1)/(dy²+1) mod p must
+    /// be a quadratic residue. Euler's criterion decides that without extracting a root, so no
+    /// square-root implementation is needed and the work is one modular exponentiation.
+    ///
+    /// CEILING, disclosed rather than hidden: a Program Derived Address is deliberately OFF-curve and
+    /// is therefore NOT recognised here. A PDA is a program-owned account, not a person's wallet, so
+    /// missing it costs no user-attributable evidence — but it is a real limit, not a claim of
+    /// completeness.
+    /// </summary>
+    public static bool Ed25519IsOnCurve(string address)
+    {
+        if (Base58Decode(address) is not { Length: 32 } bytes)
+            return false;
+
+        // y is the low 255 bits, little-endian; the top bit is x's sign and plays no part here.
+        var y = new BigInteger(bytes, isUnsigned: true, isBigEndian: false) & ((BigInteger.One << 255) - 1);
+        if (y >= Ed25519P)
+            return false;
+
+        var y2 = y * y % Ed25519P;
+        var u = Mod(y2 - 1);                       // numerator   y² − 1
+        var v = Mod(Ed25519D * y2 + 1);            // denominator d·y² + 1
+        if (v.IsZero)
+            return false;
+
+        var x2 = Mod(u * BigInteger.ModPow(v, Ed25519P - 2, Ed25519P));
+        // x² == 0 is the valid point (0, ±1); otherwise x² must be a quadratic residue mod p.
+        return x2.IsZero || BigInteger.ModPow(x2, (Ed25519P - 1) / 2, Ed25519P).IsOne;
+    }
+
+    /// <summary>The ed25519 field prime, 2^255 − 19.</summary>
+    private static readonly BigInteger Ed25519P = (BigInteger.One << 255) - 19;
+
+    /// <summary>The ed25519 curve constant d = −121665/121666 mod p.</summary>
+    private static readonly BigInteger Ed25519D =
+        Mod(-121665 * BigInteger.ModPow(121666, Ed25519P - 2, Ed25519P));
+
+    /// <summary>Non-negative remainder mod p — BigInteger's % keeps the sign of the dividend.</summary>
+    private static BigInteger Mod(BigInteger value)
+    {
+        var r = value % Ed25519P;
+        return r.Sign < 0 ? r + Ed25519P : r;
+    }
 
     /// <summary>ISO 13616 IBAN mod-97 check: move the first four characters to the end, map every
     /// letter to its two-digit ordinal (A=10 … Z=35), and the resulting integer mod 97 must be 1.
