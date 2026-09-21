@@ -556,3 +556,86 @@ says so.
 the Windows cache sits under `AppData\Local` while `places.sqlite` is under `AppData\Roaming`, and
 the derivation counted four `..` where its own comment named five hops. Zero rows is
 indistinguishable from "this profile has no cache". Fixed by naming the ancestor instead of counting.
+
+---
+
+# RECALL TRACK — VERIFIED ON THE REAL HOST, 2026-09-21/22
+
+## W-CARVE-BUDGET — fixed, and the scale of the old bug is now visible (W23)
+
+| | W11 (before) | W23 (after) |
+|---|---:|---:|
+| objects carved | 281 | **42,416** |
+| surface swept | 0.0625% | **3.16%** (8,092,292,720 of 256,060,514,304 B) |
+| disclosure | **none — the cap test was false** | *"THE SCAN DID NOT REACH THE END OF THE SURFACE"* |
+
+**The number that shows how bad the old accounting was: 7,584 unvalidated carves totalling
+397,920,000,000 bytes were dropped before a byte was written.** Under the old rule those 398 GB were
+billed against a 5 GiB budget — a **74× overrun by candidates that are never written**. That is why
+the carve died at 0.06%.
+
+**Residual found and fixed during this verification:** the run stopped on the CARVER's internal 5 GiB
+budget while the module's `cappedOut` test — computed from bytes actually WRITTEN — was still false,
+so *"RUN STOPPED AT A CAP"* did not print. The new unconditional SURFACE SWEPT line covered it, which
+is exactly why it was made unconditional, but the two disclosures disagreed. The module now tracks
+the same quantity the carver bills (`budgetedBytes`).
+
+**A real operational finding: on a used 256 GB Windows volume the carve exhausts its 5 GiB budget at
+~3% of the surface**, because the volume is dense with browser-cache PNG/JPEG fragments. Full-surface
+carving is not reachable with the current caps — and now the operator is TOLD instead of being shown
+a silent partial result.
+
+## R3-6 — the gate measurement, finally answerable (W24, 8.9 min)
+
+42,430 carved objects × 30,208 deleted records carrying cluster runs (30,484 extents). Cluster size
+**4,096, derived unanimously from 30,199 records** — never assumed.
+
+| | |
+|---|---:|
+| **names recovered** | **217** |
+| refused — several records claim the offset | 34 |
+| refused — offset is not a run's first byte | 139 |
+| refused — carved length exceeds what the record allocated | 80 |
+
+The refusal machinery is doing more work than the naming: **253 refusals against 217 names.**
+
+**BUT THE HONEST READING, and it is not the flattering one: 198 of the 217 names are ForenSight's OWN
+previously-carved output** — `1a0000_JPEG_image.jpg` and siblings, from earlier runs' `carved/`
+folders that were later deleted. That is harness contamination, not evidence.
+
+**Only 19 are genuine deleted files**, and they are Office/browser web assets
+(`officebrowserfeedback.min.css`, `augloop-photos-edit.js`, `tagcloud.js`). Worse, several share an
+identical carved size — `Winter.jpg`, `Graffiti.jpg` and `oteljs.js` all at 36,011 bytes — which is
+implausible for three unrelated objects and suggests the corroboration still admits some wrong
+matches.
+
+**VERDICT: R3-6 works mechanically and refuses correctly, but its real-world value is NOT
+demonstrated on this host.** The measurement the operator asked for before deciding it earns its
+complexity is now answered, and the answer is *marginal and contaminated*. Keep it (it costs nothing
+at scan time and the refusals are honest), but do not claim it recovers evidence until a clean host —
+one ForenSight has not carved onto before — says so. **The equal-size cluster is an open defect.**
+
+## W-FINDING-2 content hashing — verified (W22)
+
+**655** records hashed from resident `$DATA` at no extra I/O; **6,706 read back off the platter
+through their cluster runs**. Not hashed: 2,012 with no recoverable content, 10 with a sparse hole,
+7 over the 64 MB cap, and **0 whose clusters could not be read**. So **7,361 deleted records now carry
+a real full-content digest** where the artifact previously had no hash field at all.
+
+## R3-9 OCR screening — verified on Windows (W22)
+
+`Desktop\vivo phone`, 358 images, 2.8 GB: **3.3 minutes, 0.63 s/image**, **137 screened out** at
+2000px and never OCR'd at full resolution. The same tree at the previously measured ~80 s/image would
+have taken about **8 hours**.
+
+## Firefox cache2 cost in Live Triage — measured per entry (W21)
+
+Isolated on the host with the exact access pattern the reader uses: **0.29 ms per entry warm**. The
+cold figure, derived from the W19 pair (18 s with the path broken → 90 s reading 10,000 entries), is
+**~7.2 ms per entry** — 25× the warm cost, and cold is the on-scene case.
+
+| | Live (2,000) | Lab (10,000) |
+|---|---:|---:|
+| warm | 0.6 s | 2.9 s |
+| cold | **~14 s** | ~72 s |
+| sites found | 91 | 143 |

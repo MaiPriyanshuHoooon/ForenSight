@@ -108,6 +108,7 @@ public sealed class CarvingModule : ICollectorModule
 
         var facts = new List<Fact>();
         long carvedBytes = 0;
+        long budgetedBytes = 0;   // what the carver bills its own MaxTotalBytes budget — see below
         // Cluster size comes from the allocation map when we have one — fragment boundaries only ever
         // fall on an allocation unit, so a wrong guess just costs candidates, never correctness.
         var reassembly = freeSpace.ClusterBytes > 0
@@ -163,6 +164,12 @@ public sealed class CarvingModule : ICollectorModule
             var fragments = hit.Fragments ?? new[] { (hit.Offset, (long)hit.Length) };
             var (sha, md5, written) = await ExtractAsync(stream, fragments, outPath, cancellationToken);
             carvedBytes += written;
+            // What the CARVER charges its own budget is the hit's length, not the bytes we manage to
+            // write — they differ when extraction is short. Track the carver's quantity too, or the
+            // cap disclosure below silently fails to fire on the run that actually hit the cap:
+            // measured on the real host, a 3.16% sweep ended on the carver's 5 GiB budget while
+            // `carvedBytes` was still under it, so `cappedOut` was false.
+            budgetedBytes += hit.Length;
             if (hit.IsReassembled) reassembled++;
             carvedSoFar++;
             context.Progress.SetActivity(length > 0
@@ -223,7 +230,7 @@ public sealed class CarvingModule : ICollectorModule
         // ended the carve at 0.06% of a 256 GB volume, `facts.Count` was 281 against a 50,000 cap and
         // `carvedBytes` 100 MB against 5 GiB. Both false; nothing was disclosed. Coverage is now stated
         // unconditionally, from the offset the sweep actually reached, and the warning keys on THAT.
-        bool cappedOut = facts.Count >= MaxFiles || carvedBytes >= MaxTotalBytes;
+        bool cappedOut = facts.Count >= MaxFiles || budgetedBytes >= MaxTotalBytes;
         // One window of slack: OnScanned fires at each window START, so a completed scan's last report is
         // up to a window short of the end.
         bool sweptToEnd = length <= 0 || scannedTo >= length - SignatureCarver.DefaultWindowBytes;
