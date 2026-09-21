@@ -176,6 +176,62 @@ public static class SystemPathExclusions
     /// </summary>
     /// <param name="targetPath">The scan's `--target`. A path at or below it that the operator named
     /// directly is always walked — see rule 1 in the type comment.</param>
+    /// <summary>
+    /// M-FINDING-1. On macOS the read-only System volume is ALSO mounted at <c>/Volumes/Macintosh HD</c>
+    /// — the ordinary state of a Mac, not a quirk. So a walk of <c>/</c> reaches every system file by a
+    /// SECOND path, and two things go wrong at once:
+    ///
+    /// 1. <c>/Volumes/Macintosh HD/System/Library/...</c> does not start with <c>/System/</c>, so none
+    ///    of the exclusions fire on the second copy and the whole stock OS tree is walked in full.
+    /// 2. <see cref="IsUserSpace"/> counts anything under <c>/Volumes/</c> as USER DATA — correct for an
+    ///    examiner's external evidence drive, and exactly wrong for the machine's own system volume
+    ///    appearing there. The re-walked OS tree is then promoted to evidence of user activity.
+    ///
+    /// For a NOISE BASELINE that does not merely inflate the measurement, it inverts it. M0 sidestepped
+    /// it by targeting the home directory; this closes it.
+    ///
+    /// NOT a <c>/Volumes/</c> denylist — external evidence drives legitimately mount there and must stay
+    /// user data. The volume is identified by a marker only a macOS system volume carries, and the check
+    /// is a plain <c>File.Exists</c> stat: no child process (Gateway #15 modules are barred from
+    /// spawning one), no write, no timestamp touched. Memoised per volume root because the content walk
+    /// asks this per candidate.
+    ///
+    /// A bootable macOS clone on an external drive answers YES here, and that is correct: its
+    /// <c>System/</c> tree is a stock OS tree wherever it is plugged in, while its <c>Users/</c> stays
+    /// user data because only the SYSTEM subtrees are matched below.
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> MacSystemVolumeCache = new(StringComparer.Ordinal);
+
+    private const string MacSystemVolumeMarker = "System/Library/CoreServices/SystemVersion.plist";
+
+    /// <summary>The <c>/Volumes/&lt;name&gt;</c> root holding <paramref name="path"/>, if that volume is a
+    /// macOS SYSTEM volume; null otherwise (including for every ordinary evidence drive).</summary>
+    internal static string? MacSystemVolumeRootOf(string path)
+    {
+        const string volumes = "/Volumes/";
+        if (string.IsNullOrEmpty(path) || !path.StartsWith(volumes, StringComparison.Ordinal))
+            return null;
+
+        var rest = path.AsSpan(volumes.Length);
+        var slash = rest.IndexOf('/');
+        if (slash <= 0)
+            return null;
+
+        var root = string.Concat(volumes, rest[..slash]);
+        var isSystem = MacSystemVolumeCache.GetOrAdd(root,
+            static r =>
+            {
+                try { return File.Exists(Path.Combine(r, MacSystemVolumeMarker)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+            });
+        return isSystem ? root : null;
+    }
+
+    /// <summary>The path as the OS would name it on its own volume — <c>/Volumes/Macintosh HD/System/x</c>
+    /// becomes <c>/System/x</c> — so the ordinary prefix rules apply to the second mount unchanged.</summary>
+    private static string MacCanonical(string path) =>
+        MacSystemVolumeRootOf(path) is { } root ? path[root.Length..] : path;
+
     public static bool IsStockSystemPath(string path, string targetPath, HostOs os)
     {
         if (string.IsNullOrEmpty(path))
@@ -198,7 +254,9 @@ public static class SystemPathExclusions
         return os switch
         {
             HostOs.Linux => LinuxPrefixes.Any(p => path.StartsWith(p, StringComparison.Ordinal)),
-            HostOs.MacOS => MacPrefixes.Any(p => path.StartsWith(p, StringComparison.Ordinal)),
+            // M-FINDING-1: match the SECOND mount of the system volume too, by canonicalising it back
+            // to the path the OS uses for the same inode.
+            HostOs.MacOS => MacPrefixes.Any(p => MacCanonical(path).StartsWith(p, StringComparison.Ordinal)),
             HostOs.Windows => WindowsFragments.Any(f => path.Contains(f, StringComparison.OrdinalIgnoreCase)),
             _ => false,
         };
@@ -365,8 +423,14 @@ public static class SystemPathExclusions
                         || path.StartsWith("/media/", StringComparison.Ordinal)
                         || path.StartsWith("/mnt/", StringComparison.Ordinal)
                         || path.StartsWith("/srv/", StringComparison.Ordinal),
-        HostOs.MacOS => path.StartsWith("/Users/", StringComparison.Ordinal)
-                        || path.StartsWith("/Volumes/", StringComparison.Ordinal),
+        // M-FINDING-1: /Volumes is user space for an examiner's evidence drive, but NOT for the
+        // machine's own System volume, which macOS also mounts there. Canonicalise first, so the
+        // second mount is judged as the system tree it is — while /Volumes/<drive>/Users stays user
+        // space, since only the system subtrees are excluded.
+        HostOs.MacOS => MacCanonical(path) is var mac
+                        && (mac.StartsWith("/Users/", StringComparison.Ordinal)
+                            || (path.StartsWith("/Volumes/", StringComparison.Ordinal)
+                                && !MacPrefixes.Any(p => mac.StartsWith(p, StringComparison.Ordinal)))),
         HostOs.Windows => path.Contains(@"\Users\", StringComparison.OrdinalIgnoreCase),
         _ => false,
     };
