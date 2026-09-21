@@ -64,14 +64,64 @@ biggest *noise* win available on this artifact and it protects the 50,000-object
 justified as a **noise and object-cap** measure, not as the coverage fix. The coverage fix is item 2
 or item 4 below.
 
-**Why BMP is the top byte consumer, and it is probably a defect, not evidence.** 636 objects
-averaging 2.18 MB. BMP is uncompressed and the signature carries **no footer**, so its length is
-guessed to the format cap the same way GZIP's was in the bug we just fixed. Before tuning anything
-else, check whether the BMP (and SQLite) length determination is over-carving. **That single question
-may be worth more than all five proposals**, because it is the same class of defect as
-`W-CARVE-BUDGET` itself: a length that is guessed rather than determined, billed as if it were real.
+### ~~Why BMP is the top byte consumer — "probably a defect"~~ — CHECKED, AND THAT HYPOTHESIS IS WRONG
+
+An earlier draft of this file guessed that BMP's length was being guessed to the format cap, the way
+GZIP's was in the `W-CARVE-BUDGET` bug, and called it the most valuable thing to check. **It was
+checked. There is no defect.**
+
+Read the signature table in `SignatureCarver.DefaultSignatures()`:
+
+- **BMP already reads `bfSize`** — the `u32` file size at offset 2 of `BITMAPFILEHEADER` — via
+  `LengthFromHeader`, with a `>= 54` validator.
+- **SQLite already computes `page_size` (u16 @16 BE) × `page_count` (u32 @28 BE)** via `SqliteLength`.
+- **ZIP already terminates on the EOCD footer**, including the 18-byte trailer fix from the 12-Sep
+  real-host carve.
+
+And the W24 data agrees, decisively:
+
+| format | objects | **at the format cap** | validated | p50 | max |
+|---|---:|---:|---|---:|---:|
+| Bitmap image | 636 | **0** of 636 | 636 true | 31,968 | 18,958,352 |
+| SQLite database | 741 | **0** of 741 | 741 true | 40,960 | 223,412,224 |
+| ZIP/OOXML archive | 373 | **0** of 373 | 373 true | 23,617 | 114,245,182 |
+
+**Not one object in any of the three hit its cap.** Their lengths are determined, not guessed. An
+18.9 MB bitmap is what an uncompressed ~2800×2250×24bpp image actually weighs; a 223 MB SQLite file
+is a real database. 190 BMPs over 1 MB hold 1.35 GB between them, and they are genuine.
+
+**So 92% of the budget is spent on large, valid, correctly-measured objects. That is carving working,
+not carving failing.** There is no bug here to fix, and building a "strict BMP boundary" parser would
+be writing a second implementation of a correct one.
 
 ---
+
+## 1a. WHAT THE 3.16% ACTUALLY MEANS, now that the defect hypothesis is dead
+
+Two independent limits, and neither is a bug:
+
+1. **The 5 GiB budget is small relative to the disk.** A 256 GB volume in ordinary use contains far
+   more than 5 GiB of carvable objects. Stopping at 3.16% is the budget doing exactly its job.
+2. **Throughput, which no budget change fixes.** W24 swept 8,092,292,720 bytes in 8.9 minutes —
+   **~15 MB/s**, because the pass also writes 3.5 GiB of output and SHA-256s every object. At that
+   rate a full 256 GB surface is **roughly 4.7 hours**, budget or no budget.
+
+**Therefore full-surface carving of a modern disk is inherently an hours-long operation**, and no
+amount of filtering changes that by an order of magnitude. This is the fact that should drive the
+decision, and it is a POLICY question for the operator, not an engineering one:
+
+| option | coverage | cost | note |
+|---|---|---|---|
+| **A. Raise `MaxTotalBytes`** | proportional | disk + hours | does not fix throughput; 256 GB ≈ 4.7 h |
+| **B. `--carve-types`** | proportional and immediate | none | dropping Bitmap+ZIP frees 60% of the budget for 1,009 objects |
+| **C. Unallocated-only** | large — skips allocated clusters entirely | blocked on the allocation map | conflicts with the recorded slack decision; see §2 |
+| **D. Accept ~3% + disclose** | 3.16% | zero | **what ships today**, and the disclosure is now honest |
+
+**Recommendation: B now, C after the map lands, and be explicit that carving is a Lab-mode-shaped
+operation, not a Live Triage one.** On-scene, the `$MFT`-based deleted-file tier recovers named,
+dated, path-resolved deletions in minutes; carving is the slow, name-less, last-resort tier. That
+division is worth stating in the product, because an operator who expects full-surface carving to
+finish on-scene will be disappointed by physics, not by a defect.
 
 ## 2. Unallocated-space prioritisation — RIGHT GOAL, BLOCKED, AND IT CONFLICTS WITH A RECORDED DECISION
 
@@ -179,13 +229,26 @@ sharply. **Measure item 3's effect before sizing this one.**
 
 | # | item | why here |
 |---|---|---|
-| 1 | **Check BMP/SQLite length determination for over-carving** | Possibly the same defect class as `W-CARVE-BUDGET`; 92% of the budget is in 3 formats |
+| 1 | ~~Check BMP/SQLite length determination~~ | **DONE — no defect. All three formats already determine length; 0 of 1,750 objects hit a cap.** |
 | 2 | **R3-7 — disclose that `--carve-free-space-only` did nothing** | Honest today, an hour's work, no dependencies |
 | 3 | **`--carve-types`** | Cheapest real coverage lever; 60% of the budget for 1,009 objects |
 | 4 | **Per-format min-size, filtering inside the carver** | Biggest noise win; 89% of rows for 2.5% of bytes |
+| 4a | **Say plainly that carving is Lab-shaped** | 15 MB/s measured; a 256 GB surface is ~4.7 h whatever the budget |
 | 5 | **Allocation map for NTFS/ext4/APFS** | The real coverage fix — but settle the default-vs-slack question with the operator FIRST |
 | 6 | **Browser-cache extent exclusion** | Only after 5, and only for ALLOCATED extents |
 | 7 | **NSRL filtering** | After M1 measures it, and after 4 shows what is left |
+
+## 7a. R3-6 — keep the analyzer, tighten the corroboration
+
+Measured on W24: **217 names recovered, of which 198 were ForenSight's own previously-carved output**
+from earlier runs' `carved/` folders, leaving **19 genuine** — and several of those share an
+implausibly identical carved size (`Winter.jpg`, `Graffiti.jpg` and `oteljs.js` all at 36,011 bytes),
+which means the four corroboration tests still admit wrong matches.
+
+Keep it: it costs nothing at scan time and its 253 refusals are honest. But before it is ever cited
+as a recall feature it needs (a) a **structural** corroboration step — confirm the carved bytes
+actually parse as the format the record's name implies — and (b) a run on a host ForenSight has never
+carved onto, so self-contamination cannot inflate the result. Both are open.
 
 ## 8. Non-negotiables for whoever builds this
 
