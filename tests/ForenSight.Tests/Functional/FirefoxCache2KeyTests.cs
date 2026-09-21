@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
+using System.Reflection;
 using System.Text;
 using ForenSight.Modules.Common;
+using ForenSight.Modules.Crossplatform;
 using Xunit;
 
 namespace ForenSight.Tests.Functional;
@@ -117,6 +119,22 @@ public sealed class FirefoxCache2KeyTests
     [InlineData(new byte[] { 0x00, 0x01, 0x02 })]
     [InlineData(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF })]   // offset past the end of the file
     public void Malformed_input_returns_null_rather_than_throwing(byte[] bytes) => Assert.Null(Read(bytes));
+
+    /// <summary>Live Triage is the on-scene mode and must stay in minutes. Walking 10,000 cache2
+    /// entries measured ~1.2 minutes per profile on the real Windows 11 host — reading one entry is
+    /// two seeks and two short reads, so the cost is per FILE and a real profile holds tens of
+    /// thousands. Live takes a bounded sample; Lab takes the full walk. If these two ever become the
+    /// same number, an on-scene pass has quietly absorbed a minute per browser profile.</summary>
+    [Fact]
+    public void The_live_triage_entry_cap_is_well_below_the_lab_one()
+    {
+        var live = typeof(FirefoxBrowserCollector)
+            .GetField("CacheEntryCapLiveTriage", BindingFlags.NonPublic | BindingFlags.Static)!.GetRawConstantValue();
+        var lab = typeof(FirefoxBrowserCollector)
+            .GetField("RowCap", BindingFlags.NonPublic | BindingFlags.Static)!.GetRawConstantValue();
+
+        Assert.True((int)live! < (int)lab!, $"live cap {live} must be below the lab cap {lab}");
+    }
 
     [Fact]
     public void A_key_whose_uri_is_not_http_is_refused()

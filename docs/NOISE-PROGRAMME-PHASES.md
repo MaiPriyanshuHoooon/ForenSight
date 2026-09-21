@@ -183,7 +183,10 @@ Not a VM. Read-only discipline matters more here, and everything put on the mach
     `yara-rules/rules.yar`, then confirm on the host with the same proof Linux got: `yara.exe compile`
     succeeds, and `scan -C -m --output-format=ndjson` over an EICAR file returns a real rule hit. A clean
     YARA result on a host where no rules ran is not "no malware".
-- [ ] **W-FINDING-5** Firefox `cache2` is never parsed (recall) — the 20,079 timeline rows W-FFLOCAL removes were its only trace.
+- [x] **W-FINDING-5 — DONE, host-verified 2026-09-21.** See the RECALL TRACK entry for the full
+  result. Live/Lab split added after the operator asked whether it belonged in rapid triage: LIVE
+  walks 2,000 entries, LAB 10,000, and the summary row names which cap applied and that a sample
+  cannot prove a site ABSENT. Verified on the host: LIVE 91 sites / 2,000 entries, LAB 143 / 10,000.
 - [x] **W9** Re-pushed `8a00295` (contains `e603b1c`) and re-swept ATTACHED, 2026-09-13, `vm-results/windows/verify/w9-verify-real/` — **89,850 facts**. **Double-store gone on the real host: Process Snapshot 208 rows / 208 pids; Network Connections 78 rows, one 8-key shape** (was 464/160 in W1). Cookies 276 → 3,838 (D3 expiry fix, recall).
   - `$UsnJrnl` 19,349 (W3) → **2,815** is HOST ACTIVITY, not a regression: a PnP/driver servicing event at 14:39Z rewrote `Windows\INF\setupapi.dev.log` and `System32\drivers`, and 27,575 ops collapsed into 30 disclosed burst rows (W1: 2,871 → 47).
   - **W-FINDING-4 (defect, to confirm in W8):** a burst row's `files_changed` counts OPERATIONS, not distinct files — "6,098 files changed" over a `file_names` list that is `setupapi.dev.log` repeated.
@@ -1071,3 +1074,34 @@ Get-NetConnectionProfile                            # must be Private, not Publi
 A hotspot link usually registers as **Public**, where the inbound rule does not apply — that alone
 would produce exactly this signature. Also worth confirming: the username has a space
 (`manisha malik`), so the SSH user may actually be the profile folder name.
+
+---
+
+## WINDOWS — WHAT IS AND IS NOT DONE (status as of 2026-09-21, end of session)
+
+**The NOISE programme for Windows is complete and host-verified.** Rounds 1–4 all measured, built and
+re-swept on the real laptop; the survival gate passed unchanged at every round.
+
+**Four fixes from this session have NEVER RUN ON THE WINDOWS HOST**, and none of them is a noise rule
+— they are the recall/correctness work. W20 ran `windows.artifacts,windows.artifacts.lab` only, so
+the carving, deleted-file and content-extraction modules were not exercised:
+
+- [ ] **W-CARVE-BUDGET — unit-tested and mutation-checked, NOT host-verified.** This is the one that
+  matters most: the carve reached 0.0625% of a 256 GB volume and reported success. A sweep including
+  `crossplatform.carving` must confirm the budget fix and the new coverage disclosure.
+- [ ] **R3-6 gate measurement — still unanswered.** The analyzer is built, tested and replayed, but
+  its "how many of the carved objects does a deleted record cover" measurement needs a sweep where
+  carving has actually seen the disk. Blocked on the line above.
+- [ ] **W-FINDING-2 content hashing — NOT host-verified.** `crossplatform.deletedfiles` was not in
+  W20. The per-bucket hash tally in the footprint has never been read on a real host.
+- [ ] **R3-9 OCR screening — verified on macOS only.** Never run on the Windows host.
+
+Also still open, unchanged:
+
+- [ ] **R3-7** — `--carve-free-space-only` is a no-op on NTFS/ext4/APFS and the operator is not told.
+- [ ] **RELEASE BLOCKER: `license-pubkey.bin` is the committed DEV placeholder**, so
+  `dotnet publish -c Release` refuses (FSG8001). Nothing ships until it is regenerated on the
+  offline signing station.
+- [ ] **W-CLEANUP** — operator said DO NOT clean (2026-09-21). `C:\ForenSight` stays, including
+  `prov/dev-provisioning.json` which holds the Ed25519 private seed. Revisit before the machine is
+  released.

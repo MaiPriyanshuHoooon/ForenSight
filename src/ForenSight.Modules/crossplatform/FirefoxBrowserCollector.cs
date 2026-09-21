@@ -32,6 +32,21 @@ internal static class FirefoxBrowserCollector
     /// summary row — the same bound the Chromium reader uses, for the same reason.</summary>
     private const int CacheDomainCap = 500;
 
+    /// <summary>How many cache2 entries the walk reads in LIVE TRIAGE. Reading one entry costs two
+    /// seeks and two short reads, so the cost is per FILE and a real profile holds tens of thousands:
+    /// MEASURED on the real Windows 11 host, walking 10,000 entries added <b>~1.2 minutes</b> to a
+    /// browser pass that otherwise took 18 seconds. Live Triage is the on-scene mode and Planning.md
+    /// asks it to stay in minutes, so it takes a bounded sample; Lab Mode, which runs later at HQ,
+    /// takes the full <see cref="RowCap"/> walk.
+    ///
+    /// A SAMPLE IS STILL WORTH TAKING ON-SCENE, which is why this is not simply Lab-gated: a cache
+    /// entry proves content was FETCHED and survives a history wipe, so on a machine whose history
+    /// has been cleared this artifact may be the only browsing evidence there is. Entry files are
+    /// named by hash, so directory order is effectively random with respect to site — the sample is
+    /// unbiased, and every site it finds is a site that was really visited. What a sample cannot do
+    /// is prove a site is ABSENT, and the summary row says so in those words.</summary>
+    private const int CacheEntryCapLiveTriage = 2_000;
+
     // publishLive:false on every sub-artifact below: BrowserArtifactsModule.StampDefaultBrowser rewrites every
     // returned fact afterward, so a live-published pre-stamp copy would double every row (D-DOUBLE-BROWSER).
     public static async Task<IReadOnlyList<Fact>> CollectAsync(
@@ -248,6 +263,7 @@ internal static class FirefoxBrowserCollector
         if (entriesDir is null)
             return Array.Empty<Fact>();
 
+        var entryCap = context.LabMode ? RowCap : CacheEntryCapLiveTriage;
         var domains = new Dictionary<string, Cache2DomainStat>(StringComparer.OrdinalIgnoreCase);
         long entryCount = 0, unreadable = 0;
         var sampled = false;
@@ -255,7 +271,7 @@ internal static class FirefoxBrowserCollector
         {
             foreach (var file in Directory.EnumerateFiles(entriesDir))
             {
-                if (entryCount >= RowCap) { sampled = true; break; }
+                if (entryCount >= entryCap) { sampled = true; break; }
                 entryCount++;
 
                 if (FirefoxCache2Key.Read(file) is not { } entry) { unreadable++; continue; }
@@ -330,8 +346,15 @@ internal static class FirefoxBrowserCollector
                     $"{domains.Count} distinct site(s) identified from {entryCount - unreadable} stored item(s) in " +
                     $"'{entriesDir}'; {unreadable} further item(s) carried no readable web address. " +
                     (sampled
-                        ? $"Examination STOPPED at {RowCap} items — this profile holds more, so every count here " +
-                          "is a sample, not a total. "
+                        ? $"Examination STOPPED at {entryCap:N0} item(s) — this profile holds more, so every count " +
+                          "here is a SAMPLE, not a total. Entry files are named by hash, so the order they are read " +
+                          "in is effectively random with respect to site: every site listed was really visited, but " +
+                          "a site's ABSENCE from this list proves nothing. " +
+                          (context.LabMode
+                              ? "This is the Lab Mode limit."
+                              : $"This is the LIVE TRIAGE limit, set so an on-scene pass stays in minutes — walking " +
+                                $"{RowCap:N0} entries measured ~1.2 minutes per profile on a real host. Re-run with " +
+                                "--lab for the deeper walk.") + " "
                         : "") +
                     (domains.Count >= CacheDomainCap
                         ? $"The site list also reached its {CacheDomainCap}-site limit; items for sites beyond " +
