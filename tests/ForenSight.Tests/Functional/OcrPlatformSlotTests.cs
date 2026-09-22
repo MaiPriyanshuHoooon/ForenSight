@@ -1,3 +1,4 @@
+using ForenSight.Core;
 using ForenSight.Modules.Common;
 using Xunit;
 
@@ -40,5 +41,54 @@ public sealed class OcrPlatformSlotTests
         var os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
         var arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
         Assert.Equal(OcrSidecarRunner.PlatformSidecarDirectories(os, arch), OcrSidecarRunner.PlatformSidecarDirectories());
+    }
+}
+
+/// <summary>
+/// Which LANGUAGES the sidecar tessdata folder resolves to. Lives beside the platform-slot tests
+/// because both answer the same question — what OcrSidecarRunner pulls out of an operator-provisioned
+/// sidecar — and both guard the same invisible failure: a bad tesseract argument degrades to "no
+/// text in this image", which reads exactly like an image with no writing in it.
+/// </summary>
+public sealed class OcrLanguageSelectionTests
+{
+    // Synthetic tessdata only — the .traineddata files here are empty placeholders; nothing is OCR'd.
+    private static CollectionContext ContextFor(string sidecarBase) => new()
+    {
+        TargetPath = sidecarBase,
+        OutputDirectory = Path.Combine(TempDirectory.SandboxRoot, "forensight-tests-fake-output-" + Guid.NewGuid().ToString("N")),
+        Progress = new ProgressBroadcaster(),
+        Footprint = new FootprintLog(),
+        SidecarBaseDirectory = sidecarBase,
+    };
+
+    /// <summary>The sidecar ships on exFAT/FAT, where macOS writes an AppleDouble "._x" twin beside
+    /// every file it touches — a real stick carried 238. Enumerating "*.traineddata" therefore saw
+    /// eng.traineddata TWICE, and a real run built "-l eng+._eng+._hin+hin". "._eng" is a 4 KB binary
+    /// blob, not a language model; that run only survived because eng happened to sort first.</summary>
+    [Fact]
+    public void An_appledouble_twin_is_not_offered_to_tesseract_as_a_language()
+    {
+        using var dir = new TempDirectory();
+        var tessdata = Path.Combine(dir.Path, "ocr", "tessdata");
+        Directory.CreateDirectory(tessdata);
+        File.WriteAllBytes(Path.Combine(tessdata, "eng.traineddata"), new byte[] { 1, 2, 3, 4 });
+        File.WriteAllBytes(Path.Combine(tessdata, "._eng.traineddata"), new byte[] { 0, 5, 22, 7 });
+
+        Assert.Equal("eng", OcrSidecarRunner.OcrLanguages(ContextFor(dir.Path)));
+    }
+
+    /// <summary>The ordering half of the same bug: with only hin provisioned, "._hin" sorted FIRST
+    /// and became tesseract's primary language. Nothing would have made that survive.</summary>
+    [Fact]
+    public void A_sidecar_with_no_eng_still_offers_only_real_languages()
+    {
+        using var dir = new TempDirectory();
+        var tessdata = Path.Combine(dir.Path, "ocr", "tessdata");
+        Directory.CreateDirectory(tessdata);
+        File.WriteAllBytes(Path.Combine(tessdata, "hin.traineddata"), new byte[] { 1, 2, 3, 4 });
+        File.WriteAllBytes(Path.Combine(tessdata, "._hin.traineddata"), new byte[] { 0, 5, 22, 7 });
+
+        Assert.Equal("hin", OcrSidecarRunner.OcrLanguages(ContextFor(dir.Path)));
     }
 }

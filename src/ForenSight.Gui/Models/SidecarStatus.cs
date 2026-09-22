@@ -42,8 +42,12 @@ public static class SidecarStatus
             {
                 // Recursive: OCR keeps its binary in a per-platform subdirectory and its language
                 // data in tessdata, so a top-level-only count reports a provisioned OCR tree as empty.
+                // Dot-prefixed entries are filesystem bookkeeping the loaders skip, so counting one
+                // as content would report a dataset as present that no scan can actually load.
                 count = Directory.Exists(path)
-                    ? Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).Take(1).Count()
+                    ? Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
+                        .Where(f => !ForenSight.Core.SidecarBase.IsFilesystemMetadata(Path.GetFileName(f)))
+                        .Take(1).Count()
                     : 0;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

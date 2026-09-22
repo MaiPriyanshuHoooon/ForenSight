@@ -64,6 +64,24 @@ public static class SidecarBase
         }
     }
 
+    /// <summary>True for a filesystem bookkeeping entry that is never sidecar CONTENT, whatever
+    /// directory it sits in: an AppleDouble twin, or a Finder/Spotlight leftover.
+    ///
+    /// This is not a cosmetic tidy-up. The sidecar ships on exFAT/FAT removable media, which cannot
+    /// store extended attributes, so macOS writes a "._&lt;name&gt;" companion beside EVERY file it
+    /// touches there — a freshly-copied stick carried 238 of them. Any consumer that enumerates a
+    /// sidecar folder by pattern therefore sees each real file TWICE, once as itself and once as a
+    /// 4 KB binary blob wearing its name. Hand those to a loader and the blob is parsed as a
+    /// keyword list, a hashset index, or — measured on a real stick — a tesseract language, which
+    /// produced the argument "-l eng+._eng+._hin+hin". Every one of those failures degrades to a
+    /// DISCLOSED SKIP, i.e. "no hits" / "no text", which is indistinguishable from a clean result.
+    ///
+    /// The rule is any dot-prefixed name, not "._" specifically: no sidecar dataset file is ever
+    /// legitimately hidden, and the broader rule also catches .DS_Store, ._.Trashes and friends
+    /// without maintaining a list of them.</summary>
+    public static bool IsFilesystemMetadata(string fileName) =>
+        fileName.StartsWith('.');
+
     private static DirectoryInfo? SafeDirectory(string path)
     {
         try { return new DirectoryInfo(path); }

@@ -144,6 +144,8 @@ internal static class OcrSidecarRunner
         try
         {
             langs = Directory.EnumerateFiles(tessdata, "*.traineddata")
+                // An AppleDouble twin is a 4 KB blob, never a language model — see SidecarBase.
+                .Where(f => !SidecarBase.IsFilesystemMetadata(Path.GetFileName(f)))
                 .Select(Path.GetFileNameWithoutExtension)
                 .Where(n => !string.IsNullOrEmpty(n) && !string.Equals(n, "osd", StringComparison.OrdinalIgnoreCase))
                 .Select(n => n!)

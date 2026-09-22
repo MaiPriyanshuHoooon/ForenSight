@@ -46,7 +46,7 @@ internal static class SidecarPaths
         {
             return Directory.Exists(dir)
                 ? Directory.GetFiles(dir)
-                    .Where(f => !IsFilesystemMetadata(Path.GetFileName(f)))
+                    .Where(f => !SidecarBase.IsFilesystemMetadata(Path.GetFileName(f)))
                     .OrderBy(f => f, StringComparer.Ordinal).ToArray()
                 : Array.Empty<string>();
         }
@@ -55,12 +55,6 @@ internal static class SidecarPaths
             return Array.Empty<string>();
         }
     }
-
-    /// <summary>AppleDouble twins ("._x"), .DS_Store and Spotlight/trash leftovers — filesystem
-    /// bookkeeping that is never sidecar content, on any OS.</summary>
-    private static bool IsFilesystemMetadata(string name) =>
-        name.StartsWith("._", StringComparison.Ordinal) ||
-        name.Equals(".DS_Store", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Records a loaded sidecar file's chain-of-custody disclosure (name + its own SHA-256 +
