@@ -595,7 +595,7 @@ make it pass is to have done L4 on the station.
 |---|---|---|
 | Windows x64 | `win-x64` | `windows-latest` |
 | macOS Apple Silicon | `osx-arm64` | `macos-latest` |
-| macOS Intel | `osx-x64` | `macos-13` |
+| macOS Intel | `osx-x64` | `macos-15-intel` (`macos-13` was retired) |
 | Linux x64 | `linux-x64` | `ubuntu-latest` |
 
 **All four ship, including macOS Intel** (operator decision, 2026-09-23). Intel Macs remain common in
@@ -864,6 +864,7 @@ E:\ForenSight\                          ← the LICENSED MEDIUM. The fingerprint
 ├─ versions/
 │   ├─ 1.4.0/                           ~120 MB   ← current
 │   │   ├─ ForenSight.exe               signed, self-contained, single-file
+│   │   ├─ e_sqlite3.dll                native SQLite — libe_sqlite3.dylib/.so on macOS/Linux
 │   │   ├─ THIRD-PARTY-NOTICES.md
 │   │   ├─ RELEASE-NOTES.md
 │   │   └─ bundle.manifest + .sig
@@ -883,6 +884,14 @@ E:\ForenSight\                          ← the LICENSED MEDIUM. The fingerprint
     ├─ keywords/ · keywords-regex/ · crypto-addresses/  <1 MB   operator-editable
     └─ acquirers/ + signed manifest                     <1 MB   per-OS
 ```
+
+**The whole publish output ships, not just the executable:** `PublishSingleFile` bundles managed
+assemblies but **not native libraries**, so `e_sqlite3` always lands beside the binary and a version
+folder missing it dies on `TypeInitializationException` at the first store write. Do not "fix" this
+with `IncludeNativeLibrariesForSelfExtract` — that unpacks natives into the **target** machine's temp
+directory at runtime, a write to the evidence machine. The separate file is the forensically correct
+form. On macOS both live inside `ForenSight.app/Contents/MacOS/`, with a wrapper script beside the
+bundle so `./ForenSight scan …` still works from a terminal.
 
 **Total: ≈2.6 GB with one version, ≈2.7 GB with two.** A 64 GB stick is ample; 32 GB is comfortable.
 NSRL is **93% of the bytes** — it is the only component whose size is worth a conversation.

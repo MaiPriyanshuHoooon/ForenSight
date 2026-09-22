@@ -202,7 +202,10 @@ rename buys nothing this copy does not.
 
 ```
 ForenSight-<version>-<rid>/
-├─ ForenSight(.exe)              signed, self-contained (built as triage(.exe); renamed here)
+├─ ForenSight(.exe)              signed, self-contained (built as forensight(.exe); renamed here)
+├─ e_sqlite3.dll                 native SQLite — libe_sqlite3.dylib/.so on macOS/Linux
+├─ ForenSight.app/               macOS ONLY — holds both files above; ForenSight is then a wrapper
+├─ desktop/                      Linux ONLY — forensight.desktop + hicolor icons, shipped not installed
 ├─ THIRD-PARTY-NOTICES.md        §7, completed
 ├─ LICENSE / EULA
 ├─ RELEASE-NOTES.md              versions of every dataset in §2
@@ -216,6 +219,41 @@ ForenSight-<version>-<rid>/
 ├─ ioc/  encryption/  templates/
 └─ manifest.json         written by the provisioner: every file + SHA-256
 ```
+
+**Ship the whole publish directory, not just the binary.** `PublishSingleFile` bundles managed
+assemblies but **not native libraries**, so every publish emits `e_sqlite3` beside the executable.
+A package built by copying one filename produced a stick where every scan died on
+`TypeInitializationException` at the first store write — reproduced 2026-09-23 by deleting the file.
+Do **not** "fix" this with `IncludeNativeLibrariesForSelfExtract`: that makes the binary unpack its
+natives into the **target** machine's temp directory at runtime, which is a write to the evidence
+machine and violates the read-only pillar. The separate file is the forensically correct form.
+
+### macOS — `ForenSight.app`
+
+A Mach-O binary cannot carry an icon; macOS reads it from a bundle's `Info.plist` +
+`Contents/Resources/*.icns`. `tools/brand/make-macos-app.sh <publish-dir> <dest.app> ForenSight`
+builds it (`VERSION` and `BUNDLE_ID` override the plist values). The payload lives inside the bundle
+**once**, and packaging leaves a two-line wrapper beside it so the CLI is still directly runnable:
+
+```sh
+./ForenSight scan --module macos.artifacts --target / --output ./cases ...
+```
+
+A symlink would be tidier but does not survive exFAT, which is what these sticks are formatted as.
+
+### Linux — the desktop entry is SHIPPED, never installed
+
+A portable stick cannot write `/usr/share` and must not try. The bundle carries `desktop/`; installing
+it is **optional** and changes nothing about the CLI, which runs straight off the medium. To register
+the launcher for the current user only:
+
+```sh
+mkdir -p ~/.local/share/applications ~/.local/share/icons/hicolor
+sed "s|^Exec=.*|Exec=$PWD/ForenSight|" desktop/forensight.desktop > ~/.local/share/applications/forensight.desktop
+cp -R desktop/*x* ~/.local/share/icons/hicolor/
+```
+
+`tools/brand/install-linux-icons.sh` does the same from a source checkout.
 
 ---
 

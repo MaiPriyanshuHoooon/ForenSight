@@ -61,7 +61,7 @@ jobs:
             os: macos-latest
             exe: ''
           - rid: osx-x64
-            os: macos-13
+            os: macos-15-intel
             exe: ''
           - rid: linux-x64
             os: ubuntu-latest
@@ -122,7 +122,14 @@ jobs:
       # The binary builds as forensight(.exe) — <AssemblyName>forensight</AssemblyName>. The chain-of
       # custody exhibit carries the PRODUCT name, so the rename happens HERE, at packaging, and
       # <AssemblyName> is not touched (docs/manual/14-release-packaging.md §8: 58 literal references
-      # depend on it). Note that §8 still says the assembly is named 'triage'; it is not, any more.
+      # depend on it).
+      #
+      # THE WHOLE PUBLISH DIRECTORY SHIPS, not just the binary. PublishSingleFile does not bundle
+      # NATIVE libraries, so every publish emits libe_sqlite3 beside the executable; a stick built by
+      # copying one filename died on TypeInitializationException at the first store write. Do NOT
+      # "fix" that with IncludeNativeLibrariesForSelfExtract — that makes the binary unpack natives
+      # into the TARGET machine's temp directory at runtime, a write to the evidence machine, which
+      # the read-only pillar forbids. The separate file is the forensically correct form.
       - name: Stage package
         shell: bash
         run: |
@@ -130,14 +137,109 @@ jobs:
           name="ForenSight-${{ steps.version.outputs.version }}-${{ matrix.rid }}"
           [ "$config" = "Release" ] || name="$name-debug-smoke"
           mkdir -p "stage/$name"
-          cp "publish/forensight${{ matrix.exe }}" "stage/$name/ForenSight${{ matrix.exe }}"
+          cp -R publish/. "stage/$name/"
+          mv "stage/$name/forensight${{ matrix.exe }}" "stage/$name/ForenSight${{ matrix.exe }}"
           echo "PACKAGE_NAME=$name" >> "$GITHUB_ENV"
           ls -l "stage/$name"
+
+      # §3.4: a bare Mach-O cannot carry an icon, so the payload moves inside ForenSight.app and a
+      # two-line wrapper stays at the bundle root — the examiner still types `./ForenSight scan …`,
+      # and the payload is stored once (a symlink would not survive the exFAT sticks these ship on).
+      - name: macOS .app bundle
+        if: startsWith(matrix.rid, 'osx-')
+        shell: bash
+        run: |
+          pkg="stage/$PACKAGE_NAME"
+          VERSION="${{ steps.version.outputs.version }}" BUNDLE_ID=dev.forensight.cli \
+            tools/brand/make-macos-app.sh "$pkg" "$RUNNER_TEMP/ForenSight.app" ForenSight
+          rm -rf "$pkg"
+          mkdir -p "$pkg"
+          mv "$RUNNER_TEMP/ForenSight.app" "$pkg/ForenSight.app"
+          # The wrapper must contain a literal $(dirname "$0") — it resolves on the examiner's machine.
+          # shellcheck disable=SC2016
+          printf '#!/bin/sh\nexec "$(dirname "$0")/ForenSight.app/Contents/MacOS/ForenSight" "$@"\n' > "$pkg/ForenSight"
+          chmod +x "$pkg/ForenSight"
+          ls -l "$pkg" "$pkg/ForenSight.app/Contents/MacOS"
+
+      # §3.4: SHIPPED, never installed — a portable stick cannot write /usr/share and must not try.
+      # The optional one-line install to ~/.local is in docs/manual/14-release-packaging.md §8.
+      - name: Linux desktop entry
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        run: |
+          mkdir -p "stage/$PACKAGE_NAME/desktop"
+          cp -R assets/brand/linux/. "stage/$PACKAGE_NAME/desktop/"
+          ls -R "stage/$PACKAGE_NAME/desktop"
+
+      # Archived HERE, in the job that built it: upload-artifact does not preserve the executable
+      # bit, and neither a bare CLI nor a .app whose CFBundleExecutable lost +x will run.
+      # COPYFILE_DISABLE stops bsdtar writing an AppleDouble ._ twin per xattr-carrying file.
+      - name: Archive package
+        shell: bash
+        env:
+          COPYFILE_DISABLE: '1'
+        run: |
+          mkdir -p dist
+          if [ "${{ matrix.rid }}" = "win-x64" ]; then
+            7z a -tzip "dist/$PACKAGE_NAME.zip" "./stage/$PACKAGE_NAME" > /dev/null
+          else
+            tar -czf "dist/$PACKAGE_NAME.tar.gz" -C stage "$PACKAGE_NAME"
+          fi
+          ls -l dist
 
       # UNSIGNED candidate, no sidecar. The station adds the sidecar, runs tools/verify-bundle.sh,
       # signs the bundle manifest with the offline Ed25519 root key, and only then publishes.
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.PACKAGE_NAME }}
-          path: stage/${{ env.PACKAGE_NAME }}
+          path: dist
+          compression-level: 0
           if-no-files-found: error
+
+  # A tag push, and nothing else: workflow_dispatch has no tag to release against, and Debug is only
+  # reachable through dispatch, so a smoke build can never become a public Release.
+  release:
+    name: GitHub Release
+    needs: candidate
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    # Narrowest scope that can create a Release; the build jobs stay at the workflow-level read.
+    permissions:
+      contents: write
+    steps:
+      # softprops over `gh release create`: one step creates-or-updates the release, attaches a glob
+      # and generates the notes, where gh needs a create/upload split plus its own exists-handling.
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      # download-artifact nests each one in its own folder; flatten so `files:` is one glob.
+      - name: Collect and checksum
+        id: archive
+        shell: bash
+        run: |
+          mkdir -p dist
+          find artifacts -type f -exec mv {} dist/ \;
+          (cd dist && sha256sum ./* > SHA256SUMS.txt)
+          ls -l dist
+          case "${GITHUB_REF_NAME#v}" in 0.*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >> "$GITHUB_OUTPUT"
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          prerelease: ${{ steps.archive.outputs.prerelease }}
+          generate_release_notes: true
+          body: |
+            **Unsigned internal candidate (Phase 0).** No Authenticode, no Developer ID, no
+            notarization — macOS will quarantine a copy from a browser or USB, and Windows
+            SmartScreen will warn on first run. See docs/PLAN-SHIP-UPDATES-LICENSING-PUBLISHING.md §3.3.1.
+
+            **The sidecar is NOT included.** No hashsets, YARA rules/binary, OCR tesseract/tessdata,
+            OUI or acquirers — they are multi-GB and three of them must be provisioned on the target
+            OS. Every one of them fails silently when absent (docs/manual/14-release-packaging.md §3).
+
+            Each archive is the WHOLE publish directory: `PublishSingleFile` does not bundle native
+            libraries, so the native SQLite library ships beside the executable and both must be kept
+            together. macOS ships `ForenSight.app` plus a wrapper so `./ForenSight scan …` still works
+            from a terminal; Linux ships `desktop/` for an optional per-user launcher entry.
+            Verify against `SHA256SUMS.txt`.
