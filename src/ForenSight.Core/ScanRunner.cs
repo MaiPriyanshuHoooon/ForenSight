@@ -519,7 +519,7 @@ public static class ScanRunner
             var telemetry = progress.Snapshot;
 
             var metadata = new ScanMetadata(
-                ToolVersion: "1.0.0",
+                ToolVersion: BuildInfo.ToolVersion,
                 CaseNumber: caseNumber,
                 ScanStartUtc: scanStart,
                 ScanEndUtc: scanEnd,

@@ -1,0 +1,27 @@
+<Project>
+
+  <!-- Product identity and version, shared by every project in the solution.
+       This is the SINGLE place the version is set: `BuildInfo.ToolVersion` reads it back out of the
+       assembly at runtime, and it lands in the evidence report's "Tool version" row. It used to be a
+       string literal in ScanRunner, so every report ever produced claimed 1.0.0 regardless of build.
+       A report that cannot name the build that made it is a Daubert problem, not a cosmetic one
+       (docs/PLAN-SHIP-UPDATES-LICENSING-PUBLISHING.md §1.1).
+
+       Bump <Version> here and nowhere else. CI overrides it with -p:Version=<tag> when publishing a
+       tagged release, so the shipped binary carries the tag rather than whatever is committed. -->
+
+  <PropertyGroup>
+    <Version>0.9.0</Version>
+    <Product>ForenSight</Product>
+    <Company>ForenSight</Company>
+    <Authors>ForenSight</Authors>
+    <Copyright>Copyright © ForenSight</Copyright>
+    <!-- Shown as "File description" in the Windows exe properties dialog. Without it Windows shows
+         the bare filename, which looks like unsigned malware to an examiner inspecting their tools. -->
+    <AssemblyTitle>ForenSight Forensic Triage</AssemblyTitle>
+    <!-- Keeps AssemblyInformationalVersion equal to <Version> with no "+<commit-sha>" suffix, so the
+         string in the report is the version an operator can actually read out over a phone. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+</Project>
