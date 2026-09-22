@@ -1,0 +1,10 @@
+ForenSight bundle-verification fixture — synthetic data only, no real case material.
+
+Operator contact: fixture.operator@forensight.invalid
+Desk phone: +91 98765 43210
+Payment card on file: 4111 1111 1111 1111
+Vehicle seen on site: DL 01 AB 1234
+
+Case notes: the shell company moved the funds by hawala before the proceeds of crime
+were layered through a mule account. A burner phone was recovered beside the
+encrypted container.

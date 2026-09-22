@@ -1,0 +1,143 @@
+# Builds one UNSIGNED release candidate per RID. The offline station does everything else.
+#
+# docs/PLAN-SHIP-UPDATES-LICENSING-PUBLISHING.md §3.1-§3.5 and docs/manual/14-release-packaging.md.
+#
+# THE KEY BOUNDARY (§3.1): the Ed25519 root key NEVER enters GitHub Actions. It signs licences,
+# entitlement seals and the acquirer manifest, so a CI secret compromise would cost every licence
+# ever issued. CI holds no signing secret of any kind and signs nothing.
+#
+# NO CODE SIGNING (§3.3.1, operator decision 2026-09-22): Phase 0 is internal testing on your own
+# hardware. Authenticode and Apple Developer ID are deferred deliberately; do not add signing steps,
+# secrets or certificate handling here until a certificate actually exists.
+#
+# EXPECTED TO FAIL ON RELEASE UNTIL THE TRUST ANCHORS ARE REAL. `ForenSightReleaseAnchorGuard` in
+# Directory.Build.targets errors with FSG8001 on any `publish -c Release` whose embedded anchors
+# still hash to the committed DEV placeholders, whose private halves are in the repo. That is the
+# guard doing its job: it is the mechanism that stops CI publishing a forgeable trust anchor, and it
+# is deliberately NOT bypassed, skipped or continue-on-error'd here. It stops erroring once the
+# station regenerates the anchor set (Planning.md §17 / docs/manual/14-release-packaging.md §5) and
+# the DevSha256 pins in Directory.Build.targets are updated. Until then, the `test` step is the part
+# of this workflow that is meant to be green.
+#
+# For a Phase 0 smoke candidate before that happens, dispatch this workflow with configuration=Debug
+# — the bypass the guard's own error message sanctions. The artifact is named so a Debug candidate
+# can never be mistaken for a release build.
+#
+# NOT DONE HERE, by design: the sidecar. keywords/, hashsets/, yara/, ocr/ and acquirers/ are
+# gitignored, multi-GB, and three of them must be provisioned ON the target OS (§2-§4). CI therefore
+# cannot run tools/verify-bundle.sh honestly — that gate runs on the station against the assembled
+# bundle, which is the only place a complete bundle exists.
+
+name: Release candidate
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: 'Release (real candidate) or Debug (Phase 0 smoke build, bypasses the anchor guard)'
+        type: choice
+        options: [Release, Debug]
+        default: Release
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    name: ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    # fail-fast off: one RID failing must not hide whether the other three built.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+            exe: '.exe'
+          - rid: osx-arm64
+            os: macos-latest
+            exe: ''
+          - rid: osx-x64
+            os: macos-13
+            exe: ''
+          - rid: linux-x64
+            os: ubuntu-latest
+            exe: ''
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      # A tagged build carries the tag; anything else carries Directory.Build.props' committed value.
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="0.9.0"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Building version $version"
+
+      # Always Release: ReleaseAnchorGuardPinTests is in here, and §3.5 gates the release on it.
+      - name: Test
+        run: dotnet test tests/ForenSight.Tests -c Release
+
+      # DebugType=none so no .pdb is produced at all — §10 forbids shipping symbols, and the
+      # must-not-ship scan below then passes for a real reason rather than by deletion.
+      - name: Publish
+        shell: bash
+        run: |
+          dotnet publish src/ForenSight.Cli/ForenSight.Cli.csproj \
+            -c "${{ inputs.configuration || 'Release' }}" \
+            -r ${{ matrix.rid }} \
+            --self-contained \
+            /p:PublishSingleFile=true \
+            -p:DebugType=none \
+            -p:Version=${{ steps.version.outputs.version }} \
+            -o publish
+
+      # §3.5 "Also gate on" / §10 "Do not ship" — a grep, not a memory exercise.
+      - name: Must not ship
+        shell: bash
+        run: |
+          found=$(find publish \
+            \( -type d -name 'dev-license' \) -o \
+            \( -type f \( -name 'dev-provisioning.json' -o -name '*.pem' -o -name '*.pfx' -o -name '*.snk' -o -name '*.pdb' \) \))
+          if [ -n "$found" ]; then
+            echo "FAIL: the publish output contains files that must never ship:"
+            echo "$found"
+            exit 1
+          fi
+          echo "publish output is clean of keys, dev licences and symbols"
+
+      # The binary builds as forensight(.exe) — <AssemblyName>forensight</AssemblyName>. The chain-of
+      # custody exhibit carries the PRODUCT name, so the rename happens HERE, at packaging, and
+      # <AssemblyName> is not touched (docs/manual/14-release-packaging.md §8: 58 literal references
+      # depend on it). Note that §8 still says the assembly is named 'triage'; it is not, any more.
+      - name: Stage package
+        shell: bash
+        run: |
+          config="${{ inputs.configuration || 'Release' }}"
+          name="ForenSight-${{ steps.version.outputs.version }}-${{ matrix.rid }}"
+          [ "$config" = "Release" ] || name="$name-debug-smoke"
+          mkdir -p "stage/$name"
+          cp "publish/forensight${{ matrix.exe }}" "stage/$name/ForenSight${{ matrix.exe }}"
+          echo "PACKAGE_NAME=$name" >> "$GITHUB_ENV"
+          ls -l "stage/$name"
+
+      # UNSIGNED candidate, no sidecar. The station adds the sidecar, runs tools/verify-bundle.sh,
+      # signs the bundle manifest with the offline Ed25519 root key, and only then publishes.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE_NAME }}
+          path: stage/${{ env.PACKAGE_NAME }}
+          if-no-files-found: error

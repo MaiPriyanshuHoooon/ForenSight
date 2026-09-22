@@ -185,13 +185,20 @@ Ship the completed table **inside the package** as `THIRD-PARTY-NOTICES.md`.
 ## 8. Package layout
 
 **Rename the binary here, not in the csproj** (decided 2026-09-06). The CLI project builds as
-`triage(.exe)` — `<AssemblyName>triage</AssemblyName>` in `src/ForenSight.Cli/ForenSight.Cli.csproj`
-— because `triage` is the verb an operator types, the same call KAPE, UAC and WinPmem make. But on a
-seized-scene exhibit the artifact in the chain of custody should carry the PRODUCT name, so the
-packaging step copies it out as `ForenSight(.exe)` and signs it under that name. Do not change
-`<AssemblyName>`: 58 literal `forensight.exe`/`triage.dll` references run through the CLI
-forensic-integrity fixtures (12 of them locate the binary by that name), the VM seed/verify scripts
-and this manual, and an assembly rename buys nothing this copy does not.
+`forensight(.exe)` — `<AssemblyName>forensight</AssemblyName>` at
+`src/ForenSight.Cli/ForenSight.Cli.csproj:10`. On a seized-scene exhibit the artifact in the chain of
+custody should carry the PRODUCT name with its usual capitalisation, so the packaging step copies it
+out as `ForenSight(.exe)` and signs it under that name. Do not change `<AssemblyName>`: 58 literal
+`forensight.exe`/`forensight.dll` references run through the CLI forensic-integrity fixtures (12 of
+them locate the binary by that name), the VM seed/verify scripts and this manual, and an assembly
+rename buys nothing this copy does not.
+
+> **Corrected 2026-09-23.** This section previously claimed the assembly was named `triage`, and that
+> `triage` was kept because it is the verb an operator types. Both halves were wrong — the committed
+> value has been `forensight` throughout. The error had propagated into `CLAUDE.md` and into the
+> release plan, and a packaging step written from it would look for a file that does not exist. The
+> `triage` *verb* is still what the CLI's subcommands read like in documentation (`triage scan …`);
+> it just is not the filename.
 
 ```
 ForenSight-<version>-<rid>/
