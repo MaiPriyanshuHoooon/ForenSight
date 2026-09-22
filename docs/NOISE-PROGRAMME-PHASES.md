@@ -678,6 +678,37 @@ which a path-shaped round cannot see. Full working in `docs/ANALYSIS-WINDOWS-NOI
   | M-FINDING-1 | **never exercised on any run** | `/Volumes/Macintosh HD` is a symlink to `/` today, so the double-walk cannot occur — expected to stay UNVERIFIED, and must be reported as such |
   - **SURVIVAL GATE, exact to the row:** contacts 353 · calendar 204 · notes 17.
 
+### ⚠️ THIS HOST'S SPOTLIGHT INDEX IS NOT REPRESENTATIVE — operator, 2026-09-22. Read before quoting any Spotlight count.
+
+**The boot-volume Spotlight store is effectively absent on this Mac, and Spotlight work is PAUSED for
+that reason.** Two causes, both stated by the operator and both confirmed:
+
+1. **The index was reset earlier** (`mdutil -E`-class erase), so the store is rebuilding from empty.
+2. **The Data volume is 94% full — 13 GiB free of 228 GiB.** macOS deprioritises and throttles
+   indexing under low free space, so it is not refilling.
+
+**Measured on M6B: of 673 Spotlight rows, ZERO came from `/System/Volumes/Data/.Spotlight-V100`.**
+395 + 277 came from the per-user CoreSpotlight index under `~/Library/Metadata`, and 1 from the
+external APFS drive. This explains an anomaly the M0-R sweep had also shown (1 volume-store row) and
+which had been noted but not accounted for.
+
+**What this does and does not invalidate:**
+
+- **M2-5 stands.** Its target population IS the per-user CoreSpotlight index — that is where contacts,
+  calendar events, notes and reminders are indexed — and 672 of 673 rows came from there. The survival
+  gate (contacts 353, calendar 204, notes 17) is real user data and was exact on two runs.
+- **What is NOT re-measured is the `other_properties` treatment as it applies to VOLUME-STORE rows** —
+  file records with real paths, `kMDItemWhereFroms` and `kMDItemPhysicalSize`. The drop set was
+  reasoned to be safe for those (no dropped key is a path, name or provenance field) but it was
+  measured against CoreSpotlight rows only. Say so rather than implying whole-artifact coverage.
+- **The `_kMDItemOwnerUserID` < 500 ownership rule cannot be exercised on this host at all.** Its
+  headline measurement — 32,351 of 49,992 rows, 65%, "the biggest single win this programme has
+  produced" — came from a populated boot-volume store that no longer exists here. Nothing suggests it
+  regressed; there is simply no data to re-confirm it against. **A future re-measurement needs either
+  free space and a rebuilt index, or a different Mac.**
+- **Any future Spotlight round is blocked on the same thing.** Do not plan a new Spotlight rule against
+  this host's index.
+
 ### M6B RESULT — 2026-09-22, exit 0, 38,377 facts / 9,789 hits. THREE of six items closed.
 
 **The sweep ran UNELEVATED, and that is the whole story of what it could and could not settle.** The
@@ -694,17 +725,124 @@ because `/System/Volumes/Data/.fseventsd` returns `UnauthorizedAccessException` 
 | **M2-2** | ❌ **STILL UNVERIFIED**, same reason | its 4 `SolutionPackages` rows were FSEvents rows. Its non-FSEvents half is consistent (PII Hit 61 → 58, Document Content 29 → 30) but that half was never what the rule targeted |
 | **M-FINDING-1** | ❌ **NOT EXERCISED**, and cannot be on this host today | `/Volumes/Macintosh HD` is a symlink to `/`, and the content walk sets `AttributesToSkip = ReparsePoint`, so the double-walk is skipped before the volume-identity check is reached. The fix is correct by inspection; no run has tested it. Unchanged from the previous session |
 
-**So the next session needs ONE elevated sweep, and only for the FSEvents pair:**
+### M6C — THE ELEVATED SWEEP. 2026-09-22, exit 0. M2-1 and M2-2 CLOSED.
 
-```bash
-RUN=M6C CASE=2026-MAC-M6C sudo -E "tools/run-m0r.sh"
+Run by the operator: `RUN=M6C CASE=2026-MAC-M6C sudo -E tools/run-m0r.sh`.
+**967,634 items examined → 47,420 facts, 9,849 hits, 29 min** (M6B unelevated: 48,701 / 38,377).
+
+**THE GATE WAS CHECKED FIRST, and it passes: `macOS FSEvents` 132 → 8,694 rows.** Only then are the
+two rules' counts readable at all — that ordering is the whole point and M6B is the worked example of
+why.
+
+| | M0-R | M6B (unelev) | **M6C (elevated)** |
+|---|---:|---:|---:|
+| macOS FSEvents rows | 11,585 | 132 | **8,694** |
+| `vm-results` FSEvents rows | 3,507 | 0 *(meaningless)* | **14** |
+
+- [x] **M2-1 ✅ VERIFIED AT MAGNITUDE — and the half that had never run is the dominant one.** The
+  footprint discloses it directly: *"5,603 aggregated row(s) covering 7,757 raw record(s) were excluded
+  as THIS TOOL'S OWN REPORT OUTPUT … **Of those, 3,780 were identified from THE LOG ITSELF** (119
+  directory/directories in which FSEvents recorded both marker files)"*, plus
+  `forensight-own-scratch=298,152` raw records hard-excluded. The log-derived half (`4eb57ed`) was the
+  one item with **no** host run of any kind, and it contributes **67%** of the exclusions — exactly as
+  the previous session predicted when it called the disclosed ceiling "the dominant case".
+  - **The 14 survivors were chased rather than waved through, and every one is correct behaviour.**
+    Four are `.DS_Store` in `vm-results/` and its `linux`/`macos`/`windows` PARENT directories; ten are
+    parent directories or a bare `…/facts.json` path in a directory where FSEvents never recorded
+    `report.html`. **The rule requires BOTH markers and fails toward KEEP** — its disclosed ceiling,
+    behaving as documented. 3,507 → 14 is a 99.6% reduction with the artifact fully reachable.
+- [x] **M2-2 ✅ VERIFIED AT MAGNITUDE.** Footprint: `mac-office-solution-packages=**4,756**`
+  hard-excluded (projection 4,588; the tree grew 168 rows between sweeps). First host verification of
+  this rule — it had been built and unit-tested only.
+- [ ] **M-FINDING-1 — STILL NOT EXERCISED, re-confirmed on M6C.** `/Volumes/Macintosh HD` is still a
+  symlink to `/`, and **Document Content rows under a second view of the boot volume: 0.** The
+  double-walk cannot occur on this host, so the sweep does not test the fix. Unchanged; say so.
+- **Survival gate on M6C, exact to the row:** `public.contact` 353/353 · `public.calendar-event`
+  204/204 · `com.apple.notes.spotlightrecord` 17/17. Third independent run to hit these exactly.
+
+**Phase M's macOS filtering work is now complete and host-verified, with one item (M-FINDING-1) that
+this host is physically unable to exercise.**
+
+### M6C also surfaced a NEW finding, in the analyzer layer — see §"Phase 4" below
+
+`PiiExemptFields` was missing two fields, producing **87 false PII findings of which 20 shipped at
+HIGH**. Not a macOS issue; recorded as Phase 4 (analyzer) work.
+
+- [x] **M7** Doc pass + commit — done 2026-09-22 (`cc9b5f4`, `d4964b5`, `f3fda56`).
+
+---
+
+## Phase 4 — cross-platform analyzers. FIRST ITEM FOUND AND BUILT 2026-09-22.
+
+Opened while chasing the standing macOS question *"should `text_content` be eligible for
+network-identifier patterns at all?"*. **The answer is that it is the wrong question** — blanket
+excluding `text_content` would delete the real MAC address a person typed into a shell transcript,
+which the previous session had already flagged as arguably a correct hit. But the investigation
+surfaced something better.
+
+### P4-1 — `PiiExemptFields` was missing two fields: 87 false findings, 20 of them HIGH. BUILT + HOST-VERIFIED.
+
+Measured on the elevated M6C exhibit. This is the mechanism that already exempts `usn`,
+`mft_entry_number`, `record_number`, `source_log_files` and `liveness_checked_at` for exactly this
+failure — a field holding a machine-generated number matched as a human identifier.
+
+| field | what it actually is | findings | at **HIGH** |
+|---|---|---:|---:|
+| `item_id` | `MacSpotlightCollector`'s Spotlight **inode number** in decimal (sole emitter, grep-verified). A 19-digit number that often starts with `4` is the Visa shape, and **13 of 78 passed Luhn** → promoted | 78 | **13** |
+| `source_doc_sha256` | the **SHA-256** `ContentExtraction.StampSourceDocSha256` puts on every fact sharing a path. One finding was `pii:BitcoinAddress` on `bc1d52ac781e7c12dc3cbce1194ba87d7e` — a digest whose first three characters are bech32's `bc1` | 9 | **7** |
+
+**Why they slipped, which is the part worth remembering:** `sha256` was *already* exempt — the name
+`source_doc_sha256` simply does not match it. And `item_id` arrived with a module (Spotlight, Gateway
+#22) added after the set was written. **Neither is a reasoning failure; both are a set that does not
+know when a new field of a class it already handles appears.**
+
+**This is the same severity-integrity class as M-FINDING-4's Solana bug** — a weak checksum used as the
+Medium→High promotion gate. Luhn over 15–19 digits passes by chance often enough that an inode number
+reaches High. An examiner triaging by severity saw **thirteen "credit cards" that were inode numbers.**
+
+**✅ REAL-HOST VERIFIED** — `-m macos.artifacts.lab` before and after, same host, same module:
+**`item_id` findings 78 → 0, and the module's High-severity count 13 → 0** (508 Medium + 5 Low remain).
+**SURVIVAL: `contact_phone_numbers` still 336** — the real phone numbers are untouched.
+`source_doc_sha256`'s 9 findings were measured present on M6C and the exemption is asserted at the same
+enforcement site in the same set; its removal is **unit-tested, not swept** (Spotlight does not emit
+that field, so the targeted run cannot exercise it). Confirm on the next full sweep.
+
+### P4-2 — `hex_preview` DECLINED, and the keep-side counter-example is why
+
+`hex_preview` contributed **89** more findings on the same sweep and looked like the identical fix.
+**It is not, and this was the fourth time in one session that the obvious rule was wrong.**
+`hex_preview` is a `hexdump -C` rendering, which carries an **ASCII gutter** beside the hex — and that
+gutter holds genuinely recovered text. One of the 89 is real:
+
+```
+000000a0  ...                                              |:"mallikpriyansh|
+000000b0  75 30 33 40 67 6d 61 69 6c 2e 63 6f 6d 22 2c 22  |u03@gmail.com","|
 ```
 
-Then check `vm-results` FSEvents rows (expect ~0 **against a restored FSEvents population of ~11,500**,
-which is what makes the 0 meaningful) and `UBF8T346G9.Office/SolutionPackages` (expect ~4 → 0).
-**Do not read a 0 as a pass unless FSEvents itself is back in the thousands.**
+A person's email address **recovered from a binary file, split across two hexdump lines** — precisely
+what carving exists to find. A blanket exemption deletes it. The other three checked are junk
+(`Z@P.....Zu` from the gutter's padding dots; `4651812684784` is an `android_id`, as its own gutter
+says). **The junk needs a narrower rule** — do not match across the hex/gutter boundary, do not match
+the gutter's padding — reasoned on its own. Pinned by a test so nobody "completes" the fix by adding it.
 
-- [ ] **M7** Commit.
+### P4-3 — the three network-identifier populations, MEASURED, not yet ruled on
+
+| kind | findings | what the top values actually are |
+|---|---:|---|
+| `pii:MacAddress` | 1,388 | **1,329 (95.7%) from `~/Library/Logs`**, 151 distinct values, the top five each appearing **147 times across 147 distinct files**. `36-56-47-df-ce-80` is THIS MACHINE'S OWN `bridge0`/`en1`, written by a vendor licence manager (`lm.log`) enumerating local interfaces at every launch. §1a: it would exist had nobody touched the Mac; §2 names licence-check telemetry as noise |
+| `pii:IpAddress` | 789 | `1.27.0.12` ×122 and `1.26.0.10` ×59 are **VERSION NUMBERS** — `UserAgent: NGL Client/1.27.0.12 (MAC/12.0.1)`, Adobe's licensing client. Dotted-quad shape, not an address. The real ones (`192.168.79.39`, `172.16.247.x`) are LAN/VM addresses and ARE evidence |
+| `pii:Imei` | 126, **all High** | only **4** have "IMEI" anywhere in context, and all 4 are ForenSight's own report text on this dev host. **20 sit inside a 40+ char hex run** in `text_content` — RTF colour tables, where `…74323d22646b322220616363656e74…` yields `322220616363656`, which decodes to ASCII `2" acce` |
+
+**Not built, deliberately.** The `pii:Imei` hex-run case is the **token-boundary rule
+`MODULE-INTELLIGENCE-PASS.md` already schedules for Phase 4** ("identifier shapes inside
+content-addressed filenames — a token-boundary rule for Phase 4"), and it is the right home for the
+`hex_preview` decline above too. The MAC and IP cases need their own measured proposals; note for both
+that **the obvious rule is already known to be wrong** — a blanket `text_content` exclusion deletes the
+shell-transcript MAC and every LAN address a suspect typed into a document.
+
+**One incidental confirmation that M2-5 worked:** `contact_phone_numbers` carries **336** Phone
+findings. Before M2-5 those sat inside `other_properties` (158 there). Promoting them into a named
+column made them findable under a plain field name — a recall gain M2-5 did not predict.
 
 **M2+M3 projected: exhibit 43,685 → 33,792 (−22.6%); FSEvents 35.1% → 14.2% of output.**
 Replay counts over the M0 exhibit, NOT a sweep — the Real-Host Verification Gate still applies.
