@@ -112,7 +112,7 @@ libraries — i.e. not a target. Use the bundlers instead; each one ships the cl
 | Target | Script | Runs on | How it verifies |
 |---|---|---|---|
 | Windows x64 | `tools/bundle-tesseract-windows.py` | **any** host | parses the PE import table across the whole tree |
-| macOS arm64/x64 | `tools/bundle-tesseract-macos.py` | that Mac | runs it from a relocated copy, empty environment |
+| macOS arm64/x64 | `tools/bundle-tesseract-macos.py` | **any Mac** | runs it from a relocated copy, empty environment |
 | Linux arm64/x64 | `tools/bundle-tesseract-linux.py` | that Linux box | runs it from a relocated copy, empty environment |
 
 The C# side is identical on all three platforms — it only ever launches the binary in this host's
@@ -159,11 +159,21 @@ Result: `ocr/windows-x64/tesseract.exe` plus ~30 DLLs (~58 MB).
 
 **Download:** `brew install tesseract` on the HQ Mac.
 
-**Then run the bundler** (verified on macOS 15 / arm64 / tesseract 5.5.1):
+**Then run the bundler** — once per architecture, both from the same Mac:
 
 ```bash
-python3 tools/bundle-tesseract-macos.py --out ./sidecar/ocr
+python3 tools/bundle-tesseract-macos.py --out ./sidecar/ocr              # this host's arch
+python3 tools/bundle-tesseract-macos.py --out ./sidecar/ocr --arch x64   # the Intel slot
 ```
+
+**One Mac covers both architectures.** Homebrew installs only the host's arch — an Apple Silicon
+Mac has no Intel tesseract to copy, and standing up a parallel `/usr/local` Homebrew for one
+binary is multi-gigabyte busywork. So asking for the arch you are *not* on fetches a prebuilt
+**conda-forge `osx-64`** closure (the same resolver the Windows bundler uses, shared in
+`tools/condaforge.py`) and relocates it with the identical Mach-O logic. **Rosetta 2 then runs the
+verify step for real** — `arch -x86_64` against a relocated copy with an empty environment — so the
+cross-built bundle gets a true execution test, not a structural one. Verified on macOS 15 / arm64
+producing `macos-x64` tesseract 5.5.3, `Mach-O 64-bit executable x86_64`, 62.8 MB, 36 dylibs.
 
 A Homebrew binary hardcodes absolute paths like
 `/opt/homebrew/opt/leptonica/lib/libleptonica.6.dylib` into its Mach-O header, so a bare copy dies
@@ -178,7 +188,8 @@ with "Library not loaded" on any machine without Homebrew. The script:
 5. **runs the result from a temp copy with an empty environment**, which is the only check that
    actually proves it stands alone.
 
-Result: `ocr/macos-arm64/tesseract` plus `ocr/macos-arm64/lib/` with ~15 dylibs. Expect
+Result: `ocr/macos-<arch>/tesseract` plus `ocr/macos-<arch>/lib/` (~15 dylibs from Homebrew on
+arm64; ~36 from the conda-forge closure on x64, which links a fuller libarchive/libcurl). Expect
 `VERIFIED: runs from a copied path with an empty environment`. Anything else means do not ship it.
 
 ### 3.3 Linux (arm64 and x86_64 — bundle each separately)

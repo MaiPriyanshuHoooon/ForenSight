@@ -4,7 +4,17 @@ never had Homebrew (i.e. every seized target).
 
 RUN THIS AT HQ, on a Mac, once per architecture. It is a packaging step, not part of the product.
 
-    python3 tools/bundle-tesseract-macos.py --out ./sidecar/ocr
+    python3 tools/bundle-tesseract-macos.py --out ./sidecar/ocr              # this host's arch
+    python3 tools/bundle-tesseract-macos.py --out ./sidecar/ocr --arch x64   # the other one
+
+Writes <out>/macos-<arch>/, reading the shared language data from <out>/tessdata/.
+
+CROSS-ARCHITECTURE. Homebrew installs only the host's architecture, so an Apple Silicon Mac has
+nothing x86_64 to copy and an Intel Mac has nothing arm64. Asking for the arch you are NOT on
+fetches a prebuilt conda-forge closure for that subdir instead (the same resolver
+tools/bundle-tesseract-windows.py uses, shared in tools/condaforge.py) and relocates it with the
+identical Mach-O logic below. Rosetta 2 then runs the verify step for real, so an x86_64 bundle
+built on Apple Silicon gets an actual execution test, not a structural one.
 
 A Homebrew tesseract hardcodes absolute load paths into the Mach-O header
 (/opt/homebrew/opt/leptonica/lib/libleptonica.6.dylib and ~13 more). Copying the binary alone
@@ -23,12 +33,20 @@ What this does:
   5. Verifies the result by running it from a temp copy with an EMPTY environment, which is the
      only check that actually proves it stands alone.
 
-Linux/Windows are NOT handled here — see docs/manual/BUNDLING-TESSERACT.md.
+Linux/Windows are NOT handled here — see docs/manual/15-bundling-tesseract.md.
 """
 
-import argparse, os, pathlib, shutil, subprocess, sys, tempfile
+import argparse, os, pathlib, platform, shutil, subprocess, sys, tempfile
+
+from condaforge import stage_prefix
 
 SYSTEM_PREFIXES = ("/usr/lib/", "/System/")
+
+# conda-forge subdir per bundle arch, used only when the arch is not this host's.
+CONDA_SUBDIR = {"x64": "osx-64", "arm64": "osx-arm64"}
+
+# Seed for the conda closure. tesseract alone; conda's depends pulls leptonica and the rest.
+CONDA_SEED = ["tesseract"]
 
 
 def _otool(path, flag):
@@ -120,67 +138,120 @@ def rewrite(target, is_exe, extra_dirs):
     subprocess.run(["codesign", "--force", "--sign", "-", str(target)], capture_output=True)
 
 
-def verify(out):
-    """Run the bundle from a temp dir with an EMPTY environment — the only real proof."""
+def verify(bundle, tessdata, launcher):
+    """Run the bundle from a RELOCATED temp copy with an EMPTY environment — the only real proof.
+
+    `launcher` is ["arch", "-x86_64"] when the bundle is not this host's architecture; Rosetta 2
+    runs the x86_64 result on Apple Silicon, so even a cross-arch bundle gets a real execution test
+    rather than a structural one.
+    """
     with tempfile.TemporaryDirectory() as tmp:
-        probe = pathlib.Path(tmp) / "ocr"
-        shutil.copytree(out, probe)
-        exe = probe / "tesseract"
-        r = subprocess.run([str(exe), "--list-langs", "--tessdata-dir", str(probe / "tessdata")],
-                           capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
-        return r.returncode, (r.stdout + r.stderr).strip()
+        probe = pathlib.Path(tmp) / "relocated"
+        shutil.copytree(bundle, probe)
+        shutil.copytree(tessdata, pathlib.Path(tmp) / "tessdata")
+        cmd = launcher + [str(probe / "tesseract"), "--list-langs",
+                          "--tessdata-dir", str(pathlib.Path(tmp) / "tessdata")]
+        r = subprocess.run(cmd, capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+        ver = subprocess.run(launcher + [str(probe / "tesseract"), "--version"],
+                             capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+        return r.returncode, (r.stdout + r.stderr).strip(), (ver.stdout + ver.stderr).strip()
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out", default="./sidecar/ocr", help="sidecar ocr/ directory to write")
+    p.add_argument("--arch", default=None, choices=["arm64", "x64"],
+                   help="bundle architecture (default: this host's)")
     p.add_argument("--tesseract-binary", help="tesseract to bundle (default: whatever is on PATH)")
     args = p.parse_args()
 
     if sys.platform != "darwin":
-        sys.exit("This script is macOS-only. See docs/manual/BUNDLING-TESSERACT.md for Windows/Linux.")
+        sys.exit("This script is macOS-only. See docs/manual/15-bundling-tesseract.md for Windows/Linux.")
 
-    src = args.tesseract_binary or shutil.which("tesseract")
-    if not src:
-        sys.exit("No tesseract found. `brew install tesseract`, or pass --tesseract-binary.")
-    src = os.path.realpath(src)
+    host_arch = "arm64" if platform.machine() == "arm64" else "x64"
+    arch = args.arch or host_arch
+    cross = arch != host_arch
 
     out = pathlib.Path(args.out).resolve()
-    lib = out / "lib"
-    lib.mkdir(parents=True, exist_ok=True)
+    bundle = out / ("macos-" + arch)
+    if bundle.exists():
+        shutil.rmtree(bundle)
+    lib = bundle / "lib"
+    lib.mkdir(parents=True)
 
-    extra_dirs = [d for d in ("/opt/homebrew/lib", "/usr/local/lib") if os.path.isdir(d)]
-    print(f"Bundling {src} -> {out}")
+    staged, digests = None, []
+    if args.tesseract_binary:
+        src = os.path.realpath(args.tesseract_binary)
+        extra_dirs = [d for d in ("/opt/homebrew/lib", "/usr/local/lib") if os.path.isdir(d)]
+    elif cross:
+        # No Intel Homebrew on an Apple Silicon Mac, so fetch a prebuilt osx-64 prefix instead of
+        # relinking a local binary that does not exist. Same relocation logic applies either way.
+        staged = tempfile.mkdtemp(prefix="forensight-macos-ocr-")
+        print("fetching conda-forge %s closure (no local %s tesseract on an %s host)"
+              % (CONDA_SUBDIR[arch], arch, host_arch))
+        digests = stage_prefix(CONDA_SUBDIR[arch], CONDA_SEED, staged)
+        src = os.path.join(staged, "bin", "tesseract")
+        if not os.path.exists(src):
+            sys.exit("no bin/tesseract in the downloaded conda-forge packages")
+        extra_dirs = [os.path.join(staged, "lib")]
+    else:
+        src = shutil.which("tesseract")
+        if not src:
+            sys.exit("No tesseract found. `brew install tesseract`, or pass --tesseract-binary.")
+        src = os.path.realpath(src)
+        extra_dirs = [d for d in ("/opt/homebrew/lib", "/usr/local/lib") if os.path.isdir(d)]
 
-    exe = out / "tesseract"
-    shutil.copy2(src, exe)
-    os.chmod(exe, 0o755)
+    print("Bundling %s -> %s" % (src, bundle))
+    try:
+        exe = bundle / "tesseract"
+        shutil.copy2(src, exe)
+        os.chmod(exe, 0o755)
 
-    closure = collect(exe, extra_dirs)
-    for base, real in sorted(closure.items()):
-        shutil.copy2(real, lib / base)
-        os.chmod(lib / base, 0o755)
-    print(f"  copied {len(closure)} dependent dylib(s) into {lib}")
+        closure = collect(exe, extra_dirs)
+        for base, real in sorted(closure.items()):
+            shutil.copy2(real, lib / base)
+            os.chmod(lib / base, 0o755)
+        print("  copied %d dependent dylib(s) into %s" % (len(closure), lib))
+    finally:
+        if staged:
+            shutil.rmtree(staged, ignore_errors=True)
 
     rewrite(exe, is_exe=True, extra_dirs=extra_dirs)
     for so in sorted(lib.iterdir()):
         rewrite(so, is_exe=False, extra_dirs=extra_dirs)
     print("  rewrote load paths to @loader_path and re-signed (ad hoc)")
 
-    leftover = [d for d in load_commands(exe)
-                if not d.startswith(SYSTEM_PREFIXES) and not d.startswith("@loader_path/")]
-    if leftover:
-        print(f"  WARNING: executable still names non-relative libraries: {leftover}")
+    # Any load command left absolute is a library that will be missing on the target.
+    for f in [exe] + sorted(lib.iterdir()):
+        leftover = [d for d in load_commands(f)
+                    if not d.startswith(SYSTEM_PREFIXES) and not d.startswith("@loader_path/")]
+        if leftover:
+            print("  WARNING: %s still names non-relative libraries: %s" % (f.name, leftover))
 
-    if not (out / "tessdata" / "eng.traineddata").exists():
-        print(f"  NOTE: no tessdata yet. Run: python3 tools/provision-sidecar.py --out {out.parent} --only ocr")
+    print("  file: %s" % subprocess.run(["file", "-b", str(exe)], capture_output=True,
+                                        text=True).stdout.strip())
+    if digests:
+        print("\nsource package digests (SHA-256):")
+        for fn, dg in digests:
+            print("  %s  %s" % (dg, fn))
+
+    tessdata = out / "tessdata"
+    if not (tessdata / "eng.traineddata").exists():
+        print("  NOTE: no tessdata yet. Run: python3 tools/provision-sidecar.py --out %s --only ocr"
+              % out.parent)
         return
 
-    code, output = verify(out)
+    launcher = ["/usr/bin/arch", "-x86_64"] if cross else []
+    code, output, version = verify(bundle, tessdata, launcher)
+    total = sum(f.stat().st_size for f in bundle.rglob("*") if f.is_file())
     if code == 0:
-        print(f"  VERIFIED: runs from a copied path with an empty environment; languages: {output.splitlines()[-1:]}")
+        print("  VERIFIED: runs from a relocated copy with an empty environment%s"
+              % (" (under Rosetta 2)" if cross else ""))
+        print("    %s" % version.splitlines()[0] if version else "")
+        print("    languages: %s" % ", ".join(output.splitlines()[1:]))
+        print("\ndone: %s (%.1f MB)" % (bundle, total / 1e6))
     else:
-        print(f"  FAILED verification (exit {code}):\n    {output[:500]}")
+        print("  FAILED verification (exit %d):\n    %s" % (code, output[:500]))
         sys.exit(1)
 
 

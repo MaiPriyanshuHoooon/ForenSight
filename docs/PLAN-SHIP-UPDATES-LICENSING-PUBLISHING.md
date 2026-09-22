@@ -598,8 +598,14 @@ make it pass is to have done L4 on the station.
 | macOS Intel | `osx-x64` | `macos-13` |
 | Linux x64 | `linux-x64` | `ubuntu-latest` |
 
-`linux-arm64` is not in the shipping matrix. Per `MEMORY.md` — build for mainstream arches, not for the
-VM you happened to test on. Add it when a customer asks.
+**All four ship, including macOS Intel** (operator decision, 2026-09-23). Intel Macs remain common in
+forensic labs, which replace hardware slowly, and the marginal cost is one extra CI job plus one OCR
+bundle — far cheaper than telling a customer their workstation is unsupported.
+
+`linux-arm64` is **not** in the shipping matrix, but its sidecar binaries are kept anyway: the project's
+only Linux VM is aarch64, so without them nothing Linux-related can be exercised before release. Ship
+`linux-x64`; test on `linux-arm64`. Per `MEMORY.md` — build for mainstream arches, not for the VM you
+happened to test on — the VM defines what you can *verify*, never what you *ship*.
 
 Each job: `dotnet publish -c Release -r <rid> --self-contained /p:PublishSingleFile=true` → run the test
 suite → build the per-RID sidecar binaries (§3.4) → rename `triage(.exe)` to `ForenSight(.exe)` (the
@@ -712,7 +718,7 @@ trap, operating at packaging time.
 | **OCR, Linux x64** | `ocr/linux-x64/tesseract` | `ELF x86-64, pie` | ✅ **built 2026-09-23** in an amd64 container |
 | OCR, Linux arm64 | `ocr/linux-arm64/tesseract` | `ELF aarch64` | ✅ |
 | OCR, macOS arm64 | `ocr/macos-arm64/tesseract` | `Mach-O arm64` | ✅ |
-| OCR, macOS x64 | `ocr/macos-x64/tesseract` | — | ❌ only needed if you ship Intel Macs |
+| OCR, macOS x64 | `ocr/macos-x64/tesseract` | — | 🔨 **in progress** — Intel Mac support confirmed in scope (operator decision, 2026-09-23) |
 | Acquirers, Windows | `acquirers/forenram_x64.exe`, `forenram_arm64.exe` | | ✅ |
 | Acquirers, Linux | `acquirers/avml`, `acquirers/avml-aarch64` | | ✅ **fixed** — AVML **v0.20.0**, both hashes verified against the signed manifest |
 | Acquirers, macOS | — | | n/a by design (no macOS RAM acquirer in the approved gateways) |
