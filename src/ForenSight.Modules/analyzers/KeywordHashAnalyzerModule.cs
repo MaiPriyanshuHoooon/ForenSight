@@ -87,6 +87,18 @@ public sealed class KeywordHashAnalyzerModule : IAnalyzerModule
         // field this module builds rather than one NTFS builds. liveness_checked_at is the absolute
         // path MacSpotlightCollector constructs to stat a record, same class.
         "source_log_files", "source_file", "liveness_checked_at",
+        // source_doc_sha256 is the SHA-256 ContentExtraction.StampSourceDocSha256 puts on every fact
+        // sharing a path — the SAME class as the "sha256" already listed above, and it slipped purely
+        // because the NAME differs. Measured on the elevated M6C sweep: 9 findings, 7 of them HIGH,
+        // including a pii:BitcoinAddress on "bc1d52ac781e7c12dc3cbce1194ba87d7e" — a digest whose first
+        // three characters happen to be bech32's "bc1" prefix.
+        "source_doc_sha256",
+        // item_id is MacSpotlightCollector's Spotlight inode number in decimal (its sole emitter,
+        // verified by grep). A volume inode is a 19-digit number that frequently begins with 4, which
+        // is the Visa shape — and ~17% of them pass Luhn. Measured on M6C: 78 pii:CreditCard findings,
+        // 13 of them promoted to HIGH, every one an inode. Exactly the `usn`/`record_number` failure
+        // below, in a field a macOS collector builds rather than one NTFS builds.
+        "item_id",
         "usn", "first_usn", "last_usn", "record_number", "parent_record", "parent_record_number",
         "sequence_number", "parent_sequence_number",
         "mft_entry_number", "mft_sequence_number",
