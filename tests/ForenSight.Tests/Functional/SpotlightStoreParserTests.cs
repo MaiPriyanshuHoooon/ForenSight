@@ -752,7 +752,9 @@ public sealed class MacSpotlightCollectorTests
             ("_kMDItemDisplayNameWithExtensions", "x.txt"),
             ("_kMDItemIsExtensionHidden", "0"),
             ("_kMDItemPrescanCandidate", "1"), ("_kMDItemNodeCount", "1"), ("kMDItemDocumentIdentifier", "1"),
-            // Survivor: the base timestamp itself (NOT in the dropped set — only its decompositions are).
+            // Survivor: the base timestamp itself (NOT in the dropped set — only its decompositions
+            // are). M2-5 moved WHERE it survives: it is now promoted to the content_created_utc
+            // column rather than left in the dump, so this test asserts the column, not the string.
             ("kMDItemContentCreationDate", "2026-01-01T00:00:00Z"),
         };
         var record = MakeRecord(0x800, 0, props);
@@ -765,9 +767,9 @@ public sealed class MacSpotlightCollectorTests
 
         var f = Assert.Single(facts);
         var other = f.Fields.GetValueOrDefault("other_properties") ?? "";
-        Assert.Contains("kMDItemContentCreationDate=", other); // the base timestamp survives
+        Assert.Equal("2026-01-01T00:00:00Z", f.Fields["content_created_utc"]); // the base timestamp survives
         foreach (var (key, _) in props)
-            if (key is not ("_kMDItemFileName" or "kMDItemContentCreationDate"))
+            if (key != "_kMDItemFileName")
                 Assert.DoesNotContain(key + "=", other);
     }
 

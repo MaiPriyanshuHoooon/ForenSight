@@ -87,6 +87,95 @@ internal static class MacSpotlightCollector
         "_kMDItemDisplayNameWithExtensions",
         "_kMDItemIsExtensionHidden",
         "_kMDItemPrescanCandidate", "_kMDItemNodeCount", "kMDItemDocumentIdentifier",
+
+        // M2-5, measured on the 671 rows that survive M2-4 in the M0-R exhibit. Every key below was
+        // counted on that sweep before being named, and each is dropped for a stated reason (§2b),
+        // not because it looked internal.
+        //
+        // The 16-key START/END date decomposition: the exact same derived-arithmetic family already
+        // dropped above for ContentCreation/ContentModification, which simply never extended to the
+        // calendar-event pair. 204 rows each; kMDItemStartDate and kMDItemEndDate themselves are
+        // KEPT, and M2-5 promotes them to event_start_utc/event_end_utc.
+        "_kMDItemStartDateDay", "_kMDItemStartDateHour", "_kMDItemStartDateMonth",
+        "_kMDItemStartDateWeekday", "_kMDItemStartDateWeekdayOrdinal", "_kMDItemStartDateWeekOfMonth",
+        "_kMDItemStartDateWeekOfYear", "_kMDItemStartDateYear",
+        "_kMDItemEndDateDay", "_kMDItemEndDateHour", "_kMDItemEndDateMonth",
+        "_kMDItemEndDateWeekday", "_kMDItemEndDateWeekdayOrdinal", "_kMDItemEndDateWeekOfMonth",
+        "_kMDItemEndDateWeekOfYear", "_kMDItemEndDateYear",
+
+        // §4C empty or constant, measured: kMDItemRole is present on 353 rows and EMPTY on all 353;
+        // _kMDItemAppEntityPriority is "0" on all 577.
+        "kMDItemRole", "_kMDItemAppEntityPriority",
+
+        // §4C redundant, measured as an EXACT duplicate of a column that survives — and measured on
+        // the UNION, not just the intersection, which is what makes this one safe:
+        // kMDItemRelatedUniqueIdentifier == com_apple_mobilecal_calendarItemIdentifier on 204/204
+        // rows carrying both, and there are ZERO rows carrying it WITHOUT that key. Nothing is lost.
+        //
+        // TWO PAIRS THAT LOOKED THE SAME AND ARE NOT DROPPED HERE:
+        //  - kMDItemAppEntityTitle == kMDItemDisplayName on 359/359 rows carrying both, so dropping it
+        //    looked correct. It is present on 218 further rows where kMDItemDisplayName is ABSENT —
+        //    but those carry kMDItemTitle, which is promoted anyway, so measured on the real exhibit
+        //    it is the ONLY title on exactly ONE row ("Mentos Zindagi"). One row, and a fallback in
+        //    PromotedOtherProperties costs nothing, so it is a fallback rather than a drop: absorbed
+        //    where it duplicates, promoted where it is all there is.
+        //  - _kMDItemExternalID vs _kMDItemAppEntityInstanceIdentifier match on only 354 of 577 (61%),
+        //    so both stay.
+        "kMDItemRelatedUniqueIdentifier",
+
+        // Indexer state about the index itself — whether text was indexed, at what schema version,
+        // when the updater last ran. Answers a question about Spotlight, never about the user.
+        "_kMDItemTextContentIndexExists", "_kMDItemTextContentLength", "_kMDItemContentIndexVersion",
+        "_kMDItemUpdaterVersion", "_kMDItemUpdaterRequestedCount", "_kMDItemUpdaterLastRequested",
+
+        // On-device ML bookkeeping: embedding/keyphrase schema versions and serials, and the
+        // photo-analysis eligibility flag. §1a machinery — it would all exist had nobody touched
+        // the Mac.
+        "kMDItemEmbeddingVersion", "_kMDItemEmbeddingsSN", "_kMDItemNeedsEmbeddings",
+        "kMDItemKeyphraseVersion", "_kMDItemKeyphrasesSN", "_kMDItemEligibleForPhotosProcessing",
+
+        // Thumbnail/preview render state — §2 names icon and thumbnail caches as system noise, and
+        // kind/content_type already answer "what app owns this" better than a thumbnail provider id.
+        "_kMDItemThumbnailDataExists", "_kMDItemThumbnailSymbolName", "MDItemThumbnailBundleID",
+        "MDItemCachedViewData",
+    };
+
+    /// <summary>M2-5 (§4B, "intelligence over raw dumps"): the human-meaningful properties promoted
+    /// out of <c>other_properties</c> into named columns, mapped from Apple's raw kMDItem* names to
+    /// plain-language ones (§4A). Several sources may feed one column — the FIRST match in this
+    /// order wins, and the loser is dropped as redundant rather than shipped twice.
+    ///
+    /// WHY THESE and not the three the M2-5 proposal named: measured on the M0-R exhibit, 83% of the
+    /// rows that survive M2-4 are the user's own contacts (353) and calendar events (204), and their
+    /// entire evidentiary payload — a person's name, phone number, nickname, an appointment's start,
+    /// end and calendar — was sitting inside a 1,210-character key=value dump. Promoting only
+    /// title/displayName/keywords would have left every phone number and every appointment buried.
+    /// Populated rows, measured PER ROW over the 671 that survive M2-4: title 613 (91%) ·
+    /// content_created_utc 373 · contact_alternate_names 353 · contact_phone_numbers 345 ·
+    /// event_start/end/calendar 204 each · description 38 · keywords 6 · contact_organizations 3 ·
+    /// contact_email_addresses 1.
+    ///
+    /// kMDItemAccountHandles is deliberately NOT promoted: measured, its values are a mix of real
+    /// phone numbers and localized UI strings ("datos de contactoes"), so it has no single meaning
+    /// to name a column after. It stays visible in other_properties, undecoded and unclaimed.
+    ///
+    /// An EMPTY value never claims a column, and that is not a tidiness rule — it was a measured
+    /// recall loss. kMDItemDescription is present but empty on a row whose _kMDItemSnippet holds real
+    /// text, so first-match-wins took the empty one and dropped the populated one. The guard fixes
+    /// that for every source here, not just the pair it was found on.</summary>
+    private static readonly (string Source, string Column)[] PromotedOtherProperties =
+    {
+        ("kMDItemDisplayName", "title"), ("kMDItemTitle", "title"), ("kMDItemAppEntityTitle", "title"),
+        ("kMDItemDescription", "description"), ("_kMDItemSnippet", "description"),
+        ("kMDItemContentCreationDate", "content_created_utc"),
+        ("kMDItemKeywords", "keywords"),
+        ("kMDItemPhoneNumbers", "contact_phone_numbers"),
+        ("kMDItemEmailAddresses", "contact_email_addresses"),
+        ("kMDItemAlternateNames", "contact_alternate_names"),
+        ("kMDItemOrganizations", "contact_organizations"),
+        ("kMDItemStartDate", "event_start_utc"),
+        ("kMDItemEndDate", "event_end_utc"),
+        ("kMDItemContainerDisplayName", "event_calendar"),
     };
 
     /// <summary>§10.7: decodes a handful of UNIVERSAL, host-independent POSIX/macOS uid conventions
@@ -646,12 +735,33 @@ internal static class MacSpotlightCollector
                 }
             }
 
+            // M2-5. First match wins per column; a later source for a column already filled is
+            // dropped rather than duplicated (they were measured to be exact duplicates).
+            var promotedSources = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (source, column) in PromotedOtherProperties)
+            {
+                if (!canonical.Properties.TryGetValue(source, out var promotedValue)) continue;
+                // Claimed out of other_properties whether or not it has a value: a bare "kMDItemTitle="
+                // answers no triage question (§4C) and would only be there because promotion declined
+                // it. Measured on the M6B sweep: 35 such pairs, and the ONLY empty-valued pairs in the
+                // whole artifact were these three promoted sources.
+                promotedSources.Add(source);
+                if (string.IsNullOrWhiteSpace(promotedValue)) continue;
+                if (!fields.ContainsKey(column)) fields[column] = promotedValue;
+            }
+
             var otherProps = canonical.Properties
                 .Where(kv => kv.Key is not ("_kMDItemFileName" or "kMDItemContentType" or "kMDItemWhereFroms"
                     or "kMDItemKind" or "_kMDItemOwnerUserID" or "_kMDItemOwnerGroupID" or "_kMDItemFinderLabel")
-                    && !DroppedOtherPropertyKeys.Contains(kv.Key))
+                    && !DroppedOtherPropertyKeys.Contains(kv.Key)
+                    && !promotedSources.Contains(kv.Key))
                 .Select(kv => $"{kv.Key}={kv.Value}");
-            var otherJoined = string.Join(" | ", otherProps);
+            // M2-5: pairs join on " · ", NOT " | ". The parser renders a MULTI-VALUED property's own
+            // elements with " | " (DecodeStringRegion), so joining pairs with the same separator made
+            // the two indistinguishable — "kMDItemAlternateNames=Nitu | Bhaiya" reads as a second
+            // property called "Bhaiya". Measured: that ambiguity turned 338 real keys into 45,914
+            // apparent ones on the M0-R exhibit, in the report and to anyone parsing the column.
+            var otherJoined = string.Join(" · ", otherProps);
             if (otherJoined.Length > 0) fields["other_properties"] = otherJoined;
 
             facts.Add(new Fact(moduleId, Sub, FactClassification.SystemContextMetric, fields));

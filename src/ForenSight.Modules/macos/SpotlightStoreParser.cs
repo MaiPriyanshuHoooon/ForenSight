@@ -383,6 +383,46 @@ internal static class SpotlightStoreParser
     }
 
 
+    /// <summary>M2-5 (§4B): a 0x0E blob is opaque binary, and rendering it as a hex preview shipped
+    /// undecoded <c>0x62706C697374…</c> values into the report — the same violation auditd's hex
+    /// <c>PROCTITLE</c> was ruled on, and the reason that ruling says DECODE rather than drop.
+    ///
+    /// A real decoder is not available here and would not help: the payloads are a mix of bare
+    /// bplist, NSKeyedArchiver and LZ4 <c>bvxn</c> frames, and the preview was capped at 128 bytes,
+    /// so a structured parse of the truncated head fails on every one of them (verified: plistlib
+    /// rejects all four shapes). Printable-run extraction — what <c>strings(1)</c> does, and what an
+    /// examiner would reach for — works on a truncated head and recovers the content that matters.
+    ///
+    /// MEASURED on the real M0-R exhibit, and it is why a blanket "(binary value)" marker was
+    /// REJECTED: 26 of the 77 blob values on this host are &gt;85% printable, and two keys carry real
+    /// evidence — <c>com_apple_shortcuts_tool_invocation_summary</c> yields the shortcut's own
+    /// human-readable summary (<c>formatString = "${operation} Alternative Pointer Actions"</c>) and
+    /// <c>com_apple_shortcuts_tool_invocation</c> yields the target bundle id. A marker would have
+    /// deleted both. The NSKeyedArchiver payloads yield only their own scaffolding
+    /// (<c>$version</c>, <c>$archiver</c>, <c>$top</c>), which is both shorter and more honest than
+    /// the hex it replaces.
+    ///
+    /// Runs shorter than 4 bytes are dropped as coincidental; a blob with no run at all is reported
+    /// as an explicit undecoded marker carrying its true declared length, never silently emptied.</summary>
+    internal static string DecodeBlobRegion(byte[] block, int start, int length)
+    {
+        var runs = new List<string>();
+        int runStart = -1, end = start + Math.Min(length, 128);
+        for (int i = start; i <= end; i++)
+        {
+            bool printable = i < end && block[i] >= 0x20 && block[i] < 0x7F;
+            if (printable && runStart < 0) runStart = i;
+            else if (!printable && runStart >= 0)
+            {
+                if (i - runStart >= 4) runs.Add(Encoding.ASCII.GetString(block, runStart, i - runStart));
+                runStart = -1;
+            }
+        }
+        return runs.Count > 0
+            ? string.Join(" | ", runs) + (length > 128 ? " …" : "")
+            : $"(binary value, {length} byte(s) — no decodable text)";
+    }
+
     /// <summary>A 0x0B region is one or more NUL-terminated strings, and its declared length covers the
     /// terminators. Returning the raw region verbatim left a trailing NUL on every filename and collapsed
     /// multi-valued fields such as kMDItemWhereFroms into one blob, so the values are split out here and
@@ -445,7 +485,7 @@ internal static class SpotlightStoreParser
                 consumed = snb + (int)slen;
                 value = valueType == 0x0B
                     ? DecodeStringRegion(block, valStart + snb, (int)slen)
-                    : "0x" + Convert.ToHexString(block, valStart + snb, Math.Min((int)slen, 128)) + (slen > 128 ? "…" : "");
+                    : DecodeBlobRegion(block, valStart + snb, (int)slen);
                 return true;
             case 0x0F: // category index — proven (kMDItemContentType, kMDItemContentTypeTree, _kMDItemBundleID)
                 if (!TryReadVarint(block, valStart, bodyEnd, out ulong catIdx, out consumed)) return false;
