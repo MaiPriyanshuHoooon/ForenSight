@@ -122,6 +122,18 @@ internal static class PiiPatterns
         if (!IsRoutableLookingIpv4(value))
             return false;
 
+        // P4-3b: a quad that is a PATH COMPONENT is a version directory, not an address. Measured on
+        // the elevated M6C macOS sweep: 202 of 808 IpAddress findings, e.g.
+        // "Brave Browser Framework.framework/Versions/151.1.93.136/Helpers" and
+        // "(AkamaiGHost/11.7.2.1-9611f29bef8". Both defeat the two tests below — 151.1.93.136 has an
+        // octet >= 100, and "AkamaiGHost" contains the network word "host" — so this has to be
+        // checked FIRST and independently, not added as a third way to clear.
+        //
+        // A single '/' only. A URL host is preceded by '//' and stays reported: measured, 6 findings
+        // including "http://13.233.140.32/" and a known-bad "http://45.93.20.61:5466/api/h".
+        if (IsVersionPathComponent(value, context))
+            return false;
+
         foreach (var part in value.Split('.'))
         {
             if (part.Length == 3)
@@ -135,6 +147,72 @@ internal static class PiiPatterns
         }
         return false;
     }
+
+    /// <summary>
+    /// P4-3b: true when a dotted quad is announced as a SOFTWARE VERSION rather than an address, by
+    /// either of two signals that both sit IMMEDIATELY BEFORE the match.
+    ///
+    /// <b>Adjacency beats proximity, and that is the whole principle here.</b> The two pre-existing
+    /// tests in <see cref="IsCredibleIpv4"/> ask whether an octet is >= 100 or whether a network word
+    /// appears anywhere in the +/-80 window — both are satisfied by accident constantly.
+    /// "Brave Browser Framework.framework/Versions/151.1.93.136/Helpers" has an octet of 151, and
+    /// "(AkamaiGHost/11.7.2.1" contains the network word "host" inside a PRODUCT NAME. A word touching
+    /// the match describes it; a word sixty characters away merely co-occurs with it.
+    ///
+    /// Measured across the elevated M6C sweep and a ~/Library/Logs content sweep: 228 of 825 findings
+    /// (27.6%), split 202 path-component and 26 version-labelled.
+    ///
+    /// A single '/' only: a URL host is preceded by '//' and stays reported. Measured survivors
+    /// include "http://13.233.140.32/" and the known-bad "http://45.93.20.61:5466/api/h".
+    ///
+    /// The version-word form deliberately omits a leading \b so that a compound label is caught too —
+    /// "NGLLibVersion=1.18.0.39", "AppVer: 5.6.1.17", "JVM: 11.0.14.1+1-b2043" were all still being
+    /// reported with the boundary in place.
+    ///
+    /// SURVIVAL, verified value by value on both sweeps: every RFC1918 and routable address survives —
+    /// 172.16.10.3 and its gateway 172.16.10.1 out of a VM's static assignment, 192.168.1.37 and .41
+    /// out of telemetry, 10.0.0.2-4 out of a web server log, the UNC host 10.255.255.1, and both Tor
+    /// bridge lines (obfs4 192.0.2.44:9001, snowflake 192.0.2.99:443).
+    ///
+    /// DISCLOSED CEILING, measured and left alone: a dot-separated TIMESTAMP still reads as a quad
+    /// ("2025-09-17 19.24.33.112"), and a quad inside a longer opaque token ("-1.0.1.1-fXqMEQ") does
+    /// too. Both are rare and neither is a version label; ruling on them needs its own evidence.
+    /// </summary>
+    private static bool IsVersionPathComponent(string value, string context) =>
+        Regex.IsMatch(context, @"(?<!/)/" + Regex.Escape(value), Opts, MatchTimeout)
+        || Regex.IsMatch(context,
+            @"(?:version|ver|build|rev|jvm)[\s:=\-]*v?" + Regex.Escape(value), IOpts, MatchTimeout);
+
+    /// <summary>
+    /// P4-3a: true when a NETWORK INTERFACE NAME introduces the MAC — "en1: 36-56-47-df-ce-80",
+    /// "bridge0=...". That is a program enumerating THE MACHINE'S OWN hardware addresses, not a
+    /// person recording somebody's.
+    ///
+    /// Measured on the elevated M6C macOS sweep: 1,334 of 1,388 MacAddress findings (96.1%), 151
+    /// distinct values, the top five each appearing 147 times across 147 DISTINCT files — all of them
+    /// vendor logs (a Spitfire Audio licence manager's lm.log, Native Access, Ableton) writing the
+    /// local interface list at every launch. CLAUDE.md §1a decides it: had the person been asleep,
+    /// every one of those rows would still exist.
+    ///
+    /// §1b holds too — the signal names the OBJECT (the interface whose address this is), not the
+    /// program that wrote the line. A path rule would have named the writer.
+    ///
+    /// SURVIVAL, measured: the 54 that remain include every colon-separated value
+    /// ("00:1A:2B:3C:4D:5E", "16:89:d8:5a:c2:39") — among them the real MAC a previous round found in
+    /// a shell transcript the user had typed, which is a person's act and stays reported.
+    ///
+    /// Interface names cover Linux and Windows conventions as well as macOS's, because this analyzer
+    /// is OS-agnostic and a journald or syslog line does exactly the same thing.
+    ///
+    /// DISCLOSED CEILING: a MAC written in a document that imitates this log format ("en0: aa:bb:...")
+    /// is suppressed with the rest. The format is the only signal available at this layer.
+    /// </summary>
+    private static bool IsOwnInterfaceEnumeration(string value, string context) =>
+        Regex.IsMatch(
+            context,
+            @"\b(?:en|eth|enp|ens|wlan|wlp|bridge|br|docker|veth|awdl|llw|utun|anpi|p2p|ap|lo)\d+[a-z0-9]*\s*[:=]\s*"
+                + Regex.Escape(value),
+            IOpts, MatchTimeout);
 
     /// <summary>Characters of surrounding text a context-aware accept sees on each side. Matches the
     /// ±80 window the analyzer already publishes with every finding, so what a rule judged on is
@@ -300,7 +378,8 @@ internal static class PiiPatterns
             Prefilter: "::", HumanTextOnly: true, Accept: IsCredibleCompressedIpv6),
 
         new(PiiKind.MacAddress, Rx(@"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b"),
-            Accept: IsRealMac, HumanTextOnly: true),
+            Accept: IsRealMac, HumanTextOnly: true,
+            AcceptInContext: (v, c, _) => !IsOwnInterfaceEnumeration(v, c)),
 
         // ===== Digital identity & mobile ecosystem ==============================================
 
@@ -312,7 +391,30 @@ internal static class PiiPatterns
         // IMEI: 15 digits, Luhn-checked. The bare form is admitted (that is how it appears in a
         // device dump) but gated to human-text fields, since 15 digits is also the shape of a
         // counter; the labelled form is admitted anywhere.
-        new(PiiKind.Imei, Rx(@"(?<!\d)\d{15}(?!\d)"),
+        //
+        // P4-3c — THE LOOKBEHIND USED TO BE (?<!\d), AND A DECIMAL POINT SATISFIES IT. Measured on
+        // the elevated M6C macOS sweep: 126 findings, ALL 126 SHIPPED AT HIGH because Luhn passed,
+        // and 122 of them were the FRACTIONAL DIGITS OF A DECIMAL NUMBER — "0.172956129664913f" in a
+        // synth's coefficient table, "23.025850930040455" in CPython's own math test data,
+        // "6.989833416666666" in a cache-purge log, "5.058878715555991%" in a download progress line.
+        // A 15-digit fraction passes Luhn one time in ten, and every one of those was promoted to
+        // High. Same severity-integrity class as M-FINDING-4's Solana length test.
+        //
+        // ⚠ THE FIRST FIX WAS RIGHT BY ACCIDENT AND WRONG IN REASONING, caught by reading the KEEP
+        // side. It rejected a run adjacent to a hex letter, aimed at RTF colour-table hex — and it
+        // did remove 103 of the 126, but only because C's float suffix 'f' in "0.181359312696375f"
+        // happens to be a hex character. The population was never hex; it was decimals. Filtering on
+        // the coincidence would have left every fraction that lacked an 'f' next to it.
+        //
+        // So both boundaries are stated explicitly, and both halves earn their place:
+        //   (?<!\d\.)          not the fraction of a decimal — the 122
+        //   (?<![0-9A-Fa-f])   and not inside a hex run — the RTF colour tables
+        //   (?!\.\d)           nor the head of a longer decimal
+        // (?!\.\d) rather than (?!\.): a real IMEI at the end of a sentence is followed by a full
+        // stop, and rejecting that would lose it. MEASURED RESULT: 126 -> 4, and the 4 that remain are
+        // exactly the ones with "IMEI" written beside them. "IMEI: 355123456789012",
+        // "imei 355123456789012." and "device 355123456789012 seized" all still match.
+        new(PiiKind.Imei, Rx(@"(?<!\d\.)(?<![0-9A-Fa-f])\d{15}(?![0-9A-Fa-f])(?!\.\d)"),
             Checksum: Checksums.Luhn, Accept: v => NotRepeatedDigits(v) && Checksums.Luhn(v), HumanTextOnly: true),
         new(PiiKind.Imei, Rx(@"\bimei\s*(?:no\.?|number)?\s*[:=]?\s*\d{15}\b", ignoreCase: true),
             Prefilter: "imei", Checksum: Checksums.Luhn),
