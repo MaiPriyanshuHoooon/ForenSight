@@ -2051,6 +2051,21 @@ premise that `parent_id` indexes the `item_id` namespace is not merely unconfirm
 falsified** by the numeric ranges alone (two orders of magnitude apart) and by the near-total absence
 of overlap (4 of 50,435, plausibly coincidence in the low range rather than signal).
 
+> **⚠ OVERTAKEN BY EVENTS — read this before the DECLINE below. Added 2026-09-22.** The decline was
+> right to refuse to build on the measurement, and wrong about what the measurement meant. On
+> 2026-09-13 the cause was found: **the record prefix holds FOUR varints, not three, and the parser was
+> reading the wrong one** — so the field being compared as `parent_id` was never `parent_id`, on either
+> host. Fixed and ground-truthed against a purpose-built 300 MB APFS image with byte-exact expected
+> paths: **125 of 125 chains resolved, none to a path that does not exist.** Paths and liveness are
+> both delivered today.
+>
+> **The methodological lesson is the valuable part, and it is why this section is kept as written:**
+> two independent measurements on two different real hosts at two different times AGREED, and the
+> conclusion drawn from them was still false — because both were reading the same mis-parsed bytes.
+> Agreement between measurements of the same *derived* field is not corroboration. What caught it was
+> comparison against **external ground truth** (a filesystem whose paths were known before the tool
+> ran), which is a different kind of evidence from another sweep.
+
 **Mechanism, and why: DECLINE.** Building any parent-chain repair on this premise would fabricate a
 path the data does not support — precisely the failure the "Real-Host Verification Gate" and this
 document's own Shimcache precedent exist to prevent. The honest "NOT RECONSTRUCTED" disclosure already

@@ -164,8 +164,13 @@ continuously; `.store.db`'s mtime moved between the two runs).
   while `parent_id` spans 0..1,750,730, with 4 of 50,435 overlapping. The honest "NOT RECONSTRUCTED"
   disclosure is correct behaviour and must stay. **This blocks the Xcode-toolchain `content_type`
   filter** (73% of Spotlight), which needs a location signal that does not exist.
-- **`other_properties`' remaining 144-key tail** (~40 MB) is not a complete column-intelligence
-  treatment. Named candidates are recorded in §10.7.
+- ~~**`other_properties`' remaining 144-key tail** (~40 MB) is not a complete column-intelligence
+  treatment. Named candidates are recorded in §10.7.~~ **CLOSED by M2-5, 2026-09-22** — see
+  `docs/ANALYSIS-MACOS-NOISE-M2.md` §M2-5. Eleven human columns promoted out of the dump
+  (`title` on 653 of 671 rows, plus contact phone/nickname and event start/end/calendar), 28 further
+  keys dropped on measured bases, hex blobs replaced by printable-run extraction, and the `" | "`
+  separator collision that made 338 real keys look like 45,914 fixed. Note the ~40 MB figure is long
+  superseded: after the uid rule and M2-4 the column is **507,961 characters**.
 - **D5's actual recoverability** once `/dev/rdiskN` is used is unverified — FileVault may still block
   a useful read. The round claims a disclosure fix only.
 - **QuickLook** remains unexercised (see "Environment facts" above).

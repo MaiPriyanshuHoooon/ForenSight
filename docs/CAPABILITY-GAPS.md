@@ -647,11 +647,26 @@ scope and "0 suppressed" is the *correct* answer. Both seed sets are files whose
 proven independently first; the seed places them in scope, it does not manufacture a match. The
 `.electrum/wallets` rule (`mask: *`, no signature) is the one root that accepts arbitrary files.
 
-**NSRL coverage measured on a real Windows host** (independent probe, not the tool):
+**NSRL COVERAGE measured on a real Windows host** (independent probe, not the tool):
 `C:\Windows\System32` 264/799 (**33.0%**), `Program Files (x86)` 245/800 (30.6%),
 `Program Files` 107/800 (13.4%). Caveat: Windows 11 **ARM64** Insider 26200 — NSRL Modern is
 overwhelmingly x86/x64 and this build postdates the RDS 2026.03 snapshot, so treat 33% as a floor.
 macOS for comparison: `/usr/lib` 61.4%, `/Applications` 48.1%.
+
+**⚠ COVERAGE IS NOT SUPPRESSION.** The figures above say what share of a directory NSRL *recognises*.
+They say nothing about how many rows it removes from a report, and nothing above used to say so —
+which invited a reader to take 33–61% for the tool's effect. **Measured for the first time on any OS
+(M1, whole-disk macOS sweep, 2026-09-22): 2.33 GB of NSRL suppresses 163 facts — 0.37% of the
+exhibit.** The gap is ~150×.
+
+The set is not underperforming; it is **under-fed**. Only 748 of 43,685 facts (1.71%) carry a hash at
+all — 91.8% of a macOS exhibit is event/log records with no file to hash — and NSRL hit 21.8% of
+those that do. Architecturally it is a PASSIVE consumer: `HashsetLoader.KnownBadSizeIndexResult` is
+known-BAD only, so nothing is hashed *because* the known-good set exists. And both of its
+best-covered trees (`System32`, `/usr/lib`) are already hard-excluded by `SystemPathExclusions`
+before NSRL sees them, so the 2.33 GB is largely clearing what a string prefix removed for free.
+`/Applications` (48.1%) is NOT excluded, and is where its real value sits. **Ruling: keep as shipped,
+disclose the 163** — feeding it the 5,072 high-value candidates trades on-scene speed for 0.37%.
 
 **Incidental verification:** L5 (licence binding on real Linux hardware) now confirmed — the sysfs
 ancestor walk resolved a real fingerprint via `/sys/block/nvme0n1/device/serial`, and a minted
@@ -680,11 +695,22 @@ DataVault seal really is bypassed by a read-only snapshot mount.
 **NOT delivered, and neither is a bug to be patched — both premises were disproven by running the
 code:**
 
-1. **Spotlight cannot reconstruct a path or state that a file was deleted.** Gateway §4 assumed a
-   record's `parent_id` chains to another record's `item_id`, as the ext4 tier does. On the real
-   volume store **not one of 100,006 parent ids matched any parsed record's item id.** No path is
-   asserted, and liveness therefore resolves for no record. M3 proves a file was *indexed*, not that
-   it was deleted. Re-deriving what `parent_id` references is the prerequisite for both capabilities.
+1. ~~**Spotlight cannot reconstruct a path or state that a file was deleted.**~~ **CLOSED
+   2026-09-13, and this entry was stale until 2026-09-22.** The reading — "not one of 100,006 parent
+   ids matched any parsed record's item id", measured twice on two hosts — was real, but it was the
+   symptom of a **one-field parser defect**, not a property of the format: the record prefix holds
+   FOUR varints and the parser was reading the wrong one, so the `parent_id` column being compared was
+   never `parent_id`. Fixed and ground-truthed against a purpose-built 300 MB APFS image with
+   byte-exact expected paths: **125 of 125 chains resolved, none to a path that does not exist.**
+   Liveness depends on that chain and works with it.
+   - **The lesson, and why this entry is kept rather than deleted:** two independent measurements on
+     two real hosts agreed, and the conclusion drawn from them was still wrong. Agreement between
+     measurements of the same *derived* field is not corroboration — both were reading the same
+     mis-parsed bytes. The premise check that finally settled it compared against **external ground
+     truth** (a filesystem whose paths were known before the tool ran), not against another sweep.
+   - What remains is narrower and disclosed per row: a chain whose ancestor was never parsed reports
+     `path_complete = False` with an explicit "NOT RECONSTRUCTED" note, and only `ProvablyAbsent`
+     claims a deletion — `Undeterminable` (e.g. a permissions error on a parent) never does.
 2. **QuickLook cannot identify a thumbnail's source file by path.** The real `index.sqlite` carries
    no path and no filename — only `fsid`, an inode. The paths live in `cloudthumbnails.db`, which is
    detected and disclosed but not parsed.

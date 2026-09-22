@@ -382,6 +382,111 @@ week and passed all three review gates. Note this baseline's Spotlight rows reso
 `/System/Volumes/Data/.Spotlight-V100`, i.e. the Data volume — so that collector got it right, and
 the others must each be checked rather than assumed.
 
+### Phase 3 round three — "Phase M", the whole-disk pass. 2026-09-22.
+
+**Live state: `docs/NOISE-PROGRAMME-PHASES.md` §"Phase M". Full working:
+`docs/ANALYSIS-MACOS-NOISE-M2.md`.** Rounds one and two measured a HOME-DIRECTORY sweep; round three
+is the first `--target /` whole-disk baseline (M0-R: 861,308 items → 57,326 facts, 9,667 hits) and it
+is what every count below is measured against.
+
+**Six items, and the thing worth carrying forward is that FOUR of them were defects, not noise.**
+
+| item | what | measured |
+|---|---|---|
+| **M-FINDING-4** | The Solana "checksum" was a LENGTH TEST — `Base58Is32Bytes` sat in both the admission and the promotion slot, so all 314 Solana hits shipped at **High**. 95.06% of RANDOM 43-char base58 passes it. | 314 → 300 reported, 224 High / 76 Medium; High-severity PII 2,584 → 2,494 |
+| **M2-1** | `SystemPathExclusions.IsOwnReportOutput` existed, had two call sites, and `FsEventsCollector` named it in a comment **without ever calling it** — the sixth "built correctly, never ran" this programme has found. | −5,312 FSEvents rows |
+| **M2-2** | Office `SolutionPackages` — Microsoft's own web-addin payload, scoped to `SolutionPackages` and NOT the Office container. | −4,588 |
+| **M2-4** | Spotlight OS catalogue, keyed on `kMDItemContentType`. | Spotlight 1,984 → 671 (−66.2%) |
+| **M2-5** | Spotlight `other_properties` — §4A raw `kMDItem*` names and §4B undecoded hex bplists. Promote the human evidence to named columns, drop indexer bookkeeping, extract text from blobs. | dump −37.4%; 11 new columns, `title` on 613/671 rows |
+| **M1** | NSRL suppression **measured for the first time on any OS**. | **163 facts, 0.37%** |
+
+#### What this round teaches, beyond macOS
+
+**1. The obvious rule was wrong FOUR times, and measurement caught all four — review caught none.**
+This is now the single most reliable pattern in the programme:
+
+- *Downgrade the Solana hits to Medium* → would have buried real crypto addresses. The junk needed
+  EXCLUDING and the real addresses needed to stay High.
+- *Use the ed25519 curve test as the admission gate* → a Program Derived Address is off-curve **by
+  construction** and every Wormhole-wrapped mint is a PDA. Would have deleted **76 real token mints
+  to catch 5 extra junk rows**. The 2×2 that settled it: all 14 URL-context hits are junk, all 300
+  non-URL hits are real. One predicate was being asked two different questions.
+- *Drop Spotlight's OS catalogue on the `com.apple.*` bundle id* (100% of rows carry one) → would
+  have deleted **353 contacts, 204 calendar events, 35 notes**. §1b exactly: the bundle id names the
+  WRITER, the content type names the OBJECT.
+- *Replace undecoded hex blobs with a "(binary value)" marker* → **26 of 77 blob values are >85%
+  printable**, and two carry real evidence (a shortcut's own human-readable summary, and its target
+  bundle id). Printable-run extraction — what `strings(1)` does — recovers them and still satisfies
+  §4B.
+
+**2. §4C's "drop a column that is ~99% constant" is a per-HOST measurement and must not be applied
+mechanically.** `kMDItemIsShared`, `kMDItemEventIsCancelled` and `kMDItemIsAllDay` are 100% constant
+on this Mac and were **KEPT**: their non-default value is real evidence (a shared note is
+communication; a cancelled event is a changed plan), and a rule built on one host's constancy deletes
+that signal on the next host. What was dropped on the constancy test is bookkeeping that carries no
+evidence in EITHER state — `kMDItemRole` (present on 353 rows, empty on all 353),
+`_kMDItemAppEntityPriority` ("0" on all 577).
+
+**3. Redundancy must be measured on the UNION, not the intersection — and this one bit us mid-build.**
+`kMDItemAppEntityTitle` == `kMDItemDisplayName` on **359/359** rows carrying both, which made dropping
+it look perfectly safe. It is also present on 218 rows where `kMDItemDisplayName` is absent, so the
+drop was replaced with a title FALLBACK. `kMDItemRelatedUniqueIdentifier` passed the same test
+properly — identical on 204/204 **and zero rows carry it without** its twin — so it is dropped.
+`_kMDItemExternalID` == `_kMDItemAppEntityInstanceIdentifier` on only **354 of 577 (61%)** and both
+were KEPT. Identical sample values proved nothing in any of the three cases.
+
+**3a. And the fix's own justification was then overstated 218× and corrected the same hour.** "218
+rows would lose their only title" is false: those rows carry `kMDItemTitle`, which is promoted anyway,
+so `kMDItemAppEntityTitle` is measured to be the only title on **exactly one row**. The fallback still
+earns its place — one real row, zero cost — but a claim that survives into a commit message is a claim
+someone will build on. Same discipline as the `entityType=CRYPTO` 7× correction earlier this round.
+
+**4. A separator collision is a schema defect, not cosmetics.** `other_properties` joined its
+`key=value` pairs with `" | "` — the same separator the parser uses for a MULTI-VALUED property's own
+elements — so `kMDItemAlternateNames=Nitu | Bhaiya` read as a property called `Bhaiya`. Measured, that
+turned **338 real keys into 45,914 apparent ones** in the report and to anything parsing the column.
+
+**5. NSRL: coverage is not suppression, and nothing in the docs had said so.** Coverage (33.0% of
+`System32`, 61.4% of `/usr/lib`) is what NSRL *recognises*; suppression is what it *removes*, and
+that is **0.37%** — a ~150× gap a reader was being invited to close in the wrong direction.
+Corrected in `PRIORITY-BUILD.md` and `CAPABILITY-GAPS.md`. The set is not underperforming, it is
+**under-fed**: only 1.71% of facts carry a hash at all, and both its best-covered trees are already
+hard-excluded by `SystemPathExclusions` before it sees them.
+
+**6. One DECLINE, recorded as a result.** Browser artifacts are 32% of the exhibit (13,983 rows) and
+stay. Top hosts are a person's browsing, and **Search Terms is 2,081 distinct terms across 2,088 rows
+— 99.7% unique**, each a string a person typed. Collapsing SSO/redirect chains was considered and
+rejected: the browser does not record the chain, so it would have to be inferred from timing.
+
+#### Real-host verification status — read this before quoting any of the six
+
+One whole-disk sweep (M6B, 2026-09-22, exit 0, 38,377 facts) plus a targeted Spotlight run closed
+**three** of the six. **The sweep ran UNELEVATED**, which collapsed `macOS FSEvents` from 11,585 rows
+to 132, and that single fact decides the rest:
+
+| item | verdict |
+|---|---|
+| **M2-5** | ✅ verified — every projected count exact, survival gate exact on two runs, all 11 columns confirmed inside the report payload |
+| **M2-4** | ✅ verified in a full sweep (previously isolation only) |
+| **M-FINDING-4** | ✅ verified — 220 High / 77 Medium, and the off-curve Wormhole PDA the rejected rule would have deleted is present |
+| **M2-1**, **M2-2** | ❌ **unverified.** Both target FSEvents. Their rows read 0, which is the expected result **and** exactly what an unreachable artifact produces. This is the founding example of the Real-Host Verification Gate, so 0 is reported as unverified, never as pass |
+| **M-FINDING-1** | ❌ not exercised; cannot be on this host (`/Volumes/Macintosh HD` is a symlink to `/` and the walk skips reparse points) |
+
+**And the sweep caught a defect that review did not** — the fourth such this round. M2-5's empty-value
+guard left **35 bare `key=` pairs** in `other_properties`: a source present but empty was correctly
+refused a column and then fell back into the dump. Those three promoted sources were measured to be
+**the only empty-valued pairs in the entire artifact**, so every one existed because promotion had
+declined it. Fixed and re-verified on the host at 0 of 10,526 pairs.
+
+#### Open, not closed by this round
+
+- **`MAC_ADDRESS` went 23 → 1,386** on the whole-disk sweep, all from `text_content`, all correctly
+  Medium. One is a DAW preset list (`43-40-38-34-32-30`); one is a real MAC the user typed into a
+  shell transcript, which is arguably a correct hit. **Should `text_content` be eligible for
+  network-identifier patterns at all?** Not decided.
+- **Spotlight `kMDItemAccountHandles`** mixes real phone numbers with localized UI strings, so it has
+  no single meaning to name a column after. Left visible and unclaimed rather than guessed at.
+
 ## Phase 2 — Windows
 
 Real host: Windows 11 Pro ARM64 10.0.26100, `tools/vm-seed/verify-windows-module.sh`.
@@ -513,8 +618,12 @@ and `$Recycle.Bin` yields **zero** on a real host. See that plan's §2.
 
 ## Phase 3 — macOS
 
-Not started. Modules: `macos.artifacts`, `macos.artifacts.lab`, plus the macOS branches of the
-cross-platform collectors (`MacDeletedCollector`, Trash, Live IOC, OS metrics).
+**⚠ THIS HEADING IS STALE — Phase 3 is DONE across three rounds.** It was written when macOS had not
+started and is kept only because the Phase 1 result table below it belongs to Linux, not here. The
+live macOS record is **"Phase 3 — macOS: ROUND ONE BUILT AND VERIFIED"** above, its round two, and
+its **round three ("Phase M", 2026-09-22)**. Modules covered: `macos.artifacts`,
+`macos.artifacts.lab`, plus the macOS branches of the cross-platform collectors
+(`MacDeletedCollector`, Trash, Live IOC, OS metrics).
 
 ### Phase 1 result, measured on the real host
 

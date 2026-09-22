@@ -421,7 +421,7 @@ its own limits is not usable as evidence.
 | Physical RAM image on Apple Silicon | Unattainable under SIP and Secure Boot — an industry-wide limit. Logical volatile state is collected and an explicit "physical unsupported" fact is emitted |
 | macOS USB serials / attach times | macOS keeps no equivalent of `USBSTOR`. Volume names and mount points survive; device identity does not |
 | macOS Trash original paths | Not stored by the OS alongside a trashed file |
-| Spotlight store paths and liveness | `parent_id` → `item_id` chaining was **disproven on real data** (0 of 100,006 parent ids matched). No path is asserted unless a chain genuinely resolves; absence is reported as unknown, never as deletion |
+| Spotlight store paths and liveness | **⚠ THIS ROW WAS STALE AND IS CORRECTED (2026-09-22).** The "disproven on real data (0 of 100,006 parent ids matched)" reading was a **one-field parser defect**, fixed 2026-09-13: the record prefix holds four varints, not three. Ground-truthed on a purpose-built APFS image — **125 of 125 chains resolved**, and liveness works with them. The real limit is narrower: a chain whose ancestor was never parsed reports `path_complete = False` with an explicit "NOT RECONSTRUCTED" note, never a path rooted at `/`; and only `ProvablyAbsent` claims a deletion, `Undeterminable` never does |
 | QuickLook source identity | The real `index.sqlite` carries an inode, not a path; `cloudthumbnails.db` is not yet parsed |
 | journald compressed objects | The uncompressed object path is decoded; compressed objects are a disclosed partial |
 | Rotated logs | Only the current file is read; `.1`/`.gz` siblings are not walked, and that is disclosed |

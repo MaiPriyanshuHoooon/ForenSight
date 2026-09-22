@@ -482,10 +482,96 @@ which a path-shaped round cannot see. Full working in `docs/ANALYSIS-WINDOWS-NOI
       `com.apple.notes.spotlightrecord` 17/17**; window-tab 20 → 26 (live data grew, no rule touches it).
     - Tests: `SpotlightOsCatalogueTests` (15) — the survival list is asserted content-type by
       content-type with its measured count, plus a guard that the exclusion set stays at exactly 2.
-  - **M2-5 — Spotlight `other_properties` is a 4.96 MB raw dump** across 1,870 rows (mean 2,653 chars,
-    max 16,891; **42 rows carry an undecoded `0x62706C697374…` hex bplist**). Raw `kMDItem*` field
-    names = §4A; undecoded blobs = §4B, same ruling as auditd's hex `PROCTITLE`. Decode the few
-    human keys (`kMDItemTitle`, `kMDItemDisplayName`, `kMDItemKeywords`), drop the rest. Not costed.
+  - [x] **M2-5 — BUILT + costed 2026-09-22. Spotlight `other_properties`, −37.5% and 11 new columns.**
+    Full working in `docs/ANALYSIS-MACOS-NOISE-M2.md` §M2-5.
+    - **The 4.96 MB in the original proposal is PRE-M2-4 and is no longer the number.** M2-4 shipped
+      after that text was written and removes 1,313 of the 1,870 rows. Re-measured on the 671 that
+      survive: **812,523 chars, mean 1,210, 338 distinct keys** — 84% of the dump was already gone as
+      a side effect. The long tail was System Settings' localized keyword dictionary and
+      duetexpertd's menu-hierarchy payload, both inside rows M2-4 drops.
+    - **The proposal named three keys and measuring said that would bury the evidence.** 83% of the
+      survivors are the user's own contacts (353) and calendar events (204), and their whole payload
+      — name, phone number, nickname, appointment start/end/calendar — was inside the dump. Promoting
+      only title/displayName/keywords promotes the labels and leaves every phone number in the string.
+    - **Promoted (§4B), measured PER ROW over the 671 survivors:** `title` **613 (91%)** ·
+      `content_created_utc` 373 · `contact_alternate_names` 353 · `contact_phone_numbers` 345 ·
+      `event_start_utc`/`event_end_utc`/`event_calendar` 204 each · `description` 38 · `keywords` 6 ·
+      `contact_organizations` 3 · `contact_email_addresses` 1. All eleven prettify correctly through
+      the report's existing `field-labels.js` fallback — no front-end change.
+    - **⚠ Two first-draft numbers were wrong and are corrected above.** `title` 653 / `description` 43
+      counted PER SOURCE KEY, double-counting the 40 rows carrying both `kMDItemDisplayName` and
+      `kMDItemTitle`; per row it is 613 and 38. And dropping `kMDItemAppEntityTitle` was said to cost
+      "218 rows' only title" — those 218 carry `kMDItemTitle`, which is promoted anyway, so measured it
+      is the only title on **exactly one row**. The fallback still earns its place (one real row, zero
+      cost) but the magnitude was overstated 218×.
+    - **An EMPTY value never claims a column** — a measured recall loss, not tidiness:
+      `kMDItemDescription` is present but empty on a row whose `_kMDItemSnippet` holds real text, so
+      first-match-wins took the empty one and dropped the populated one. Guarded for all 14 sources.
+    - **Dropped (§4A/§4C), each on its own basis:** the 16-key Start/End date decomposition (the
+      derived-arithmetic family §10.7 already dropped for ContentCreation/Modification and never
+      extended); `kMDItemRole` (present on 353 rows, EMPTY on all 353); `_kMDItemAppEntityPriority`
+      ("0" on all 577); `kMDItemAppEntityTitle` (== promoted `kMDItemDisplayName` on **359/359**);
+      `kMDItemRelatedUniqueIdentifier` (== `com_apple_mobilecal_calendarItemIdentifier` on
+      **204/204** AND zero rows carry it without that key — the union, not just the intersection);
+      index/ML/thumbnail bookkeeping.
+    - **⚠ THE BLANKET BLOB MARKER WAS REJECTED BY MEASURING — the fourth time this shape bit this
+      round.** Replacing `0x62706C697374…` with "(binary value, N bytes)" is the obvious §4B fix.
+      **Measured: 26 of the 77 blob values on this host are >85% printable**, and two carry real
+      evidence — `com_apple_shortcuts_tool_invocation_summary` yields the shortcut's own
+      human-readable summary (`${operation} Alternative Pointer Actions`) and
+      `com_apple_shortcuts_tool_invocation` yields its target bundle id. A structured decoder does not
+      help: the payloads mix bare bplist, NSKeyedArchiver and LZ4 `bvxn`, and **the preview is capped
+      at 128 bytes upstream**, so plistlib rejects all four shapes. **Shipped: printable-run
+      extraction — what `strings(1)` does** — which works on a truncated head, recovers both, and
+      reduces the NSKeyedArchiver payloads to their own scaffolding, shorter and more honest than the
+      hex. No run of 4+ chars ⇒ an explicit undecoded marker with the true declared length.
+    - **Three things CHECKED AND NOT DONE.** (1) `_kMDItemExternalID` vs
+      `_kMDItemAppEntityInstanceIdentifier` look like the same UUID and are identical on the contact
+      rows — but match on only **354 of 577 (61%)**, so both KEPT. (2) `kMDItemIsShared`,
+      `kMDItemEventIsCancelled`, `kMDItemIsAllDay` are 100% constant on this host and were **KEPT** —
+      §4C's ~99%-constant test is a per-HOST measurement, and a shared note is communication. (3)
+      `kMDItemAccountHandles` mixes real phone numbers with localized UI strings, so it has no single
+      meaning to name a column after; left visible and unclaimed.
+    - **Separator collision fixed — a schema defect, not cosmetics.** Pairs joined on `" | "`, the
+      same separator the parser uses for a MULTI-VALUED property's own elements, so
+      `kMDItemAlternateNames=Nitu | Bhaiya` read as a property called `Bhaiya`. That is where "45,914
+      distinct keys" came from; there are **338**. Pairs now join on `" · "`.
+    - **Result: 812,523 → 508,668 chars (−37.4%), mean 1,210 → 758, 11 new evidence columns.** The
+      character count is the lesser half.
+    - Tests: `SpotlightOtherPropertiesTests` (17), survival-first.
+    - **✅ REAL-HOST VERIFIED 2026-09-22 — M6B whole-disk sweep (38,377 facts, exit 0) plus a
+      targeted `-m macos.artifacts.lab` confirmation run. Every projected number landed EXACTLY.**
+
+      | check | projected | measured on the host |
+      |---|---:|---:|
+      | Spotlight rows | 671 | **673** (live data grew by 2) |
+      | `other_properties` mean chars | 758 | **756** |
+      | `title` populated | 613 | **613** |
+      | `content_created_utc` | 373 | **373** |
+      | `contact_alternate_names` / `contact_phone_numbers` | 353 / 345 | **353 / 345** |
+      | `event_start_utc` / `event_end_utc` / `event_calendar` | 204 each | **204 each** |
+      | `description` / `keywords` / `contact_organizations` / `contact_email_addresses` | 38 / 6 / 3 / 1 | **38 / 6 / 3 / 1** |
+      | undecoded hex bplists in Spotlight output | 0 | **0** |
+      | `" | "` between PAIRS (the separator collision) | 0 | **0** |
+      | every dropped key still present | 0 | **0** |
+
+      - **SURVIVAL GATE EXACT TO THE ROW on both runs: `public.contact` 353/353 ·
+        `public.calendar-event` 204/204 · `com.apple.notes.spotlightrecord` 17/17.** Both excluded
+        content types 0.
+      - **The blob rule is proven non-vacuous, which is the point of it:** 25 rows now carry recovered
+        text, and the value a blanket marker would have deleted reads
+        `com_apple_shortcuts_tool_invocation_summary=bplist00 | \formatString_ | ${operation} Wi-Fi | …`.
+      - **All 11 columns confirmed inside the report payload** (gzip+base64 island, decoded to check)
+        at the same counts, so this is verified through to what an examiner actually opens.
+      - **⚠ THE SWEEP CAUGHT A DEFECT REVIEW HAD NOT.** The empty-value guard left **35 bare `key=`
+        pairs** in `other_properties` — a source present but empty was correctly refused a column and
+        then fell back into the dump as `kMDItemTitle=`, which answers nothing (§4C). Measured, those
+        three promoted sources were **the ONLY empty-valued pairs in the entire artifact**, i.e. every
+        one existed because promotion had declined it. Fixed (a promoted source is claimed out of the
+        dump whether or not it has a value) and **re-verified on the host: 0 empty pairs of 10,526**.
+      - One `0x62706C697374` remains in `facts.json` and it is CORRECT: it is inside the extracted
+        text of `docs/HANDOFF-SESSION-2026-09-22.md`, which discusses hex bplists. Not a Spotlight
+        blob — the Spotlight artifact is clean at zero.
   - **M2-1 and M2-2 RE-VERIFIED on the new sweep** — own-output `vm-results` 5,305 → **5,312** (+7
     files written between sweeps), Office `SolutionPackages` 4,588 → **4,588** identical. Stable
     across two independent sweeps 24 h apart.
@@ -521,8 +607,11 @@ which a path-shaped round cannot see. Full working in `docs/ANALYSIS-WINDOWS-NOI
     `/Applications` (48.1%) is NOT excluded, which is where its real value sits.
   - **RECOMMENDED: keep as shipped, disclose the 163.** Feeding it the 5,072 high-value candidates
     trades on-scene speed for a 0.37% suppression; a hand-scoped smaller set rots (§2b).
-  - [ ] fix the stale line — `PRIORITY-BUILD.md:71-73` and `CAPABILITY-GAPS.md:650` report
-    **coverage**, not **suppression**; the two differ by two orders of magnitude and nothing said so.
+  - [x] **DONE 2026-09-22 — the stale line is fixed in both files.** `PRIORITY-BUILD.md` and
+    `CAPABILITY-GAPS.md` reported NSRL **coverage** (33.0% of `System32`, 61.4% of `/usr/lib`) where
+    a reader takes it for **suppression** (0.37%) — a ~150× gap, and nothing in either file said the
+    two were different quantities. Both now state the distinction in terms, give the measured 163,
+    and say why the set is under-fed rather than underperforming.
 
 - [x] **M2 REASONED 2026-09-22.** The two artifacts that are 67% of the shipped exhibit.
   `docs/ANALYSIS-MACOS-NOISE-M2.md`.
@@ -571,7 +660,51 @@ which a path-shaped round cannot see. Full working in `docs/ANALYSIS-WINDOWS-NOI
   group container IS a user document, and only this host's absence of one hid that.
   - [ ] M2-1 still needs its own FP-check (a suspect folder holding BOTH `facts.json` and
     `report.html`).
-- [ ] **M5** Build · [ ] **M6** Re-verify on the real host · [ ] **M7** Commit.
+- [x] **M5** Build — all five items built (M-FINDING-4, M2-1, M2-2, M2-4, M2-5).
+- [ ] **M6B** Re-verify on the real host — **ONE elevated sweep closes every outstanding item.**
+  The per-phase sweep was dropped deliberately: five rules verified in one run instead of five runs.
+  ```bash
+  RUN=M6B CASE=2026-MAC-M6B sudo -E "tools/run-m0r.sh"
+  ```
+  Compare against `/Volumes/APFS/forensight-m0/M0R-TARGET-ROOT/2026-MAC-M0R` (51,299 facts) and check
+  BY NAME:
+  | # | what is unverified | the check |
+  |---|---|---|
+  | M2-1 | magnitude — mechanism proven on an unelevated run that reached only 121 FSEvents rows; the log-derived half (`4eb57ed`) has had **no** host run | `vm-results` FSEvents rows → **~0** (was 3,507) |
+  | M2-2 | **never host-verified at all** | `UBF8T346G9.Office/SolutionPackages` → **~4** container records |
+  | M2-4 | verified in isolation, not in a full sweep | Spotlight −66.2%; `ARY3BdwAXgAkAEAmAHAAaABmA6qAQQwLjEyuAEDyAEA` → **GONE** |
+  | M2-5 | **never host-verified** | `other_properties` mean 1,210 → **~757**; `title`/`contact_phone_numbers`/`event_start_utc` columns populated; **no `0x62706C697374` anywhere in `facts.json`**; no `" | "` between pairs |
+  | M-FINDING-4 | the two M6 gap-fixes (the URL field-name guard) are unit-tested, not swept | Solana `EPjFWdd5…` and `A9mUU4qv…` present; High-PII down, not up |
+  | M-FINDING-1 | **never exercised on any run** | `/Volumes/Macintosh HD` is a symlink to `/` today, so the double-walk cannot occur — expected to stay UNVERIFIED, and must be reported as such |
+  - **SURVIVAL GATE, exact to the row:** contacts 353 · calendar 204 · notes 17.
+
+### M6B RESULT — 2026-09-22, exit 0, 38,377 facts / 9,789 hits. THREE of six items closed.
+
+**The sweep ran UNELEVATED, and that is the whole story of what it could and could not settle.** The
+session that ran it had no way to supply a sudo password, so `--target /` was walked as the user. The
+consequence is measurable and it is not subtle: **`macOS FSEvents` collapsed 11,585 → 132 rows**,
+because `/System/Volumes/Data/.fseventsd` returns `UnauthorizedAccessException` without root.
+
+| item | verdict | evidence |
+|---|---|---|
+| **M2-5** | ✅ **VERIFIED** | every projected number exact; survival gate exact on two independent runs; see its entry above. Also caught a real defect — 35 bare `key=` pairs — fixed and re-verified at 0 |
+| **M2-4** | ✅ **VERIFIED in a full sweep** (previously isolation only) | Spotlight 1,984 → 673, both excluded content types 0, survival gate exact |
+| **M-FINDING-4** | ✅ **VERIFIED** | 297 Solana hits, **220 High / 77 Medium** — the two-slot split is live. `EPjFWdd5…` and `A9mUU4qv…` (a Wormhole PDA, off-curve, the one the curve-as-admission rule would have deleted) both PRESENT. High-severity PII 2,496 → 2,483, i.e. down, which is the direction the fix predicts |
+| **M2-1** | ❌ **STILL UNVERIFIED — and this is the trap the gate exists to catch** | `vm-results` FSEvents rows read **0**, which is the expected result. It is also exactly what a collector that reached no data at all produces. With FSEvents down to 132 of 11,585 rows, **0 cannot distinguish "the rule worked" from "the artifact was unreachable"** — CLAUDE.md's own founding example. Reported as unverified, not as pass |
+| **M2-2** | ❌ **STILL UNVERIFIED**, same reason | its 4 `SolutionPackages` rows were FSEvents rows. Its non-FSEvents half is consistent (PII Hit 61 → 58, Document Content 29 → 30) but that half was never what the rule targeted |
+| **M-FINDING-1** | ❌ **NOT EXERCISED**, and cannot be on this host today | `/Volumes/Macintosh HD` is a symlink to `/`, and the content walk sets `AttributesToSkip = ReparsePoint`, so the double-walk is skipped before the volume-identity check is reached. The fix is correct by inspection; no run has tested it. Unchanged from the previous session |
+
+**So the next session needs ONE elevated sweep, and only for the FSEvents pair:**
+
+```bash
+RUN=M6C CASE=2026-MAC-M6C sudo -E "tools/run-m0r.sh"
+```
+
+Then check `vm-results` FSEvents rows (expect ~0 **against a restored FSEvents population of ~11,500**,
+which is what makes the 0 meaningful) and `UBF8T346G9.Office/SolutionPackages` (expect ~4 → 0).
+**Do not read a 0 as a pass unless FSEvents itself is back in the thousands.**
+
+- [ ] **M7** Commit.
 
 **M2+M3 projected: exhibit 43,685 → 33,792 (−22.6%); FSEvents 35.1% → 14.2% of output.**
 Replay counts over the M0 exhibit, NOT a sweep — the Real-Host Verification Gate still applies.

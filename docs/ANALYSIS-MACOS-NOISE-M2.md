@@ -535,6 +535,116 @@ ruled on. The useful fields are already in there — `kMDItemTitle`, `kMDItemDis
 same treatment R3-1 gave `Interactive Sessions`' `raw_xml`. Aggregation/decoding, not suppression.
 Not costed here — needs its own measurement pass.
 
+### M2-5 COSTED AND BUILT 2026-09-22 — and the measurement changed the proposal
+
+**First: the 4.96 MB figure above is pre-M2-4 and is no longer the number.** M2-4 shipped after this
+section was written, and 1,313 of the 1,870 rows it describes are gone. Re-measured on the 671 rows
+that actually survive:
+
+| | pre-M2-4 (as proposed against) | post-M2-4 (the real target) |
+|---|---:|---:|
+| rows | 1,870 | **671** |
+| `other_properties` | 4,961,920 chars (4.96 MB) | **812,523 chars (0.77 MB)** |
+| mean per row | 2,653 | **1,210** |
+| max | 16,891 | **2,628** |
+| distinct keys | 45,914 *(see the separator defect)* | **338** |
+
+84% of the dump was already removed as a side effect of M2-4 — the long tail was System Settings'
+localized keyword dictionary inside the 715 prefpane rows, and duetexpertd's menu-hierarchy payload
+inside the 598 `public.item` rows.
+
+#### The proposal named three keys. Measuring said that would have buried the evidence.
+
+83% of the surviving rows are the user's own **contacts (353)** and **calendar events (204)**, and
+their entire evidentiary payload was inside the dump: a person's name, phone number and nickname; an
+appointment's start, end and calendar. Promoting only `kMDItemTitle`/`kMDItemDisplayName`/
+`kMDItemKeywords` — the three the proposal named — would have promoted the labels and left **every
+phone number and every appointment** in the raw string. A verbatim row from the sweep:
+
+```
+kMDItemDisplayName=Nitu Bhaiya · kMDItemAlternateNames=Nitu | Bhaiya · kMDItemPhoneNumbers=987-378-5818
+```
+
+**Promoted (§4B), measured PER ROW over the 671 survivors:** `title` **613 (91%)** ·
+`content_created_utc` 373 · `contact_alternate_names` 353 · `contact_phone_numbers` 345 ·
+`event_start_utc` / `event_end_utc` / `event_calendar` 204 each · `description` 38 · `keywords` 6 ·
+`contact_organizations` 3 · `contact_email_addresses` 1. All eleven prettify correctly through the
+report's existing `field-labels.js` fallback, so no front-end change was needed.
+
+**⚠ Two numbers in the first draft of this section were wrong and are corrected here, because the
+correction is the interesting part.** The first said `title` 653 and `description` 43: those counted
+PER SOURCE KEY, so the 40 rows carrying both `kMDItemDisplayName` and `kMDItemTitle` were counted
+twice. Per row it is **613** and **38**. The second said dropping `kMDItemAppEntityTitle` "would have
+taken 218 rows' only title" — those 218 rows carry `kMDItemTitle`, which is promoted anyway, so
+measured it is the only title on **exactly one row** ("Mentos Zindagi"). The fallback is still right —
+it rescues a real row and costs nothing — but the magnitude was overstated 218×.
+
+#### Dropped (§4A/§4C), each on its own measured basis — not a blanket rule
+
+- **The 16-key START/END date decomposition** (204 rows each) — the exact derived-arithmetic family
+  already dropped for ContentCreation/ContentModification in §10.7, which simply never extended to
+  the calendar pair. `kMDItemStartDate`/`kMDItemEndDate` themselves are promoted, not dropped.
+- **Empty or constant:** `kMDItemRole` — present on 353 rows, **empty on all 353**;
+  `_kMDItemAppEntityPriority` — `"0"` on all 577.
+- **Exact duplicates of a surviving column:** `kMDItemAppEntityTitle` == the promoted
+  `kMDItemDisplayName` on **359/359**; `kMDItemRelatedUniqueIdentifier` ==
+  `com_apple_mobilecal_calendarItemIdentifier` on **204/204**.
+- **Index/ML/thumbnail bookkeeping:** text-index existence, length and schema version; embedding and
+  keyphrase versions and serials; updater counters; thumbnail data/symbol/provider; cached view data.
+
+#### Three things that were CHECKED AND NOT DONE
+
+1. **The other UUID pair was kept.** `_kMDItemExternalID` vs `_kMDItemAppEntityInstanceIdentifier`
+   look like the same value and are identical on the contact rows — but match on only **354 of 577
+   (61%)**. Dropping either loses 223 rows of identity. Identical sample values proved nothing.
+2. **`kMDItemIsShared`, `kMDItemEventIsCancelled` and `kMDItemIsAllDay` were kept** although each is
+   100% constant on this host. §4C's ~99%-constant test is a per-HOST measurement; a shared note is
+   communication and a cancelled event is a changed plan, so the non-default value is real evidence
+   and a rule built on this Mac's constancy would delete it on the next one.
+3. **`kMDItemAccountHandles` was neither promoted nor dropped.** Measured, its values are a mix of
+   real phone numbers (`+919315037437`) and localized UI strings (`datos de contactoes`), so there is
+   no single meaning to name a column after. It stays visible and unclaimed rather than guessed at.
+
+#### §4B blobs — the blanket marker was REJECTED by measuring, the fourth time this shape bit
+
+42 rows carry `0x62706C697374…` values. The obvious fix is to replace them with a
+`(binary value, N bytes)` marker. **Measured across all 77 blob values on this host: 26 are >85%
+printable**, and two keys carry real evidence:
+
+- `com_apple_shortcuts_tool_invocation_summary` → `formatString`, `${operation} Alternative Pointer
+  Actions` — the shortcut's **own human-readable summary**.
+- `com_apple_shortcuts_tool_invocation` → an LZ4 `bvxn` frame naming the target bundle
+  (`com.apple.UniversalAccess.` + a UUID).
+
+A marker would have deleted both. A structured decoder does not help either: the payloads are a mix
+of bare bplist, NSKeyedArchiver and LZ4 frames, and **the preview is capped at 128 bytes upstream**,
+so `plistlib` rejects all four shapes. **What shipped is printable-run extraction — what
+`strings(1)` does** — which works on a truncated head, recovers the two evidential cases, and reduces
+the NSKeyedArchiver payloads to their own scaffolding (`$version`, `$archiver`, `$top`), which is
+both shorter and more honest than the hex it replaces. A blob yielding no run of 4+ characters is
+reported as an explicit undecoded marker carrying its true declared length, never silently emptied.
+
+#### The separator collision — a schema defect, not cosmetics
+
+`other_properties` joined its `key=value` pairs with `" | "`. The parser uses **the same separator**
+for a multi-valued property's own elements (`DecodeStringRegion`), so `kMDItemAlternateNames=Nitu |
+Bhaiya` reads as a second property called `Bhaiya`. That is where the "45,914 distinct keys" above
+comes from: there are **338**. Pairs now join on `" · "`, which the parser never emits.
+
+#### M2-5 result
+
+| | before | after |
+|---|---:|---:|
+| `other_properties` across the 671 surviving rows | 812,523 chars | **508,668 chars (−37.4%)** |
+| mean per row | 1,210 | **758** |
+| named columns carrying user evidence | 0 | **11** |
+
+The character count is the lesser half. The point is §4B: a contact's phone number and an
+appointment's start time are now columns an examiner can sort, not substrings of a 1.2 KB dump.
+
+Tests: `SpotlightOtherPropertiesTests` (15), survival-first — the promotions, both rejected rules,
+and the two keys that were checked and kept are each pinned with their measured count.
+
 ## M2-1 and M2-2 re-verified on the new sweep
 
 | rule | M0 | M0-R |

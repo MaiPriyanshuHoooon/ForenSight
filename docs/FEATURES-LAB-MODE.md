@@ -415,9 +415,16 @@ indexing timestamps, and — the reason this module is worth having — `kMDItem
 **where a downloaded file came from**. On the dev host that produced real provenance such as
 `Polyverse-Wider-V2.0.0.dmg` from `polyversemusic.com` and `mern-crud-basic.zip` from `chatgpt.com`.
 
-**Where it lives.** Not at `/`. Since Catalina the store is on the **Data** volume and is not
-firmlinked, so `/.Spotlight-V100` does not exist on any modern Mac. Elevation is required; an
-unelevated run is disclosed as *denied*, never as empty.
+It also reads the **per-user CoreSpotlight index** (`~/Library/Metadata/CoreSpotlight`), which the
+volume store does not cover and which is where the user's **contacts, calendar events, notes and
+reminders** are indexed. Those come out as named columns — a contact's `title`,
+`contact_phone_numbers` and `contact_alternate_names`; an event's `event_start_utc`, `event_end_utc`
+and `event_calendar` — not as raw `kMDItem*` fields.
+
+**Where it lives.** Not at `/`. Since Catalina the volume store is on the **Data** volume and is not
+firmlinked, so `/.Spotlight-V100` does not exist on any modern Mac. Elevation is required for it; an
+unelevated run is disclosed as *denied*, never as empty. The per-user CoreSpotlight index sits under
+the home directory and is readable without elevation.
 
 **Honest ceilings — read these before quoting the output.**
 
@@ -425,20 +432,50 @@ unelevated run is disclosed as *denied*, never as empty.
 |---|---|
 | A file existed and was indexed | ✅ supported |
 | Where a download came from | ✅ supported via `kMDItemWhereFroms` |
-| The full path of the file | ❌ **not** reconstructed — see below |
-| The file was deleted | ❌ **not** supported today |
+| The full path of the file | ✅ supported **where the parent chain resolves** — `path_complete` says which |
+| The file was deleted | ⚠️ `liveness = ProvablyAbsent` where a path resolved and the file is now gone |
 
-The store is keyed by inode, and the gateway's assumption that a record's `parent_id` chains to
-another record's `item_id` is **disproven on real data**: not one of 100,006 parent ids matched any
-parsed record. So no path is asserted unless a chain genuinely resolves, and because the
-"is it still there" check depends on that chain, **liveness currently resolves for no record.**
-Absence of a path is reported as unknown, not as a deletion.
+**⚠ The two ❌ rows above were corrected 2026-09-22 — they described a defect that was fixed on
+2026-09-13 and this page had not caught up.** The earlier text said the gateway's premise was
+"disproven on real data: not one of 100,006 parent ids matched any parsed record". That was a
+**one-field parser defect**, not a property of the format: the record prefix holds FOUR varints, not
+three, and the parser was reading the wrong one. Proved against byte-exact ground truth on a purpose-
+built 300 MB APFS image — **125 of 125 chains resolved**, none to a path that does not exist. Liveness
+depends on that chain and therefore works now too. Do not quote the old ceiling.
 
-Two further limits: the store is a cache whose entries are evicted and which `mdutil -E` erases
-outright, and anything excluded from indexing (`.noindex`, Spotlight Privacy) never had a record at
-all — so **absence proves nothing**. Records that do not decode to exactly their declared length are
-dropped and counted rather than reported, because a garbled filename is a false statement about a
-suspect.
+The real remaining limits:
+
+- **A chain is still incomplete when an ancestor was not parsed** — evicted from the index, or beyond
+  the per-file cap. That is reported as `path_complete = False` with an explicit "NOT RECONSTRUCTED"
+  note, never as a path rooted at `/`, because "this file sat at the volume root" is a claim about
+  where evidence lived that the data does not support.
+- **Liveness is checked against the volume the store was found on**, not the examiner's boot disk, and
+  a reconstructed name that escapes the volume root is never stat'ed at all — a recovered name is
+  seized-media data and may contain `..`.
+- **`Undeterminable` is never reported as a deletion.** A permissions error on a parent directory
+  looks exactly like an absent file, and only `ProvablyAbsent` claims the file is gone.
+- **The store is a cache** whose entries are evicted and which `mdutil -E` erases outright, and
+  anything excluded from indexing (`.noindex`, Spotlight Privacy) never had a record at all — so
+  **absence proves nothing**.
+- **Records that do not decode to exactly their declared length are dropped and counted**, not
+  reported: a garbled filename is a false statement about a suspect.
+- **Binary property values are reported as extracted printable text, not as hex.** The underlying
+  preview is capped at 128 bytes upstream, so a longer value says so; a value with no readable text is
+  labelled as undecoded with its true length rather than silently emptied.
+
+**What is removed before you see it** (`CLAUDE.md` §2a — removed from both `facts.json` and
+`report.html`, and disclosed with counts in the footprint):
+
+- Records for files **owned by root or a system daemon** (`_kMDItemOwnerUserID` < 500). On a real boot
+  volume that is 65% of the artifact, and it subsumes the entire Xcode-toolchain question. A record
+  carrying no owner at all is KEPT — an absent field is not evidence of system ownership.
+- **The OS's own catalogues** in the per-user index, keyed on content type: the stock System Settings
+  pane list and Siri's suggested menu actions. Keyed on the content type and **not** on the
+  `com.apple.*` bundle id, because that names the daemon that wrote the record — dropping on it would
+  delete the user's own address book and diary.
+- **Indexer bookkeeping** inside the property dump: derived date decompositions, embedding/keyphrase
+  schema versions, text-index and thumbnail state, and fields measured to be exact duplicates of a
+  column that survives.
 
 
 ### In plain language
