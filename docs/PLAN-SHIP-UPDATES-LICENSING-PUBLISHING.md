@@ -992,14 +992,28 @@ This is the immediate goal. No certificates, no server, no customers.
 |---|---|---|---|
 | ~~**1**~~ | ~~**U1** — dynamic version~~ | — | ✅ **DONE 2026-09-23.** `Directory.Build.props` sets `<Version>0.9.0</Version>` once; `BuildInfo.ToolVersion` reads it back from the assembly; `ScanRunner` no longer hardcodes `"1.0.0"`. Verified: `--version` → `0.9.0`. **P5's icon half is still open.** |
 | ~~**2**~~ | ~~**P2** — sidecar per-RID binaries~~ | — | ✅ **DONE 2026-09-23.** All 5 yara binaries + all 4 OCR bundles + both AVMLs present and arch-verified. §3.5. |
-| **3** | **U2d** — default `--output` to `<medium>/cases` | — | §4.1a. Tiny; the per-case folder logic exists. |
-| **3b** | **P5 (icon half)** — `<ApplicationIcon>` on the CLI/GUI projects | 1 | The version metadata landed; the embedded icon did not. |
-| **4** | **P1** — GitHub Actions matrix, **unsigned** | 1, 2 | Builds + tests + assembles the four bundles. Skip P4 entirely for now. CI passes `-p:Version=<tag>` to override the props. |
-| **5** | **P3** — `tools/verify-bundle.sh` footprint gate | 2, 4 | Proves the bundle is complete. **Highest value per line in this plan** — and the thing that tells you whether your stick actually works before you find out on a scene. |
-| **6** | **U4 + U2** — bundle builder (zip + manifest + Ed25519 sig), then `update apply/rollback/status` | 1, 4 | Route B only. Our own signature layer costs nothing and works today. |
+| ~~**3**~~ | ~~**U2d** — default `--output` to `<medium>/cases`~~ | — | ✅ **DONE** `fd2afe1`. Resolves via `ToolMedium.Root()`. |
+| ~~**3b**~~ | ~~**P5 icon half**~~ | — | ✅ **ALREADY DONE** before this chapter — `<ApplicationIcon>` was committed on both the CLI and GUI projects all along. Verified by parsing a cross-published win-x64 PE: all 7 icon sizes and both version strings are embedded. **Not yet eyeballed rendering in Windows Explorer** — someone on Windows should confirm once. |
+| ~~**4**~~ | ~~**P1** — GitHub Actions matrix, unsigned~~ | — | ✅ **DONE** `4477901`. actionlint clean. |
+| ~~**5**~~ | ~~**P3** — `tools/verify-bundle.sh`~~ | — | ✅ **DONE** `4477901`. Proven to fail in three seeded scenarios, not merely to pass. |
+| ~~**6**~~ | ~~**U4 + U2** — bundle builder + apply/rollback/status~~ | — | ✅ **DONE** `fd2afe1`. Route B only; no network code exists. |
 
-At the end of Phase 0 you can build a stick, plug it into a Windows/macOS/Linux box, run a real scan,
-and update or roll it back by hand. That is the whole point of this phase.
+**Phase 0 is complete.** You can build a stick, plug it into a Windows/macOS/Linux box, run a real
+scan, and update or roll it back by hand. Remaining Phase 0 caveat: the Release publish still fails
+`FSG8001` by design until the signing station regenerates the anchors (L4) — use the workflow's
+`workflow_dispatch` Debug input for a Phase 0 smoke build, which is the guard's own sanctioned bypass.
+
+### Decisions the build surfaced — these need your call
+
+| # | Decision | Recommendation |
+|---|---|---|
+| D1 | **One key roots both licences and bundles.** `VerifyReleaseSignature` reuses the embedded licence key, as §1.3 specified. Consequence: rotating that key invalidates every issued licence **and** every published bundle at once. | Acceptable at your scale, and it is what the plan called for. Splitting into a separate bundle-signing key costs one more embedded public key and decouples rotation — worth doing **before** the first customer, cheap now, expensive later. |
+| D2 | **The RAM-acquirer capability is gated by file presence, not by the footprint.** Every other capability is proven by the footprint naming it; the acquirer cannot be, because attesting it requires a real multi-GB capture. | Add a dry-run/probe flag to `crossplatform.ramacquisition` so the gate can attest it properly. Until then this is the one hole in an otherwise airtight gate, and it is disclosed as such. |
+| D3 | **`apply` never deletes old versions.** N-1 retention is described in §4.1 but not implemented — a stick accumulates every version installed until an operator removes a folder by hand. | Add pruning with an explicit `--keep N` before shipping to customers. At ~120 MB a version this is slow-motion, not urgent. |
+| D4 | **The rollback floor is read from the *current* version's manifest**, not the maximum across all installed versions. | Correct as built: the newest thing installed states the floor. A max-across-all rule would let a long-dead version pin a medium forever. Flagged because it is a security-relevant choice worth a second opinion. |
+| D5 | **`rollback --to <version>` was added beyond the brief.** Without it the product had a one-way door — `apply` refuses to reinstall over an existing version folder, so a lab that rolled back had no supported way forward. | Keep. Same floor check applies. |
+| D6 | **Bundle zips carry a fixed 1980 timestamp** for reproducibility, so installed files show a 1980 mtime. | Keep — determinism is worth more than cosmetic mtimes, and it does not affect code signing. |
+| D7 | **`THIRD-PARTY-NOTICES.md` does not exist**, so §3.5's attribution gate is not in CI. | `Planning.md` §17 requires it per release, and it is scrutinised in court. Write it during Phase 1, then add the gate. |
 
 ### Phase 1 — first real customer
 
