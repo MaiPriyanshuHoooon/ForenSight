@@ -1032,7 +1032,7 @@ scan, and update or roll it back by hand. Remaining Phase 0 caveat: the Release 
 | **8** | **L1/L2** — `license request` / `license issue` | — | Can run in parallel with everything above. |
 | **9** | **L3/L4/P8** — offline signing station, real anchors, **salt swap**, pins updated, issuance ledger | 8 | **Blocking for any real release.** The salt is swapped exactly once, here, forever (§2.5). |
 | **10** | **P4** — code signing: Apple Developer ID + notarize + **staple** first, Windows OV second | 9 | §3.3.1. **Start the Apple Developer enrolment before you need it** — identity validation is the slow part. |
-| **11** | **U3, U5, P6, P7** — `min_rollback_version`, version stamping in report/footprint, `.app` bundle, must-not-ship grep | 1, 6, 9 | Finish work. |
+| **11** | **U5 (remaining half)** — name the installed/current version and pointer state in `ScanMetadata`, not just the rollback disclosure | 1, 6, 9 | U3, P6 and P7 are **done** — U3 and P7 in `fd2afe1`/`4477901`, P6 in `6954c68`. All that is left of this row is the report header naming which installed build ran. |
 
 ### Phase 2 — the online channel
 
