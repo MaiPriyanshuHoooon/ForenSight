@@ -74,7 +74,7 @@ first honest step is running what exists on a real Linux host — see `WINDOWS-V
     — the share of files in a directory that NSRL recognises — measures 33.0% of
     `C:\Windows\System32` and 61.4% of macOS `/usr/lib`. Its *suppression* on a real whole-disk
     macOS sweep (M1, 2026-09-22) is **163 facts, 0.37% of the exhibit**. A reader who takes the
-    coverage figure for the tool's effect overstates it ~150×.
+    coverage figure for the tool's effect overstates it by roughly two orders of magnitude (166x against the /usr/lib figure, 89x against System32).
   - The set is not underperforming, it is **under-fed**: only 1.71% of facts carry a hash at all
     (91.8% of a macOS exhibit is event/log records with no file to hash), and NSRL hit 21.8% of
     those. Both of its best-covered trees are ALREADY hard-excluded by `SystemPathExclusions`

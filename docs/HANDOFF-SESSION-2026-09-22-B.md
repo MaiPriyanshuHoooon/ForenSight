@@ -110,7 +110,7 @@ and all three docs. Same shape as the previous session's `entityType=CRYPTO` 7×
 
 1. **NSRL: coverage is not suppression.** `PRIORITY-BUILD.md` and `CAPABILITY-GAPS.md` reported
    COVERAGE (33.0% of `System32`, 61.4% of `/usr/lib`) where a reader takes it for the tool's effect
-   (0.37%). A ~150× gap, and nothing said the two were different quantities. This was the one item
+   (0.37%). The two differ by roughly two orders of magnitude — 61.4% vs 0.37% is 166x, 33.0% vs 0.37% is 89x, and nothing said the two were different quantities. This was the one item
    on the list. **Fixed.**
 2. **Spotlight paths and liveness were documented as IMPOSSIBLE in five places and have worked since
    2026-09-13.** `FEATURES-LAB-MODE.md`, `FEATURE-MATRIX.md`, `CAPABILITY-GAPS.md`, `WHATS-LEFT.md`,

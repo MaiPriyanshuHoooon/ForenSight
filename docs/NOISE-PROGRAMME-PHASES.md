@@ -609,7 +609,7 @@ which a path-shaped round cannot see. Full working in `docs/ANALYSIS-WINDOWS-NOI
     trades on-scene speed for a 0.37% suppression; a hand-scoped smaller set rots (§2b).
   - [x] **DONE 2026-09-22 — the stale line is fixed in both files.** `PRIORITY-BUILD.md` and
     `CAPABILITY-GAPS.md` reported NSRL **coverage** (33.0% of `System32`, 61.4% of `/usr/lib`) where
-    a reader takes it for **suppression** (0.37%) — a ~150× gap, and nothing in either file said the
+    a reader takes it for **suppression** (0.37%) — the two differ by roughly two orders of magnitude — 61.4% vs 0.37% is 166x, 33.0% vs 0.37% is 89x, and nothing in either file said the
     two were different quantities. Both now state the distinction in terms, give the measured 163,
     and say why the set is under-fed rather than underperforming.
 

@@ -657,7 +657,7 @@ macOS for comparison: `/usr/lib` 61.4%, `/Applications` 48.1%.
 They say nothing about how many rows it removes from a report, and nothing above used to say so —
 which invited a reader to take 33–61% for the tool's effect. **Measured for the first time on any OS
 (M1, whole-disk macOS sweep, 2026-09-22): 2.33 GB of NSRL suppresses 163 facts — 0.37% of the
-exhibit.** The gap is ~150×.
+exhibit.** The two differ by roughly two orders of magnitude — 61.4% vs 0.37% is 166x, 33.0% vs 0.37% is 89x. (An earlier draft of this line said "~150x", a single multiplier that is not derivable from any one pair of figures; the two ratios are given instead.)
 
 The set is not underperforming; it is **under-fed**. Only 748 of 43,685 facts (1.71%) carry a hash at
 all — 91.8% of a macOS exhibit is event/log records with no file to hash — and NSRL hit 21.8% of

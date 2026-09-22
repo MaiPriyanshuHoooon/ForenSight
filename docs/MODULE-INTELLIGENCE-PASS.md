@@ -448,7 +448,7 @@ turned **338 real keys into 45,914 apparent ones** in the report and to anything
 
 **5. NSRL: coverage is not suppression, and nothing in the docs had said so.** Coverage (33.0% of
 `System32`, 61.4% of `/usr/lib`) is what NSRL *recognises*; suppression is what it *removes*, and
-that is **0.37%** — a ~150× gap a reader was being invited to close in the wrong direction.
+that is **0.37%** — the two differ by roughly two orders of magnitude — 61.4% vs 0.37% is 166x, 33.0% vs 0.37% is 89x — a gap a reader was being invited to close in the wrong direction.
 Corrected in `PRIORITY-BUILD.md` and `CAPABILITY-GAPS.md`. The set is not underperforming, it is
 **under-fed**: only 1.71% of facts carry a hash at all, and both its best-covered trees are already
 hard-excluded by `SystemPathExclusions` before it sees them.
@@ -680,6 +680,25 @@ Not started. `crossplatform.browserartifacts`, `crossplatform.filecategory`,
 - **Windows PII residue (73 hits)** — identifier shapes glued to more hex inside content-addressed
   asset filenames (Teams webpack chunks, Prefetch hashes). A token-boundary rule in the shared PII
   engine changes Linux/macOS results too, so it belongs here, measured across all three.
+  - **⚠ PARTLY BUILT 2026-09-22 (P4-3) AND MEASURED ON macOS ONLY — this warning was hit exactly as
+    written.** The IMEI boundary change (`(?<!\d\.)(?<![0-9A-Fa-f])…(?![0-9A-Fa-f])(?!\.\d)`) IS a
+    token-boundary rule in the shared engine, and so are the new MAC and IPv4 context rules. All three
+    therefore change **Linux and Windows output too**, and neither was re-measured. The macOS evidence
+    is strong (1,764 → 229 PII findings in one tree, every survivor inspected by hand) but it is
+    single-OS evidence for a cross-OS change.
+  - **What specifically needs re-measuring, and why each could move:**
+    - **Linux `pii:IpAddress` was 5,857 of 5,857 hits**, mostly `Auth / Logons` and `sshd-session`
+      records where a source IP **is** the evidence. The new rules only fire on a preceding single `/`
+      or a version label, neither of which appears in an sshd line — so the expectation is ~zero change.
+      **Expectation is not measurement.**
+    - **Linux MAC addresses**: the interface-name list already covers `eth`/`enp`/`ens`/`wlan`/`wlp`/
+      `br`/`docker`/`veth`, so a journald or NetworkManager line enumerating interfaces WILL now be
+      suppressed on Linux. That is the intended behaviour and it is unmeasured.
+    - **Windows**: the 73-hit residue is hex-glued identifier shapes, which the IMEI hex boundary now
+      rejects. Some of the 73 should disappear; how many is unknown.
+  - **Do this on the next Linux and Windows sweeps, before either is called clean again.** State the
+    before/after per `matchKind` and check the survival side — a source IP in an auth log is the single
+    highest-value Linux artifact this programme has.
 - **`launch_dir` is misnamed on Windows** (holds a registry key path or the literal "Task Scheduler")
   but is a real directory on Linux/macOS. Renaming is a cross-platform schema change — measure all
   three before touching it.
