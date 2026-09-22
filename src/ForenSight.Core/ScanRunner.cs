@@ -185,6 +185,17 @@ public static class ScanRunner
         // the RAM image and the content index from this one local, so resolving it once at the
         // top moves ALL of them together. A caller-side fix would have had to be written twice
         // and would have missed whichever sites it forgot.
+        // The output root is part of the evidentiary record: it may have been defaulted to the medium's
+        // cases/ folder rather than named by the operator, and a report should say where it actually went.
+        footprint.Record(FootprintKind.Other, "scan",
+            $"Report output root = '{output}'. This directory — plus the tool medium's own state files — is the " +
+            "ONLY location this run writes to; the target system is read-only throughout.");
+
+        // Forced rollbacks below the signed min_rollback_version floor are recorded on the medium, not in
+        // this run, so surface them here: the build that produced this report may have been forced back.
+        foreach (var disclosure in ToolMedium.Disclosures())
+            footprint.Record(FootprintKind.Other, "update", disclosure);
+
         if (!string.IsNullOrWhiteSpace(caseNumber))
         {
             // Validated on both surfaces before we get here; re-checked because ScanRunner is also

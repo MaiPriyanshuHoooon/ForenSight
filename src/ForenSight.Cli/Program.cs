@@ -92,7 +92,17 @@ var templateOption = new Option<string?>("--template")
                   "and disclosed, never a hard failure of the whole run.",
 };
 var targetOption = new Option<string>("--target", "-t") { Description = "Target path/volume to read (read-only).", Required = true };
-var outputOption = new Option<string>("--output", "-o") { Description = "Report output directory (the only path written to).", Required = true };
+// Ship plan §4.1a: defaults to <medium root>/cases so an operator need not invent a location, and so
+// case data sits beside sidecar/ rather than inside versions/, surviving both an update and a rollback.
+var outputOption = new Option<string>("--output", "-o")
+{
+    Description = "Report output directory — the only path this run writes to. Each run lands in its own " +
+                  "<output>/<case-number>/ sub-folder. Default: the 'cases' folder at the tool medium's root " +
+                  "(beside sidecar/ and versions/, resolved from the binary's own location, never a hardcoded " +
+                  "path), so cases survive `triage update apply` and `triage update rollback`. An explicit " +
+                  "--output always wins and is never second-guessed.",
+    DefaultValueFactory = _ => ToolMedium.DefaultCasesDirectory(),
+};
 var labOption = new Option<bool>("--lab", "-l") { Description = "Lab Mode: unlock heavy analysis (default is fast Live Triage)." };
 var sidecarOption = new Option<string?>("--sidecar")
 {
@@ -895,6 +905,11 @@ issueCommand.SetAction(async (parseResult, ct) =>
 });
 licenseCommand.Subcommands.Add(issueCommand);
 root.Subcommands.Add(licenseCommand);
+
+// ---- triage update --------------------------------------------------------------------
+// Ship plan §1.6 U2/U3 — the OFFLINE route only. `update check` (Route A, HQ) is Phase 2 and is the
+// only verb that would ever touch the network; nothing here opens a socket.
+root.Subcommands.Add(ForenSight.Cli.UpdateCommand.Create());
 
 // ---- triage search --------------------------------------------------------------------
 // The "open a saved index and search it with NO scan running" application mode (Gateway #10 §6 Q11).

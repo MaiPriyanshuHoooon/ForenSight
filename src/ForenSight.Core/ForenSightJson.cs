@@ -22,6 +22,8 @@ namespace ForenSight.Core;
 [JsonSerializable(typeof(FactTruncation))]
 [JsonSerializable(typeof(List<FactTruncation>))]
 [JsonSerializable(typeof(ReportPayload))]
+// Release-bundle manifest (`triage update apply`, ship plan §1.3).
+[JsonSerializable(typeof(BundleManifest))]
 // Boot island: the report shell, emitted separately from the per-module facts islands.
 [JsonSerializable(typeof(ReportShell))]
 public partial class ForenSightJsonContext : JsonSerializerContext

@@ -40,6 +40,16 @@ public static class LicenseService
         return (gate.Decision.IsValid ? gate.DeriveContentIndexKey() : null, gate.Decision);
     }
 
+    /// <summary>Verify a detached Ed25519 signature made with the release key — the same key that signs
+    /// licences and the acquirer manifest (ship plan §1.3). Used by `triage update apply` on a bundle
+    /// manifest BEFORE a single byte of that bundle is trusted. Returns false, never throws, when the
+    /// public key is not embedded or the signature does not verify.</summary>
+    public static bool VerifyReleaseSignature(byte[] message, byte[] signature)
+    {
+        var publicKey = LicenseAnchor.Embedded()?.PublicKey;
+        return publicKey is not null && Ed25519Signing.Verify(publicKey, message, signature);
+    }
+
     /// <summary>Read the live tool-media controller serial and compute its salted fingerprint (for
     /// `license issue-dev` binding + a `license status` display when no licence is present). Returns the
     /// fingerprint hex (or null if unreadable) plus a provenance note.</summary>

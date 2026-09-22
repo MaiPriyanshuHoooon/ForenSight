@@ -72,3 +72,7 @@ vm-results/
 out/
 __pycache__/
 vm-results/linux/verify/
+
+# Default scan output root (--output now defaults to <medium>/cases). Real case data —
+# reports, facts.json, footprint.json — must never be committed.
+cases/
