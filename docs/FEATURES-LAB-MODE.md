@@ -151,6 +151,15 @@ platform under the sidecar. If the binary for the running platform is absent, th
 skip naming what was not provisioned and Tier-1 parsing continues unaffected. Missing OCR costs you
 image text; it does not cost you the module.
 
+**Disclosed OCR ceiling — JBIG-encoded TIFF is not decoded (Linux sidecar, from 2026-09-24).** The
+Linux `tesseract` closure is built against `libtiff 4.7.2` compiled `--disable-jbig`, because the
+JBIG-KIT library is GPL and could not be redistributed with this product (`THIRD-PARTY-NOTICES.md`
+§2.1). Every other TIFF codec is intact and verified end to end — uncompressed, LZW, Deflate/zip,
+JPEG, LZMA and Zstd all OCR correctly on both `linux-x64` and `linux-arm64`. A TIFF whose image data
+is JBIG-encoded returns no transcription and is disclosed in the footprint rather than silently
+skipped. JBIG-in-TIFF is rare in practice (it appears mainly in some fax-derived scans); JBIG2 inside
+a PDF was already undecodable on every platform and is unchanged by this.
+
 ### Works with
 
 - **`analyzers.keywordhash`** — the pairing that matters. Every PII, keyword and regex finding
