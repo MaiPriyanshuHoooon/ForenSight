@@ -57,56 +57,113 @@ and `src/ForenSight.Modules/common/OcrSidecarRunner.cs` implements it.
 Everything in this section is a condition that attaches to something ForenSight ships. None of it is
 hypothetical. Items marked **BLOCKER** must be resolved before a customer bundle is released.
 
-### 2.1 BLOCKER — GPL and LGPL code ships in the Linux OCR sidecar
+### 2.1 RESOLVED — the GPL and LGPL libraries are gone from the Linux OCR sidecar
 
-The Linux OCR closure (`sidecar/ocr/linux-x64/lib/`, 53 files; `sidecar/ocr/linux-arm64/lib/`, 52
-files) is a copy of the shared libraries that a Debian/Ubuntu `tesseract-ocr` installation depends on.
-That closure contains copyleft-licensed libraries. One is under the **full GPL**, not the LGPL:
+**Status: closed 2026-09-24**, by taking option (a) below and carrying it further than option (a) was
+originally scoped. `sidecar/ocr/linux-x64/lib/` now holds **17 files, down from 53**, and
+`sidecar/ocr/linux-arm64/lib/` **17 files, down from 52**. **No GPL and no LGPL library remains in
+either.** Both closures are rebuilt from pinned upstream source by
+`tools/build-tesseract-linux-docker.py` + `tools/tesseract-linux.Dockerfile`; the exact versions and
+tarball SHA-256s are recorded in §5.1.
+
+**What the problem was.** The two closures were a copy of an Ubuntu 24.04 `tesseract-ocr` dependency
+closure. One member was under the **full GPL**:
 
 > `libjbig.so.0` — **JBIG-KIT 2.1, © 1995–2014 Markus Kuhn, "Licence: GPL"**.
-> **VERIFIED** — this string is embedded in the shipped binary itself and was read from
-> `sidecar/ocr/linux-x64/lib/libjbig.so.0` and `sidecar/ocr/linux-arm64/lib/libjbig.so.0`.
+> **VERIFIED** — re-read 2026-09-24 with `strings` from the superseded binary
+> `sidecar/.backup-ocr-linux-copyleft-2026-09-24/linux-x64/lib/libjbig.so.0`, which contains the
+> literal strings `JBIG-KIT 2.1 -- (c) 1995-2014 Markus Kuhn -- Licence: GPL` and
+> `JBIG-KIT 2.1 (T.85 version) -- (c) 1995-2014 Markus Kuhn -- Licence: GPL`.
 
-It is present because `libtiff` is built with JBIG support and `tesseract` links `libtiff`.
+Distributing a GPL-2.0 binary requires the complete corresponding source or a three-year written offer
+(GPL-2.0 §3(a)/§3(b)), and the licence text (§1). None of the three shipped. That was the blocker.
 
-Further LGPL-family libraries in the same closure are listed in §5.2.
+#### The dependency graph this section previously stated was WRONG — do not repeat it
 
-**Why ForenSight's own source code is not affected.** Tesseract is a separate program. ForenSight
-starts it as a child process and reads its stdout; no ForenSight code links against `libjbig`,
-`libtiff`, or any other library in that directory. Under the conventional reading of the GPL — and the
-Free Software Foundation's own stated position on separate processes communicating at arm's length —
-running a GPL program as a subprocess does not make the calling program a derivative work. ForenSight's
-proprietary source is therefore not required to be disclosed.
+The superseded text claimed that disabling JBIG "also shrinks §5.2 substantially, because several LGPL
+entries … arrive only through `libcurl`, which `libarchive` links". **Both halves of that are false.**
+Acting on it would have closed the GPL half of the blocker and left every LGPL library standing, while
+appearing to have fixed both.
 
-**What is nevertheless required, and is not currently being done.** ForenSight *distributes* these
-binaries. Distribution of a GPL-2.0 binary carries obligations independent of any linkage question:
+**VERIFIED** — read 2026-09-24 with `readelf -d` from the superseded binaries now under
+`sidecar/.backup-ocr-linux-copyleft-2026-09-24/`:
 
-1. The **complete corresponding source code** for `libjbig` (and for every LGPL library in §5.2) must
-   accompany the bundle, or a **written offer valid for three years** to supply that source must
-   accompany it (GPL-2.0 §3(a)/§3(b)).
-2. The **licence text** must accompany the binaries (GPL-2.0 §1).
-3. For the LGPL libraries, the recipient must additionally be able to **replace the library** with a
-   modified version. Because they are shipped as separate dynamic `.so` files rather than statically
-   linked, this is satisfied by construction — but only so long as that remains true.
+| Binary (superseded) | `DT_NEEDED`, relevant part |
+|---|---|
+| `libtesseract.so.5` (x64) | `libarchive.so.13`, `libcurl.so.4`, `liblept.so.5`, `libstdc++.so.6`, `libgomp.so.1` |
+| `libtesseract.so.5` (arm64) | `libarchive.so.13`, `libcurl.so.4`, `libleptonica.so.6`, `libstdc++.so.6`, `libgomp.so.1` |
+| `libtiff.so.6` (both) | `libwebp.so.7`, `libzstd.so.1`, `liblzma.so.5`, `libLerc.so.4`, **`libjbig.so.0`**, `libjpeg.so.8`, `libdeflate.so.0`, `libz.so.1` |
+| `libarchive.so.13` (both) | `libnettle.so.8`, `libacl.so.1`, `liblzma.so.5`, `libzstd.so.1`, `liblz4.so.1`, `libbz2.so.1.0`, `libz.so.1`, `libxml2` — **and no `libcurl`** |
 
-Neither the source, the written offer, nor the licence texts are present in the bundle today.
+The real graph is **three independent branches off `libtesseract`**, not one chain:
 
-**Recommended resolutions, in order of preference:**
+* **`libtesseract` → `libtiff` → `libjbig`** — the GPL blocker, and the only thing `--disable-jbig`
+  touches.
+* **`libtesseract` → `libcurl`, DIRECTLY** — this is where the bulk of the copyleft lived: GnuTLS,
+  Nettle, Hogweed, GMP, libtasn1, libidn2, libunistring, libssh, librtmp and keyutils, plus p11-kit,
+  OpenLDAP, Kerberos, SASL, nghttp2, PSL, Brotli and OpenSSL.
+* **`libtesseract` → `libarchive`, DIRECTLY** — carries Nettle again and `libacl` (LGPL-2.1) on its
+  own account, plus libxml2, lz4 and bzip2.
 
-* **(a) Remove the dependency.** Rebuild or re-provision `libtiff` with JBIG support disabled
-  (`--disable-jbig`). JBIG is a fax-era bilevel codec; the probability that a triage subject's
-  evidential images are JBIG-encoded TIFFs is negligible, and the capability is not one ForenSight
-  documents or relies on. This deletes the problem rather than managing it, and is the recommended
-  course.
-* **(b) Comply.** Ship a `licenses/` directory containing GPL-2.0, LGPL-2.1, LGPL-3.0 and the GCC
-  Runtime Library Exception texts, plus a written source offer naming a contact and honouring it for
-  three years, and retain the exact upstream source tarballs for every version shipped.
+`libcurl` is **not** reached through `libarchive`; `libarchive` does not link it at all. So
+`--disable-jbig` on its own would have removed exactly one file.
 
-Option (a) also shrinks §5.2 substantially, because several LGPL entries (`libgnutls`, `libnettle`,
-`libhogweed`, `libgmp`, `libtasn1`, `libidn2`, `libunistring`, `librtmp`, `libssh`, `libldap`,
-`libsasl2`, `libkrb5`) arrive only through `libcurl`, which `libarchive` links and which OCR of a local
-file never uses. Provisioning `libarchive` without network-transport support would remove that entire
-branch. This should be evaluated at the same time.
+#### What was actually done
+
+Three build switches. Each was verified by re-reading the built ELF, never by trusting the build log:
+
+1. **libtiff `--disable-jbig`** — removes `libjbig.so.0`. Every other codec is kept, and each is
+   requested explicitly at configure time so that a missing one is a hard configure failure rather than
+   a silently dropped codec. The rebuilt `libtiff.so.6` still links `libwebp`, `libzstd`, `liblzma`,
+   `libLerc`, `libjpeg`, `libdeflate` and `libz`. **The only capability lost is JBIG-encoded TIFF**, a
+   fax-era bilevel codec. `.tif`/`.tiff` remain accepted OCR inputs
+   (`src/ForenSight.Modules/common/ContentExtraction.cs`), and TIFFs in `none`, `lzw`, `zip`, `jpeg`,
+   `lzma` and `zstd` compression were each OCR'd correctly on both RIDs after the change. This is a
+   **disclosed ceiling**, not a silent loss.
+2. **tesseract `-DDISABLE_CURL=ON`** — the option name is `DISABLE_CURL`, **VERIFIED** at
+   `CMakeLists.txt:105` of the tesseract 5.5.3 source tree. Removes the whole curl branch.
+3. **tesseract `-DDISABLE_ARCHIVE=ON`** — the option name is `DISABLE_ARCHIVE`, **VERIFIED** at
+   `CMakeLists.txt:104` of the same tree. Removes the archive branch.
+
+ForenSight hands tesseract one local image file path and reads its stdout (`OcrSidecarRunner`), so 2
+and 3 remove capability the product never invoked. Neither is a disclosed ceiling, because neither was
+ever a feature: fetching an image over HTTP is forbidden outright by the offline-first rule, and the
+sidecar is never handed an archive.
+
+#### What now ships, and how it was checked
+
+Both closures are **17 files**, identical in membership across the two architectures:
+
+`libLerc.so.4`, `libdeflate.so.0`, `libgcc_s.so.1`, `libgif.so.7`, `libjpeg.so.8`,
+`libleptonica.so.6`, `liblzma.so.5`, `libopenjp2.so.7`, `libpng16.so.16`, `libsharpyuv.so.0`,
+`libstdc++.so.6`, `libtesseract.so.5.5`, `libtiff.so.6`, `libwebp.so.7`, `libwebpmux.so.3`,
+`libz.so.1`, `libzstd.so.1`.
+
+**VERIFIED** on 2026-09-24 for both RIDs, each inside a pristine `ubuntu:24.04` container of the
+matching platform with no build dependencies installed:
+
+* the binary runs from a **relocated copy under an empty environment**, which is the only check that
+  proves `$ORIGIN/lib` alone resolves the closure and that nothing leaked in from the build host;
+* `--list-langs` sees the sidecar's `eng` and `hin`;
+* PNG, JPEG and TIFF images carrying known text were OCR'd through **the exact argument array
+  `OcrSidecarRunner` builds** — `<abs image path> stdout -l eng+hin --tessdata-dir <tessdata> -c
+  tessedit_create_tsv=1` — each returning the 12-column TSV that `OcrSidecarRunner`'s tripwire
+  requires, and the correct transcription. TIFF was tested deliberately: a broken TIFF codec returns
+  an empty transcription, which this codebase treats as a legitimate forensic outcome and would
+  therefore have hidden;
+* a sweep for `libjbig`, `libcurl`, `libgnutls`, `libnettle`, `libhogweed`, `libgmp`, `libidn2`,
+  `libunistring`, `libssh`, `librtmp`, `libkeyutils`, `libtasn1`, `libacl`, `liblzo2` and `libiconv`
+  reports every one **absent** from both `lib/` directories.
+
+All three checks also run as gates inside the Docker build itself, so a future rebuild that loses any
+of them fails rather than shipping.
+
+**What this does NOT close.** `libstdc++.so.6` and `libgcc_s.so.1` remain, under **GPL-3.0 WITH GCC
+Runtime Library Exception**, which expressly permits proprietary distribution; they were never part of
+the blocker. `liblzo2.2.dylib` on **macOS x64** (§9 item 2) is a separate, still-open instance of the
+same problem and is untouched by this work. The superseded trees are retained at
+`sidecar/.backup-ocr-linux-copyleft-2026-09-24/`, deliberately outside `sidecar/ocr/` so that no
+provisioning step walks them onto a stick.
 
 ### 2.2 RESOLVED — the PDF parser was an unofficial republish; it is now the upstream package
 
@@ -449,8 +506,8 @@ contents of `sidecar/` on 2026-09-23, not inferred.**
 |---|---|---|---|---|
 | `osx-arm64` | `sidecar/ocr/macos-arm64/tesseract` | **5.5.1** (**VERIFIED** — `tesseract --version` run against the shipped binary) | **1.86.0** | 15 in `lib/` |
 | `osx-x64` | `sidecar/ocr/macos-x64/tesseract` | not run (wrong host architecture) — **UNVERIFIED** | — | 36 in `lib/` |
-| `linux-x64` | `sidecar/ocr/linux-x64/tesseract` | not run (wrong host OS) — **UNVERIFIED** | — | 53 in `lib/` |
-| `linux-arm64` | `sidecar/ocr/linux-arm64/tesseract` | not run (wrong host OS) — **UNVERIFIED** | — | 52 in `lib/` |
+| `linux-x64` | `sidecar/ocr/linux-x64/tesseract` | **5.5.3** (**VERIFIED** — `tesseract --version` run against the shipped binary in a pristine `ubuntu:24.04` `linux/amd64` container) | **1.87.0** | 17 in `lib/` |
+| `linux-arm64` | `sidecar/ocr/linux-arm64/tesseract` | **5.5.3** (**VERIFIED** — same, `linux/arm64`) | **1.87.0** | 17 in `lib/` |
 | `win-x64` | `sidecar/ocr/windows-x64/tesseract.exe` | **5.5.x** (inferred from the shipped `tesseract55.dll`) | **1.87.0** (from the shipped `leptonica-1.87.0.dll` filename) | 30 DLLs alongside the exe |
 
 **Tesseract itself: Apache-2.0.** **Leptonica: BSD-2-Clause.** Both **UNVERIFIED** against a licence
@@ -471,71 +528,95 @@ tesseract 5.5.1
 here.** The per-RID closures are not the same libraries at the same versions, and a licence statement
 made about one is not a statement about another.
 
+**The two Linux RIDs are now captured.** Both print the same inventory, **VERIFIED** by running the
+shipped binary from a relocated copy with an empty environment inside a pristine `ubuntu:24.04`
+container of the matching platform on 2026-09-24. Note the absence of the `Found libarchive` and
+`Found libcurl` lines that the `osx-arm64` inventory above carries — tesseract prints those only when
+it is linked against them, so their absence is itself evidence that §2.1's two `DISABLE_*` switches
+took effect:
+
+```
+tesseract 5.5.3
+ leptonica-1.87.0
+  libgif 5.2.2 : libjpeg 8d (libjpeg-turbo 2.1.5) : libpng 1.6.43 : libtiff 4.7.2 : zlib 1.3 :
+  libwebp 1.3.2 : libopenjp2 2.5.0
+ Found AVX2 / Found AVX / Found FMA / Found SSE4.1        (linux-x64)
+ Found NEON                                               (linux-arm64)
+```
+
+**Upstream source provenance for the two Linux RIDs.** Both were built from these exact tarballs by
+`tools/build-tesseract-linux-docker.py`. The SHA-256s are pinned in
+`tools/tesseract-linux.Dockerfile` and re-checked with `sha256sum -c` on every build, so a build that
+fetches anything else fails rather than shipping. **VERIFIED** — computed 2026-09-24 from the
+downloaded tarballs:
+
+| Component | Version | Tarball | SHA-256 |
+|---|---|---|---|
+| libtiff | 4.7.2 | `https://download.osgeo.org/libtiff/tiff-4.7.2.tar.gz` | `672bd7d10aee4606171afb864f3570b83340f6a33e2c186dc0512f7145ffdf6a` |
+| Leptonica | 1.87.0 | `https://github.com/DanBloomberg/leptonica/releases/download/1.87.0/leptonica-1.87.0.tar.gz` | `c73363397f96eb1295602bf44d708a994ad42046c791bf03ea0505d829bdb6a7` |
+| Tesseract | 5.5.3 | `https://github.com/tesseract-ocr/tesseract/archive/refs/tags/5.5.3.tar.gz` | `9218e62793116d42a9f6d14cd9348518b27f382096eea3d0f2d1a24616bb5884` |
+
+Every other library in the two Linux closures is an unmodified Ubuntu 24.04 binary package, which is
+why the base image is pinned to `ubuntu:24.04` — it holds the glibc and ABI the superseded closure was
+built against.
+
 ### 5.2 The OCR shared-library closures, file by file
 
 Licences below are the licences of the named upstream projects. **Every one of these is UNVERIFIED
-against a licence file, because no licence texts ship with any of these binaries** — the single
-exception is `libjbig.so.0`, whose GPL notice is compiled into the binary and was read from it.
-Where a library has a dual or exception-bearing licence, that is stated, because it changes the
-obligation.
+against a licence file, because no licence texts ship with any of these binaries.** Where a library has
+a dual or exception-bearing licence, that is stated, because it changes the obligation. The one licence
+ever read from a shipped artefact here was `libjbig.so.0`'s GPL notice, compiled into the binary; that
+binary no longer ships on either Linux RID (§2.1), and the notice is quoted there from the superseded
+copy retained under `sidecar/.backup-ocr-linux-copyleft-2026-09-24/`.
 
-**`sidecar/ocr/linux-x64/lib/` — 53 files**
+**`sidecar/ocr/linux-x64/lib/` and `sidecar/ocr/linux-arm64/lib/` — 17 files each, and the same 17.**
+Rebuilt from source 2026-09-24 (§2.1, §5.1). File lists **VERIFIED** — enumerated from the installed
+trees and re-listed inside a pristine `ubuntu:24.04` container of each platform.
 
 | File | Upstream project | Licence (upstream) | Class |
 |---|---|---|---|
-| `libtesseract.so.5` | Tesseract | Apache-2.0 | permissive |
-| `liblept.so.5` | Leptonica | BSD-2-Clause | permissive |
-| `libtiff.so.6` | libtiff | libtiff (BSD-like) | permissive |
-| `libjpeg.so.8` | libjpeg-turbo | IJG / BSD-3-Clause / zlib | permissive |
-| `libpng16.so.16` | libpng | PNG Reference Library License v2 | permissive |
-| `libwebp.so.7`, `libwebpmux.so.3`, `libsharpyuv.so.0` | libwebp | BSD-3-Clause | permissive |
-| `libgif.so.7` | giflib | MIT | permissive |
-| `libopenjp2.so.7` | OpenJPEG | BSD-2-Clause | permissive |
-| `libLerc.so.4` | LERC (Esri) | Apache-2.0 | permissive |
-| `libdeflate.so.0` | libdeflate | MIT | permissive |
-| `libz.so.1` | zlib | zlib | permissive |
-| `libzstd.so.1` | Zstandard | BSD-3-Clause / GPL-2.0 dual | permissive (elect BSD) |
-| `liblz4.so.1` | LZ4 | BSD-2-Clause (library) | permissive |
-| `liblzma.so.5` | xz-utils liblzma | 0BSD / public domain | permissive |
-| `libbz2.so.1.0` | bzip2 | bzip2 (BSD-like) | permissive |
-| `libbrotlicommon.so.1`, `libbrotlidec.so.1` | Brotli | MIT | permissive |
-| `libarchive.so.13` | libarchive | BSD-2-Clause | permissive |
-| `libxml2.so.2` | libxml2 | MIT | permissive |
-| `libicuuc.so.74`, `libicudata.so.74` | ICU | Unicode License (ICU) | permissive |
-| `libexpat` *(linked in, not shipped separately on this RID)* | Expat | MIT | permissive |
-| `libcrypto.so.3`, `libssl.so.3` | OpenSSL 3.x | **Apache-2.0** | permissive |
-| `libcurl.so.4` | curl | curl (MIT-like) | permissive |
-| `libnghttp2.so.14` | nghttp2 | MIT | permissive |
-| `libpsl.so.5` | libpsl | MIT | permissive |
-| `libssh.so.4` | libssh | **LGPL-2.1** | **weak copyleft** |
-| `libkrb5.so.3`, `libk5crypto.so.3`, `libkrb5support.so.0`, `libgssapi_krb5.so.2`, `libcom_err.so.2` | MIT Kerberos 5 | MIT | permissive |
-| `libkeyutils.so.1` | keyutils | **LGPL-2.1** | **weak copyleft** |
-| `liblber.so.2`, `libldap.so.2` | OpenLDAP | OpenLDAP Public License (BSD-like) | permissive |
-| `libsasl2.so.2` | Cyrus SASL | BSD-like (CMU) | permissive |
-| `librtmp.so.1` | RTMPDump librtmp | **LGPL-2.1** | **weak copyleft** |
-| `libgnutls.so.30` | GnuTLS | **LGPL-2.1-or-later** | **weak copyleft** |
-| `libnettle.so.8`, `libhogweed.so.6` | Nettle | **LGPL-3.0-or-later / GPL-2.0-or-later dual** | **copyleft** |
-| `libgmp.so.10` | GMP | **LGPL-3.0-or-later / GPL-2.0-or-later dual** | **copyleft** |
-| `libtasn1.so.6` | libtasn1 | **LGPL-2.1-or-later** | **weak copyleft** |
-| `libidn2.so.0` | libidn2 | **LGPL-3.0-or-later / GPL-2.0-or-later** | **copyleft** |
-| `libunistring.so.5` | libunistring | **LGPL-3.0-or-later / GPL-2.0-or-later dual** | **copyleft** |
-| `libp11-kit.so.0` | p11-kit | BSD-3-Clause | permissive |
-| `libffi.so.8` | libffi | MIT | permissive |
-| `libacl.so.1` | acl | **LGPL-2.1-or-later** | **weak copyleft** |
-| **`libjbig.so.0`** | **JBIG-KIT 2.1, © 1995–2014 Markus Kuhn** | **GPL** — **VERIFIED from the shipped binary** | **STRONG COPYLEFT — see §2.1** |
-| `libstdc++.so.6`, `libgcc_s.so.1`, `libgomp.so.1` | GCC runtime | **GPL-3.0 WITH GCC Runtime Library Exception** | copyleft with exception permitting proprietary use |
+| `libtesseract.so.5.5` | Tesseract 5.5.3 | Apache-2.0 | permissive |
+| `libleptonica.so.6` | Leptonica 1.87.0 | BSD-2-Clause | permissive |
+| `libtiff.so.6` | libtiff 4.7.2, built `--disable-jbig` | libtiff (BSD-like) | permissive |
+| `libjpeg.so.8` | libjpeg-turbo 2.1.5 (Ubuntu 24.04) | IJG / BSD-3-Clause / zlib | permissive |
+| `libpng16.so.16` | libpng 1.6.43 (Ubuntu 24.04) | PNG Reference Library License v2 | permissive |
+| `libwebp.so.7`, `libwebpmux.so.3`, `libsharpyuv.so.0` | libwebp 1.3.2 (Ubuntu 24.04) | BSD-3-Clause | permissive |
+| `libgif.so.7` | giflib 5.2.2 (Ubuntu 24.04) | MIT | permissive |
+| `libopenjp2.so.7` | OpenJPEG 2.5.0 (Ubuntu 24.04) | BSD-2-Clause | permissive |
+| `libLerc.so.4` | LERC (Esri) (Ubuntu 24.04) | Apache-2.0 | permissive |
+| `libdeflate.so.0` | libdeflate (Ubuntu 24.04) | MIT | permissive |
+| `libz.so.1` | zlib 1.3 (Ubuntu 24.04) | zlib | permissive |
+| `libzstd.so.1` | Zstandard (Ubuntu 24.04) | BSD-3-Clause / GPL-2.0 dual | permissive (elect BSD) |
+| `liblzma.so.5` | xz-utils liblzma (Ubuntu 24.04) | 0BSD / public domain | permissive |
+| `libstdc++.so.6`, `libgcc_s.so.1` | GCC runtime (Ubuntu 24.04) | **GPL-3.0 WITH GCC Runtime Library Exception** | copyleft with exception permitting proprietary use |
 
-**`sidecar/ocr/linux-arm64/lib/` — 52 files.** The same set, with these differences: it additionally
-ships `libssh2.so.1` (libssh2, **BSD-3-Clause**) and `libxxhash.so.0` (xxHash, **BSD-2-Clause**), ships
-`libxml2.so.16` rather than `.so.2`, ships `libleptonica.so.6` rather than `liblept.so.5`, and does
-**not** ship ICU. **`libjbig.so.0` (GPL) is present here too — VERIFIED from the binary.**
+**No GPL and no LGPL library remains on either Linux RID** beyond the two GCC runtime files, whose
+Runtime Library Exception expressly permits this use. The versions in the "Upstream project" column for
+the three rebuilt libraries are the pinned tarballs in §5.1; for the Ubuntu-provided leaves they are
+the versions tesseract's own `--version` inventory prints (§5.1), **VERIFIED** by running the shipped
+binary. **Licence texts still do not ship** — §9 item 18, which this work shrinks from 53 libraries to
+17 but does not close.
+
+**Removed by the 2026-09-24 rebuild** and no longer distributed (§2.1). **Common to both RIDs, 34
+files:** `libacl.so.1`, `libarchive.so.13`, `libbrotlicommon.so.1`, `libbrotlidec.so.1`,
+`libbz2.so.1.0`, `libcom_err.so.2`, `libcrypto.so.3`, `libcurl.so.4`, `libffi.so.8`, `libgmp.so.10`,
+`libgnutls.so.30`, `libgomp.so.1`, `libgssapi_krb5.so.2`, `libhogweed.so.6`, `libidn2.so.0`,
+**`libjbig.so.0`**, `libk5crypto.so.3`, `libkeyutils.so.1`, `libkrb5.so.3`, `libkrb5support.so.0`,
+`liblber.so.2`, `libldap.so.2`, `liblz4.so.1`, `libnettle.so.8`, `libnghttp2.so.14`, `libp11-kit.so.0`,
+`libpsl.so.5`, `librtmp.so.1`, `libsasl2.so.2`, `libssl.so.3`, `libtasn1.so.6`, `libtesseract.so.5`,
+`libunistring.so.5`, and libxml2 (`.so.2` on x64, `.so.16` on arm64). **linux-x64 only, 4 more:**
+`libicudata.so.74`, `libicuuc.so.74`, `liblept.so.5`, `libssh.so.4` — 38 removed, 2 added, 53 → 17.
+**linux-arm64 only, 2 more:** `libssh2.so.1`, `libxxhash.so.0` — 36 removed, 1 added, 52 → 17.
+
+The additions are the from-source replacements: `libleptonica.so.6` (which also supersedes x64's
+`liblept.so.5`) and `libtesseract.so.5.5`, the SONAME tesseract 5.5.3 declares.
 
 **`sidecar/ocr/macos-arm64/lib/` — 15 files.** `libtesseract.5`, `libleptonica.6`, `libtiff.6`,
 `libjpeg.8`, `libpng16.16`, `libwebp.7`, `libwebpmux.3`, `libsharpyuv.0`, `libgif`, `libopenjp2.7`,
 `libarchive.13`, `liblz4.1`, `liblzma.5`, `libzstd.1`, `libb2.1` (BLAKE2, CC0-1.0 / Apache-2.0 /
 OpenSSL, **UNVERIFIED**). All permissive. **No GPL or LGPL component on this RID** — note in particular
-that **no `libjbig` is present**, which is direct evidence that §2.1's option (a) is achievable, since
-this RID already performs OCR without it.
+that **no `libjbig` is present**. That was the evidence §2.1's option (a) was achievable — this RID
+already performed OCR without it — and as of 2026-09-24 both Linux RIDs do the same.
 
 **`sidecar/ocr/macos-x64/lib/` — 36 files.** The macOS arm64 set plus: `libLerc.4`, `libbz2`,
 `libc++.1` (LLVM libc++, **Apache-2.0 WITH LLVM-exception**), `libcom_err.3.0`, `libcrypto.3`,
@@ -657,14 +738,15 @@ Each row states exactly what must be done and by whom, and what artefact closes 
 | 10 | **.NET 8 runtime pack licence and notices** (§3) | The licence and `THIRD-PARTY-NOTICES.TXT` of the runtime pack the publish actually embeds | Read `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` from the `Microsoft.NETCore.App.Runtime.<rid>` pack for the exact SDK used, and copy both into the bundle |
 | 11 | **`K4os.Compression.LZ4` 1.3.8** (§4.1) | Package declares only a URL, no SPDX expression | Read the repository `LICENSE` at the 1.3.8 tag and record the result |
 | 12 | **`RtfPipe` 2.0.7677.4303** (§4.2) | Package declares **no** licence information of any kind | Read the upstream repository's LICENSE at the matching version. If none can be established, replace or remove the dependency — it is reached only through MsgReader's RTF handling |
-| 13 | **Tesseract / Leptonica licence texts** (§5.1) | No licence file ships with any of the five tesseract builds | Obtain `LICENSE` from the tesseract and leptonica releases matching each shipped build and place them in the bundle |
-| 14 | **Tesseract version on four of five RIDs** (§5.1) | Only `osx-arm64` was executed | Run `tesseract --version` from the packaged folder on each target OS and paste the full output into §5.1 |
+| 13 | **Tesseract / Leptonica licence texts** (§5.1) | No licence file ships with any of the five tesseract builds | Obtain `LICENSE` from the tesseract and leptonica releases matching each shipped build and place them in the bundle. **Partly easier since 2026-09-24**: the two Linux RIDs are now built from pinned tarballs whose exact versions and SHA-256s are recorded in §5.1, so the matching licence files are unambiguous |
+| 14 | **Tesseract version on two of five RIDs** (§5.1) | `osx-arm64`, `linux-x64` and `linux-arm64` have been executed; `osx-x64` and `win-x64` have not | Run `tesseract --version` from the packaged folder on each remaining target OS and paste the full output into §5.1 |
 | 15 | **YARA-X version on four of five builds** (§5.3) | Only `yara-macOS-arm64` was executed | Run `--version` on each platform and record it. Binaries provisioned months apart should not be assumed identical |
 | 16 | **YARA-X licence text** (§5.3) | No licence file ships with the binaries | Obtain the BSD-3-Clause `LICENSE` from the yara-x 1.19.0 release |
 | 17 | **AVML licence text** (§2.7) | No MIT notice ships with the two AVML binaries | Obtain `LICENSE` from the AVML v0.20.0 release |
-| 18 | **Every library in §5.2** | No licence texts ship with any OCR shared library. The licences named there are upstream-project licences, not licences read from the shipped artefacts | Provision each closure together with its licence files — the Debian/Homebrew copyright files for the exact package versions used are the practical source — and place them in the bundle. **Or** reduce the closure per §2.1 so that far fewer are needed |
+| 18 | **Every library in §5.2** | No licence texts ship with any OCR shared library. The licences named there are upstream-project licences, not licences read from the shipped artefacts | Provision each closure together with its licence files — the Debian/Homebrew copyright files for the exact package versions used are the practical source — and place them in the bundle. **Substantially reduced 2026-09-24**: the §2.1 rebuild cut the two Linux closures from 53 and 52 libraries to 17, so this item now covers 17 permissive licences per Linux RID instead of a mixed-copyleft set. It is **not closed** — the texts still do not ship |
 | 19 | **`native/winram/` third-party content** (§2.7) | Whether the first-party driver and loader incorporate any third-party code (sample driver code, headers, an embedded crypto routine) | Review `native/winram/driver/`, `loader/` and `include/` for third-party origin and record anything found here |
 | 20 | **`libb2` on macOS arm64** (§5.2) | BLAKE2 is variously CC0-1.0, OpenSSL and Apache-2.0 licensed | Determine which applies to the shipped build |
+| 21 | **JBIG-KIT removal is a disclosed capability ceiling** (§2.1) | Nothing about the licence position; this records a product ceiling that must reach the operator-facing docs, not only this file | Add "JBIG-encoded TIFF is not decodable by the Linux OCR sidecar" to the OCR module's disclosed ceilings in `docs/FEATURES-LAB-MODE.md`, so the ceiling is stated where an investigator reads it |
 
 ---
 
@@ -683,9 +765,9 @@ licenses/
   BSD-3-Clause.txt
   MPL-1.1.txt
   MPL-2.0.txt
-  GPL-2.0.txt                   only if §2.1(a) is not taken
-  LGPL-2.1.txt                  only if §2.1(a) is not taken
-  LGPL-3.0.txt                  only if §2.1(a) is not taken
+  GPL-2.0.txt                   no longer needed for Linux (§2.1 closed); still required if §9
+  LGPL-2.1.txt                  item 2 confirms liblzo2 on macOS x64 is the GPL build
+  LGPL-3.0.txt
   GCC-Runtime-Library-Exception.txt
   OFL-1.1.txt
   CC-BY-SA-4.0.txt
@@ -699,7 +781,7 @@ licenses/
   dotnet/THIRD-PARTY-NOTICES.TXT
   skiasharp/THIRD-PARTY-NOTICES.txt
   harfbuzzsharp/THIRD-PARTY-NOTICES.txt
-  WRITTEN-SOURCE-OFFER.txt      only if §2.1(a) is not taken
+  WRITTEN-SOURCE-OFFER.txt      only if §9 item 2 forces it; §2.1 no longer does
 ```
 
 **The MIT and BSD licences require the *copyright notice* as well as the permission text.** A single
@@ -723,7 +805,6 @@ Copyright (c) 2019-2021 Jukka Kurkela                               (chartjs-cha
 Copyright (c) 2018-2024 Jukka Kurkela                               (@kurkle/color)
 Copyright (c) Tailwind Labs Inc.                                    (Tailwind CSS)
 Copyright (c) IBM Corp.                                             (IBM Plex Sans / Mono)
-Copyright (c) 1995-2014 Markus Kuhn                                 (JBIG-KIT — GPL, see §2.1)
 Copyright (c) Nissl LLC                                             (NPOI — Apache-2.0)
 Copyright © Six Labors                                              (ImageSharp, SixLabors.Fonts —
                                                                      Apache-2.0)
@@ -759,3 +840,8 @@ bundle; summarising them does not satisfy the licences they carry forward.
 `src/report-template/package-lock.json`, and the binaries and data files present under `sidecar/` on
 2026-09-23. Assertions marked VERIFIED were read from a primary artefact; assertions marked UNVERIFIED
 were not, and are listed in §9.*
+
+*Amended 2026-09-24: §2.1 closed and its dependency-graph claim corrected, §5.1 extended with the two
+Linux RIDs' version inventory and upstream tarball SHA-256s, §5.2's Linux tables rewritten, and §9
+items 13, 14 and 18 updated with item 21 added. The Linux OCR closures were rebuilt from source and
+re-enumerated on that date; every other section is unchanged from the 2026-09-23 inspection.*

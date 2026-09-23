@@ -50,17 +50,21 @@ dev hashes today and its own comment names the hole — a locally regenerated de
 *mechanism* first, failing closed with empty pins; the production hashes do not exist until step 2 of
 the ceremony, which is where they get filled in. `ReleaseAnchorGuardPinTests` must stay green.
 
-## Two blockers found in the licence audit — neither is fixed
+## Two blockers found in the licence audit — both now closed
 
 `THIRD-PARTY-NOTICES.md` (committed `347865b`) is a full third-party audit. Two blockers plus 20
 unverified items, each with the action that closes it.
 
-**1. GPL code ships in the Linux OCR sidecar.** `libjbig.so.0` is JBIG-KIT 2.1 under the full GPL,
-verified by reading the string out of the shipped binary. ForenSight's own source is unaffected
-(tesseract is a separate process), but distributing a GPL binary requires source or a three-year
-written offer plus licence texts, and neither ships. **Recommended fix: delete the dependency** —
-rebuild `libtiff` with `--disable-jbig`, which also drops the entire `libcurl` branch that OCR of a
-local file never uses.
+**1. ~~GPL code ships in the Linux OCR sidecar.~~ CLOSED 2026-09-24 — see `THIRD-PARTY-NOTICES.md`
+§2.1.** `libjbig.so.0` was JBIG-KIT 2.1 under the full GPL. Both Linux closures are now rebuilt from
+pinned upstream source by `tools/build-tesseract-linux-docker.py`, 53 and 52 libraries down to 17
+each, with no GPL and no LGPL library left in either.
+
+**The fix recommended here was wrong and must not be repeated.** `--disable-jbig` does **not** "drop
+the entire `libcurl` branch": `libtesseract` links `libcurl` **and** `libarchive` directly, verified
+from the superseded binaries' `DT_NEEDED`, and `libarchive` does not link `libcurl` at all. Disabling
+JBIG alone would have removed exactly one file and left every LGPL library in place. Three switches
+were needed — libtiff `--disable-jbig`, tesseract `-DDISABLE_CURL=ON` and `-DDISABLE_ARCHIVE=ON`.
 
 **2. ~~`UglyToad.PdfPig 1.7.0-custom-5` cannot be restored on any other machine.~~ CORRECTED AND
 CLOSED 2026-09-24 — see `THIRD-PARTY-NOTICES.md` §2.2.** The restore claim was wrong: the package IS
