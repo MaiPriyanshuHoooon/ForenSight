@@ -1,7 +1,12 @@
-# 17. The trust-anchor ceremony (L4) — DRAFT, not yet executed
+# 17. The trust-anchor ceremony (L4)
 
-**Status: draft for review. Nothing here has been run.** When it is run, it is run **once**, and most
-of it cannot be undone.
+**Status: decided, not yet executed.** The three open questions were answered by the operator on
+2026-09-23 and are recorded in §17.8. When this is run, it is run **once**, and most of it cannot be
+undone.
+
+> **⚠ There is engineering work that must land BEFORE the ceremony — see §17.0.** Two of the three
+> decisions are code changes, not station procedure, and doing them afterwards means re-issuing every
+> licence.
 
 **Who this is for:** you, on the offline signing station, on the day ForenSight stops being a dev
 build and becomes a product. Everything here happens at HQ on an air-gapped machine.
@@ -15,6 +20,45 @@ repository — with production anchors only you hold. Until this is done:
 
 Day-to-day issuance is `docs/manual/16-signing-station.md`. This document is the one-time ceremony
 that must happen before any of it is real.
+
+---
+
+## 17.0 Prerequisite code changes — do these first
+
+Two decisions are implemented in the repository, not on the station. Both must be committed, built
+and green **before** step 1, because the ceremony generates key material whose shape they determine.
+
+**(a) Split the licence key from the release key (D1 — decided: SPLIT).**
+
+| Key | Signs | Used |
+|---|---|---|
+| **Licence key** | licence files, entitlement sealing | every time a customer buys or renews |
+| **Release key** | update-bundle manifests, the acquirer manifest | a handful of times a year |
+
+The split is about **exposure through use**, and about the two keys failing differently. A leaked
+licence key costs revenue — people run unpaid copies. A leaked **release key** lets an attacker ship
+a malicious ForenSight update to law-enforcement agencies, which is a supply-chain attack on your
+customers, not a commercial problem. Those two must never share a fate, and the dangerous one should
+be the one that almost never comes out of the safe.
+
+The acquirer manifest moves to the **release** key: it is a vendor-artifact integrity claim of the
+same shape as a bundle, and it gates loading a kernel driver onto a target machine.
+
+Work required: `keygen` emits two keypairs; a second public artefact (`release-pubkey.bin`) is
+embedded; `LicenseService.VerifyReleaseSignature` reads the release anchor instead of the licence
+anchor; `AcquirerManifest` verification follows it.
+
+**(b) Convert the release guard to an allowlist (decided: YES).**
+
+`Directory.Build.targets` today is a denylist of four known-bad dev hashes, and its own comment names
+the hole: a locally regenerated dev key sails straight through. Convert it to require an exact match
+against the production anchor hashes, keeping the dev denylist entries as well — they cost nothing.
+Update `ReleaseAnchorGuardPinTests`, which is the only thing standing between you and a guard that
+silently approves anything.
+
+This cannot be done before the ceremony *fully* — the production hashes do not exist until step 2 —
+so land the allowlist **mechanism** first with the pins empty and failing closed, then fill the pins
+in step 5.
 
 ---
 
@@ -37,10 +81,7 @@ backup targets, and an hour where nobody needs a build.
 
 1. **The station is air-gapped and stays that way.** No wifi, no ethernet, no pairing. It exists to
    hold one file.
-2. **You have decided D1** — whether bundle signing gets its own key, separate from the licence key
-   (`docs/PLAN-SHIP-UPDATES-LICENSING-PUBLISHING.md`, decisions table). Decide **before** the
-   ceremony: splitting afterwards means re-issuing every licence, which is the thing this document
-   exists to make you do only once. Cost of splitting now: one extra embedded public key.
+2. **§17.0 is committed, built and green.**
 3. **The working tree is clean and the suite is green.** You are about to change what "valid" means;
    start from a known state.
 4. **You accept that the dev licences die.** Your own machines and the test stick will need re-issuing
@@ -84,14 +125,20 @@ work for a command run once. What makes these anchors production is **where the 
 not what the command is called. *(If that naming bothers you, rename it before the ceremony, not
 after — a rename afterwards touches a file whose hash is pinned.)*
 
-It produces four files:
+After §17.0(a) this produces **two** keypairs, not one:
 
 | File | Contains | Safe to commit? |
 |---|---|---|
-| `dev-provisioning.json` | **The Ed25519 private seed and the content key** | ☠️ **NEVER.** This is the crown jewel. |
-| `license-pubkey.bin` | The public key | ✅ yes — embedded in the binary |
+| `production-provisioning.json` | **Both Ed25519 private seeds and the content key** | ☠️ **NEVER.** This is the crown jewel. |
+| `license-pubkey.bin` | Licence public key | ✅ yes — embedded |
+| `release-pubkey.bin` | Release public key | ✅ yes — embedded |
 | `entitlements.bin` | Sealed tier→module table | ✅ yes |
-| `forensight-acquirers.manifest` + `.sig` | Pinned acquirer hashes, signed | ✅ yes |
+| `forensight-acquirers.manifest` + `.sig` | Pinned acquirer hashes, signed with the RELEASE key | ✅ yes |
+
+**Consider generating the two keypairs in separate runs and storing the release seed apart from the
+licence seed.** The whole point of the split (§17.0a) is that they fail differently; keeping both in
+one file recreates the single point of failure you just paid to remove. One file is acceptable if
+both live in the same safe anyway — decide deliberately rather than by default.
 
 **Rename `dev-provisioning.json` to something that cannot be confused with the committed test
 fixture** — `production-provisioning.json`. There is a file of the same name under
@@ -100,44 +147,60 @@ consequences, is an accident waiting to happen.
 
 ### Step 3 — back up the private seed, before you do anything else
 
-Two encrypted copies, two physical locations, neither networked. Verify each restores *before*
-continuing. A backup you have not restored from is a belief, not a backup.
+**Decided scheme: one encrypted USB + one paper copy, two buildings** (§17.8 Q3, option B).
+
+The seed is 32 bytes. You are not protecting gigabytes — you are protecting something that fits on an
+index card, which is why paper is a serious option rather than a joke.
+
+| Copy | Medium | Where |
+|---|---|---|
+| 1 | Encrypted USB — `age` or `gpg`, long passphrase | Home safe |
+| 2 | **Paper**: base64 seed + a QR of the same bytes + its SHA-256 + the fingerprint salt | Sealed tamper-evident envelope, second building (bank locker or a relative's safe) |
+
+**Why not two USB sticks.** Two sticks bought together, written the same day, stored the same way,
+fail the same way — unpowered flash loses charge over years. Paper and flash share no failure mode:
+no controller, no charge decay, no filesystem. The QR removes transcription error; the SHA-256 tells
+you whether a transcription worked before you rely on it.
+
+**The passphrase is memorised and also written somewhere that is NOT with either copy.** A passphrase
+stored beside the ciphertext is decoration.
+
+**Include the salt on the paper copy** even though it is committed in the repository. If you ever
+lose the repo and the key together, the salt is what makes previously issued fingerprints
+reproducible.
+
+**Restore-test both before continuing**, and put an annual re-verification in your calendar. Media
+rot is silent; you would otherwise discover it on the day a customer needs a renewal.
 
 ### Step 4 — install the public anchors
 
-Copy the three public artefacts into `src/ForenSight.Modules/Resources/`, replacing the dev ones:
+Copy the public artefacts into `src/ForenSight.Modules/Resources/`, replacing the dev ones:
 
 ```
 license-pubkey.bin
+release-pubkey.bin                  <- new, from the D1 split
 entitlements.bin
 forensight-acquirers.manifest
 forensight-acquirers.manifest.sig
 ```
 
-### Step 5 — deal with the release guard
+### Step 5 — fill in the allowlist pins
 
-This is the step most likely to go wrong, and the one worth changing while you are here.
+The allowlist **mechanism** landed in §17.0(b); this is where its pins get their values, because the
+production hashes did not exist until step 2.
 
-`Directory.Build.targets` holds a **denylist**: four `DevSha256` pins, and the guard errors if a file
-on disk still hashes to one of them. After step 4 the hashes differ, so the guard falls silent and
-`publish -c Release` works.
+Compute the SHA-256 of each artefact installed in step 4 and pin it in `Directory.Build.targets`, so
+`publish -c Release` fails unless the embedded anchor matches *exactly*. Keep the four dev denylist
+entries as well — they cost nothing and they keep saying no to the one key whose private half is
+public.
 
-**But the guard's own comment already names its blind spot:**
+Then make `ReleaseAnchorGuardPinTests` green. It exists to catch pin drift, and it is the only thing
+standing between you and a guard that silently approves anything.
 
-> it cannot catch a LOCALLY regenerated dev key swapped into Resources. Turn the pins into a required
-> `$(ForenSightReleaseAnchorSha256)` allowlist if that ever becomes a real workflow.
-
-**This ceremony is exactly when that becomes worth doing.** Before today there was no fixed correct
-hash to allow. From today there is. A denylist asks "is this one of the four bad anchors I know
-about?" — an allowlist asks "is this *the* anchor?", which is the question that actually matters, and
-it closes the hole permanently.
-
-**Recommendation: convert the guard to an allowlist as part of this ceremony.** Pin the SHA-256 of
-each production artefact and have `publish -c Release` fail unless the embedded anchor matches
-exactly. Keep the dev denylist entries too — belt and braces, and they cost nothing.
-
-Then update `ReleaseAnchorGuardPinTests`, which exists to catch pin drift. It must be green before
-you publish; it is the only thing standing between you and a guard that silently approves anything.
+**Why this replaced a denylist.** The old guard asked "is this one of the four bad anchors I know
+about?" — which a freshly generated dev key answers "no" to, and sails through. The allowlist asks
+"is this *the* anchor?", which is the question that actually matters. Before today there was no fixed
+correct hash to allow; from today there is.
 
 ### Step 6 — rebuild and confront the test suite
 
@@ -218,11 +281,19 @@ needs the binary run from the stick, not from the build tree.
 
 ---
 
-## 17.8 Open questions for the operator
+## 17.8 Decisions taken (operator, 2026-09-23)
 
-1. **D1 — split the bundle-signing key from the licence key?** Decide before step 2. Cheap now; it
-   means re-issuing everything later.
-2. **Convert the guard to an allowlist?** §17.5 recommends yes, as part of this ceremony.
-3. **Rename `keygen-dev`?** Cosmetic, and if done, do it before the ceremony.
-4. **Where do the two encrypted backups physically live?** Write the answer down before step 3, not
-   during it.
+| # | Question | Decision |
+|---|---|---|
+| D1 | Split the bundle-signing key from the licence key? | **YES — split.** Implemented in §17.0(a). Rationale: exposure through use, and the two keys fail differently. A leaked licence key costs revenue; a leaked release key ships malware to law-enforcement agencies. |
+| Q2 | Convert the release guard from a denylist to an allowlist? | **YES.** Mechanism in §17.0(b), pins filled in step 5. |
+| Q3 | Where do the backups live? | **Option B — one encrypted USB + one paper copy, two buildings.** Detail in step 3. Chosen over two USB sticks because identical flash media share a failure mode; paper and flash do not. |
+
+Two related decisions recorded elsewhere, for completeness:
+
+- **P4 (code signing) stays deferred** until the demo is accepted. Apple Developer Program and a
+  Windows EV certificate are bought then, not now.
+- **L0 (verifying `SerialReaderLinux` on real x86-64 hardware) is deferred** and will be done by the
+  operator after publishing. **Consequence, stated once: do not issue a Linux licence to a customer
+  until that verification happens.** The reader has never run against a real `/sys`, and the identical
+  bug shipped on both macOS and Windows. Windows and macOS licences are unaffected.
