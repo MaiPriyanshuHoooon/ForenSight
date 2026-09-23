@@ -45,6 +45,8 @@ function metadataCard(meta) {
     el("h2", { class: "text-[18px] font-semibold text-text-primary mb-3" }, "Scan metadata"),
     el("div", { class: "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-1" }, [
       metaRow("Tool version", meta.ToolVersion),
+      metaRow("Installed version", meta.InstalledVersion),
+      metaRow("Version pointer", meta.VersionPointerState),
       metaRow("Case number", meta.CaseNumber),
       metaRow("Scan start (UTC)", fmtDateTimeUtc(meta.ScanStartUtc)),
       metaRow("Scan end (UTC)", fmtDateTimeUtc(meta.ScanEndUtc)),

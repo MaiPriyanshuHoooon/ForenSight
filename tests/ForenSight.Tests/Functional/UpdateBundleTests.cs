@@ -74,6 +74,36 @@ public sealed class UpdateBundleTests
         Assert.Equal("1.1.0", File.ReadAllText(Path.Combine(medium, "current")).Trim());
     }
 
+    [Fact]
+    public void Version_pointer_state_names_the_installed_version_and_flags_a_mismatch()
+    {
+        using var temp = new TempDirectory();
+        var medium = Medium(temp);
+
+        // Not an update-managed medium: honest absence, never a blank or an invented version.
+        Assert.Null(ToolMedium.CurrentVersion(medium));
+        Assert.Equal("Not an update-managed medium", ToolMedium.VersionPointerState("0.9.0", null));
+
+        Assert.Equal(0, Run("update", "apply", BuildBundle(temp.Path, "1.0.0", "0.0.0"), "--medium", medium));
+        Assert.Equal("1.0.0", ToolMedium.CurrentVersion(medium));
+        Assert.Equal("Matches the running build", ToolMedium.VersionPointerState("1.0.0", "1.0.0"));
+
+        Assert.Equal(0, Run("update", "apply", BuildBundle(temp.Path, "1.1.0", "0.0.0"), "--medium", medium));
+        var state = ToolMedium.VersionPointerState("1.0.0", ToolMedium.CurrentVersion(medium));
+        Assert.Contains("MISMATCH", state, StringComparison.Ordinal);
+        Assert.Contains("1.1.0", state, StringComparison.Ordinal);
+        Assert.Contains("1.0.0", state, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_pointer_naming_a_path_is_not_trusted_as_a_version()
+    {
+        using var temp = new TempDirectory();
+        var medium = Directory.CreateDirectory(Medium(temp)).FullName;
+        File.WriteAllText(Path.Combine(medium, ToolMedium.PointerFileName), "../elsewhere\n");
+        Assert.Null(ToolMedium.CurrentVersion(medium));
+    }
+
     private static string Medium(TempDirectory temp) => Path.Combine(temp.Path, "medium");
 
     private static int Run(params string[] args)

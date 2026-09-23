@@ -78,7 +78,16 @@ public sealed record ScanMetadata(
     /// Precomputed per (module, sub-artifact) counts, filled in by ReportGenerator.WriteAsync from
     /// the facts it is actually shipping — never by a caller, so it can never describe a different
     /// fact set than the islands do.
-    List<SubArtifactStat>? SubArtifactStats = null);
+    List<SubArtifactStat>? SubArtifactStats = null,
+    /// The version the tool medium's `current` pointer names — the INSTALLED version, which is not
+    /// necessarily ToolVersion (the build that actually ran). Null when this run was not launched from
+    /// an update-managed medium, which is the ordinary case for a dev build or a hand-laid-out stick.
+    string? InstalledVersion = null,
+    /// Plain sentence relating ToolVersion to InstalledVersion — matches, mismatches, or no medium at
+    /// all. CFTT validation is per-version and Daubert turns on which build produced the report, so a
+    /// build launched directly out of a version folder while the pointer named another is a fact an
+    /// examiner must be able to see rather than reconstruct.
+    string? VersionPointerState = null);
 
 /// <summary>
 /// The boot island: everything the report shell needs before a single fact is decoded — the

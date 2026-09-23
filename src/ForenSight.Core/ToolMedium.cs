@@ -37,6 +37,40 @@ public static class ToolMedium
         return baseDirectory;
     }
 
+    /// <summary>The one-line pointer file naming which installed version is current.</summary>
+    public const string PointerFileName = "current";
+
+    /// <summary>The version the `current` pointer names, or null when this is not an update-managed medium.</summary>
+    public static string? CurrentVersion(string? root = null)
+    {
+        try
+        {
+            var path = Path.Combine(root ?? Root(), PointerFileName);
+            if (!File.Exists(path))
+                return null;
+            var value = File.ReadAllText(path).Trim();
+            return IsSafeVersionName(value) ? value : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>One plain sentence relating the build that actually ran to the pointer, for the report header (ship plan §1.1).</summary>
+    public static string VersionPointerState(string runningVersion, string? currentVersion) =>
+        currentVersion is null
+            ? "Not an update-managed medium"
+            : string.Equals(currentVersion, runningVersion, StringComparison.OrdinalIgnoreCase)
+                ? "Matches the running build"
+                : $"MISMATCH — pointer names {currentVersion}, this report was produced by {runningVersion}";
+
+    /// <summary>A pointer value is a directory name under versions/ and nothing else — never a path.</summary>
+    private static bool IsSafeVersionName(string name) =>
+        !string.IsNullOrWhiteSpace(name) && name != "." && name != ".." &&
+        name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 &&
+        name.IndexOf('/') < 0 && name.IndexOf('\\') < 0;
+
     /// <summary>The default --output root. Never inside versions/, so case data survives an update AND a rollback (§4.1a).</summary>
     public static string DefaultCasesDirectory() => Path.Combine(Root(), "cases");
 

@@ -196,6 +196,17 @@ public static class ScanRunner
         foreach (var disclosure in ToolMedium.Disclosures())
             footprint.Record(FootprintKind.Other, "update", disclosure);
 
+        // Which version is INSTALLED is a separate question from which build ran, and they can disagree.
+        var installedVersion = ToolMedium.CurrentVersion();
+        if (installedVersion is not null && !string.Equals(installedVersion, BuildInfo.ToolVersion, StringComparison.OrdinalIgnoreCase))
+            footprint.Record(FootprintKind.Other, "update",
+                $"VERSION POINTER MISMATCH: this report was produced by build {BuildInfo.ToolVersion}, but the tool " +
+                $"medium's '{ToolMedium.PointerFileName}' pointer names {installedVersion} as the installed version. " +
+                "That happens when the binary is launched directly out of its versions/<ver>/ folder instead of through " +
+                "the pointer, or when the pointer was flipped after this process started. Neither is an error and " +
+                "neither was prevented — but NIST CFTT validation is per-version, so the build named here, not the " +
+                "pointer, is the one that produced these findings.");
+
         if (!string.IsNullOrWhiteSpace(caseNumber))
         {
             // Validated on both surfaces before we get here; re-checked because ScanRunner is also
@@ -541,7 +552,9 @@ public static class ScanRunner
                 ScanTemplateId: templateId,
                 ItemsProcessed: telemetry.ItemsProcessed,
                 Hits: telemetry.Hits,
-                Settings: ScanSettings.Describe(context));
+                Settings: ScanSettings.Describe(context),
+                InstalledVersion: installedVersion,
+                VersionPointerState: ToolMedium.VersionPointerState(BuildInfo.ToolVersion, installedVersion));
 
             var allFacts = factStore.All();
 

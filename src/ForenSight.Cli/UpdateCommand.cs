@@ -20,7 +20,7 @@ namespace ForenSight.Cli;
 /// </summary>
 public static class UpdateCommand
 {
-    private const string PointerFile = "current";
+    private const string PointerFile = ToolMedium.PointerFileName;
     private const string VersionsDir = "versions";
     private const string InstalledManifest = "bundle.manifest";
     private const string InstalledSignature = "bundle.manifest.sig";
@@ -392,21 +392,7 @@ public static class UpdateCommand
             .ToList();
     }
 
-    private static string? ReadPointer(string medium)
-    {
-        var path = Path.Combine(medium, PointerFile);
-        try
-        {
-            if (!File.Exists(path))
-                return null;
-            var value = File.ReadAllText(path).Trim();
-            return IsSafeName(value) ? value : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
+    private static string? ReadPointer(string medium) => ToolMedium.CurrentVersion(medium);
 
     private static void WritePointer(string medium, string version)
     {
