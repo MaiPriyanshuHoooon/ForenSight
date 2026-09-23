@@ -904,6 +904,215 @@ issueCommand.SetAction(async (parseResult, ct) =>
     return 0;
 });
 licenseCommand.Subcommands.Add(issueCommand);
+
+// triage license request --out <file>   (CUSTOMER side, ship plan §2.2 L1)
+var requestOutOption = new Option<string>("--out")
+{
+    Description = "Path to write the licence request JSON (e.g. forensight-request.json), to email to the vendor.",
+    Required = true,
+};
+var requestCommand = new Command("request",
+    "Write a licence request for the medium THIS BINARY IS RUNNING FROM, to email to the vendor. " +
+    "Run it from the USB stick or external drive ForenSight will live on — not from a laptop's internal disk.");
+requestCommand.Options.Add(requestOutOption);
+requestCommand.SetAction(async (parseResult, ct) =>
+{
+    var footprint = new FootprintLog();
+    var outPath = parseResult.GetValue(requestOutOption)!;
+    var medium = await LicenseService.ReadMediumAsync(footprint, ct);
+
+    // The single largest support-ticket category (ship plan §2.2): the licence binds to the medium the
+    // binary is running from RIGHT NOW. Said before the file is written, in full, every time.
+    Console.WriteLine("ForenSight licence request");
+    Console.WriteLine("==========================");
+    Console.WriteLine();
+    Console.WriteLine($"  This binary is running from : {AppContext.BaseDirectory}");
+    Console.WriteLine($"  Storage medium              : {medium.Medium ?? "not reported by this device"}");
+    Console.WriteLine($"  Identified via              : {medium.Source}");
+    if (medium.Note is not null)
+        Console.WriteLine($"  Serial-read note            : {medium.Note}");
+    Console.WriteLine();
+
+    if (medium.Fingerprint is null)
+    {
+        Console.Error.WriteLine("REFUSING TO WRITE A REQUEST — this device's controller serial could not be read.");
+        Console.Error.WriteLine();
+        Console.Error.WriteLine("A licence binds to the factory serial of the storage medium the tool runs from.");
+        Console.Error.WriteLine("Without that serial there is nothing to bind to, and ForenSight will NOT invent a");
+        Console.Error.WriteLine("substitute: writing a request with another disk's serial, or with a placeholder,");
+        Console.Error.WriteLine("would mint a licence bound to the wrong device. That exact fallback shipped twice");
+        Console.Error.WriteLine("before, once on macOS and once on Windows, and is the reason this is a hard stop.");
+        Console.Error.WriteLine();
+        Console.Error.WriteLine("What to try: move ForenSight onto a different USB stick or external SSD and run this");
+        Console.Error.WriteLine("again. Some cheap flash controllers and some USB bridges do not publish a serial at");
+        Console.Error.WriteLine("all; such a device cannot be licensed. Send the note above to your vendor if unsure.");
+        return 1;
+    }
+
+    Console.WriteLine($"  Device fingerprint          : {medium.Fingerprint}");
+    Console.WriteLine();
+    Console.WriteLine("READ THIS BEFORE YOU SEND THE FILE");
+    Console.WriteLine("----------------------------------");
+    Console.WriteLine("Your licence will be locked to the storage medium named above, and to nothing else.");
+    Console.WriteLine("It is the device this program is sitting on at this moment — not the computer you are");
+    Console.WriteLine("using, not the case folder, not your account.");
+    Console.WriteLine();
+    Console.WriteLine("If the line above does NOT describe the USB stick or external drive you intend to carry");
+    Console.WriteLine("ForenSight on, STOP. Copy ForenSight onto that device, run it from there, and generate the");
+    Console.WriteLine("request again. A request made from a laptop's internal disk produces a licence that works");
+    Console.WriteLine("only on that laptop, and your stick will be refused on every machine.");
+    Console.WriteLine();
+    Console.WriteLine("The file contains no secret: a one-way fingerprint and a device model. Your drive's actual");
+    Console.WriteLine("serial number is not in it and cannot be recovered from it.");
+    Console.WriteLine();
+
+    var json = LicenseService.BuildRequestJson(
+        medium,
+        $"{System.Runtime.InteropServices.RuntimeInformation.OSDescription} " +
+        $"{System.Runtime.InteropServices.RuntimeInformation.OSArchitecture}",
+        BuildInfo.ToolVersion);
+    await File.WriteAllTextAsync(outPath, json, ct);
+    Console.WriteLine($"Request written to {Path.GetFullPath(outPath)} — email it to your vendor.");
+    return 0;
+});
+licenseCommand.Subcommands.Add(requestCommand);
+
+// triage license issue --request <file> --out <lic>   (VENDOR side, ship plan §2.2 L2/L3)
+// The production twin of issue-dev: same signing path, but the fingerprint comes from the customer's
+// request file instead of this host. The request is UNTRUSTED email input — it supplies the fingerprint
+// and a description to eyeball, and nothing else. Tier, expiry and the LE flag are these flags.
+var issueReqOption = new Option<string>("--request") { Description = "The customer's licence-request JSON from 'license request'.", Required = true };
+var issueReqOutOption = new Option<string>("--out") { Description = "Path to write the signed licence file.", Required = true };
+var issueReqBundleOption = new Option<string>("--provisioning") { Description = "The provisioning bundle holding the Ed25519 private seed. Signing-station only — this file never touches a networked machine.", Required = true };
+var issueReqLicenseeOption = new Option<string>("--licensee") { Description = "Licensee name recorded in the signed licence and the ledger.", Required = true };
+var issueReqTierOption = new Option<string>("--tier") { Description = "Feature tier (BASIC / STANDARD / FULL). Default FULL.", DefaultValueFactory = _ => "FULL" };
+var issueReqLeOption = new Option<bool>("--le-verified") { Description = "Set the LE-verified flag (unlocks the sealed LE-only module set)." };
+var issueReqDaysOption = new Option<int>("--days") { Description = "Validity in days from now. Default 365 — there is no revocation, so a long term cannot be withdrawn.", DefaultValueFactory = _ => 365 };
+var issueReqLedgerOption = new Option<string?>("--ledger") { Description = "Append-only issuance ledger CSV. Default: issuance-ledger.csv beside --out. Point it at the signing station's single ledger." };
+var issueReqYesOption = new Option<bool>("--yes") { Description = "Skip the confirmation prompt. Only for a scripted signing station — a wrong tier cannot be revoked offline." };
+var issueReqCommand = new Command("issue",
+    "VENDOR/SIGNING STATION: mint a signed licence bound to the fingerprint in a customer's request file, and record it in the issuance ledger.");
+foreach (var o in new Option[]
+         {
+             issueReqOption, issueReqOutOption, issueReqBundleOption, issueReqLicenseeOption, issueReqTierOption,
+             issueReqLeOption, issueReqDaysOption, issueReqLedgerOption, issueReqYesOption,
+         })
+    issueReqCommand.Options.Add(o);
+issueReqCommand.SetAction(async (parseResult, ct) =>
+{
+    var requestPath = parseResult.GetValue(issueReqOption)!;
+    var outPath = parseResult.GetValue(issueReqOutOption)!;
+    var tier = parseResult.GetValue(issueReqTierOption)!;
+    var days = parseResult.GetValue(issueReqDaysOption);
+    var licensee = parseResult.GetValue(issueReqLicenseeOption)!;
+    var leVerified = parseResult.GetValue(issueReqLeOption);
+
+    string requestJson;
+    try
+    {
+        requestJson = await File.ReadAllTextAsync(requestPath, ct);
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"Request file '{requestPath}' could not be read ({ex.GetType().Name}: {ex.Message}).");
+        return 1;
+    }
+
+    var (request, error) = LicenseService.ParseRequest(requestJson);
+    if (request is null)
+    {
+        Console.Error.WriteLine($"Refusing to issue — the request file is not valid: {error}");
+        Console.Error.WriteLine("Nothing was signed and nothing was written. Ask the customer to re-run " +
+                                "'license request' from the medium the tool will live on and send the file again.");
+        return 1;
+    }
+
+    // Entitlements are the vendor's decision, so the flags are validated here and the file never is.
+    if (!LicenseService.KnownTiers.Contains(tier, StringComparer.Ordinal))
+    {
+        Console.Error.WriteLine($"Unknown tier '{tier}'. Known tiers: {string.Join(", ", LicenseService.KnownTiers)}.");
+        return 1;
+    }
+    if (days is < 1 or > 3650)
+    {
+        Console.Error.WriteLine($"--days must be between 1 and 3650 (got {days}). There is no revocation: a term " +
+                                "you cannot withdraw is the only thing limiting a misused licence.");
+        return 1;
+    }
+    if (string.IsNullOrWhiteSpace(licensee))
+    {
+        Console.Error.WriteLine("--licensee must name the customer — it is what the ledger is searched by.");
+        return 1;
+    }
+
+    var expiry = DateTimeOffset.UtcNow.AddDays(days);
+    Console.WriteLine("About to sign this licence:");
+    Console.WriteLine($"  licensee              : {licensee}");
+    Console.WriteLine($"  feature tier          : {tier}");
+    Console.WriteLine($"  LE-verified           : {leVerified}");
+    Console.WriteLine($"  validity              : {days} day(s), expires {expiry:u}");
+    Console.WriteLine($"  bound fingerprint     : {request.Fingerprint}");
+    Console.WriteLine($"  medium (as CLAIMED by the request, unverified): {request.Medium}");
+    Console.WriteLine($"  customer host OS      : {request.HostOs}");
+    Console.WriteLine($"  customer tool version : {request.ToolVersion}");
+    Console.WriteLine($"  request written       : {request.RequestedUtc:u}");
+    Console.WriteLine($"  licence output        : {Path.GetFullPath(outPath)}");
+    Console.WriteLine();
+    Console.WriteLine("Check the medium description against what the customer told you they were using. There is");
+    Console.WriteLine("no revocation and no online check: once this file is emailed, a wrong tier or a wrong");
+    Console.WriteLine("expiry can only be corrected by issuing a replacement, and the wrong one keeps working");
+    Console.WriteLine("until it expires.");
+
+    if (!parseResult.GetValue(issueReqYesOption))
+    {
+        Console.Write("Type 'yes' to sign: ");
+        if (!string.Equals(Console.ReadLine()?.Trim(), "yes", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.WriteLine("Aborted — nothing signed, nothing written, no ledger row.");
+            return 1;
+        }
+    }
+
+    string licenseJson;
+    try
+    {
+        licenseJson = LicenseService.IssueForFingerprint(
+            parseResult.GetValue(issueReqBundleOption)!, request.Fingerprint, tier, leVerified, licensee, days);
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or FormatException)
+    {
+        Console.Error.WriteLine($"Signing failed — the provisioning bundle could not be used ({ex.GetType().Name}: {ex.Message}).");
+        return 1;
+    }
+
+    await File.WriteAllTextAsync(outPath, licenseJson, ct);
+
+    // Ledger after the licence exists: a row that claims an issuance that did not happen is worse than
+    // a missing row, because this CSV is the only record there is (§2.4 — no revocation, no online check).
+    var ledgerPath = parseResult.GetValue(issueReqLedgerOption) ?? LicenseService.DefaultLedgerPathFor(outPath);
+    Console.WriteLine($"Signed licence written to {Path.GetFullPath(outPath)}.");
+    try
+    {
+        LicenseService.AppendLedger(ledgerPath, licensee, tier, leVerified, request.Fingerprint,
+            request.Medium, expiry, request.ToolVersion);
+        Console.WriteLine($"Ledger row appended to {Path.GetFullPath(ledgerPath)}.");
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+    {
+        // The licence is already signed and cannot be unsigned, so this is loud rather than fatal: a
+        // licence in the field with no ledger row is the one state the ledger exists to prevent.
+        Console.Error.WriteLine($"WARNING — the licence WAS signed, but the ledger row could NOT be written " +
+                                $"to '{ledgerPath}' ({ex.GetType().Name}: {ex.Message}).");
+        Console.Error.WriteLine("RECORD THIS ISSUANCE BY HAND before you send the file. There is no revocation, " +
+                                "so the ledger is the only record that this licence exists:");
+        Console.Error.WriteLine($"  {DateTimeOffset.UtcNow:u},{licensee},{tier},{(leVerified ? "yes" : "no")}," +
+                                $"{request.Fingerprint},{request.Medium},{expiry:u},{request.ToolVersion}");
+    }
+    Console.WriteLine("Email the licence file to the customer. They drop it beside the binary on the SAME medium " +
+                      "and confirm with 'triage license status --license <file>'.");
+    return 0;
+});
+licenseCommand.Subcommands.Add(issueReqCommand);
 root.Subcommands.Add(licenseCommand);
 
 // ---- triage update --------------------------------------------------------------------

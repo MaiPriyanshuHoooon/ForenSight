@@ -9,7 +9,10 @@ namespace ForenSight.Modules.Licensing;
 /// compared in plaintext beyond hashing — only <see cref="DeviceFingerprint.Compute"/> leaves this file.</param>
 /// <param name="Source">Human-readable provenance for the footprint log (e.g. "macOS system_profiler SPNVMeDataType, bsd_name disk0").</param>
 /// <param name="Note">A disclosure note (resolution used, ceiling hit) for the report, or null.</param>
-internal sealed record SerialReadResult(string? Serial, string Source, string? Note = null)
+/// <param name="Medium">Best-effort human-readable vendor/model/size of the medium ("Samsung PSSD T7,
+/// 500.11 GB, USB"), for the vendor to sanity-check a licence request against what the customer said
+/// they were using. Never load-bearing: it is descriptive only, and a null here never blocks a read.</param>
+internal sealed record SerialReadResult(string? Serial, string Source, string? Note = null, string? Medium = null)
 {
     public bool Readable => !string.IsNullOrWhiteSpace(Serial);
     public static SerialReadResult Unreadable(string source, string note) => new(null, source, note);

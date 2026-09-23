@@ -54,7 +54,8 @@ internal static class SerialReaderLinux
                     return new SerialReadResult(serial, $"linux {candidate}",
                         $"bound to the physical medium holding the tool binary ('{toolDir}' → {disk}), never to " +
                         "another disk. One licence = one medium: a USB stick, an external SSD or an internal disk " +
-                        "all bind the same way.");
+                        "all bind the same way.",
+                        DescribeDisk(disk));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -64,6 +65,38 @@ internal static class SerialReaderLinux
         return SerialReadResult.Unreadable("linux sysfs",
             $"'{disk}' holds the tool binary but publishes no serial under /sys (controller may expose it only via " +
             "ID_SERIAL_SHORT/udevadm) — hard fail. No other disk's serial is substituted.");
+    }
+
+    /// <summary>"SanDisk Cruzer Blade, 61.5 GB, removable" from sysfs beside the serial we just read —
+    /// descriptive only, for the vendor's eyeball check on a licence request. Never load-bearing: every
+    /// read here is best-effort and a miss yields a null medium line, never a failed serial read.</summary>
+    private static string? DescribeDisk(string disk)
+    {
+        var vendor = ReadSysfs($"/sys/block/{disk}/device/vendor");
+        var model = ReadSysfs($"/sys/block/{disk}/device/model");
+        // /sys/block/<disk>/size is in 512-byte sectors regardless of the device's own logical block size.
+        var sectors = long.TryParse(ReadSysfs($"/sys/block/{disk}/size"), out var s) ? s : 0;
+        var removable = ReadSysfs($"/sys/block/{disk}/removable") == "1" ? "removable" : "fixed";
+        var name = string.Join(' ', new[] { vendor, model }.Where(x => x is not null));
+        if (name.Length == 0 && sectors == 0)
+            return null;
+        return $"{(name.Length == 0 ? "unnamed device" : name)}, " +
+               $"{ForenSight.Modules.Common.HardwareText.DescribeCapacity(sectors * 512L)}, {removable}";
+    }
+
+    private static string? ReadSysfs(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+            var v = File.ReadAllText(path).Trim();
+            return v.Length == 0 ? null : v;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Longest-prefix mount match over /proc/mounts → the device backing <paramref name="path"/>.

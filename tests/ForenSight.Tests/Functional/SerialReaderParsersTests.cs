@@ -52,11 +52,11 @@ public sealed class SerialReaderParsersTests
     [Fact]
     public void MacOs_ioreg_parse_maps_every_bsd_name_under_a_device_to_its_serial()
     {
-        var map = SerialReaderMacOs.ParseSerialsByBsdName(IoregUsbPlist);
+        var map = SerialReaderMacOs.ParseMediaByBsdName(IoregUsbPlist);
         // The whole disk, a partition, AND the APFS synthesised container all resolve to the stick.
-        Assert.Equal("S6XPNS0T722830R", map["disk5"]);
-        Assert.Equal("S6XPNS0T722830R", map["disk5s3"]);
-        Assert.Equal("S6XPNS0T722830R", map["disk6"]);
+        Assert.Equal("S6XPNS0T722830R", map["disk5"].Serial);
+        Assert.Equal("S6XPNS0T722830R", map["disk5s3"].Serial);
+        Assert.Equal("S6XPNS0T722830R", map["disk6"].Serial);
     }
 
     [Fact]
@@ -83,10 +83,10 @@ public sealed class SerialReaderParsersTests
           </dict>
         </array></plist>
         """;
-        var map = SerialReaderMacOs.ParseSerialsByBsdName(xml);
-        Assert.Equal("OUTER-HUB-0001", map["disk9"]);
-        Assert.Equal("APPLE-SSD-ABC", map["disk0"]);
-        Assert.Equal("APPLE-SSD-ABC", map["disk3"]); // inherited from the nearest ancestor with a serial
+        var map = SerialReaderMacOs.ParseMediaByBsdName(xml);
+        Assert.Equal("OUTER-HUB-0001", map["disk9"].Serial);
+        Assert.Equal("APPLE-SSD-ABC", map["disk0"].Serial);
+        Assert.Equal("APPLE-SSD-ABC", map["disk3"].Serial); // inherited from the nearest ancestor with a serial
     }
 
     [Fact]
@@ -101,13 +101,13 @@ public sealed class SerialReaderParsersTests
                 <key>BSD Name</key><string>disk5</string></dict>
         </array></plist>
         """;
-        Assert.Empty(SerialReaderMacOs.ParseSerialsByBsdName(xml));
+        Assert.Empty(SerialReaderMacOs.ParseMediaByBsdName(xml));
     }
 
     [Fact]
     public void MacOs_ioreg_parse_tolerates_garbage_without_throwing()
     {
-        Assert.Empty(SerialReaderMacOs.ParseSerialsByBsdName("not a plist at all"));
+        Assert.Empty(SerialReaderMacOs.ParseMediaByBsdName("not a plist at all"));
     }
 
     // ---- Windows ----

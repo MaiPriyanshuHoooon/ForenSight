@@ -13,4 +13,11 @@ internal static class HardwareText
     /// byte count alongside so the rounding never hides the measurement.</summary>
     public static string? DescribeMemory(long bytes) =>
         RamCapacityCheck.IsPlausible(bytes) ? $"{bytes / 1_000_000_000.0:0.##} GB ({bytes:N0} bytes)" : null;
+
+    // Storage capacity for a human-readable medium description; GB/TB in 10^9 like the label on the box.
+    public static string DescribeCapacity(long bytes) =>
+        bytes >= 1_000_000_000_000L ? $"{bytes / 1_000_000_000_000.0:0.##} TB"
+        : bytes >= 1_000_000_000L ? $"{bytes / 1_000_000_000.0:0.##} GB"
+        : bytes > 0 ? $"{bytes / 1_000_000.0:0.##} MB"
+        : "size unknown";
 }

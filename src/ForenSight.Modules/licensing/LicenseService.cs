@@ -121,6 +121,79 @@ public static class LicenseService
     public static void ResealEntitlementsDev(string bundlePath, string outDir) =>
         DevProvisioning.ResealEntitlements(DevProvisioning.LoadBundle(bundlePath), outDir);
 
+    /// <summary>What this host's tool medium is, for the customer side of the licence round trip
+    /// (ship plan §2.2 L1). <paramref name="Fingerprint"/> null ⇒ the controller serial is unreadable and
+    /// NO request may be written: substituting another disk's serial is the defect that shipped twice
+    /// (§2.1a). <paramref name="Medium"/> is descriptive only and may be null.</summary>
+    public sealed record MediumIdentity(string? Fingerprint, string? Medium, string Source, string? Note);
+
+    /// <summary>A validated licence request as the vendor sees it (ship plan §2.2 L2). Carries no
+    /// authority: tier, expiry and the LE flag are the vendor's CLI flags, never these fields.</summary>
+    public sealed record LicenseRequestView(
+        string Fingerprint, string Medium, string HostOs, string ToolVersion, DateTimeOffset RequestedUtc);
+
+    /// <summary>Feature tiers a licence may be issued at — read back from the sealed entitlement table
+    /// rather than a second hardcoded list that could drift out of step with it.</summary>
+    public static IReadOnlyCollection<string> KnownTiers => DevProvisioning.DefaultTable().Tiers.Keys;
+
+    /// <summary>L1: identify the medium the running binary sits on — the one a licence would bind to.
+    /// Read-only device query; writes nothing.</summary>
+    public static async Task<MediumIdentity> ReadMediumAsync(FootprintLog footprint, CancellationToken ct)
+    {
+        var serial = await DeviceFingerprint.ReadToolMediaSerialAsync(footprint, ct);
+        return new MediumIdentity(
+            serial.Readable ? DeviceFingerprint.Compute(serial.Serial!) : null,
+            serial.Medium, serial.Source, serial.Note);
+    }
+
+    /// <summary>L1: the request JSON for a medium whose fingerprint was read. Caller must have checked
+    /// <see cref="MediumIdentity.Fingerprint"/> is non-null — there is no placeholder fingerprint.</summary>
+    public static string BuildRequestJson(MediumIdentity medium, string hostOs, string toolVersion)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(medium.Fingerprint);
+        // Trimmed here so a verbose OS banner cannot make a request our own issue command then rejects.
+        return LicenseRequestCodec.Write(new LicenseRequestFile(
+            LicenseRequestCodec.Schema, medium.Fingerprint,
+            LicenseRequestCodec.Fit(medium.Medium ?? "not reported by this device"),
+            LicenseRequestCodec.Fit(hostOs), LicenseRequestCodec.Fit(toolVersion), DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>L2: parse and validate an UNTRUSTED request file received from a customer. Returns the
+    /// request, or null plus the reason — never a coerced one.</summary>
+    public static (LicenseRequestView? Request, string? Error) ParseRequest(string json)
+    {
+        var (r, error) = LicenseRequestCodec.TryParse(json);
+        return r is null
+            ? (null, error)
+            : (new LicenseRequestView(r.Fingerprint, r.Medium, r.HostOs, r.ToolVersion, r.RequestedUtc), null);
+    }
+
+    /// <summary>L2: mint a signed licence bound to a fingerprint that came from a REQUEST FILE rather
+    /// than this host. Identical signing path to <see cref="IssueDevAsync"/>; only the source of the
+    /// fingerprint differs. Rejects a fingerprint that is not 64 lowercase hex, so a malformed value
+    /// can never reach the payload.</summary>
+    public static string IssueForFingerprint(
+        string bundlePath, string fingerprint, string tier, bool leVerified, string licensee, int validityDays)
+    {
+        if (!LicenseRequestCodec.IsFingerprint(fingerprint))
+            throw new ArgumentException("fingerprint must be 64 lowercase hex characters", nameof(fingerprint));
+        var bundle = DevProvisioning.LoadBundle(bundlePath);
+        return DevProvisioning.IssueLicense(
+            bundle, tier, leVerified, licensee, validityDays, fingerprint, Convert.FromHexString(fingerprint));
+    }
+
+    /// <summary>L3: append one row to the vendor's append-only issuance ledger.</summary>
+    public static void AppendLedger(
+        string ledgerPath, string licensee, string tier, bool leVerified, string fingerprint,
+        string medium, DateTimeOffset expiryUtc, string toolVersion) =>
+        IssuanceLedger.Append(ledgerPath, DateTimeOffset.UtcNow, licensee, tier, leVerified,
+            fingerprint, medium, expiryUtc, toolVersion);
+
+    /// <summary>The ledger that sits beside an output licence when the operator names no other.</summary>
+    public static string DefaultLedgerPathFor(string licenseOutputPath) =>
+        Path.Combine(
+            Path.GetDirectoryName(Path.GetFullPath(licenseOutputPath)) ?? ".", IssuanceLedger.DefaultFileName);
+
     /// <summary>DEV/LAB provisioning: mint a signed licence bound to THIS host's live tool-media
     /// fingerprint. Returns the licence JSON, or null if the serial is unreadable (Q5 — cannot bind).</summary>
     public static async Task<string?> IssueDevAsync(

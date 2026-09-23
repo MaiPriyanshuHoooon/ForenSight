@@ -57,6 +57,7 @@ internal sealed record EntitlementTable(
 [JsonSerializable(typeof(LicensePayload))]
 [JsonSerializable(typeof(LicenseFile))]
 [JsonSerializable(typeof(EntitlementTable))]
+[JsonSerializable(typeof(LicenseRequestFile))]
 internal partial class LicensingJsonContext : JsonSerializerContext
 {
 }

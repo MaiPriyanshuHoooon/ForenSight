@@ -14,6 +14,8 @@ triage <command> [options]
 | [`filter`](#43-filter) | Filter a completed scan's facts — no re-scan |
 | [`search`](#44-search) | Query a persisted content index — no re-scan |
 | [`license status`](#45-license-status) | Inspect licence validity and entitlements |
+| [`license request`](#45a-license-request) | Write a licence request for **this** medium, to email to the vendor |
+| [`license issue`](#45b-license-issue) | **VENDOR** — sign a licence from a customer's request, and record it |
 | [`license keygen-dev`](#46-license-devlab-commands) | **DEV/LAB** — generate a dev keypair |
 | [`license issue-dev`](#46-license-devlab-commands) | **DEV/LAB** — mint a host-bound licence |
 | [`license resign-acquirers`](#46-license-devlab-commands) | **DEV/LAB** — re-sign the acquirer manifest |
@@ -147,6 +149,56 @@ triage license status --license ./license.forensight
 Prints the host device fingerprint and how it was derived, licence validity, licensee, feature tier,
 LE-verified flag, issue/expiry dates, bound fingerprint, clock-rollback detection, entitled module
 list, and the scheme's own honest limitations.
+
+---
+
+## 4.5a `license request`
+
+```bash
+ForenSight license request --out forensight-request.json
+```
+
+**Run it from the medium ForenSight will live on.** The licence binds to the storage device the
+binary is running from at that moment — a request made from a laptop's internal disk produces a
+licence that only works on that laptop. The command prints the resolved medium, the device
+fingerprint and what the binding means *before* it writes the file.
+
+| Option | Meaning |
+|---|---|
+| `--out <path>` | **Required.** Where to write the request JSON |
+
+If the controller serial is unreadable the command **refuses to write anything** and exits non-zero.
+No placeholder, no fallback to another disk. See [09 §9.6](09-licensing.md).
+
+---
+
+## 4.5b `license issue`
+
+**Vendor / signing station only.** The production twin of `issue-dev`: same signing path, but the
+fingerprint comes from the customer's request file instead of this host. Full procedure in
+[16 — The signing station](16-signing-station.md).
+
+```bash
+triage license issue --request ./forensight-request.json --out ./license.forensight \
+  --provisioning ./dev-provisioning.json --licensee "Delhi Police Cyber Cell" \
+  --tier FULL --le-verified --days 365 --ledger ./issuance-ledger.csv
+```
+
+| Option | Meaning |
+|---|---|
+| `--request <path>` | **Required.** The customer's request JSON. Treated as untrusted input — validated field by field, never coerced |
+| `--out <path>` | **Required.** Where to write the signed licence |
+| `--provisioning <path>` | **Required.** The bundle holding the Ed25519 private seed. Signing-station only |
+| `--licensee <name>` | **Required.** Recorded in the signed licence and the ledger |
+| `--tier <BASIC\|STANDARD\|FULL>` | Default `FULL`. Validated against the sealed entitlement table |
+| `--le-verified` | Set the LE-verified flag |
+| `--days <n>` | Default 365. Must be 1–3650 — there is no revocation |
+| `--ledger <path>` | Append-only issuance CSV. Default: `issuance-ledger.csv` beside `--out` |
+| `--yes` | Skip the confirmation prompt. Scripted stations only |
+
+The request supplies **only** the fingerprint and a description to eyeball. Tier, expiry and the LE
+flag come from these flags and never from the file. The command prints exactly what is about to be
+signed and waits for `yes` before writing.
 
 ---
 

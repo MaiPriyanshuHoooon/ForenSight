@@ -62,7 +62,7 @@ internal static class SerialReaderWindows
             {
                 "-NoProfile", "-NonInteractive", "-Command",
                 "ConvertTo-Json -Compress -Depth 4 @{ " +
-                "Disks = @(Get-CimInstance Win32_DiskDrive | Select-Object Index,DeviceID,SerialNumber); " +
+                "Disks = @(Get-CimInstance Win32_DiskDrive | Select-Object Index,DeviceID,SerialNumber,Model,Size,InterfaceType); " +
                 "Partitions = @(Get-Partition -ErrorAction SilentlyContinue | Select-Object DiskNumber,DriveLetter,AccessPaths) }",
             };
             // §4 honest disclosure: ProcessRunner records the SPAWN, but a PowerShell child also
@@ -90,7 +90,7 @@ internal static class SerialReaderWindows
                 return SerialReadResult.Unreadable("windows powershell",
                     "Win32_DiskDrive query returned no data — controller serial unreadable (hard fail).");
 
-            var (serial, diskNumber, failure) = SelectSerialForToolVolume(stdout, volumeGuidPath, driveRoot);
+            var (serial, diskNumber, failure, medium) = SelectSerialForToolVolume(stdout, volumeGuidPath, driveRoot);
             return serial is null
                 ? SerialReadResult.Unreadable("windows Win32_DiskDrive",
                     $"{failure} The licence binds to the medium the tool runs from, so no other disk's serial is " +
@@ -99,7 +99,8 @@ internal static class SerialReaderWindows
                     $"bound to the physical disk holding the tool binary ('{toolDir}' → " +
                     $"{volumeGuidPath ?? driveRoot} → PHYSICALDRIVE{diskNumber}), not merely the first disk the OS " +
                     "happened to list. One licence = one medium: a USB stick, an external SSD or an internal disk " +
-                    "all bind the same way.");
+                    "all bind the same way.",
+                    medium);
         }
         catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -123,13 +124,13 @@ internal static class SerialReaderWindows
     /// tool's disk cannot be identified, or when that disk reports no serial (a virtual disk, a cheap
     /// flash controller, or a USB bridge that hides it): both are hard fails, not fall-throughs.
     /// </summary>
-    internal static (string? Serial, int DiskNumber, string Failure) SelectSerialForToolVolume(
+    internal static (string? Serial, int DiskNumber, string Failure, string? Medium) SelectSerialForToolVolume(
         string json, string? volumeGuidPath, string? driveRoot)
     {
         JsonElement root;
         JsonDocument doc;
         try { doc = JsonDocument.Parse(json); root = doc.RootElement; }
-        catch (JsonException) { return (null, -1, "the disk/partition query returned unparseable JSON."); }
+        catch (JsonException) { return (null, -1, "the disk/partition query returned unparseable JSON.", null); }
 
         using (doc)
         {
@@ -138,18 +139,18 @@ internal static class SerialReaderWindows
             if (diskNumber < 0)
                 return (null, -1,
                     $"no partition reported the volume holding the tool binary ({volumeGuidPath ?? driveRoot}), so the " +
-                    "physical disk it ships on could not be identified.");
-            if (!serials.TryGetValue(diskNumber, out var serial) || string.IsNullOrWhiteSpace(serial))
+                    "physical disk it ships on could not be identified.", null);
+            if (!serials.TryGetValue(diskNumber, out var disk) || string.IsNullOrWhiteSpace(disk.Serial))
                 return (null, diskNumber,
                     $"PHYSICALDRIVE{diskNumber} holds the tool binary but reports no controller serial (a virtual " +
-                    "disk, a cheap flash controller, or a USB bridge that hides it).");
-            return (serial, diskNumber, "");
+                    "disk, a cheap flash controller, or a USB bridge that hides it).", null);
+            return (disk.Serial, diskNumber, "", disk.Medium);
         }
     }
 
-    private static Dictionary<int, string> ReadDiskSerials(JsonElement root)
+    private static Dictionary<int, (string Serial, string? Medium)> ReadDiskSerials(JsonElement root)
     {
-        var map = new Dictionary<int, string>();
+        var map = new Dictionary<int, (string, string?)>();
         if (!TryGetArray(root, "Disks", out var disks))
             return map;
         foreach (var d in disks.EnumerateArray())
@@ -161,10 +162,33 @@ internal static class SerialReaderWindows
             {
                 var v = s.GetString()?.Trim();
                 if (!string.IsNullOrWhiteSpace(v))
-                    map[index] = v!;
+                    map[index] = (v!, DescribeDisk(d));
             }
         }
         return map;
+    }
+
+    /// <summary>"SanDisk Cruzer Blade USB Device, 61.5 GB, USB" from the same row the serial came from —
+    /// descriptive only, for the vendor's eyeball check on a licence request. Never load-bearing.</summary>
+    private static string? DescribeDisk(JsonElement disk)
+    {
+        var model = disk.TryGetProperty("Model", out var m) && m.ValueKind == JsonValueKind.String
+            ? m.GetString()?.Trim() : null;
+        var bus = disk.TryGetProperty("InterfaceType", out var i) && i.ValueKind == JsonValueKind.String
+            ? i.GetString()?.Trim() : null;
+        // Win32_DiskDrive.Size is a uint64 that ConvertTo-Json may render as a number or as a string.
+        long size = disk.TryGetProperty("Size", out var sz)
+            ? sz.ValueKind switch
+            {
+                JsonValueKind.Number when sz.TryGetInt64(out var n) => n,
+                JsonValueKind.String when long.TryParse(sz.GetString(), out var n) => n,
+                _ => 0,
+            }
+            : 0;
+        if (model is null && size == 0)
+            return null;
+        return $"{model ?? "unnamed device"}, {ForenSight.Modules.Common.HardwareText.DescribeCapacity(size)}" +
+               (bus is null ? "" : $", {bus}");
     }
 
     private static int FindToolDiskNumber(JsonElement root, string? volumeGuidPath, string? driveRoot)

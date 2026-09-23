@@ -48,6 +48,7 @@ reference material second, assurance material last.
 | [13 — Validation and testing](13-validation-and-testing.md) | Validating the tool for your own environment |
 | [14 — Release packaging](14-release-packaging.md) | Cutting a release — what must be in the bundle, per OS |
 | [15 — Bundling Tesseract](15-bundling-tesseract.md) | Preparing a USB stick — provisioning the OCR binary per OS/arch |
+| [16 — The signing station](16-signing-station.md) | **Vendor only** — running the offline machine that mints customer licences |
 
 ### Feature catalogue
 

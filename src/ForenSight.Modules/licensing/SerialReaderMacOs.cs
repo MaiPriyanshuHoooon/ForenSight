@@ -36,6 +36,10 @@ internal static class SerialReaderMacOs
     // the mass-storage layer below leaves 'Serial Number' null on every stick tested).
     private static readonly string[] IoregClasses = { "IOBlockStorageDevice", "IOUSBHostDevice" };
 
+    /// <summary>One BSD name's answer: the serial that binds it, plus the descriptive vendor/model/size
+    /// used only for the human-readable medium line in a licence request.</summary>
+    internal sealed record MacMedium(string Serial, string? Model, long SizeBytes);
+
     public static async Task<SerialReadResult> ReadAsync(string toolDir, FootprintLog footprint, CancellationToken ct)
     {
         string? wholeDisk = null;
@@ -73,12 +77,13 @@ internal static class SerialReaderMacOs
                 continue;
             }
 
-            var serials = ParseSerialsByBsdName(ioregOut);
-            if (serials.TryGetValue(wholeDisk, out var serial) && !string.IsNullOrWhiteSpace(serial))
-                return new SerialReadResult(serial, $"macOS ioreg {ioClass}, bsd_name {wholeDisk}",
+            var serials = ParseMediaByBsdName(ioregOut);
+            if (serials.TryGetValue(wholeDisk, out var m) && !string.IsNullOrWhiteSpace(m.Serial))
+                return new SerialReadResult(m.Serial, $"macOS ioreg {ioClass}, bsd_name {wholeDisk}",
                     $"bound to the physical medium holding the tool binary ('{toolDir}' → {wholeDisk}), never to " +
                     "another disk. One licence = one medium: a USB stick, an external SSD or an internal disk all " +
-                    "bind the same way.");
+                    "bind the same way.",
+                    Describe(m, ioClass == "IOUSBHostDevice" ? "USB" : "internal or direct-attached"));
         }
 
         return SerialReadResult.Unreadable("macOS ioreg",
@@ -112,14 +117,14 @@ internal static class SerialReaderMacOs
     /// overrides a shallower one so the most specific device wins over a hub or a controller. Public for
     /// fixture tests (no macOS host needed to exercise the parse).
     /// </summary>
-    internal static Dictionary<string, string> ParseSerialsByBsdName(string ioregXml)
+    internal static Dictionary<string, MacMedium> ParseMediaByBsdName(string ioregXml)
     {
-        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        var map = new Dictionary<string, MacMedium>(StringComparer.Ordinal);
         try
         {
             var root = PlistReader.ParseAny(Encoding.UTF8.GetBytes(ioregXml));
             foreach (var node in AsNodes(root))
-                Walk(node, inheritedSerial: null, map);
+                Walk(node, inheritedSerial: null, inheritedModel: null, map);
         }
         catch (Exception ex) when (ex is InvalidDataException or System.Xml.XmlException or FormatException)
         {
@@ -128,15 +133,56 @@ internal static class SerialReaderMacOs
         return map;
     }
 
-    private static void Walk(Dictionary<string, object?> node, string? inheritedSerial, Dictionary<string, string> map)
+    /// <summary>"Samsung PSSD T7, 500.11 GB, USB" — descriptive only, for the vendor's eyeball check.</summary>
+    internal static string Describe(MacMedium m, string bus) =>
+        $"{m.Model ?? "unnamed device"}, {HardwareText.DescribeCapacity(m.SizeBytes)}, {bus}";
+
+    private static void Walk(
+        Dictionary<string, object?> node, string? inheritedSerial, string? inheritedModel, Dictionary<string, MacMedium> map)
     {
         var serial = FindOwnSerial(node) ?? inheritedSerial;
+        var model = FindOwnModel(node) ?? inheritedModel;
         if (serial is not null && node.TryGetValue("BSD Name", out var bsd) && bsd is string name && name.Length > 0)
-            map[name] = serial; // deeper wins: pre-order descent overwrites the ancestor's answer
+            map[name] = new MacMedium(serial, model, AsLong(node.GetValueOrDefault("Size"))); // deeper wins
         if (node.TryGetValue("IORegistryEntryChildren", out var kids))
             foreach (var child in AsNodes(kids))
-                Walk(child, serial, map);
+                Walk(child, serial, model, map);
     }
+
+    private static long AsLong(object? v) => v switch
+    {
+        long l => l,
+        int i => i,
+        _ => 0,
+    };
+
+    /// <summary>Vendor + product as the device itself publishes them — "Vendor Name"/"Product Name" in a
+    /// storage device's characteristics dict, "USB Vendor Name"/"USB Product Name" on a USB host device.
+    /// Verified against real ioreg output on this host 2026-09-23. Descriptive only: a miss here is a
+    /// blank medium line in a licence request, never a failed or substituted serial read.</summary>
+    private static string? FindOwnModel(Dictionary<string, object?> node)
+    {
+        foreach (var dict in Scopes(node))
+        {
+            var vendor = Str(dict, "Vendor Name") ?? Str(dict, "USB Vendor Name");
+            var product = Str(dict, "Product Name") ?? Str(dict, "USB Product Name");
+            if (product is null && vendor is null)
+                continue;
+            return string.Join(' ', new[] { vendor, product }.Where(x => x is not null));
+        }
+        return null;
+    }
+
+    private static IEnumerable<Dictionary<string, object?>> Scopes(Dictionary<string, object?> node)
+    {
+        yield return node;
+        foreach (var (key, value) in node)
+            if (key != "IORegistryEntryChildren" && value is Dictionary<string, object?> nested)
+                yield return nested;
+    }
+
+    private static string? Str(Dictionary<string, object?> d, string key) =>
+        d.TryGetValue(key, out var v) && v is string s && !string.IsNullOrWhiteSpace(s) ? s.Trim() : null;
 
     /// <summary>The serial published by this node itself — either a top-level property or one inside a
     /// characteristics dict (<c>Device Characteristics</c> on storage devices). Children are never

@@ -13,7 +13,7 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// </summary>
 internal static class DevLicense
 {
-    private static string BundlePath => Path.Combine(AppContext.BaseDirectory, "Resources", "dev-provisioning.json");
+    public static string BundlePath => Path.Combine(AppContext.BaseDirectory, "Resources", "dev-provisioning.json");
 
     /// <summary>Issue a valid licence to <paramref name="licensePath"/>. Default FULL tier so every
     /// module is entitled. Returns the path for convenience.</summary>

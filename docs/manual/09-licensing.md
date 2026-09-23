@@ -81,7 +81,40 @@ failure of the whole run.
 
 ---
 
-## 9.6 Development licences
+## 9.6 Getting a licence — the request round trip
+
+Offline, by email, in two commands. The vendor side and the ledger are in
+[16 — The signing station](16-signing-station.md).
+
+**Run this FROM THE DEVICE FORENSIGHT WILL LIVE ON.** The licence binds to the storage medium the
+binary is running from at that moment. Run it from a laptop's internal disk and the licence binds to
+the laptop, and your stick will be refused on every machine. The command prints the medium it
+resolved to, and what that means, before it writes anything — read it.
+
+```bash
+# On the customer's USB stick / external SSD:
+ForenSight license request --out forensight-request.json
+```
+
+The file holds a salted SHA-256 fingerprint, a human-readable medium description, the host OS, the
+tool version and a timestamp. **No raw serial and nothing secret** — the drive's actual serial number
+is not in it and cannot be recovered from it. Email it to the vendor.
+
+If the controller serial cannot be read, the command **refuses to write a request** and says so.
+It never substitutes another disk's serial or a placeholder: doing that would mint a licence bound to
+the wrong device, and that exact fallback shipped twice before (§9.4).
+
+The vendor returns a `license.forensight`. Drop it beside the binary **on the same medium** and
+confirm with `license status` (§9.3). Done — it never needs a network again.
+
+There is deliberately **no nonce** in the request. Offline issuance has no replay channel: a request
+is unsigned, so anyone who could replay one could equally mint a fresh nonce, and re-issuing against
+the same fingerprint only ever produces a licence for the medium the customer already holds. An
+unused field in a signature-adjacent format is a liability, not a control.
+
+---
+
+## 9.7 Development licences
 
 **Not lab keys. Not for production.**
 
@@ -105,7 +138,7 @@ it must still never be committed.
 
 ---
 
-## 9.7 Acquirer manifest
+## 9.8 Acquirer manifest
 
 RAM acquirers under `sidecar/acquirers/` are covered by a **signed manifest**, verified before any
 acquirer executes. A swapped or tampered acquirer is refused rather than run — which matters, since
@@ -117,7 +150,7 @@ triage license resign-acquirers --provisioning ./dev-provisioning.json
 
 ---
 
-## 9.8 Stated limitations
+## 9.9 Stated limitations
 
 Reproduced from the licence status output, because a security claim that is not qualified is a
 security claim that will be over-read:
@@ -129,7 +162,7 @@ security claim that will be over-read:
 
 ---
 
-## 9.9 Troubleshooting
+## 9.10 Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
