@@ -15,4 +15,13 @@ public partial class LicensingView : UserControl
         if (await LicenseFilePicker.PickLicenceAsync(this) is { } path)
             vm.SetLicensePath(path);
     }
+
+    private async void OnImportLicenseClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is not LicensingViewModel vm)
+            return;
+
+        if (await LicenseFilePicker.PickLicenceAsync(this) is { } path)
+            await vm.ImportLicenseAsync(path);
+    }
 }

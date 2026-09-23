@@ -320,4 +320,44 @@ public sealed class LicensePickerAndRefusalTests
 
         Assert.Equal(chosen, licensing.LicensePath);
     }
+
+    // Ship plan §2.2 L1/L5 — the request card must never re-read the device serial: it has to show
+    // exactly what the status card already read, or the card could show one medium while the request
+    // that gets emailed binds to another. Both fields come from the SAME LoadAsync call.
+    [Fact]
+    public void Request_card_fields_come_from_the_same_device_read_as_the_status_card()
+    {
+        var session = new ScanSession();
+        var licensing = new LicensingViewModel(session);
+
+        PumpUntil(() => licensing.DeviceFingerprint != "reading device serial…");
+
+        Assert.NotEqual("reading device…", licensing.RequestMedium);
+        Assert.NotEqual("—", licensing.RequestFingerprint);
+        Assert.Equal(licensing.RequestRefusalReason is null, licensing.CanGenerateRequest);
+        if (licensing.CanGenerateRequest)
+            Assert.Equal(licensing.DeviceFingerprint, licensing.RequestFingerprint);
+        else
+            Assert.Contains("REFUSING TO GENERATE", licensing.RequestRefusalReason);
+    }
+
+    // The REAL guard against a placeholder-bound request is this one: CanGenerateRequest (Button.IsEnabled
+    // in the view) defaults to bool's own false and only flips true once LoadAsync's device-serial read
+    // has actually landed with a real fingerprint. GenerateRequestAsync's own `_lastMedium?.Fingerprint is
+    // null` early return is belt-and-braces on top of that — LicenseService.BuildRequestJson already
+    // throws on a null/blank fingerprint — so it is this default-false state, not the button click path,
+    // that is load-bearing and worth pinning: nothing can be generated before a real read has happened.
+    [Fact]
+    public void CanGenerateRequest_defaults_false_until_a_real_fingerprint_is_read()
+    {
+        var session = new ScanSession();
+        var licensing = new LicensingViewModel(session);
+
+        // Asserted BEFORE any dispatcher pump — LoadAsync's async device-serial read cannot have
+        // landed yet, so this is the button's state the instant the tab opens.
+        Assert.False(licensing.CanGenerateRequest);
+
+        PumpUntil(() => licensing.DeviceFingerprint != "reading device serial…");
+        Assert.Equal(licensing.RequestRefusalReason is null, licensing.CanGenerateRequest);
+    }
 }

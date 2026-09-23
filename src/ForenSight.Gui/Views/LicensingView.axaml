@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ForenSight.Gui.ViewModels"
+             xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="ForenSight.Gui.Views.LicensingView"
              x:DataType="vm:LicensingViewModel">
   <!-- ScrollViewer: the fingerprint rows wrap to several lines on a narrow window, which pushed
@@ -22,8 +23,15 @@
               <Border Grid.Column="0" Classes="glassCard" Padding="12,10" Margin="0,0,8,0">
                 <SelectableTextBlock Text="{Binding LicensePath}" Classes="mono body" TextWrapping="Wrap" />
               </Border>
-              <Button Grid.Column="1" Classes="ghost" Content="Browse…" Click="OnBrowseLicenseClicked" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Classes="ghost" Content="Browse…" Click="OnBrowseLicenseClicked"
+                        ToolTip.Tip="Inspect a licence file's status without installing it." />
+                <Button Classes="cyanAction" Content="Import licence…" Click="OnImportLicenseClicked"
+                        ToolTip.Tip="Copy a vendor-issued licence beside the program and re-check status." />
+              </StackPanel>
             </Grid>
+            <SelectableTextBlock Text="{Binding ImportStatusMessage}" Classes="caption" TextWrapping="Wrap"
+                       IsVisible="{Binding ImportStatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>
 
           <!-- The pill tracks the real decision. It was previously pinned to the "inactive" class
@@ -60,6 +68,69 @@
               <SelectableTextBlock Text="{Binding BoundFingerprint}" Classes="mono body" TextWrapping="Wrap" />
             </StackPanel>
           </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- ship plan §2.2 L1/L5 — a request always binds to THIS medium, right now. The wrong-medium
+           warning below is the single largest support-ticket risk in the product (same plan, §2.1),
+           so it stays permanently visible here, not behind a click, exactly as loud as the CLI's own
+           `license request` banner. -->
+      <Border Classes="glassCard" Padding="20">
+        <StackPanel Spacing="14">
+          <StackPanel Spacing="6">
+            <SelectableTextBlock Text="Generate a licence request" Classes="cardHeading" />
+            <SelectableTextBlock Classes="caption" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left"
+                       Text="Run this from the USB stick or external drive ForenSight will live on — never from a laptop's internal disk. The request binds to whatever medium the program is sitting on at the moment you click Generate." />
+          </StackPanel>
+
+          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="24" RowSpacing="14">
+            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
+              <SelectableTextBlock Text="THIS BINARY IS RUNNING FROM" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding RequestBinaryLocation}" Classes="mono body" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
+              <SelectableTextBlock Text="DEVICE FINGERPRINT THIS REQUEST WILL CARRY" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding RequestFingerprint}" Classes="mono body" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
+              <SelectableTextBlock Text="STORAGE MEDIUM" Classes="microLabel" />
+              <SelectableTextBlock Classes="cardHeading" TextWrapping="Wrap"
+                         Text="{Binding RequestMedium}" />
+              <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="{Binding RequestMediumSource, StringFormat='identified via {0}'}" />
+              <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="{Binding RequestMediumNote, StringFormat='serial-read note: {0}'}"
+                         IsVisible="{Binding RequestMediumNote, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+          </Grid>
+
+          <!-- The loud warning — reuses the same rose "toast" tone the app already uses for a hard
+               refusal (UI.md §1 rose token), never watered down into a tooltip or a grey hint line. -->
+          <Border Classes="toast">
+            <StackPanel Spacing="6">
+              <SelectableTextBlock Text="READ THIS BEFORE YOU SEND THE FILE" FontWeight="SemiBold" FontSize="13"
+                         Foreground="{StaticResource HighRoseBrush}" />
+              <SelectableTextBlock Classes="body" TextWrapping="Wrap"
+                         Text="Your licence will be locked to the storage medium named above, and to nothing else — the device this program is sitting on at this moment, not the computer you are using, not the case folder, not your account." />
+              <SelectableTextBlock Classes="body" TextWrapping="Wrap"
+                         Text="If that does NOT describe the USB stick or external drive you intend to carry ForenSight on, STOP. Copy ForenSight onto that device, run it from there, and generate the request again. A request made from a laptop's internal disk produces a licence that works only on that laptop, and your stick will be refused on every machine." />
+              <SelectableTextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="The file contains no secret: a one-way fingerprint and a device model. Your drive's actual serial number is not in it and cannot be recovered from it." />
+            </StackPanel>
+          </Border>
+
+          <!-- Hard, disclosed failure — never a placeholder fingerprint, never a way to generate anyway. -->
+          <Border Classes="toast" IsVisible="{Binding RequestRefusalReason, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
+            <SelectableTextBlock Classes="body" TextWrapping="Wrap" Text="{Binding RequestRefusalReason}" />
+          </Border>
+
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Button Classes="cyanAction" Content="Generate request…" Command="{Binding GenerateRequestCommand}"
+                    IsEnabled="{Binding CanGenerateRequest}" />
+            <SelectableTextBlock Classes="caption" TextWrapping="Wrap" VerticalAlignment="Center"
+                       Text="{Binding RequestStatusMessage}"
+                       IsVisible="{Binding RequestStatusMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
         </StackPanel>
       </Border>
 

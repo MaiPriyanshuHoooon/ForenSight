@@ -1,5 +1,8 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using ForenSight.Core;
 using ForenSight.Gui.Models;
 using ForenSight.Modules.Licensing;
@@ -13,10 +16,16 @@ namespace ForenSight.Gui.ViewModels;
 /// currently holds (the default sidecar location, or a path picked here or from the Live Scan retry banner),
 /// shows the verified status / tier / expiry / bound fingerprint. Read-only display; it never mutates
 /// licence state and never runs a scan.
+///
+/// Also drives ship plan §2.2 L1/L5: writing a licence request for THIS medium (mirrors `license
+/// request`'s CLI wording verbatim — the wrong-medium warning is the single largest support-ticket
+/// risk in the product, per that plan) and importing a vendor-issued licence beside the binary.
 /// </summary>
 public sealed partial class LicensingViewModel : ViewModelBase
 {
     private readonly ScanSession _session;
+    // Captured once per LoadAsync so the request card never re-reads the device serial a second time.
+    private LicenseService.MediumIdentity? _lastMedium;
 
     [ObservableProperty] private bool _isActive;
     [ObservableProperty] private string _statusLabel = "Checking licence…";
@@ -31,6 +40,20 @@ public sealed partial class LicensingViewModel : ViewModelBase
         "next to the program, or browse to it from anywhere on this computer. It is checked entirely locally — " +
         "no internet connection is needed at any point.";
 
+    // ---- Generate a request (ship plan §2.2 L1) ----------------------------------------------
+    public string RequestBinaryLocation => AppContext.BaseDirectory;
+    [ObservableProperty] private string _requestMedium = "reading device…";
+    [ObservableProperty] private string _requestMediumSource = "";
+    [ObservableProperty] private string? _requestMediumNote;
+    [ObservableProperty] private string _requestFingerprint = "—";
+    [ObservableProperty] private bool _canGenerateRequest;
+    // Set when the serial is unreadable — the button stays disabled and this explains why, never a placeholder.
+    [ObservableProperty] private string? _requestRefusalReason;
+    [ObservableProperty] private string? _requestStatusMessage;
+
+    // ---- Import a licence (ship plan §2.2 L5) -------------------------------------------------
+    [ObservableProperty] private string? _importStatusMessage;
+
     public LicensingViewModel(ScanSession session)
     {
         _session = session;
@@ -40,6 +63,72 @@ public sealed partial class LicensingViewModel : ViewModelBase
     }
 
     public void SetLicensePath(string path) => _session.SetLicensePath(path);
+
+    // Copies a picked licence beside the binary (docs/manual/09-licensing.md §9.6: "beside the binary
+    // on the same medium"), then points the session at it so status re-reads automatically. Distinct
+    // from the plain Browse… affordance elsewhere, which only inspects a file in place.
+    public async Task ImportLicenseAsync(string sourcePath)
+    {
+        var dest = ScanSession.CanonicalLicensePath;
+        try
+        {
+            if (!string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(dest), StringComparison.Ordinal))
+                await Task.Run(() => File.Copy(sourcePath, dest, overwrite: true));
+            ImportStatusMessage = $"Licence installed at {dest}.";
+            SetLicensePath(dest);
+        }
+        catch (Exception ex)
+        {
+            // Copy failed (read-only media, permissions) — still show status from where it sits.
+            ImportStatusMessage = $"Could not copy licence beside the program ({ex.Message}); showing status from {sourcePath} instead.";
+            SetLicensePath(sourcePath);
+        }
+    }
+
+    [RelayCommand]
+    private async Task GenerateRequestAsync()
+    {
+        // Belt-and-braces: the button is disabled whenever this is true, so a request is never written
+        // for an unreadable serial — no fallback to another disk's serial or a placeholder (§2.1a).
+        if (_lastMedium?.Fingerprint is null)
+            return;
+
+        try
+        {
+            var json = LicenseService.BuildRequestJson(
+                _lastMedium, $"{RuntimeInformation.OSDescription} {RuntimeInformation.OSArchitecture}", BuildInfo.ToolVersion);
+            var outPath = Path.Combine(OperatorPaths.Desktop, "forensight-request.json");
+            await File.WriteAllTextAsync(outPath, json);
+            RequestStatusMessage = $"Request written to {outPath} — email it to your vendor.";
+            OpenInFileManager(Path.GetDirectoryName(outPath) ?? outPath);
+        }
+        catch (Exception ex)
+        {
+            RequestStatusMessage = $"Could not write request: {ex.Message}";
+        }
+    }
+
+    // Same SUDO_USER dance as ResultHandoffViewModel.OpenAsOperator — an elevated shell-execute open
+    // resolves ROOT's file-manager association, not the invoking operator's.
+    private static void OpenInFileManager(string path)
+    {
+        var sudoUser = Environment.GetEnvironmentVariable("SUDO_USER");
+        var opener = OperatingSystem.IsMacOS() ? "/usr/bin/open"
+            : OperatingSystem.IsLinux() ? "/usr/bin/xdg-open"
+            : null;
+
+        if (!Environment.IsPrivilegedProcess || string.IsNullOrWhiteSpace(sudoUser)
+            || sudoUser == "root" || opener is null || !File.Exists(opener))
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            return;
+        }
+
+        var start = new ProcessStartInfo("/usr/bin/sudo") { UseShellExecute = false };
+        foreach (var argument in new[] { "-u", sudoUser, opener, path })
+            start.ArgumentList.Add(argument);
+        Process.Start(start);
+    }
 
     private void OnSessionLicensePathChanged()
     {
@@ -53,11 +142,14 @@ public sealed partial class LicensingViewModel : ViewModelBase
         var footprint = new FootprintLog();
         string statusLabel, tier = "—", expiry = "—", deviceFp, boundFp = "—";
         bool isActive = false, le = false;
+        LicenseService.MediumIdentity? medium = null;
 
         try
         {
-            var (fp, source, _) = await LicenseService.ReadFingerprintAsync(footprint, CancellationToken.None);
-            deviceFp = fp ?? $"UNREADABLE (via {source})";
+            // One read serves both the device-fingerprint card below AND the request card — the serial
+            // read happens once per load, never twice for the same screen.
+            medium = await LicenseService.ReadMediumAsync(footprint, CancellationToken.None);
+            deviceFp = medium.Fingerprint ?? $"UNREADABLE (via {medium.Source})";
 
             if (!System.IO.File.Exists(licensePath))
             {
@@ -88,6 +180,8 @@ public sealed partial class LicensingViewModel : ViewModelBase
             deviceFp = "unavailable";
         }
 
+        _lastMedium = medium;
+
         Dispatcher.UIThread.Post(() =>
         {
             IsActive = isActive;
@@ -97,6 +191,21 @@ public sealed partial class LicensingViewModel : ViewModelBase
             DeviceFingerprint = deviceFp;
             BoundFingerprint = boundFp;
             LeVerified = le;
+
+            RequestMedium = medium?.Medium ?? "not reported by this device";
+            RequestMediumSource = medium?.Source ?? "unavailable";
+            RequestMediumNote = medium?.Note;
+            RequestFingerprint = medium?.Fingerprint ?? "—";
+            CanGenerateRequest = medium?.Fingerprint is not null;
+            RequestRefusalReason = medium?.Fingerprint is not null
+                ? null
+                : "REFUSING TO GENERATE — this device's controller serial could not be read. A licence binds " +
+                  "to the factory serial of the storage medium the tool runs from; without it there is nothing " +
+                  "to bind to, and ForenSight will not invent a substitute — binding to another disk's serial " +
+                  "or a placeholder mints a licence for the wrong device, and that exact fallback shipped twice " +
+                  "before. Move ForenSight onto a different USB stick or external SSD and try again; some cheap " +
+                  "flash controllers and USB bridges do not publish a serial at all, and such a device cannot " +
+                  "be licensed.";
         });
     }
 }
