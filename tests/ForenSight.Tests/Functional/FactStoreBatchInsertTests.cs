@@ -38,36 +38,37 @@ public sealed class FactStoreBatchInsertTests
         Assert.Equal(facts.Count, batched.All().Count);
     }
 
+    // Previously this raced a free-running poll thread (Task.Delay(1)) against AddRange and counted
+    // how many times it won — failed on ~half of full-suite runs because a saturated parallel xUnit
+    // run can starve the poller for the whole ~20ms a 60k-fact AddRange takes, which proves nothing
+    // about whether the gate is actually released between chunks. Driven off EphemeralFactStore's
+    // AfterChunkCommitted test seam instead: it fires synchronously on the writer's own thread at
+    // every chunk boundary, gate already released, so each poll gets a deterministic window on a real
+    // second thread (still genuine cross-thread lock contention — Monitor isn't reentrant across
+    // threads) rather than a hope the scheduler cooperates in time.
     [Fact]
-    public async Task A_live_poll_is_served_while_AddRange_is_still_writing()
+    public void A_live_poll_is_served_while_AddRange_is_still_writing()
     {
         using var store = new EphemeralFactStore();
         var facts = Enumerable.Range(0, 60_000).Select(MakeFact).ToList();
 
-        var polls = 0;
-        var sawPartial = false;
-        using var stop = new CancellationTokenSource();
+        var partialCounts = new List<long>();
+        var readTimedOut = false;
 
-        var poller = Task.Run(async () =>
+        store.AfterChunkCommitted = () =>
         {
-            while (!stop.IsCancellationRequested)
-            {
-                var counts = store.GroupCounts(); // the cheap aggregate the live readout uses
-                polls++;
-                if (counts.Count > 0 && counts[0].Count < facts.Count)
-                    sawPartial = true;
-                await Task.Delay(1);
-            }
-        });
+            var read = Task.Run(() => store.GroupCounts()); // a real second thread, not a reentrant same-thread lock
+            if (read.Wait(TimeSpan.FromSeconds(5)))
+                partialCounts.Add(read.Result.Count > 0 ? read.Result[0].Count : 0);
+            else
+                readTimedOut = true; // gate was still held 5s after the chunk that released it committed
+        };
 
-        await Task.Run(() => store.AddRange(facts));
-        stop.Cancel();
-        await poller;
+        store.AddRange(facts);
 
+        Assert.False(readTimedOut, "a poll from another thread blocked for 5s at a chunk boundary — the gate was not released.");
+        Assert.True(partialCounts.Count > 1, $"AddRange only released the gate {partialCounts.Count} time(s) for a 60k-fact batch — it ran under one lock.");
+        Assert.Contains(partialCounts, c => c > 0 && c < facts.Count);
         Assert.Equal(facts.Count, store.All().Count);
-        // The poll thread must have been let in repeatedly rather than blocked until the whole
-        // 60k-row batch committed — that is the starvation the chunked transaction exists to avoid.
-        Assert.True(polls > 1, $"the live poll ran only {polls} time(s) during a 60k-fact AddRange.");
-        Assert.True(sawPartial, "no poll ever observed a partial count — the write was not interleaved at all.");
     }
 }

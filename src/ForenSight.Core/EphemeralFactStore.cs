@@ -69,6 +69,11 @@ public sealed class EphemeralFactStore : IDisposable
     /// 310k-row collector batch; big enough that the per-commit fsync-equivalent cost is amortised away.</summary>
     private const int InsertBatchSize = 2_000;
 
+    // Test-only seam (InternalsVisibleTo ForenSight.Tests): fires on the writer's own thread between
+    // AddRange chunks, with the gate already released, so a test can pin "a reader gets a real window
+    // between chunks" as a fact instead of racing a poll thread against OS scheduling. No-op in production.
+    internal Action? AfterChunkCommitted;
+
     /// <summary>Persist one fact for the current run.</summary>
     public void Add(Fact fact)
     {
@@ -112,6 +117,7 @@ public sealed class EphemeralFactStore : IDisposable
                 }
                 tx.Commit();
             }
+            AfterChunkCommitted?.Invoke();
         }
     }
 
