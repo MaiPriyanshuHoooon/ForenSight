@@ -19,7 +19,7 @@ the operator personally.
 | L1 L2 L3 | `license request` / `license issue` / ledger + runbook | ✅ `d09c01c` |
 | L5 | GUI Licensing tab | ✅ `86e59a2` |
 | L4 | Trust-anchor ceremony | 📄 decided, **not executed** — `docs/manual/17-trust-anchor-ceremony.md` |
-| **17.0** | **Key split + allowlist guard** | ❌ **NEXT TASK — see below** |
+| **17.0** | **Key split + allowlist guard** | ✅ `4df6e33` — see `docs/manual/17-trust-anchor-ceremony.md` §17.0 |
 | L0 | Verify `SerialReaderLinux` on real x86-64 Linux | ⏸ deferred to the operator, after publishing |
 | P4 | Code signing (Apple, Windows EV) | ⏸ deferred until the demo is accepted |
 | U2b U2c | `update check` / `stage`, no-socket test | ⏸ Phase 2 |
@@ -62,14 +62,20 @@ written offer plus licence texts, and neither ships. **Recommended fix: delete t
 rebuild `libtiff` with `--disable-jbig`, which also drops the entire `libcurl` branch that OCR of a
 local file never uses.
 
-**2. `UglyToad.PdfPig 1.7.0-custom-5` cannot be restored on any other machine.** It came from
-`/Users/priyanshu/nuget-offline`, which is untracked and local. The nuspec has no licence, no
-copyright, only a git commit. **Consequence nobody has hit yet: the release workflow added in
-`4477901` has never run and cannot succeed** — there is no `nuget.config`, so CI has no way to get
-this package. Every build so far worked only because it sits in one laptop's cache.
+**2. `UglyToad.PdfPig 1.7.0-custom-5` is an unofficial third-party republish.**
 
-Fixing (2) is arguably more urgent than §17.0, because it silently invalidates the whole publishing
-chapter.
+~~It cannot be restored on any other machine.~~ **That claim was wrong, and was disproven on
+2026-09-24.** The package IS published on nuget.org and the `~/nuget-offline` copy is MD5-identical
+to it (`37f3cba47610f50e2b06e177054d2e92`, 11,527,487 bytes). No `nuget.config` is needed and the
+release workflow is not blocked by this. The `.nupkg.metadata` "source" field records where one
+laptop's cache happened to fetch the file, not where the file exists.
+
+**The real defect is worse.** The official package id is **`PdfPig`** — 335 versions, current stable
+0.1.16. `UglyToad.PdfPig` is a *different package*, owned by nuget.org user **`grinay`**,
+`verified: false`, no licence URL, no project URL, description "Package Description", uploaded
+2023-06-05 and never updated since. ForenSight's PDF parser — the code that reads exhibits — is an
+unvetted republish pinned to a 2023 snapshot with no security updates. That is a supply-chain
+substitution, not a paperwork gap.
 
 ## Things worth knowing before touching this code
 

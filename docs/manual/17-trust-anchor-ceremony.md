@@ -25,6 +25,21 @@ that must happen before any of it is real.
 
 ## 17.0 Prerequisite code changes — do these first
 
+**Status: ✅ LANDED (`4df6e33`, 2026-09-24).** Both changes are committed on `main`, the suite is
+green at 3496 tests, and a `publish -c Release` fails closed with `FSG8001`. Verified in both
+directions: the guard also *passes* when correct release pins are filled in, so step 5 will work.
+Read the rest of this section for what was built; nothing here is left to do.
+
+**One manual step per checkout.** `keygen-dev` now writes a second private bundle,
+`dev-release-provisioning.json`, which is gitignored and so does not travel with a clone or a merge.
+`tests/ForenSight.Tests/Resources/dev-release-provisioning.json` must be copied in by hand or the
+suite will not build. It is present on this machine.
+
+**The licence keypair was deliberately NOT regenerated.** Doing so would have killed every dev licence
+in the field — the `/Volumes/exFAT` test stick, both VMs, `dev-license/` — for no gain, since step 2
+of this ceremony regenerates everything anyway. Only the release half was installed, plus a re-signed
+`forensight-acquirers.manifest.sig` (the manifest JSON itself is byte-identical).
+
 Two decisions are implemented in the repository, not on the station. Both must be committed, built
 and green **before** step 1, because the ceremony generates key material whose shape they determine.
 
