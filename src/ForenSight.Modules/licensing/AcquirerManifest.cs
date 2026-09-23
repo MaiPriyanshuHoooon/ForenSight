@@ -8,8 +8,8 @@ namespace ForenSight.Modules.Licensing;
 
 /// <summary>The signed acquirer manifest (docs/gateways/licensing.md §7 Q8 / folded Gateway #7 M1):
 /// pins the SHA-256 of every acquirer binary — the embedded AVML builds, plus ForenSight's own Windows
-/// ForenRam builds carried on the sidecar. Signed with the SAME Ed25519 key
-/// as licences.</summary>
+/// ForenRam builds carried on the sidecar. Signed with the RELEASE Ed25519 key (§17.0(a)), not the
+/// licence key.</summary>
 internal sealed record AcquirerManifestModel(
     [property: JsonPropertyName("acquirers")] Dictionary<string, string> Acquirers);
 
@@ -23,8 +23,8 @@ internal partial class AcquirerManifestJsonContext : JsonSerializerContext
 /// Enforced integrity verification of the vendored memory-acquirer binaries (docs/gateways/licensing.md
 /// §7 Q8 — this is where the Gateway #7 M1 "hash logged only" deferral becomes a REFUSE-TO-EXEC).
 /// Before an acquirer is chmod'd/spawned, its extracted-file SHA-256 must match a pinned digest in an
-/// Ed25519-signed manifest verified against the embedded public key. A swapped resource ⇒ refuse to
-/// exec, not merely log — reusing the same Ed25519 verify path as the licence.
+/// Ed25519-signed manifest verified against the embedded RELEASE public key (§17.0(a)). A swapped
+/// resource ⇒ refuse to exec, not merely log — reusing the same Ed25519 verify path as the licence.
 /// </summary>
 internal static class AcquirerManifest
 {
@@ -56,12 +56,12 @@ internal static class AcquirerManifest
         var asm = Assembly.GetExecutingAssembly();
         var manifestBytes = ReadResource(asm, ManifestResource);
         var sigBytes = ReadResource(asm, SignatureResource);
-        var publicKey = publicKeyOverride ?? ReadResource(asm, LicenseAnchor.PublicKeyResource);
+        var publicKey = publicKeyOverride ?? ReadResource(asm, LicenseAnchor.ReleasePublicKeyResource);
 
         if (manifestBytes is null || sigBytes is null)
             return (false, "no signed acquirer manifest embedded — refusing to exec an unverifiable acquirer.");
         if (publicKey is null)
-            return (false, "no embedded public key to verify the acquirer manifest — refusing to exec.");
+            return (false, "no embedded RELEASE public key to verify the acquirer manifest — refusing to exec.");
         if (!Ed25519Signing.Verify(publicKey, manifestBytes, sigBytes))
             return (false, "acquirer manifest signature did not verify — tampered manifest, refusing to exec.");
 

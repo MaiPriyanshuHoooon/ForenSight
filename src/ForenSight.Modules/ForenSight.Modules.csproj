@@ -74,7 +74,9 @@
   </ItemGroup>
 
   <!-- Gateway #8 licensing (docs/gateways/licensing.md §7): the field binary's TRUST ANCHOR.
-       license-pubkey.bin = Ed25519 public key (verifies licences + the acquirer manifest);
+       license-pubkey.bin = Ed25519 public key (verifies licences);
+       release-pubkey.bin = the §17.0(a) SECOND Ed25519 public key (verifies update-bundle manifests
+       and the acquirer manifest — a release key that almost never leaves the safe);
        entitlements.bin = AES-256-GCM-sealed tier→module table (Q8 crypto-load-bearing);
        forensight-acquirers.manifest(.sig) = Ed25519-signed SHA-256 pins for the vendored
        acquirers (folds the Gateway #7 M1 refuse-to-exec). These are COMMITTED DEV PLACEHOLDERS
@@ -82,6 +84,7 @@
        real lab-signed set. No private key is embedded — public artifacts only. -->
   <ItemGroup>
     <EmbeddedResource Include="Resources\license-pubkey.bin" />
+    <EmbeddedResource Include="Resources\release-pubkey.bin" />
     <EmbeddedResource Include="Resources\entitlements.bin" />
     <EmbeddedResource Include="Resources\forensight-acquirers.manifest" />
     <EmbeddedResource Include="Resources\forensight-acquirers.manifest.sig" />

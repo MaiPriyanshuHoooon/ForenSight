@@ -51,6 +51,8 @@ license-private-key*
 # entitlements / signed manifest) under Modules/Resources ARE safe to commit.
 dev-provisioning.json
 **/dev-provisioning.json
+dev-release-provisioning.json
+**/dev-release-provisioning.json
 
 # Real case data must never be committed
 /case-data/

@@ -825,16 +825,17 @@ licenseStatusCommand.SetAction(async (parseResult, ct) =>
 licenseCommand.Subcommands.Add(licenseStatusCommand);
 
 // triage license keygen-dev --out-dir <dir> --acquirers-dir <dir>   (DEV/LAB provisioning only)
-var keygenOutOption = new Option<string>("--out-dir") { Description = "Directory to write the dev keypair + sealed entitlements + signed acquirer manifest (KEEP the private bundle off-repo).", Required = true };
+var keygenOutOption = new Option<string>("--out-dir") { Description = "Directory to write the two dev keypairs + sealed entitlements + signed acquirer manifest (KEEP both private bundles off-repo).", Required = true };
 var keygenAcquirersOption = new Option<string>("--acquirers-dir") { Description = "Directory holding the acquirer binaries to pin in the signed manifest: the embedded Linux 'avml'/'avml-aarch64', plus the Windows 'forenram_x64.exe'/'forenram_arm64.exe' built from native/winram. Only the names actually present are pinned.", Required = true };
-var keygenCommand = new Command("keygen-dev", "DEV/LAB: generate a dev Ed25519 keypair, sealed entitlement blob, and signed acquirer manifest. NOT the lab keys.");
+var keygenCommand = new Command("keygen-dev", "DEV/LAB: generate the two dev Ed25519 keypairs (licence + release), sealed entitlement blob, and release-signed acquirer manifest. NOT the lab keys.");
 keygenCommand.Options.Add(keygenOutOption);
 keygenCommand.Options.Add(keygenAcquirersOption);
 keygenCommand.SetAction(parseResult =>
 {
     ForenSight.Modules.Licensing.LicenseService.KeygenDev(parseResult.GetValue(keygenOutOption)!, parseResult.GetValue(keygenAcquirersOption)!);
-    Console.WriteLine($"Dev provisioning written to {parseResult.GetValue(keygenOutOption)}. Embed license-pubkey.bin + entitlements.bin + " +
-                      "forensight-acquirers.manifest(.sig) in the binary; keep dev-provisioning.json OFF-REPO.");
+    Console.WriteLine($"Dev provisioning written to {parseResult.GetValue(keygenOutOption)}. Embed license-pubkey.bin + release-pubkey.bin + " +
+                      "entitlements.bin + forensight-acquirers.manifest(.sig) in the binary; keep dev-provisioning.json AND " +
+                      "dev-release-provisioning.json OFF-REPO (two files, §17.0(a): the keys are stored apart).");
     return 0;
 });
 licenseCommand.Subcommands.Add(keygenCommand);
@@ -843,7 +844,7 @@ licenseCommand.Subcommands.Add(keygenCommand);
 // Needed whenever a vendored acquirer is added or replaced (a second architecture, a non-blocklisted
 // driver). keygen-dev would mint a NEW keypair and invalidate every issued licence; this reuses the
 // existing one and rewrites only the manifest + signature.
-var resignBundleOption = new Option<string>("--provisioning") { Description = "The dev-provisioning.json bundle whose key the manifest is signed with.", Required = true };
+var resignBundleOption = new Option<string>("--provisioning") { Description = "The dev-release-provisioning.json bundle whose RELEASE key the manifest is signed with (§17.0(a)).", Required = true };
 var resignAcquirersOption = new Option<string>("--acquirers-dir") { Description = "Directory holding the acquirer binaries to pin.", Required = true };
 var resignOutOption = new Option<string>("--out-dir") { Description = "Directory to write forensight-acquirers.manifest(.sig) into.", Required = true };
 var resignCommand = new Command("resign-acquirers", "DEV/LAB: re-sign the acquirer manifest with the EXISTING key (does not touch licences).");
@@ -853,7 +854,7 @@ resignCommand.SetAction(parseResult =>
 {
     var pinned = ForenSight.Modules.Licensing.LicenseService.ResignAcquirerManifest(
         parseResult.GetValue(resignBundleOption)!, parseResult.GetValue(resignAcquirersOption)!, parseResult.GetValue(resignOutOption)!);
-    Console.WriteLine($"Acquirer manifest re-signed with the existing key. Pinned: {string.Join(", ", pinned)}");
+    Console.WriteLine($"Acquirer manifest re-signed with the existing RELEASE key. Pinned: {string.Join(", ", pinned)}");
     Console.WriteLine("Existing licences remain valid — only the manifest and its signature changed.");
     return 0;
 });

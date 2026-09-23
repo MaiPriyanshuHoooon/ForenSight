@@ -111,7 +111,7 @@ jobs:
         run: |
           found=$(find publish \
             \( -type d -name 'dev-license' \) -o \
-            \( -type f \( -name 'dev-provisioning.json' -o -name '*.pem' -o -name '*.pfx' -o -name '*.snk' -o -name '*.pdb' \) \))
+            \( -type f \( -name 'dev-provisioning.json' -o -name 'dev-release-provisioning.json' -o -name '*.pem' -o -name '*.pfx' -o -name '*.snk' -o -name '*.pdb' \) \))
           if [ -n "$found" ]; then
             echo "FAIL: the publish output contains files that must never ship:"
             echo "$found"

@@ -25,7 +25,10 @@ internal static class DevProvisioning
 
     // File names written by keygen-dev.
     public const string BundleFile = "dev-provisioning.json";      // PRIVATE — never commit / never ship
+    // §17.0(a): the release seed lives in its OWN file so the two keys can be stored apart.
+    public const string ReleaseBundleFile = "dev-release-provisioning.json";  // PRIVATE — never commit / never ship
     public const string PublicKeyFile = "license-pubkey.bin";      // embed in the binary (public, safe)
+    public const string ReleasePublicKeyFile = "release-pubkey.bin";  // embed in the binary (public, safe)
     public const string EntitlementsFile = "entitlements.bin";     // embed in the binary (sealed, safe)
     public const string ManifestFile = AcquirerManifest.ManifestResourceName_Bare;      // acquirer manifest json
     public const string ManifestSigFile = AcquirerManifest.SignatureResourceName_Bare;  // its Ed25519 signature
@@ -95,9 +98,9 @@ internal static class DevProvisioning
             LeOnlyModules: new List<string>());
     }
 
-    /// <summary>Generate a fresh provisioning bundle + the two embeddable artifacts (public key +
-    /// sealed entitlement blob), plus the signed acquirer manifest. Writes everything to
-    /// <paramref name="outDir"/>. Returns the human-readable public-key fingerprint for logging.</summary>
+    /// <summary>Generate the TWO provisioning bundles (§17.0(a): a licence keypair and a separate release
+    /// keypair) + the embeddable artifacts — both public keys, the sealed entitlement blob, and the
+    /// acquirer manifest signed with the RELEASE key. Writes everything to <paramref name="outDir"/>.</summary>
     public static void GenerateToDirectory(string outDir, IReadOnlyDictionary<string, byte[]> acquirerBytes)
     {
         Directory.CreateDirectory(outDir);
@@ -111,14 +114,24 @@ internal static class DevProvisioning
 
         var bundle = new Bundle(Convert.ToBase64String(seed), Convert.ToBase64String(pub), Convert.ToBase64String(contentKey));
 
+        // §17.0(a) D1 SPLIT: a second keypair signs release artifacts (update bundles + the acquirer
+        // manifest). A leaked licence key costs revenue; a leaked release key ships malware to an LEA.
+        var releaseSeed = RandomNumberGenerator.GetBytes(Ed25519Signing.PrivateSeedLen);
+        var releasePub = Ed25519Signing.PublicFromSeed(releaseSeed);
+        // No content key on the release side — entitlement sealing is licence-key business only.
+        var releaseBundle = new Bundle(Convert.ToBase64String(releaseSeed), Convert.ToBase64String(releasePub), "");
+
         File.WriteAllText(Path.Combine(outDir, BundleFile),
             JsonSerializer.Serialize(bundle, ProvisioningJsonContext.Default.Bundle));
+        File.WriteAllText(Path.Combine(outDir, ReleaseBundleFile),
+            JsonSerializer.Serialize(releaseBundle, ProvisioningJsonContext.Default.Bundle));
         File.WriteAllBytes(Path.Combine(outDir, PublicKeyFile), pub);
+        File.WriteAllBytes(Path.Combine(outDir, ReleasePublicKeyFile), releasePub);
         File.WriteAllBytes(Path.Combine(outDir, EntitlementsFile), entitlementsBlob);
 
         // Signed acquirer manifest (folds the Gateway #7 M1 deferral): pin each vendored acquirer's
-        // SHA-256, signed with the SAME Ed25519 key as the licence.
-        var (manifestJson, manifestSig) = AcquirerManifest.Build(acquirerBytes, seed);
+        // SHA-256, signed with the RELEASE key — it is a vendor-artifact claim, not a licence claim.
+        var (manifestJson, manifestSig) = AcquirerManifest.Build(acquirerBytes, releaseSeed);
         File.WriteAllText(Path.Combine(outDir, ManifestFile), manifestJson);
         File.WriteAllBytes(Path.Combine(outDir, ManifestSigFile), manifestSig);
     }

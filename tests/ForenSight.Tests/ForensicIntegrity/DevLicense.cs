@@ -15,6 +15,9 @@ internal static class DevLicense
 {
     public static string BundlePath => Path.Combine(AppContext.BaseDirectory, "Resources", "dev-provisioning.json");
 
+    /// <summary>The §17.0(a) RELEASE bundle — signs update-bundle manifests and the acquirer manifest.</summary>
+    public static string ReleaseBundlePath => Path.Combine(AppContext.BaseDirectory, "Resources", "dev-release-provisioning.json");
+
     /// <summary>Issue a valid licence to <paramref name="licensePath"/>. Default FULL tier so every
     /// module is entitled. Returns the path for convenience.</summary>
     public static async Task<string> IssueAsync(string licensePath, string tier = "FULL", bool leVerified = false)

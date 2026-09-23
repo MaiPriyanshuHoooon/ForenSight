@@ -40,13 +40,13 @@ public static class LicenseService
         return (gate.Decision.IsValid ? gate.DeriveContentIndexKey() : null, gate.Decision);
     }
 
-    /// <summary>Verify a detached Ed25519 signature made with the release key — the same key that signs
-    /// licences and the acquirer manifest (ship plan §1.3). Used by `triage update apply` on a bundle
-    /// manifest BEFORE a single byte of that bundle is trusted. Returns false, never throws, when the
-    /// public key is not embedded or the signature does not verify.</summary>
+    /// <summary>Verify a detached Ed25519 signature made with the RELEASE key — a key distinct from the
+    /// licence key since §17.0(a), shared only with the acquirer manifest (ship plan §1.3). Used by
+    /// `triage update apply` on a bundle manifest BEFORE a single byte of that bundle is trusted.
+    /// Returns false, never throws, when the public key is not embedded or the signature does not verify.</summary>
     public static bool VerifyReleaseSignature(byte[] message, byte[] signature)
     {
-        var publicKey = LicenseAnchor.Embedded()?.PublicKey;
+        var publicKey = LicenseAnchor.EmbeddedReleaseKey();
         return publicKey is not null && Ed25519Signing.Verify(publicKey, message, signature);
     }
 
@@ -90,6 +90,7 @@ public static class LicenseService
     /// pinned, so only the manifest needs to change. Without this path the choice was "invalidate the
     /// field's licences" or "ship an acquirer the manifest refuses to exec".
     ///
+    /// <paramref name="bundlePath"/> is the RELEASE bundle since §17.0(a), not the licence bundle.
     /// Writes <c>forensight-acquirers.manifest</c> and <c>.sig</c> into <paramref name="outDir"/>.
     /// Returns the acquirer names that were pinned, for the operator to eyeball.
     /// </summary>

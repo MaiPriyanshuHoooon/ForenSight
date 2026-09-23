@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Lab-side release-bundle builder (ship plan §1.3, U4) — zips a published build, writes a manifest
-naming every file with its SHA-256, and signs that manifest with the SAME Ed25519 key that signs
-licences and the acquirer manifest.
+naming every file with its SHA-256, and signs that manifest with the RELEASE Ed25519 key — a key
+distinct from the licence key since §17.0(a), shared only with the acquirer manifest.
 
 RUN THIS AT HQ ON THE SIGNING STATION, NEVER ON-SCENE. It touches no network. The private seed it
-reads is the §17 lab secret — keep dev-provisioning.json off-repo.
+reads is the §17 lab RELEASE secret — keep dev-release-provisioning.json off-repo.
 
     dotnet publish src/ForenSight.Cli -c Release -r osx-arm64 -o /tmp/pub
     python3 tools/build-bundle.py --version 1.4.0 --rid osx-arm64 \
         --payload /tmp/pub --out ./dist --min-rollback-version 1.3.0 \
-        --provisioning ./dev-license/dev-provisioning.json
+        --provisioning ./dev-license/dev-release-provisioning.json
 
 Writes three sibling files, which travel together (email, portal, courier, USB):
 
@@ -121,7 +121,7 @@ def main():
     p.add_argument("--out", default="./dist", help="directory to write the three bundle files (default ./dist)")
     p.add_argument("--min-rollback-version", default="0.0.0",
                    help="rollback floor (§1.5). Default 0.0.0 = no floor.")
-    p.add_argument("--provisioning", help="dev-provisioning.json holding the Ed25519 seed. Omit and the manifest is UNSIGNED.")
+    p.add_argument("--provisioning", help="dev-release-provisioning.json holding the RELEASE Ed25519 seed (NOT the licence seed). Omit and the manifest is UNSIGNED.")
     args = p.parse_args()
 
     for label, value in (("--version", args.version), ("--min-rollback-version", args.min_rollback_version)):

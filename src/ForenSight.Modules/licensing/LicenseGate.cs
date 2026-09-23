@@ -4,13 +4,18 @@ using ForenSight.Core;
 namespace ForenSight.Modules.Licensing;
 
 /// <summary>The trust anchor baked into the field binary at §17 packaging: the Ed25519 PUBLIC key that
-/// verifies licences + acquirer manifests, and the AES-256-GCM-sealed entitlement table. Injectable so
+/// verifies licences, and the AES-256-GCM-sealed entitlement table. Injectable so
 /// tests can supply their own anchor (ephemeral dev keypair + a freshly-sealed table) without any
 /// committed private key.</summary>
 internal sealed record LicenseAnchor(byte[] PublicKey, byte[] EntitlementsBlob)
 {
     public const string PublicKeyResource = "ForenSight.Modules.Resources.license-pubkey.bin";
     public const string EntitlementsResource = "ForenSight.Modules.Resources.entitlements.bin";
+    // §17.0(a) D1 SPLIT: a separate anchor for release artifacts (update bundles + the acquirer manifest).
+    public const string ReleasePublicKeyResource = "ForenSight.Modules.Resources.release-pubkey.bin";
+
+    /// <summary>The embedded RELEASE public key, or null if the build has none (⇒ refuse, never pass).</summary>
+    public static byte[]? EmbeddedReleaseKey() => ReadResource(Assembly.GetExecutingAssembly(), ReleasePublicKeyResource);
 
     /// <summary>Load the embedded (committed DEV placeholder) anchor. Returns null if either resource is
     /// absent — the field binary treats that as an unverifiable build (hard fail upstream), never a pass.</summary>

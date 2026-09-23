@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using ForenSight.Core;
 using ForenSight.Modules.Licensing;
+using ForenSight.Tests.ForensicIntegrity;
 using Xunit;
 
 namespace ForenSight.Tests.Functional;
@@ -412,4 +413,27 @@ public sealed class LicensingTests
         var (unknown, _) = AcquirerManifest.VerifyDigest("not-a-real-acquirer", new string('a', 64));
         Assert.False(unknown);
     }
+
+    [Fact]
+    public void The_licence_key_cannot_sign_release_artifacts_and_the_release_key_cannot_sign_licences()
+    {
+        // §17.0(a) D1: the split is only real if each key is REFUSED on the other's artifacts.
+        var message = "a bundle manifest"u8.ToArray();
+        Assert.False(LicenseService.VerifyReleaseSignature(message, Ed25519Signing.Sign(SeedOf(DevLicense.BundlePath), message)));
+        Assert.True(LicenseService.VerifyReleaseSignature(message, Ed25519Signing.Sign(SeedOf(DevLicense.ReleaseBundlePath), message)));
+
+        // The acquirer manifest moved with it: verifying it against the LICENCE key must now fail.
+        var licenceKey = LicenseAnchor.Embedded()!.PublicKey;
+        Assert.NotEqual(licenceKey, LicenseAnchor.EmbeddedReleaseKey());
+        var asm = typeof(LicenseGate).Assembly;
+        using var s = asm.GetManifestResourceStream("ForenSight.Modules.Resources.avml")!;
+        using var ms = new MemoryStream();
+        s.CopyTo(ms);
+        var sha = Convert.ToHexString(SHA256.HashData(ms.ToArray())).ToLowerInvariant();
+        var (allowedUnderLicenceKey, _) = AcquirerManifest.VerifyDigest("avml", sha, publicKeyOverride: licenceKey);
+        Assert.False(allowedUnderLicenceKey);
+    }
+
+    private static byte[] SeedOf(string bundlePath) => Convert.FromBase64String(
+        JsonDocument.Parse(File.ReadAllText(bundlePath)).RootElement.GetProperty("ed25519_seed_b64").GetString()!);
 }

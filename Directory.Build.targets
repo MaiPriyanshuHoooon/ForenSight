@@ -5,24 +5,31 @@
        whose Ed25519 private half lives in tests/ForenSight.Tests/Resources/dev-provisioning.json and
        would let anyone forge a licence, a tier entitlement, or an acquirer manifest.
 
-       The §17 signing station regenerates all four artifacts with `triage license keygen-dev` run
-       against the REAL key, drops them into src/ForenSight.Modules/Resources/, and this guard stops
-       erroring because the hashes no longer match the dev pins below.
+       TWO conditions, both enforced (§17.0(b), operator-decided 2026-09-23):
+       DevSha256     = DENYLIST — the committed dev placeholder hash. Matching it is an error.
+       ReleaseSha256 = ALLOWLIST — the production anchor hash. NOT matching it is an error, so the
+       locally regenerated dev key that the denylist alone waves straight through is refused too.
 
-       ponytail: denylist of the four committed dev hashes, not an allowlist of the real ones — it
-       cannot catch a LOCALLY regenerated dev key swapped into Resources. Turn the pins into a
-       required $(ForenSightReleaseAnchorSha256) allowlist if that ever becomes a real workflow.
-       AnchorPinTests keeps these pins honest against the files on disk. -->
+       The ReleaseSha256 pins SHIP EMPTY and therefore FAIL CLOSED: the production hashes do not
+       exist until the §17 ceremony's step 2, and step 5 is where they get filled in. Until then
+       there is no release build, by design. ReleaseAnchorGuardPinTests keeps both sets honest. -->
 
   <ItemGroup>
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/license-pubkey.bin"
-                           DevSha256="1fc49b5d3fd70c061f025f72e3d4117d1a9a882bb2b1eb3b2a3343a1f539d6d4" />
+                           DevSha256="1fc49b5d3fd70c061f025f72e3d4117d1a9a882bb2b1eb3b2a3343a1f539d6d4"
+                           ReleaseSha256="" />
+    <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/release-pubkey.bin"
+                           DevSha256="80fb99af82c872197d6743d5a0fb2951b454a1361bf4f219f6285c2e0590727c"
+                           ReleaseSha256="" />
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/entitlements.bin"
-                           DevSha256="c7785cd2f17359111d18c1d8708a638e0a944123a5f26ae1f8e69fa217434966" />
+                           DevSha256="c7785cd2f17359111d18c1d8708a638e0a944123a5f26ae1f8e69fa217434966"
+                           ReleaseSha256="" />
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/forensight-acquirers.manifest"
-                           DevSha256="235669423eafcff1d7629c8ff082e5f4fc9eab8f1fac4e6ad4bf2f4bfa34c218" />
+                           DevSha256="235669423eafcff1d7629c8ff082e5f4fc9eab8f1fac4e6ad4bf2f4bfa34c218"
+                           ReleaseSha256="" />
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/forensight-acquirers.manifest.sig"
-                           DevSha256="e15a4c6b16816d9de08f8bca2498c860e5c9129f1616d22bab627295bfc1de05" />
+                           DevSha256="e01635e861a7d4566474d1485ee30b713612961c8353bfce66851a65d7e7e87e"
+                           ReleaseSha256="" />
   </ItemGroup>
 
   <!-- PrepareForPublish, not Publish: BeforeTargets="Publish" fires AFTER CopyFilesToPublishDirectory,
@@ -31,10 +38,14 @@
     <GetFileHash Files="@(ForenSightTrustAnchor)" Algorithm="SHA256">
       <Output TaskParameter="Items" ItemName="_ForenSightAnchorHash" />
     </GetFileHash>
-    <!-- Batched: one error per anchor file still matching its dev pin. MSBuild string == is case-insensitive. -->
+    <!-- Denylist first: it names the exact failure, so the operator gets the more specific message. -->
     <Error Condition="'%(_ForenSightAnchorHash.FileHash)' == '%(_ForenSightAnchorHash.DevSha256)'"
            Code="FSG8001"
-           Text="RELEASE GUARD: %(_ForenSightAnchorHash.Filename)%(_ForenSightAnchorHash.Extension) is still the committed DEV placeholder (sha256 %(_ForenSightAnchorHash.DevSha256)). Its private half is in the repo, so this build would ship a forgeable trust anchor. Regenerate the anchor set on the offline signing station (Planning.md §17 / docs/gateways/licensing.md §7 Q9), replace the files in src/ForenSight.Modules/Resources/, and update the pins in Directory.Build.targets. Publish -c Debug to bypass for a local smoke test." />
+           Text="RELEASE GUARD (denylist condition): %(_ForenSightAnchorHash.Filename)%(_ForenSightAnchorHash.Extension) is still the committed DEV placeholder (sha256 %(_ForenSightAnchorHash.DevSha256)). Its private half is in the repo, so this build would ship a forgeable trust anchor. Regenerate the anchor set on the offline signing station (docs/manual/17-trust-anchor-ceremony.md), replace the files in src/ForenSight.Modules/Resources/, and fill in BOTH pin sets in Directory.Build.targets. Publish -c Debug to bypass for a local smoke test." />
+    <!-- Allowlist: the question that actually matters — is this THE production anchor? Empty pin = no. -->
+    <Error Condition="'%(_ForenSightAnchorHash.FileHash)' != '%(_ForenSightAnchorHash.ReleaseSha256)'"
+           Code="FSG8001"
+           Text="RELEASE GUARD (allowlist condition): %(_ForenSightAnchorHash.Filename)%(_ForenSightAnchorHash.Extension) hashes to %(_ForenSightAnchorHash.FileHash), which is not the pinned production anchor '%(_ForenSightAnchorHash.ReleaseSha256)'. An EMPTY pin means the trust-anchor ceremony has not been run — there is no release build until it has (docs/manual/17-trust-anchor-ceremony.md, steps 2 and 5 fill these pins in). Publish -c Debug to bypass for a local smoke test." />
   </Target>
 
 </Project>

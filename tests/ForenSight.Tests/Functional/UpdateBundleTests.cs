@@ -113,7 +113,7 @@ public sealed class UpdateBundleTests
         return root.Parse(args).Invoke();
     }
 
-    /// <summary>Builds the three sibling files tools/build-bundle.py produces, signed with the committed dev key whose public half the binary embeds.</summary>
+    /// <summary>Builds the three sibling files tools/build-bundle.py produces, signed with the dev RELEASE key whose public half the binary embeds (§17.0(a)).</summary>
     private static string BuildBundle(string dir, string version, string minRollback,
                                       bool tamperManifestAfterSigning = false, string? extraZipEntry = null)
     {
@@ -134,7 +134,7 @@ public sealed class UpdateBundleTests
         var bytes = JsonSerializer.SerializeToUtf8Bytes(manifest, ForenSightJsonContext.Default.BundleManifest);
 
         var seed = Convert.FromBase64String(JsonDocument
-            .Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Resources", "dev-provisioning.json")))
+            .Parse(File.ReadAllText(ForenSight.Tests.ForensicIntegrity.DevLicense.ReleaseBundlePath))
             .RootElement.GetProperty("ed25519_seed_b64").GetString()!);
         File.WriteAllBytes(stem + ".manifest.sig", Ed25519Signing.Sign(seed, bytes));
 
