@@ -62,14 +62,13 @@ written offer plus licence texts, and neither ships. **Recommended fix: delete t
 rebuild `libtiff` with `--disable-jbig`, which also drops the entire `libcurl` branch that OCR of a
 local file never uses.
 
-**2. `UglyToad.PdfPig 1.7.0-custom-5` cannot be restored on any other machine.** It came from
-`/Users/priyanshu/nuget-offline`, which is untracked and local. The nuspec has no licence, no
-copyright, only a git commit. **Consequence nobody has hit yet: the release workflow added in
-`4477901` has never run and cannot succeed** — there is no `nuget.config`, so CI has no way to get
-this package. Every build so far worked only because it sits in one laptop's cache.
-
-Fixing (2) is arguably more urgent than §17.0, because it silently invalidates the whole publishing
-chapter.
+**2. ~~`UglyToad.PdfPig 1.7.0-custom-5` cannot be restored on any other machine.~~ CORRECTED AND
+CLOSED 2026-09-24 — see `THIRD-PARTY-NOTICES.md` §2.2.** The restore claim was wrong: the package IS
+published on nuget.org and restores on a clean clone with no `nuget.config`. The real defect was
+supply-chain provenance — `UglyToad.PdfPig` is an unaffiliated republish owned by nuget.org user
+`grinay`, pinned to a 2023 snapshot, whose only stated provenance is a commit that does not exist in
+the upstream repo. Resolved by moving to the official `PdfPig` 0.1.16, which also drops four
+transitive packages.
 
 ## Things worth knowing before touching this code
 

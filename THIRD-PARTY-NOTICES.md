@@ -2,7 +2,7 @@
 
 **Product:** ForenSight Forensic Triage
 **Product version this document describes:** 0.9.0 (`Directory.Build.props`, `<Version>`)
-**Document revision:** 1 — compiled 2026-09-23
+**Document revision:** 1 — compiled 2026-09-23, amended 2026-09-24 (§2.2 corrected and closed)
 **Status of this revision: PRE-RELEASE DRAFT. It is not yet fit to ship.** §2 lists conditions that
 are unresolved and §9 lists facts that are unverified. Each must be closed, and this document
 re-issued as revision 2, before any bundle carrying it is given to a customer.
@@ -108,41 +108,71 @@ Option (a) also shrinks §5.2 substantially, because several LGPL entries (`libg
 file never uses. Provisioning `libarchive` without network-transport support would remove that entire
 branch. This should be evaluated at the same time.
 
-### 2.2 BLOCKER — UglyToad.PdfPig ships as a private, unlabelled, unreproducible build
+### 2.2 RESOLVED — the PDF parser was an unofficial republish; it is now the upstream package
 
-`src/ForenSight.Modules/ForenSight.Modules.csproj:103` references **`UglyToad.PdfPig`
-version `1.7.0-custom-5`**, together with four sibling packages at the same version
-(`.Core`, `.Fonts`, `.Tokenization`, `.Tokens`).
+**Status: closed 2026-09-24.** `src/ForenSight.Modules/ForenSight.Modules.csproj` now references
+**`PdfPig` 0.1.16**, the package published by PdfPig's own maintainers. It previously referenced
+**`UglyToad.PdfPig` 1.7.0-custom-5**, together with four sibling packages at the same version
+(`.Core`, `.Fonts`, `.Tokenization`, `.Tokens`). What follows is kept because the defect is the kind
+an opposing expert asks about, and the answer must be on the record.
 
-This version does not exist on nuget.org. It was restored from a directory on one developer's personal
-machine — **VERIFIED** from the NuGet cache's own provenance record,
-`~/.nuget/packages/uglytoad.pdfpig/1.7.0-custom-5/.nupkg.metadata`, which records
-`"source": "/Users/priyanshu/nuget-offline"`.
+**Revision 1 of this document stated that `1.7.0-custom-5` "does not exist on nuget.org" and that "a
+clean clone on any other machine, including CI, cannot restore this package". Both statements were
+wrong** — VERIFIED by `GET https://api.nuget.org/v3-flatcontainer/uglytoad.pdfpig/index.json`, which
+returns exactly two published versions, `0.1.9-alpha001-patch1` and `1.7.0-custom-5`. The package is
+public and restores on a clean clone with no `nuget.config`; the local copy under `~/nuget-offline`
+is byte-identical to the published one, both MD5 `37f3cba47610f50e2b06e177054d2e92`. The
+`.nupkg.metadata` "source" field revision 1 relied on
+records where **that machine's cache** happened to be filled from; it is not evidence of where the
+package is available. Reproducibility was never the defect.
 
-Its `.nuspec` contains **no `<license>` element, no `<licenseUrl>`, no `<projectUrl>`, no
-`<copyright>`, and the description "Package Description"**. The only provenance it carries is
-`<repository type="git" commit="6ebcf528e098f0b88a4588e9d710a994c9c251e0" />`.
+**The actual defect was supply-chain provenance, and it was worse.** `UglyToad.PdfPig` and `PdfPig`
+are two different packages by two different publishers:
 
-Three separate problems follow:
+| | `UglyToad.PdfPig` (removed) | `PdfPig` (now referenced) |
+|---|---|---|
+| nuget.org owner | `grinay` | `BobLd`, `EliotJones`, `PdfPig` — the upstream maintainers |
+| Published versions | 2 | 335 |
+| Last updated | 2023-06-05, never since | actively maintained; 0.1.16 is current stable |
+| `<license>` | absent | `<license type="expression">Apache-2.0</license>` |
+| `<projectUrl>` | absent | `https://github.com/UglyToad/PdfPig` |
+| `<description>` | "Package Description" | a real description |
+| `<repository commit>` | `6ebcf528e098…` — **not resolvable in the upstream repo** | `a7bb35662bbb…` — resolves, 2026-08-21 |
 
-1. **Attribution.** Upstream PdfPig is Apache-2.0 and the csproj comment asserts as much, but the
-   package as shipped carries neither the Apache-2.0 text nor the copyright notice that Apache-2.0
-   §4(c)/(d) requires to be propagated. Shipping it as-is is non-compliant with the licence the
-   project itself believes applies.
-2. **Modification disclosure.** The version suffix `-custom-5` states on its face that this is not
-   upstream. Apache-2.0 §4(b) requires modified files to carry prominent notice of modification. No
-   such notice exists, and no record in this repository states what was changed or why.
-3. **Reproducibility and evidentiary exposure.** A clean clone on any other machine, including CI,
-   cannot restore this package. That means the build is not reproducible, and an opposing expert
-   asking "what exactly was the PDF parser that read this exhibit, and can it be rebuilt and examined"
-   currently has no answer. For a tool whose output is tendered as evidence, this is the most serious
-   item in this document after §2.1.
+VERIFIED from the nuget.org search API (`https://azuresearch-usnc.nuget.org/query?q=packageid:…`) for
+the ownership, version counts and descriptions; from each package's own `.nuspec` for the licence,
+project URL and repository commit; and from the GitHub API for the commits — `a7bb3566` returns HTTP
+200 against `UglyToad/PdfPig`, while `6ebcf528` returns HTTP 422, `"No commit found for SHA"`. The
+only provenance the removed package carried therefore pointed at a commit that does not exist in the
+project it claims to be.
 
-**Resolution:** identify what commit `6ebcf528` is, and what was modified. Then either (i) return to
-the published upstream `UglyToad.PdfPig` release if the modification is no longer needed, or (ii)
-publish the fork's source in this repository (or a company repository), rebuild the package from it in
-CI with correct `<license>`, `<repository url>` and modification notices, and record here the upstream
-version it forks and the nature of the change.
+**One field does NOT distinguish them, and must not be cited as though it did: nuget.org reports
+`verified: false` for the official `PdfPig` as well.** That flag records prefix reservation, not
+publisher authenticity. Ownership, project URL and repository commit are the fields that separate
+the two.
+
+So, until now, the parser reading evidentiary PDF exhibits was an unaffiliated third party's
+republish of a 2023 snapshot: no licence text, no stated modifications, no upstream security fixes
+for over three years, and no way to establish what source produced the binary.
+
+**What was done.** The `UglyToad.PdfPig` reference was replaced with `PdfPig` 0.1.16. The four sibling
+packages disappeared from the dependency graph entirely — the official package ships those assemblies
+inside itself rather than as separate NuGet packages — so the managed tree is four packages smaller
+and gains nothing. VERIFIED by `dotnet list package --include-transitive` before and after: the only
+additions or removals are `+ PdfPig 0.1.16` and `− UglyToad.PdfPig{,.Core,.Fonts,.Tokenization,
+.Tokens} 1.7.0-custom-5`. The package's `net8.0` dependency group is **empty**: no transitive
+packages, no native assets, nothing that touches NativeAOT or the offline pillar, and
+`SixLabors.ImageSharp` stays at 2.1.11 (it arrives via NPOI, not PdfPig — §2.3 is not re-opened).
+
+**Licence: Apache-2.0 — VERIFIED**, read from the shipped package's own
+`PdfPig.nuspec`, which carries `<license type="expression">Apache-2.0</license>` and
+`<licenseUrl>https://licenses.nuget.org/Apache-2.0</licenseUrl>`. This is the same SPDX-expression
+evidence relied on for NPOI and ImageSharp elsewhere in this document. The package is
+repository-signed by nuget.org (`.signature.p7s`).
+
+**One condition remains, and it is §2.10's, not this section's.** The package ships no `LICENSE` or
+`NOTICE` file of its own, so Apache-2.0 §4(a)/(d) is satisfied only once the licence text is carried
+into the bundle by the §10 mechanism, alongside NPOI, ImageSharp and the other Apache-2.0 components.
 
 ### 2.3 SixLabors.ImageSharp — the Planning.md warning is resolved for 2.1.11, but an upgrade re-opens it
 
@@ -343,11 +373,11 @@ package-author-declared SPDX expression that NuGet itself serves.
 | MsgReader | 5.5.0 | MIT | (c)2013-2023 - Kees van Spelde | `.nuspec`, SPDX `MIT` |
 | NPOI | 2.7.1 | **Apache-2.0** | Nissl LLC | `LICENSE` (full Apache-2.0 text) **inside the package** |
 | OpenMcdf | 2.3.0 | **MPL-2.0** — see §2.4 | Copyright © 2010-2023, Federico Blaseotto | `.nuspec` `licenseUrl` → `opensource.org/licenses/MPL-2.0` |
+| PdfPig | 0.1.16 | **Apache-2.0** — see §2.2 | Copyright © UglyToad | `.nuspec`, SPDX `Apache-2.0` |
 | Prefetch (Eric Zimmerman) | 2026.5.2 | MIT | — | `.nuspec`, SPDX `MIT` |
 | Registry (Eric Zimmerman) | 2026.5.0 | MIT | — | `.nuspec`, SPDX `MIT` |
 | SixLabors.ImageSharp | 2.1.11 | **Apache-2.0** — see §2.3 | Copyright © Six Labors | `.nuspec`, SPDX `Apache-2.0` |
 | System.CommandLine | 3.0.0-preview.6.26359.118 | MIT | Microsoft / .NET Foundation | `.nuspec`, SPDX `MIT` |
-| UglyToad.PdfPig | **1.7.0-custom-5** | **UNDECLARED — see §2.2 (BLOCKER)** | none declared | `.nuspec` contains no licence element of any kind |
 | ZstdSharp.Port | 0.8.8 | MIT | — | `.nuspec`, SPDX `MIT` |
 
 `Avalonia.Diagnostics` 11.3.18 is referenced only under `Condition="'$(Configuration)' == 'Debug'"` and
@@ -401,7 +431,6 @@ does not ship in a Release bundle.
 | System.Text.Encoding.CodePages | 5.0.0 / 9.0.0 | MIT | `LICENSE.TXT` + `THIRD-PARTY-NOTICES.TXT` inside the package |
 | System.Windows.Extensions | 6.0.0 | MIT | `.nuspec`, SPDX |
 | Tmds.DBus.Protocol | 0.21.3 | MIT | `.nuspec`, SPDX |
-| UglyToad.PdfPig.Core / .Fonts / .Tokenization / .Tokens | 1.7.0-custom-5 | **UNDECLARED — §2.2** | no licence element in any of the four `.nuspec` files |
 | UTF.Unknown | 2.5.1 | **MPL-1.1** — see §2.4 | `.nuspec` `licenseUrl` → upstream `license/MPL-1.1.txt` |
 
 `Microsoft.NET.ILLink.Tasks` 8.0.29 is an auto-referenced SDK build task; it does not ship.
@@ -617,15 +646,14 @@ Each row states exactly what must be done and by whom, and what artefact closes 
 
 | # | Item | What is unverified | Action that closes it |
 |---|---|---|---|
-| 1 | **UglyToad.PdfPig 1.7.0-custom-5** (§2.2) | Everything: licence, upstream version, what was modified, who built it, whether it can be rebuilt | Identify git commit `6ebcf528e098f0b88a4588e9d710a994c9c251e0`; publish the fork's source; rebuild the package in CI with `<license>`, `<repository url>` and modification notices; or revert to a published upstream release |
-| 2 | **Visual Studio redistributable entitlement** (§2.5) | Whether this company holds a Visual Studio licence permitting redistribution of `msvcp140.dll` / `vcruntime140*.dll` | Record the licence held, or switch to shipping Microsoft's VC++ Redistributable installer |
-| 3 | **`liblzo2.2.dylib`** on macOS x64 (§5.2) | Whether the shipped build is the GPL-2.0 LZO or a commercially licensed one | Inspect the binary and its provenance. If GPL, apply the §2.1 resolutions to the macOS x64 bundle too |
-| 4 | **Detection Rule License 1.1** (§2.6) | Whether DRL-1.1's restriction on selling rules is compatible with ForenSight's pricing and packaging | Legal reading of the DRL-1.1 text against the commercial model |
-| 5 | **abuse.ch MalwareBazaar ToS** (§2.9) | Whether commercial redistribution of a derived SHA-256 list is permitted, and what attribution is required | Read `https://bazaar.abuse.ch/faq/#tos` and record the clause relied on |
-| 6 | **IEEE OUI registry terms** (§2.9) | IEEE RA's stated terms for redistributing `oui.csv` in a commercial product | Read the IEEE RA terms page and record them |
-| 7 | **NSRL RDS release version** (§2.9) | Which RDS release produced `nsrl-modern-minimal.hashidx`. It is recorded nowhere in the repository | Record the exact release (e.g. `RDS_2026.09.1_modern_minimal`) both here and in the release notes, per `docs/manual/14-release-packaging.md` §4. **This is an evidentiary requirement, not only a licensing one**: an examiner asked in court how they know a file was benign must be able to name the data set and its date |
-| 8 | **BIP-39 English wordlist** (§2.9) | Licence of `src/ForenSight.Modules/Resources/bip39-english.txt` | Establish the licence of the `bitcoin/bips` wordlist and record it, or regenerate the list from a source with clear terms |
-| 9 | **IBM Plex version** (§2.8) | Which release of IBM Plex the `.woff2` and `.ttf` files came from | Re-derive from the `@fontsource` package versions used, or re-provision from a pinned release and record it. Add the OFL-1.1 text to the bundle regardless |
+| 1 | **Visual Studio redistributable entitlement** (§2.5) | Whether this company holds a Visual Studio licence permitting redistribution of `msvcp140.dll` / `vcruntime140*.dll` | Record the licence held, or switch to shipping Microsoft's VC++ Redistributable installer |
+| 2 | **`liblzo2.2.dylib`** on macOS x64 (§5.2) | Whether the shipped build is the GPL-2.0 LZO or a commercially licensed one | Inspect the binary and its provenance. If GPL, apply the §2.1 resolutions to the macOS x64 bundle too |
+| 3 | **Detection Rule License 1.1** (§2.6) | Whether DRL-1.1's restriction on selling rules is compatible with ForenSight's pricing and packaging | Legal reading of the DRL-1.1 text against the commercial model |
+| 4 | **abuse.ch MalwareBazaar ToS** (§2.9) | Whether commercial redistribution of a derived SHA-256 list is permitted, and what attribution is required | Read `https://bazaar.abuse.ch/faq/#tos` and record the clause relied on |
+| 5 | **IEEE OUI registry terms** (§2.9) | IEEE RA's stated terms for redistributing `oui.csv` in a commercial product | Read the IEEE RA terms page and record them |
+| 6 | **NSRL RDS release version** (§2.9) | Which RDS release produced `nsrl-modern-minimal.hashidx`. It is recorded nowhere in the repository | Record the exact release (e.g. `RDS_2026.09.1_modern_minimal`) both here and in the release notes, per `docs/manual/14-release-packaging.md` §4. **This is an evidentiary requirement, not only a licensing one**: an examiner asked in court how they know a file was benign must be able to name the data set and its date |
+| 7 | **BIP-39 English wordlist** (§2.9) | Licence of `src/ForenSight.Modules/Resources/bip39-english.txt` | Establish the licence of the `bitcoin/bips` wordlist and record it, or regenerate the list from a source with clear terms |
+| 8 | **IBM Plex version** (§2.8) | Which release of IBM Plex the `.woff2` and `.ttf` files came from | Re-derive from the `@fontsource` package versions used, or re-provision from a pinned release and record it. Add the OFL-1.1 text to the bundle regardless |
 | 10 | **.NET 8 runtime pack licence and notices** (§3) | The licence and `THIRD-PARTY-NOTICES.TXT` of the runtime pack the publish actually embeds | Read `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` from the `Microsoft.NETCore.App.Runtime.<rid>` pack for the exact SDK used, and copy both into the bundle |
 | 11 | **`K4os.Compression.LZ4` 1.3.8** (§4.1) | Package declares only a URL, no SPDX expression | Read the repository `LICENSE` at the 1.3.8 tag and record the result |
 | 12 | **`RtfPipe` 2.0.7677.4303** (§4.2) | Package declares **no** licence information of any kind | Read the upstream repository's LICENSE at the matching version. If none can be established, replace or remove the dependency — it is reached only through MsgReader's RTF handling |
@@ -702,7 +730,7 @@ Copyright © Six Labors                                              (ImageSharp
 ```
 
 For the **Apache-2.0** components (NPOI, ImageSharp, SixLabors.Fonts, Serilog, SQLitePCLRaw, Tesseract,
-tessdata, LERC, OpenSSL 3.x, libomp, libc++, PdfPig once §2.2 is resolved): Apache-2.0 §4 requires that
+tessdata, LERC, OpenSSL 3.x, libomp, libc++, PdfPig): Apache-2.0 §4 requires that
 the licence text accompany the distribution, that existing copyright/patent/attribution notices be
 retained, and that any `NOTICE` file present in an upstream distribution be reproduced. NPOI's package
 ships the full Apache-2.0 text as `LICENSE`; that file must be carried into the bundle.
