@@ -41,7 +41,12 @@ public partial class App : Application
             Dispatcher.UIThread.Post(
                 async () =>
                 {
-                    var main = new MainWindow { DataContext = new MainWindowViewModel() };
+                    // Task.Run, not inline: MainWindowViewModel's constructor registers every module,
+                    // enumerates drives and kicks off the licence read, and on the UI thread that work
+                    // starves the splash's indeterminate bar of frames — it visibly stalls at the start
+                    // and then runs smoothly once the thread frees up. Only the Window itself is
+                    // UI-thread-affine, so the view model is built off-thread and handed over here.
+                    var viewModel = await Task.Run(() => new MainWindowViewModel());
 
                     // Measured on macOS, where the licence gate is cheap: the whole startup is
                     // under 300ms, so with no floor the splash would appear and vanish inside
@@ -59,6 +64,11 @@ public partial class App : Application
                     var remaining = MinimumSplashDuration - (DateTimeOffset.UtcNow - shownAt);
                     if (remaining > TimeSpan.Zero)
                         await Task.Delay(remaining);
+
+                    // Built AFTER the wait, not before it. A Window is UI-thread-affine so this cannot
+                    // move off-thread, and measured at 202ms it visibly stalled the bar mid-animation.
+                    // Here the splash is already closing, so the same 202ms costs nothing to look at.
+                    var main = new MainWindow { DataContext = viewModel };
 
                     desktop.MainWindow = main;
                     main.Show();
