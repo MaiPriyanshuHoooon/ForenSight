@@ -1016,13 +1016,13 @@ scan, and update or roll it back by hand. Remaining Phase 0 caveat: the Release 
 
 | # | Decision | Recommendation |
 |---|---|---|
-| D1 | **One key roots both licences and bundles.** `VerifyReleaseSignature` reuses the embedded licence key, as §1.3 specified. Consequence: rotating that key invalidates every issued licence **and** every published bundle at once. | Acceptable at your scale, and it is what the plan called for. Splitting into a separate bundle-signing key costs one more embedded public key and decouples rotation — worth doing **before** the first customer, cheap now, expensive later. |
+| D1 | ~~**One key roots both licences and bundles.**~~ ✅ **DECIDED AND BUILT `4df6e33` (2026-09-24).** SPLIT. A second Ed25519 keypair (`release-pubkey.bin`) signs update-bundle manifests and the acquirer manifest; the licence key keeps licences and entitlement sealing. Rationale: a leaked licence key costs revenue, a leaked release key ships malware to an LEA. See `docs/manual/17-trust-anchor-ceremony.md` §17.0(a). |
 | D2 | **The RAM-acquirer capability is gated by file presence, not by the footprint.** Every other capability is proven by the footprint naming it; the acquirer cannot be, because attesting it requires a real multi-GB capture. | Add a dry-run/probe flag to `crossplatform.ramacquisition` so the gate can attest it properly. Until then this is the one hole in an otherwise airtight gate, and it is disclosed as such. |
 | D3 | **`apply` never deletes old versions.** N-1 retention is described in §4.1 but not implemented — a stick accumulates every version installed until an operator removes a folder by hand. | Add pruning with an explicit `--keep N` before shipping to customers. At ~120 MB a version this is slow-motion, not urgent. |
 | D4 | **The rollback floor is read from the *current* version's manifest**, not the maximum across all installed versions. | Correct as built: the newest thing installed states the floor. A max-across-all rule would let a long-dead version pin a medium forever. Flagged because it is a security-relevant choice worth a second opinion. |
 | D5 | **`rollback --to <version>` was added beyond the brief.** Without it the product had a one-way door — `apply` refuses to reinstall over an existing version folder, so a lab that rolled back had no supported way forward. | Keep. Same floor check applies. |
 | D6 | **Bundle zips carry a fixed 1980 timestamp** for reproducibility, so installed files show a 1980 mtime. | Keep — determinism is worth more than cosmetic mtimes, and it does not affect code signing. |
-| D7 | **`THIRD-PARTY-NOTICES.md` does not exist**, so §3.5's attribution gate is not in CI. | `Planning.md` §17 requires it per release, and it is scrutinised in court. Write it during Phase 1, then add the gate. |
+| D7 | ~~**`THIRD-PARTY-NOTICES.md` does not exist**~~ ✅ **WRITTEN `347865b`; both BLOCKERS since closed** — §2.1 GPL (`fb5e1d4`) and §2.2 PdfPig provenance (`9b0c5cc`). Still a PRE-RELEASE DRAFT: 20 UNVERIFIED items in §9, and licence texts do not yet ship. | Remaining work is §9 plus a `licenses/` directory in the bundle; §3.5's attribution gate can now be written and should gate on both. |
 
 ### Phase 1 — first real customer
 
@@ -1039,7 +1039,7 @@ scan, and update or roll it back by hand. Remaining Phase 0 caveat: the Release 
 | Order | Items | Depends on | Note |
 |---|---|---|---|
 | **12** | Download endpoint + **U2b** (`update check` / `stage`) + **U2c** (no-socket test) | 6, 10 | Route A. Deliberately last: Route B already delivers updates, so this is convenience. Do not ship `check` without `U2c`. |
-| **13** | **L5** — GUI Licensing tab, and the GUI's own "Check for Updates" button | 8, 12 | The OUTRIDER-shaped surface, once the machinery beneath it is proven. |
+| **13** | **L5** — GUI Licensing tab ✅ **DONE `86e59a2`, ahead of its phase**; the GUI's own "Check for Updates" button remains | 8, 12 | The OUTRIDER-shaped surface. Only the update-check button is left, and it depends on row 12. |
 
 ## Three calls that are yours, not mine
 
