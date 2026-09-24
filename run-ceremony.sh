@@ -5,6 +5,14 @@
 #   ./run-ceremony.sh --preflight     RUN THIS FIRST, WHILE STILL ONLINE. Changes nothing.
 #   ./run-ceremony.sh                 The ceremony itself. Run OFFLINE. Mostly irreversible.
 #   ./run-ceremony.sh --restore       Decrypt the encrypted key backup again, any time later.
+#   ./run-ceremony.sh --install-anchors   Swap the PRODUCTION anchors in, to cut a release. Undo with
+#                                         `git checkout src/ForenSight.Modules/Resources/`.
+#
+# The repository deliberately keeps the DEV anchors and the PRODUCTION pins. That is what lets the
+# suite stay green on a dev machine while making `publish -c Release` impossible anywhere except a
+# machine holding the real anchors. Tests verify signatures against the EMBEDDED anchor using the
+# committed dev bundle, so embedding production anchors in the repo would need the production private
+# seed committed to keep them passing -- which must never happen.
 #
 # Why two modes: the ceremony needs age, qrencode and a warm NuGet cache, and none of them can be
 # obtained once the machine is air-gapped. Preflight proves the offline run will not die halfway.
@@ -32,10 +40,12 @@ PUBLIC_ARTEFACTS="license-pubkey.bin release-pubkey.bin entitlements.bin forensi
 NO_QR=0
 PREFLIGHT=0
 RESTORE=0
+INSTALL=0
 for arg in "$@"; do
   case "$arg" in
     --preflight) PREFLIGHT=1 ;;
     --restore)   RESTORE=1 ;;
+    --install-anchors) INSTALL=1 ;;
     --no-qr)     NO_QR=1 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
@@ -91,6 +101,24 @@ check_environment() {
   rm -f "$BACKUP_DIR/.ceremony-write-test"
   grn "  backup target writable: $BACKUP_DIR"
 }
+
+# --------------------------------------------------------------------- install-anchors -----------
+
+if [ "$INSTALL" -eq 1 ]; then
+  rule; bold "INSTALL PRODUCTION ANCHORS — for cutting a release"; rule
+  [ -d "$ANCHORS" ] || die "$ANCHORS not found. Recover it first:  ./run-ceremony.sh --restore  (then re-run keygen is NOT needed -- the public artefacts live beside the bundles)."
+  for f in $PUBLIC_ARTEFACTS; do
+    [ -f "$ANCHORS/$f" ] || die "missing $ANCHORS/$f"
+    cp "$ANCHORS/$f" "$RESOURCES/$f"
+    echo "  $f  $(sha "$RESOURCES/$f")"
+  done
+  rule
+  grn "Production anchors installed. You can now:  dotnet publish -c Release ..."
+  ylw "PUT THE DEV ANCHORS BACK when you are done, or the suite goes red:"
+  echo "    git checkout src/ForenSight.Modules/Resources/"
+  rule
+  exit 0
+fi
 
 # ----------------------------------------------------------------------------- restore -----------
 
@@ -187,10 +215,11 @@ rm -rf "$SNAPSHOT"; mkdir -p "$SNAPSHOT/resources"
 exclude_from_backup "$SNAPSHOT"
 cp "$FINGERPRINT_CS" "$SNAPSHOT/" ; cp "$TARGETS" "$SNAPSHOT/"
 cp "$RESOURCES"/*.bin "$RESOURCES"/forensight-acquirers.manifest* "$SNAPSHOT/resources/" 2>/dev/null || true
-ROLLED_BACK=0
+# EXIT, not ERR: die() calls exit, and a failure inside an `if` never raises ERR at all. The first
+# ceremony run proved that the hard way — it aborted and rolled back nothing.
+CEREMONY_OK=0
 rollback() {
-  [ "$ROLLED_BACK" -eq 1 ] && return
-  ROLLED_BACK=1
+  [ "$CEREMONY_OK" -eq 1 ] && return 0
   red ""; red "FAILED — rolling the repository back to its pre-ceremony state."
   cp "$SNAPSHOT/$(basename "$FINGERPRINT_CS")" "$FINGERPRINT_CS" 2>/dev/null || true
   cp "$SNAPSHOT/$(basename "$TARGETS")" "$TARGETS" 2>/dev/null || true
@@ -198,7 +227,7 @@ rollback() {
   red "Repository restored. Any keys already written to $BACKUP_DIR were left alone."
   red "Read the error above before re-running."
 }
-trap rollback ERR INT TERM
+trap rollback EXIT INT TERM
 
 # --------------------------------------------------------------- step 1: swap the salt ------------
 echo; rule; bold "Step 1 — swap the fingerprint salt"
@@ -412,7 +441,8 @@ else
   die "the suite is red after the ceremony."
 fi
 
-trap - ERR INT TERM
+CEREMONY_OK=1
+trap - EXIT INT TERM
 
 # ------------------------------------------------------------------------------ summary -----------
 echo; rule; grn "CEREMONY COMPLETE — every step passed."; rule

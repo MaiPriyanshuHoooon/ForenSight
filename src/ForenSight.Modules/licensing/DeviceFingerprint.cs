@@ -32,7 +32,7 @@ internal static class DeviceFingerprint
     // packaging; changing it re-keys every fingerprint (so it must match the salt used when licences were
     // issued). Committed here only so dev/test builds produce a stable fingerprint. NOT a secret that
     // provides security on its own — the binding strength is the controller serial, not salt secrecy.
-    private const string DevSalt = "ForenSight-DEV-fingerprint-salt-v1-REPLACE-AT-PACKAGING";
+    private const string DevSalt = "/3Eg84CSLOPUPWOulXClYdHPNznSbwdFhAiFRIXCl/4=";
 
     /// <summary>SHA-256(serial ‖ salt), lowercase hex. The only value that leaves the serial read.</summary>
     public static string Compute(string serial)

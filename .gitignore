@@ -81,3 +81,7 @@ cases/
 production-anchors/
 restored-anchors/
 .ceremony-rollback/
+production-provisioning.json
+**/production-provisioning.json
+production-release-provisioning.json
+**/production-release-provisioning.json
