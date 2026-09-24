@@ -88,8 +88,18 @@ jobs:
           echo "Building version $version"
 
       # Always Release: ReleaseAnchorGuardPinTests is in here, and §3.5 gates the release on it.
+      # Runs BEFORE the anchor swap below: the suite signs licences with the committed dev bundle and
+      # verifies them against whatever anchor is embedded, so it needs the dev anchors in place.
       - name: Test
         run: dotnet test tests/ForenSight.Tests -c Release
+
+      # §17.0(b): the repository embeds the DEV anchors so the suite stays green on any machine, and
+      # Directory.Build.targets pins the PRODUCTION hashes. Without this step publish -c Release fails
+      # FSG8001 by design -- which is the point: no release can be built from an unpinned anchor.
+      - name: Install production trust anchors
+        shell: bash
+        run: |
+          ./run-ceremony.sh --install-anchors
 
       # DebugType=none so no .pdb is produced at all — §10 forbids shipping symbols, and the
       # must-not-ship scan below then passes for a real reason rather than by deletion.
@@ -190,6 +200,22 @@ jobs:
           else
             tar -czf "dist/$PACKAGE_NAME.tar.gz" -C stage "$PACKAGE_NAME"
           fi
+          ls -l dist
+
+      # A .dmg is what a macOS customer expects to be handed. NOTE there is deliberately no
+      # /Applications symlink: the licence binds to the medium the tool RUNS from, so dragging the
+      # app onto the internal disk would bind it there and break a licence issued for a field stick.
+      # The customer copies the whole folder onto the drive ForenSight will live on.
+      - name: macOS .dmg
+        if: startsWith(matrix.rid, 'osx-')
+        shell: bash
+        env:
+          COPYFILE_DISABLE: '1'
+        run: |
+          hdiutil create -volname "$PACKAGE_NAME" \
+            -srcfolder "stage/$PACKAGE_NAME" \
+            -fs HFS+ -format UDZO -ov \
+            "dist/$PACKAGE_NAME.dmg"
           ls -l dist
 
       # UNSIGNED candidate, no sidecar. The station adds the sidecar, runs tools/verify-bundle.sh,

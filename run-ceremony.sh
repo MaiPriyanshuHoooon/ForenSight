@@ -106,10 +106,15 @@ check_environment() {
 
 if [ "$INSTALL" -eq 1 ]; then
   rule; bold "INSTALL PRODUCTION ANCHORS — for cutting a release"; rule
-  [ -d "$ANCHORS" ] || die "$ANCHORS not found. Recover it first:  ./run-ceremony.sh --restore  (then re-run keygen is NOT needed -- the public artefacts live beside the bundles)."
+  # Committed public anchors first, so any clone (and CI) can do this; the ceremony's own output
+  # dir is the fallback for the machine that generated them before they were committed.
+  SRC="$REPO/assets/release-anchors"
+  [ -f "$SRC/license-pubkey.bin" ] || SRC="$ANCHORS"
+  [ -d "$SRC" ] || die "no production anchors found in assets/release-anchors or $ANCHORS."
+  echo "  source: $SRC"
   for f in $PUBLIC_ARTEFACTS; do
-    [ -f "$ANCHORS/$f" ] || die "missing $ANCHORS/$f"
-    cp "$ANCHORS/$f" "$RESOURCES/$f"
+    [ -f "$SRC/$f" ] || die "missing $SRC/$f"
+    cp "$SRC/$f" "$RESOURCES/$f"
     echo "  $f  $(sha "$RESOURCES/$f")"
   done
   rule
