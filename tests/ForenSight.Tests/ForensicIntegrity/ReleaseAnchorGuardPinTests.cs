@@ -19,17 +19,29 @@ public sealed class ReleaseAnchorGuardPinTests
     private const int ExpectedAnchorCount = 5;
 
     [Fact]
-    public void Every_dev_anchor_pin_in_Directory_Build_targets_matches_the_committed_resource()
+    public void Each_anchor_is_either_a_pinned_dev_placeholder_or_the_pinned_production_anchor()
     {
-        foreach (var (path, devPin, _) in Anchors())
+        foreach (var (path, devPin, releasePin) in Anchors())
         {
             Assert.True(File.Exists(path), $"release guard pins a missing file: {path}");
 
             var actual = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
-            Assert.True(
-                string.Equals(actual, devPin, StringComparison.OrdinalIgnoreCase),
-                $"Release-guard DevSha256 drift for {Path.GetFileName(path)}: pinned {devPin}, actual {actual.ToLowerInvariant()}. " +
-                "The guard now passes on a dev anchor. Update DevSha256 in Directory.Build.targets.");
+            var isDev = string.Equals(actual, devPin, StringComparison.OrdinalIgnoreCase);
+            var isProduction = releasePin.Length > 0 && string.Equals(actual, releasePin, StringComparison.OrdinalIgnoreCase);
+
+            // Two legal states, and the ceremony moves the repo from the first to the second.
+            // PRE-CEREMONY: the file is the committed dev placeholder and the allowlist pin is empty.
+            // POST-CEREMONY: the file is the pinned production anchor and no longer matches the dev pin.
+            Assert.True(isDev || isProduction,
+                $"Release-guard pin drift for {Path.GetFileName(path)}: actual {actual.ToLowerInvariant()} matches NEITHER " +
+                $"the DevSha256 pin ({devPin}) nor the ReleaseSha256 pin ({(releasePin.Length == 0 ? "<empty>" : releasePin)}). " +
+                "An anchor that matches no pin means the guard is describing a file that no longer exists as pinned — " +
+                "update Directory.Build.targets. Pre-ceremony it must match DevSha256; after the §17 ceremony it must match ReleaseSha256.");
+
+            // A production anchor that still hashes to the dev pin is the forgeable key, pinned as if it were real.
+            Assert.False(isDev && isProduction,
+                $"{Path.GetFileName(path)} is pinned as BOTH the dev placeholder and the production anchor. " +
+                "The dev key's private half is in this repository; it must never be an allowlisted release anchor.");
         }
     }
 
@@ -40,7 +52,7 @@ public sealed class ReleaseAnchorGuardPinTests
         {
             var actual = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 
-            // Mirrors the guard's own allowlist condition: FileHash != ReleaseSha256 ⇒ FSG8001.
+            // Mirrors the guard's own allowlist condition: FileHash != ReleaseSha256 => FSG8001.
             Assert.True(
                 releasePin.Length == 0 || string.Equals(actual, releasePin, StringComparison.OrdinalIgnoreCase),
                 $"Release-guard ReleaseSha256 drift for {Path.GetFileName(path)}: pinned {releasePin}, actual {actual.ToLowerInvariant()}. " +
