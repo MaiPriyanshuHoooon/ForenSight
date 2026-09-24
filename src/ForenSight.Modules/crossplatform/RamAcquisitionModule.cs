@@ -63,6 +63,11 @@ public sealed class RamAcquisitionModule : ICollectorModule
                 "RAM: capture NOT run — --capture-ram was not set. RAM acquisition is opt-in only: it is " +
                 "slow (multi-GB), loads a kernel driver/module on Windows/Linux, and needs a capacity-checked " +
                 "external destination, so it never runs in the default fast pass.");
+
+            // D2: attest the acquirer WITHOUT acquiring. Capture is the one capability the footprint could
+            // not prove, so a bundle shipped with an unpinned, tampered or wrong-arch acquirer passed the
+            // release gate and failed silently on-scene. The probe reads and hashes only.
+            context.Footprint.Record(FootprintKind.Other, Id, await ProbeAcquirerAsync(context, cancellationToken));
             return Array.Empty<Fact>();
         }
 
@@ -89,6 +94,17 @@ public sealed class RamAcquisitionModule : ICollectorModule
                 return Array.Empty<Fact>();
         }
     }
+
+    // The acquirer attestation, resolved through the SAME per-OS spec the real capture path uses.
+    private static Task<string> ProbeAcquirerAsync(CollectionContext context, CancellationToken ct) =>
+        context.HostOs == HostOs.MacOS
+            ? Task.FromResult(
+                "RAM: acquirer probe — n/a by design: no macOS RAM acquirer exists in the approved gateways. SIP + " +
+                "Secure Boot + kext deprecation leave no user-loadable memory driver on Apple Silicon, so none ships, " +
+                "none is expected, and macOS delivers the logical volatile-state collection instead.")
+            : MemoryAcquirerRunner.ProbeAcquirerAsync(
+                context.HostOs == HostOs.Windows ? WindowsSpec() : LinuxSpec(),
+                context.SidecarBaseDirectory, ct);
 
     // ---- macOS: honest physical-unsupported fact + §8.2 logical volatile state (real) ----------
 

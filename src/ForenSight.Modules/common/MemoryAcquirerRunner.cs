@@ -100,9 +100,9 @@ internal static class MemoryAcquirerRunner
                 "be built on Windows and placed on the sidecar under 'acquirers/'. A SEPARATE PROVISIONING STEP " +
                 "IS STILL REQUIRED: whoever prepares the sidecar must hash the exact forenram_<arch>.exe they " +
                 "built and record that digest into the signed acquirer manifest (Licensing.AcquirerManifest) " +
-                "before the sidecar ships. No build of ForenSight currently pins any ForenRam digest, so a " +
-                "ForenRam placed on the sidecar without that provisioning step is REFUSED at the self-integrity " +
-                "check and never executed (fail-closed by design, not a defect). Linux AVML (MIT) is embedded " +
+                "before the sidecar ships. The SHIPPED manifest pins all four acquirer names, ForenRam included, so a " +
+                "ForenRam whose digest is not the pinned one is REFUSED at the self-integrity check and never " +
+                "executed (fail-closed by design, not a defect). Linux AVML (MIT) is embedded " +
                 "and pinned at build time, so it needs no provisioning. No image was produced; no kernel code " +
                 "was loaded.");
             return new AcquireOutcome(spec.Os, spec.Mechanism, spec.Format, DriverOrModuleLoaded: false,
@@ -166,6 +166,49 @@ internal static class MemoryAcquirerRunner
         // arm64 the extracted wrong-arch binary fails to exec and degrades honestly.
         return await ExtractRunPurgeAsync(moduleId, spec, context, resourceStream, sidecarPath, capacity,
             integrityVerifier ?? DefaultIntegrityVerifier, ct);
+    }
+
+    /// <summary>
+    /// READ-ONLY attestation of the vendored acquirer, for the opt-out path (D2): resolve it exactly as
+    /// <see cref="AcquireAsync"/> would, hash it, and run that digest through the real refuse-to-exec gate
+    /// (<see cref="Licensing.AcquirerManifest.VerifyDigest"/>). Nothing is extracted, executed or loaded —
+    /// so a bundle gate can prove the acquirer would actually run on-scene without a multi-GB capture.
+    /// </summary>
+    internal static async Task<string> ProbeAcquirerAsync(
+        AcquirerSpec spec, string sidecarBaseDir, CancellationToken ct,
+        Func<string, string, (bool Allowed, string Detail)>? integrityVerifier = null)
+    {
+        // Same name the manifest pins by and the runner extracts to — one source, no parallel derivation.
+        var binaryName = Path.GetFileName(spec.SidecarRelativePath);
+        var (embedded, sidecarPath) = ResolveAcquirer(spec, sidecarBaseDir);
+        using (embedded)
+        {
+            if (embedded is null && sidecarPath is null)
+                return $"RAM: acquirer probe — '{binaryName}' for {spec.Os} is ABSENT: neither the embedded resource " +
+                       $"'{spec.EmbeddedResourceName}' nor the sidecar path '{spec.SidecarRelativePath}' is present, so an " +
+                       "on-scene --capture-ram run would be a disclosed skip and NO memory image could be produced. " +
+                       "Probe is READ-ONLY: nothing was extracted, executed or loaded, and nothing was written.";
+
+            // Hash the SOURCE bytes: the runner hashes its extracted copy of these same bytes, and a probe
+            // that wrote a copy first would put a file on disk for no gain.
+            var sha256 = Convert.ToHexString(embedded is not null
+                ? await System.Security.Cryptography.SHA256.HashDataAsync(embedded, ct)
+                : await HashSidecarFileAsync(sidecarPath!, ct)).ToLowerInvariant();
+
+            var (cleared, detail) = (integrityVerifier ?? DefaultIntegrityVerifier)(binaryName, sha256);
+            var location = embedded is not null ? $"embedded resource '{spec.EmbeddedResourceName}'" : sidecarPath!;
+            return $"RAM: acquirer probe — '{binaryName}' for {spec.Os} is PRESENT at {location}, sha256={sha256}, " +
+                   $"signed-manifest verification {(cleared ? "PASSED" : "FAILED")}: {detail} " +
+                   "Probe is READ-ONLY: nothing was extracted, executed or loaded, and nothing was written.";
+        }
+    }
+
+    // Separate only because SHA256.HashDataAsync wants a Stream and the sidecar copy is a path.
+    private static async Task<byte[]> HashSidecarFileAsync(string path, CancellationToken ct)
+    {
+        await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20,
+            FileOptions.SequentialScan | FileOptions.Asynchronous);
+        return await System.Security.Cryptography.SHA256.HashDataAsync(fs, ct);
     }
 
     private static (Stream? Embedded, string? SidecarPath) ResolveAcquirer(AcquirerSpec spec, string sidecarBaseDir)

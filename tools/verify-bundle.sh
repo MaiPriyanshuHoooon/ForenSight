@@ -73,7 +73,7 @@ echo "-- running scan (this takes a minute) ..."
 "$BINARY" scan \
     --lab --content-extraction \
     --hash-all --hash-scope "$FIXTURE" \
-    -m crossplatform.contentextraction,crossplatform.filecategory,crossplatform.liveioc \
+    -m crossplatform.contentextraction,crossplatform.filecategory,crossplatform.liveioc,crossplatform.ramacquisition \
     --target "$FIXTURE" \
     --sidecar "$BUNDLE" \
     --output "$OUT" \
@@ -92,8 +92,10 @@ for f in "$FOOTPRINT" "$REPORT"; do
     [ -f "$f" ] || { echo "FAIL: the scan produced no $(basename "$f")." >&2; exit 1; }
 done
 
-# The RAM acquirer is the ONE capability the footprint cannot attest without a real multi-GB
-# capture (RamAcquisitionModule is --capture-ram opt-in), so it is checked as a bundle file here.
+# RAM acquisition is opt-in (--capture-ram, deliberately NOT passed: a real capture is multi-GB), but the
+# module's opt-out path PROBES the acquirer — resolves it for this RID, hashes it, and runs that digest
+# through the same signed-manifest gate that would refuse to exec it on-scene. So the footprint attests it
+# like every other capability. The bundle file check below is kept because it names the missing file.
 # macOS ships none by design: no macOS RAM acquirer exists in the approved gateways (§3.5).
 case "$(uname -s)" in
     Darwin) ACQUIRER_EXPECT="" ;;
@@ -163,16 +165,48 @@ for label, marker, why in REPORT_MARKERS:
         lines.append(f"  FAIL  report shows {label}")
         failures.append(f"report: {why}")
 
+PROBE = re.search(r"RAM: acquirer probe [^\n\"]*", details)
+
 if not acquirer_expect:
     lines.append("  n/a   RAM acquirer — macOS ships none by design (no macOS acquirer in the approved gateways)")
+    if PROBE is None or "n/a by design" not in PROBE.group(0):
+        lines.append("  FAIL  RAM acquirer probe")
+        failures.append("RAM acquirer: the scan recorded no acquirer-probe line — crossplatform.ramacquisition "
+                        "did not run, so nothing attested the acquirer")
 else:
+    # Kept alongside the probe: it names the exact missing file, which the probe line cannot.
     path = os.path.join(bundle, "acquirers", acquirer_expect)
     if os.path.isfile(path):
         digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
-        lines.append(f"  PASS  RAM acquirer {acquirer_expect} sha256={digest}")
+        lines.append(f"  PASS  RAM acquirer {acquirer_expect} is in the bundle, sha256={digest}")
     else:
-        lines.append(f"  FAIL  RAM acquirer {acquirer_expect}")
+        lines.append(f"  FAIL  RAM acquirer {acquirer_expect} is in the bundle")
         failures.append(f"RAM acquirer: acquirers/{acquirer_expect} is not in the bundle")
+
+    # The real gate: the scan itself resolved that binary and the signed manifest cleared it to exec.
+    named = re.search(r"probe — '([^']+)'", PROBE.group(0)) if PROBE else None
+    if PROBE is None:
+        lines.append("  FAIL  RAM acquirer probe")
+        failures.append("RAM acquirer: the scan recorded no acquirer-probe line — crossplatform.ramacquisition "
+                        "did not run, so nothing attested the acquirer")
+    elif named is None or named.group(1) != acquirer_expect:
+        got = named.group(1) if named else "(unnamed)"
+        lines.append(f"  FAIL  RAM acquirer probe named {got}")
+        failures.append(f"RAM acquirer: the scan probed '{got}' but this RID needs '{acquirer_expect}' — "
+                        "WRONG ARCHITECTURE or broken path resolution; it cannot exec on this host")
+    elif "signed-manifest verification PASSED" in PROBE.group(0):
+        sha = re.search(r"sha256=([0-9a-f]{64})", PROBE.group(0))
+        lines.append(f"  PASS  RAM acquirer probe — {acquirer_expect} cleared by the signed manifest, "
+                     f"sha256={sha.group(1) if sha else '?'}")
+    elif "is ABSENT" in PROBE.group(0):
+        lines.append(f"  FAIL  RAM acquirer probe — {acquirer_expect} ABSENT at scan time")
+        failures.append(f"RAM acquirer: the scan could not resolve acquirers/{acquirer_expect} — it is missing from "
+                        "the bundle, or the module's path resolution is broken for this RID")
+    else:
+        lines.append(f"  FAIL  RAM acquirer probe — {acquirer_expect} SIGNED-MANIFEST VERIFICATION FAILED")
+        failures.append("RAM acquirer: SIGNED-MANIFEST VERIFICATION FAILED — this bundle's acquirer would be REFUSED "
+                        "at exec time on-scene, so RAM capture is dead in this build (a stale, mismatched or "
+                        f"unsigned manifest, or a swapped binary). The scan said: {PROBE.group(0).strip()}")
 
 print("\n".join(lines))
 print()

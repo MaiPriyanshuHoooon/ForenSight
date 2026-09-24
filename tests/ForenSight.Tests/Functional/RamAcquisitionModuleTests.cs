@@ -405,6 +405,94 @@ public sealed class RamAcquisitionModuleTests
 
     // ---- helpers ----
 
+    /// <summary>
+    /// D2 — the acquirer probe on the opt-out path. RAM capture is the ONE capability the footprint could
+    /// not attest (attesting it "properly" means a real multi-GB capture), so a bundle could ship an
+    /// acquirer that VerifyDigest would refuse on-scene and still pass the release gate. Forcing HostOs
+    /// .Linux resolves the EMBEDDED avml for this host's architecture — real binary, real signed manifest,
+    /// so this drives the present-and-verified branch that macOS's own branch never reaches.
+    /// </summary>
+    [Fact]
+    public async Task OptOut_probes_the_real_acquirer_against_the_signed_manifest_without_acquiring()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        using var sidecar = new TempDirectory();
+        var footprint = new FootprintLog();
+
+        var facts = await new RamAcquisitionModule().CollectAsync(
+            Context(target, output, sidecar, footprint, HostOs.Linux, captureRam: false), CancellationToken.None);
+
+        var expected = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+            is System.Runtime.InteropServices.Architecture.Arm64 ? "avml-aarch64" : "avml";
+        var probe = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("RAM: acquirer probe"));
+        Assert.Contains($"'{expected}' for Linux is PRESENT", probe.Detail);
+        Assert.Contains("signed-manifest verification PASSED", probe.Detail);
+        Assert.Matches("sha256=[0-9a-f]{64}", probe.Detail);
+
+        // A probe is not a capture: no fact, no image, no extracted binary, nothing written anywhere.
+        Assert.Empty(facts);
+        Assert.Empty(Directory.GetFileSystemEntries(output.Path));
+        Assert.Empty(Directory.GetFileSystemEntries(sidecar.Path));
+    }
+
+    /// <summary>
+    /// The probe must FAIL CLOSED. A probe that only ever reports success is not a gate — it would wave
+    /// through exactly the tampered/stale-manifest bundle D2 exists to catch.
+    /// </summary>
+    [Fact]
+    public async Task Probe_reports_FAILED_when_the_acquirer_digest_does_not_match_the_signed_manifest()
+    {
+        using var sidecar = new TempDirectory();
+        Directory.CreateDirectory(Path.Combine(sidecar.Path, "acquirers"));
+        // 'avml' IS pinned in the shipped manifest, so wrong bytes under that name are a swapped resource.
+        await File.WriteAllTextAsync(Path.Combine(sidecar.Path, "acquirers", "avml"), "not the real avml");
+
+        var detail = await MemoryAcquirerRunner.ProbeAcquirerAsync(
+            SidecarOnlySpec("acquirers/avml"), sidecar.Path, CancellationToken.None);
+
+        Assert.Contains("is PRESENT", detail);
+        Assert.Contains("signed-manifest verification FAILED", detail);
+        Assert.Contains("SWAPPED RESOURCE", detail);
+    }
+
+    [Fact]
+    public async Task Probe_reports_an_ABSENT_acquirer_rather_than_claiming_verification()
+    {
+        using var sidecar = new TempDirectory(); // no acquirers/ at all
+
+        var detail = await MemoryAcquirerRunner.ProbeAcquirerAsync(
+            SidecarOnlySpec("acquirers/avml"), sidecar.Path, CancellationToken.None);
+
+        Assert.Contains("is ABSENT", detail);
+        Assert.DoesNotContain("verification PASSED", detail);
+        Assert.Contains("disclosed skip", detail);
+    }
+
+    [Fact]
+    public async Task MacOs_optout_probe_states_no_acquirer_exists_by_design()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        using var sidecar = new TempDirectory();
+        var footprint = new FootprintLog();
+
+        await new RamAcquisitionModule().CollectAsync(
+            Context(target, output, sidecar, footprint, HostOs.MacOS, captureRam: false), CancellationToken.None);
+
+        var probe = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("RAM: acquirer probe"));
+        Assert.Contains("n/a by design", probe.Detail);
+        Assert.Contains("no macOS RAM acquirer exists in the approved gateways", probe.Detail);
+    }
+
+    // A spec whose embedded name can never resolve, so the probe falls through to the sidecar copy.
+    private static AcquirerSpec SidecarOnlySpec(string sidecarRelativePath) => new(
+        HostOs.Linux, "probe fixture", "LiME",
+        EmbeddedResourceName: "ForenSight.Modules.Resources.__no_such_embedded_acquirer__",
+        SidecarRelativePath: sidecarRelativePath,
+        ImageFileName: "unused.lime", LoadsKernelCode: false, SupportsCompression: false,
+        BuildArgs: (dest, _) => new[] { "acquire", dest });
+
     private static CollectionContext Context(
         TempDirectory target, TempDirectory output, TempDirectory sidecar, FootprintLog footprint, HostOs os, bool captureRam) =>
         new()
