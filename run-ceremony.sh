@@ -48,6 +48,11 @@ bold() { printf '\033[1m%s\033[0m\n' "$*"; }
 rule() { printf '%s\n' "------------------------------------------------------------------------"; }
 die()  { red "ABORT: $*"; exit 1; }
 sha()  { shasum -a 256 "$1" | cut -d' ' -f1; }
+# Time Machine exclusion is an xattr on the directory, so rm -rf destroys it — re-apply on every create.
+exclude_from_backup() {
+  command -v tmutil >/dev/null 2>&1 || return 0
+  tmutil addexclusion "$1" 2>/dev/null && echo "  Time Machine: $1 excluded" || true
+}
 
 # ---------------------------------------------------------------- checks both modes run ----------
 
@@ -95,6 +100,7 @@ if [ "$RESTORE" -eq 1 ]; then
   OUT="${CEREMONY_RESTORE_DIR:-$REPO/restored-anchors}"
   [ -d "$BACKUP_DIR" ] || die "no backup directory at $BACKUP_DIR — is the SSD plugged in? Override with CEREMONY_BACKUP_DIR=..."
   mkdir -p "$OUT"
+  exclude_from_backup "$OUT"
   found=0
   for f in production-provisioning.json production-release-provisioning.json; do
     if [ -f "$BACKUP_DIR/$f.age" ]; then
@@ -178,6 +184,7 @@ ylw "  if you fat-finger one, the verify step catches it and the ceremony aborts
 
 # Snapshot every file the ceremony edits, so a failure restores the repo instead of leaving it half-done.
 rm -rf "$SNAPSHOT"; mkdir -p "$SNAPSHOT/resources"
+exclude_from_backup "$SNAPSHOT"
 cp "$FINGERPRINT_CS" "$SNAPSHOT/" ; cp "$TARGETS" "$SNAPSHOT/"
 cp "$RESOURCES"/*.bin "$RESOURCES"/forensight-acquirers.manifest* "$SNAPSHOT/resources/" 2>/dev/null || true
 ROLLED_BACK=0
@@ -215,7 +222,8 @@ for pat in "production-anchors/" "production-provisioning.json" "**/production-p
 done
 grn "  .gitignore covers the private bundles and this script's rollback snapshot"
 
-rm -rf "$ANCHORS"
+rm -rf "$ANCHORS"; mkdir -p "$ANCHORS"
+exclude_from_backup "$ANCHORS"
 dotnet run --project src/ForenSight.Cli -c Debug --no-restore -- \
   license keygen-dev --out-dir "$ANCHORS" --acquirers-dir "$REPO/sidecar/acquirers" >/dev/null
 grn "  keypairs generated into $ANCHORS"
@@ -431,9 +439,10 @@ echo
 bold "  THE WORKING COPY ON THIS LAPTOP (your decision, 2026-09-24)"
 echo "  $ANCHORS keeps the PLAINTEXT seeds so you can issue licences without the SSD."
 echo "  It is gitignored, so it cannot be committed. Two things that would leak it anyway:"
-ylw  "    - Time Machine: this repo is currently INCLUDED. If you ever attach a backup disk,"
-ylw  "      the plaintext seed goes into that backup. Exclude it first:"
-echo "        tmutil addexclusion \"$ANCHORS\""
+grn  "    - Time Machine: ALREADY EXCLUDED by this script ($(tmutil isexcluded "$ANCHORS" 2>/dev/null | awk '{print $1}'))."
+echo "      The exclusion is an xattr, so it dies if you delete the folder by hand — this"
+echo "      script re-applies it on every run. If you move the folder, re-run:"
+echo "        tmutil addexclusion <new path>"
 ylw  "    - iCloud Desktop & Documents sync: currently OFF. If you turn it on, this key"
 ylw  "      syncs to Apple. Move the repo out of ~/Desktop before enabling it."
 echo
