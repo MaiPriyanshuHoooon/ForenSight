@@ -4,9 +4,14 @@
 #
 #   ./run-ceremony.sh --preflight     RUN THIS FIRST, WHILE STILL ONLINE. Changes nothing.
 #   ./run-ceremony.sh                 The ceremony itself. Run OFFLINE. Mostly irreversible.
+#   ./run-ceremony.sh --restore       Decrypt the encrypted key backup again, any time later.
 #
-# Why two modes: the ceremony needs qrencode and a warm NuGet cache, and neither can be obtained
-# once the machine is air-gapped. Preflight proves the offline run will not die halfway through.
+# Why two modes: the ceremony needs age, qrencode and a warm NuGet cache, and none of them can be
+# obtained once the machine is air-gapped. Preflight proves the offline run will not die halfway.
+#
+# Encryption is `age` (scrypt + ChaCha20-Poly1305, authenticated) rather than `openssl enc`, which
+# offers no integrity check and a GPU-cheap KDF. age prompts for the passphrase on its own terminal,
+# so it never passes through an environment variable or a command line.
 
 set -euo pipefail
 
@@ -26,9 +31,11 @@ PUBLIC_ARTEFACTS="license-pubkey.bin release-pubkey.bin entitlements.bin forensi
 
 NO_QR=0
 PREFLIGHT=0
+RESTORE=0
 for arg in "$@"; do
   case "$arg" in
     --preflight) PREFLIGHT=1 ;;
+    --restore)   RESTORE=1 ;;
     --no-qr)     NO_QR=1 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
@@ -47,7 +54,7 @@ sha()  { shasum -a 256 "$1" | cut -d' ' -f1; }
 check_environment() {
   local missing=0
 
-  for t in openssl shasum python3 dotnet; do
+  for t in age shasum python3 dotnet; do
     command -v "$t" >/dev/null 2>&1 || { red "  MISSING: $t"; missing=1; }
   done
   if [ "$NO_QR" -eq 0 ] && ! command -v qrencode >/dev/null 2>&1; then
@@ -80,6 +87,34 @@ check_environment() {
   grn "  backup target writable: $BACKUP_DIR"
 }
 
+# ----------------------------------------------------------------------------- restore -----------
+
+if [ "$RESTORE" -eq 1 ]; then
+  rule; bold "RESTORE — decrypt the encrypted key backup"; rule
+  command -v age >/dev/null 2>&1 || die "age is not installed:  brew install age"
+  OUT="${CEREMONY_RESTORE_DIR:-$REPO/restored-anchors}"
+  [ -d "$BACKUP_DIR" ] || die "no backup directory at $BACKUP_DIR — is the SSD plugged in? Override with CEREMONY_BACKUP_DIR=..."
+  mkdir -p "$OUT"
+  found=0
+  for f in production-provisioning.json production-release-provisioning.json; do
+    if [ -f "$BACKUP_DIR/$f.age" ]; then
+      echo; echo "Decrypting $f — enter the backup passphrase:"
+      age -d -o "$OUT/$f" "$BACKUP_DIR/$f.age" || die "decryption of $f failed (wrong passphrase, or the file is damaged)."
+      grn "  $OUT/$f    sha256=$(sha "$OUT/$f")"
+      found=$((found+1))
+    else
+      ylw "  not present: $BACKUP_DIR/$f.age"
+    fi
+  done
+  [ "$found" -gt 0 ] || die "nothing to restore in $BACKUP_DIR"
+  rule
+  grn "Restored $found bundle(s) to $OUT"
+  echo "Compare each sha256 above against the value on your paper backup before trusting it."
+  ylw "These are PLAINTEXT private seeds. Delete them when you are done."
+  rule
+  exit 0
+fi
+
 # --------------------------------------------------------------------------- preflight ------------
 
 if [ "$PREFLIGHT" -eq 1 ]; then
@@ -102,7 +137,8 @@ if [ "$PREFLIGHT" -eq 1 ]; then
   echo "  2. Keep the external SSD plugged in."
   echo "  3. Run:  ./run-ceremony.sh"
   echo
-  ylw "Have ready: a strong passphrase for the encrypted key backup. You will type it twice."
+  ylw "Have ready: a strong passphrase for the encrypted key backup. age will ask FOUR times"
+  ylw "(twice to encrypt, twice to verify each file decrypts back). Use the same one every time."
   ylw "You cannot recover the key without it, and it must NOT be stored beside the backup."
   rule
   exit 0
@@ -134,15 +170,11 @@ printf 'Type CEREMONY to proceed, anything else to abort: '
 read -r CONFIRM
 [ "$CONFIRM" = "CEREMONY" ] || die "not confirmed."
 
-# Passphrase for the encrypted backup. Never written to disk, never passed on a command line.
+# age collects the passphrase itself, on its own terminal, so it never reaches an env var or argv.
 echo
-printf 'Backup passphrase (hidden): '; read -rs P1; echo
-printf 'Again:                      '; read -rs P2; echo
-[ -n "$P1" ] || die "empty passphrase."
-[ "$P1" = "$P2" ] || die "passphrases do not match."
-[ "${#P1}" -ge 12 ] || die "passphrase is under 12 characters. This is the only thing protecting the key."
-export CEREMONY_PASS="$P1"; unset P1 P2
-grn "  passphrase accepted"
+ylw "  age will ask for the backup passphrase FOUR times: twice to encrypt (with confirmation)"
+ylw "  and twice to verify each file decrypts back. Use the SAME passphrase every time —"
+ylw "  if you fat-finger one, the verify step catches it and the ceremony aborts."
 
 # Snapshot every file the ceremony edits, so a failure restores the repo instead of leaving it half-done.
 rm -rf "$SNAPSHOT"; mkdir -p "$SNAPSHOT/resources"
@@ -202,14 +234,14 @@ echo; rule; bold "Step 3 — back up the private key material (encrypted) and ma
 
 mkdir -p "$BACKUP_DIR"
 for f in production-provisioning.json production-release-provisioning.json; do
-  openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt \
-    -in "$ANCHORS/$f" -out "$BACKUP_DIR/$f.enc" -pass env:CEREMONY_PASS
+  echo; echo "  Encrypting $f — set the backup passphrase:"
+  age -p -o "$BACKUP_DIR/$f.age" "$ANCHORS/$f" || die "age could not encrypt $f"
   # An untested backup is a belief, not a backup: decrypt it back and compare byte for byte.
-  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
-    -in "$BACKUP_DIR/$f.enc" -out "$SNAPSHOT/verify.tmp" -pass env:CEREMONY_PASS
-  cmp -s "$ANCHORS/$f" "$SNAPSHOT/verify.tmp" || die "the encrypted backup of $f did NOT decrypt back to the original. Do not continue."
+  echo "  Verifying it decrypts back — enter the same passphrase:"
+  age -d -o "$SNAPSHOT/verify.tmp" "$BACKUP_DIR/$f.age" || die "the backup of $f would NOT decrypt. Do not continue."
+  cmp -s "$ANCHORS/$f" "$SNAPSHOT/verify.tmp" || die "the backup of $f decrypted to DIFFERENT bytes. Do not continue."
   rm -f "$SNAPSHOT/verify.tmp"
-  grn "  $f -> $BACKUP_DIR/$f.enc  (encrypted, restore-tested)"
+  grn "  $f -> $BACKUP_DIR/$f.age  (age/scrypt/ChaCha20-Poly1305, restore-tested)"
 done
 printf '%s\n' "$NEW_SALT" > "$SNAPSHOT/salt.txt"
 
@@ -292,7 +324,9 @@ Treat it exactly as you would a bearer bond. Sealed tamper-evident envelope, sec
 <section class="noprint">
   <h2>How to restore</h2>
   <ol>
-    <li>Recreate the JSON file exactly, from the QR or the base64 fields above.</li>
+    <li><strong>From the encrypted SSD copy:</strong> <span class="mono">age -d -o production-provisioning.json production-provisioning.json.age</span>
+        &nbsp;(or <span class="mono">./run-ceremony.sh --restore</span> if you still have the repository).</li>
+    <li><strong>If no copy and no tools survive:</strong> recreate the JSON file by hand from the QR or the base64 fields above.</li>
     <li>Verify: <span class="mono">shasum -a 256 production-provisioning.json</span> must equal the SHA-256 printed above.</li>
     <li>Put the salt back into <span class="mono">DeviceFingerprint.cs</span> and rebuild.</li>
     <li>Re-pin <span class="mono">Directory.Build.targets</span> from the public anchors.</li>
@@ -371,7 +405,6 @@ else
 fi
 
 trap - ERR INT TERM
-unset CEREMONY_PASS
 
 # ------------------------------------------------------------------------------ summary -----------
 echo; rule; grn "CEREMONY COMPLETE — every step passed."; rule
@@ -395,9 +428,16 @@ echo
 ylw "  Your existing dev licences are now DEAD, including the test stick's."
 ylw "  Re-issue them from the production key: see docs/manual/17-trust-anchor-ceremony.md §17.6."
 echo
-red  "  $ANCHORS still holds the PLAINTEXT private seeds. It is gitignored, but it is"
-red  "  plaintext on a laptop. Move it to the offline station's own storage, or delete it"
-red  "  once you have confirmed the encrypted backup and the paper copy both restore."
+bold "  THE WORKING COPY ON THIS LAPTOP (your decision, 2026-09-24)"
+echo "  $ANCHORS keeps the PLAINTEXT seeds so you can issue licences without the SSD."
+echo "  It is gitignored, so it cannot be committed. Two things that would leak it anyway:"
+ylw  "    - Time Machine: this repo is currently INCLUDED. If you ever attach a backup disk,"
+ylw  "      the plaintext seed goes into that backup. Exclude it first:"
+echo "        tmutil addexclusion \"$ANCHORS\""
+ylw  "    - iCloud Desktop & Documents sync: currently OFF. If you turn it on, this key"
+ylw  "      syncs to Apple. Move the repo out of ~/Desktop before enabling it."
+echo
+echo "  Recover it any time from the SSD with:  ./run-ceremony.sh --restore"
 echo
 rule
 bold "*** L4 TRUST-ANCHOR CEREMONY: PROCESS COMPLETED SUCCESSFULLY ***"
