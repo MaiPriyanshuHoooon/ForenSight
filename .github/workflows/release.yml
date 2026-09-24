@@ -96,14 +96,19 @@ jobs:
       - name: Publish
         shell: bash
         run: |
-          dotnet publish src/ForenSight.Cli/ForenSight.Cli.csproj \
-            -c "${{ inputs.configuration || 'Release' }}" \
-            -r ${{ matrix.rid }} \
-            --self-contained \
-            /p:PublishSingleFile=true \
-            -p:DebugType=none \
-            -p:Version=${{ steps.version.outputs.version }} \
-            -o publish
+          for proj in src/ForenSight.Cli/ForenSight.Cli.csproj src/ForenSight.Gui/ForenSight.Gui.csproj; do
+            out=publish-cli; [ "$proj" = "src/ForenSight.Gui/ForenSight.Gui.csproj" ] && out=publish-gui
+            dotnet publish "$proj" \
+              -c "${{ inputs.configuration || 'Release' }}" \
+              -r ${{ matrix.rid }} \
+              --self-contained \
+              /p:PublishSingleFile=true \
+              -p:DebugType=none \
+              -p:Version=${{ steps.version.outputs.version }} \
+              -o "$out"
+          done
+          # Scanned as one tree by the must-not-ship gate below.
+          mkdir -p publish && cp -R publish-cli/. publish/ && cp -R publish-gui/. publish/
 
       # §3.5 "Also gate on" / §10 "Do not ship" — a grep, not a memory exercise.
       - name: Must not ship
@@ -111,7 +116,7 @@ jobs:
         run: |
           found=$(find publish \
             \( -type d -name 'dev-license' \) -o \
-            \( -type f \( -name 'dev-provisioning.json' -o -name 'dev-release-provisioning.json' -o -name '*.pem' -o -name '*.pfx' -o -name '*.snk' -o -name '*.pdb' \) \))
+            \( -type f \( -name 'dev-provisioning.json' -o -name 'dev-release-provisioning.json' -o -name 'production-provisioning.json' -o -name 'production-release-provisioning.json' -o -name 'license.forensight' -o -name '*.pem' -o -name '*.pfx' -o -name '*.snk' -o -name '*.pdb' \) \))
           if [ -n "$found" ]; then
             echo "FAIL: the publish output contains files that must never ship:"
             echo "$found"
@@ -137,28 +142,28 @@ jobs:
           name="ForenSight-${{ steps.version.outputs.version }}-${{ matrix.rid }}"
           [ "$config" = "Release" ] || name="$name-debug-smoke"
           mkdir -p "stage/$name"
-          cp -R publish/. "stage/$name/"
-          mv "stage/$name/forensight${{ matrix.exe }}" "stage/$name/ForenSight${{ matrix.exe }}"
+          cp -R publish-cli/. "stage/$name/"
+          cp -R publish-gui/. "stage/$name/"
+          # ForenSight is a GUI tool first (operator decision, 2026-09-25): the headline name is the
+          # one a customer double-clicks. The CLI keeps every command it had, under -cli.
+          mv "stage/$name/forensight${{ matrix.exe }}"     "stage/$name/ForenSight-cli${{ matrix.exe }}"
+          mv "stage/$name/ForenSight.Gui${{ matrix.exe }}" "stage/$name/ForenSight${{ matrix.exe }}"
           echo "PACKAGE_NAME=$name" >> "$GITHUB_ENV"
           ls -l "stage/$name"
 
-      # §3.4: a bare Mach-O cannot carry an icon, so the payload moves inside ForenSight.app and a
-      # two-line wrapper stays at the bundle root — the examiner still types `./ForenSight scan …`,
-      # and the payload is stored once (a symlink would not survive the exFAT sticks these ship on).
+      # §3.4: macOS reads icons from a bundle, never from a bare Mach-O, and it launches what
+      # CFBundleExecutable names. The GUI goes in the bundle so double-clicking opens a window; the
+      # CLI stays a plain binary beside it, because a CLI in a bundle just flashes in the Dock.
       - name: macOS .app bundle
         if: startsWith(matrix.rid, 'osx-')
         shell: bash
         run: |
           pkg="stage/$PACKAGE_NAME"
-          VERSION="${{ steps.version.outputs.version }}" BUNDLE_ID=dev.forensight.cli \
-            tools/brand/make-macos-app.sh "$pkg" "$RUNNER_TEMP/ForenSight.app" ForenSight
-          rm -rf "$pkg"
-          mkdir -p "$pkg"
-          mv "$RUNNER_TEMP/ForenSight.app" "$pkg/ForenSight.app"
-          # The wrapper must contain a literal $(dirname "$0") — it resolves on the examiner's machine.
-          # shellcheck disable=SC2016
-          printf '#!/bin/sh\nexec "$(dirname "$0")/ForenSight.app/Contents/MacOS/ForenSight" "$@"\n' > "$pkg/ForenSight"
-          chmod +x "$pkg/ForenSight"
+          mkdir -p "$RUNNER_TEMP/guionly"
+          mv "$pkg/ForenSight" "$RUNNER_TEMP/guionly/ForenSight.Gui"
+          cp "$pkg"/*.dylib "$RUNNER_TEMP/guionly/" 2>/dev/null || true
+          VERSION="${{ steps.version.outputs.version }}" BUNDLE_ID=dev.forensight.gui \
+            tools/brand/make-macos-app.sh "$RUNNER_TEMP/guionly" "$pkg/ForenSight.app" ForenSight.Gui
           ls -l "$pkg" "$pkg/ForenSight.app/Contents/MacOS"
 
       # §3.4: SHIPPED, never installed — a portable stick cannot write /usr/share and must not try.

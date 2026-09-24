@@ -44,7 +44,8 @@ FIXTURE="$(cd "$FIXTURE" && pwd)"
 
 # Packaging renames the built binary to the PRODUCT name (§8); accept either spelling.
 BINARY=""
-for candidate in ForenSight ForenSight.exe forensight forensight.exe; do
+# ForenSight/ForenSight.exe is the GUI since 2026-09-25 — never probe it, it would wait for a window.
+for candidate in ForenSight-cli ForenSight-cli.exe forensight forensight.exe; do
     if [ -f "$BUNDLE/$candidate" ]; then BINARY="$BUNDLE/$candidate"; break; fi
 done
 [ -n "$BINARY" ] || { echo "FATAL: no ForenSight/forensight binary in $BUNDLE" >&2; exit 2; }
