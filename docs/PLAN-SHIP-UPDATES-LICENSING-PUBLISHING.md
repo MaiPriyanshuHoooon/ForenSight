@@ -950,8 +950,8 @@ link both work. The 2.4 GB of data is the real question. Three options, and a re
 | Option | Size to move | Verdict |
 |---|---|---|
 | Ship a pre-provisioned stick | 0 (it's in the post) | Best for a first sale or a procurement that expects hardware. Charge for the media. |
-| **Thin bundle download + one command for NSRL** | **~250 MB** | **Recommended.** |
-| Full 2.6 GB download | 2.6 GB | Keep available for customers who want it, like AXIOM keeps the full installer. |
+| Thin bundle download + one command for NSRL | ~250 MB | Originally recommended here; **NOT the default any more.** Keep available. |
+| **Full 2.6 GB download** | 2.6 GB | ✅ **THE DEFAULT — operator decision, 2026-09-24.** Offline-first tool, field investigators: zero setup friction beats 2.35 GB of transfer. See Part 5's answered calls for the NSRL redistribution obligation this creates. |
 
 **The recommended route:** ship a **thin bundle** — everything *except* NSRL, about 250 MB — as the
 standard download. The customer then runs one documented command to add known-good hashes from NIST
@@ -1018,7 +1018,7 @@ scan, and update or roll it back by hand. Remaining Phase 0 caveat: the Release 
 |---|---|---|
 | D1 | ~~**One key roots both licences and bundles.**~~ ✅ **DECIDED AND BUILT `4df6e33` (2026-09-24).** SPLIT. A second Ed25519 keypair (`release-pubkey.bin`) signs update-bundle manifests and the acquirer manifest; the licence key keeps licences and entitlement sealing. Rationale: a leaked licence key costs revenue, a leaked release key ships malware to an LEA. See `docs/manual/17-trust-anchor-ceremony.md` §17.0(a). |
 | D2 | **The RAM-acquirer capability is gated by file presence, not by the footprint.** Every other capability is proven by the footprint naming it; the acquirer cannot be, because attesting it requires a real multi-GB capture. | Add a dry-run/probe flag to `crossplatform.ramacquisition` so the gate can attest it properly. Until then this is the one hole in an otherwise airtight gate, and it is disclosed as such. |
-| D3 | **`apply` never deletes old versions.** N-1 retention is described in §4.1 but not implemented — a stick accumulates every version installed until an operator removes a folder by hand. | Add pruning with an explicit `--keep N` before shipping to customers. At ~120 MB a version this is slow-motion, not urgent. |
+| D3 | **`apply` never deletes old versions.** N-1 retention is described in §4.1 but not implemented — a stick accumulates every version installed until an operator removes a folder by hand. | Add pruning with an explicit `--keep N`, **defaulting to N-1 (operator decision, 2026-09-24)**, before shipping to customers. At ~120 MB a version this is slow-motion, not urgent. |
 | D4 | **The rollback floor is read from the *current* version's manifest**, not the maximum across all installed versions. | Correct as built: the newest thing installed states the floor. A max-across-all rule would let a long-dead version pin a medium forever. Flagged because it is a security-relevant choice worth a second opinion. |
 | D5 | **`rollback --to <version>` was added beyond the brief.** Without it the product had a one-way door — `apply` refuses to reinstall over an existing version folder, so a lab that rolled back had no supported way forward. | Keep. Same floor check applies. |
 | D6 | **Bundle zips carry a fixed 1980 timestamp** for reproducibility, so installed files show a 1980 mtime. | Keep — determinism is worth more than cosmetic mtimes, and it does not affect code signing. |
@@ -1041,16 +1041,28 @@ scan, and update or roll it back by hand. Remaining Phase 0 caveat: the Release 
 | **12** | Download endpoint + **U2b** (`update check` / `stage`) + **U2c** (no-socket test) | 6, 10 | Route A. Deliberately last: Route B already delivers updates, so this is convenience. Do not ship `check` without `U2c`. |
 | **13** | **L5** — GUI Licensing tab ✅ **DONE `86e59a2`, ahead of its phase**; the GUI's own "Check for Updates" button remains | 8, 12 | The OUTRIDER-shaped surface. Only the update-check button is left, and it depends on row 12. |
 
-## Three calls that are yours, not mine
+## Three calls that were yours — ANSWERED by the operator, 2026-09-24
 
-1. **Thin bundle vs. full bundle as the default download.** §4.3 recommends thin (~250 MB, customer
-   fetches NSRL from NIST); the counter-argument is that asking an LEA customer to pull a 2 GB file from
-   NIST is friction you may not want at the point of sale.
-2. **How many versions to retain by default.** N-1 (≈120 MB) is the recommendation. A lab with a long
-   validation cycle might want N-3.
-3. **Where the update server lives** (Phase 2). It needs to serve two static files over HTTPS — a
-   version manifest and the bundles. Any static host works; there is no application server here, and
-   there should not be.
+**1. Default download: FULL BUNDLE (~2.6 GB), overriding §4.3's thin-bundle recommendation.**
+Reasoning: ForenSight is offline-first and used by field investigators; a bundle that works the moment
+it is extracted beats one that needs a documented NIST fetch before its known-good suppression works.
+Setup friction on-scene is worth more than 2.35 GB of transfer at point of sale. Keep the thin bundle
+**available** for customers who want it, exactly as §4.3 says AXIOM keeps both.
+
+> **The consequence this choice creates, and it is not optional.** Shipping NSRL ourselves means
+> **redistributing a US Government dataset**, which the thin route deliberately avoided. Two things
+> follow: (a) `Planning.md` §17's redistribution question must be answered in
+> `THIRD-PARTY-NOTICES.md` for the NSRL RDS, not sidestepped; (b) **the exact RDS release that
+> produced `nsrl-modern-minimal.hashidx` becomes OURS to record, not the customer's.** It is
+> currently recorded nowhere, and it is the answer to "how did you know this file was benign" in
+> court. Close both before the first full bundle ships.
+
+**2. Version retention: N-1** — the current version plus one previous. A safety net to roll back
+without clogging the medium (≈120 MB per version). This is what D3's `--keep N` should default to.
+
+**3. Update server (Phase 2, after code signing P4): secure static hosting over HTTPS, serving two
+plain files** — a version manifest and the bundles. No application server, no API, no database. To be
+stood up when Phase 2 starts, not before; Route B already delivers updates without it.
 
 *Previously on this list and now answered: the Windows CA question is deferred with P4 (§3.3.1), and
 Azure Trusted Signing's US/CA/EU/UK-only restriction only matters when you reach step 10.*
