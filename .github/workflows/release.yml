@@ -182,9 +182,6 @@ jobs:
           rm -f "$pkg"/*.dylib
           VERSION="${{ steps.version.outputs.version }}" BUNDLE_ID=dev.forensight.gui \
             tools/brand/make-macos-app.sh "$RUNNER_TEMP/bundle" "$pkg/ForenSight.app" ForenSight.Gui
-          # macOS has no "Run as administrator" gesture for an .app, so the gesture ships as its
-          # own app. ForenSight is elevated-only and starts perfectly happily without rights.
-          tools/brand/make-macos-admin-launcher.sh "$pkg"
           # Same shape as Windows and Linux: the app, then cli/. The GUI's dylibs live inside the
           # bundle because that is macOS's own mechanism, not something to replicate elsewhere.
           ls -l "$pkg" "$pkg/ForenSight.app/Contents/MacOS"
@@ -209,8 +206,7 @@ jobs:
         run: |
           mkdir -p "stage/$PACKAGE_NAME/desktop"
           cp -R assets/brand/linux/. "stage/$PACKAGE_NAME/desktop/"
-          mv "stage/$PACKAGE_NAME/desktop/Run-as-Administrator.sh" "stage/$PACKAGE_NAME/"
-          chmod +x "stage/$PACKAGE_NAME/Run-as-Administrator.sh" "stage/$PACKAGE_NAME/desktop/install-icons.sh"
+          chmod +x "stage/$PACKAGE_NAME/desktop/install-icons.sh"
           ls -R "stage/$PACKAGE_NAME/desktop"
 
       # Archived HERE, in the job that built it: upload-artifact does not preserve the executable

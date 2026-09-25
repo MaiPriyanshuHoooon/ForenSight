@@ -12,6 +12,7 @@
          Alt-Tab list read. Avalonia's Window.Icon (MainWindow.axaml) only covers the in-window
          title bar, so both are needed. Regenerated from the one source logo by
          tools/brand/generate-icons.py — never hand-edit the .ico. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>$(MSBuildThisFileDirectory)../../assets/brand/forensight.ico</ApplicationIcon>
   </PropertyGroup>
 

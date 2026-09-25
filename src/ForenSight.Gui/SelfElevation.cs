@@ -1,0 +1,126 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace ForenSight.Gui;
+
+/// <summary>
+/// Asks for administrator rights at launch, the way the operating system expects to be asked.
+///
+/// WHY. ForenSight is an elevated-only tool, but nothing stops it starting unprivileged: the scan
+/// completes, reports no error, and returns names-only rows for every root-gated artefact. A saved
+/// Wi-Fi table with 63 networks and no connection history for any of them reads as a machine that
+/// never connected to anything. The operator has to be asked before that happens, not warned after.
+///
+/// WINDOWS IS NOT HANDLED HERE. It is handled by app.manifest's requestedExecutionLevel, so Windows
+/// raises UAC itself before a single line of managed code runs. That is what Magnet OUTRIDER does and
+/// it is strictly better than anything this class could do: no relaunch, no second process.
+///
+/// CANCELLING IS ALLOWED. If the operator dismisses the prompt the application carries on
+/// unprivileged, with the Modules screen's existing warning. Refusing to start would be worse: a
+/// partial collection that SAYS it is partial still beats no collection at all.
+/// </summary>
+internal static class SelfElevation
+{
+    // Set on the elevated child so it can never prompt again, whatever happens.
+    private const string AttemptedVariable = "FORENSIGHT_ELEVATION_ATTEMPTED";
+
+    // Escape hatch for an operator who deliberately wants an unprivileged run, and for the test suite.
+    private const string OptOutVariable = "FORENSIGHT_NO_ELEVATE";
+
+    private const string Prompt =
+        "ForenSight needs administrator rights to read saved Wi-Fi history, other users' files, "
+        + "raw volumes and deleted-file records. Without them those artifacts are collected partially "
+        + "or not at all.";
+
+    /// <summary>Relaunches elevated and returns true when THIS process should now exit. False means
+    /// carry on as we are — already elevated, opted out, cancelled, or the platform has no route.</summary>
+    public static bool TryRelaunchElevated()
+    {
+        if (Environment.IsPrivilegedProcess) return false;
+        if (Environment.GetEnvironmentVariable(OptOutVariable) == "1") return false;
+        if (Environment.GetEnvironmentVariable(AttemptedVariable) == "1") return false;
+        if (OperatingSystem.IsWindows()) return false;   // app.manifest already raised UAC
+
+        var exe = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return false;
+
+        // Both are needed downstream: .NET resolves the Desktop through the EFFECTIVE user once
+        // elevated, so without them a finished scan writes to /var/root or /root -- a directory the
+        // operator's own account cannot list. OperatorPaths reads exactly these two back.
+        var home = Environment.GetEnvironmentVariable("HOME") ?? "";
+        var user = Environment.UserName;
+
+        try
+        {
+            return OperatingSystem.IsMacOS()
+                ? RelaunchMacOs(exe, home, user)
+                : OperatingSystem.IsLinux() && RelaunchLinux(exe, home, user);
+        }
+        catch (Exception)
+        {
+            // An elevation route that is missing or broken must never stop the tool starting.
+            return false;
+        }
+    }
+
+    /// <summary>macOS: osascript's `with administrator privileges` raises the standard authentication
+    /// dialog. The supported alternative, a SMJobBless privileged helper, requires a signed bundle.</summary>
+    private static bool RelaunchMacOs(string exe, string home, string user)
+    {
+        // Diagnostics are KEPT, not discarded. An elevated child that dies immediately is otherwise
+        // indistinguishable from one that never started, which is precisely the failure that has to
+        // be explainable rather than mysterious.
+        var log = Path.Combine(Path.GetTempPath(), "forensight-elevate.log");
+        var inner =
+            $"{AttemptedVariable}=1 HOME={ShellQuote(home)} SUDO_USER={ShellQuote(user)} "
+            + $"nohup {ShellQuote(exe)} >{ShellQuote(log)} 2>&1 &";
+
+        var script = $"do shell script {AppleScriptQuote(inner)} with administrator privileges "
+                     + $"with prompt {AppleScriptQuote(Prompt)}";
+
+        return Run("/usr/bin/osascript", new[] { "-e", script });
+    }
+
+    /// <summary>Linux: pkexec raises the desktop's own graphical prompt. The display variables must be
+    /// carried over explicitly — pkexec resets the environment, and without them the elevated process
+    /// has no display to open a window on.</summary>
+    private static bool RelaunchLinux(string exe, string home, string user)
+    {
+        if (!File.Exists("/usr/bin/pkexec")) return false;
+
+        var args = new List<string>
+        {
+            "env",
+            $"{AttemptedVariable}=1",
+            $"HOME={home}",
+            $"SUDO_USER={user}",
+            $"DISPLAY={Environment.GetEnvironmentVariable("DISPLAY") ?? ""}",
+            $"XAUTHORITY={Environment.GetEnvironmentVariable("XAUTHORITY") ?? ""}",
+            $"WAYLAND_DISPLAY={Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") ?? ""}",
+            $"XDG_RUNTIME_DIR={Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") ?? ""}",
+            exe,
+        };
+        return Run("/usr/bin/pkexec", args);
+    }
+
+    /// <summary>Spawns the elevation helper with an argument ARRAY (Planning.md §4: never a shell
+    /// string) and reports whether the operator authorised it.</summary>
+    private static bool Run(string file, IReadOnlyList<string> arguments)
+    {
+        var info = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardError = true };
+        foreach (var a in arguments) info.ArgumentList.Add(a);
+
+        using var process = Process.Start(info);
+        if (process is null) return false;
+        process.WaitForExit();
+
+        // A non-zero exit is the operator cancelling, or no authorisation agent being present.
+        // Either way this process stays alive and unprivileged rather than leaving them with nothing.
+        return process.ExitCode == 0;
+    }
+
+    private static string ShellQuote(string value) => "'" + value.Replace("'", "'\\''") + "'";
+
+    private static string AppleScriptQuote(string value) =>
+        "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+}

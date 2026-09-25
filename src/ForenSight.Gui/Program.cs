@@ -7,8 +7,15 @@ internal static class Program
     // Avalonia entry point. No app logs/crash dumps in release builds (Planning.md §3-4):
     // UseReactiveUI/UseSkia's own diagnostics stay off, and nothing here writes to disk.
     [STAThread]
-    public static void Main(string[] args) =>
+    public static void Main(string[] args)
+    {
+        // Before any window exists: ask for rights the way the OS expects, and exit if the operator
+        // granted them, because the elevated copy is now the one running.
+        if (SelfElevation.TryRelaunchElevated())
+            return;
+
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
 
     public static AppBuilder BuildAvaloniaApp()
     {
