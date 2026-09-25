@@ -29,9 +29,16 @@ public sealed class ReleaseAnchorGuardPinTests
             var isDev = string.Equals(actual, devPin, StringComparison.OrdinalIgnoreCase);
             var isProduction = releasePin.Length > 0 && string.Equals(actual, releasePin, StringComparison.OrdinalIgnoreCase);
 
-            // Two legal states, and the ceremony moves the repo from the first to the second.
-            // PRE-CEREMONY: the file is the committed dev placeholder and the allowlist pin is empty.
-            // POST-CEREMONY: the file is the pinned production anchor and no longer matches the dev pin.
+            // The COMMITTED state must always be the dev placeholder: the suite signs licences with
+            // the committed dev bundle and verifies them against whatever is embedded here, so a
+            // production anchor in the working tree turns 61 tests red. It reaches the tree only
+            // while a release is being staged -- `./run-ceremony.sh --install-anchors` -- and
+            // `git checkout src/ForenSight.Modules/Resources/` puts it back. This assertion exists
+            // because exactly that was committed by a careless `git add -A` and shipped on main.
+            Assert.True(isDev,
+                $"{Path.GetFileName(path)} is NOT the committed dev anchor. If you were staging a " +
+                "release, restore it:  git checkout src/ForenSight.Modules/Resources/");
+
             Assert.True(isDev || isProduction,
                 $"Release-guard pin drift for {Path.GetFileName(path)}: actual {actual.ToLowerInvariant()} matches NEITHER " +
                 $"the DevSha256 pin ({devPin}) nor the ReleaseSha256 pin ({(releasePin.Length == 0 ? "<empty>" : releasePin)}). " +
