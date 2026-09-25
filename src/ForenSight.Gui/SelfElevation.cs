@@ -71,9 +71,15 @@ internal static class SelfElevation
         // indistinguishable from one that never started, which is precisely the failure that has to
         // be explainable rather than mysterious.
         var log = Path.Combine(Path.GetTempPath(), "forensight-elevate.log");
+
+        // NOT nohup. `do shell script` runs without a controlling terminal, and nohup's first act is
+        // to detach from one -- it exits with "can't detach from console: Inappropriate ioctl for
+        // device" and the application never starts. Measured, from this very log file. Redirecting
+        // stdin from /dev/null and backgrounding is the portable equivalent, and there is no SIGHUP
+        // to survive precisely because there is no terminal to close.
         var inner =
             $"{AttemptedVariable}=1 HOME={ShellQuote(home)} SUDO_USER={ShellQuote(user)} "
-            + $"nohup {ShellQuote(exe)} >{ShellQuote(log)} 2>&1 &";
+            + $"{ShellQuote(exe)} </dev/null >{ShellQuote(log)} 2>&1 &";
 
         var script = $"do shell script {AppleScriptQuote(inner)} with administrator privileges "
                      + $"with prompt {AppleScriptQuote(Prompt)}";
