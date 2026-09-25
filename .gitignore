@@ -85,3 +85,9 @@ production-provisioning.json
 **/production-provisioning.json
 production-release-provisioning.json
 **/production-release-provisioning.json
+
+# DEV licensing fixtures — test data, not secrets. CI cannot build the test project without them
+# (MSB3030). Their public halves are already the committed dev trust anchor, they are embedded only
+# in Debug builds, and a Release publish carrying them is refused. PRODUCTION bundles stay ignored.
+!tests/ForenSight.Tests/Resources/dev-provisioning.json
+!tests/ForenSight.Tests/Resources/dev-release-provisioning.json
