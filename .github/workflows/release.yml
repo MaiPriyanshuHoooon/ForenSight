@@ -158,6 +158,7 @@ jobs:
           # one a customer double-clicks. The CLI keeps every command it had, under -cli.
           mv "stage/$name/forensight${{ matrix.exe }}"     "stage/$name/ForenSight-cli${{ matrix.exe }}"
           mv "stage/$name/ForenSight.Gui${{ matrix.exe }}" "stage/$name/ForenSight${{ matrix.exe }}"
+          cp docs/dist/README.txt docs/dist/README-CLI.txt "stage/$name/"
           echo "PACKAGE_NAME=$name" >> "$GITHUB_ENV"
           ls -l "stage/$name"
 
@@ -169,15 +170,31 @@ jobs:
         shell: bash
         run: |
           pkg="stage/$PACKAGE_NAME"
-          mkdir -p "$RUNNER_TEMP/guionly"
-          mv "$pkg/ForenSight" "$RUNNER_TEMP/guionly/ForenSight.Gui"
-          cp "$pkg"/*.dylib "$RUNNER_TEMP/guionly/" 2>/dev/null || true
+          mkdir -p "$RUNNER_TEMP/bundle"
+          mv "$pkg/ForenSight"     "$RUNNER_TEMP/bundle/ForenSight.Gui"
+          mv "$pkg/ForenSight-cli" "$RUNNER_TEMP/bundle/ForenSight-cli"
+          cp "$pkg"/*.dylib "$RUNNER_TEMP/bundle/" 2>/dev/null || true
+          rm -f "$pkg"/*.dylib
           VERSION="${{ steps.version.outputs.version }}" BUNDLE_ID=dev.forensight.gui \
-            tools/brand/make-macos-app.sh "$RUNNER_TEMP/guionly" "$pkg/ForenSight.app" ForenSight.Gui
+            tools/brand/make-macos-app.sh "$RUNNER_TEMP/bundle" "$pkg/ForenSight.app" ForenSight.Gui
+          # The CLI rides INSIDE the bundle, sharing one copy of the dylibs, so the folder the
+          # customer opens holds exactly one thing: the app. README-CLI.txt gives them the path.
           ls -l "$pkg" "$pkg/ForenSight.app/Contents/MacOS"
 
       # §3.4: SHIPPED, never installed — a portable stick cannot write /usr/share and must not try.
       # The optional one-line install to ~/.local is in docs/manual/14-release-packaging.md §8.
+      # Same intent as the macOS bundle: the customer sees the application, not two binaries.
+      - name: Tuck the CLI into cli/ (Windows, Linux)
+        if: "!startsWith(matrix.rid, 'osx-')"
+        shell: bash
+        run: |
+          pkg="stage/$PACKAGE_NAME"
+          mkdir -p "$pkg/cli"
+          mv "$pkg/ForenSight-cli${{ matrix.exe }}" "$pkg/cli/"
+          # .NET resolves native libraries beside the executable, so the store's native copy travels too.
+          cp "$pkg"/*e_sqlite3* "$pkg/cli/" 2>/dev/null || true
+          ls -l "$pkg" "$pkg/cli"
+
       - name: Linux desktop entry
         if: matrix.rid == 'linux-x64'
         shell: bash
