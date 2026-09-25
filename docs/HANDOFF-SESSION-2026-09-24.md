@@ -1,3 +1,7 @@
+> **SUPERSEDED by `docs/HANDOFF-SESSION-2026-09-26.md`.** The ceremony has since been
+> executed and the packaging reshaped around the GUI. Kept for the history of how the
+> chapter got here; read the newer one for current state.
+
 # Handoff — 2026-09-24 (updates / licensing / publishing chapter)
 
 Written to close a long session. Everything below is committed on `main`; the tree is clean.

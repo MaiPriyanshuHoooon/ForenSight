@@ -1,0 +1,196 @@
+# Handoff — 2026-09-26 (ceremony executed, GUI-first packaging, first release candidate)
+
+Supersedes `docs/HANDOFF-SESSION-2026-09-24.md`. 27 commits, `30766e4..182376d`, all on `main`.
+
+Read this first, then `docs/PLAN-SHIP-UPDATES-LICENSING-PUBLISHING.md` Part 5.
+
+---
+
+## 1. The big one: L4 IS DONE. The trust anchors are real.
+
+The §17 ceremony ran on 2026-09-24. `docs/manual/17-trust-anchor-ceremony.md` §17.0 records it.
+
+| | |
+|---|---|
+| Production keypairs | Generated. Licence key and release key, split per §17.0(a) |
+| Private seeds | `production-anchors/production-provisioning.json` + `…-release-…json`, **gitignored** |
+| Encrypted backup | `/Volumes/exFAT/ForenSight-CEREMONY-KEYS/*.age` (age, scrypt + ChaCha20-Poly1305) |
+| Paper backup | `production-anchors/paper-backup.html` — **operator has not confirmed printing it** |
+| Fingerprint salt | Swapped, forever. `/3Eg84CSLOPUPWOulXClYdHPNznSbwdFhAiFRIXCl/4=` |
+| Issuance ledger | `production-anchors/issuance-ledger.csv` — one row so far, the test stick |
+
+**Recover the seeds with `./run-ceremony.sh --restore`.** It prompts for the passphrase, which only
+the operator has.
+
+### The anchor arrangement — understand this before touching Resources/
+
+**The repository embeds the DEV anchors. `Directory.Build.targets` pins the PRODUCTION hashes.**
+
+That is deliberate and it is load-bearing. The test suite signs licences with the committed dev
+bundle and verifies them against whatever anchor is embedded, so embedding the production anchors
+would require committing the production private seed to keep 61 tests passing. It must never happen.
+
+```
+src/ForenSight.Modules/Resources/   DEV anchors, committed        <- tests need these
+assets/release-anchors/             PRODUCTION public halves      <- committed, no secret
+Directory.Build.targets             PRODUCTION ReleaseSha256 pins
+```
+
+A release build swaps them in and puts them back:
+
+```bash
+./run-ceremony.sh --install-anchors       # production in
+dotnet publish ... -c Release             # guard's allowlist now matches
+git checkout src/ForenSight.Modules/Resources/    # dev back, or the suite goes red
+```
+
+**I broke this once** (`fd628bf`) with a careless `git add -A` while production anchors were staged,
+and `main` sat 61 tests red until `b468ac2`. `ReleaseAnchorGuardPinTests` now asserts the repo holds
+the dev anchors and prints the restoring command when it does not. If that test fails, you left a
+release staged.
+
+---
+
+## 2. What the product looks like now
+
+**ForenSight is a GUI tool first** (operator decision, 2026-09-25). This changed the packaging.
+
+```
+ForenSight/
+  README.txt  README-LICENSE-ACTIVATION.txt  README-CLI.txt
+  license.forensight     sidecar/     cases/
+  osx-arm64/   ForenSight.app          cli/ForenSight-cli
+  osx-x64/     ForenSight.app          cli/ForenSight-cli
+  win-x64/     ForenSight.exe + dlls   cli/ForenSight-cli.exe
+  linux-x64/   ForenSight + .so        cli/ForenSight-cli   desktop/
+```
+
+- `ForenSight` / `ForenSight.exe` / `ForenSight.app` is the **GUI**.
+- `ForenSight-cli` is the CLI, every command intact, tucked into `cli/`.
+- The rename avoided a case-insensitive collision on exFAT and NTFS.
+
+**Native libraries stay beside their binary.** A `lib/` subfolder was tried and **breaks the
+product** — .NET resolves natives only from the executable's own directory. Measured:
+`DllNotFoundException` on Skia, `TypeInitializationException` on SQLite. That is why `cli/` carries
+its own `e_sqlite3` copy. Do not "tidy" this.
+
+### Elevation — the application asks for itself
+
+No separate launcher. `191a941`.
+
+| | mechanism |
+|---|---|
+| Windows | `app.manifest` `requestedExecutionLevel=requireAdministrator` — UAC before any managed code. What Magnet OUTRIDER does |
+| macOS | `SelfElevation.cs` → `osascript … with administrator privileges` |
+| Linux | `SelfElevation.cs` → `pkexec` |
+
+Both non-Windows paths carry `HOME` **and** `SUDO_USER`: under root, .NET resolves Desktop through
+the effective user and a finished scan lands in `/var/root/Desktop`, which the operator cannot list.
+`OperatorPaths.cs` recovers the operator from exactly those two variables.
+
+Cancelling is allowed — the app continues unprivileged with the Modules-screen warning.
+`FORENSIGHT_NO_ELEVATE=1` opts out. The elevated child's output goes to
+`$TMPDIR/forensight-elevate.log` (on macOS that is `/var/folders/…`, **not** `/tmp`).
+
+> **The bug worth remembering:** the first version used `nohup`, which needs a controlling terminal
+> to detach from. `do shell script` has none, so it exited with *"can't detach from console"* and the
+> app never started — a Dock flash and nothing else. `</dev/null >log 2>&1 &` is the fix. Keeping
+> that log is what made it diagnosable; the version before wrote to `/dev/null`.
+
+---
+
+## 3. Release pipeline — first candidate is building
+
+`v0.9.0` is tagged at `8bc76b8`. Check
+<https://github.com/MaiPriyanshuHoooon/ForenSight/actions>.
+
+**CI had never once succeeded before this session.** `tests/ForenSight.Tests/Resources/dev-provisioning.json`
+was gitignored but referenced by the test csproj, so every job died at `MSB3030`. The operator
+committed the dev fixtures in `8bc76b8` — they are **test data, not the production key**, their
+public halves are already the committed dev anchor, and a Release publish carrying them is refused
+twice over.
+
+Verified against a clean clone before triggering: test 3500/0 → `--install-anchors` → Release publish
+with no `FSG8001`.
+
+The workflow now: tests (dev anchors) → installs production anchors → publishes CLI **and** GUI per
+RID → macOS `.app` + `.dmg` → Linux `desktop/` → ships the three READMEs.
+
+---
+
+## 4. Decisions the operator made this session
+
+| | |
+|---|---|
+| **Full bundle** is the default download, not thin | Offline-first field tool; setup friction beats 2.35 GB of transfer |
+| **N-1** version retention | Current plus one previous |
+| **Update server**: static HTTPS, two plain files, after P4 | No application server |
+| **D1 split**, **D2 closed**, **D7 closed** | See Part 5 |
+
+**The full-bundle choice created two obligations nobody has discharged:**
+1. **The NSRL RDS release that produced `nsrl-modern-minimal.hashidx` is recorded nowhere.** It is
+   the answer to *"how did you know this file was benign"* in court.
+2. Shipping NSRL ourselves **is redistribution** of a US Government dataset. `Planning.md` §17 needs
+   answering in `THIRD-PARTY-NOTICES.md` rather than sidestepped.
+
+---
+
+## 5. What is left
+
+### Phase 1 — before a customer
+
+| | | |
+|---|---|---|
+| **P4** | Code signing | **THE BLOCKER.** Unsigned `.app`/`.dmg` → Gatekeeper refuses; Windows → SmartScreen. Apple enrolment is the slow part. Operator deferring deliberately |
+| **L0** | `SerialReaderLinux` on real x86-64 Linux | Needs hardware |
+| — | NSRL RDS version + redistribution | See §4 |
+| — | `THIRD-PARTY-NOTICES.md` rev 2 | 20 UNVERIFIED items; licence texts do not ship |
+| — | **EULA** | **Does not exist anywhere.** Operator aware, deferring. A lawyer's document |
+
+### Phase 2 — after P4
+
+`update check` / `update stage`, the no-socket test (**do not ship `check` without it**), the static
+host, the GUI's update button.
+
+### Open
+
+**D3** — `update apply` never prunes; a drive accumulates every version (~120 MB each). Needs
+`--keep N`, defaulting to N-1.
+
+---
+
+## 6. Things that will bite you
+
+- **Never `git add -A` while production anchors are installed.** See §1.
+- **The suite has a parallelism flake.** `ContainerLogRulesTests` fails occasionally under the full
+  suite and passes in isolation. Proven by revert-and-retry twice. A single red run is not
+  necessarily a regression — re-run before believing it.
+- **Disk space.** Publishing 8 self-contained binaries fills the boot volume. Stage on the SSD.
+- **exFAT writes AppleDouble `._*` files.** `COPYFILE_DISABLE=1`, and sweep with `find … -name "._*" -delete`.
+- **`Path.GetTempPath()` on macOS is `$TMPDIR`**, not `/tmp`.
+- **Icons cannot exist everywhere.** Windows carries them in the PE (both binaries). macOS needs an
+  `.app`. A plain Unix executable has nowhere to store one, so the macOS and Linux CLI binaries and
+  the Linux GUI *file* show a generic icon. The Linux *window* carries it via `_NET_WM_ICON`, and
+  `desktop/install-icons.sh` adds the menu entry.
+- **The Linux GUI needs host libraries we deliberately do not ship** — `libX11`, `libfontconfig`,
+  `libICE`, `libSM`. Bundling them breaks the systems they would rescue. A headless box now gets a
+  message naming the missing library and pointing at the CLI, not a stack trace.
+
+---
+
+## 7. Verification standard this session held to
+
+Every claim below was verified by running the real thing, not by a passing test:
+
+- Production licence round trip on the real stick: old dev licence **refused** (`InvalidSignature`),
+  request names the **Samsung PSSD T7** not the laptop, issued licence `Valid (RUNNABLE)`, GUI runs,
+  real scan produced facts and a report.
+- Release guard **both ways**: fails `FSG8001` with dev anchors, succeeds with correct pins.
+- Splash stall measured (`166ms` + `202ms` on the UI thread) and re-measured after (UI thread free
+  `677ms → 5246ms`). The registry build was the obvious suspect and was **not** the cause — 7ms.
+- macOS `.dmg` mounted and its CLI run from inside it.
+- Linux headless behaviour tested in a container, progressively.
+
+**What stayed unverified, stated plainly:** the Windows and Linux GUIs have never run on their own
+OS — that is what the CI run is for. `pkexec` has never raised a real prompt on a real Linux desktop.
+The macOS auth dialog was confirmed by the operator, not by me.
