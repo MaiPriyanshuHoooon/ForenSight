@@ -14,7 +14,61 @@ internal static class Program
         if (SelfElevation.TryRelaunchElevated())
             return;
 
-        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        try
+        {
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
+        catch (Exception ex) when (IsMissingDesktopStack(ex))
+        {
+            // A Linux target is either a desktop, where these libraries are present by definition, or
+            // a headless server, where the window was never the right tool. Deliberately NOT bundled:
+            // libX11 talks to the local X server and libfontconfig reads /etc/fonts, so our own copies
+            // break on exactly the systems they were meant to rescue. Say which one is missing and
+            // point at the CLI, instead of a stack trace the operator cannot act on.
+            Console.Error.WriteLine("ForenSight cannot open a window on this machine.");
+            Console.Error.WriteLine();
+            Console.Error.WriteLine("  " + MissingLibrary(ex));
+            Console.Error.WriteLine();
+            Console.Error.WriteLine("This is normal on a server or a minimal install with no desktop.");
+            Console.Error.WriteLine("Everything the window does, the command-line tool does too:");
+            Console.Error.WriteLine("    ./cli/ForenSight-cli --help");
+            Console.Error.WriteLine();
+            Console.Error.WriteLine("On a machine that DOES have a desktop, install the graphics stack:");
+            Console.Error.WriteLine("    Debian/Ubuntu   sudo apt install libx11-6 libfontconfig1 libice6 libsm6");
+            Console.Error.WriteLine("    Fedora/RHEL     sudo dnf install libX11 fontconfig libICE libSM");
+            Environment.ExitCode = 3;
+        }
+    }
+
+    /// <summary>True when startup died because the host has no desktop libraries, rather than because
+    /// ForenSight itself is broken — the two must not read the same to an operator.</summary>
+    private static bool IsMissingDesktopStack(Exception ex)
+    {
+        for (var e = ex; e is not null; e = e.InnerException)
+            if (e is DllNotFoundException)
+                return true;
+        return false;
+    }
+
+    private static string MissingLibrary(Exception ex)
+    {
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e is not DllNotFoundException) continue;
+
+            // The first line names the library WE ship (libSkiaSharp); the dependency the host is
+            // actually missing appears further down as "<name>: cannot open shared object file".
+            // Reporting the first line sends the operator off to install something already present.
+            var lines = e.Message.Split('\n');
+            foreach (var line in lines)
+            {
+                var t = line.Trim();
+                if (t.Contains("cannot open shared object file") && !t.StartsWith('/'))
+                    return "Missing system library: " + t.Split(':')[0];
+            }
+            return lines[0].Trim();
+        }
+        return ex.Message;
     }
 
     public static AppBuilder BuildAvaloniaApp()
