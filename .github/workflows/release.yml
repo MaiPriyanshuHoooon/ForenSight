@@ -10,14 +10,15 @@
 # hardware. Authenticode and Apple Developer ID are deferred deliberately; do not add signing steps,
 # secrets or certificate handling here until a certificate actually exists.
 #
-# EXPECTED TO FAIL ON RELEASE UNTIL THE TRUST ANCHORS ARE REAL. `ForenSightReleaseAnchorGuard` in
-# Directory.Build.targets errors with FSG8001 on any `publish -c Release` whose embedded anchors
-# still hash to the committed DEV placeholders, whose private halves are in the repo. That is the
-# guard doing its job: it is the mechanism that stops CI publishing a forgeable trust anchor, and it
-# is deliberately NOT bypassed, skipped or continue-on-error'd here. It stops erroring once the
-# station regenerates the anchor set (Planning.md §17 / docs/manual/14-release-packaging.md §5) and
-# the DevSha256 pins in Directory.Build.targets are updated. Until then, the `test` step is the part
-# of this workflow that is meant to be green.
+# THE TRUST ANCHORS ARE REAL since the §17 ceremony ran (2026-09-24). The repository still embeds
+# the DEV anchors, because the suite signs licences with the committed dev bundle and verifies them
+# against whatever is embedded; the "Install production trust anchors" step below swaps in the real
+# ones AFTER the test step and before the publish, from assets/release-anchors (public halves only —
+# no private seed is in this repository or in CI). `ForenSightReleaseAnchorGuard` in
+# Directory.Build.targets then passes because the installed files match its ReleaseSha256 pins, and
+# it is deliberately NOT bypassed, skipped or continue-on-error'd anywhere here: without that step a
+# Release publish still fails FSG8001, which is the mechanism that stops CI shipping a forgeable
+# anchor.
 #
 # For a Phase 0 smoke candidate before that happens, dispatch this workflow with configuration=Debug
 # — the bypass the guard's own error message sanctions. The artifact is named so a Debug candidate
