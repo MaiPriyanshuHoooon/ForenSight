@@ -1,0 +1,17 @@
+# Windows CI checks out with core.autocrlf=true. Two things break when it does.
+#
+# 1. TEST FIXTURES. Collector fixtures are C# raw string literals split on '\n' — dpkg stanzas,
+#    journald lines, plist bodies. A CRLF checkout leaves '\r' on every line and stanza splitting
+#    stops working: measured on win-x64, Dpkg_status_stanzas_yield_only_the_installed_packages saw
+#    one giant stanza instead of four. The fixtures model Linux and macOS files, which are LF.
+#
+# 2. SIGNED BYTES. Ed25519 signatures and the Directory.Build.targets ReleaseSha256 pins cover
+#    exact bytes. Every anchor happens to carry a NUL in its first 8000 bytes, so git's heuristic
+#    already calls it binary — except forensight-acquirers.manifest, which is text and survives
+#    only because it is single-line JSON with no LF to convert. Regenerate it pretty-printed and
+#    a Windows checkout would silently break acquirer verification. Pin it rather than rely on that.
+*.cs  text eol=lf
+*.sh  text eol=lf
+
+src/ForenSight.Modules/Resources/forensight-acquirers.manifest -text
+assets/release-anchors/forensight-acquirers.manifest           -text

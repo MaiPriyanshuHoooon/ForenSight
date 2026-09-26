@@ -19,7 +19,8 @@ internal static class LinuxContainerPaths
 
     public static string ResolvePodmanRootlessRoot(string home, string moduleId, CollectionContext context) =>
         ReadGraphroot(Path.Combine(home, ".config", "containers", "storage.conf"),
-            Path.Combine(home, RootlessRelative), moduleId, context);
+            // Split first: a '/'-joined constant passed whole to Path.Combine leaves mixed separators off-Linux.
+            Path.Combine(home, Path.Combine(RootlessRelative.Split('/'))), moduleId, context);
 
     private static string ReadJsonOverride(string configPath, string key, string fallback, string moduleId, CollectionContext context)
     {

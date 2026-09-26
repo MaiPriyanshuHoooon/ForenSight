@@ -63,7 +63,8 @@ internal static class QuickLookThumbnailCollector
                 // Probed by enumerating rather than Directory.Exists, which returns false for a denial
                 // exactly as it does for an absence — the difference between "QuickLook was never used"
                 // and "we were not allowed to look", which must never be conflated in a report.
-                var cache = Path.Combine(l2, "C", CacheRelativePath);
+                // Split first: a '/'-joined constant passed whole to Path.Combine leaves mixed separators off-macOS.
+                var cache = Path.Combine(l2, "C", Path.Combine(CacheRelativePath.Split('/')));
                 try
                 {
                     _ = new DirectoryInfo(cache).EnumerateFileSystemInfos().GetEnumerator().MoveNext();
