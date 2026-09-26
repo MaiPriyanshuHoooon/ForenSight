@@ -42,6 +42,8 @@
      Linux
        ./linux-x64/cli/ForenSight-cli license request --out forensight-request.json
 
+     On an ARM machine use win-arm64 or linux-arm64 instead.
+
 -------------------------------------------------------------------------------
  STEP 2 — CHECK THE DRIVE IT NAMED, BEFORE YOU SEND
 -------------------------------------------------------------------------------

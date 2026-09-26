@@ -12,8 +12,10 @@
    ForenSight/
      osx-arm64/      macOS, Apple Silicon (M1/M2/M3/M4)
      osx-x64/        macOS, Intel
-     win-x64/        Windows 10/11, 64-bit
-     linux-x64/      Linux, 64-bit
+     win-x64/        Windows 10/11, 64-bit Intel/AMD
+     win-arm64/      Windows 11 on ARM (Snapdragon, Surface Pro X/11)
+     linux-x64/      Linux, 64-bit Intel/AMD
+     linux-arm64/    Linux on ARM (Raspberry Pi 4/5, Ampere, Graviton)
      sidecar/        Reference data the tool reads (see section 5)
      cases/          Where your scan results are written
      license.forensight   Your licence file
@@ -34,9 +36,10 @@
  macOS      Open osx-arm64 (or osx-x64 on an Intel Mac) and double-click
             ForenSight.app
 
- Windows    Open win-x64 and double-click ForenSight.exe
+ Windows    Open win-x64 (win-arm64 on an ARM PC) and double-click
+            ForenSight.exe
 
- Linux      Open linux-x64 and run ./ForenSight
+ Linux      Open linux-x64 (linux-arm64 on ARM) and run ./ForenSight
 
             ON A MINIMAL OR SERVER INSTALL the window may not open, because
             the desktop graphics libraries are not present. ForenSight says so

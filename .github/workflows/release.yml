@@ -53,7 +53,7 @@ jobs:
     # GitHub's default is six hours. A Windows test run that was merely slow and one that had hung
     # were indistinguishable from outside for 43 minutes; this bounds the cost of finding out.
     timeout-minutes: 90
-    # fail-fast off: one RID failing must not hide whether the other three built.
+    # fail-fast off: one RID failing must not hide whether the others built.
     strategy:
       fail-fast: false
       matrix:
@@ -61,6 +61,15 @@ jobs:
           - rid: win-x64
             os: windows-latest
             exe: '.exe'
+          # ARM on NATIVE ARM runners, so the suite runs on the CPU it ships for rather than a
+          # cross-compile nobody executed. forenram_arm64.exe and avml-aarch64 are already in the
+          # signed acquirer manifest; YARA and OCR already select their aarch64 builds at runtime.
+          - rid: win-arm64
+            os: windows-11-arm
+            exe: '.exe'
+          - rid: linux-arm64
+            os: ubuntu-24.04-arm
+            exe: ''
           - rid: osx-arm64
             os: macos-latest
             exe: ''
@@ -235,7 +244,7 @@ jobs:
           ls -l "$pkg" "$pkg/cli"
 
       - name: Linux desktop entry
-        if: matrix.rid == 'linux-x64'
+        if: startsWith(matrix.rid, 'linux-')
         shell: bash
         run: |
           mkdir -p "stage/$PACKAGE_NAME/desktop"
@@ -252,7 +261,7 @@ jobs:
           COPYFILE_DISABLE: '1'
         run: |
           mkdir -p dist
-          if [ "${{ matrix.rid }}" = "win-x64" ]; then
+          if [ "${{ matrix.exe }}" = ".exe" ]; then
             7z a -tzip "dist/$PACKAGE_NAME.zip" "./stage/$PACKAGE_NAME" > /dev/null
           else
             tar -czf "dist/$PACKAGE_NAME.tar.gz" -C stage "$PACKAGE_NAME"

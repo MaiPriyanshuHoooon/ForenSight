@@ -22,6 +22,10 @@ public static class ToolBundle
     // at <rid>/, and the macOS GUI four deep inside the .app. So look for what the bundle CONTAINS.
     private const int MaxAncestorsSearched = 6;
 
+    // Every RID folder a release ships. Keep in step with the release.yml matrix.
+    private static readonly string[] ShippedRids =
+        { "osx-arm64", "osx-x64", "win-x64", "win-arm64", "linux-x64", "linux-arm64" };
+
     /// <summary>The ForenSight folder, or the binary's own directory when there is no bundle around
     /// it (a dev build, a loose copy) — in which case behaviour is exactly what it was before.</summary>
     public static string Root { get; } = ResolveRoot(AppContext.BaseDirectory);
@@ -52,10 +56,7 @@ public static class ToolBundle
     // yet; the rest cover a single-RID copy the operator made by hand. README-LICENSE-ACTIVATION.txt
     // rather than README.txt, because a bare README.txt on a stick root would match anything.
     private static bool LooksLikeBundleRoot(string dir) =>
-        Directory.Exists(Path.Combine(dir, "osx-arm64"))
-        || Directory.Exists(Path.Combine(dir, "osx-x64"))
-        || Directory.Exists(Path.Combine(dir, "win-x64"))
-        || Directory.Exists(Path.Combine(dir, "linux-x64"))
+        ShippedRids.Any(rid => Directory.Exists(Path.Combine(dir, rid)))
         || Directory.Exists(Path.Combine(dir, "cases"))
         || Directory.Exists(Path.Combine(dir, "sidecar"))
         || File.Exists(Path.Combine(dir, "README-LICENSE-ACTIVATION.txt"))

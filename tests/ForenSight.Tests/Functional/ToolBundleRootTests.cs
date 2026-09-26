@@ -42,6 +42,8 @@ public sealed class ToolBundleRootTests : IDisposable
     [InlineData("win-x64")]
     [InlineData("linux-x64")]
     [InlineData("osx-x64")]
+    [InlineData("win-arm64")]
+    [InlineData("linux-arm64")]
     public void A_gui_beside_its_rid_folder_finds_the_root_one_level_up(string rid)
     {
         var binary = Make(rid);

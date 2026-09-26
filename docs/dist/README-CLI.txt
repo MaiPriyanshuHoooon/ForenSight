@@ -17,9 +17,11 @@
    macOS      osx-arm64/cli/ForenSight-cli      (Apple Silicon)
               osx-x64/cli/ForenSight-cli        (Intel)
 
-   Windows    win-x64\cli\ForenSight-cli.exe
+   Windows    win-x64\cli\ForenSight-cli.exe      (Intel/AMD)
+              win-arm64\cli\ForenSight-cli.exe    (ARM)
 
-   Linux      linux-x64/cli/ForenSight-cli
+   Linux      linux-x64/cli/ForenSight-cli        (Intel/AMD)
+              linux-arm64/cli/ForenSight-cli      (ARM)
 
  Open a terminal, change into the ForenSight folder on this drive, and call it
  by that path. Every example below is written from the drive's root folder.
