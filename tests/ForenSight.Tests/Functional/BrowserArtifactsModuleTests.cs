@@ -17,12 +17,12 @@ public sealed class BrowserArtifactsModuleTests
     public async Task CollectAsync_returns_empty_and_creates_no_scratch_directory_on_an_unsupported_host()
     {
         var context = NewContext(HostOs.Unknown);
-        var before = CountBrowserScratchDirs();
+        var before = BrowserScratchDirs();
 
         var facts = await new BrowserArtifactsModule().CollectAsync(context, CancellationToken.None);
 
         Assert.Empty(facts);
-        Assert.Equal(before, CountBrowserScratchDirs()); // never even created a scratch dir for an unsupported OS
+        Assert.Empty(BrowserScratchDirs().Except(before)); // never even created a scratch dir for an unsupported OS
     }
 
     [Fact]
@@ -34,12 +34,12 @@ public sealed class BrowserArtifactsModuleTests
             return;
 
         var context = NewContext(HostOs.Windows);
-        var before = CountBrowserScratchDirs();
+        var before = BrowserScratchDirs();
 
         var facts = await new BrowserArtifactsModule().CollectAsync(context, CancellationToken.None);
 
         Assert.Empty(facts); // no matching profiles found under this host's real (non-Windows-shaped) home
-        Assert.Equal(before, CountBrowserScratchDirs()); // the scratch dir it DID create was fully removed
+        Assert.Empty(BrowserScratchDirs().Except(before)); // the scratch dir it DID create was fully removed
     }
 
     // ---- Safari sub-collector: runtime OS gating (§4) --------------------------------------
@@ -73,6 +73,8 @@ public sealed class BrowserArtifactsModuleTests
         };
     }
 
-    private static int CountBrowserScratchDirs() =>
-        Directory.GetDirectories(Path.GetTempPath(), "forensight-browser-scratch-*").Length;
+    // A set, not a count: temp is shared with every test running in parallel, and another test's own
+    // scratch dir vanishing mid-assertion made a count comparison fail on win-x64 with nothing wrong.
+    private static HashSet<string> BrowserScratchDirs() =>
+        Directory.GetDirectories(Path.GetTempPath(), "forensight-browser-scratch-*").ToHashSet(StringComparer.Ordinal);
 }
