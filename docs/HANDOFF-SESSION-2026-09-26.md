@@ -194,3 +194,70 @@ Every claim below was verified by running the real thing, not by a passing test:
 **What stayed unverified, stated plainly:** the Windows and Linux GUIs have never run on their own
 OS — that is what the CI run is for. `pkexec` has never raised a real prompt on a real Linux desktop.
 The macOS auth dialog was confirmed by the operator, not by me.
+
+---
+
+## 8. Addendum, later the same day — CI green, v0.9.1 tagged
+
+`v0.9.0` never produced a build. Run `36211528397` is the **first run in this repository's history to
+pass on all four RIDs**; `v0.9.1` was tagged from it (`e2f46d5`). `v0.9.0` is left at `8bc76b8` —
+a published tag is never rewritten.
+
+### What the 94 licence failures were hiding
+
+The licence failure was not one bug but a lid on a dozen. Each was invisible from the Mac:
+
+| # | Bug | Kind |
+|---|---|---|
+| 1 | Licence minting needs a controller serial; a CI VM has none | environment — excluded, disclosed |
+| 2 | Bare `dist/` in .gitignore swallowed `docs/dist/` — shipped READMEs in no clone | packaging |
+| 3 | Windows `autocrlf` put `\r` on every raw-string fixture line | tests — `.gitattributes` |
+| 4 | `forensight-acquirers.manifest` is TEXT; one LF away from breaking Ed25519 on Windows | **latent** — pinned `-text` |
+| 5 | `/`-joined constants in `Path.Combine` (containers, QuickLook) | portability |
+| 6 | `OsMetricsModule` macOS/Linux arms ignored the runtime OS (§4) | **product** |
+| 7 | Three tests asserted host state runners lack (Docker absent, inode 0, mount history) | tests |
+| 8 | `DocumentRoots.LabelFor` missed macOS paths on a Windows host | **product** |
+| 9 | Seven modules each rebuilt the full `$MFT` index — up to 7× per scan | **product — the hang** |
+| 10 | Browser scratch-dir check raced parallel tests | tests |
+| 11 | Git Bash rewrote `/p:` into a second project (MSB1008) | CI |
+| 12 | Git Bash has no `shasum`; the anchor-hash record printed blank | CI |
+
+### #9 is the one to remember
+
+`WindowsRawVolumeReader` builds its path index from every FILE record on the volume, one unbuffered
+device read per record, and every `TryOpen` site built its own. On the 269k-record VM that hid; on a
+runner's `C:` it hung the suite. **A seized developer workstation looks like the runner, not the
+VM.** Now: 1 MiB read-ahead on `OpenMftStream`, and the index memoised on
+`CollectionContext.ScanMemo` — **per scan, never per process**, because a GUI session runs several
+scans and a cached index can name clusters a file has since moved off.
+
+Still true: each build is minutes on a big volume. The real fix is resolving a path by walking
+`$I30` directory indexes — O(path depth), not O(files on volume). Substantial change to
+forensic-critical code; deserves its own review. **Not started.**
+
+### GUI fixes from the operator's real stick (`755d90a`)
+
+- **Licence** defaulted to beside the binary — four levels below `ForenSight/` on macOS. Import then
+  copied it down there, which is why the "wrong" path kept reading Valid. `ToolBundle.ResolveRoot`
+  finds the bundle by what it contains; old sticks still work.
+- **Reports** defaulted to the Desktop — on scene, the machine under investigation. Now
+  `ForenSight/cases`, else `ForenSight/`.
+- **CLI launcher** — `cli/ForenSight-CLI.command`, double-clickable, verified in the CI artifact.
+
+### What CI does NOT verify — 102 tests
+
+`RequiresBoundMedia` (101: CLI integrity fixtures, `No_gateway15_module_spawns_a_child_process`) and
+`RequiresRealHost` (1: FavoriteVolumes tripwire). Every run prints the count as a notice. **The full
+local run before a tag is now the only place these execute.** §13.4 of the manual says so.
+
+### Open, found this session
+
+- **OpenMcdf 2.3.0 carries two known moderate advisories** (NU1902 in every Windows build log,
+  GHSA-5qwm-7pvp-w988, GHSA-jxpf-xq2m-q525). It parses attacker-controlled OLE files. Assess.
+- **No `global.json`.** Windows CI built with SDK 10.0.401 though the workflow asks for 8.0.x.
+- **`ubuntu-latest` becomes Ubuntu 26 on 2026-10-19** — a Linux run may break that day for reasons
+  unrelated to the code.
+- `actions/checkout@v4` / `setup-dotnet@v4` target the deprecated Node 20.
+- Windows job is ~16 min (others 3–6), all of it the nine real-volume classes now in
+  `[Collection("RealWindowsVolume")]` building their own index serially. The `$I30` fix above is
+  what shortens it.
