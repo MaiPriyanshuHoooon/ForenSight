@@ -268,20 +268,23 @@ jobs:
           fi
           ls -l dist
 
-      # A .dmg is what a macOS customer expects to be handed. NOTE there is deliberately no
-      # /Applications symlink: the licence binds to the medium the tool RUNS from, so dragging the
-      # app onto the internal disk would bind it there and break a licence issued for a field stick.
-      # The customer copies the whole folder onto the drive ForenSight will live on.
+      # A .dmg is what a macOS customer expects: a designed window (tools/brand/dmg-settings.py) with the
+      # app, an Applications shortcut, and the two supported uses spelled out on the background —
+      # drag to Applications for local analysis, or copy to a USB drive for field triage. The window
+      # says a licence binds to the drive the tool RUNS from, because an Applications copy binds to
+      # that Mac's internal disk and a stick licence will be refused there. dmgbuild writes the
+      # .DS_Store directly; the AppleScript-driven route most DMG tools use hangs on headless runners.
       - name: macOS .dmg
         if: startsWith(matrix.rid, 'osx-')
         shell: bash
         env:
           COPYFILE_DISABLE: '1'
         run: |
-          hdiutil create -volname "$PACKAGE_NAME" \
-            -srcfolder "stage/$PACKAGE_NAME" \
-            -fs HFS+ -format UDZO -ov \
-            "dist/$PACKAGE_NAME.dmg"
+          python3 -m venv "$RUNNER_TEMP/dmgbuild"
+          "$RUNNER_TEMP/dmgbuild/bin/pip" install --quiet dmgbuild==1.6.7
+          "$RUNNER_TEMP/dmgbuild/bin/dmgbuild" -s tools/brand/dmg-settings.py \
+            -D repo="$GITHUB_WORKSPACE" -D stage="stage/$PACKAGE_NAME" \
+            "$PACKAGE_NAME" "dist/$PACKAGE_NAME.dmg"
           ls -l dist
 
       # UNSIGNED candidate, no sidecar. The station adds the sidecar, runs tools/verify-bundle.sh,
