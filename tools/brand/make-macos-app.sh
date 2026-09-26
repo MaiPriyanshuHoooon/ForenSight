@@ -51,6 +51,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
+# Seal the bundle with a free ad-hoc signature. The SDK already ad-hoc signs the bare executable, but
+# the bundle is assembled around it afterwards, so its signature claims resources it never sealed and
+# fails verification — which Gatekeeper reports as "damaged", with no Open Anyway. A valid ad-hoc
+# seal turns that into the ordinary unidentified-developer refusal, which Privacy & Security can
+# override. Not a substitute for Developer ID + notarization (P4): it proves integrity, not identity.
+codesign --force --deep --sign - "$APP"
+codesign --verify --strict "$APP"
+
 # Bump the bundle's mtime so LaunchServices re-reads the icon instead of serving a cached one.
 touch "$APP"
 echo "built $APP"
