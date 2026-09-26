@@ -204,8 +204,18 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         // $MFT's own length isn't known independently of its record; the run total IS its allocated
         // size, which is what a record walker wants.
         // $MFT is fully initialized by definition — every record it covers has been written.
-        return OpenRunStream(runs, length: long.MaxValue, initializedLength: long.MaxValue);
+        //
+        // Read-ahead, fixed size. MFT.Mft pulls one ~1 KiB record per Read, and every Read here is an
+        // unbuffered seek + raw-device read, so the index build cost one device round trip per FILE
+        // record on the volume. Measured on a GitHub windows-latest runner, whose C: carries the full
+        // SDK/toolchain image: the OS Artifacts real-host run went past the 10-minute hang detector.
+        // A 1 MiB window turns ~1,000 round trips into one. Still streaming, still bounded — the MFT
+        // itself is never loaded whole by this stream.
+        return new BufferedStream(
+            OpenRunStream(runs, length: long.MaxValue, initializedLength: long.MaxValue), MftReadAheadBytes);
     }
+
+    private const int MftReadAheadBytes = 1 << 20;
 
     /// <summary>
     /// Read the whole body of an absolute Windows path (e.g. <c>C:\Windows\System32\config\SYSTEM</c>)
