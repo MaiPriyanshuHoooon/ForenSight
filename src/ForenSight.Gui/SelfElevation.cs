@@ -89,11 +89,37 @@ internal static class SelfElevation
 
     /// <summary>Linux: pkexec raises the desktop's own graphical prompt. The display variables must be
     /// carried over explicitly — pkexec resets the environment, and without them the elevated process
-    /// has no display to open a window on.</summary>
+    /// has no display to open a window on.
+    ///
+    /// Carrying them is NOT sufficient on Wayland, the default on Ubuntu and Fedora. Avalonia 11 draws
+    /// through X11, which there means XWayland, and XWayland admits only the user who started it —
+    /// XAUTHORITY does not help (Ubuntu #1723279; GParted hit the same, #1652282). So the elevated copy
+    /// asked for the password, could not open a window, exited, and this process carried on
+    /// UNELEVATED. The fix is GParted's own supported one: grant root the display just for the life of
+    /// the elevated child, then revoke it. The grant lives in the running X server's memory only —
+    /// nothing is written to disk — and is limited to the local root account.</summary>
     private static bool RelaunchLinux(string exe, string home, string user)
     {
         if (!File.Exists("/usr/bin/pkexec")) return false;
 
+        var granted = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))
+                      && File.Exists(XhostPath)
+                      && Run(XhostPath, new[] { "+SI:localuser:root" });
+        try
+        {
+            return RunPkexec(exe, home, user);
+        }
+        finally
+        {
+            // Run waits for the elevated child, so this revokes when the operator closes ForenSight.
+            if (granted) Run(XhostPath, new[] { "-SI:localuser:root" });
+        }
+    }
+
+    private const string XhostPath = "/usr/bin/xhost";
+
+    private static bool RunPkexec(string exe, string home, string user)
+    {
         var args = new List<string>
         {
             "env",
