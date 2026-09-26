@@ -57,7 +57,9 @@ ylw()  { printf '\033[33m%s\033[0m\n' "$*"; }
 bold() { printf '\033[1m%s\033[0m\n' "$*"; }
 rule() { printf '%s\n' "------------------------------------------------------------------------"; }
 die()  { red "ABORT: $*"; exit 1; }
-sha()  { shasum -a 256 "$1" | cut -d' ' -f1; }
+# shasum on macOS, sha256sum on Linux and Git Bash — which has no shasum, so on the Windows CI runner
+# every anchor hash printed blank and the release log recorded nothing about what it installed.
+sha()  { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d' ' -f1; }
 # Time Machine exclusion is an xattr on the directory, so rm -rf destroys it — re-apply on every create.
 exclude_from_backup() {
   command -v tmutil >/dev/null 2>&1 || return 0

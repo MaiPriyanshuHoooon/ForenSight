@@ -141,11 +141,13 @@ jobs:
               -c "${{ inputs.configuration || 'Release' }}" \
               -r ${{ matrix.rid }} \
               --self-contained \
-              /p:PublishSingleFile=true \
+              -p:PublishSingleFile=true \
               -p:DebugType=none \
               -p:Version=${{ steps.version.outputs.version }} \
               -o "$out"
           done
+          # -p:, never /p: — Git Bash on the Windows runner rewrites a leading '/' into a Windows path,
+          # so /p:PublishSingleFile=true reached MSBuild as a second project (MSB1008).
           # Scanned as one tree by the must-not-ship gate below.
           mkdir -p publish && cp -R publish-cli/. publish/ && cp -R publish-gui/. publish/
 
