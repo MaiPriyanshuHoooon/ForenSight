@@ -27,6 +27,9 @@ namespace ForenSight.Tests.Functional;
 ///    never resolves on the real host) CLAUDE.md's Real-Host Verification Gate exists to catch, made
 ///    visible here rather than left to the VM run alone.
 /// </summary>
+// On Windows these build the real volume's full $MFT index; run in parallel on a multi-million-file
+// CI disk they starve each other past the hang detector. One at a time, still on the real volume.
+[Collection("RealWindowsVolume")]
 public sealed class WindowsArtifactsVssTests
 {
     private static CollectionContext NewContext(HostOs os, string targetPath = "C:") => new()
@@ -511,6 +514,47 @@ public sealed class WindowsArtifactsVssTests
     [Fact]
     public void EndToEnd_SyntheticVolume_ResolvesSviCatalogPath_AndReportsTheRealShadowCopy()
     {
+        var (volume, geometry, setId, _) = BuildSviVolume();
+        using var reader = WindowsRawVolumeReader.ForTesting(new MemoryStream(volume), geometry);
+        var ctx = NewContext(HostOs.Windows);
+
+        var facts = VssEnumerationCollector.Collect("windows.artifacts.lab", ctx, reader, CancellationToken.None);
+
+        var fact = Assert.Single(facts);
+        Assert.Equal(setId.ToString("B"), fact.Fields["shadow_copy_set_id"]);
+        Assert.Equal("C:", fact.Fields["originating_volume"]);
+        Assert.Null(fact.Severity); // collectors never score
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("vssadmin list shadows", StringComparison.Ordinal));
+    }
+
+    /// <summary>Seven Windows modules each rebuilt the full $MFT index; on a multi-million-file volume
+    /// that is minutes apiece, and it is what hung win-x64 CI. One build per scan, shared.</summary>
+    [Fact]
+    public void The_mft_index_is_parsed_once_per_scan_and_shared_across_readers()
+    {
+        var (volume, geometry, _, catalogBytes) = BuildSviVolume();
+        var name = "shared-" + Guid.NewGuid().ToString("N");
+        var catalogPath = @"C:\System Volume Information\{3808876b-c176-4e48-b7ae-04046e6cc752}";
+        var ctx = NewContext(HostOs.Windows);
+
+        using (var first = WindowsRawVolumeReader.ForTesting(new MemoryStream(volume), geometry, name))
+            Assert.Equal(catalogBytes, first.TryReadFile("m1", ctx, catalogPath));
+        using (var second = WindowsRawVolumeReader.ForTesting(new MemoryStream(volume), geometry, name))
+            Assert.Equal(catalogBytes, second.TryReadFile("m2", ctx, catalogPath)); // same bytes off the shared index
+
+        var log = ctx.Footprint.Snapshot();
+        Assert.Single(log, e => e.Detail.Contains("parsed the $MFT", StringComparison.Ordinal));
+        Assert.Single(log, e => e.ModuleId == "m2" && e.Detail.Contains("reused this scan's $MFT index", StringComparison.Ordinal));
+
+        // Per SCAN, not per process: a new scan re-parses rather than trusting clusters from the last one.
+        var nextScan = NewContext(HostOs.Windows);
+        using var third = WindowsRawVolumeReader.ForTesting(new MemoryStream(volume), geometry, name);
+        third.TryReadFile("m3", nextScan, catalogPath);
+        Assert.Contains(nextScan.Footprint.Snapshot(), e => e.Detail.Contains("parsed the $MFT", StringComparison.Ordinal));
+    }
+
+    private static (byte[] Volume, NtfsBootSector Geometry, Guid SetId, byte[] CatalogBytes) BuildSviVolume()
+    {
         const int bytesPerSector = 512, bytesPerCluster = 4096, recordSize = 1024;
         const long mftLcn = 2;
         const uint sviDirEntry = 30;
@@ -544,16 +588,7 @@ public sealed class WindowsArtifactsVssTests
         Array.Copy(catalogBytes, 0, volume, catalogContentLcn * bytesPerCluster, catalogBytes.Length);
 
         var geometry = new NtfsBootSector(bytesPerSector, bytesPerCluster / bytesPerSector, bytesPerCluster, mftLcn, recordSize);
-        using var reader = WindowsRawVolumeReader.ForTesting(new MemoryStream(volume), geometry);
-        var ctx = NewContext(HostOs.Windows);
-
-        var facts = VssEnumerationCollector.Collect("windows.artifacts.lab", ctx, reader, CancellationToken.None);
-
-        var fact = Assert.Single(facts);
-        Assert.Equal(setId.ToString("B"), fact.Fields["shadow_copy_set_id"]);
-        Assert.Equal("C:", fact.Fields["originating_volume"]);
-        Assert.Null(fact.Severity); // collectors never score
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("vssadmin list shadows", StringComparison.Ordinal));
+        return (volume, geometry, setId, catalogBytes);
     }
 
     // ================================================================================================

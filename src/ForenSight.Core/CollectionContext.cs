@@ -257,4 +257,12 @@ public sealed class CollectionContext
     /// on EVERY scan, not just the first one in the process's lifetime. Lazily populated; nothing
     /// outside the content-extraction OCR path touches it.</summary>
     public System.Collections.Concurrent.ConcurrentDictionary<string, bool> DisclosedSidecarBinaries { get; } = new();
+
+    /// <summary>Per-scan memo for expensive, immutable work that several modules need — today the NTFS
+    /// $MFT path index, which seven Windows modules each rebuilt from scratch, costing minutes apiece
+    /// on a multi-million-file volume. Scoped to ONE scan for the same reason as
+    /// <see cref="DisclosedSidecarBinaries"/>: a GUI session runs several scans, and an index kept
+    /// across them could name clusters a file has since moved off. Values are <c>object</c> because
+    /// Core cannot see Modules' types; <see cref="Lazy{T}"/> makes concurrent first callers build once.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<object>> ScanMemo { get; } = new();
 }

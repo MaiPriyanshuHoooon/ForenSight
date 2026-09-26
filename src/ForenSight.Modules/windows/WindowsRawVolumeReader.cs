@@ -81,12 +81,17 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     // The 16-cluster compression-unit assumption is disclosed once per scan, not once per artifact.
     private bool _compressionUnitDisclosed;
 
-    private WindowsRawVolumeReader(Stream volume, NtfsBootSector geometry, string volumePath)
+    private WindowsRawVolumeReader(Stream volume, NtfsBootSector geometry, string volumePath, bool shareIndexAcrossScan = false)
     {
         _volume = volume;
         _geometry = geometry;
         _volumePath = volumePath;
+        _shareIndexAcrossScan = shareIndexAcrossScan;
     }
+
+    // Only real volumes share: every ForTesting volume is named "test-volume", so sharing by name
+    // would hand one synthetic volume's index to another within the same test context.
+    private readonly bool _shareIndexAcrossScan;
 
     /// <summary>Test-only construction that bypasses the whole <see cref="TryOpen"/> degrade ladder
     /// (OS gate, elevation, volume resolution, $Boot parse) so a unit test can drive
@@ -94,8 +99,10 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// volume instead of a real elevated NTFS volume — the ONLY way to prove the &gt;256 MB streaming
     /// path (Gateway #15 W8 §8.3) without a real host. Not reachable outside the test assembly
     /// (<c>InternalsVisibleTo</c>); changes no behavior of the real <see cref="TryOpen"/> path.</summary>
-    internal static WindowsRawVolumeReader ForTesting(Stream volume, NtfsBootSector geometry) =>
-        new(volume, geometry, "test-volume");
+    internal static WindowsRawVolumeReader ForTesting(Stream volume, NtfsBootSector geometry, string? sharedVolumeName = null) =>
+        sharedVolumeName is null
+            ? new(volume, geometry, "test-volume")
+            : new(volume, geometry, sharedVolumeName, shareIndexAcrossScan: true);
 
     // ---- open: the degrade ladder ---------------------------------------------------------------
 
@@ -174,7 +181,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 $"{geometry.RecordSize}-byte FILE records, $MFT at LCN {geometry.MftLcn}). Sector reads " +
                 "bypass the file API entirely: no artifact's atime/mtime/ctime is touched ( satisfied, " +
                 "not merely disclosed) and OS file locks do not apply. No write is ever issued to the volume.");
-            return new WindowsRawVolumeReader(volume, geometry, volumePath);
+            return new WindowsRawVolumeReader(volume, geometry, volumePath, shareIndexAcrossScan: true);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1206,6 +1213,43 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             return _pathIndex;
         _indexAttempted = true;
 
+        MftIndexes built;
+        if (_shareIndexAcrossScan)
+        {
+            // Set only if THIS call's factory is the one that ran — exact even when two modules race,
+            // where IsValueCreated would read false for both.
+            var builtHere = false;
+            var memo = context.ScanMemo.GetOrAdd("ntfs-mft-index|" + _volumePath,
+                _ => new Lazy<object>(() => { builtHere = true; return BuildIndexes(moduleId, context); }));
+            built = (MftIndexes)memo.Value;
+            if (!builtHere && built.Path is not null)
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Raw-volume reader: reused this scan's $MFT index of '{_volumePath}' " +
+                    $"({built.Path.Count:N0} path-resolvable files) instead of re-parsing the table — built " +
+                    "once per scan and shared by every module that reads this volume.");
+        }
+        else
+        {
+            built = BuildIndexes(moduleId, context);
+        }
+
+        _pathIndex = built.Path;
+        _entryIndex = built.Entry;
+        _freeDirectoryIndex = built.FreeDirectories;
+        return _pathIndex;
+    }
+
+    private sealed record MftIndexes(
+        Dictionary<string, FileRecord>? Path,
+        Dictionary<uint, FileRecord>? Entry,
+        Dictionary<uint, FileRecord>? FreeDirectories);
+
+    /// <summary>One full $MFT parse → the three indexes. Every disclosure stays here, so a shared
+    /// build is disclosed exactly once, by whichever module triggered it.</summary>
+    private MftIndexes BuildIndexes(string moduleId, CollectionContext context)
+    {
+        Dictionary<uint, FileRecord>? entryIndex = null;
+        Dictionary<uint, FileRecord>? freeDirectoryIndex = null;
         Dictionary<string, FileRecord> index;
         int recordCount;
         int staleParentReferences;
@@ -1218,7 +1262,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                     $"Raw-volume reader: FILE record 0 ($MFT itself) on '{_volumePath}' would not parse, so " +
                     "the $MFT could not be located. No artifact can be read by the raw route on this volume; " +
                     "every caller falls back to the disclosed standard-API path.");
-                return null;
+                return new MftIndexes(null, entryIndex, freeDirectoryIndex);
             }
             // recoverFromSlack: false — slack-space recovery is Gateway #11/#12 territory and would
             // cost a large extra parse for allocated-file lookups that never need it.
@@ -1240,7 +1284,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             var byEntry = new Dictionary<uint, FileRecord>(recordCount);
             foreach (var record in mft.FileRecords.Values)
                 byEntry[record.EntryNumber] = record;
-            _entryIndex = byEntry; // OpenNamedStream's $ATTRIBUTE_LIST extension-record lookup
+            entryIndex = byEntry; // OpenNamedStream's $ATTRIBUTE_LIST extension-record lookup
             // W-FINDING-8 part two: the library parses DELETED records into a separate dictionary that
             // nothing here ever read. Only directories are kept — this index exists solely to name a
             // parent whose own record is gone, and a deleted FILE can never be anyone's parent.
@@ -1248,7 +1292,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             foreach (var record in mft.FreeFileRecords.Values)
                 if (record.IsDirectory())
                     freeDirectories[record.EntryNumber] = record;
-            _freeDirectoryIndex = freeDirectories;
+            freeDirectoryIndex = freeDirectories;
             index = BuildPathIndex(byEntry, recordCount, out staleParentReferences);
         }
         catch (OperationCanceledException) { throw; }
@@ -1264,7 +1308,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 $"({ex.GetType().Name}: {ex.Message}) — the table is damaged or malformed. The raw route " +
                 "is unavailable for this volume; every caller falls back to the disclosed standard-API " +
                 "path. The scan continues; nothing was written.");
-            return null;
+            return new MftIndexes(null, entryIndex, freeDirectoryIndex);
         }
 
         // W-FINDING-8 part two, measurement only — see BuildPathIndex. Disclosed even at zero,
@@ -1304,8 +1348,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         // path string per file — fine for the bounded artifact reads this suite does, but a
         // multi-million-file volume will cost real RAM. If that bites, the upgrade is a streaming
         // record walk that keeps only the handful of requested paths instead of a full index.
-        _pathIndex = index;
-        return _pathIndex;
+        return new MftIndexes(index, entryIndex, freeDirectoryIndex);
     }
 
     /// <summary>Entry number → FILE record for this volume, from the SAME single $MFT parse
