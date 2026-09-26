@@ -14,6 +14,9 @@ namespace ForenSight.Tests.Functional;
 /// and a truncated/malformed entry that must degrade, not throw. Plus the module's runtime-OS gate,
 /// which needs no real Windows host either.
 /// </summary>
+// On Windows these build the real volume's full $MFT index; run in parallel on a multi-million-file
+// CI disk they starve each other past the hang detector. One at a time, still on the real volume.
+[Collection("RealWindowsVolume")]
 public sealed class WindowsArtifactsTests
 {
     private static byte[] BuildBlob(uint header, int entriesOffset, params byte[][] entries)

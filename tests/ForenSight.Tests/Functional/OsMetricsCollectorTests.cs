@@ -15,6 +15,9 @@ namespace ForenSight.Tests.Functional;
 /// the real OS location at all. These assert the actual candidate paths resolve on the matching host,
 /// and skip cleanly elsewhere — so a wrong path fails a test instead of silently reporting nothing.
 /// </summary>
+// On Windows these build the real volume's full $MFT index; run in parallel on a multi-million-file
+// CI disk they starve each other past the hang detector. One at a time, still on the real volume.
+[Collection("RealWindowsVolume")]
 public sealed class OsMetricsCollectorTests
 {
     // ---- path tripwires (real host, matching OS only) --------------------------------------------

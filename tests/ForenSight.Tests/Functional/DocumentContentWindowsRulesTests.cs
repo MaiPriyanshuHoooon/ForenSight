@@ -10,6 +10,9 @@ namespace ForenSight.Tests.Functional;
 /// crossplatform.contentextraction's "Document Content" facts, which carry an ABSOLUTE OS path (with
 /// drive letter) rather than the volume-relative form the timeline/journal collectors use.
 /// </summary>
+// On Windows these build the real volume's full $MFT index; run in parallel on a multi-million-file
+// CI disk they starve each other past the hang detector. One at a time, still on the real volume.
+[Collection("RealWindowsVolume")]
 public sealed class DocumentContentWindowsRulesTests
 {
     private static Fact DocFact(string path) => new(

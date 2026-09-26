@@ -15,6 +15,9 @@ namespace ForenSight.Tests.Functional;
 /// caps, and the honest Tier-2 OCR degrade when the sidecar tesseract binary is not provisioned
 /// (this test host has no sidecar configured, so that path is genuinely exercised, not mocked).
 /// </summary>
+// On Windows these build the real volume's full $MFT index; run in parallel on a multi-million-file
+// CI disk they starve each other past the hang detector. One at a time, still on the real volume.
+[Collection("RealWindowsVolume")]
 public sealed class ContentExtractionModuleTests
 {
     private static CollectionContext NewContext(string targetPath, bool labMode, bool contentExtraction, string? sidecarBaseDirectory = null) => new()

@@ -14,6 +14,9 @@ namespace ForenSight.Tests.Functional;
 /// entries (see the "internal stub collectors aren't directly testable" note reported
 /// alongside this test suite).
 /// </summary>
+// On Windows these build the real volume's full $MFT index; run in parallel on a multi-million-file
+// CI disk they starve each other past the hang detector. One at a time, still on the real volume.
+[Collection("RealWindowsVolume")]
 public sealed class ModuleRegistryTests
 {
     [Fact]

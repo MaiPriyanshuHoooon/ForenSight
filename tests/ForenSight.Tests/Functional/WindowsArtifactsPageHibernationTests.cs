@@ -23,6 +23,9 @@ namespace ForenSight.Tests.Functional;
 /// unverified until a real host — code review correctly flagged the earlier version of this suite for
 /// leaving exactly that capability untested.
 /// </summary>
+// On Windows these build the real volume's full $MFT index; run in parallel on a multi-million-file
+// CI disk they starve each other past the hang detector. One at a time, still on the real volume.
+[Collection("RealWindowsVolume")]
 public sealed class WindowsArtifactsPageHibernationTests
 {
     // outputDirectory defaults to the system temp ROOT — fine for every test that never reaches the

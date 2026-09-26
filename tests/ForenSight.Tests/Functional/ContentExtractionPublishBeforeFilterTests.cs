@@ -23,6 +23,9 @@ namespace ForenSight.Tests.Functional;
 /// reference-identical to one the module returns. Publish a fact and rewrite it later and this
 /// fails, which is exactly the shape of the bug.
 /// </summary>
+// On Windows these build the real volume's full $MFT index; run in parallel on a multi-million-file
+// CI disk they starve each other past the hang detector. One at a time, still on the real volume.
+[Collection("RealWindowsVolume")]
 public sealed class ContentExtractionPublishBeforeFilterTests
 {
     private static CollectionContext NewContext(string targetPath, List<Fact> published) => new()
