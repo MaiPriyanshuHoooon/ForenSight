@@ -24,6 +24,11 @@
  Open a terminal, change into the ForenSight folder on this drive, and call it
  by that path. Every example below is written from the drive's root folder.
 
+ Double-clicking ForenSight-cli itself does nothing useful: it gets no command,
+ prints this usage and the window closes. On macOS, double-click
+ ForenSight-CLI.command beside it instead — it opens Terminal already in the
+ right folder and leaves the window open for you to type commands.
+
  macOS / Linux — save yourself the typing:
 
      cd /Volumes/YOUR-DRIVE/ForenSight            # macOS

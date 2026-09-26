@@ -50,6 +50,9 @@ jobs:
   candidate:
     name: ${{ matrix.rid }}
     runs-on: ${{ matrix.os }}
+    # GitHub's default is six hours. A Windows test run that was merely slow and one that had hung
+    # were indistinguishable from outside for 43 minutes; this bounds the cost of finding out.
+    timeout-minutes: 90
     # fail-fast off: one RID failing must not hide whether the other three built.
     strategy:
       fail-fast: false
@@ -111,10 +114,13 @@ jobs:
       - name: Test
         shell: bash
         run: |
-          dotnet test tests/ForenSight.Tests -c Release --filter "RequiresBoundMedia!=true&RequiresRealHost!=true"
+          # normal verbosity prints every test with its duration, so a slow runner names its slow tests.
+          # blame-hang turns a hang into a named test and a dump instead of a silent stall.
+          dotnet test tests/ForenSight.Tests -c Release --filter "RequiresBoundMedia!=true&RequiresRealHost!=true" \
+            --logger "console;verbosity=normal" --blame-hang --blame-hang-timeout 10m
           echo "::notice::excluded $(dotnet test tests/ForenSight.Tests -c Release --no-build \
             --list-tests --filter "RequiresBoundMedia=true|RequiresRealHost=true" 2>/dev/null \
-            | grep -c '^    ') media-bound test(s) — no bindable storage serial on a CI VM"
+            | grep -c '^    ') host-bound test(s) — a CI VM has no storage serial to bind to and no real user history"
 
       # §17.0(b): the repository embeds the DEV anchors so the suite stays green on any machine, and
       # Directory.Build.targets pins the PRODUCTION hashes. Without this step publish -c Release fails
@@ -198,6 +204,9 @@ jobs:
           cp "$pkg"/*.dylib "$RUNNER_TEMP/bundle/" 2>/dev/null || true
           mkdir -p "$pkg/cli"
           mv "$pkg/ForenSight-cli" "$pkg/cli/"
+          # Double-clickable: a bare CLI run from Finder gets no arguments, prints usage and closes.
+          cp assets/brand/macos/ForenSight-CLI.command "$pkg/cli/"
+          chmod +x "$pkg/cli/ForenSight-CLI.command"
           # .NET resolves native libraries beside the executable -- measured: moving them to a
           # subfolder fails with DllNotFoundException on Skia and TypeInitializationException on
           # SQLite. So the CLI's copy travels with it.

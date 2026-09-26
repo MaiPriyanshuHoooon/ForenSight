@@ -12,6 +12,7 @@
 #    a Windows checkout would silently break acquirer verification. Pin it rather than rely on that.
 *.cs  text eol=lf
 *.sh  text eol=lf
+*.command text eol=lf
 
 src/ForenSight.Modules/Resources/forensight-acquirers.manifest -text
 assets/release-anchors/forensight-acquirers.manifest           -text
