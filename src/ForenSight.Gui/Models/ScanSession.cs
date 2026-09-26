@@ -13,7 +13,7 @@ public sealed class ScanSession
 {
     /// <summary>The canonical licence name beside the tool binary — what the operator manual and
     /// the Licensing tab's own notice tell people to use.</summary>
-    public static readonly string CanonicalLicensePath = System.IO.Path.Combine(AppContext.BaseDirectory, "license.forensight");
+    public static readonly string CanonicalLicensePath = System.IO.Path.Combine(ToolBundle.Root, "license.forensight");
 
     /// <summary>
     /// The licence file to check when the operator has not browsed to one: the canonical name if it
@@ -30,7 +30,20 @@ public sealed class ScanSession
     /// canonical name is auto-selected when several candidates exist — an ambiguous stick should
     /// make the operator choose rather than have one picked for them.
     /// </summary>
-    public static string DefaultLicensePath => ResolveDefaultLicensePath(AppContext.BaseDirectory);
+    /// <summary>The bundle root first — the folder the activation README tells the operator to put
+    /// the licence in — then beside the binary, which is where earlier builds copied it on import.
+    /// Sticks activated by those builds keep working without the operator touching anything.</summary>
+    public static string DefaultLicensePath
+    {
+        get
+        {
+            var inBundle = ResolveDefaultLicensePath(ToolBundle.Root);
+            if (System.IO.File.Exists(inBundle))
+                return inBundle;
+            var besideBinary = ResolveDefaultLicensePath(AppContext.BaseDirectory);
+            return System.IO.File.Exists(besideBinary) ? besideBinary : inBundle;
+        }
+    }
 
     /// <summary>The directory-scanning half of <see cref="DefaultLicensePath"/>, taking the folder
     /// as an argument so it is testable without depending on what happens to sit beside the test

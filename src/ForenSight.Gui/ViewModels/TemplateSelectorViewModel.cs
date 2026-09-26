@@ -53,16 +53,24 @@ public sealed partial class TemplateSelectorViewModel : ViewModelBase
 
     /// <summary>The report output folder — the ONLY path the scan ever writes to. Lives on this
     /// screen (with the case number) rather than buried under the volume list, so it is the first
-    /// thing decided and cannot be scrolled past. Defaults under the OPERATOR'S Desktop, never a
-    /// hardcoded absolute path; the operator can browse to change it.
+    /// thing decided and cannot be scrolled past. The operator can browse to change it.
     ///
-    /// Resolved through <see cref="OperatorPaths"/> rather than SpecialFolder directly. Under sudo,
+    /// Defaults to the TOOL MEDIUM — ForenSight/cases, or the bundle root when cases/ was not
+    /// provisioned — because the alternative defaulted a live-triage exhibit onto the operator's own
+    /// Desktop, which on scene is the machine under investigation. Writing the report there puts
+    /// evidence on the exhibit, which is the read-only pillar failing in the one place it is most
+    /// visible. The stick the tool runs from is the correct destination.
+    ///
+    /// Only when there is no bundle (a dev build, a loose binary) does it fall back to the Desktop,
+    /// resolved through <see cref="OperatorPaths"/> rather than SpecialFolder directly: under sudo,
     /// SpecialFolder answers for the ELEVATED account — on a real host a completed one-hour Lab scan
     /// wrote its whole exhibit to /var/root/Desktop, which the operator's own account cannot even
     /// list. They watched it finish and concluded no report had been written.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsValid))]
-    private string _outputDirectory = Path.Combine(OperatorPaths.Desktop, "ForenSight-Reports");
+    private string _outputDirectory = ToolBundle.Found
+        ? ToolBundle.DefaultOutputDirectory()
+        : Path.Combine(OperatorPaths.Desktop, "ForenSight-Reports");
 
     /// <summary>Inline validation message, or null when the case number is acceptable. The rule
     /// itself lives in <see cref="ForenSight.Core.CaseNumber"/> so the CLI enforces exactly the

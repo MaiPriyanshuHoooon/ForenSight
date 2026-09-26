@@ -41,7 +41,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
         "no internet connection is needed at any point.";
 
     // ---- Generate a request (ship plan §2.2 L1) ----------------------------------------------
-    public string RequestBinaryLocation => AppContext.BaseDirectory;
+    public string RequestBinaryLocation => ToolBundle.Root;
     [ObservableProperty] private string _requestMedium = "reading device…";
     [ObservableProperty] private string _requestMediumSource = "";
     [ObservableProperty] private string? _requestMediumNote;
@@ -64,9 +64,9 @@ public sealed partial class LicensingViewModel : ViewModelBase
 
     public void SetLicensePath(string path) => _session.SetLicensePath(path);
 
-    // Copies a picked licence beside the binary (docs/manual/09-licensing.md §9.6: "beside the binary
-    // on the same medium"), then points the session at it so status re-reads automatically. Distinct
-    // from the plain Browse… affordance elsewhere, which only inspects a file in place.
+    // Copies a picked licence into the ForenSight folder (docs/manual/09-licensing.md §9.6), then points
+    // the session at it so status re-reads automatically. Distinct from the plain Browse… affordance
+    // elsewhere, which only inspects a file in place.
     public async Task ImportLicenseAsync(string sourcePath)
     {
         var dest = ScanSession.CanonicalLicensePath;
@@ -80,7 +80,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
         catch (Exception ex)
         {
             // Copy failed (read-only media, permissions) — still show status from where it sits.
-            ImportStatusMessage = $"Could not copy licence beside the program ({ex.Message}); showing status from {sourcePath} instead.";
+            ImportStatusMessage = $"Could not copy licence into {ToolBundle.Root} ({ex.Message}); showing status from {sourcePath} instead.";
             SetLicensePath(sourcePath);
         }
     }
@@ -97,7 +97,9 @@ public sealed partial class LicensingViewModel : ViewModelBase
         {
             var json = LicenseService.BuildRequestJson(
                 _lastMedium, $"{RuntimeInformation.OSDescription} {RuntimeInformation.OSArchitecture}", BuildInfo.ToolVersion);
-            var outPath = Path.Combine(OperatorPaths.Desktop, "forensight-request.json");
+            // Beside where the issued licence must end up, so the operator never has to hunt for it.
+            var outPath = Path.Combine(
+                ToolBundle.Found ? ToolBundle.Root : OperatorPaths.Desktop, "forensight-request.json");
             await File.WriteAllTextAsync(outPath, json);
             RequestStatusMessage = $"Request written to {outPath} — email it to your vendor.";
             OpenInFileManager(Path.GetDirectoryName(outPath) ?? outPath);
@@ -156,8 +158,8 @@ public sealed partial class LicensingViewModel : ViewModelBase
                 // Name the directory and the accepted names. "No licence file found" on its own sent
                 // an operator hunting for a fault in a licence that was valid and present, just not
                 // under the one name this screen used to look for.
-                statusLabel = "Unlicensed — no licence file found in " + AppContext.BaseDirectory +
-                              " (expected 'license.forensight', or a single '*.lic' beside the program). " +
+                statusLabel = "Unlicensed — no licence file found in " + ToolBundle.Root +
+                              " (expected 'license.forensight', or a single '*.lic' there). " +
                               "Use Browse… to pick one from anywhere on this computer.";
             }
             else

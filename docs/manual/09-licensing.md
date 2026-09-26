@@ -104,8 +104,9 @@ If the controller serial cannot be read, the command **refuses to write a reques
 It never substitutes another disk's serial or a placeholder: doing that would mint a licence bound to
 the wrong device, and that exact fallback shipped twice before (§9.4).
 
-The vendor returns a `license.forensight`. Drop it beside the binary **on the same medium** and
-confirm with `license status` (§9.3). Done — it never needs a network again.
+The vendor returns a `license.forensight`. Drop it in the **ForenSight folder** on the same medium —
+beside the OS folders, not inside one — and confirm with `license status` (§9.3). The GUI looks
+there first; a licence an older build copied beside the binary is still found. Done — it never needs a network again.
 
 There is deliberately **no nonce** in the request. Offline issuance has no replay channel: a request
 is unsigned, so anyone who could replay one could equally mint a fresh nonce, and re-issuing against
