@@ -21,8 +21,10 @@ coverage/
 *.trx
 
 # Node / Vite (report build pipeline)
+# Scoped, not a bare `dist/`: that matched docs/dist/ too and silently kept the three
+# shipped READMEs out of every clone, failing the release workflow's Stage package step.
 node_modules/
-dist/
+src/report-template/dist/
 .vite/
 *.tsbuildinfo
 
