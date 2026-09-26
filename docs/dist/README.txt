@@ -56,13 +56,78 @@
             On a machine with no desktop at all, use the command-line tool
             instead — see README-CLI.txt. It needs none of this.
 
-            For the logo in your applications menu and dock, run this once:
+            For the logo in your applications menu and dock, run this once
+            ON YOUR OWN WORKSTATION ONLY:
                 cd linux-x64/desktop && ./install-icons.sh
-            It installs under ~/.local only — no root, and nothing is written
-            to this drive. Undo with ./install-icons.sh --uninstall.
+            It installs under ~/.local — no root, and nothing is written to
+            this drive. Never run it on a machine you are examining: ~/.local
+            there is the evidence. Undo with ./install-icons.sh --uninstall.
 
  That is the whole product. Everything else in those folders is a support
  library the application needs — see section 6.
+
+ FIRST RUN — WHAT YOUR OPERATING SYSTEM WILL ASK
+ -----------------------------------------------
+ This build is not yet signed by Apple or Microsoft, so each system asks you
+ to confirm it once. ForenSight then asks for administrator rights itself:
+ without them, saved Wi-Fi history, other users' files, raw disk reads and
+ deleted-file recovery are collected partially or not at all.
+
+ macOS
+   1. Double-click ForenSight.app. macOS says it "could not verify" it.
+      Click Done.
+   2. Open System Settings > Privacy & Security, scroll to Security, and
+      click Open Anyway next to ForenSight. Confirm with your password.
+   3. ForenSight asks for an administrator password. Enter it.
+   Steps 1-2 happen once per copy. If Open Anyway never appears, the copy
+   is damaged or was altered — download it again rather than bypassing it.
+
+   The disk image offers two uses, and says so in its window:
+     Local analysis   drag ForenSight to Applications.
+     Field triage     copy it onto your USB drive and run it from there.
+   A licence binds to the drive ForenSight runs from, so an Applications copy
+   and a USB copy each need their own licence.
+
+ Windows
+   Before extracting the .zip, right-click it > Properties > tick Unblock >
+   OK. Otherwise every file carries the "downloaded from the internet" mark.
+   1. Double-click ForenSight.exe. If SmartScreen says "Windows protected
+      your PC", click More info > Run anyway.
+   2. Accept the administrator (UAC) prompt. ForenSight always asks for it.
+
+ Linux
+   Linux has no equivalent of the macOS and Windows warnings. Three things
+   decide whether it starts, and all three are about THIS drive and THIS
+   session, never the machine's disk:
+
+   1. Permission to run. Extract with tar, which keeps permissions:
+          tar -xzf ForenSight-*-linux-x64.tar.gz
+      If you see "Permission denied", restore them:
+          chmod +x ForenSight cli/ForenSight-cli
+      If that is refused, the drive is mounted without execute rights.
+      Remount it with them (use your drive's real mount point):
+          sudo mount -o remount,exec /media/$USER/YOUR-DRIVE
+   2. Administrator rights. From a terminal in linux-x64:
+          ./ForenSight
+      Your desktop's own password prompt appears (pkexec). On Wayland
+      desktops — the default on Ubuntu and Fedora — ForenSight briefly lets
+      the administrator account draw on your screen, the same way GParted
+      does, and removes that permission when you close it. Nothing is written
+      to disk for this. If no prompt appears at all (over SSH, or on a desktop
+      with no password agent), use the command-line tool with sudo:
+          sudo ./cli/ForenSight-cli scan ...
+   3. Starting from the file manager. Some file managers open a program as a
+      file instead of running it. If double-clicking does nothing, start it
+      from a terminal as in step 2.
+
+   Why a plain folder and not an AppImage, Snap or Flatpak? Those are the
+   usual Linux formats, and each is wrong for a triage tool. An AppImage
+   needs FUSE 2, missing by default since Ubuntu 22.10, and unpacks itself
+   onto the machine's own disk — on a machine you are examining, a write to
+   the evidence. Snap and Flatpak must be INSTALLED, and their sandboxes block
+   the raw disk access forensic collection depends on. A folder you extract
+   onto your drive and run with sudo is also how the established open-source
+   triage tools ship: UAC, AVML and Velociraptor are all used this way.
 
  THERE IS ALSO A COMMAND-LINE VERSION. Everything the window can do, it can
  do too, and it is the right choice for scripted or repeatable work. It is
