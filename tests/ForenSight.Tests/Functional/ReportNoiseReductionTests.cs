@@ -172,6 +172,7 @@ public sealed class ReportNoiseReductionTests
     /// blob looks exactly like a Mac with no mount history. This asserts the parser actually reaches
     /// real data on this host — the synthetic tests above cannot tell the difference.</summary>
     [Fact]
+    [Trait("RequiresRealHost", "true")]
     public void RealHost_favorite_volumes_parse_yields_real_targets_on_macos()
     {
         if (!OperatingSystem.IsMacOS())

@@ -102,12 +102,18 @@ jobs:
       # They are NOT thereby unverified: docs/manual/14-release-packaging.md 3.5 requires the FULL
       # suite on real hardware before the tag is pushed. The count is printed so a growing exclusion
       # is visible rather than silent.
+      #
+      # ALSO EXCLUDED: [Trait("RequiresRealHost","true")] — tripwires that assert a parser reached
+      # REAL data on this host, the CLAUDE.md gate #2 pattern. A fresh runner has no mount history
+      # and no user activity, which is exactly the "empty or broken?" ambiguity those tripwires
+      # exist to resolve, so they cannot answer it here. Measured: the macOS FavoriteVolumes
+      # tripwire passed on the arm64 image and failed on the x64 one, on host state alone.
       - name: Test
         shell: bash
         run: |
-          dotnet test tests/ForenSight.Tests -c Release --filter "RequiresBoundMedia!=true"
+          dotnet test tests/ForenSight.Tests -c Release --filter "RequiresBoundMedia!=true&RequiresRealHost!=true"
           echo "::notice::excluded $(dotnet test tests/ForenSight.Tests -c Release --no-build \
-            --list-tests --filter "RequiresBoundMedia=true" 2>/dev/null \
+            --list-tests --filter "RequiresBoundMedia=true|RequiresRealHost=true" 2>/dev/null \
             | grep -c '^    ') media-bound test(s) — no bindable storage serial on a CI VM"
 
       # §17.0(b): the repository embeds the DEV anchors so the suite stays green on any machine, and

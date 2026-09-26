@@ -69,7 +69,9 @@ public class LiveIocNoDoubleStoreTests
 
         var duplicated = rows
             .Select(f => f.Fields.GetValueOrDefault(keyField))
-            .Where(k => !string.IsNullOrEmpty(k))
+            // "0" is /proc/net/*'s sentinel for a socket with no inode (TIME_WAIT, orphaned), so it
+            // is not an identity and repeats legitimately on Linux. Faithful reporting, not a dupe.
+            .Where(k => !string.IsNullOrEmpty(k) && k != "0")
             .GroupBy(k => k, StringComparer.Ordinal)
             .Where(g => g.Count() > 1)
             .ToList();
