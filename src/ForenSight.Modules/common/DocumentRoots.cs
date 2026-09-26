@@ -146,8 +146,13 @@ internal static class DocumentRoots
     {
         foreach (var root in sweepRoots)
         {
-            if (filePath.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(filePath, root, StringComparison.OrdinalIgnoreCase))
+            // Either separator: macOS artefact paths ('/') are labelled on Windows hosts too. AltDirectorySeparatorChar
+            // is '/' everywhere, so a Unix filename containing a literal '\' still cannot match.
+            if (string.Equals(filePath, root, StringComparison.OrdinalIgnoreCase)
+                || (filePath.Length > root.Length
+                    && filePath.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                    && (filePath[root.Length] == Path.DirectorySeparatorChar
+                        || filePath[root.Length] == Path.AltDirectorySeparatorChar)))
             {
                 var name = Path.GetFileName(root);
                 return string.IsNullOrEmpty(name) ? root : FriendlyNames.GetValueOrDefault(name, name);
