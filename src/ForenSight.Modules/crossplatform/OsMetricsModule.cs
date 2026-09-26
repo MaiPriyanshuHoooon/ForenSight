@@ -38,8 +38,12 @@ public sealed class OsMetricsModule : ICollectorModule
 
         return context.HostOs switch
         {
-            HostOs.MacOS => await MacOsMetricsCollector.CollectAsync(Id, context, cancellationToken),
-            HostOs.Linux => await LinuxOsMetricsCollector.CollectAsync(Id, context, cancellationToken),
+            // `when` clauses, not bare arms: §4 gates on the RUNTIME OS, and several macOS tools
+            // (/usr/bin/last among them) exist on Linux, so a declared HostOs alone is not a gate.
+            HostOs.MacOS when OperatingSystem.IsMacOS()
+                => await MacOsMetricsCollector.CollectAsync(Id, context, cancellationToken),
+            HostOs.Linux when OperatingSystem.IsLinux()
+                => await LinuxOsMetricsCollector.CollectAsync(Id, context, cancellationToken),
             _ => Array.Empty<Fact>(),
         };
     }
