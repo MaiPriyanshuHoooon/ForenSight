@@ -16,6 +16,9 @@ namespace ForenSight.Tests.Functional;
 /// COLLECTOR IS STILL RUNNING, which is the only form of the claim worth making.
 /// </summary>
 [Collection("CliIntegrity")]
+// Needs a licence bound to THIS host's storage-controller serial (§15). A VM publishes none,
+// so these are excluded on CI and run on real hardware before a tag. See release.yml "Test".
+[Trait("RequiresBoundMedia", "true")]
 public sealed class LiveScanStreamingTests
 {
     public LiveScanStreamingTests() => HeadlessAvaloniaBoot.Ensure();

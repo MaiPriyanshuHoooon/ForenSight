@@ -14,6 +14,9 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// #4 analyzer with zero analyzer changes, end to end, in a real process.
 /// </summary>
 [Collection("CliIntegrity")]
+// Needs a licence bound to THIS host's storage-controller serial (§15). A VM publishes none,
+// so these are excluded on CI and run on real hardware before a tag. See release.yml "Test".
+[Trait("RequiresBoundMedia", "true")]
 public sealed class ContentExtractionCliIntegrityTests : IClassFixture<ContentExtractionCliIntegrityFixture>
 {
     private readonly ContentExtractionCliIntegrityFixture _f;

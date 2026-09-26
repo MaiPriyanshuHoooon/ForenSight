@@ -75,7 +75,26 @@ location explicitly.
 dotnet test tests/ForenSight.Tests -c Release
 ```
 
-**Current status: 1,291 tests, 0 failures.**
+**Current status: 3,500 tests, 0 failures.**
+
+### What CI runs, and what only you can run
+
+The release workflow runs the suite with `--filter "RequiresBoundMedia!=true"`, excluding the 101
+tests in the 14 classes carrying `[Trait("RequiresBoundMedia", "true")]`.
+
+Those classes mint a licence bound to the host's storage-controller serial, because the
+out-of-process CLI recomputes the same fingerprint and the two must match. A GitHub runner is a VM
+whose virtual disk publishes no controller serial, so the read returns `Unreadable` and minting
+hard-fails. That is correct behaviour, not a defect: gateway Q5 forbids substituting another
+medium's serial, and the fallback that once did exactly that was the lic-2 bug — a licence
+"bound to the stick" that was really bound to the Mac.
+
+**So CI cannot verify the CLI integrity fixtures, and the full run on real hardware before a tag is
+not a formality — it is the only place those 101 tests ever execute.** Among them is
+`No_gateway15_module_spawns_a_child_process`, which reads a real run's footprint and therefore
+cannot be rescued from the exclusion. The workflow prints the excluded count so a growing exclusion
+is visible rather than silent.
+
 
 ### Functional tests
 

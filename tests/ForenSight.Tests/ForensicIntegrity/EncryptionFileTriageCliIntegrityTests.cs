@@ -15,6 +15,9 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// seam doesn't apply.
 /// </summary>
 [Collection("CliIntegrity")]
+// Needs a licence bound to THIS host's storage-controller serial (§15). A VM publishes none,
+// so these are excluded on CI and run on real hardware before a tag. See release.yml "Test".
+[Trait("RequiresBoundMedia", "true")]
 public sealed class EncryptionFileTriageCliIntegrityTests : IClassFixture<EncryptionFileTriageCliIntegrityFixture>
 {
     private readonly EncryptionFileTriageCliIntegrityFixture _f;

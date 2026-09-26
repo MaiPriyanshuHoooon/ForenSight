@@ -11,6 +11,9 @@ namespace ForenSight.Tests.ForensicIntegrity;
 /// real case data. Skips cleanly on Windows, where the HOME-injection seam does not apply.
 /// </summary>
 [Collection("CliIntegrity")]
+// Needs a licence bound to THIS host's storage-controller serial (§15). A VM publishes none,
+// so these are excluded on CI and run on real hardware before a tag. See release.yml "Test".
+[Trait("RequiresBoundMedia", "true")]
 public sealed class OsArtifactsCliIntegrityTests : IClassFixture<OsArtifactsCliIntegrityFixture>
 {
     private readonly OsArtifactsCliIntegrityFixture _f;
