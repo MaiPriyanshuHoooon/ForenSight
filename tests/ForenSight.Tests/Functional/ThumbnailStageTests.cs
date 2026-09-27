@@ -186,22 +186,20 @@ public sealed class ThumbnailStageTests
         {
             for (var i = 1; i < frameCount; i++)
                 img.Frames.CreateFrame();
+            Assert.Equal(frameCount, img.Frames.Count); // the fixture really is 40 frames
             img.SaveAsGif(path, new GifEncoder());
         }
 
         var footprint = new FootprintLog();
-        var sw = Stopwatch.StartNew();
         var result = ThumbnailStage.Attach(new[] { Flagged(path) }, footprint, CancellationToken.None);
-        sw.Stop();
 
         Assert.Contains(ThumbnailStage.ThumbnailField, result[0].Fields.Keys);
-        // Decoding all 40 frames at 4MP each (160MP total, 4x the single-frame cap) would take
-        // multiple seconds under the pre-fix behavior (the auditor's 60x6000x6000 = 2.16 billion
-        // pixel case took 12.5s); decoding exactly one frame at this scale is near-instant. A
-        // generous 3s bound leaves headroom for slow CI while still clearly separating the two
-        // behaviors — this is a regression tripwire, not a tight perf benchmark.
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3),
-            $"took {sw.Elapsed.TotalMilliseconds:N0}ms — first-frame-only decoding regressed back to decoding every frame");
+        // The property, counted rather than timed. This used to assert "< 3s" as a proxy for "one
+        // frame", and a loaded win-x64 runner took 6.8s decoding the ONE frame — a stopwatch on
+        // shared CI measures the runner, not the code. The fixture has 40 frames; the
+        // configuration the stage decodes with must yield exactly one.
+        using var decoded = Image.Load(ThumbnailStage.FirstFrameOnly, path);
+        Assert.Equal(1, decoded.Frames.Count);
     }
 
     /// <summary>Security-audit gate (Gateway #16 round 2, medium finding #4): once the total embedded

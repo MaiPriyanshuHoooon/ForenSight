@@ -98,7 +98,7 @@ public static class ThumbnailStage
     /// this stage can reach loses nothing and closes the gap at its root (the wrong quantity was being
     /// measured) rather than bolting on a separate frame-count re-check.
     /// </summary>
-    private static readonly Configuration FirstFrameOnly = CreateFirstFrameOnlyConfiguration();
+    internal static readonly Configuration FirstFrameOnly = CreateFirstFrameOnlyConfiguration();
 
     /// <summary>
     /// Security-audit gate (Gateway #16 round 2, medium finding #4): the per-file caps above bound ONE
