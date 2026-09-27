@@ -30,14 +30,14 @@ public sealed class MacOsVolatileStateVmmapConcurrencyTests
 
         // pid 100 is first (heaviest RSS) but its vmmap is held back until pid 200 (second, lighter)
         // has already returned — the buggy serial-order assumption would put 200 first in output.
-        var holdPid100 = new TaskCompletionSource();
-        var pid200Finished = new TaskCompletionSource();
+        var pid200Finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         async Task<(int, string, string)> Runner(int pid, CancellationToken ct)
         {
             if (pid == 100)
             {
-                await pid200Finished.Task;
+                // Bounded: a serial regression fails with a timeout instead of hanging the suite.
+                await pid200Finished.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
                 return (0, VmmapOutput("1G", "500M", "10M", "0"), "");
             }
 
