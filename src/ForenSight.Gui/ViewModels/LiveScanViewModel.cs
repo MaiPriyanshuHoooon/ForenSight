@@ -423,6 +423,8 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     // The same post-analysis pass the CLI runs. Omitting it here was a real defect: a
                     // GUI-run scan produced a report with no noise classification at all.
                     noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
+                    // Same media probe as the CLI: an HDD target collects one module at a time.
+                    rotationalMediaProbe: ForenSight.Modules.Common.StorageMediaProbe.ProbeAsync,
                     hashAll: _session.HashAll,
                     hashScopeRoots: _session.HashScopeRoots,
                     contentScopeRoots: _session.ContentScopeRoots,
@@ -891,7 +893,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         var displayName = _runningModuleId is { } id && _moduleNames.TryGetValue(id, out var name) ? name : "the running module";
         // A stale click — the module finished on its own in the gap between the click reaching here
         // and this call — is not an error, just a no-op; nothing to acknowledge or log.
-        if (!_skipControl.RequestSkip())
+        if (_runningModuleId is not { } runningId || !_skipControl.RequestSkip(runningId))
             return;
 
         IsSkippingModule = true;

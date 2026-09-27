@@ -30,6 +30,9 @@ namespace ForenSight.Modules.Linux;
 /// </summary>
 public sealed class LinuxArtifactsLabModule : ICollectorModule
 {
+    // Conservative until measured: treated as a whole-volume walk.
+    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.VolumeScan;
+
     public string Id => "linux.artifacts.lab";
     public string DisplayName => "Linux Lab";
 

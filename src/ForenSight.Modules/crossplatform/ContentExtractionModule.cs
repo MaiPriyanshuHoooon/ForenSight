@@ -33,6 +33,9 @@ namespace ForenSight.Modules.Crossplatform;
 /// </summary>
 public sealed class ContentExtractionModule : ICollectorModule
 {
+    // Whole-target walk plus OCR.
+    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.VolumeScan;
+
     public string Id => "crossplatform.contentextraction";
     public string DisplayName => "Document Text";
 

@@ -31,6 +31,10 @@ namespace ForenSight.Modules.Crossplatform;
 /// </summary>
 public sealed class RamAcquisitionModule : ICollectorModule
 {
+    // A physical image writes GBs and must be taken before siblings disturb memory; macOS is logical-only.
+    public ModuleLoad LoadFor(CollectionContext context) =>
+        context.CaptureRamOptIn && context.HostOs != HostOs.MacOS ? ModuleLoad.VolatileFirst | ModuleLoad.BulkOutput : ModuleLoad.None;
+
     public string Id => "crossplatform.ramacquisition";
 
     // OS-aware report label (ModuleId/class/flag stay fixed): macOS can't produce a physical RAM

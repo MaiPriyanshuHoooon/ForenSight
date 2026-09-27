@@ -47,6 +47,10 @@ public interface ICollectorModule
     /// </summary>
     string? SupersededBy => null;
 
+    /// <summary>Which shared resources this module holds for THIS run (it may depend on opt-ins), so
+    /// the scheduler never overlaps two holders of the same one (docs/PLAN-PARALLEL-SCAN.md §3.1).</summary>
+    ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.None;
+
     /// <summary>
     /// Collect facts from the target. MUST be read-only toward the target and MUST return
     /// an empty result set cleanly on an unsupported OS — never throw, never blindly execute
@@ -54,4 +58,17 @@ public interface ICollectorModule
     /// through <paramref name="context"/> as work happens.
     /// </summary>
     Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken);
+}
+
+/// <summary>Resources a collector holds while it runs — see <see cref="ICollectorModule.LoadFor"/>.</summary>
+[Flags]
+public enum ModuleLoad
+{
+    None = 0,
+    /// <summary>Walks a whole volume (full $MFT / journal / surface): memory- and seek-heavy.</summary>
+    VolumeScan = 1,
+    /// <summary>Writes gigabytes into --output (RAM image, carved/, pagefile export).</summary>
+    BulkOutput = 2,
+    /// <summary>Order of volatility: runs first and alone, before any sibling touches the host.</summary>
+    VolatileFirst = 4,
 }

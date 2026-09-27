@@ -22,7 +22,7 @@ public static class ScanSettings
         var mac = os == HostOs.MacOS;
         var windows = os == HostOs.Windows;
 
-        return new List<ScanSetting>
+        var settings = new List<ScanSetting>
         {
             context.LabMode
                 ? On("Lab Mode (heavy analysis)",
@@ -165,5 +165,14 @@ public static class ScanSettings
                     $"NOT exported, and not applicable on {os}: this export is a Windows-only capability."),
             },
         };
+
+        if (context.ParallelModules is { } parallel)
+            settings.Add(parallel.Cap > 1
+                ? On("Parallel module collection",
+                    $"Up to {parallel.Cap} collector modules ran at the same time — cap {parallel.Reason}. Whole-volume walks never overlapped each other, bulk writers to the output folder never overlapped each other, and a physical RAM capture ran first and alone. What each module collects does not depend on this; the per-module start and finish times in the footprint log record exactly which modules overlapped.")
+                : Off("Parallel module collection",
+                    $"Collector modules ran one at a time, in registry order — cap {parallel.Reason}."));
+
+        return settings;
     }
 }

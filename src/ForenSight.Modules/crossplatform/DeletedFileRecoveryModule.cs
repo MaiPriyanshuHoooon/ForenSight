@@ -20,6 +20,9 @@ namespace ForenSight.Modules.Crossplatform;
 /// </summary>
 public sealed class DeletedFileRecoveryModule : ICollectorModule
 {
+    // Full $MFT / ext4 journal walk.
+    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.VolumeScan;
+
     public string Id => "crossplatform.deletedfiles";
     public string DisplayName => "Deleted Files";
 

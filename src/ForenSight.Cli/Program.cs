@@ -380,6 +380,13 @@ var recoverMemorySwapFilesOption = new Option<bool>("--recover-memory-swap-files
                   "large, evidentially sensitive export of every process's paged/hibernated memory " +
                   "content; off by default, never runs in the default pass.",
 };
+var parallelModulesOption = new Option<int?>("--parallel-modules")
+{
+    Description = "How many collector modules may run at the same time (default 4). 1 runs them one at a " +
+                  "time in registry order, exactly as before parallel collection existed. When omitted, " +
+                  "a target disk that reports itself as rotational (an HDD) gets 1 automatically; the cap " +
+                  "used and why is stated in the footprint log and the report's scan settings.",
+};
 var caseNumberOption = new Option<string?>("--case-number")
 {
     // REQUIRED, matching the GUI: a forensic scan should never produce a report that cannot be
@@ -458,6 +465,7 @@ scanCommand.Options.Add(noCarveOption);
 scanCommand.Options.Add(carveFreeSpaceOnlyOption);
 scanCommand.Options.Add(recoverFileVaultSnapshotsOption);
 scanCommand.Options.Add(recoverMemorySwapFilesOption);
+scanCommand.Options.Add(parallelModulesOption);
 scanCommand.Options.Add(caseNumberOption);
 scanCommand.Options.Add(licenseOption);
 scanCommand.Options.Add(exportIndexOption);
@@ -508,6 +516,13 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         if (ForenSight.Core.CaseNumber.Validate(caseNumber) is { } caseNumberError)
         {
             Console.Error.WriteLine($"--case-number: {caseNumberError}");
+            return 1;
+        }
+
+        var parallelModules = parseResult.GetValue(parallelModulesOption);
+        if (parallelModules is < 1)
+        {
+            Console.Error.WriteLine("--parallel-modules: must be 1 or more.");
             return 1;
         }
 
@@ -767,7 +782,9 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             reverseDns: reverseDns,
             hashScopeRoots: hashScopeRoots,
             contentScopeRoots: contentScopeRoots,
-            deletedScopeRoots: deletedScopeRoots);
+            deletedScopeRoots: deletedScopeRoots,
+            maxParallelModules: parallelModules,
+            rotationalMediaProbe: ForenSight.Modules.Common.StorageMediaProbe.ProbeAsync);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

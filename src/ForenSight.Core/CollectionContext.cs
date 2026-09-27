@@ -5,7 +5,7 @@ namespace ForenSight.Core;
 /// READS <see cref="TargetPath"/> and pushes results/telemetry into these sinks. Nothing
 /// here flows back toward the target (Planning.md §2.4).
 /// </summary>
-public sealed class CollectionContext
+public sealed record CollectionContext
 {
     /// <summary>The target volume/path to read (read-only). Resolve OS locations via
     /// <c>Environment.GetFolderPath</c>, never hardcoded absolute paths (§3).</summary>
@@ -275,4 +275,8 @@ public sealed class CollectionContext
     /// across them could name clusters a file has since moved off. Values are <c>object</c> because
     /// Core cannot see Modules' types; <see cref="Lazy{T}"/> makes concurrent first callers build once.</summary>
     public System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<object>> ScanMemo { get; } = new();
+
+    /// <summary>How many collectors this run allowed at once and why (e.g. "1 (auto: target disk is
+    /// rotational — HDD)"). Null outside ScanRunner; <see cref="ScanSettings.Describe"/> reports it.</summary>
+    public (int Cap, string Reason)? ParallelModules { get; init; }
 }

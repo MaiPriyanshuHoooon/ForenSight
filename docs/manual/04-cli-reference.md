@@ -55,6 +55,7 @@ Supply exactly one of `-m` or `--template`.
 |---|---|
 | `-l, --lab` | Lab Mode — unlock heavy analysis. Default is fast Live Triage |
 | `--sidecar <dir>` | Base directory holding `keywords/`, `keywords-regex/`, `hashsets/`, `yara/`, `yara-rules/`, `encryption/`. Always local tool media — never the target, never the network. Default: the binary's own directory |
+| `--parallel-modules <n>` | How many collector modules run at once. Default **4**. `1` runs them one at a time in registry order, exactly as before parallel collection existed. Two whole-volume walks (deleted files, carving, content extraction, the `*.artifacts.lab` tiers) never overlap, two bulk writers to `--output` never overlap, and a physical `--capture-ram` image is taken first and alone. **When omitted**, the disk behind `--target` is probed read-only — Linux `/sys/block/<disk>/queue/rotational`, Windows `IOCTL_STORAGE_QUERY_PROPERTY` seek-penalty, macOS `diskutil info` `SolidState` — and a **rotational (HDD) disk gets 1**; an SSD or an undetectable media type gets 4. The cap used and why is one footprint line and a row in the report's scan settings. Above 1, the footprint also notes that live process/socket tables may list ForenSight's own child processes from sibling modules (every one PID-logged) |
 
 ### Opt-in capabilities
 
