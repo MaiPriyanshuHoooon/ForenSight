@@ -35,6 +35,10 @@ public enum LicenseStatus
     /// authenticate/decrypt (wrong key material, wrong serial-derived key, or a swapped blob). Q8: the
     /// crypto-load-bearing gate — there is no plaintext entitlement set to fall through to.</summary>
     EntitlementDecryptFailed,
+
+    /// <summary>Licence file exists but the OS refused to read it (permissions, macOS privacy consent) —
+    /// says nothing about the licence itself, so it must never be reported as <see cref="Malformed"/>.</summary>
+    Unreadable,
 }
 
 /// <summary>What the Module Registry consults to decide which modules are enabled (Q6, LOCKED).

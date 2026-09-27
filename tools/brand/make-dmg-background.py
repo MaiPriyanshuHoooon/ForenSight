@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,18 +41,18 @@ def render(scale):
     w, h = (v * scale for v in LAYOUT["window"])
     s = lambda v: int(round(v * scale))
 
-    # 135-degree base -> surface -> base gradient (UI.md --page-gradient).
-    img = Image.new("RGB", (w, h))
-    px = img.load()
-    a, b = hex_rgb(BG_BASE), hex_rgb(BG_SURFACE)
-    for y in range(h):
-        for x in range(w):
-            t = (x / w + y / h) / 2
-            m = 1 - abs(2 * t - 1)
-            px[x, y] = tuple(int(a[i] + (b[i] - a[i]) * m) for i in range(3))
+    # Finder paints white past the image edge when the window is resized, so the art is a big canvas
+    # with the layout in its top-left and the gradient continuing (fading to base) beyond the window.
+    cw, ch = (v * scale for v in LAYOUT["canvas"])
+
+    # 135-degree base -> surface -> base gradient (UI.md --page-gradient), scaled to the window.
+    ys, xs = np.mgrid[0:ch, 0:cw].astype(np.float32)
+    m = np.clip(1 - np.abs(xs / w + ys / h - 1), 0, 1)[..., None]
+    a, b = np.array(hex_rgb(BG_BASE), np.float32), np.array(hex_rgb(BG_SURFACE), np.float32)
+    img = Image.fromarray((a + (b - a) * m).astype(np.uint8), "RGB")
 
     # A soft cyan glow behind the drag arrow: the one place the eye should land.
-    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    glow = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     ImageDraw.Draw(glow).ellipse((s(230), s(105), s(430), s(195)), fill=hex_rgb(CYAN) + (46,))
     img = Image.alpha_composite(img.convert("RGBA"), glow.filter(ImageFilter.GaussianBlur(s(28))))
     d = ImageDraw.Draw(img)

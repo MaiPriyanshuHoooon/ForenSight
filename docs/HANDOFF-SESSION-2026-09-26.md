@@ -305,3 +305,26 @@ reads the existing licence `Valid (RUNNABLE)` — tool files replace freely; the
 - **The dev Mac's boot disk has ~2 GB free.** Stage large work on the SSD.
 - The `$I30` directory-walk path lookup (the real fix for Windows index cost) — not started.
 - OpenMcdf 2.3.0 advisories; no `global.json`; ubuntu-latest → 26 on 2026-10-19.
+
+---
+
+## 10. Addendum — operator's 0.9.3 stick test (2026-09-27)
+
+- **"Malformed / unauthorized" licence at launch, Valid via Browse** — measured, not guessed: the TCC
+  `SystemPolicyRemovableVolumes` grant for `dev.forensight.gui` was pinned to an OLD build's cdhash;
+  0.9.3 (`b15e…`) had none, so macOS silently denied the read. Browse works because an open-panel pick is
+  user intent. Ad-hoc signing changes the cdhash every build, so **every update re-breaks this until a
+  Developer ID signature** (designated requirement = team + bundle id) — part of the packaging phase.
+  Fixed now: new `LicenseStatus.Unreadable` (fails closed; only `Valid` runs) with the macOS fix in the
+  message, instead of `Malformed`; `NSRemovableVolumesUsageDescription` in the plist; status pill wraps.
+  Reset the stale grant on this Mac with `tccutil`.
+- **Spotlight/first launch ran the repo's month-old `artifacts/macos/ForenSight.app`** — deleted,
+  LaunchServices entries unregistered. `make-macos-app.sh` now defaults to `artifacts/macos.noindex/`.
+- **DMG white on resize** — background is now a 3072×1920 pt canvas (layout top-left, gradient fades to
+  base), 0.8 MB. Finder never reflows DMG icons; that part is inherent. Built locally with dmgbuild 1.6.7;
+  Finder rendering itself not viewed (no driving apps) — `/Volumes/exFAT/dmgtest/t.dmg` for the operator.
+- **`issue-license.command`** (repo root) — double-click; native pickers → the real `license issue`
+  (its summary and typed 'yes' unchanged), production key + ledger from `production-anchors/`.
+- **hwm, answered honestly**: deleting `.forensight-hwm` and rolling the clock back is not detected.
+  But even with it present, rollback only FLAGS the report — the licence stays Valid (detect-not-prevent).
+  Proposed, NOT built (security change, operator's call): clock < `issue_utc` ⇒ certain rollback (stateless).

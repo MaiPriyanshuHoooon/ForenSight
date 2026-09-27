@@ -10,13 +10,13 @@
 #
 #   ./tools/brand/make-macos-app.sh [source-dir] [dest.app] [executable-name]
 #
-# Defaults to the Debug GUI build output and ./artifacts/macos/ForenSight.app. Release packaging
+# Defaults to the Debug GUI build output and ./artifacts/macos.noindex/ForenSight.app (.noindex keeps Spotlight from offering a dev build over /Applications). Release packaging
 # passes the CLI publish directory and `ForenSight`; VERSION and BUNDLE_ID override the plist values.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 SRC=${1:-"$ROOT/src/ForenSight.Gui/bin/Debug/net8.0"}
-APP=${2:-"$ROOT/artifacts/macos/ForenSight.app"}
+APP=${2:-"$ROOT/artifacts/macos.noindex/ForenSight.app"}
 BIN=${3:-ForenSight.Gui}
 VERSION=${VERSION:-0.1.0}
 BUNDLE_ID=${BUNDLE_ID:-dev.forensight.gui}
@@ -46,6 +46,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>ForenSight reads its licence, sidecar and case folder from the USB drive it runs from.</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

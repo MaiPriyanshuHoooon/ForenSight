@@ -2,6 +2,8 @@
 # icon positions) so the two can never drift. No imports: dmgbuild loads this without Pillow.
 LAYOUT = {
     "window": (660, 540),
+    # Background art size: larger than any Finder window, so resizing never reveals white.
+    "canvas": (3072, 1920),
     "icon_size": 96,
     "app": (170, 150),
     "applications": (490, 150),

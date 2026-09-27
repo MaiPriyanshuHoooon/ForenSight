@@ -68,6 +68,20 @@ internal sealed class LicenseGate : ILicenseGate
         _fingerprintBytes = fingerprintBytes;
     }
 
+    // A denied read is the OS talking, not the licence — say which knob to turn instead of "corrupt".
+    internal static string UnreadableReason(string licensePath, Exception ex)
+    {
+        var reason = $"Licence file '{licensePath}' exists but could not be read ({ex.GetType().Name}: {ex.Message}). " +
+                     "The licence itself was not checked.";
+        if (OperatingSystem.IsMacOS() && ex is UnauthorizedAccessException)
+            reason += " macOS privacy protection blocked access to this drive. Use Browse… to pick the licence " +
+                      "(choosing it grants access), or allow it in System Settings → Privacy & Security → Files & " +
+                      "Folders → ForenSight → Removable Volumes. If that switch is already on, an earlier ForenSight " +
+                      "build holds the permission: run 'tccutil reset SystemPolicyRemovableVolumes dev.forensight.gui' " +
+                      "in Terminal and relaunch.";
+        return reason;
+    }
+
     public static async Task<LicenseGate> CreateAsync(
         string? licensePath, FootprintLog footprint, LicenseAnchor? anchor, CancellationToken ct,
         Func<Task<SerialReadResult>>? serialReader = null, string? scanTargetPath = null)
@@ -95,8 +109,7 @@ internal sealed class LicenseGate : ILicenseGate
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Fatal(LicenseStatus.Malformed,
-                $"Licence file '{licensePath}' could not be read ({ex.GetType().Name}: {ex.Message}).", disclosures);
+            return Fatal(LicenseStatus.Unreadable, UnreadableReason(licensePath, ex), disclosures);
         }
 
         var file = LicenseCodec.TryParseFile(licenseText);

@@ -37,9 +37,9 @@
           <!-- The pill tracks the real decision. It was previously pinned to the "inactive" class
                with a rose foreground, so a perfectly valid licence still rendered as a red
                failure badge. -->
-          <Border Classes="statusPill" Classes.active="{Binding IsActive}" Classes.inactive="{Binding !IsActive}"
+          <Border Classes="statusPill" CornerRadius="10" Classes.active="{Binding IsActive}" Classes.inactive="{Binding !IsActive}"
                   HorizontalAlignment="Left">
-            <SelectableTextBlock Text="{Binding StatusLabel}" FontWeight="SemiBold" FontSize="12"
+            <SelectableTextBlock Text="{Binding StatusLabel}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap"
                        Classes.pillOk="{Binding IsActive}" Classes.pillBad="{Binding !IsActive}" />
           </Border>
 

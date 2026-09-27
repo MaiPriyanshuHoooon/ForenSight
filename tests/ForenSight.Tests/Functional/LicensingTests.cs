@@ -91,6 +91,26 @@ public sealed class LicensingTests
     }
 
     [Fact]
+    public async Task Denied_read_is_unreadable_not_malformed_and_still_fails_closed()
+    {
+        // Root reads a 000 file anyway, and Windows has no Unix mode — nothing to deny there.
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess) return;
+        var (anchor, seed, contentKey) = NewAnchor();
+        using var dir = new TempDirectory();
+        var path = Path.Combine(dir.Path, "test.forensight");
+        await File.WriteAllTextAsync(path, IssueLicenseJson(seed, contentKey, Fingerprint));
+        File.SetUnixFileMode(path, UnixFileMode.None);
+        try
+        {
+            var d = (await LicenseGate.CreateAsync(path, new FootprintLog(), anchor, CancellationToken.None, Reads(Serial))).Decision;
+            Assert.Equal(LicenseStatus.Unreadable, d.Status);
+            Assert.False(d.IsValid);
+            Assert.Contains("not checked", d.FailureReason);
+        }
+        finally { File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+    }
+
+    [Fact]
     public async Task Tampered_signature_hard_fails_before_anything_is_trusted()
     {
         var (anchor, seed, contentKey) = NewAnchor();
