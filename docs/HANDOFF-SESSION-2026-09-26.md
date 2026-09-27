@@ -328,3 +328,16 @@ reads the existing licence `Valid (RUNNABLE)` — tool files replace freely; the
 - **hwm, answered honestly**: deleting `.forensight-hwm` and rolling the clock back is not detected.
   But even with it present, rollback only FLAGS the report — the licence stays Valid (detect-not-prevent).
   Proposed, NOT built (security change, operator's call): clock < `issue_utc` ⇒ certain rollback (stateless).
+
+### v0.9.4 (same day)
+
+- **`ClockBeforeIssue`** — operator approved: clock more than 48 h before `issue_utc` is REFUSED (the one
+  rollback provable without state). Within-term rollback is still detect-only; deleting the hwm defeats
+  even that — stated in the gate's residual-threat text and manual §9.9.
+- **Licence picker showed only "ForenSight reports" on Desktop**: the GUI runs as root, so the panel's
+  Desktop is `/var/root/Desktop`. Picker now starts in `OperatorPaths.Desktop`. Browse removed; one
+  **Import licence…**. With no bundle (Applications install) the licence home is `~/ForenSight`, not
+  `/Applications`. (A root-created `~/ForenSight` is root-owned — readable, fine.)
+- **LE-verified unlocks nothing today**: `LeOnlyModules` is empty in `DevProvisioning.DefaultTable`.
+- **Spotlight/Launchpad didn't list the 0.9.3 install**: unresolved. This shell's `mdfind` returns nothing
+  for ANY /Applications app (sandboxed), so Spotlight can only be verified by the operator.
