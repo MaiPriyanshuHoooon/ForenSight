@@ -126,7 +126,7 @@ public sealed class WindowsRawVolumeReaderDirectoryWalkTests
         return attr;
     }
 
-    private static byte[] BuildFileNameAttribute(string fileName, long parentRecord)
+    private static byte[] BuildFileNameAttribute(string fileName, long parentRecord, byte ns = 1)
     {
         var nameBytes = Encoding.Unicode.GetBytes(fileName);
         int fnContent = 66 + nameBytes.Length;
@@ -141,14 +141,14 @@ public sealed class WindowsRawVolumeReaderDirectoryWalkTests
         BinaryPrimitives.WriteInt64LittleEndian(attr.AsSpan(c + 40), 4096);
         BinaryPrimitives.WriteInt64LittleEndian(attr.AsSpan(c + 48), 1234);
         attr[c + 64] = (byte)fileName.Length;
-        attr[c + 65] = 1; // Win32 namespace
+        attr[c + 65] = ns; // 1 = Win32, 2 = DOS 8.3
         nameBytes.CopyTo(attr.AsSpan(c + 66));
         return attr;
     }
 
     /// <summary>One INDEX_ENTRY: 48-bit entry number + 16-bit sequence file reference, then a
     /// $FILE_NAME key. 8-byte aligned, like real NTFS entries.</summary>
-    private static byte[] BuildIndexEntry(string name, uint entryNumber, ushort sequence)
+    private static byte[] BuildIndexEntry(string name, uint entryNumber, ushort sequence, byte ns = 1)
     {
         var nameBytes = Encoding.Unicode.GetBytes(name);
         var keyLen = 66 + nameBytes.Length;
@@ -159,9 +159,36 @@ public sealed class WindowsRawVolumeReaderDirectoryWalkTests
         BinaryPrimitives.WriteUInt16LittleEndian(e.AsSpan(8), (ushort)entryLen);
         BinaryPrimitives.WriteUInt16LittleEndian(e.AsSpan(10), (ushort)keyLen);
         e[16 + 64] = (byte)name.Length;
-        e[16 + 65] = 1; // Win32 namespace
+        e[16 + 65] = ns; // 1 = Win32, 2 = DOS 8.3
         nameBytes.CopyTo(e.AsSpan(16 + 66));
         return e;
+    }
+
+    /// <summary>A resident $BITMAP:$I30 attribute — one bit per INDX block in file order, bit 0 of
+    /// byte 0 is block 0. NTFS marks a bit 0 the instant it frees that block; the walk must treat that
+    /// exactly like "block does not exist" regardless of what bytes still sit there.</summary>
+    private static byte[] BuildBitmapAttribute(params bool[] blockIsLive)
+    {
+        var bits = new byte[(blockIsLive.Length + 7) / 8];
+        for (var i = 0; i < blockIsLive.Length; i++)
+            if (blockIsLive[i])
+                bits[i / 8] |= (byte)(1 << (i % 8));
+
+        var nameBytes = Encoding.Unicode.GetBytes("$I30");
+        const int nameOffset = 24;
+        var contentOffset = nameOffset + nameBytes.Length;
+        var attrLen = (contentOffset + bits.Length + 7) & ~7;
+        var attr = new byte[attrLen];
+        BinaryPrimitives.WriteUInt32LittleEndian(attr.AsSpan(0), 0xB0);
+        BinaryPrimitives.WriteUInt32LittleEndian(attr.AsSpan(4), (uint)attrLen);
+        attr[8] = 0; // resident
+        attr[9] = (byte)(nameBytes.Length / 2);
+        BinaryPrimitives.WriteUInt16LittleEndian(attr.AsSpan(0x0A), nameOffset);
+        BinaryPrimitives.WriteUInt32LittleEndian(attr.AsSpan(0x10), (uint)bits.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(attr.AsSpan(0x14), (ushort)contentOffset);
+        nameBytes.CopyTo(attr.AsSpan(nameOffset));
+        bits.CopyTo(attr.AsSpan(contentOffset));
+        return attr;
     }
 
     /// <summary>The zero-key LAST_ENTRY terminator every real INDEX node ends with.</summary>
@@ -274,20 +301,26 @@ public sealed class WindowsRawVolumeReaderDirectoryWalkTests
 
     /// <summary>Places $MFT's bootstrap record, a root directory record (entry 5) and a target file
     /// record (entry 24, "SOFTWARE", 10-byte resident body) on a synthetic volume, with the root's
-    /// $INDEX_ROOT/$INDEX_ALLOCATION shaped by the caller.</summary>
+    /// $INDEX_ROOT/$INDEX_ALLOCATION/$BITMAP shaped by the caller. <paramref name="extraRecords"/> lets
+    /// a test drop additional FILE records anywhere in the same table (e.g. a stale target for a freed
+    /// block's entry, or an intermediate directory for a multi-component path).</summary>
     private static WindowsRawVolumeReader BuildVolume(
         byte[] rootIndexRootAttribute, byte[]? rootIndexAllocationAttribute, byte[]? indxBlockRegion,
-        ushort fileSequence = 1, long fileNameParentEntry = RootEntry)
+        ushort fileSequence = 1, long fileNameParentEntry = RootEntry, byte[]? bitmapAttribute = null,
+        bool fileIsDirectory = false, int bytesPerSector = BytesPerSector,
+        IEnumerable<(uint EntryNumber, byte[] Record)>? extraRecords = null)
     {
-        var fileRecord = BuildRecordShell(FileEntry, fileSequence, isDirectory: false,
+        var fileRecord = BuildRecordShell(FileEntry, fileSequence, fileIsDirectory,
             BuildStandardInfoAttribute(DateTime.UtcNow.ToFileTimeUtc(), DateTime.UtcNow.ToFileTimeUtc()),
             BuildFileNameAttribute("SOFTWARE", fileNameParentEntry),
             BuildResidentDataAttribute(Encoding.ASCII.GetBytes("0123456789")));
 
-        var rootAttrs = rootIndexAllocationAttribute is null
-            ? new[] { rootIndexRootAttribute }
-            : new[] { rootIndexRootAttribute, rootIndexAllocationAttribute };
-        var rootRecord = BuildRecordShell(RootEntry, sequence: 1, isDirectory: true, rootAttrs);
+        var rootAttrs = new List<byte[]> { rootIndexRootAttribute };
+        if (rootIndexAllocationAttribute is not null)
+            rootAttrs.Add(rootIndexAllocationAttribute);
+        if (bitmapAttribute is not null)
+            rootAttrs.Add(bitmapAttribute);
+        var rootRecord = BuildRecordShell(RootEntry, sequence: 1, isDirectory: true, rootAttrs.ToArray());
 
         // $MFT's own $DATA run must be declared LARGE ENOUGH to cover entry 24 by LOGICAL stream
         // position (entryNumber * RecordSize) — ReadRawFileRecord seeks into the reassembled $MFT
@@ -304,15 +337,18 @@ public sealed class WindowsRawVolumeReaderDirectoryWalkTests
         // $MFT layout: entry N at MftLcn*cluster + N*RecordSize. The INDX block (if any) lives further
         // out, addressed by its own cluster run — clear of the record table.
         const long indxLcn = 50;
-        var volumeSize = Math.Max((MftLcn + mftClusters) * BytesPerCluster, (indxLcn + 4) * BytesPerCluster);
+        var volumeSize = Math.Max((MftLcn + mftClusters) * BytesPerCluster, (indxLcn + 8) * BytesPerCluster);
         var volume = new byte[volumeSize];
         Array.Copy(mftRecord, 0, volume, MftLcn * BytesPerCluster, mftRecord.Length);
         Array.Copy(rootRecord, 0, volume, MftLcn * BytesPerCluster + RootEntry * RecordSize, rootRecord.Length);
         Array.Copy(fileRecord, 0, volume, MftLcn * BytesPerCluster + FileEntry * RecordSize, fileRecord.Length);
         if (indxBlockRegion is not null)
             Array.Copy(indxBlockRegion, 0, volume, indxLcn * BytesPerCluster, indxBlockRegion.Length);
+        if (extraRecords is not null)
+            foreach (var (entryNumber, record) in extraRecords)
+                Array.Copy(record, 0, volume, MftLcn * BytesPerCluster + entryNumber * RecordSize, record.Length);
 
-        var geometry = new NtfsBootSector(BytesPerSector, BytesPerCluster / BytesPerSector, BytesPerCluster, MftLcn, RecordSize);
+        var geometry = new NtfsBootSector(bytesPerSector, BytesPerCluster / bytesPerSector, BytesPerCluster, MftLcn, RecordSize);
         return WindowsRawVolumeReader.ForTesting(new MemoryStream(volume), geometry);
     }
 
@@ -352,7 +388,7 @@ public sealed class WindowsRawVolumeReaderDirectoryWalkTests
         var allocation = BuildNonResidentAttribute(0xA0, "$I30", 0, 0, BytesPerCluster, BytesPerCluster, BytesPerCluster,
             EncodeDataRuns((1, IndxLcn)));
 
-        using var reader = BuildVolume(indexRoot, allocation, indxBlock);
+        using var reader = BuildVolume(indexRoot, allocation, indxBlock, bitmapAttribute: BuildBitmapAttribute(true));
         var ctx = NewContext();
 
         var bytes = reader.TryReadFile("test", ctx, @"C:\SOFTWARE");
@@ -412,7 +448,7 @@ public sealed class WindowsRawVolumeReaderDirectoryWalkTests
         var allocation = BuildNonResidentAttribute(0xA0, "$I30", 0, 0, BytesPerCluster, BytesPerCluster, BytesPerCluster,
             EncodeDataRuns((1, IndxLcn)));
 
-        using var reader = BuildVolume(indexRoot, allocation, indxBlock);
+        using var reader = BuildVolume(indexRoot, allocation, indxBlock, bitmapAttribute: BuildBitmapAttribute(true));
         var ctx = NewContext();
 
         var bytes = reader.TryReadFile("test", ctx, @"C:\SOFTWARE");
@@ -425,6 +461,213 @@ public sealed class WindowsRawVolumeReaderDirectoryWalkTests
             e.Detail.Contains("fixup", StringComparison.OrdinalIgnoreCase));
     }
 
+    // ---- code-review follow-ups (B1/B2 $BITMAP, M1-M3, geometry) --------------------------------
+
+    [Fact]
+    public void Walk_FreedBlockStaleEntryAheadOfLiveBlock_ResolvesTheLiveRecord()
+    {
+        var indexRoot = BuildIndexRootAttribute(LastEntryMarker()); // root's own resident node names nothing
+
+        using var freedEntries = new MemoryStream();
+        freedEntries.Write(BuildIndexEntry("SOFTWARE", FileEntry, sequence: 99)); // stale slot, wrong sequence
+        freedEntries.Write(LastEntryMarker());
+        var freedBlock = BuildIndxBlock(freedEntries.ToArray());
+
+        using var liveEntries = new MemoryStream();
+        liveEntries.Write(BuildIndexEntry("SOFTWARE", FileEntry, sequence: 1));
+        liveEntries.Write(LastEntryMarker());
+        var liveBlock = BuildIndxBlock(liveEntries.ToArray());
+
+        using var region = new MemoryStream();
+        region.Write(freedBlock);
+        region.Write(liveBlock);
+
+        var allocation = BuildNonResidentAttribute(0xA0, "$I30", 0, 1, BytesPerCluster * 2, BytesPerCluster * 2, BytesPerCluster * 2,
+            EncodeDataRuns((2, IndxLcn)));
+
+        using var reader = BuildVolume(indexRoot, allocation, region.ToArray(),
+            bitmapAttribute: BuildBitmapAttribute(false, true)); // block 0 freed, block 1 live
+        var ctx = NewContext();
+
+        var bytes = reader.TryReadFile("test", ctx, @"C:\SOFTWARE");
+
+        Assert.NotNull(bytes);
+        Assert.Equal("0123456789", Encoding.ASCII.GetString(bytes!));
+        Assert.False(reader.DebugFullIndexBuilt, "a bitmap-skipped freed block ahead of the live one must not force the full index");
+    }
+
+    [Fact]
+    public void Walk_FreedBlockStaleEntryForMovedFile_ReturnsCleanMiss()
+    {
+        var indexRoot = BuildIndexRootAttribute(LastEntryMarker());
+
+        using var freedEntries = new MemoryStream();
+        freedEntries.Write(BuildIndexEntry("MOVED.TXT", FileEntry, sequence: 1)); // names a file no longer here
+        freedEntries.Write(LastEntryMarker());
+        var freedBlock = BuildIndxBlock(freedEntries.ToArray());
+
+        var allocation = BuildNonResidentAttribute(0xA0, "$I30", 0, 0, BytesPerCluster, BytesPerCluster, BytesPerCluster,
+            EncodeDataRuns((1, IndxLcn)));
+
+        using var reader = BuildVolume(indexRoot, allocation, freedBlock, bitmapAttribute: BuildBitmapAttribute(false));
+        var ctx = NewContext();
+
+        var bytes = reader.TryReadFile("test", ctx, @"C:\MOVED.TXT");
+
+        Assert.Null(bytes);
+        Assert.False(reader.DebugFullIndexBuilt, "a freed block's stale entry must be a clean miss, not a reason to build the full index");
+    }
+
+    [Fact]
+    public void Walk_TwoLevelPath_ResolvesThroughIntermediateDirectory()
+    {
+        const uint dirEntry = 26;
+
+        using var childEntries = new MemoryStream();
+        childEntries.Write(BuildIndexEntry("FILE.TXT", FileEntry, sequence: 1));
+        childEntries.Write(LastEntryMarker());
+        var childIndexRoot = BuildIndexRootAttribute(childEntries.ToArray());
+        // The directory's OWN $FILE_NAME (naming root as ITS parent) is required — the walk's parent+
+        // name safety net (B2) checks every candidate's $FILE_NAME, including intermediate directories.
+        var dirRecord = BuildRecordShell(dirEntry, sequence: 1, isDirectory: true,
+            BuildFileNameAttribute("DIR", RootEntry), childIndexRoot);
+
+        var childFileRecord = BuildRecordShell(FileEntry, sequence: 1, isDirectory: false,
+            BuildStandardInfoAttribute(DateTime.UtcNow.ToFileTimeUtc(), DateTime.UtcNow.ToFileTimeUtc()),
+            BuildFileNameAttribute("FILE.TXT", dirEntry),
+            BuildResidentDataAttribute(Encoding.ASCII.GetBytes("0123456789")));
+
+        using var rootEntries = new MemoryStream();
+        rootEntries.Write(BuildIndexEntry("DIR", dirEntry, sequence: 1));
+        rootEntries.Write(LastEntryMarker());
+        var rootIndexRoot = BuildIndexRootAttribute(rootEntries.ToArray());
+
+        using var reader = BuildVolume(rootIndexRoot, rootIndexAllocationAttribute: null, indxBlockRegion: null,
+            extraRecords: new[] { (dirEntry, dirRecord), (FileEntry, childFileRecord) });
+        var ctx = NewContext();
+
+        var bytes = reader.TryReadFile("test", ctx, @"C:\DIR\FILE.TXT");
+
+        Assert.NotNull(bytes);
+        Assert.Equal("0123456789", Encoding.ASCII.GetString(bytes!));
+        Assert.False(reader.DebugFullIndexBuilt, "a two-level path must resolve entirely through the directory-index walk");
+    }
+
+    [Fact]
+    public void Walk_MatchesDos8Dot3Name()
+    {
+        // Real NTFS carries a Win32 AND a DOS $FILE_NAME on the same record when the long name isn't
+        // already 8.3 — both naming the same parent, so the walk's parent+name safety net accepts either.
+        var fileRecord = BuildRecordShell(FileEntry, sequence: 1, isDirectory: false,
+            BuildStandardInfoAttribute(DateTime.UtcNow.ToFileTimeUtc(), DateTime.UtcNow.ToFileTimeUtc()),
+            BuildFileNameAttribute("SOFTWARE", RootEntry),
+            BuildFileNameAttribute("SOFTW~1", RootEntry, ns: 2),
+            BuildResidentDataAttribute(Encoding.ASCII.GetBytes("0123456789")));
+
+        using var ms = new MemoryStream();
+        ms.Write(BuildIndexEntry("SOFTW~1", FileEntry, sequence: 1, ns: 2));
+        ms.Write(LastEntryMarker());
+        var indexRoot = BuildIndexRootAttribute(ms.ToArray());
+
+        using var reader = BuildVolume(indexRoot, rootIndexAllocationAttribute: null, indxBlockRegion: null,
+            extraRecords: new[] { (FileEntry, fileRecord) });
+        var ctx = NewContext();
+
+        var bytes = reader.TryReadFile("test", ctx, @"C:\SOFTW~1");
+
+        Assert.NotNull(bytes);
+        Assert.Equal("0123456789", Encoding.ASCII.GetString(bytes!));
+    }
+
+    [Fact]
+    public void Walk_MatchesCaseInsensitively()
+    {
+        // NormalizePath upper-cases the QUERY, so this only proves case-insensitivity if the on-disk
+        // name (index entry AND $FILE_NAME) is stored in some other case.
+        var fileRecord = BuildRecordShell(FileEntry, sequence: 1, isDirectory: false,
+            BuildStandardInfoAttribute(DateTime.UtcNow.ToFileTimeUtc(), DateTime.UtcNow.ToFileTimeUtc()),
+            BuildFileNameAttribute("Software", RootEntry),
+            BuildResidentDataAttribute(Encoding.ASCII.GetBytes("0123456789")));
+
+        using var ms = new MemoryStream();
+        ms.Write(BuildIndexEntry("Software", FileEntry, sequence: 1));
+        ms.Write(LastEntryMarker());
+        var indexRoot = BuildIndexRootAttribute(ms.ToArray());
+
+        using var reader = BuildVolume(indexRoot, rootIndexAllocationAttribute: null, indxBlockRegion: null,
+            extraRecords: new[] { (FileEntry, fileRecord) });
+        var ctx = NewContext();
+
+        var bytes = reader.TryReadFile("test", ctx, @"C:\SOFTWARE");
+
+        Assert.NotNull(bytes);
+        Assert.Equal("0123456789", Encoding.ASCII.GetString(bytes!));
+    }
+
+    [Fact]
+    public void Walk_LastComponentIsDirectory_ReturnsNull()
+    {
+        using var ms = new MemoryStream();
+        ms.Write(BuildIndexEntry("SOFTWARE", FileEntry, sequence: 1));
+        ms.Write(LastEntryMarker());
+        var indexRoot = BuildIndexRootAttribute(ms.ToArray());
+
+        using var reader = BuildVolume(indexRoot, rootIndexAllocationAttribute: null, indxBlockRegion: null, fileIsDirectory: true);
+        var ctx = NewContext();
+
+        var bytes = reader.TryReadFile("test", ctx, @"C:\SOFTWARE");
+
+        Assert.Null(bytes);
+        Assert.False(reader.DebugFullIndexBuilt,
+            "a directory as the LAST component must be a clean miss, matching BuildPathIndex which never keys a directory under its own path");
+    }
+
+    [Fact]
+    public void Walk_FourKSectorGeometry_ResolvesViaWalk_NoFallback()
+    {
+        using var ms = new MemoryStream();
+        ms.Write(BuildIndexEntry("SOFTWARE", FileEntry, sequence: 1));
+        ms.Write(LastEntryMarker());
+        var indexRoot = BuildIndexRootAttribute(ms.ToArray());
+
+        using var reader = BuildVolume(indexRoot, rootIndexAllocationAttribute: null, indxBlockRegion: null, bytesPerSector: 4096);
+        var ctx = NewContext();
+
+        var bytes = reader.TryReadFile("test", ctx, @"C:\SOFTWARE");
+
+        Assert.NotNull(bytes);
+        Assert.Equal("0123456789", Encoding.ASCII.GetString(bytes!));
+        Assert.False(reader.DebugFullIndexBuilt,
+            "the update-sequence fixup stride is always 512 regardless of the volume's own sector size — a 4Kn geometry must not break it");
+    }
+
+    [Fact]
+    public void Walk_MissingBitmap_FallsBackToFullIndex_WithDisclosure()
+    {
+        var rootEntries = LastEntryMarker();
+        var indexRoot = BuildIndexRootAttribute(rootEntries);
+
+        using var blockEntries = new MemoryStream();
+        blockEntries.Write(BuildIndexEntry("SOFTWARE", FileEntry, sequence: 1));
+        blockEntries.Write(LastEntryMarker());
+        var indxBlock = BuildIndxBlock(blockEntries.ToArray());
+
+        var allocation = BuildNonResidentAttribute(0xA0, "$I30", 0, 0, BytesPerCluster, BytesPerCluster, BytesPerCluster,
+            EncodeDataRuns((1, IndxLcn)));
+
+        using var reader = BuildVolume(indexRoot, allocation, indxBlock); // no $BITMAP attribute at all
+        var ctx = NewContext();
+
+        var bytes = reader.TryReadFile("test", ctx, @"C:\SOFTWARE");
+
+        Assert.NotNull(bytes);
+        Assert.Equal("0123456789", Encoding.ASCII.GetString(bytes!));
+        Assert.True(reader.DebugFullIndexBuilt, "a missing $BITMAP must fall back to the full $MFT index rather than trust bare INDX signatures");
+        Assert.Contains(ctx.Footprint.Snapshot(), e =>
+            e.Detail.Contains("fell back to building the full $MFT index", StringComparison.Ordinal) &&
+            e.Detail.Contains("BITMAP", StringComparison.Ordinal));
+    }
+
     // ================================================================================================
     // Real-host equivalence (CLAUDE.md Real-Host Verification Gate) — the walk must resolve to the
     // SAME $MFT entry the full index resolves to, on an actual NTFS volume. Skips cleanly (passes
@@ -432,8 +675,8 @@ public sealed class WindowsRawVolumeReaderDirectoryWalkTests
     // (not elevated) — neither is a defect this test can observe; run it elevated on Windows to verify.
     // ================================================================================================
 
+    // No RequiresRealHost trait: it needs only a real NTFS C:, so it runs on the x64 and ARM Windows CI runners.
     [Fact]
-    [Trait("RequiresRealHost", "true")]
     public void RealHost_DirectoryWalk_ResolvesTheSameMftEntryAsTheFullIndex()
     {
         if (!OperatingSystem.IsWindows())
@@ -449,6 +692,9 @@ public sealed class WindowsRawVolumeReaderDirectoryWalkTests
         };
 
         using var reader = WindowsRawVolumeReader.TryOpen("test", context);
+        // CI Windows runners are elevated NTFS hosts, so a skip there would hide the x64/arm64 check.
+        Assert.False(reader is null && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true",
+            "CI Windows runner could not open a raw handle on C: — the walk/full-index equivalence went unverified");
         if (reader is null)
             return; // not elevated, or not NTFS, on this host — nothing to verify here
 

@@ -742,7 +742,7 @@ internal static class MftDeletedCollector
 
         int usaOffset = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x04));
         int usaCount = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x06));
-        if (!ApplyFixup(rec, usaOffset, usaCount))
+        if (!NtfsFixup.Apply(rec, usaOffset, usaCount))
             return null;
 
         int firstAttr = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x14));
@@ -912,27 +912,6 @@ internal static class MftDeletedCollector
                 break;
         }
         return result;
-    }
-
-    /// <summary>Apply the NTFS update-sequence (fixup) array: the last 2 bytes of every 512-byte
-    /// sector are replaced with the saved originals; they must currently equal the USN or the record
-    /// is torn/corrupt. Mutates <paramref name="rec"/> in place. Returns false on a bad record.</summary>
-    private static bool ApplyFixup(byte[] rec, int usaOffset, int usaCount)
-    {
-        if (usaCount < 1 || usaOffset + usaCount * 2 > rec.Length)
-            return false;
-        ushort usn = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(usaOffset));
-        for (int s = 0; s < usaCount - 1; s++)
-        {
-            int sectorEnd = (s + 1) * 512 - 2;
-            if (sectorEnd + 2 > rec.Length)
-                return false;
-            if (BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(sectorEnd)) != usn)
-                return false; // fixup mismatch → torn record
-            var original = rec.AsSpan(usaOffset + (s + 1) * 2, 2);
-            original.CopyTo(rec.AsSpan(sectorEnd));
-        }
-        return true;
     }
 
     // ---- small helpers ---------------------------------------------------------------------------
