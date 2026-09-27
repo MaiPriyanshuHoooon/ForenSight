@@ -192,46 +192,61 @@ internal static class MacOsVolatileStateCollector
             .ToList();
     }
 
-    private static async Task<IReadOnlyList<Fact>> CollectVmmapAsync(string moduleId, CollectionContext context, IReadOnlyList<int> pids, CancellationToken ct)
+    // Test seam: real path is ProcessRunner.RunAsync(vmmap); tests inject a fake to control finish
+    // order without spawning a real process.
+    internal delegate Task<(int ExitCode, string StdOut, string StdErr)> VmmapRunner(int pid, CancellationToken ct);
+
+    private static Task<(int, string, string)> RunRealVmmap(string moduleId, CollectionContext context, int pid, CancellationToken ct) =>
+        ProcessRunner.RunAsync(VmmapPath, new[] { "--summary", pid.ToString() }, moduleId, "Process Memory Map", context.Footprint, ct, VmmapTimeout);
+
+    private static Task<IReadOnlyList<Fact>> CollectVmmapAsync(string moduleId, CollectionContext context, IReadOnlyList<int> pids, CancellationToken ct) =>
+        CollectVmmapAsync(moduleId, context, pids, ct, (pid, token) => RunRealVmmap(moduleId, context, pid, token));
+
+    internal static async Task<IReadOnlyList<Fact>> CollectVmmapAsync(string moduleId, CollectionContext context, IReadOnlyList<int> pids, CancellationToken ct, VmmapRunner runner)
     {
-        var facts = new List<Fact>();
-        foreach (var pid in pids)
+        // Each pid's vmmap is independent (own child process, own footprint line) — run all up to
+        // MaxVmmapTargets concurrently instead of 3-5s each serially; slots[] keeps RSS-descending
+        // order (pids is already sorted) regardless of which one finishes first.
+        var slots = new Fact?[pids.Count];
+        await Task.WhenAll(pids.Select((pid, i) => MapOneAsync(moduleId, context, pid, runner, slots, i, ct)));
+        return slots.Where(f => f is not null).Select(f => f!).ToList();
+    }
+
+    private static async Task MapOneAsync(string moduleId, CollectionContext context, int pid, VmmapRunner runner, Fact?[] slots, int index, CancellationToken ct)
+    {
+        int exit;
+        string stdout;
+        try
         {
-            int exit;
-            string stdout;
-            try
-            {
-                (exit, stdout, _) = await ProcessRunner.RunAsync(VmmapPath, new[] { "--summary", pid.ToString() }, moduleId, "Process Memory Map", context.Footprint, ct, VmmapTimeout);
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or TimeoutException or InvalidOperationException)
-            {
-                context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"RAM: vmmap on pid {pid} could not run ({ex.GetType().Name}) — that PID's map skipped, others continue.");
-                continue;
-            }
-
-            if (exit != 0)
-            {
-                // TCC / permission (another user's or a restricted process) — prompt-and-skip per PID.
-                context.Footprint.Record(FootprintKind.Other, moduleId,
-                    $"RAM: vmmap on pid {pid} denied/failed (exit={exit}) — likely a process this user cannot map " +
-                    "without elevation/TCC; skipped cleanly, others continue (TCC-gated).");
-                continue;
-            }
-
-            var total = MacOsVolatileStateParsers.ParseVmmapTotal(stdout);
-            if (total is not { } t)
-                continue;
-            facts.Add(new Fact(moduleId, "Process Memory Map", FactClassification.SystemContextMetric,
-                new Dictionary<string, string?>
-                {
-                    ["pid"] = pid.ToString(),
-                    ["virtual_size"] = t.Virtual,
-                    ["resident_size"] = t.Resident,
-                    ["dirty_size"] = t.Dirty,
-                    ["swapped_size"] = t.Swapped,
-                }));
+            (exit, stdout, _) = await runner(pid, ct);
         }
-        return facts;
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or TimeoutException or InvalidOperationException)
+        {
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"RAM: vmmap on pid {pid} could not run ({ex.GetType().Name}) — that PID's map skipped, others continue.");
+            return;
+        }
+
+        if (exit != 0)
+        {
+            // TCC / permission (another user's or a restricted process) — prompt-and-skip per PID.
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"RAM: vmmap on pid {pid} denied/failed (exit={exit}) — likely a process this user cannot map " +
+                "without elevation/TCC; skipped cleanly, others continue (TCC-gated).");
+            return;
+        }
+
+        var total = MacOsVolatileStateParsers.ParseVmmapTotal(stdout);
+        if (total is not { } t)
+            return;
+        slots[index] = new Fact(moduleId, "Process Memory Map", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["pid"] = pid.ToString(),
+                ["virtual_size"] = t.Virtual,
+                ["resident_size"] = t.Resident,
+                ["dirty_size"] = t.Dirty,
+                ["swapped_size"] = t.Swapped,
+            });
     }
 }
