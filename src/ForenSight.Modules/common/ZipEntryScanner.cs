@@ -26,7 +26,7 @@ internal static class ZipEntryScanner
 
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
 
             var centralDirectoryOffset = ReadCentralDirectoryOffset(stream);
             if (centralDirectoryOffset is null)

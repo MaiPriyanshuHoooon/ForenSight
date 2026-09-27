@@ -277,7 +277,7 @@ internal static class ContentExtraction
         // LOW-2 hardening: an explicit read-only, share-permissive FileStream (matching every other
         // extractor in this file) rather than trusting PdfDocument.Open(string)'s own internal open
         // mode/sharing defaults.
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var stream = ReadOnlyOpen.Open(path);
         using (var document = UglyToad.PdfPig.PdfDocument.Open(stream))
         {
             pageCount = document.NumberOfPages;
@@ -336,7 +336,7 @@ internal static class ContentExtraction
 
     private static Fact ExtractOoxml(string moduleId, string path, string format, string? containerPath, int depth)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var stream = ReadOnlyOpen.Open(path);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
 
         IEnumerable<ZipArchiveEntry> parts = format switch
@@ -478,7 +478,7 @@ internal static class ContentExtraction
 
     private static Fact ExtractLegacyDoc(string moduleId, string path, string? containerPath, int depth)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var stream = ReadOnlyOpen.Open(path);
         using var cf = new OpenMcdf.CompoundFile(stream, OpenMcdf.CFSUpdateMode.ReadOnly, OpenMcdf.CFSConfiguration.Default);
         if (!cf.RootStorage.TryGetStream("WordDocument", out var wordStream))
             throw new InvalidDataException("'WordDocument' stream not found in OLE2 container — not a valid .doc");
@@ -489,7 +489,7 @@ internal static class ContentExtraction
 
     private static Fact ExtractLegacyXls(string moduleId, string path, string? containerPath, int depth)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var stream = ReadOnlyOpen.Open(path);
         var (capped, truncated) = CapText(WorkbookToText(new NPOI.HSSF.UserModel.HSSFWorkbook(stream)));
         return BuildFact(moduleId, path, "xls", "npoi-legacy-xls", capped, truncated, null, null, containerPath, depth, null, probabilistic: false);
     }
@@ -519,7 +519,7 @@ internal static class ContentExtraction
         {
             if (UncompressedSize(path) <= MaxWorkbookUncompressedBytes)
             {
-                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var stream = ReadOnlyOpen.Open(path);
                 var (capped, truncated) = CapText(WorkbookToText(new NPOI.XSSF.UserModel.XSSFWorkbook(stream)));
                 return BuildFact(moduleId, path, "xlsx", "npoi-xlsx", capped, truncated, null, null, containerPath, depth, null, probabilistic: false);
             }
@@ -537,7 +537,7 @@ internal static class ContentExtraction
     /// decompressing anything.</summary>
     private static long UncompressedSize(string path)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var stream = ReadOnlyOpen.Open(path);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
         long total = 0;
         foreach (var entry in archive.Entries)
@@ -655,7 +655,7 @@ internal static class ContentExtraction
 
     private static Fact ExtractLegacyPpt(string moduleId, string path, string? containerPath, int depth)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var stream = ReadOnlyOpen.Open(path);
         using var cf = new OpenMcdf.CompoundFile(stream, OpenMcdf.CFSUpdateMode.ReadOnly, OpenMcdf.CFSConfiguration.Default);
         if (!cf.RootStorage.TryGetStream("PowerPoint Document", out var pptStream))
             throw new InvalidDataException("'PowerPoint Document' stream not found in OLE2 container — not a valid .ppt");
@@ -845,7 +845,7 @@ internal static class ContentExtraction
         string moduleId, string path, CollectionContext context, string scratchDir, string? containerPath, int depth, OcrBudget ocrBudget, CancellationToken ct)
     {
         MimeKit.MimeMessage message;
-        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var stream = ReadOnlyOpen.Open(path))
             message = await MimeKit.MimeMessage.LoadAsync(stream, ct);
 
         var body = message.TextBody ?? StripHtml(message.HtmlBody) ?? "";
@@ -871,7 +871,7 @@ internal static class ContentExtraction
         // LOW-2 hardening: an explicit read-only, share-permissive FileStream (matching every other
         // extractor in this file) rather than trusting Storage.Message(string)'s own internal open
         // mode/sharing defaults.
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var stream = ReadOnlyOpen.Open(path);
         using var msg = new MsgReader.Outlook.Storage.Message(stream, FileAccess.Read);
         var body = !string.IsNullOrEmpty(msg.BodyText) ? msg.BodyText : StripHtml(msg.BodyHtml) ?? "";
         var (capped, truncated) = CapText(body);
