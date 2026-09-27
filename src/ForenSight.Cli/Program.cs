@@ -1109,8 +1109,10 @@ issueReqCommand.SetAction(async (parseResult, ct) =>
         Console.Error.WriteLine($"  {DateTimeOffset.UtcNow:u},{licensee},{tier},{(leVerified ? "yes" : "no")}," +
                                 $"{request.Fingerprint},{request.Medium},{expiry:u},{request.ToolVersion}");
     }
-    Console.WriteLine("Email the licence file to the customer. They drop it beside the binary on the SAME medium " +
-                      "and confirm with 'triage license status --license <file>'.");
+    Console.WriteLine("Email the licence file to the customer. They name it license.forensight and put it in the " +
+                      "ForenSight folder on the SAME drive the request came from — beside the OS folders, never " +
+                      "inside one — then confirm on the Licensing tab, or with " +
+                      "'ForenSight-cli license status --license ../../license.forensight' from an OS folder's cli/.");
     return 0;
 });
 licenseCommand.Subcommands.Add(issueReqCommand);
