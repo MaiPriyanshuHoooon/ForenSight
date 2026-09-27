@@ -128,9 +128,26 @@ public sealed class ContentExtractionModule : ICollectorModule
             // rather than "walk every byte under here", which on a real home is dominated by
             // ~/Library caches that hold no user documents. Any other target is walked in full, with
             // the user document roots inside it enumerated first. Every shape is disclosed.
-            var sweepRoots = ResolveSweepRoots(context);
-            if (sweepRoots.Count != 1 || !ReferenceEquals(sweepRoots[0], context.TargetPath))
-                DocumentRoots.Disclose(Id, context.TargetPath, sweepRoots, context);
+            IReadOnlyList<string> sweepRoots;
+            if (context.ContentScopeRoots.Count > 0)
+            {
+                // --content-scope: the operator narrowed the sweep. Only folders that exist are walked, and
+                // the log says plainly that nothing else was read — silence about a folder is not a clearance.
+                sweepRoots = context.ContentScopeRoots.Where(Directory.Exists).Distinct(StringComparer.Ordinal).ToList();
+                var missing = context.ContentScopeRoots.Except(sweepRoots, StringComparer.Ordinal).ToList();
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Content Extraction: scoped by the operator (--content-scope) to {sweepRoots.Count} folder(s) — " +
+                    $"{(sweepRoots.Count == 0 ? "none that exist" : string.Join(", ", sweepRoots))}. EVERYTHING ELSE UNDER " +
+                    $"--target '{context.TargetPath}' WAS NOT CONTENT-EXTRACTED; this scan says nothing about it, which is " +
+                    "not the same as finding it clean." +
+                    (missing.Count == 0 ? "" : $" Named but not found, so not read: {string.Join(", ", missing)}."));
+            }
+            else
+            {
+                sweepRoots = ResolveSweepRoots(context);
+                if (sweepRoots.Count != 1 || !ReferenceEquals(sweepRoots[0], context.TargetPath))
+                    DocumentRoots.Disclose(Id, context.TargetPath, sweepRoots, context);
+            }
 
             // Order still matters with the cap gone: it is the order results stream in, and it is what
             // decides which root a file is FILED under in the report — DocumentRoots.LabelFor takes the

@@ -425,6 +425,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
                     hashAll: _session.HashAll,
                     hashScopeRoots: _session.HashScopeRoots,
+                    contentScopeRoots: _session.ContentScopeRoots,
                     wifiPasswords: _session.WifiPasswords,
                     allEventIds: _session.AllEventIds,
                     allLogRecords: _session.AllLogRecords,

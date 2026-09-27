@@ -163,6 +163,9 @@ public sealed class ScanSession
     /// Empty means every fixed volume.</summary>
     public IReadOnlyList<string> HashScopeRoots { get; set; } = Array.Empty<string>();
 
+    /// <summary>GUI mirror of <c>--content-scope</c>: which roots Document Text may walk. Empty means the whole target.</summary>
+    public IReadOnlyList<string> ContentScopeRoots { get; set; } = Array.Empty<string>();
+
     /// <summary>Passphrase for a saved search index, or null for no passphrase-keyed index. The
     /// index lands in <see cref="OutputDirectory"/> beside report.html so the Search screen can
     /// open it from the folder the operator already has.</summary>
@@ -213,6 +216,7 @@ public sealed class ScanSession
         ReverseDns = false;
         ExternalIp = false;
         HashScopeRoots = Array.Empty<string>();
+        ContentScopeRoots = Array.Empty<string>();
         IndexPassphrase = null;
         IndexLicenceBound = false;
         Result = null;

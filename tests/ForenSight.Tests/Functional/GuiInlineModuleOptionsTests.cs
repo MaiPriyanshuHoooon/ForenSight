@@ -189,28 +189,45 @@ public sealed class GuiInlineModuleOptionsTests
         Assert.Empty(session.HashScopeRoots);
     }
 
-    [Fact]
-    public void Narrowing_the_malware_search_always_names_what_was_left_out()
+    [Theory]
+    [InlineData("Malware search")]
+    [InlineData("Document Text")]
+    public void Narrowing_a_folder_scope_always_names_what_was_left_out(string what)
     {
         // A scoped run's silence about a folder is silence, not a clean result. If this summary
         // ever stops saying so, an operator will clear a machine that was never examined.
-        var scope = new ScopeSelectionViewModel { IsLabMode = true };
-        if (scope.HashRoots.Count < 2)
-            return; // host has no volume selected by default, or a single top-level folder
+        var scope = new FolderScope("t", what);
+        scope.Rebuild(new[] { "/v/Users", "/v/Applications", "/v/Library" });
+        scope.Roots[0].IsSelected = true;
 
-        scope.HashRoots[0].IsSelected = true;
-
-        Assert.Contains("will NOT be examined", scope.HashScopeSummary, StringComparison.Ordinal);
-        Assert.Contains("not the same as finding them clean", scope.HashScopeSummary, StringComparison.Ordinal);
+        Assert.Equal(new[] { "/v/Users" }, scope.Selected);
+        Assert.StartsWith(what, scope.Summary, StringComparison.Ordinal);
+        Assert.Contains("Applications, Library will NOT be examined", scope.Summary, StringComparison.Ordinal);
+        Assert.Contains("not the same as finding them clean", scope.Summary, StringComparison.Ordinal);
+        Assert.Equal("1 of 3 folders", scope.Headline);
     }
 
     [Fact]
-    public void Selecting_no_folder_means_the_whole_volume_not_nothing()
+    public void Selecting_no_folder_or_every_folder_means_the_whole_volume()
     {
-        var scope = new ScopeSelectionViewModel { IsLabMode = true };
+        var scope = new FolderScope("t", "Document Text");
+        scope.Rebuild(new[] { "/v/Users", "/v/Library" });
+        Assert.Empty(scope.Selected);
+        Assert.Contains("Every folder", scope.Summary, StringComparison.Ordinal);
+        Assert.Equal("All folders", scope.Headline);
 
+        scope.ToggleAllCommand.Execute(null);
+        Assert.Equal(2, scope.Selected.Count);
+        Assert.Contains("Every folder", scope.Summary, StringComparison.Ordinal);
+        Assert.Equal("Clear all", scope.SelectAllLabel);
+    }
+
+    [Fact]
+    public void Folder_scopes_reach_the_scan_only_in_Lab_Mode()
+    {
+        var scope = new ScopeSelectionViewModel { IsLabMode = false };
         Assert.Empty(scope.SelectedHashRoots);
-        if (scope.HasHashRoots)
-            Assert.Contains("Every folder", scope.HashScopeSummary, StringComparison.Ordinal);
+        Assert.Empty(scope.SelectedContentRoots);
+        Assert.False(scope.ShowFolderScopes);
     }
 }

@@ -137,6 +137,34 @@ public sealed class ContentExtractionHardeningTests
         Assert.NotNull(fact.Fields["extraction_error"]);
     }
 
+    [Fact]
+    public async Task Content_scope_reads_only_the_chosen_folders_and_says_what_it_left_out()
+    {
+        using var dir = new TempDirectory();
+        var chosen = Directory.CreateDirectory(Path.Combine(dir.Path, "Documents")).FullName;
+        var skipped = Directory.CreateDirectory(Path.Combine(dir.Path, "Other")).FullName;
+        File.WriteAllText(Path.Combine(chosen, "in.txt"), "INSIDE-SCOPE");
+        File.WriteAllText(Path.Combine(skipped, "out.txt"), "OUTSIDE-SCOPE");
+        var footprint = new FootprintLog();
+
+        var facts = await new ContentExtractionModule().CollectAsync(new CollectionContext
+        {
+            TargetPath = dir.Path,
+            OutputDirectory = Path.Combine(Path.GetTempPath(), "forensight-tests-fake-output-" + Guid.NewGuid().ToString("N")),
+            Progress = new ProgressBroadcaster(),
+            Footprint = footprint,
+            HostOs = HostOsDetector.Current,
+            LabMode = true,
+            ContentExtractionEnabled = true,
+            ContentScopeRoots = new[] { chosen },
+            SidecarBaseDirectory = Path.Combine(Path.GetTempPath(), "forensight-tests-empty-sidecar-" + Guid.NewGuid().ToString("N")),
+        }, CancellationToken.None);
+
+        Assert.Contains("INSIDE-SCOPE", Assert.Single(facts).Fields["text_content"]);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("WAS NOT CONTENT-EXTRACTED", StringComparison.Ordinal)
+                                                   && e.Detail.Contains(chosen, StringComparison.Ordinal));
+    }
+
     // ---- the load-bearing claim: one bad file never aborts the rest of the run ----------------
 
     [Fact]

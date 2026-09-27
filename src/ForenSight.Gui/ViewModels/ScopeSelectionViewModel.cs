@@ -37,10 +37,10 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     public HostOs DetectedOs { get; } = HostOsDetector.Current;
 
     /// <summary>Set by the shell from the Template step, same as the Modules step's own SetLabMode.
-    /// The malware folder picker narrows a Lab-only sweep, so outside Lab Mode there is nothing for
-    /// it to narrow and showing it would offer a control that changes nothing.</summary>
+    /// The folder pickers narrow Lab-only modules, so outside Lab Mode there is nothing for them to
+    /// narrow and showing them would offer a control that changes nothing.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowHashRoots))]
+    [NotifyPropertyChangedFor(nameof(ShowFolderScopes))]
     private bool _isLabMode;
 
     /// <summary>Every ready volume, primary-first. The view binds to <see cref="VisibleDrives"/>.</summary>
@@ -194,7 +194,7 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         if (!Drives.Any(d => d.IsPrimary))
             ShowAllVolumes = true;
 
-        RebuildHashRoots();
+        RebuildFolderScopes();
 
         foreach (var d in Drives)
             d.PropertyChanged += (_, e) =>
@@ -202,7 +202,7 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
                 if (e.PropertyName != nameof(DriveItem.IsSelected))
                     return;
                 OnPropertyChanged(nameof(IsValid));
-                RebuildHashRoots();
+                RebuildFolderScopes();
             };
     }
 
@@ -226,92 +226,29 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     /// the summary below states exactly what is and is not covered.</summary>
     public string? PrimaryTargetPath => Drives.FirstOrDefault(d => d.IsSelected)?.RootPath;
 
-    // ---- folders the malware sweep may walk (--hash-scope) -------------------------------------
+    // ---- folders the Lab-only folder-walking modules may be narrowed to --------------------------
 
-    /// <summary>Top-level folders of the selected volumes, offered so an operator can narrow the
-    /// widened malware sweep. NONE ticked means the whole volume, which is the widest and slowest
-    /// answer — ticking is how you make it cheaper, never how you make it more relevant.</summary>
-    public ObservableCollection<HashRootItem> HashRoots { get; } = new();
+    /// <summary>--hash-scope: the widened malware sweep.</summary>
+    public FolderScope MalwareScope { get; } = new("Folders to search for malware", "Malware search");
 
-    public bool HasHashRoots => HashRoots.Count > 0;
+    /// <summary>--content-scope: Document Text (content extraction), whose output keyword search reads.</summary>
+    public FolderScope DocumentScope { get; } = new("Folders to read documents from (Document Text)", "Document Text");
 
-    /// <summary>Lab-only, matching the sweep it scopes.</summary>
-    public bool ShowHashRoots => IsLabMode && HasHashRoots;
+    /// <summary>Lab-only, matching the modules they scope.</summary>
+    public bool ShowFolderScopes => IsLabMode && MalwareScope.HasRoots;
 
-    /// <summary>What actually reaches <c>CollectionContext.HashScopeRoots</c>. Empty means every
-    /// selected volume in full.</summary>
-    public IReadOnlyList<string> SelectedHashRoots => IsLabMode
-        ? HashRoots.Where(r => r.IsSelected).Select(r => r.Path).ToList()
-        : Array.Empty<string>();
+    /// <summary>What reaches <c>CollectionContext.HashScopeRoots</c>. Empty means every selected volume in full.</summary>
+    public IReadOnlyList<string> SelectedHashRoots => IsLabMode ? MalwareScope.Selected : Array.Empty<string>();
 
-    /// <summary>The line under the folder list. It must always name what was left OUT: a scoped
-    /// run's silence about a folder is silence, not a clean result, and an operator who reads it
-    /// the other way will clear a machine that was never examined.</summary>
-    public string HashScopeSummary
+    /// <summary>What reaches <c>CollectionContext.ContentScopeRoots</c>. Empty means every selected volume in full.</summary>
+    public IReadOnlyList<string> SelectedContentRoots => IsLabMode ? DocumentScope.Selected : Array.Empty<string>();
+
+    private void RebuildFolderScopes()
     {
-        get
-        {
-            var chosen = SelectedHashRoots;
-            if (chosen.Count == 0)
-                return HasHashRoots
-                    ? "Every folder on the selected volumes will be searched. This is the most complete option and the slowest."
-                    : "Select a volume above to choose which folders the malware search covers.";
-
-            var omitted = HashRoots.Where(r => !r.IsSelected).Select(r => r.Name).ToList();
-            if (omitted.Count == 0)
-                return "Every folder on the selected volumes will be searched. This is the most complete option and the slowest.";
-
-            var covered = $"Malware search will cover {chosen.Count} folder{(chosen.Count == 1 ? "" : "s")}: " +
-                          string.Join(", ", HashRoots.Where(r => r.IsSelected).Select(r => r.Name)) + ".";
-            return omitted.Count == 0
-                ? covered + " That is everything on this volume."
-                : covered + $" {string.Join(", ", omitted)} will NOT be examined — this scan will say nothing about them, which is not the same as finding them clean.";
-        }
-    }
-
-    /// <summary>True when every offered folder is ticked. Note that ticking ALL of them and ticking
-    /// NONE of them cover the same ground — both mean the whole volume — so the summary line says
-    /// the same thing either way rather than pretending one is narrower.</summary>
-    public bool AllHashRootsSelected => HasHashRoots && HashRoots.All(r => r.IsSelected);
-
-    public string HashRootsSelectAllLabel => AllHashRootsSelected ? "Clear all" : "Select all";
-
-    [RelayCommand]
-    private void ToggleAllHashRoots()
-    {
-        var turnOn = !AllHashRootsSelected;
-        foreach (var root in HashRoots)
-            root.IsSelected = turnOn;
-        OnPropertyChanged(nameof(HashScopeSummary));
-        OnPropertyChanged(nameof(AllHashRootsSelected));
-        OnPropertyChanged(nameof(HashRootsSelectAllLabel));
-    }
-
-    private void RebuildHashRoots()
-    {
-        HashRoots.Clear();
-        foreach (var drive in Drives.Where(d => d.IsSelected))
-        {
-            foreach (var dir in TopLevelFolders(drive.RootPath))
-            {
-                var item = new HashRootItem { Path = dir, Name = Path.GetFileName(dir.TrimEnd('/', '\\')) is { Length: > 0 } n ? n : dir };
-                item.PropertyChanged += (_, e) =>
-                {
-                    if (e.PropertyName != nameof(HashRootItem.IsSelected))
-                        return;
-                    OnPropertyChanged(nameof(HashScopeSummary));
-                    OnPropertyChanged(nameof(AllHashRootsSelected));
-                    OnPropertyChanged(nameof(HashRootsSelectAllLabel));
-                };
-                HashRoots.Add(item);
-            }
-        }
-        OnPropertyChanged(nameof(HashRoots));
-        OnPropertyChanged(nameof(HasHashRoots));
-        OnPropertyChanged(nameof(ShowHashRoots));
-        OnPropertyChanged(nameof(HashScopeSummary));
-        OnPropertyChanged(nameof(AllHashRootsSelected));
-        OnPropertyChanged(nameof(HashRootsSelectAllLabel));
+        var folders = Drives.Where(d => d.IsSelected).SelectMany(d => TopLevelFolders(d.RootPath)).ToList();
+        MalwareScope.Rebuild(folders);
+        DocumentScope.Rebuild(folders);
+        OnPropertyChanged(nameof(ShowFolderScopes));
     }
 
     /// <summary>The folders a person would actually reason about, in the order they would think of
@@ -335,7 +272,7 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     }
 }
 
-/// <summary>One folder the malware sweep may be narrowed to.</summary>
+/// <summary>One folder a folder-walking module may be narrowed to.</summary>
 public sealed partial class HashRootItem : ObservableObject
 {
     public required string Path { get; init; }

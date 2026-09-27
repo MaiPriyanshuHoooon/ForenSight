@@ -187,6 +187,11 @@ public sealed class CollectionContext
     /// </summary>
     public IReadOnlyList<string> HashScopeRoots { get; init; } = Array.Empty<string>();
 
+    /// <summary>CLI <c>--content-scope</c>: narrows Document Text (content extraction) to these roots
+    /// instead of the whole target. A COST control like <see cref="HashScopeRoots"/>, never a relevance
+    /// filter — the module names what it left out in the footprint log.</summary>
+    public IReadOnlyList<string> ContentScopeRoots { get; init; } = Array.Empty<string>();
+
     /// <summary>Opt-OUT for the name-based machine-generated-file suppression the three whole-volume
     /// NTFS walks apply — Windows component-store/servicing artifacts
     /// (<c>ForenSight.Modules.Common.ServicingArtifactFilter</c>) plus framework/build payload and

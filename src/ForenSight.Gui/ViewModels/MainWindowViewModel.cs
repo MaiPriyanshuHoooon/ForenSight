@@ -240,6 +240,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.ReverseDns = ModuleStep.ReverseDns;
             _session.ExternalIp = ModuleStep.ExternalIp;
             _session.HashScopeRoots = ScopeStep.SelectedHashRoots;
+            _session.ContentScopeRoots = ScopeStep.SelectedContentRoots;
             _session.IndexPassphrase = ModuleStep.EffectiveIndexPassphrase;
             _session.IndexLicenceBound = ModuleStep.WantsLicenceBoundIndex;
             _session.Analyzers = _registry.Analyzers;

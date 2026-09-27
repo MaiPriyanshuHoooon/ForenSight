@@ -318,6 +318,14 @@ var hashScopeOption = new Option<string[]>("--hash-scope")
                   "is never read as a clean result. Inert without --hash-all.",
     AllowMultipleArgumentsPerToken = true,
 };
+var contentScopeOption = new Option<string[]>("--content-scope")
+{
+    Description = "Repeatable. Narrows Document Text (--content-extraction) to the named folder(s) instead of " +
+                  "the whole --target, e.g. --content-scope /Users/alice/Documents --content-scope /Volumes/USB. " +
+                  "A COST control, never a relevance filter: everything else under the target is not read, and " +
+                  "the footprint log says so. Inert without --content-extraction.",
+    AllowMultipleArgumentsPerToken = true,
+};
 var carveUnallocatedOption = new Option<bool>("--carve-unallocated")
 {
     Description = "OPT-IN: Lab-Mode Unallocated-Space Signature Carving. " +
@@ -429,6 +437,7 @@ scanCommand.Options.Add(captureRamOption);
 scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(hashAllOption);
 scanCommand.Options.Add(hashScopeOption);
+scanCommand.Options.Add(contentScopeOption);
 scanCommand.Options.Add(keepServicingOption);
 scanCommand.Options.Add(allFilesystemRecordsOption);
 scanCommand.Options.Add(includeSystemDeletionsOption);
@@ -470,6 +479,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var contentExtraction = parseResult.GetValue(contentExtractionOption);
         var hashAll = parseResult.GetValue(hashAllOption);
         var hashScopeRoots = parseResult.GetValue(hashScopeOption) ?? Array.Empty<string>();
+        var contentScopeRoots = parseResult.GetValue(contentScopeOption) ?? Array.Empty<string>();
         var keepServicing = parseResult.GetValue(keepServicingOption);
         var allFilesystemRecords = parseResult.GetValue(allFilesystemRecordsOption);
         var includeSystemDeletions = parseResult.GetValue(includeSystemDeletionsOption);
@@ -745,7 +755,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             allEventIds: allEventIds,
             allLogRecords: allLogRecords,
             reverseDns: reverseDns,
-            hashScopeRoots: hashScopeRoots);
+            hashScopeRoots: hashScopeRoots,
+            contentScopeRoots: contentScopeRoots);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");
