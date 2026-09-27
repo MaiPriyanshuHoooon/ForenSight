@@ -260,13 +260,18 @@ jobs:
         env:
           COPYFILE_DISABLE: '1'
         run: |
-          mkdir -p dist
+          mkdir -p dist bundle
+          # Internal, every RID: the permission-preserving input the release job assembles the full
+          # ForenSight-<version>.zip from. Not published on its own.
+          tar -czf "bundle/$PACKAGE_NAME.tar.gz" -C stage "$PACKAGE_NAME"
+          # Published per-OS: a .zip for Windows, the tarball for Linux. macOS publishes only its .dmg
+          # (next step) — the tarball there was an identical second copy that confused customers.
           if [ "${{ matrix.exe }}" = ".exe" ]; then
             7z a -tzip "dist/$PACKAGE_NAME.zip" "./stage/$PACKAGE_NAME" > /dev/null
-          else
-            tar -czf "dist/$PACKAGE_NAME.tar.gz" -C stage "$PACKAGE_NAME"
+          elif [[ "${{ matrix.rid }}" == linux-* ]]; then
+            cp "bundle/$PACKAGE_NAME.tar.gz" dist/
           fi
-          ls -l dist
+          ls -l dist bundle
 
       # A .dmg is what a macOS customer expects: a designed window (tools/brand/dmg-settings.py) with the
       # app, an Applications shortcut, and the two supported uses spelled out on the background —
@@ -296,6 +301,13 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ env.PACKAGE_NAME }}
+          path: bundle
+          compression-level: 0
+          if-no-files-found: error
+
   # A tag push, and nothing else: workflow_dispatch has no tag to release against, and Debug is only
   # reachable through dispatch, so a smoke build can never become a public Release.
   release:
@@ -313,13 +325,39 @@ jobs:
         with:
           path: artifacts
 
-      # download-artifact nests each one in its own folder; flatten so `files:` is one glob.
+      # The download a customer actually wants: one zip laid out exactly like their drive — every OS
+      # folder, the READMEs once at the top instead of once per OS, and an empty cases/. It carries no
+      # sidecar/ and no licence, so unzipping it over an existing drive can overwrite neither.
+      - name: Assemble full bundle
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist full/ForenSight/cases
+          count=0
+          for t in artifacts/bundle-*/*.tar.gz; do
+            name=$(basename "$t" .tar.gz)
+            rid=${name#ForenSight-$version-}
+            tar -xzf "$t" -C full
+            mv "full/$name" "full/ForenSight/$rid"
+            for r in README.txt README-CLI.txt README-LICENSE-ACTIVATION.txt; do
+              mv -f "full/ForenSight/$rid/$r" "full/ForenSight/$r"
+            done
+            count=$((count + 1))
+          done
+          dirs=$(find full/ForenSight -mindepth 1 -maxdepth 1 -type d ! -name cases | wc -l)
+          [ "$dirs" -eq "$count" ] && [ "$count" -gt 0 ] || { echo "expected $count OS folders, found $dirs"; ls -la full/ForenSight; exit 1; }
+          # zip -y keeps symlinks as links; Info-ZIP stores Unix modes, so executables stay executable.
+          (cd full && zip -qry "../dist/ForenSight-$version.zip" ForenSight)
+          ls -la full/ForenSight
+
+      # download-artifact nests each one in its own folder; flatten so `files:` is one glob. The
+      # internal bundle-* tarballs are inputs to the step above, never published themselves.
       - name: Collect and checksum
         id: archive
         shell: bash
         run: |
           mkdir -p dist
-          find artifacts -type f -exec mv {} dist/ \;
+          find artifacts -path 'artifacts/bundle-*' -prune -o -type f -exec mv {} dist/ \;
           (cd dist && sha256sum ./* > SHA256SUMS.txt)
           ls -l dist
           case "${GITHUB_REF_NAME#v}" in 0.*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >> "$GITHUB_OUTPUT"
@@ -330,6 +368,10 @@ jobs:
           prerelease: ${{ steps.archive.outputs.prerelease }}
           generate_release_notes: true
           body: |
+            **Most people want `ForenSight-<version>.zip`**: every OS in one folder, laid out exactly like
+            your drive. Unzip it onto the drive; your `license.forensight`, `sidecar/` and `cases/` are not in
+            it and are never overwritten. The per-OS files are for when you only need one platform.
+
             **Unsigned internal candidate (Phase 0).** No Authenticode, no Developer ID, no
             notarization — macOS will quarantine a copy from a browser or USB, and Windows
             SmartScreen will warn on first run. See docs/PLAN-SHIP-UPDATES-LICENSING-PUBLISHING.md §3.3.1.
