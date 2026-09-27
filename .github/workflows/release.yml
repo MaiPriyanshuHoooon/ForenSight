@@ -241,6 +241,11 @@ jobs:
           mv "$pkg/ForenSight-cli${{ matrix.exe }}" "$pkg/cli/"
           # .NET resolves native libraries beside the executable, so the store's native copy travels too.
           cp "$pkg"/*e_sqlite3* "$pkg/cli/" 2>/dev/null || true
+          # Double-clickable, like macOS's ForenSight-CLI.command: a bare CLI prints usage and closes.
+          case "${{ matrix.rid }}" in
+            win-*) cp assets/brand/cli/ForenSight-CLI.cmd "$pkg/cli/" ;;
+            *) cp assets/brand/cli/ForenSight-CLI.sh "$pkg/cli/"; chmod +x "$pkg/cli/ForenSight-CLI.sh" ;;
+          esac
           ls -l "$pkg" "$pkg/cli"
 
       - name: Linux desktop entry

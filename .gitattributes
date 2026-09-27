@@ -13,6 +13,7 @@
 *.cs  text eol=lf
 *.sh  text eol=lf
 *.command text eol=lf
+*.cmd text eol=crlf
 
 src/ForenSight.Modules/Resources/forensight-acquirers.manifest -text
 assets/release-anchors/forensight-acquirers.manifest           -text
