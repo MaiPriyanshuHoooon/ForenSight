@@ -549,7 +549,7 @@ footer{border-top:1px solid var(--border-rest); margin-top:60px; padding:26px 40
   </div>
 
   <h3>Who it is for</h3>
-  <p>Law enforcement first-responders, incident responders on a live-compromise callout, and defence examiners who need to verify what a prosecution tool actually did. The licensing model reflects this: USB-bound, offline, with an explicit LE-verified entitlement flag — see <a href="#integrity">Forensic-integrity guarantees</a>.</p>
+  <p>Law enforcement first-responders, incident responders on a live-compromise callout, and defence examiners who need to verify what a prosecution tool actually did. The licensing model reflects this: USB-bound, offline, in two tiers — LIVE for on-scene triage, LAB for HQ — see <a href="#integrity">Forensic-integrity guarantees</a>.</p>
 
   <h3>The shape of the product</h3>
   <div class="tblwrap"><table class="ref">
@@ -1329,7 +1329,7 @@ footer{border-top:1px solid var(--border-rest); margin-top:60px; padding:26px 40
 
   <details class="qa">
     <summary>What's the licensing model, and can anyone just run this?</summary>
-    <div class="a"><p>USB-bound, offline, fail-closed at two independent points — the CLI at launch and again immediately before any output folder is created — so a caller that forgets the license argument runs nothing, never a degraded free tier. The license is Ed25519-signed and checked against an embedded public key, bound to a salted hash of the storage medium's own controller serial, and carries an entitlement tier plus an explicit LE-verified flag. Stated honestly, not oversold: clock rollback is detected, not prevented; someone holding a valid license can memory-dump their own installation; and a spoofed known-legitimate device serial remains theoretically possible. It is never marketed as tamper-proof, and the product documentation says so itself.</p></div>
+    <div class="a"><p>USB-bound, offline, fail-closed at two independent points — the CLI at launch and again immediately before any output folder is created — so a caller that forgets the license argument runs nothing, never a degraded free tier. The license is Ed25519-signed and checked against an embedded public key, bound to a salted hash of the storage medium's own controller serial, and carries an entitlement tier (LIVE or LAB). Stated honestly, not oversold: a clock set before the issue date is refused, but a rollback within the term is only detected, not prevented; someone holding a valid license can memory-dump their own installation; and a spoofed known-legitimate device serial remains theoretically possible. It is never marketed as tamper-proof, and the product documentation says so itself.</p></div>
   </details>
 </section>
 
