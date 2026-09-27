@@ -89,7 +89,7 @@ triage license issue \
   --out ./license.forensight \
   --provisioning /path/to/dev-provisioning.json \
   --licensee "Delhi Police Cyber Cell" \
-  --tier FULL --le-verified --days 365 \
+  --tier LAB --days 365 \
   --ledger /path/to/issuance-ledger.csv
 ```
 
@@ -123,7 +123,7 @@ a network again.
 ## 16.3 The issuance ledger
 
 ```
-issued_utc,licensee,tier,le_verified,bound_fingerprint,medium,expiry_utc,tool_version
+issued_utc,licensee,tier,bound_fingerprint,medium,expiry_utc,tool_version
 ```
 
 **Append-only.** Rows are added and never edited or deleted, including wrong ones. A mis-issued

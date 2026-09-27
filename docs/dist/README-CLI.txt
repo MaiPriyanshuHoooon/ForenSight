@@ -107,7 +107,7 @@
             --out      ./license.forensight \
             --provisioning /path/to/production-provisioning.json \
             --licensee "Customer Name" \
-            --tier FULL --le-verified --days 365 \
+            --tier LAB --days 365 \
             --ledger  /path/to/issuance-ledger.csv
 
      It prints exactly what is about to be signed and waits for you to type

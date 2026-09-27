@@ -42,8 +42,7 @@ triage license status --license ./license.forensight
 Host device fingerprint : 3169bd4e…  (via macOS ioreg IOBlockStorageDevice, bsd_name disk3)
 Licence status          : Valid  (RUNNABLE)
   licensee              : example-lab
-  feature tier          : FULL
-  LE-verified           : True
+  feature tier          : LAB
   issued / expires      : 2026-08-01Z  /  2027-08-01Z
   bound fingerprint     : 3169bd4e…
   clock rollback        : no
@@ -69,12 +68,12 @@ stick, an external SSD and an internal disk all bind the same way. **One licence
 
 | Tier | Modules |
 |---|---|
-| STANDARD | Live-tier modules |
-| FULL | Everything, including `*.lab` modules and carving |
+| **LIVE** | Every Live-triage module — OS metrics, file categorisation, browser, encryption, live IOC, deleted files, Windows/macOS/Linux artifacts, Windows event logs, Linux containers — **plus RAM capture**, because memory is volatile and exists only on scene |
+| **LAB** | Everything in LIVE, plus the Lab-mode modules: content extraction/OCR, carving, and every `*.lab` deep parser |
 
-Plus an **LE-verified** flag, which unlocks the sealed `le_only_modules` set. That set is currently
-empty — nothing ships LE-gated — but the flag is part of the signed licence format and the registry
-gate reads it.
+Licences issued before 0.9.5 name `FULL` (= LAB) or `STANDARD` (= LIVE); both still resolve. Only
+LIVE and LAB can be issued. A LIVE or LAB licence needs ForenSight 0.9.5 or later — older builds carry
+the old table and would unlock nothing. There is no LE-verified flag (removed in 0.9.5).
 
 A template naming a module the licence does not entitle is **skipped and disclosed** — never a hard
 failure of the whole run.
@@ -127,7 +126,7 @@ triage license keygen-dev --output ./dev-provisioning
 triage license issue-dev \
   --provisioning ./dev-provisioning/dev-provisioning.json \
   --output ./dev-license/license.forensight \
-  --tier FULL --le-verified --licensee "dev" --days 365
+  --tier LAB --licensee "dev" --days 365
 ```
 
 `dev-provisioning.json` holds the Ed25519 private seed and content key. It is git-ignored and must

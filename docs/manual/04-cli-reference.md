@@ -147,7 +147,7 @@ triage license status --license ./license.forensight
 ```
 
 Prints the host device fingerprint and how it was derived, licence validity, licensee, feature tier,
-LE-verified flag, issue/expiry dates, bound fingerprint, clock-rollback detection, entitled module
+issue/expiry dates, bound fingerprint, clock-rollback detection, entitled module
 list, and the scheme's own honest limitations.
 
 ---
@@ -181,7 +181,7 @@ fingerprint comes from the customer's request file instead of this host. Full pr
 ```bash
 triage license issue --request ./forensight-request.json --out ./license.forensight \
   --provisioning ./dev-provisioning.json --licensee "Delhi Police Cyber Cell" \
-  --tier FULL --le-verified --days 365 --ledger ./issuance-ledger.csv
+  --tier LAB --days 365 --ledger ./issuance-ledger.csv
 ```
 
 | Option | Meaning |
@@ -190,8 +190,7 @@ triage license issue --request ./forensight-request.json --out ./license.forensi
 | `--out <path>` | **Required.** Where to write the signed licence |
 | `--provisioning <path>` | **Required.** The bundle holding the Ed25519 private seed. Signing-station only |
 | `--licensee <name>` | **Required.** Recorded in the signed licence and the ledger |
-| `--tier <BASIC\|STANDARD\|FULL>` | Default `FULL`. Validated against the sealed entitlement table |
-| `--le-verified` | Set the LE-verified flag |
+| `--tier <LIVE\|LAB>` | Default `LAB`. LIVE = on-scene triage incl. RAM capture; LAB = LIVE + every Lab-mode module |
 | `--days <n>` | Default 365. Must be 1–3650 — there is no revocation |
 | `--ledger <path>` | Append-only issuance CSV. Default: `issuance-ledger.csv` beside `--out` |
 | `--yes` | Skip the confirmation prompt. Scripted stations only |
@@ -209,7 +208,7 @@ signed and waits for `yes` before writing.
 | Command | Purpose |
 |---|---|
 | `keygen-dev --output <dir>` | Generate a dev Ed25519 keypair, sealed entitlement blob and signed acquirer manifest |
-| `issue-dev --provisioning <bundle> --output <lic> [--tier FULL] [--le-verified] [--licensee <n>] [--days <n>]` | Mint a licence bound to **this host's** live fingerprint |
+| `issue-dev --provisioning <bundle> --output <lic> [--tier LAB] [--licensee <n>] [--days <n>]` | Mint a licence bound to **this host's** live fingerprint |
 | `resign-acquirers --provisioning <bundle>` | Re-sign the acquirer manifest with the existing key. Does not touch licences |
 
 `dev-provisioning.json` holds private key material. **Keep it off-repo.**
