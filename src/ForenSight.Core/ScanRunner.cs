@@ -279,8 +279,8 @@ public static class ScanRunner
             footprint.Record(FootprintKind.Other, "scan",
                 $"Parallel module collection: cap = {parallel.Reason}. Up to that many collector modules run at the same " +
                 "time; two whole-volume walks never overlap, two bulk writers to the output folder never overlap, and a " +
-                "physical RAM capture (when requested) runs first and alone. --parallel-modules 1 runs them one at a time " +
-                "in registry order, exactly as before parallel collection existed.");
+                "physical RAM capture (when requested) runs first and alone at every cap. --parallel-modules 1 runs the rest " +
+                "one at a time in registry order, as before parallel collection existed.");
             if (parallel.Cap > 1)
                 footprint.Record(FootprintKind.Other, "scan",
                     "Live-state tables and parallel collection: because other modules collect at the same time, the live " +
@@ -385,7 +385,7 @@ public static class ScanRunner
                 AnalysisContext? analysisContext = new()
                 {
                     // All() already returns a freshly built List; .ToList() only bought a second one.
-                    Facts = OrderByModule(factStore.All(), moduleOrder, parallel.Cap),
+                    Facts = OrderByModule(factStore.All(), moduleOrder),
                     LabMode = labMode,
                     Progress = progress,
                     Footprint = footprint,
@@ -454,7 +454,7 @@ public static class ScanRunner
                 InstalledVersion: installedVersion,
                 VersionPointerState: ToolMedium.VersionPointerState(BuildInfo.ToolVersion, installedVersion));
 
-            var allFacts = OrderByModule(factStore.All(), moduleOrder, parallel.Cap);
+            var allFacts = OrderByModule(factStore.All(), moduleOrder);
 
             // Gateway #10 content-index export (docs/gateways/content-search-index.md §6). Runs BEFORE
             // footprint.json/report.html are written so its footprint disclosures (index path, size, its
@@ -627,11 +627,9 @@ public static class ScanRunner
 
     /// <summary>Stable re-sort of the store's completion-ordered facts into registry order (collectors,
     /// then analyzers). A fact whose id is a sub-id ("x.y.z" of module "x.y") ranks with its module;
-    /// anything unrecognised goes last, relative order kept. At cap 1 the store is already in order.</summary>
-    internal static IReadOnlyList<Fact> OrderByModule(IReadOnlyList<Fact> facts, IReadOnlyList<string> moduleOrder, int cap)
+    /// anything unrecognised goes last, relative order kept. Needed at cap 1 too: RAM capture runs first.</summary>
+    internal static IReadOnlyList<Fact> OrderByModule(IReadOnlyList<Fact> facts, IReadOnlyList<string> moduleOrder)
     {
-        if (cap <= 1)
-            return facts;
         var rank = new Dictionary<string, int>(StringComparer.Ordinal);
         int Rank(string id)
         {
@@ -649,9 +647,9 @@ public static class ScanRunner
         return facts.OrderBy(f => Rank(f.ModuleId)).ToList();
     }
 
-    /// <summary>The collection phase (docs/PLAN-PARALLEL-SCAN.md §3.2). Cap 1 is the legacy loop exactly:
-    /// one module at a time, registry order. Above 1, VolatileFirst modules run first and alone, then up to
-    /// <paramref name="cap"/> modules at once, never two VolumeScan or two BulkOutput holders together.
+    /// <summary>The collection phase (docs/PLAN-PARALLEL-SCAN.md §3.2). VolatileFirst modules run first and
+    /// alone at every cap; then up to <paramref name="cap"/> modules at once in registry order, never two
+    /// VolumeScan or two BulkOutput holders together. Cap 1 is otherwise the legacy one-at-a-time loop.
     /// ModulesRun always comes back in registry order, whatever order modules finished in.</summary>
     private static async Task<List<ModuleRun>> RunCollectorsAsync(
         IReadOnlyList<ICollectorModule> modules, CollectionContext context, EphemeralFactStore factStore,
@@ -719,18 +717,15 @@ public static class ScanRunner
                 SetPhase();
         }
 
-        if (cap > 1)
+        // Wave 0, at every cap — order of volatility: a physical RAM capture goes first, alone, before
+        // siblings allocate heap, churn the page cache or spawn processes into the image.
+        foreach (var index in pending.Where(i => loads[i].HasFlag(ModuleLoad.VolatileFirst)).ToList())
         {
-            // Wave 0 — order of volatility: a physical RAM capture goes first, alone, before siblings
-            // allocate heap, churn the page cache or spawn processes into the image.
-            foreach (var index in pending.Where(i => loads[i].HasFlag(ModuleLoad.VolatileFirst)).ToList())
-            {
-                pending.Remove(index);
-                if (!Entitled(modules[index]))
-                    continue;
-                Start(index);
-                await AwaitOneAsync();
-            }
+            pending.Remove(index);
+            if (!Entitled(modules[index]))
+                continue;
+            Start(index);
+            await AwaitOneAsync();
         }
 
         while (pending.Count > 0 || running.Count > 0)

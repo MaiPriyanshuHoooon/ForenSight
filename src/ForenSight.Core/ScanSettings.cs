@@ -171,7 +171,7 @@ public static class ScanSettings
                 ? On("Parallel module collection",
                     $"Up to {parallel.Cap} collector modules ran at the same time — cap {parallel.Reason}. Whole-volume walks never overlapped each other, bulk writers to the output folder never overlapped each other, and a physical RAM capture ran first and alone. What each module collects does not depend on this; the per-module start and finish times in the footprint log record exactly which modules overlapped.")
                 : Off("Parallel module collection",
-                    $"Collector modules ran one at a time, in registry order — cap {parallel.Reason}."));
+                    $"Collector modules ran one at a time, in registry order after any physical RAM capture (which always runs first) — cap {parallel.Reason}."));
 
         return settings;
     }

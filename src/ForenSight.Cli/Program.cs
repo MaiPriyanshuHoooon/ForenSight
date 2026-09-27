@@ -383,7 +383,7 @@ var recoverMemorySwapFilesOption = new Option<bool>("--recover-memory-swap-files
 var parallelModulesOption = new Option<int?>("--parallel-modules")
 {
     Description = "How many collector modules may run at the same time (default 4). 1 runs them one at a " +
-                  "time in registry order, exactly as before parallel collection existed. When omitted, " +
+                  "time in registry order (a physical RAM capture always runs first, alone). When omitted, " +
                   "a target disk that reports itself as rotational (an HDD) gets 1 automatically; the cap " +
                   "used and why is stated in the footprint log and the report's scan settings.",
 };

@@ -172,8 +172,10 @@ public sealed class ScanRunnerConcurrencyTests
 
     // ---- 4: volatile first, alone ------------------------------------------------------------------
 
-    [Fact]
-    public async Task A_volatile_first_module_runs_before_and_apart_from_everything_else()
+    [Theory]
+    [InlineData(4)]
+    [InlineData(1)] // Option A holds at cap 1 too: the HDD fallback must not lose order of volatility
+    public async Task A_volatile_first_module_runs_before_and_apart_from_everything_else(int cap)
     {
         using var run = new Run();
         var tracker = new Tracker();
@@ -187,13 +189,17 @@ public sealed class ScanRunnerConcurrencyTests
             new Fake("t.ram", ModuleLoad.VolatileFirst | ModuleLoad.BulkOutput, tracked),
         };
 
-        var result = await run.Go(modules);
+        var result = await run.Go(modules, cap);
 
         var events = tracker.Events.ToList();
+        if (cap == 1)
+            Assert.Equal(new[] { "t.ram", "t.one", "t.two", "t.three" },
+                events.Where(e => e.Edge == "start").Select(e => e.Id)); // the rest keep registry order
         var ramEnd = events.Single(e => e.Id == "t.ram" && e.Edge == "end").Seq;
         Assert.All(events.Where(e => e.Id != "t.ram" && e.Edge == "start"), e => Assert.True(e.Seq > ramEnd));
-        // ModulesRun is still registry order.
+        // ModulesRun and facts.json stay in registry order.
         Assert.Equal(new[] { "t.one", "t.two", "t.three", "t.ram" }, result.Metadata.ModulesRun.Select(m => m.Id));
+        Assert.Equal(new[] { "t.one", "t.two", "t.three", "t.ram" }, result.Facts.Select(f => f.ModuleId));
     }
 
     // ---- 5: the cap; cap 1 is the legacy loop ----------------------------------------------------
