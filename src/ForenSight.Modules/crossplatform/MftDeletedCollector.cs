@@ -34,6 +34,14 @@ internal static class MftDeletedCollector
     private const long RecordScanCap = 4_000_000; // bound the FILE-record walk (triage, not forensic image)
     private const int FactCap = 200_000;
 
+    /// <summary>wip/mft-bulk-read: bulk-read chunk size for the FILE-record table walk. Measured
+    /// 2026-09-27 on a real Windows 11 ARM VM (118 GB volume, 353k records, 1 KiB records, 4 KiB
+    /// clusters): raw sequential reads at 1 KiB hit 12.4 MB/s, at 64 KiB 194 MB/s, at 1 MiB 394 MB/s —
+    /// the old per-record `RawVolume.ReadAt(..., recordSize)` loop cost one seek+read PER 1 KiB record
+    /// (29s for deletedfiles). 4 MiB lands in the fast tier while keeping memory bounded regardless of
+    /// $MFT size.</summary>
+    internal const int ChunkReadBytes = 4 * 1024 * 1024;
+
     public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context, CancellationToken ct)
     {
         // Runtime OS gate (§4): NTFS $MFT is Windows-only — empty set cleanly elsewhere, never throw.
@@ -148,6 +156,61 @@ internal static class MftDeletedCollector
         var directories = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)>();
         var firstFact = facts.Count;
 
+        // One thing a deleted record needs done to it once it's been read, whatever chunk it came
+        // from — factored out so the bulk-chunked walk below and its "record straddled a chunk
+        // boundary" completion path share identical logic instead of drifting apart.
+        void ProcessOneRecord(byte[] raw, long recordNumber)
+        {
+            var rec = ParseRecord(raw, recordNumber);
+            if (rec is null)
+                return;
+
+            // Directories are indexed BEFORE the in-use filter: a deleted file's parent is
+            // usually a live directory, so filtering first would discard exactly the records the
+            // parent chain needs.
+            if (rec.IsDirectory && rec.FileName is not null)
+                directories.TryAdd(rec.RecordNumber,
+                    (rec.FileName, rec.ParentRecord, rec.SequenceNumber, rec.ParentSequence));
+
+            if (rec.InUse || rec.FileName is null)
+                return; // only DELETED records with a name are reported here
+
+            // This module exists to recover deleted USER content. Measured on the 2026-09-01
+            // Windows sweep, 199,945 of the 200,000 records it reported were Windows
+            // component-store churn (.cat/.manifest/.mum), which consumed the entire FactCap
+            // before the walk reached a single user document — so suppressing them here is what
+            // makes the cap reach real evidence at all. See ServicingArtifactFilter for why this
+            // is a known-good/vendor-artifact judgement rather than the path denylist Gateway #19
+            // rejected. Suppressed counts are disclosed below; --keep-servicing-artifacts opts out.
+            if (tally.ShouldSuppress(rec.FileName, filterServicing))
+                return;
+            // Directory flag and size are only available here, so this walk is the only one that can
+            // ask it — an empty machine-made directory has no content to recover and no name to read.
+            if (tally.ShouldSuppressScratchDirectory(rec.FileName, rec.IsDirectory, rec.RealSize, filterServicing))
+                return;
+
+            var fact = ToFact(moduleId, rec);
+            // W-FINDING-2 item 1: hash the content while the volume handle is open and the runs
+            // are in hand. Without this a deleted record carries NO hash field, so
+            // KeywordHashAnalyzer can never match it, nothing can ever promote it, and the
+            // "kept unless an analyzer scored it Medium or above" clause its own noise stamp
+            // promises is unconditionally empty for this artifact — the row is removed whatever
+            // it contained. This is what makes that clause reachable.
+            var digest = TryHashContent(vol, geometry.BytesPerCluster, rec, ref hashTally);
+            if (digest is not null)
+            {
+                var withHash = new Dictionary<string, string?>(fact.Fields)
+                {
+                    ["sha256"] = digest.Value.Sha256,
+                    ["md5"] = digest.Value.Md5,
+                    ["hashed_bytes"] = digest.Value.Bytes.ToString(),
+                    ["hash_source"] = digest.Value.Source,
+                };
+                fact = fact with { Fields = withHash };
+            }
+            facts.Add(fact);
+        }
+
         long scanned = 0;
         foreach (var (lengthClusters, startLcn) in runs)
         {
@@ -155,64 +218,9 @@ internal static class MftDeletedCollector
                 continue;
             var runByteStart = startLcn * bytesPerCluster;
             var runByteLen = lengthClusters * bytesPerCluster;
-            for (long off = 0; off + recordSize <= runByteLen; off += recordSize)
-            {
-                ct.ThrowIfCancellationRequested();
-                if (scanned++ >= RecordScanCap || facts.Count >= FactCap)
-                    return;
-
-                var raw = RawVolume.ReadAt(vol, runByteStart + off, recordSize);
-                if (raw is null)
-                    break; // read past end of volume for this run
-                var rec = ParseRecord(raw, scanned - 1);
-                if (rec is null)
-                    continue;
-
-                // Directories are indexed BEFORE the in-use filter: a deleted file's parent is
-                // usually a live directory, so filtering first would discard exactly the records the
-                // parent chain needs.
-                if (rec.IsDirectory && rec.FileName is not null)
-                    directories.TryAdd(rec.RecordNumber,
-                        (rec.FileName, rec.ParentRecord, rec.SequenceNumber, rec.ParentSequence));
-
-                if (rec.InUse || rec.FileName is null)
-                    continue; // only DELETED records with a name are reported here
-
-                // This module exists to recover deleted USER content. Measured on the 2026-09-01
-                // Windows sweep, 199,945 of the 200,000 records it reported were Windows
-                // component-store churn (.cat/.manifest/.mum), which consumed the entire FactCap
-                // before the walk reached a single user document — so suppressing them here is what
-                // makes the cap reach real evidence at all. See ServicingArtifactFilter for why this
-                // is a known-good/vendor-artifact judgement rather than the path denylist Gateway #19
-                // rejected. Suppressed counts are disclosed below; --keep-servicing-artifacts opts out.
-                if (tally.ShouldSuppress(rec.FileName, filterServicing))
-                    continue;
-                // Directory flag and size are only available here, so this walk is the only one that can
-                // ask it — an empty machine-made directory has no content to recover and no name to read.
-                if (tally.ShouldSuppressScratchDirectory(rec.FileName, rec.IsDirectory, rec.RealSize, filterServicing))
-                    continue;
-
-                var fact = ToFact(moduleId, rec);
-                // W-FINDING-2 item 1: hash the content while the volume handle is open and the runs
-                // are in hand. Without this a deleted record carries NO hash field, so
-                // KeywordHashAnalyzer can never match it, nothing can ever promote it, and the
-                // "kept unless an analyzer scored it Medium or above" clause its own noise stamp
-                // promises is unconditionally empty for this artifact — the row is removed whatever
-                // it contained. This is what makes that clause reachable.
-                var digest = TryHashContent(vol, geometry.BytesPerCluster, rec, ref hashTally);
-                if (digest is not null)
-                {
-                    var withHash = new Dictionary<string, string?>(fact.Fields)
-                    {
-                        ["sha256"] = digest.Value.Sha256,
-                        ["md5"] = digest.Value.Md5,
-                        ["hashed_bytes"] = digest.Value.Bytes.ToString(),
-                        ["hash_source"] = digest.Value.Source,
-                    };
-                    fact = fact with { Fields = withHash };
-                }
-                facts.Add(fact);
-            }
+            if (!ScanRunChunked(vol, runByteStart, runByteLen, recordSize, ChunkReadBytes, ct,
+                    ref scanned, facts, ProcessOneRecord))
+                return; // RecordScanCap or FactCap reached mid-run
         }
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -243,6 +251,71 @@ internal static class MftDeletedCollector
         var disclosure = tally.Describe(Sub, facts.Count);
         if (disclosure is not null)
             context.Footprint.Record(FootprintKind.Other, moduleId, disclosure);
+    }
+
+    /// <summary>Walk one $MFT data run in <paramref name="chunkBytes"/>-sized sequential reads instead
+    /// of one seek+read per <paramref name="recordSize"/>-byte record, invoking
+    /// <paramref name="processRecord"/> for each FILE-record slot in the SAME global order (and with
+    /// the SAME record-number numbering) the old per-record loop used — <paramref name="scanned"/> is
+    /// the shared counter across every run in the $MFT, exactly as before. A record whose bytes
+    /// straddle a chunk boundary is completed from the head of the next chunk. Returns false the
+    /// moment <c>RecordScanCap</c>/<c>FactCap</c> is hit (caller must stop the whole walk, matching the
+    /// old loop's bare <c>return</c>), true once the run is exhausted normally.
+    /// <paramref name="chunkBytes"/> is a parameter, not the constant, so a test can force a chunk size
+    /// that does NOT divide <paramref name="recordSize"/> evenly and exercise the straddle path — in
+    /// production every real NTFS record size (1024/4096) divides <see cref="ChunkReadBytes"/> exactly,
+    /// so straddling never actually happens there, but the general path is what ships and is what gets
+    /// tested.</summary>
+    internal static bool ScanRunChunked(Stream vol, long runByteStart, long runByteLen, int recordSize,
+        long chunkBytes, CancellationToken ct, ref long scanned, List<Fact> facts,
+        Action<byte[], long> processRecord)
+    {
+        chunkBytes = Math.Max(chunkBytes, recordSize); // a chunk must fit at least one record
+        byte[]? carry = null; // a record's leading bytes read in the PREVIOUS chunk, completed by this one
+        for (long chunkStart = 0; chunkStart < runByteLen; chunkStart += chunkBytes)
+        {
+            ct.ThrowIfCancellationRequested();
+            var wantLen = (int)Math.Min(chunkBytes, runByteLen - chunkStart);
+            var chunk = RawVolume.ReadAt(vol, runByteStart + chunkStart, wantLen);
+            if (chunk is null)
+                return true; // read past end of volume for this run — same as the old per-record break
+
+            int pos = 0;
+            if (carry is { Length: > 0 })
+            {
+                var need = recordSize - carry.Length;
+                if (chunk.Length >= need)
+                {
+                    var whole = new byte[recordSize];
+                    carry.CopyTo(whole, 0);
+                    Array.Copy(chunk, 0, whole, carry.Length, need);
+                    if (scanned++ >= RecordScanCap || facts.Count >= FactCap)
+                        return false;
+                    processRecord(whole, scanned - 1);
+                    pos = need;
+                }
+                // else: the run ended mid-record (shorter than one more record past the carry) — drop
+                // it, matching the old loop's own tail rule that a partial trailing record was never
+                // scanned at all.
+                carry = null;
+            }
+
+            while (pos + recordSize <= chunk.Length)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (scanned++ >= RecordScanCap || facts.Count >= FactCap)
+                    return false;
+                processRecord(chunk.AsSpan(pos, recordSize).ToArray(), scanned - 1);
+                pos += recordSize;
+            }
+
+            // Leftover bytes at the tail of this chunk that aren't a whole record: carry them into the
+            // next chunk UNLESS this was the run's last chunk, in which case they're a genuinely short
+            // trailing tail — never scanned, exactly like the old `off + recordSize <= runByteLen` guard.
+            if (chunk.Length - pos > 0 && chunkStart + chunkBytes < runByteLen)
+                carry = chunk.AsSpan(pos, chunk.Length - pos).ToArray();
+        }
+        return true;
     }
 
     /// <summary>Fill each recovered record's <c>path</c> from the directory index built during the
