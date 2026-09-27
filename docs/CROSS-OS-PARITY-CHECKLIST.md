@@ -31,3 +31,19 @@ needs the operator's password to start). No x64 Windows/Linux hardware.
   licence saved there is visible and imports; status text wraps; `cli\ForenSight-CLI.cmd` stays open.
 - Linux VM: log into the desktop, run the GUI (items 6, 7, 15) and double-click `cli/ForenSight-CLI.sh`
   in Files (right-click → Run as a Program).
+
+## Real-host results, 2026-09-27 (v0.9.4 release packages, both ARM64 VMs)
+
+| Check | Windows 11 ARM64 | Ubuntu 26.04 ARM64 (Wayland) |
+|---|---|---|
+| GUI starts elevated | ✅ (scheduled task, highest) | ✅ (root via XWayland + `xhost +SI:localuser:root`, the pkexec route) |
+| Reports default to `ForenSight/cases` | ✅ `C:\fs\ForenSight\cases` | ✅ `~/fs/ForenSight/cases` |
+| Licence found at bundle root, Licensed | ✅ | ✅ |
+| Denied read → `Unreadable`, message wraps | ✅ GUI + CLI | ✅ CLI |
+| Clock before issue → `ClockBeforeIssue` | ✅ CLI | ✅ CLI |
+| Import picker opens on the operator's Desktop | ✅ | ✅ — **but GTK-as-root shows every icon as a missing-icon placeholder** (root doesn't get the user's icon theme). Open. |
+| Live Triage, all modules | 3 m 03 s — OS metrics ~90 s (!), Windows artifacts ~45 s, deleted files ~29 s | 65 s **incl. 3.7 GB RAM capture** (RAM 38 s, deleted files 12 s, artifacts 6 s) |
+
+Open: why Windows OS metrics takes ~90 s (0 s on Linux); why a one-file Document Text run takes ~46 s on
+the Windows CI runner (it is NOT the $MFT index — content extraction never calls the raw reader). Both need
+the Windows VM to profile.
