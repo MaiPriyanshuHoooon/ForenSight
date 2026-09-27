@@ -128,6 +128,17 @@ public partial class LiveScanView : UserControl
         vm.CopyActivityLabel = "Copy table";
     }
 
+    /// <summary>Per-row Skip on the "Running now" strip. The button's own DataContext is the
+    /// <see cref="ModuleChecklistItem"/>, not the view model — same reason ModuleSelectionView's
+    /// per-row option toggles route through the code-behind rather than a compiled binding to a
+    /// parent-level command.</summary>
+    private void OnSkipRowClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is LiveScanViewModel vm && sender is Button { DataContext: ModuleChecklistItem item } &&
+            vm.SkipModuleCommand.CanExecute(item.Id))
+            vm.SkipModuleCommand.Execute(item.Id);
+    }
+
     private async void OnChooseLicenseClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (DataContext is not LiveScanViewModel vm)

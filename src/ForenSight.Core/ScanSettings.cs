@@ -132,6 +132,15 @@ public static class ScanSettings
                     "Not set. Had carving been enabled it would have covered the whole target surface rather than free extents alone."),
             },
 
+            context.HideUnknownLocationDeleted
+                ? On("Hide deleted files whose original location is unknown",
+                    "Deleted-file records no recovery tier could resolve an original folder for were dropped from the " +
+                    "report rather than kept alongside the ones it could. The exact count hidden is in the footprint log. " +
+                    "Recovery still read the whole volume; a record dropped here still exists in the evidence.")
+                : Off("Hide deleted files whose original location is unknown",
+                    "NOT hidden. Deleted-file records with no recorded original folder were kept in the report " +
+                    "alongside the ones with a known location, so nothing recovered was withheld for this reason."),
+
             On("Preview thumbnail and camera/EXIF attribution on flagged files",
                 "Always on, and deliberately NARROW: a preview thumbnail and the EXIF Make/Model/Owner/" +
                 "Serial tags are read ONLY from facts an analyzer already scored High or Critical AND " +

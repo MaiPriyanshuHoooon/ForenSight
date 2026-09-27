@@ -197,6 +197,12 @@ public sealed record CollectionContext
     /// original location was never recorded are kept, and every filtered count is disclosed.</summary>
     public IReadOnlyList<string> DeletedScopeRoots { get; init; } = Array.Empty<string>();
 
+    /// <summary>CLI <c>--hide-unknown-deleted</c>: drop deleted-file records no tier could resolve an
+    /// original folder for, instead of reporting them alongside the ones it could. OFF by default —
+    /// on the Windows VM sweep 5,619 such rows were kept alongside the --deleted-scope filter.
+    /// Independent of <see cref="DeletedScopeRoots"/>; the hidden count is disclosed either way.</summary>
+    public bool HideUnknownLocationDeleted { get; init; }
+
     /// <summary>Opt-OUT for the name-based machine-generated-file suppression the three whole-volume
     /// NTFS walks apply — Windows component-store/servicing artifacts
     /// (<c>ForenSight.Modules.Common.ServicingArtifactFilter</c>) plus framework/build payload and

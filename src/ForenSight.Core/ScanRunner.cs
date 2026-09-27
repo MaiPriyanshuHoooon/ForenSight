@@ -89,6 +89,7 @@ public static class ScanRunner
         IReadOnlyList<string>? hashScopeRoots = null,
         IReadOnlyList<string>? contentScopeRoots = null,
         IReadOnlyList<string>? deletedScopeRoots = null,
+        bool hideUnknownLocationDeleted = false,
         bool recoverMemorySwapFiles = false,
         ModuleSkipControl? skipControl = null,
         // When the operator's wait actually began. The GUI passes the instant the scan screen opened;
@@ -102,7 +103,7 @@ public static class ScanRunner
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -150,6 +151,9 @@ public static class ScanRunner
         IReadOnlyList<string>? hashScopeRoots = null,
         IReadOnlyList<string>? contentScopeRoots = null,
         IReadOnlyList<string>? deletedScopeRoots = null,
+        // CLI --hide-unknown-deleted: drop deleted-file rows no tier could resolve an original folder
+        // for, rather than reporting them. OFF by default (they are kept and disclosed as before).
+        bool hideUnknownLocationDeleted = false,
         // Gateway #15 amendment W8 (docs/gateways/filesystem-system-artifacts-page-hibernation-
         // amendment.md §8.1): opt-in raw export of pagefile.sys/hiberfil.sys/swapfile.sys. Needs
         // labMode too — mirrors recoverFileVaultSnapshots's shape exactly.
@@ -317,6 +321,7 @@ public static class ScanRunner
                 HashScopeRoots = hashScopeRoots ?? Array.Empty<string>(),
                 ContentScopeRoots = contentScopeRoots ?? Array.Empty<string>(),
                 DeletedScopeRoots = deletedScopeRoots ?? Array.Empty<string>(),
+                HideUnknownLocationDeleted = hideUnknownLocationDeleted,
                 KeepServicingArtifactsOptIn = keepServicingArtifacts,
                 AllFilesystemRecordsOptIn = allFilesystemRecords,
                 IncludeSystemDeletionsOptIn = includeSystemDeletions,

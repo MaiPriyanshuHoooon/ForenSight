@@ -429,6 +429,9 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     private bool _includeSystemDeletions;
 
     [ObservableProperty]
+    private bool _hideUnknownLocationDeleted;
+
+    [ObservableProperty]
     private bool _allFilesystemRecords;
 
     [ObservableProperty]
@@ -663,6 +666,10 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
                 "Recover deleted files from an unlocked FileVault Mac", "--recover-filevault-snapshots",
                 "Mounts a local Time Machine snapshot read-only to look for files deleted since it was taken, but only if the faster method found nothing. Briefly adds one mount entry to the machine's mount table, removed automatically — never writes to the disk itself.",
                 () => RecoverFileVaultSnapshots, v => RecoverFileVaultSnapshots = v, onlyOn: HostOs.MacOS),
+            new ModuleOptionItem(
+                "Hide deleted files whose original location is unknown", "--hide-unknown-deleted",
+                "Off by default — a real Windows sweep kept 5,619 such rows alongside the folder filter above. Recovery still reads the whole volume; a row hidden here still exists in the evidence.",
+                () => HideUnknownLocationDeleted, v => HideUnknownLocationDeleted = v),
         },
         "windows.eventlogs" or "windows.eventlogs.lab" => new[]
         {
@@ -812,6 +819,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         AllContainerLogs = template.Flag("allContainerLogs");
         KeepServicingArtifacts = template.Flag("keepServicingArtifacts");
         IncludeSystemDeletions = template.Flag("includeSystemDeletions");
+        HideUnknownLocationDeleted = template.Flag("hideUnknownLocationDeleted");
         AllFilesystemRecords = template.Flag("allFilesystemRecords");
         CarveFreeSpaceOnly = IsLabMode && template.Flag("carveFreeSpaceOnly");
         Screenshot = template.Flag("screenshot");
@@ -836,6 +844,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         IndexPassphrase = "";
         AllEventIds = AllLogRecords = AllContainerLogs = AllFilesystemRecords = false;
         KeepServicingArtifacts = IncludeSystemDeletions = CarveFreeSpaceOnly = false;
+        HideUnknownLocationDeleted = false;
         StaleAfterDays = "";
         ReportFactCap = "";
         Screenshot = ActiveNetworkSweep = ReverseDns = ExternalIp = false;

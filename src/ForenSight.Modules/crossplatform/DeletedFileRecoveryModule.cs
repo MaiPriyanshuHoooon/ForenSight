@@ -43,22 +43,29 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         // so all are called unconditionally — same routing pattern as OsMetricsModule. On any one host
         // only its OS's raw tier does work; the others return empty + a one-line "wrong OS" disclosure.
         var facts = new List<Fact>();
-        int outOfScope = 0, unknownLocation = 0;
+        int outOfScope = 0, unknownLocation = 0, hiddenUnknownLocation = 0;
 
         // --deleted-scope: drop, before anything is published, a file whose recorded original location lay
-        // outside the chosen folders. No recorded location = cannot be shown to be outside, so it is kept.
+        // outside the chosen folders. No recorded location = cannot be shown to be outside, so it is kept
+        // here — --hide-unknown-deleted (below) is the separate, operator-chosen way to drop it instead.
         List<Fact> Scoped(IEnumerable<Fact> recovered)
         {
-            if (context.DeletedScopeRoots.Count == 0)
-                return recovered.ToList();
             var kept = new List<Fact>();
             foreach (var f in recovered)
-                switch (InDeletedScope(f, context.DeletedScopeRoots))
+            {
+                if (context.DeletedScopeRoots.Count > 0)
                 {
-                    case true: kept.Add(f); break;
-                    case null: kept.Add(f); unknownLocation++; break;
-                    default: outOfScope++; break;
+                    var scope = InDeletedScope(f, context.DeletedScopeRoots);
+                    if (scope == false) { outOfScope++; continue; }
+                    if (scope == null) unknownLocation++;
                 }
+                if (context.HideUnknownLocationDeleted && !HasRecordedLocation(f))
+                {
+                    hiddenUnknownLocation++;
+                    continue;
+                }
+                kept.Add(f);
+            }
             return kept;
         }
 
@@ -124,24 +131,40 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
                 $"filter, and those files exist in the evidence. {unknownLocation} file(s) with no recorded original " +
                 "location were kept, because they cannot be shown to be outside the chosen folders.");
 
+        if (context.HideUnknownLocationDeleted)
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"{hiddenUnknownLocation} deleted record(s) whose original folder could not be resolved were hidden " +
+                "at the operator's request (--hide-unknown-deleted).");
+
         return facts;
     }
+
+    /// <summary>Every recorded original-location field this fact carries, across every tier's field
+    /// name, normalised to one spelling. Shared by <see cref="InDeletedScope"/> and
+    /// <see cref="HasRecordedLocation"/> so both agree on what counts as "recorded".</summary>
+    private static List<string> RecordedPaths(Fact fact) =>
+        new[] { "original_path", "macos_original_path", "full_path", "path" }
+            .Select(k => fact.Fields.GetValueOrDefault(k))
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => Normalise(p!))
+            .ToList();
 
     /// <summary>True when any recorded original location lies under a chosen folder, false when every
     /// recorded location lies elsewhere, null when no location was recorded at all.</summary>
     internal static bool? InDeletedScope(Fact fact, IReadOnlyList<string> roots)
     {
-        var paths = new[] { "original_path", "macos_original_path", "full_path", "path" }
-            .Select(k => fact.Fields.GetValueOrDefault(k))
-            .Where(p => !string.IsNullOrWhiteSpace(p))
-            .Select(p => Normalise(p!))
-            .ToList();
+        var paths = RecordedPaths(fact);
         if (paths.Count == 0)
             return null;
         var normalisedRoots = roots.Select(Normalise).ToList();
         return paths.Any(p => normalisedRoots.Any(r =>
             p.Equals(r, StringComparison.OrdinalIgnoreCase) || p.StartsWith(r + "/", StringComparison.OrdinalIgnoreCase)));
     }
+
+    /// <summary>--hide-unknown-deleted's predicate: did ANY tier record where this file used to live?
+    /// Independent of --deleted-scope — a file can have a known location that still lies outside the
+    /// chosen folders (dropped by <see cref="InDeletedScope"/> instead).</summary>
+    internal static bool HasRecordedLocation(Fact fact) => RecordedPaths(fact).Count > 0;
 
     // One spelling for every tier: forward slashes, no trailing slash, and macOS's Data-volume prefix
     // removed so /System/Volumes/Data/Users/x and /Users/x (the same firmlinked folder) compare equal.

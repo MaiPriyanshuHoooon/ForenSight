@@ -326,6 +326,14 @@ var deletedScopeOption = new Option<string[]>("--deleted-scope")
                   "never recorded are kept, and the footprint log counts what was filtered out.",
     AllowMultipleArgumentsPerToken = true,
 };
+var hideUnknownDeletedOption = new Option<bool>("--hide-unknown-deleted")
+{
+    Description = "OPT-IN: drop deleted-file records no recovery tier could resolve an original folder for, " +
+                  "instead of reporting them alongside the ones it could. OFF by default — a real Windows VM " +
+                  "sweep kept 5,619 such rows alongside --deleted-scope. Independent of --deleted-scope: a " +
+                  "known location outside the chosen folders is still dropped by that filter instead. The " +
+                  "hidden count is disclosed in the footprint log either way.",
+};
 var contentScopeOption = new Option<string[]>("--content-scope")
 {
     Description = "Repeatable. Narrows Document Text (--content-extraction) to the named folder(s) instead of " +
@@ -454,6 +462,7 @@ scanCommand.Options.Add(hashAllOption);
 scanCommand.Options.Add(hashScopeOption);
 scanCommand.Options.Add(contentScopeOption);
 scanCommand.Options.Add(deletedScopeOption);
+scanCommand.Options.Add(hideUnknownDeletedOption);
 scanCommand.Options.Add(keepServicingOption);
 scanCommand.Options.Add(allFilesystemRecordsOption);
 scanCommand.Options.Add(includeSystemDeletionsOption);
@@ -498,6 +507,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var hashScopeRoots = parseResult.GetValue(hashScopeOption) ?? Array.Empty<string>();
         var contentScopeRoots = parseResult.GetValue(contentScopeOption) ?? Array.Empty<string>();
         var deletedScopeRoots = parseResult.GetValue(deletedScopeOption) ?? Array.Empty<string>();
+        var hideUnknownDeleted = parseResult.GetValue(hideUnknownDeletedOption);
         var keepServicing = parseResult.GetValue(keepServicingOption);
         var allFilesystemRecords = parseResult.GetValue(allFilesystemRecordsOption);
         var includeSystemDeletions = parseResult.GetValue(includeSystemDeletionsOption);
@@ -783,6 +793,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             hashScopeRoots: hashScopeRoots,
             contentScopeRoots: contentScopeRoots,
             deletedScopeRoots: deletedScopeRoots,
+            hideUnknownLocationDeleted: hideUnknownDeleted,
             maxParallelModules: parallelModules,
             rotationalMediaProbe: ForenSight.Modules.Common.StorageMediaProbe.ProbeAsync);
 
