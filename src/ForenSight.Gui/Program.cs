@@ -1,3 +1,4 @@
+using Avalonia.Dialogs;
 using Avalonia;
 
 namespace ForenSight.Gui;
@@ -80,6 +81,11 @@ internal static class Program
             // shows a generic tile in the dock/Alt-Tab even with the hicolor icons installed. This
             // must stay equal to the basename of assets/brand/linux/forensight.desktop.
             .With(new X11PlatformOptions { WmClass = "forensight" });
+        // Linux: Avalonia's own file dialog, not GTK's. GTK run as root misses the operator's icon theme
+        // (every icon a missing-icon placeholder, measured on Ubuntu 26.04) and, handed the operator's HOME,
+        // can write recently-used.xbel and dconf state into a home on the machine under examination.
+        if (OperatingSystem.IsLinux())
+            builder = builder.UseManagedSystemDialogs();
 #if DEBUG
         // Trace logging only in Debug builds — release builds emit nothing (Planning.md §3-4
         // "no app logs/crash dumps/telemetry in release builds").
