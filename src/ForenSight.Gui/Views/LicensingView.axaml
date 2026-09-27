@@ -44,20 +44,24 @@
           <!-- Uniform row rhythm: each cell owns the same 4px label/value gap and the grid owns
                the spacing BETWEEN rows, instead of every cell carrying its own bottom margin
                (which is what made the vertical gaps inconsistent). -->
-          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="24" RowSpacing="18">
+          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="24" RowSpacing="18">
             <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
               <SelectableTextBlock Text="FEATURE TIER" Classes="microLabel" />
-              <SelectableTextBlock Text="{Binding Tier}" Classes="cardHeading" />
+              <SelectableTextBlock Text="{Binding Tier}" Classes="cardHeading" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
               <SelectableTextBlock Text="EXPIRY" Classes="microLabel" />
               <SelectableTextBlock Text="{Binding ExpiryLabel}" Classes="cardHeading" TextWrapping="Wrap" />
             </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
+            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4">
+              <SelectableTextBlock Text="DAYS REMAINING" Classes="microLabel" />
+              <SelectableTextBlock Text="{Binding DaysRemaining}" Classes="cardHeading" />
+            </StackPanel>
+            <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
               <SelectableTextBlock Text="THIS DEVICE FINGERPRINT" Classes="microLabel" />
               <SelectableTextBlock Text="{Binding DeviceFingerprint}" Classes="mono body" TextWrapping="Wrap" />
             </StackPanel>
-            <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
+            <StackPanel Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
               <SelectableTextBlock Text="LICENCE-BOUND FINGERPRINT" Classes="microLabel" />
               <SelectableTextBlock Text="{Binding BoundFingerprint}" Classes="mono body" TextWrapping="Wrap" />
             </StackPanel>

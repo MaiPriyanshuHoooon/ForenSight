@@ -137,6 +137,29 @@ public static class LicenseService
     /// rather than a second hardcoded list that could drift out of step with it.</summary>
     public static IReadOnlyCollection<string> KnownTiers => DevProvisioning.IssuableTiers;
 
+    /// <summary>The tier in plain words; retired FULL / STANDARD read as the tier they alias.</summary>
+    public static string TierLabel(string? tier) => tier?.ToUpperInvariant() switch
+    {
+        null or "" => "—",
+        "LIVE" or "STANDARD" => "LIVE (Live Triage mode)",
+        "LAB" or "FULL" => "LAB (Live Triage and Lab modes both available)",
+        var other => other,
+    };
+
+    /// <summary>Whole days left before expiry, counted up so the last partial day still reads as 1.</summary>
+    public static string DaysRemainingLabel(DateTimeOffset? expiryUtc, DateTimeOffset now)
+    {
+        if (expiryUtc is null)
+            return "—";
+        var days = (int)Math.Ceiling((expiryUtc.Value - now).TotalDays);
+        return days switch
+        {
+            > 1 => $"{days} days",
+            1 => "1 day",
+            _ => "Expired",
+        };
+    }
+
     /// <summary>L1: identify the medium the running binary sits on — the one a licence would bind to.
     /// Read-only device query; writes nothing.</summary>
     public static async Task<MediumIdentity> ReadMediumAsync(FootprintLog footprint, CancellationToken ct)

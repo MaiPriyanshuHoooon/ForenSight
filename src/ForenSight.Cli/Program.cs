@@ -822,8 +822,9 @@ licenseStatusCommand.SetAction(async (parseResult, ct) =>
     if (!d.IsValid)
         Console.WriteLine($"  reason                : {d.FailureReason}");
     Console.WriteLine($"  licensee              : {d.Licensee ?? "—"}");
-    Console.WriteLine($"  feature tier          : {d.Tier ?? "—"}");
+    Console.WriteLine($"  feature tier          : {LicenseService.TierLabel(d.Tier)}");
     Console.WriteLine($"  issued / expires      : {d.IssueUtc:u}  /  {d.ExpiryUtc:u}");
+    Console.WriteLine($"  days remaining        : {LicenseService.DaysRemainingLabel(d.ExpiryUtc, DateTimeOffset.UtcNow)}");
     Console.WriteLine($"  bound fingerprint     : {d.BoundFingerprint ?? "—"}");
     Console.WriteLine($"  clock rollback        : {(d.ClockRollbackSuspected ? "SUSPECTED" : "no")}");
     if (d.IsValid)

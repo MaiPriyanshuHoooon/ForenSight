@@ -236,6 +236,23 @@ public sealed class LicensingTests
         Assert.Contains("crossplatform.contentextraction", lab.AllowedModuleIds);
     }
 
+    [Theory]
+    [InlineData("LIVE", "LIVE (Live Triage mode)")]
+    [InlineData("STANDARD", "LIVE (Live Triage mode)")]
+    [InlineData("LAB", "LAB (Live Triage and Lab modes both available)")]
+    [InlineData("FULL", "LAB (Live Triage and Lab modes both available)")]
+    public void Tier_label_names_the_modes_a_tier_opens(string tier, string label) =>
+        Assert.Equal(label, LicenseService.TierLabel(tier));
+
+    [Fact]
+    public void Days_remaining_counts_a_partial_day_and_says_expired_after()
+    {
+        var now = new DateTimeOffset(2026, 9, 27, 12, 0, 0, TimeSpan.Zero);
+        Assert.Equal("30 days", LicenseService.DaysRemainingLabel(now.AddDays(29.5), now));
+        Assert.Equal("1 day", LicenseService.DaysRemainingLabel(now.AddHours(3), now));
+        Assert.Equal("Expired", LicenseService.DaysRemainingLabel(now.AddHours(-1), now));
+    }
+
     [Fact]
     public async Task Licences_issued_as_FULL_or_STANDARD_keep_their_modules()
     {

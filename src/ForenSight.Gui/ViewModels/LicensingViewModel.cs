@@ -30,6 +30,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
     [ObservableProperty] private bool _isActive;
     [ObservableProperty] private string _statusLabel = "Checking licence…";
     [ObservableProperty] private string _tier = "—";
+    [ObservableProperty] private string _daysRemaining = "—";
     [ObservableProperty] private string _expiryLabel = "—";
     [ObservableProperty] private string _deviceFingerprint = "reading device serial…";
     [ObservableProperty] private string _boundFingerprint = "—";
@@ -144,7 +145,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
     {
         var licensePath = _session.EffectiveLicensePath;
         var footprint = new FootprintLog();
-        string statusLabel, tier = "—", expiry = "—", deviceFp, boundFp = "—";
+        string statusLabel, tier = "—", expiry = "—", daysLeft = "—", deviceFp, boundFp = "—";
         bool isActive = false;
         LicenseService.MediumIdentity? medium = null;
 
@@ -172,8 +173,9 @@ public sealed partial class LicensingViewModel : ViewModelBase
                 statusLabel = d.IsValid
                     ? "Licensed" + (d.ClockRollbackSuspected ? " (clock rollback suspected)" : "")
                     : $"Refused — {d.Status}: {d.FailureReason}";
-                tier = d.Tier ?? "—";
+                tier = LicenseService.TierLabel(d.Tier);
                 expiry = d.ExpiryUtc?.ToString("u") ?? "—";
+                daysLeft = LicenseService.DaysRemainingLabel(d.ExpiryUtc, DateTimeOffset.UtcNow);
                 boundFp = d.BoundFingerprint ?? "—";
             }
         }
@@ -191,6 +193,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
             StatusLabel = statusLabel;
             Tier = tier;
             ExpiryLabel = expiry;
+            DaysRemaining = daysLeft;
             DeviceFingerprint = deviceFp;
             BoundFingerprint = boundFp;
 
