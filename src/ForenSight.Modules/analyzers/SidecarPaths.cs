@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using ForenSight.Core;
 
 namespace ForenSight.Modules.Analyzers;
@@ -63,16 +62,8 @@ internal static class SidecarPaths
     /// </summary>
     public static void DisclosureLoad(AnalysisContext context, string moduleId, string kind, string path, int entryCount)
     {
-        string hash;
-        try
-        {
-            using var stream = File.OpenRead(path);
-            hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            hash = $"(unreadable: {ex.GetType().Name})";
-        }
+        // Once per scan, shared across analyzers and usually finished before analysis begins.
+        var hash = context.SidecarDigests?.Get(path).GetAwaiter().GetResult() ?? SidecarDigests.Compute(path);
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"Keyword/Hash: loaded {kind} '{Path.GetFileName(path)}' — sha256={hash}, {entryCount} entr{(entryCount == 1 ? "y" : "ies")}.");

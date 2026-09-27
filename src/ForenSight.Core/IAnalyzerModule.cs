@@ -31,6 +31,10 @@ public sealed class AnalysisContext
     /// sidecar model); overridable so tests can point at a synthetic fixture tree without an env
     /// var dance.</summary>
     public string SidecarBaseDirectory { get; init; } = AppContext.BaseDirectory;
+
+    /// <summary>This scan's shared sidecar digests (started at scan start). Null outside a scan run —
+    /// callers then hash on demand.</summary>
+    public SidecarDigests? SidecarDigests { get; init; }
 }
 
 /// <summary>

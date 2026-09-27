@@ -242,6 +242,8 @@ public static class ScanRunner
         // analyzer's list/hashset/rule loading must read the SAME tool-media tree, or a hashset
         // could gate hashing in one place and be invisible in the other.
         var sidecar = SidecarBase.Resolve(sidecarBaseDirectory);
+        // Hash the sidecar's reference sets now, on the tool drive, while collection reads the target.
+        var sidecarDigests = SidecarDigests.StartFor(sidecar);
         if (sidecarBaseDirectory is null && !string.Equals(sidecar, AppContext.BaseDirectory, StringComparison.Ordinal))
             footprint.Record(FootprintKind.Other, "scan",
                 $"Sidecar base directory = '{sidecar}'. No reference-data folders sat beside the program " +
@@ -499,6 +501,7 @@ public static class ScanRunner
                     Progress = progress,
                     Footprint = footprint,
                     SidecarBaseDirectory = sidecar,
+                    SidecarDigests = sidecarDigests,
                 };
                 foreach (var analyzer in analyzers)
                 {
