@@ -123,6 +123,25 @@ public static class SystemPathExclusions
     /// the same parent thousands of times and each test is two File.Exists calls.</summary>
     private static readonly Dictionary<string, bool> OutputDirCache = new(StringComparer.Ordinal);
 
+    /// <summary>True when <paramref name="path"/> is THIS run's --output folder or lies below it — a sibling
+    /// module may be writing a RAM image, carved/ files or a snapshot mount there concurrently.</summary>
+    public static bool IsInsideOutputDirectory(string path, string? outputDirectory)
+    {
+        if (string.IsNullOrEmpty(outputDirectory))
+            return false;
+        try
+        {
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outputDirectory));
+            return full.Equals(root, StringComparison.OrdinalIgnoreCase)
+                || full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>True when <paramref name="path"/> sits inside a directory this tool previously wrote
     /// a report into. Walks the ancestor chain, because the carved files sit a level or two below
     /// the folder carrying the markers.</summary>

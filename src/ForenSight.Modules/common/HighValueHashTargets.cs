@@ -69,7 +69,8 @@ internal static class HighValueHashTargets
 
                     // Never hash what this scan itself just wrote — the report folder is our output,
                     // not the target's evidence.
-                    if (wide && SystemPathExclusions.IsOwnReportOutput(file))
+                    if (SystemPathExclusions.IsInsideOutputDirectory(file, context.OutputDirectory)
+                        || (wide && SystemPathExclusions.IsOwnReportOutput(file)))
                         continue;
 
                     // Size comes from the directory entry, so a candidate that the MAG24 prefilter

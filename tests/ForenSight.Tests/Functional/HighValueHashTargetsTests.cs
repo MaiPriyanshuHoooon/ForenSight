@@ -20,7 +20,7 @@ public sealed class HighValueHashTargetsTests
         var context = new CollectionContext
         {
             TargetPath = home.Path,
-            OutputDirectory = home.Path,
+            OutputDirectory = Path.Combine(Path.GetTempPath(), "forensight-hv-no-output"),
             Progress = new ProgressBroadcaster(),
             Footprint = footprint,
             SidecarBaseDirectory = home.Path,

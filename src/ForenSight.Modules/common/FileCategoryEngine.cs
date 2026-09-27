@@ -254,6 +254,10 @@ internal static class FileCategoryEngine
                 if (ct.IsCancellationRequested)
                     break;
 
+                // Never walk this run's own --output: a sibling module may be growing a file there right now.
+                if (SystemPathExclusions.IsInsideOutputDirectory(entry, context.OutputDirectory))
+                    continue;
+
                 if (matchCount >= MaxMatchesPerWalkTarget)
                 {
                     context.Footprint.Record(FootprintKind.Other, moduleId,
