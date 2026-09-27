@@ -64,6 +64,72 @@ public sealed class ProcessRunnerArgvTests
         Assert.Equal(FootprintKind.CliChild, entry.Kind);
     }
 
+    [Fact]
+    public async Task Caller_cancellation_kills_the_child_and_records_a_kill_footprint_line()
+    {
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux())
+            return; // gated like the argv test above; a `sleep 30` child needs a real shell
+
+        var footprint = new FootprintLog();
+        using var cts = new CancellationTokenSource();
+        var runTask = InvokeRunAsync("/bin/sleep", new[] { "30" }, "test.module", "cancel-kill", footprint, cts.Token);
+
+        await Task.Delay(200); // let the child actually start before we cancel it
+        var pid = Assert.Single(footprint.Snapshot().Where(e => e.Detail.Contains("spawned")));
+        var pidText = System.Text.RegularExpressions.Regex.Match(pid.Detail, @"pid (\d+)").Groups[1].Value;
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await runTask);
+
+        var killEntry = Assert.Single(footprint.Snapshot().Where(e => e.Detail.Contains("forcibly killed")));
+        Assert.Contains($"killed pid {pidText}", killEntry.Detail);
+        Assert.Contains("operator cancel/skip", killEntry.Detail);
+
+        // The process must actually be gone, not merely orphaned — `kill -0` fails once it has exited.
+        await Task.Delay(200);
+        Assert.False(IsProcessAlive(int.Parse(pidText)));
+    }
+
+    [Fact]
+    public async Task Timeout_still_kills_the_child_and_throws_TimeoutException()
+    {
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux())
+            return;
+
+        var footprint = new FootprintLog();
+        await Assert.ThrowsAsync<TimeoutException>(() => InvokeRunAsyncWithTimeout(
+            "/bin/sleep", new[] { "30" }, "test.module", "timeout-kill", footprint, CancellationToken.None, TimeSpan.FromMilliseconds(300)));
+
+        var killEntry = Assert.Single(footprint.Snapshot().Where(e => e.Detail.Contains("forcibly killed")));
+        Assert.Contains("timed out after", killEntry.Detail);
+    }
+
+    private static bool IsProcessAlive(int pid)
+    {
+        try { System.Diagnostics.Process.GetProcessById(pid); return true; }
+        catch (ArgumentException) { return false; }
+    }
+
+    private static async Task<(int ExitCode, string StdOut, string StdErr)> InvokeRunAsyncWithTimeout(
+        string fileName,
+        IReadOnlyList<string> args,
+        string moduleId,
+        string subArtifact,
+        FootprintLog footprint,
+        CancellationToken ct,
+        TimeSpan timeout)
+    {
+        var assembly = typeof(OsMetricsModule).Assembly;
+        var type = assembly.GetType("ForenSight.Modules.Common.ProcessRunner", throwOnError: true)!;
+        var method = type.GetMethod("RunAsync", BindingFlags.Public | BindingFlags.Static)!;
+
+        dynamic task = method.Invoke(null, new object?[]
+        {
+            fileName, args, moduleId, subArtifact, footprint, ct, timeout, null,
+        })!;
+        return await task;
+    }
+
     private static async Task<(int ExitCode, string StdOut, string StdErr)> InvokeRunAsync(
         string fileName,
         IReadOnlyList<string> args,
