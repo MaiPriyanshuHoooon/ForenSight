@@ -53,6 +53,9 @@ internal sealed class LicenseGate : ILicenseGate
 {
     private const string HighWaterMarkFile = ".forensight-hwm";
 
+    // Vendor and customer clocks disagree, and a wrong time-zone setting can shift UTC by up to ~14 h.
+    internal static readonly TimeSpan IssueClockSkewAllowance = TimeSpan.FromHours(48);
+
     public LicenseDecision Decision { get; }
 
     // Cached raw inputs for the Q8 per-dispatch re-decryption (NOT a cached entitled set).
@@ -74,7 +77,7 @@ internal sealed class LicenseGate : ILicenseGate
         var reason = $"Licence file '{licensePath}' exists but could not be read ({ex.GetType().Name}: {ex.Message}). " +
                      "The licence itself was not checked.";
         if (OperatingSystem.IsMacOS() && ex is UnauthorizedAccessException)
-            reason += " macOS privacy protection blocked access to this drive. Use Browse… to pick the licence " +
+            reason += " macOS privacy protection blocked access to this drive. Use Import licence… to pick the licence " +
                       "(choosing it grants access), or allow it in System Settings → Privacy & Security → Files & " +
                       "Folders → ForenSight → Removable Volumes. If that switch is already on, an earlier ForenSight " +
                       "build holds the permission: run 'tccutil reset SystemPolicyRemovableVolumes dev.forensight.gui' " +
@@ -165,6 +168,13 @@ internal sealed class LicenseGate : ILicenseGate
 
         // (5) Soft-expiry (Q4) → hard fail under strict Q7.
         var now = DateTimeOffset.UtcNow;
+
+        // (5a) A clock before the signing moment cannot be honest: the only rollback this offline scheme
+        // can PROVE without stored state, so it is refused, not just flagged (operator decision 2026-09-27).
+        if (now < payload.IssueUtc - IssueClockSkewAllowance)
+            return Fatal(LicenseStatus.ClockBeforeIssue,
+                $"The system clock ({now:u}) is earlier than the moment this licence was issued ({payload.IssueUtc:u}). " +
+                "Set this computer's date and time correctly and try again.", disclosures, payload, fingerprintBytes, rollback);
         if (now > payload.ExpiryUtc)
             return Fatal(LicenseStatus.Expired,
                 $"Licence expired {payload.ExpiryUtc:u} (now {now:u}). Annual lab renewal issues a freshly-signed " +
@@ -180,7 +190,7 @@ internal sealed class LicenseGate : ILicenseGate
 
         disclosures.Add(
             "Residual threat, stated honestly: a LICENSED attacker can memory-dump their own valid install; clock " +
-            "rollback is detected, not prevented; a serial spoofed with a known-legit value remains possible. This " +
+            "rollback to before the issue date is refused, but rollback within the licence term is only detected, not prevented — and not even detected if .forensight-hwm is deleted; a serial spoofed with a known-legit value remains possible. This " +
             "scheme stops casual copying, licence reuse across devices, and running a swapped acquirer — not a " +
             "determined reverse-engineer. Never marketed as tamper-proof.");
 

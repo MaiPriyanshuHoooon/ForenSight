@@ -140,7 +140,7 @@ internal static class DevProvisioning
     /// content key under the KEK derived from this fingerprint + fresh per-licence key material).</summary>
     public static string IssueLicense(
         Bundle bundle, string tier, bool leVerified, string licensee, int validityDays,
-        string fingerprint, byte[] fingerprintBytes)
+        string fingerprint, byte[] fingerprintBytes, DateTimeOffset? issuedAt = null)
     {
         var seed = Convert.FromBase64String(bundle.SeedB64);
         var contentKey = Convert.FromBase64String(bundle.ContentKeyB64);
@@ -149,7 +149,7 @@ internal static class DevProvisioning
         var kek = LicenseCrypto.DeriveKek(fingerprintBytes, keyMaterial);
         var wrapped = LicenseCrypto.Seal(kek, contentKey);
 
-        var now = DateTimeOffset.UtcNow;
+        var now = issuedAt ?? DateTimeOffset.UtcNow; // tests only; real issuance is always "now"
         var payload = new LicensePayload(
             Licensee: licensee,
             FeatureTier: tier,

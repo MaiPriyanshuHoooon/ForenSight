@@ -32,13 +32,14 @@ public sealed class LicensingTests
     }
 
     private static string IssueLicenseJson(
-        byte[] seed, byte[] contentKey, string fingerprint, string tier = "FULL", bool le = false, int days = 365)
+        byte[] seed, byte[] contentKey, string fingerprint, string tier = "FULL", bool le = false, int days = 365,
+        DateTimeOffset? issuedAt = null)
     {
         var bundle = new DevProvisioning.Bundle(
             Convert.ToBase64String(seed), Convert.ToBase64String(Ed25519Signing.PublicFromSeed(seed)),
             Convert.ToBase64String(contentKey));
         return DevProvisioning.IssueLicense(bundle, tier, le, "unit-test", days,
-            fingerprint, DeviceFingerprint.ComputeBytes(SerialFor(fingerprint)));
+            fingerprint, DeviceFingerprint.ComputeBytes(SerialFor(fingerprint)), issuedAt);
     }
 
     // The KEK binds to the fingerprint BYTES; for our fixed test serial those are ComputeBytes(Serial).
@@ -157,6 +158,26 @@ public sealed class LicensingTests
         var json = IssueLicenseJson(seed, contentKey, Fingerprint, days: -1); // already expired
         var d = await Evaluate(json, anchor, Reads(Serial));
         Assert.Equal(LicenseStatus.Expired, d.Status);
+    }
+
+    [Fact]
+    public async Task A_clock_earlier_than_the_issue_date_refuses_to_run()
+    {
+        var (anchor, seed, contentKey) = NewAnchor();
+        var json = IssueLicenseJson(seed, contentKey, Fingerprint, issuedAt: DateTimeOffset.UtcNow.AddDays(3));
+        var d = await Evaluate(json, anchor, Reads(Serial));
+        Assert.Equal(LicenseStatus.ClockBeforeIssue, d.Status);
+        Assert.False(d.IsValid);
+        Assert.Empty(d.AllowedModuleIds);
+    }
+
+    [Fact]
+    public async Task Ordinary_clock_skew_before_the_issue_date_still_runs()
+    {
+        var (anchor, seed, contentKey) = NewAnchor();
+        var json = IssueLicenseJson(seed, contentKey, Fingerprint, issuedAt: DateTimeOffset.UtcNow.AddHours(14));
+        var d = await Evaluate(json, anchor, Reads(Serial));
+        Assert.Equal(LicenseStatus.Valid, d.Status);
     }
 
     [Fact]

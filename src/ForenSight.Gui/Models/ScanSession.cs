@@ -11,9 +11,15 @@ namespace ForenSight.Gui.Models;
 /// </summary>
 public sealed class ScanSession
 {
-    /// <summary>The canonical licence name beside the tool binary — what the operator manual and
+    /// <summary>Where the licence lives: the ForenSight folder on a drive, or — for an Applications / local
+    /// install with no bundle around it — ~/ForenSight, never the Applications folder itself.</summary>
+    public static readonly string LicenseHome = ToolBundle.Found
+        ? ToolBundle.Root
+        : System.IO.Path.Combine(OperatorPaths.Home, "ForenSight");
+
+    /// <summary>The canonical licence name in <see cref="LicenseHome"/> — what the operator manual and
     /// the Licensing tab's own notice tell people to use.</summary>
-    public static readonly string CanonicalLicensePath = System.IO.Path.Combine(ToolBundle.Root, "license.forensight");
+    public static readonly string CanonicalLicensePath = System.IO.Path.Combine(LicenseHome, "license.forensight");
 
     /// <summary>
     /// The licence file to check when the operator has not browsed to one: the canonical name if it
@@ -37,7 +43,7 @@ public sealed class ScanSession
     {
         get
         {
-            var inBundle = ResolveDefaultLicensePath(ToolBundle.Root);
+            var inBundle = ResolveDefaultLicensePath(LicenseHome);
             if (System.IO.File.Exists(inBundle))
                 return inBundle;
             var besideBinary = ResolveDefaultLicensePath(AppContext.BaseDirectory);

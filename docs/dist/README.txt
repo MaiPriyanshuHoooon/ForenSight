@@ -1,5 +1,5 @@
 ===============================================================================
- ForenSight 0.9.3 — Digital Forensics On-Site Triage Tool
+ ForenSight 0.9.4 — Digital Forensics On-Site Triage Tool
 ===============================================================================
 
  Read-only. Offline-first. Nothing on this drive ever contacts the internet

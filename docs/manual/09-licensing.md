@@ -156,8 +156,9 @@ triage license resign-acquirers --provisioning ./dev-provisioning.json
 Reproduced from the licence status output, because a security claim that is not qualified is a
 security claim that will be over-read:
 
-> A **licensed** attacker can memory-dump their own valid install. Clock rollback is **detected, not
-> prevented**. A serial spoofed with a known-legitimate value remains possible. This scheme stops
+> A **licensed** attacker can memory-dump their own valid install. A clock set earlier than the
+> licence's issue date (beyond 48 h of skew) is **refused**; a rollback within the licence term is only
+> **detected, not prevented** — and not detected at all if `.forensight-hwm` is deleted. A serial spoofed with a known-legitimate value remains possible. This scheme stops
 > casual copying, licence reuse across devices, and running a swapped acquirer — **not a determined
 > reverse-engineer. It is never marketed as tamper-proof.**
 
@@ -169,6 +170,8 @@ security claim that will be over-read:
 |---|---|---|
 | `Licence status: Invalid (fingerprint mismatch)` | Binary moved to a different medium | Re-issue for the new medium |
 | `Licence status: Invalid (expired)` | Past expiry | Re-issue |
+| `Licence status: Invalid (ClockBeforeIssue)` | Clock is more than 48 h earlier than the licence's issue date | Set the correct date and time |
+| `Licence status: Invalid (Unreadable)` | The OS refused to read the file (macOS: Removable Volumes permission) | Import the licence again, or allow ForenSight in Privacy & Security |
 | `clock rollback: YES` | System clock moved backwards since last run | Correct the clock; rollback is detected, not prevented |
 | Module missing from `list-modules` | Not entitled, or unsupported on this host | Check `entitled modules` and the module's supported-OS set |
 | `scan failed: Licence gate rejected the run` | Invalid licence | `license status` names the exact failure reason |

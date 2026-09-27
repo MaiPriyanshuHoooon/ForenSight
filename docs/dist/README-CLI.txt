@@ -1,5 +1,5 @@
 ===============================================================================
- ForenSight 0.9.3 — Command-Line Reference
+ ForenSight 0.9.4 — Command-Line Reference
 ===============================================================================
 
  The window and the command line are two front ends over the same engine.
@@ -95,6 +95,10 @@
        SerialMismatch     This licence belongs to a different drive.
        InvalidSignature   The licence was not issued for this build.
        Expired            Past its expiry date. Ask for a renewal.
+       ClockBeforeIssue   This computer's clock is set before the licence was
+                          issued. Correct the date and time.
+       Unreadable         The system would not let ForenSight read the file
+                          (on macOS: allow it under Privacy & Security).
 
  3.3 ISSUE A LICENCE (vendor only, on the offline signing station)
 

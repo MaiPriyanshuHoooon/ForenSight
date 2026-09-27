@@ -39,6 +39,10 @@ public enum LicenseStatus
     /// <summary>Licence file exists but the OS refused to read it (permissions, macOS privacy consent) —
     /// says nothing about the licence itself, so it must never be reported as <see cref="Malformed"/>.</summary>
     Unreadable,
+
+    /// <summary>The system clock reads earlier than the moment the licence was signed (beyond a skew
+    /// allowance) — a certain clock rollback, so it refuses rather than merely flagging.</summary>
+    ClockBeforeIssue,
 }
 
 /// <summary>What the Module Registry consults to decide which modules are enabled (Q6, LOCKED).

@@ -11,7 +11,7 @@
        tagged release, so the shipped binary carries the tag rather than whatever is committed. -->
 
   <PropertyGroup>
-    <Version>0.9.3</Version>
+    <Version>0.9.4</Version>
     <Product>ForenSight</Product>
     <Company>ForenSight</Company>
     <Authors>ForenSight</Authors>

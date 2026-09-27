@@ -36,8 +36,8 @@ public sealed partial class LicensingViewModel : ViewModelBase
     [ObservableProperty] private bool _leVerified;
     [ObservableProperty] private string _licensePath;
     [ObservableProperty] private string _gateNotice =
-        "Your licence is tied to the USB drive this tool runs from. Keep the file named 'license.forensight' " +
-        "next to the program, or browse to it from anywhere on this computer. It is checked entirely locally — " +
+        "Your licence is tied to the drive this tool runs from. Use Import licence… to pick the file from this " +
+        "computer or a USB drive; ForenSight keeps its own copy as 'license.forensight'. It is checked entirely locally — " +
         "no internet connection is needed at any point.";
 
     // ---- Generate a request (ship plan §2.2 L1) ----------------------------------------------
@@ -64,23 +64,26 @@ public sealed partial class LicensingViewModel : ViewModelBase
 
     public void SetLicensePath(string path) => _session.SetLicensePath(path);
 
-    // Copies a picked licence into the ForenSight folder (docs/manual/09-licensing.md §9.6), then points
-    // the session at it so status re-reads automatically. Distinct from the plain Browse… affordance
-    // elsewhere, which only inspects a file in place.
+    // Copies a picked licence (from this computer or any drive) into the licence home (docs/manual/
+    // 09-licensing.md §9.6), then points the session at it so status re-reads automatically.
     public async Task ImportLicenseAsync(string sourcePath)
     {
         var dest = ScanSession.CanonicalLicensePath;
         try
         {
             if (!string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(dest), StringComparison.Ordinal))
-                await Task.Run(() => File.Copy(sourcePath, dest, overwrite: true));
+                await Task.Run(() =>
+                {
+                    Directory.CreateDirectory(ScanSession.LicenseHome);
+                    File.Copy(sourcePath, dest, overwrite: true);
+                });
             ImportStatusMessage = $"Licence installed at {dest}.";
             SetLicensePath(dest);
         }
         catch (Exception ex)
         {
             // Copy failed (read-only media, permissions) — still show status from where it sits.
-            ImportStatusMessage = $"Could not copy licence into {ToolBundle.Root} ({ex.Message}); showing status from {sourcePath} instead.";
+            ImportStatusMessage = $"Could not copy licence into {ScanSession.LicenseHome} ({ex.Message}); showing status from {sourcePath} instead.";
             SetLicensePath(sourcePath);
         }
     }
@@ -158,9 +161,9 @@ public sealed partial class LicensingViewModel : ViewModelBase
                 // Name the directory and the accepted names. "No licence file found" on its own sent
                 // an operator hunting for a fault in a licence that was valid and present, just not
                 // under the one name this screen used to look for.
-                statusLabel = "Unlicensed — no licence file found in " + ToolBundle.Root +
+                statusLabel = "Unlicensed — no licence file found in " + ScanSession.LicenseHome +
                               " (expected 'license.forensight', or a single '*.lic' there). " +
-                              "Use Browse… to pick one from anywhere on this computer.";
+                              "Use Import licence… to pick it from this computer or a USB drive.";
             }
             else
             {

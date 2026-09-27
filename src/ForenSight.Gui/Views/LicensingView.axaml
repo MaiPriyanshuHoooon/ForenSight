@@ -24,10 +24,8 @@
                 <SelectableTextBlock Text="{Binding LicensePath}" Classes="mono body" TextWrapping="Wrap" />
               </Border>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                <Button Classes="ghost" Content="Browse…" Click="OnBrowseLicenseClicked"
-                        ToolTip.Tip="Inspect a licence file's status without installing it." />
                 <Button Classes="cyanAction" Content="Import licence…" Click="OnImportLicenseClicked"
-                        ToolTip.Tip="Copy a vendor-issued licence beside the program and re-check status." />
+                        ToolTip.Tip="Pick a vendor-issued licence from this computer or a USB drive; ForenSight copies it into its folder and re-checks status." />
               </StackPanel>
             </Grid>
             <SelectableTextBlock Text="{Binding ImportStatusMessage}" Classes="caption" TextWrapping="Wrap"

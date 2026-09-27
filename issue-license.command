@@ -7,28 +7,32 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 PROV="$ROOT/production-anchors/production-provisioning.json"
 LEDGER="$ROOT/production-anchors/issuance-ledger.csv"
 
-# AppleScript helpers; answers pass as argv so a customer name can never be read as script.
+# AppleScript helpers; 'activate' brings each dialog forward so the text field has the caret; answers pass as argv so a customer name can never be read as script.
 ask() { osascript - "$@" <<'OSA'
 on run argv
+  activate
   return text returned of (display dialog (item 1 of argv) default answer (item 2 of argv) with title "ForenSight licence")
 end run
 OSA
 }
 pick() { osascript - "$@" <<'OSA'
 on run argv
+  activate
   return POSIX path of (choose file with prompt (item 1 of argv) of type {"json", "public.json"})
 end run
 OSA
 }
-choose() { osascript -e 'return item 1 of (choose from list {"FULL","STANDARD","BASIC"} with title "ForenSight licence" with prompt "Feature tier:" default items {"FULL"})'; }
+choose() { osascript -e 'activate' -e 'return item 1 of (choose from list {"FULL","STANDARD","BASIC"} with title "ForenSight licence" with prompt "Feature tier:" default items {"FULL"})'; }
 yesno() { osascript - "$@" <<'OSA'
 on run argv
+  activate
   return button returned of (display dialog (item 1 of argv) buttons {"No", "Yes"} default button "No" with title "ForenSight licence")
 end run
 OSA
 }
 save() { osascript - "$@" <<'OSA'
 on run argv
+  activate
   return POSIX path of (choose file name with prompt "Save the signed licence as:" default name "license.forensight" default location (POSIX file (item 1 of argv)))
 end run
 OSA
