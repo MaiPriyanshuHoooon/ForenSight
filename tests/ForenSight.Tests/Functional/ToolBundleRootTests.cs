@@ -106,6 +106,68 @@ public sealed class ToolBundleRootTests : IDisposable
         Assert.Equal(gone, ToolBundle.ResolveRoot(gone));
     }
 
+    /// <summary>The operator's real stick, as found: an old build had copied the licence INTO the app
+    /// bundle, and a single-tier search took that nearer match for the root.</summary>
+    [Fact]
+    public void A_stray_licence_inside_the_app_does_not_make_the_app_the_root()
+    {
+        var binary = Make("osx-arm64", "ForenSight.app", "Contents", "MacOS");
+        File.WriteAllText(Path.Combine(binary, "license.forensight"), "{}");
+        File.WriteAllText(Path.Combine(_root, "license.forensight"), "{}");
+        Make("win-x64"); Make("cases"); Make("sidecar");
+
+        Assert.Equal((_root, true), ToolBundle.Resolve(binary));
+    }
+
+    /// <summary>A stray licence in an OS folder is a weak signal; the folder holding the OS folders wins.</summary>
+    [Fact]
+    public void A_stray_licence_in_an_os_folder_does_not_outrank_the_bundle()
+    {
+        var binary = Make("linux-x64", "cli");
+        File.WriteAllText(Path.Combine(_root, "linux-x64", "license.forensight"), "{}");
+        Make("win-x64");
+
+        Assert.Equal(_root, ToolBundle.ResolveRoot(binary));
+    }
+
+    /// <summary>An Applications install has no bundle around it. The fallback is beside the .app, never
+    /// inside it: a file written into a .app breaks its signature and macOS then calls it damaged.</summary>
+    [Fact]
+    public void An_app_with_no_bundle_falls_back_beside_the_app_never_inside_it()
+    {
+        var applications = Make("Applications");
+        var binary = Make("Applications", "ForenSight.app", "Contents", "MacOS");
+
+        Assert.Equal((applications, false), ToolBundle.Resolve(binary));
+    }
+
+    /// <summary>"cases" is a generic name a home folder may well have. The shipped activation README is
+    /// more specific, so a package unpacked under that home still resolves to itself.</summary>
+    [Fact]
+    public void A_home_folder_with_its_own_cases_does_not_capture_a_package_inside_it()
+    {
+        Make("cases"); // the "home" has an unrelated cases folder
+        var package = Make("Downloads", "ForenSight-0.9.2-osx-arm64");
+        File.WriteAllText(Path.Combine(package, "README-LICENSE-ACTIVATION.txt"), "x");
+        var binary = Make("Downloads", "ForenSight-0.9.2-osx-arm64", "cli");
+
+        Assert.Equal(package, ToolBundle.ResolveRoot(binary));
+    }
+
+    /// <summary>Real-host check against an actual stick (CLAUDE.md real-host gate). Opt-in: set
+    /// FORENSIGHT_TEST_STICK to the stick's ForenSight folder.</summary>
+    [Fact]
+    [Trait("RequiresRealHost", "true")]
+    public void A_real_stick_resolves_to_its_forensight_folder()
+    {
+        var stick = Environment.GetEnvironmentVariable("FORENSIGHT_TEST_STICK");
+        if (string.IsNullOrEmpty(stick))
+            return;
+        var binary = Path.Combine(stick, "osx-arm64", "ForenSight.app", "Contents", "MacOS");
+
+        Assert.Equal((Path.GetFullPath(stick).TrimEnd('/'), true), ToolBundle.Resolve(binary));
+    }
+
     /// <summary>cases/ is the shipped destination; without it the exhibit still lands on the tool
     /// medium, never on the machine under investigation.</summary>
     [Fact]
