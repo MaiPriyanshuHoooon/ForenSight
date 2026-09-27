@@ -40,6 +40,22 @@ public sealed class LiveScanRunningNowTests
         }
     }
 
+    /// <summary>Starts and finishes at once — usually between two poll ticks, so the GUI never sees it running.</summary>
+    private sealed class Instant : ICollectorModule
+    {
+        public required string Id { get; init; }
+        public string DisplayName => Id;
+        public IReadOnlySet<HostOs> SupportedOs { get; } =
+            new HashSet<HostOs> { HostOs.Windows, HostOs.MacOS, HostOs.Linux };
+        public readonly ManualResetEventSlim Ran = new();
+
+        public Task<IReadOnlyList<Fact>> CollectAsync(CollectionContext context, CancellationToken cancellationToken)
+        {
+            Ran.Set();
+            return Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
+        }
+    }
+
     [Fact]
     public async Task Two_running_rows_and_a_targeted_skip_flips_only_that_one()
     {
@@ -53,9 +69,10 @@ public sealed class LiveScanRunningNowTests
         // per-dispatch entitlement re-check (LicenseGate.ReVerifyEntitled) and never starts at all.
         var a = new Blocking { Id = "crossplatform.osmetrics" };
         var b = new Blocking { Id = "crossplatform.contentextraction" };
+        var c = new Instant { Id = "crossplatform.filecategory" }; // dispatched once A's slot frees
         var session = new ScanSession
         {
-            SelectedModules = new ICollectorModule[] { a, b },
+            SelectedModules = new ICollectorModule[] { a, b, c },
             TargetPath = target,
             OutputDirectory = Path.Combine(scratch.Path, "output"),
             CaseNumber = "2026-CF-0002",
@@ -88,6 +105,12 @@ public sealed class LiveScanRunningNowTests
             Assert.True(rowB.IsRunning);
             Assert.DoesNotContain(vm.RunningNow, r => r.Id == a.Id);
             Assert.Contains(vm.RunningNow, r => r.Id == b.Id);
+
+            // A module that ran and ended between ticks must still flip to Complete while the scan goes on.
+            Assert.True(c.Ran.Wait(TimeSpan.FromSeconds(30)), "module C never ran");
+            var rowC = vm.ModuleChecklist.Single(m => m.Id == c.Id);
+            PumpUntil(vm, () => rowC.IsComplete, "a module that finished between ticks stayed Pending");
+            Assert.True(rowB.IsRunning);
         }
         finally
         {

@@ -8,7 +8,7 @@ namespace ForenSight.Modules.Common;
 /// <summary>
 /// Is the disk behind the scan target a spinning HDD? Feeds <see cref="ScanRunner"/>'s parallel-module
 /// cap (<see cref="RotationalMediaProbe"/>): overlapping modules on an HDD turns sequential reads into
-/// seeks. Read-only, offline, runtime-OS-gated and never throws — every failure is "undetectable".
+/// seeks. Read-only, offline, runtime-OS-gated; a failure throws and ScanRunner records it as "undetectable".
 ///   Linux:   /proc/self/mountinfo → /sys/dev/block/MAJ:MIN (partition → parent disk) → queue/rotational.
 ///   Windows: IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS on \\.\C: → IOCTL_STORAGE_QUERY_PROPERTY
 ///            (StorageDeviceSeekPenaltyProperty) on \\.\PhysicalDriveN. Handles opened with no read access.
@@ -16,34 +16,24 @@ namespace ForenSight.Modules.Common;
 /// </summary>
 public static partial class StorageMediaProbe
 {
+    // Exceptions are turned into "undetectable" by ScanRunner.ResolveParallelCapAsync, the one catch site.
     public static async Task<(bool? Rotational, string Detail)> ProbeAsync(
         string target, FootprintLog footprint, CancellationToken cancellationToken)
     {
-        try
-        {
-            if (OperatingSystem.IsLinux())
-                return ProbeLinux(Path.GetFullPath(target));
-            if (OperatingSystem.IsWindows())
-                return ProbeWindows(Path.GetFullPath(target));
-            if (OperatingSystem.IsMacOS())
-                return await ProbeMacAsync(Path.GetFullPath(target), footprint, cancellationToken);
-            return (null, "no media-type probe exists for this operating system");
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            return (null, $"{ex.GetType().Name}: {ex.Message}");
-        }
+        if (OperatingSystem.IsLinux())
+            return ProbeLinux(Path.GetFullPath(target));
+        if (OperatingSystem.IsWindows())
+            return ProbeWindows(Path.GetFullPath(target));
+        if (OperatingSystem.IsMacOS())
+            return await ProbeMacAsync(Path.GetFullPath(target), footprint, cancellationToken);
+        return (null, "no media-type probe exists for this operating system");
     }
 
     // ---- Linux ----------------------------------------------------------------------------------
 
     private static (bool?, string) ProbeLinux(string target)
     {
-        // Longest mount point that contains the target wins.
+        // Longest mount point containing the target wins; on stacked mounts the LAST (visible) one wins.
         string? majMin = null, source = null, mountPoint = null;
         foreach (var line in File.ReadLines("/proc/self/mountinfo"))
         {
@@ -55,7 +45,7 @@ public static partial class StorageMediaProbe
             if (left.Length < 5 || right.Length < 2)
                 continue;
             var mp = UnescapeMountinfo(left[4]);
-            if (!IsUnderMount(target, mp) || (mountPoint is not null && mp.Length <= mountPoint.Length))
+            if (!IsUnderMount(target, mp) || (mountPoint is not null && mp.Length < mountPoint.Length))
                 continue;
             (mountPoint, majMin, source) = (mp, left[2], right[1]);
         }

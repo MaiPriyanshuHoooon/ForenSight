@@ -176,11 +176,17 @@ public static class ScanSettings
         };
 
         if (context.ParallelModules is { } parallel)
+        {
+            // Claim a RAM capture ran first only when a physical one was actually requested on a capable host.
+            var ram = context.CaptureRamOptIn && os != HostOs.MacOS && context.ModuleIdsInRun.Contains("crossplatform.ramacquisition")
+                ? "the physical RAM capture ran first and alone"
+                : "any physical RAM capture would have run first and alone (none was taken in this run)";
             settings.Add(parallel.Cap > 1
                 ? On("Parallel module collection",
-                    $"Up to {parallel.Cap} collector modules ran at the same time — cap {parallel.Reason}. Whole-volume walks never overlapped each other, bulk writers to the output folder never overlapped each other, and a physical RAM capture ran first and alone. What each module collects does not depend on this; the per-module start and finish times in the footprint log record exactly which modules overlapped.")
+                    $"Up to {parallel.Cap} collector modules ran at the same time — cap {parallel.Reason}. Whole-volume walks never overlapped each other, bulk writers to the output folder never overlapped each other, and {ram}. What each module collects does not depend on this; the per-module start and finish times in the footprint log record exactly which modules overlapped.")
                 : Off("Parallel module collection",
-                    $"Collector modules ran one at a time, in registry order after any physical RAM capture (which always runs first) — cap {parallel.Reason}."));
+                    $"Collector modules ran one at a time, in registry order — cap {parallel.Reason}; {ram}."));
+        }
 
         return settings;
     }

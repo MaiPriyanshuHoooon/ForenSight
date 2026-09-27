@@ -43,29 +43,35 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         // so all are called unconditionally — same routing pattern as OsMetricsModule. On any one host
         // only its OS's raw tier does work; the others return empty + a one-line "wrong OS" disclosure.
         var facts = new List<Fact>();
-        int outOfScope = 0, unknownLocation = 0, hiddenUnknownLocation = 0;
+        int outOfScope = 0, unknownLocation = 0;
+        var hiddenByTier = new List<(string Tier, int Count)>(); // --hide-unknown-deleted, per recovery tier
 
         // --deleted-scope: drop, before anything is published, a file whose recorded original location lay
         // outside the chosen folders. No recorded location = cannot be shown to be outside, so it is kept
         // here — --hide-unknown-deleted (below) is the separate, operator-chosen way to drop it instead.
-        List<Fact> Scoped(IEnumerable<Fact> recovered)
+        List<Fact> Scoped(string tier, IEnumerable<Fact> recovered)
         {
             var kept = new List<Fact>();
+            var hidden = 0;
             foreach (var f in recovered)
             {
+                bool? scope = null;
                 if (context.DeletedScopeRoots.Count > 0)
                 {
-                    var scope = InDeletedScope(f, context.DeletedScopeRoots);
+                    scope = InDeletedScope(f, context.DeletedScopeRoots);
                     if (scope == false) { outOfScope++; continue; }
-                    if (scope == null) unknownLocation++;
                 }
                 if (context.HideUnknownLocationDeleted && !HasRecordedLocation(f))
                 {
-                    hiddenUnknownLocation++;
+                    hidden++;
                     continue;
                 }
+                // Counted only for rows actually kept, so the scope disclosure never counts a hidden row.
+                if (context.DeletedScopeRoots.Count > 0 && scope == null) unknownLocation++;
                 kept.Add(f);
             }
+            if (context.HideUnknownLocationDeleted)
+                hiddenByTier.Add((tier, hidden));
             return kept;
         }
 
@@ -80,7 +86,7 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
             context.Progress.SetActivity(tier);
             try
             {
-                var recovered = Scoped(collect());
+                var recovered = Scoped(tier, collect());
                 facts.AddRange(recovered);
                 if (recovered.Count > 0)
                 {
@@ -108,7 +114,7 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         try
         {
             context.Progress.SetActivity("APFS snapshots");
-            var apfs = Scoped(await MacDeletedCollector.CollectAsync(Id, context, cancellationToken));
+            var apfs = Scoped("APFS snapshots", await MacDeletedCollector.CollectAsync(Id, context, cancellationToken));
             facts.AddRange(apfs);
             if (apfs.Count > 0)
             {
@@ -133,8 +139,10 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
 
         if (context.HideUnknownLocationDeleted)
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"{hiddenUnknownLocation} deleted record(s) whose original folder could not be resolved were hidden " +
-                "at the operator's request (--hide-unknown-deleted).");
+                $"{hiddenByTier.Sum(t => t.Count)} deleted record(s) whose original folder could not be resolved were hidden " +
+                "at the operator's request (--hide-unknown-deleted), per recovery tier: " +
+                string.Join(", ", hiddenByTier.Select(t => $"{t.Tier} {t.Count:N0}")) + ". They were recovered and exist " +
+                "in the evidence; only their reporting was suppressed, and a tier that aborted is not listed.");
 
         return facts;
     }

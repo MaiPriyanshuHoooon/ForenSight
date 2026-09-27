@@ -668,7 +668,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
                 () => RecoverFileVaultSnapshots, v => RecoverFileVaultSnapshots = v, onlyOn: HostOs.MacOS),
             new ModuleOptionItem(
                 "Hide deleted files whose original location is unknown", "--hide-unknown-deleted",
-                "Off by default — a real Windows sweep kept 5,619 such rows alongside the folder filter above. Recovery still reads the whole volume; a row hidden here still exists in the evidence.",
+                "Off by default. Recovery still reads the whole volume; a row hidden here still exists in the evidence.",
                 () => HideUnknownLocationDeleted, v => HideUnknownLocationDeleted = v),
         },
         "windows.eventlogs" or "windows.eventlogs.lab" => new[]

@@ -191,12 +191,13 @@ internal static class FileCategoryEngine
         // starts and publishes its facts as it finishes, so the screen advances once per directory
         // group rather than once per module.
         var completedTargets = 0;
+        var ownPaths = OwnRunPaths.For(context);
         await Parallel.ForEachAsync(targets, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Environment.ProcessorCount },
             (target, token) =>
             {
                 context.Progress.SetActivity(
                     $"{EncryptionScan.Sanitize(target.Directory)} ({Interlocked.Increment(ref completedTargets)} of {targets.Count})");
-                var matched = WalkOne(moduleId, target, context, token, residueSink, zipBudget)
+                var matched = WalkOne(moduleId, target, context, token, ownPaths, residueSink, zipBudget)
                     .Select(AsInstalledItem).ToList();
                 if (matched.Count > 0)
                 {
@@ -208,18 +209,20 @@ internal static class FileCategoryEngine
                 return ValueTask.CompletedTask;
             });
 
+        ownPaths.Disclose(context.Footprint, moduleId, "File Categories");
         return facts.ToList();
     }
 
     // ---- one enumeration pass over one resolved directory, matched against every rule that
     // shares its (directory, recursion, entry-kind) shape ------------------------------------
     private static List<Fact> WalkOne(string moduleId, WalkTarget target, CollectionContext context, CancellationToken ct,
-        System.Collections.Concurrent.ConcurrentBag<string>? residueSink = null, ZipScanBudget? zipBudget = null)
+        OwnRunPaths ownPaths, System.Collections.Concurrent.ConcurrentBag<string>? residueSink = null, ZipScanBudget? zipBudget = null)
     {
         var residueCount = 0;
         var residueDropped = 0;
         var results = new List<Fact>();
-        if (!Directory.Exists(target.Directory))
+        // Never walk this run's own --output or scratch dirs: a sibling module may be growing a file there.
+        if (!Directory.Exists(target.Directory) || ownPaths.IsOwn(Path.GetFullPath(target.Directory)))
             return results;
 
         var options = new EnumerationOptions
@@ -235,9 +238,7 @@ internal static class FileCategoryEngine
         IEnumerable<string> entries;
         try
         {
-            entries = target.EntryKind == RuleEntryKind.Directory
-                ? Directory.EnumerateDirectories(target.Directory, "*", options)
-                : Directory.EnumerateFiles(target.Directory, "*", options);
+            entries = ownPaths.Enumerate(target.Directory, target.EntryKind == RuleEntryKind.Directory, options);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
@@ -253,10 +254,6 @@ internal static class FileCategoryEngine
             {
                 if (ct.IsCancellationRequested)
                     break;
-
-                // Never walk this run's own --output: a sibling module may be growing a file there right now.
-                if (SystemPathExclusions.IsInsideOutputDirectory(entry, context.OutputDirectory))
-                    continue;
 
                 if (matchCount >= MaxMatchesPerWalkTarget)
                 {

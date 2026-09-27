@@ -18,7 +18,7 @@ public delegate IReadOnlyList<Fact> NoiseClassifierDelegate(
 /// <summary>
 /// Is the disk backing <c>target</c> rotational (an HDD)? True / false / null = could not tell, with a
 /// one-line reason for the footprint. Lives in Modules (per-OS probes), injected like
-/// <see cref="NoiseClassifierDelegate"/>. Must be read-only and offline, and should not throw.
+/// <see cref="NoiseClassifierDelegate"/>. Must be read-only and offline; a throw is recorded as "undetectable".
 /// </summary>
 public delegate Task<(bool? Rotational, string Detail)> RotationalMediaProbe(
     string target, FootprintLog footprint, CancellationToken cancellationToken);
@@ -631,25 +631,14 @@ public static class ScanRunner
     }
 
     /// <summary>Stable re-sort of the store's completion-ordered facts into registry order (collectors,
-    /// then analyzers). A fact whose id is a sub-id ("x.y.z" of module "x.y") ranks with its module;
-    /// anything unrecognised goes last, relative order kept. Needed at cap 1 too: RAM capture runs first.</summary>
+    /// then analyzers). Exact id match only — a prefix rule would rank "x.lab" with "x" and let completion
+    /// order leak back in; anything unrecognised goes last, relative order kept.</summary>
     internal static IReadOnlyList<Fact> OrderByModule(IReadOnlyList<Fact> facts, IReadOnlyList<string> moduleOrder)
     {
         var rank = new Dictionary<string, int>(StringComparer.Ordinal);
-        int Rank(string id)
-        {
-            if (rank.TryGetValue(id, out var r))
-                return r;
-            r = moduleOrder.Count;
-            for (var i = 0; i < moduleOrder.Count; i++)
-                if (id == moduleOrder[i] || id.StartsWith(moduleOrder[i] + ".", StringComparison.Ordinal))
-                {
-                    r = i;
-                    break;
-                }
-            return rank[id] = r;
-        }
-        return facts.OrderBy(f => Rank(f.ModuleId)).ToList();
+        for (var i = 0; i < moduleOrder.Count; i++)
+            rank.TryAdd(moduleOrder[i], i);
+        return facts.OrderBy(f => rank.TryGetValue(f.ModuleId, out var r) ? r : moduleOrder.Count).ToList();
     }
 
     /// <summary>The collection phase (docs/PLAN-PARALLEL-SCAN.md §3.2). VolatileFirst modules run first and
@@ -688,6 +677,8 @@ public static class ScanRunner
 
         void Start(int index)
         {
+            // A scan-wide cancel never starts another module; the catch below drains the running ones.
+            cancellationToken.ThrowIfCancellationRequested();
             var module = modules[index];
             if (cap > 1)
             {
@@ -706,15 +697,7 @@ public static class ScanRunner
             var done = await Task.WhenAny(running.Keys);
             var index = running[done];
             running.Remove(done);
-            if (done.IsFaulted || done.IsCanceled)
-            {
-                // Only a scan-wide cancel escapes CollectOneAsync. Let every sibling stop touching the target
-                // before rethrowing, so the termination disclosure is the last thing that happens.
-                try { await Task.WhenAll(running.Keys); }
-                catch { /* their own outcome is irrelevant: the run is ending with the first exception */ }
-                await done;
-            }
-            slots[index] = await done;
+            slots[index] = await done; // only a scan-wide cancel escapes CollectOneAsync
             if (cap > 1)
                 footprint.Record(FootprintKind.Other, modules[index].Id,
                     $"Collector '{modules[index].DisplayName}' finished at {DateTimeOffset.UtcNow:O}.");
@@ -722,36 +705,47 @@ public static class ScanRunner
                 SetPhase();
         }
 
-        // Wave 0, at every cap — order of volatility: a physical RAM capture goes first, alone, before
-        // siblings allocate heap, churn the page cache or spawn processes into the image.
-        foreach (var index in pending.Where(i => loads[i].HasFlag(ModuleLoad.VolatileFirst)).ToList())
+        try
         {
-            pending.Remove(index);
-            if (!Entitled(modules[index]))
-                continue;
-            Start(index);
-            await AwaitOneAsync();
-        }
-
-        while (pending.Count > 0 || running.Count > 0)
-        {
-            var held = running.Values.Aggregate(ModuleLoad.None, (acc, i) => acc | (loads[i] & exclusive));
-            for (var p = 0; p < pending.Count && running.Count < Math.Max(1, cap);)
+            // Wave 0, at every cap — order of volatility: a physical RAM capture goes first, alone, before
+            // siblings allocate heap, churn the page cache or spawn processes into the image.
+            foreach (var index in pending.Where(i => loads[i].HasFlag(ModuleLoad.VolatileFirst)).ToList())
             {
-                var index = pending[p];
-                if ((loads[index] & exclusive & held) != 0)
-                {
-                    p++;
-                    continue;
-                }
-                pending.RemoveAt(p);
+                pending.Remove(index);
                 if (!Entitled(modules[index]))
                     continue;
                 Start(index);
-                held |= loads[index] & exclusive;
-            }
-            if (running.Count > 0)
                 await AwaitOneAsync();
+            }
+
+            while (pending.Count > 0 || running.Count > 0)
+            {
+                var held = running.Values.Aggregate(ModuleLoad.None, (acc, i) => acc | (loads[i] & exclusive));
+                for (var p = 0; p < pending.Count && running.Count < Math.Max(1, cap);)
+                {
+                    var index = pending[p];
+                    if ((loads[index] & exclusive & held) != 0)
+                    {
+                        p++;
+                        continue;
+                    }
+                    pending.RemoveAt(p);
+                    if (!Entitled(modules[index]))
+                        continue;
+                    Start(index);
+                    held |= loads[index] & exclusive;
+                }
+                if (running.Count > 0)
+                    await AwaitOneAsync();
+            }
+        }
+        catch
+        {
+            // Every sibling stops touching the target before the exception leaves, so the termination
+            // disclosure is the last thing that happens; their own outcomes are irrelevant now.
+            try { await Task.WhenAll(running.Keys); }
+            catch { /* the run is already ending with the first exception */ }
+            throw;
         }
 
         return slots.Where(r => r is not null).Select(r => r!).ToList();

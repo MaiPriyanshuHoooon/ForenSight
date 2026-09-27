@@ -44,16 +44,18 @@ internal static class HighValueHashTargets
         if (wide)
             RecordWideScopeDisclosure(moduleId, context);
 
+        var ownPaths = OwnRunPaths.For(context);
         foreach (var (root, recursive) in Roots(moduleId, context, removableRoots, wide))
         {
-            if (!Directory.Exists(root))
+            // Never hash what this scan itself writes: --output and our own scratch dirs are pruned whole.
+            if (!Directory.Exists(root) || ownPaths.IsOwn(Path.GetFullPath(root)))
                 continue;
             searched.Add(root);
 
             var before = candidates.Count;
             try
             {
-                foreach (var file in Directory.EnumerateFiles(root, "*", new EnumerationOptions
+                foreach (var file in ownPaths.Enumerate(root, directories: false, new EnumerationOptions
                          {
                              RecurseSubdirectories = recursive,
                              IgnoreInaccessible = true,
@@ -67,10 +69,8 @@ internal static class HighValueHashTargets
                         break;
                     }
 
-                    // Never hash what this scan itself just wrote — the report folder is our output,
-                    // not the target's evidence.
-                    if (SystemPathExclusions.IsInsideOutputDirectory(file, context.OutputDirectory)
-                        || (wide && SystemPathExclusions.IsOwnReportOutput(file)))
+                    // A PREVIOUS run's report folder is not evidence either.
+                    if (wide && SystemPathExclusions.IsOwnReportOutput(file))
                         continue;
 
                     // Size comes from the directory entry, so a candidate that the MAG24 prefilter
@@ -89,6 +89,7 @@ internal static class HighValueHashTargets
             }
         }
 
+        ownPaths.Disclose(context.Footprint, moduleId, "File Hash");
         context.Footprint.Record(FootprintKind.Other, moduleId, searched.Count == 0
             ? "File Hash: no high-value directory (Downloads, Desktop, mounted removable media) resolved on this host, " +
               "so hashing covered CATEGORY-MATCHED files only. Anything outside the catalog's categories was NOT hashed " +

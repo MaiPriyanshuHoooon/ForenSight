@@ -537,8 +537,13 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// <c>--parallel-modules</c> of them at once, so this can never assume a single running id the way
     /// phase-text matching used to. In the set → Running (+ its live activity line); left the set →
     /// Complete. Skipped is decided ONLY at scan end by <see cref="ReconcileModuleChecklist"/>.</summary>
-    private void RefreshRunningModules(IReadOnlyDictionary<string, string> running)
+    private void RefreshRunningModules(IReadOnlyDictionary<string, string> running, IReadOnlyCollection<string> finished)
     {
+        // A module that started and ended between two ticks was never seen running: flip it straight to Complete.
+        foreach (var id in finished)
+            if (!running.ContainsKey(id) && ModuleChecklist.FirstOrDefault(m => m.Id == id) is { State: ModuleChecklistState.Pending } fast)
+                fast.State = ModuleChecklistState.Complete;
+
         foreach (var (id, activity) in running)
         {
             var item = ModuleChecklist.FirstOrDefault(m => m.Id == id);
@@ -655,7 +660,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             ActivityDetail = snapshot.Activity;
             ItemsProcessed = snapshot.ItemsProcessed;
             Hits = snapshot.Hits;
-            RefreshRunningModules(progress.RunningModules);
+            RefreshRunningModules(progress.RunningModules, progress.FinishedModules);
         }
 
         while (_pendingPhases.TryDequeue(out var phase))

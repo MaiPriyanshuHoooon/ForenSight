@@ -485,6 +485,127 @@ public sealed class ScanRunnerConcurrencyTests
         Assert.Single(result.FootprintEntries, e => e.Detail.Contains("OWN child processes", StringComparison.Ordinal));
     }
 
+    // ---- review fixes ---------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_module_and_its_dotted_lab_sibling_keep_registry_order_whoever_finishes_first()
+    {
+        using var run = new Run();
+        var labDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var live = new Fake("t.x", body: async (self, _, _) =>
+        {
+            await labDone.Task.WaitAsync(Bound);
+            return new[] { One(self.Id) };
+        });
+        var lab = new Fake("t.x.lab", body: (self, _, _) =>
+        {
+            labDone.TrySetResult();
+            return Task.FromResult<IReadOnlyList<Fact>>(new[] { One(self.Id) });
+        });
+
+        var result = await run.Go(new ICollectorModule[] { live, lab });
+
+        // A prefix rule ranked "t.x.lab" with "t.x" and left them in completion order (lab first).
+        Assert.Equal(new[] { "t.x", "t.x.lab" }, result.Facts.Select(f => f.ModuleId));
+    }
+
+    [Fact]
+    public async Task A_scan_cancelled_between_modules_never_starts_the_next_one()
+    {
+        using var run = new Run();
+        using var cts = new CancellationTokenSource();
+        var secondRan = false;
+        var first = new Fake("t.first", body: (self, _, _) =>
+        {
+            cts.Cancel(); // cancels, but returns normally as a non-cooperative collector would
+            return Task.FromResult<IReadOnlyList<Fact>>(new[] { One(self.Id) });
+        });
+        var second = new Fake("t.second", body: (self, _, _) =>
+        {
+            secondRan = true;
+            return Task.FromResult<IReadOnlyList<Fact>>(new[] { One(self.Id) });
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.Go(new ICollectorModule[] { first, second }, cap: 1, token: cts.Token).WaitAsync(Bound));
+        Assert.False(secondRan);
+    }
+
+    [Fact]
+    public void Activity_from_a_module_that_already_ended_is_ignored()
+    {
+        var progress = new ProgressBroadcaster();
+        var child = progress.ForModule("t.a", "A");
+        progress.EndModule("t.a");
+
+        child.SetActivity("straggler");
+
+        Assert.Empty(progress.RunningModules);
+        Assert.Equal("", progress.Snapshot.Activity);
+        Assert.Contains("t.a", progress.FinishedModules);
+    }
+
+    [Theory]
+    [InlineData(true, HostOs.Linux, "the physical RAM capture ran first and alone")]
+    [InlineData(true, HostOs.MacOS, "none was taken in this run")]
+    [InlineData(false, HostOs.Windows, "none was taken in this run")]
+    public void Scan_settings_claim_a_ram_capture_only_when_one_was_taken(bool captureRam, HostOs os, string expected)
+    {
+        var context = new CollectionContext
+        {
+            TargetPath = "/",
+            OutputDirectory = "/",
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = os,
+            CaptureRamOptIn = captureRam,
+            ModuleIdsInRun = new HashSet<string> { "crossplatform.ramacquisition" },
+            ParallelModules = (4, "4 (fixture)"),
+        };
+        var row = Assert.Single(ScanSettings.Describe(context), s => s.Name == "Parallel module collection");
+        Assert.Contains(expected, row.Note);
+    }
+
+    [Fact]
+    public void Own_scratch_dirs_and_the_output_real_path_are_recognised_but_nothing_else()
+    {
+        using var scratch = new TempDirectory();
+        var temp = Path.Combine(scratch.Path, "tmp");
+        var real = Path.Combine(scratch.Path, "real-out");
+        Directory.CreateDirectory(temp);
+        Directory.CreateDirectory(real);
+        var link = Path.Combine(scratch.Path, "link-out");
+        Directory.CreateSymbolicLink(link, real);
+
+        var own = new ForenSight.Modules.Common.OwnRunPaths(link, temp);
+
+        Assert.True(own.IsOwn(Path.Combine(temp, "forensight-browser-scratch-0123", "History")));
+        Assert.True(own.IsOwn(Path.Combine(temp, "forensight-macartifacts-scratch-ab")));
+        Assert.False(own.IsOwn(Path.Combine(temp, "forensight-notes", "a.txt")));
+        Assert.False(own.IsOwn(Path.Combine(scratch.Path, "forensight-browser-scratch-x"))); // not under temp
+        Assert.True(own.IsOwn(Path.Combine(link, "memory.raw")));
+        Assert.True(own.IsOwn(Path.Combine(ForenSight.Modules.Common.OwnRunPaths.RealPath(real), "carved", "x.jpg")));
+        Assert.False(own.IsOwn(real + "-sibling"));
+    }
+
+    [Fact]
+    public void A_walk_never_descends_into_an_own_directory_and_counts_the_prune()
+    {
+        using var scratch = new TempDirectory();
+        var output = Path.Combine(scratch.Path, "out");
+        Directory.CreateDirectory(Path.Combine(output, "carved"));
+        File.WriteAllText(Path.Combine(output, "carved", "x.bin"), "x");
+        File.WriteAllText(Path.Combine(scratch.Path, "keep.bin"), "k");
+        var own = new ForenSight.Modules.Common.OwnRunPaths(output, Path.Combine(scratch.Path, "no-temp"));
+        var footprint = new FootprintLog();
+
+        var files = own.Enumerate(scratch.Path, directories: false,
+            new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).ToList();
+        own.Disclose(footprint, "t", "Walk");
+
+        Assert.Equal(new[] { Path.Combine(scratch.Path, "keep.bin") }, files);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.StartsWith("Walk: did not enter 1 director", StringComparison.Ordinal));
+    }
+
     // ---- 14: this run's own --output is never walked --------------------------------------------
 
     [Fact]

@@ -34,6 +34,7 @@ public sealed class ProgressBroadcaster
     private readonly string _moduleId = "";
     private readonly string _moduleName = "";
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _running = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _finished = new(StringComparer.Ordinal);
 
     public ProgressBroadcaster() { }
 
@@ -51,6 +52,9 @@ public sealed class ProgressBroadcaster
     public IReadOnlyDictionary<string, string> RunningModules =>
         new Dictionary<string, string>(_running, StringComparer.Ordinal);
 
+    /// <summary>Modules that have finished (any outcome) — lets a poller catch one that started and ended between ticks.</summary>
+    public IReadOnlyCollection<string> FinishedModules => _finished.Keys.ToArray();
+
     /// <summary>ScanRunner only — the child a collector reports through; registers it as running.</summary>
     internal ProgressBroadcaster ForModule(string moduleId, string displayName)
     {
@@ -59,7 +63,11 @@ public sealed class ProgressBroadcaster
     }
 
     /// <summary>ScanRunner only — the module left the running set.</summary>
-    internal void EndModule(string moduleId) => _running.TryRemove(moduleId, out _);
+    internal void EndModule(string moduleId)
+    {
+        _finished[moduleId] = 0;
+        _running.TryRemove(moduleId, out _);
+    }
 
     /// <summary>Transition to a new logical phase (§13.2 discrete checkpoints). ScanRunner's to call
     /// and no one else's: it names the MODULE(S). Clears the activity line, which belonged to the module
@@ -121,9 +129,10 @@ public sealed class ProgressBroadcaster
 
     private void SetModuleActivity(string moduleId, string moduleName, string activity)
     {
-        // TryUpdate, never add: a straggling worker thread must not resurrect a module that already ended.
-        if (_running.TryGetValue(moduleId, out var previous))
-            _running.TryUpdate(moduleId, activity, previous);
+        // A straggling worker thread of a module that already ended must not resurrect it or the activity line.
+        if (!_running.TryGetValue(moduleId, out var previous))
+            return;
+        _running.TryUpdate(moduleId, activity, previous);
         // With several modules running, the last writer names itself so the one activity line says whose work it is.
         _activity = activity.Length == 0 || _running.Count <= 1 ? activity : $"{moduleName}: {activity}";
         Emit();
