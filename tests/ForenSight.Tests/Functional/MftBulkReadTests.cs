@@ -80,12 +80,7 @@ public sealed class MftBulkReadTests
         var results = new List<(long, string?)>();
         MftDeletedCollector.ScanRunChunked(vol, runByteStart, runByteLen, recordSize, chunkBytes,
             CancellationToken.None, ref scanned, new List<Fact>(),
-            (raw, recordNumber) =>
-            {
-                var rec = MftDeletedCollector.ParseRecord(raw, recordNumber);
-                if (rec is not null)
-                    results.Add((rec.RecordNumber, rec.FileName));
-            });
+            (rec, recordNumber) => results.Add((rec.RecordNumber, rec.FileName)));
         return results;
     }
 
@@ -110,6 +105,46 @@ public sealed class MftBulkReadTests
         Assert.Equal(expected, actual);
         Assert.Equal(refScanned, chunkedScanned);
         Assert.Equal(recordCount, actual.Count);
+    }
+
+    /// <summary>wip/mft-bulk-read round 2: ParseRecord is now called in PARALLEL across each chunk's
+    /// record slots (<see cref="MftDeletedCollector.ScanRunChunked"/>'s doc explains why that is safe —
+    /// parsing has no shared state). The one thing parallelism can break that a single run would never
+    /// catch is NON-DETERMINISM: a race that occasionally reorders or drops a result. This runs the
+    /// SAME chunked walk over the SAME data three times (6,000 records, 16-KiB/16-slot chunks — 375
+    /// separate <c>Parallel.For</c> batches, not the single-slot fast path), and asserts every run is
+    /// not just equal in CONTENT but in the exact same ORDER, and matches the single-threaded reference
+    /// oracle.</summary>
+    [Fact]
+    public void ChunkedWalk_ParallelParsePath_IsDeterministic_AcrossRepeatedRuns()
+    {
+        const int recordCount = 6000;
+        const int chunkBytes = 16 * 1024; // 16 slots/chunk @ 1024B records — many chunks, real batches
+        var volume = new byte[recordCount * 1024];
+        for (uint i = 0; i < recordCount; i++)
+        {
+            // A mix of in-use and deleted records with varying parents, closer to a real $MFT's
+            // variety than a uniform stream — a race in the sequential apply step (directories dict,
+            // tally) is more likely to surface against varied input.
+            var inUse = i % 3 != 0;
+            BuildMinimalFileRecord(i, $"file{i}.dat", parentRecord: i % 7, inUse).CopyTo(volume, (int)i * 1024);
+        }
+
+        using var refStream = new MemoryStream(volume);
+        long refScanned = 0;
+        var expected = ReferenceWalk(refStream, 0, volume.Length, 1024, ref refScanned);
+
+        var runs = new List<List<(long RecordNumber, string? FileName)>>();
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            using var stream = new MemoryStream(volume);
+            long scanned = 0;
+            runs.Add(ChunkedWalk(stream, 0, volume.Length, 1024, chunkBytes, ref scanned));
+            Assert.Equal(refScanned, scanned);
+        }
+
+        foreach (var run in runs)
+            Assert.Equal(expected, run); // same content, same ORDER, every time
     }
 
     [Fact]
