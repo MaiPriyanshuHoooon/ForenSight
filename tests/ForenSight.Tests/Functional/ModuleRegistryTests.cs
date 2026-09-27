@@ -107,7 +107,6 @@ public sealed class ModuleRegistryTests
     private sealed record FakeEntitlement(HashSet<string> Allowed) : IModuleEntitlement
     {
         public bool Allows(string moduleId) => Allowed.Contains(moduleId);
-        public bool LeVerified => false;
     }
 
     [Fact]

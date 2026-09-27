@@ -22,14 +22,7 @@ on run argv
 end run
 OSA
 }
-choose() { osascript -e 'activate' -e 'return item 1 of (choose from list {"FULL","STANDARD","BASIC"} with title "ForenSight licence" with prompt "Feature tier:" default items {"FULL"})'; }
-yesno() { osascript - "$@" <<'OSA'
-on run argv
-  activate
-  return button returned of (display dialog (item 1 of argv) buttons {"No", "Yes"} default button "No" with title "ForenSight licence")
-end run
-OSA
-}
+choose() { osascript -e 'activate' -e 'return item 1 of (choose from list {"LAB","LIVE"} with title "ForenSight licence" with prompt "Tier — LIVE: on-scene triage (incl. RAM capture).  LAB: LIVE + every Lab-mode module." default items {"LAB"})'; }
 save() { osascript - "$@" <<'OSA'
 on run argv
   activate
@@ -46,11 +39,9 @@ LICENSEE=$(ask "Licensee (customer / agency name, recorded in the licence and th
 TIER=$(choose)
 [ "$TIER" = "false" ] && { echo "Cancelled."; exit 1; }
 DAYS=$(ask "Validity in days (1–3650). There is no revocation — keep it as short as the contract allows:" "365")
-LE=()
-[ "$(yesno "Mark LE-verified? Only for a law-enforcement customer you have verified — unlocks the LE-only modules.")" = "Yes" ] && LE=(--le-verified)
 OUT=$(save "$(dirname "$REQUEST")")
 
 cd "$ROOT"
 dotnet run --project src/ForenSight.Cli -c Release -v quiet -- license issue \
   --request "$REQUEST" --provisioning "$PROV" --ledger "$LEDGER" \
-  --licensee "$LICENSEE" --tier "$TIER" --days "$DAYS" ${LE[@]+"${LE[@]}"} --out "$OUT"
+  --licensee "$LICENSEE" --tier "$TIER" --days "$DAYS" --out "$OUT"

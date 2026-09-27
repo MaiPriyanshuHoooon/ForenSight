@@ -529,7 +529,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             Console.Error.WriteLine("No module may run without a valid licence. Use 'triage license status --license <file>' to inspect.");
             return 2;
         }
-        Console.Error.WriteLine($"Licence OK: {decision.Licensee} / tier {decision.Tier} / LE-verified {decision.LeVerified} / expires {decision.ExpiryUtc:u}" +
+        Console.Error.WriteLine($"Licence OK: {decision.Licensee} / tier {decision.Tier} / expires {decision.ExpiryUtc:u}" +
             (decision.ClockRollbackSuspected ? " [CLOCK ROLLBACK SUSPECTED — see report]" : ""));
 
         // 'all' = every collector the registry exposes for this host AND entitled by the licence
@@ -812,7 +812,6 @@ licenseStatusCommand.SetAction(async (parseResult, ct) =>
         Console.WriteLine($"  reason                : {d.FailureReason}");
     Console.WriteLine($"  licensee              : {d.Licensee ?? "—"}");
     Console.WriteLine($"  feature tier          : {d.Tier ?? "—"}");
-    Console.WriteLine($"  LE-verified           : {d.LeVerified}");
     Console.WriteLine($"  issued / expires      : {d.IssueUtc:u}  /  {d.ExpiryUtc:u}");
     Console.WriteLine($"  bound fingerprint     : {d.BoundFingerprint ?? "—"}");
     Console.WriteLine($"  clock rollback        : {(d.ClockRollbackSuspected ? "SUSPECTED" : "no")}");
@@ -879,21 +878,20 @@ resealCommand.SetAction(parseResult =>
 });
 licenseCommand.Subcommands.Add(resealCommand);
 
-// triage license issue-dev --provisioning <bundle> --output <lic> [--tier FULL --le-verified --licensee X --days N]  (DEV/LAB)
+// triage license issue-dev --provisioning <bundle> --output <lic> [--tier LAB --licensee X --days N]  (DEV/LAB)
 var issueBundleOption = new Option<string>("--provisioning") { Description = "The dev-provisioning.json bundle from keygen-dev.", Required = true };
 var issueOutputOption = new Option<string>("--output") { Description = "Path to write the signed licence file.", Required = true };
-var issueTierOption = new Option<string>("--tier") { Description = "Feature tier (BASIC / STANDARD / FULL). Default FULL.", DefaultValueFactory = _ => "FULL" };
-var issueLeOption = new Option<bool>("--le-verified") { Description = "Set the LE-verified flag (unlocks the sealed LE-only module set)." };
+var issueTierOption = new Option<string>("--tier") { Description = "Feature tier (LIVE / LAB). Default LAB.", DefaultValueFactory = _ => "LAB" };
 var issueLicenseeOption = new Option<string>("--licensee") { Description = "Licensee id.", DefaultValueFactory = _ => "dev-operator" };
 var issueDaysOption = new Option<int>("--days") { Description = "Validity in days from now. Default 365.", DefaultValueFactory = _ => 365 };
 var issueCommand = new Command("issue-dev", "DEV/LAB: mint a signed licence bound to THIS host's tool-media fingerprint.");
-foreach (var o in new Option[] { issueBundleOption, issueOutputOption, issueTierOption, issueLeOption, issueLicenseeOption, issueDaysOption })
+foreach (var o in new Option[] { issueBundleOption, issueOutputOption, issueTierOption, issueLicenseeOption, issueDaysOption })
     issueCommand.Options.Add(o);
 issueCommand.SetAction(async (parseResult, ct) =>
 {
     var footprint = new FootprintLog();
     var json = await ForenSight.Modules.Licensing.LicenseService.IssueDevAsync(
-        parseResult.GetValue(issueBundleOption)!, parseResult.GetValue(issueTierOption)!, parseResult.GetValue(issueLeOption),
+        parseResult.GetValue(issueBundleOption)!, parseResult.GetValue(issueTierOption)!,
         parseResult.GetValue(issueLicenseeOption)!, parseResult.GetValue(issueDaysOption), footprint, ct);
     if (json is null)
     {
@@ -986,8 +984,7 @@ var issueReqOption = new Option<string>("--request") { Description = "The custom
 var issueReqOutOption = new Option<string>("--out") { Description = "Path to write the signed licence file.", Required = true };
 var issueReqBundleOption = new Option<string>("--provisioning") { Description = "The provisioning bundle holding the Ed25519 private seed. Signing-station only — this file never touches a networked machine.", Required = true };
 var issueReqLicenseeOption = new Option<string>("--licensee") { Description = "Licensee name recorded in the signed licence and the ledger.", Required = true };
-var issueReqTierOption = new Option<string>("--tier") { Description = "Feature tier (BASIC / STANDARD / FULL). Default FULL.", DefaultValueFactory = _ => "FULL" };
-var issueReqLeOption = new Option<bool>("--le-verified") { Description = "Set the LE-verified flag (unlocks the sealed LE-only module set)." };
+var issueReqTierOption = new Option<string>("--tier") { Description = "Feature tier: LIVE (on-scene triage, incl. RAM capture) or LAB (LIVE + every Lab-mode module). Default LAB.", DefaultValueFactory = _ => "LAB" };
 var issueReqDaysOption = new Option<int>("--days") { Description = "Validity in days from now. Default 365 — there is no revocation, so a long term cannot be withdrawn.", DefaultValueFactory = _ => 365 };
 var issueReqLedgerOption = new Option<string?>("--ledger") { Description = "Append-only issuance ledger CSV. Default: issuance-ledger.csv beside --out. Point it at the signing station's single ledger." };
 var issueReqYesOption = new Option<bool>("--yes") { Description = "Skip the confirmation prompt. Only for a scripted signing station — a wrong tier cannot be revoked offline." };
@@ -996,7 +993,7 @@ var issueReqCommand = new Command("issue",
 foreach (var o in new Option[]
          {
              issueReqOption, issueReqOutOption, issueReqBundleOption, issueReqLicenseeOption, issueReqTierOption,
-             issueReqLeOption, issueReqDaysOption, issueReqLedgerOption, issueReqYesOption,
+             issueReqDaysOption, issueReqLedgerOption, issueReqYesOption,
          })
     issueReqCommand.Options.Add(o);
 issueReqCommand.SetAction(async (parseResult, ct) =>
@@ -1006,7 +1003,6 @@ issueReqCommand.SetAction(async (parseResult, ct) =>
     var tier = parseResult.GetValue(issueReqTierOption)!;
     var days = parseResult.GetValue(issueReqDaysOption);
     var licensee = parseResult.GetValue(issueReqLicenseeOption)!;
-    var leVerified = parseResult.GetValue(issueReqLeOption);
 
     string requestJson;
     try
@@ -1050,7 +1046,6 @@ issueReqCommand.SetAction(async (parseResult, ct) =>
     Console.WriteLine("About to sign this licence:");
     Console.WriteLine($"  licensee              : {licensee}");
     Console.WriteLine($"  feature tier          : {tier}");
-    Console.WriteLine($"  LE-verified           : {leVerified}");
     Console.WriteLine($"  validity              : {days} day(s), expires {expiry:u}");
     Console.WriteLine($"  bound fingerprint     : {request.Fingerprint}");
     Console.WriteLine($"  medium (as CLAIMED by the request, unverified): {request.Medium}");
@@ -1078,7 +1073,7 @@ issueReqCommand.SetAction(async (parseResult, ct) =>
     try
     {
         licenseJson = LicenseService.IssueForFingerprint(
-            parseResult.GetValue(issueReqBundleOption)!, request.Fingerprint, tier, leVerified, licensee, days);
+            parseResult.GetValue(issueReqBundleOption)!, request.Fingerprint, tier, licensee, days);
     }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or FormatException)
     {
@@ -1094,7 +1089,7 @@ issueReqCommand.SetAction(async (parseResult, ct) =>
     Console.WriteLine($"Signed licence written to {Path.GetFullPath(outPath)}.");
     try
     {
-        LicenseService.AppendLedger(ledgerPath, licensee, tier, leVerified, request.Fingerprint,
+        LicenseService.AppendLedger(ledgerPath, licensee, tier, request.Fingerprint,
             request.Medium, expiry, request.ToolVersion);
         Console.WriteLine($"Ledger row appended to {Path.GetFullPath(ledgerPath)}.");
     }
@@ -1106,7 +1101,7 @@ issueReqCommand.SetAction(async (parseResult, ct) =>
                                 $"to '{ledgerPath}' ({ex.GetType().Name}: {ex.Message}).");
         Console.Error.WriteLine("RECORD THIS ISSUANCE BY HAND before you send the file. There is no revocation, " +
                                 "so the ledger is the only record that this licence exists:");
-        Console.Error.WriteLine($"  {DateTimeOffset.UtcNow:u},{licensee},{tier},{(leVerified ? "yes" : "no")}," +
+        Console.Error.WriteLine($"  {DateTimeOffset.UtcNow:u},{licensee},{tier}," +
                                 $"{request.Fingerprint},{request.Medium},{expiry:u},{request.ToolVersion}");
     }
     Console.WriteLine("Email the licence file to the customer. They name it license.forensight and put it in the " +

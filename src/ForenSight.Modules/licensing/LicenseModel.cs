@@ -14,7 +14,6 @@ namespace ForenSight.Modules.Licensing;
 internal sealed record LicensePayload(
     [property: JsonPropertyName("licensee")] string Licensee,
     [property: JsonPropertyName("feature_tier")] string FeatureTier,
-    [property: JsonPropertyName("le_verified")] bool LeVerified,
     [property: JsonPropertyName("issue_utc")] DateTimeOffset IssueUtc,
     [property: JsonPropertyName("expiry_utc")] DateTimeOffset ExpiryUtc,
     [property: JsonPropertyName("bound_fingerprint")] string BoundFingerprint,
@@ -29,26 +28,18 @@ internal sealed record LicenseFile(
     [property: JsonPropertyName("signature_b64")] string SignatureB64);
 
 /// <summary>
-/// The crypto-load-bearing entitlement data (Q8): the tier→module map + the LE-only module set. Ships
+/// The crypto-load-bearing entitlement data (Q8): the tier→module map. Ships
 /// AES-256-GCM-sealed inside the binary; only a genuine licence's content key decrypts it. A patched
 /// launch check finds no plaintext module set to fall through to.
 /// </summary>
 internal sealed record EntitlementTable(
-    [property: JsonPropertyName("tiers")] Dictionary<string, List<string>> Tiers,
-    [property: JsonPropertyName("le_only_modules")] List<string> LeOnlyModules)
+    [property: JsonPropertyName("tiers")] Dictionary<string, List<string>> Tiers)
 {
-    /// <summary>Resolve the module ids a (tier, le_verified) pair unlocks. Unknown tier ⇒ empty set.</summary>
-    public HashSet<string> Resolve(string tier, bool leVerified)
-    {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (Tiers.TryGetValue(tier, out var mods))
-            foreach (var m in mods)
-                set.Add(m);
-        if (leVerified)
-            foreach (var m in LeOnlyModules)
-                set.Add(m);
-        return set;
-    }
+    /// <summary>Resolve the module ids a tier unlocks. Unknown tier ⇒ empty set.</summary>
+    public HashSet<string> Resolve(string tier) =>
+        Tiers.TryGetValue(tier, out var mods)
+            ? new HashSet<string>(mods, StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Source-generated, reflection-free JSON (NativeAOT-safe, Planning.md §12) for the licence

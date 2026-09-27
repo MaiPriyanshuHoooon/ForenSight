@@ -36,7 +36,7 @@ public sealed class LicensingScanRunnerTests
         var bundle = new DevProvisioning.Bundle(
             Convert.ToBase64String(seed), Convert.ToBase64String(Ed25519Signing.PublicFromSeed(seed)),
             Convert.ToBase64String(contentKey));
-        var json = DevProvisioning.IssueLicense(bundle, tier, leVerified: false, "unit-test", 365,
+        var json = DevProvisioning.IssueLicense(bundle, tier, "unit-test", 365,
             fingerprint, DeviceFingerprint.ComputeBytes(Serial));
         var path = Path.Combine(licenseDir, "test.forensight");
         await File.WriteAllTextAsync(path, json);
@@ -122,12 +122,12 @@ public sealed class LicensingScanRunnerTests
         var licenseDir = Path.Combine(scratch.Path, "license");
         Directory.CreateDirectory(licenseDir);
 
-        // BASIC tier (DevProvisioning.DefaultTable): entitles crossplatform.osmetrics, NOT this
+        // LIVE tier (DevProvisioning.DefaultTable): entitles crossplatform.osmetrics, NOT this
         // test's made-up module id — proves the Q8 per-dispatch crypto re-check, not just the Q6
         // registry-level pre-filter, is what stops it (ScanRunner is handed BOTH collectors
         // directly, bypassing any registry filtering, exactly as the CLI's explicit `--module a,b`
         // path does).
-        var gate = await IssueAndCreateGateAsync(seed, contentKey, anchor, "BASIC", licenseDir);
+        var gate = await IssueAndCreateGateAsync(seed, contentKey, anchor, "LIVE", licenseDir);
         Assert.True(gate.Decision.IsValid);
         Assert.True(gate.ReVerifyEntitled("crossplatform.osmetrics"));
         Assert.False(gate.ReVerifyEntitled("test.not-entitled"));

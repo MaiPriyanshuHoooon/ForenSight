@@ -66,7 +66,7 @@ if ! ssh "$VM" "powershell -NoProfile -Command \"Test-Path '${LICENSE}'\"" | gre
   echo "==> minting a dev licence bound to the VM's fingerprint"
   ssh "$VM" "powershell -NoProfile -Command \"New-Item -ItemType Directory -Force -Path '${REMOTE}/prov' | Out-Null\""
   scp -q "${REPO}/tests/ForenSight.Tests/Resources/dev-provisioning.json" "$VM:${REMOTE}/prov/dev-provisioning.json"
-  ssh "$VM" "& '${REMOTE}/bin/forensight.exe' license issue-dev --provisioning '${REMOTE}/prov/dev-provisioning.json' --output '${LICENSE}' --tier FULL --le-verified --licensee dev-operator --days 365"
+  ssh "$VM" "& '${REMOTE}/bin/forensight.exe' license issue-dev --provisioning '${REMOTE}/prov/dev-provisioning.json' --output '${LICENSE}' --tier LAB --licensee dev-operator --days 365"
 fi
 
 MODULE_ARG="--module ${MODULE}"

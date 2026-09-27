@@ -33,69 +33,37 @@ internal static class DevProvisioning
     public const string ManifestFile = AcquirerManifest.ManifestResourceName_Bare;      // acquirer manifest json
     public const string ManifestSigFile = AcquirerManifest.SignatureResourceName_Bare;  // its Ed25519 signature
 
-    /// <summary>The default entitlement table: every shipped collector id, tiered. FULL unlocks all;
-    /// le_only_modules is the latent LE-only gate authority (Q6) — it currently names nothing, but
-    /// the registry gate is wired to read it.</summary>
+    /// <summary>The tiers a vendor can issue (operator decision 2026-09-27): LIVE for on-scene triage,
+    /// LAB for HQ — a superset of LIVE, as Lab Mode is a superset of Live Triage.</summary>
+    public static readonly IReadOnlyCollection<string> IssuableTiers = new[] { "LIVE", "LAB" };
+
+    /// <summary>The default entitlement table: every shipped collector id, tiered LIVE / LAB, plus the
+    /// retired FULL / STANDARD names as aliases so licences issued before 0.9.5 keep working.</summary>
     public static EntitlementTable DefaultTable()
     {
-        var basic = new List<string> { "crossplatform.osmetrics", "crossplatform.filecategory" };
-        var standard = new List<string>(basic)
-            { "crossplatform.browser", "crossplatform.encryption", "crossplatform.liveioc",
-              // crossplatform.deletedfiles (Gateway #11): trash/Recycle-Bin + NTFS $MFT deleted-entry
-              // recovery — a core triage collector, same tier as Browser Artifacts.
-              "crossplatform.deletedfiles",
-              // windows.artifacts (Gateway #15 phase-1a): Prefetch/Amcache/Shimcache/USBSTOR/
-              // MountedDevices/Run-keys — Live-tier per docs/gateways/filesystem-system-artifacts.md
-              // §6 Q6 ("Live-tier artifacts are STANDARD"; the Lab-tier MFT/EVTX timeline parsers
-              // will be FULL later, not built yet).
-              "windows.artifacts",
-              // windows.eventlogs (Gateway #20, APPROVED 2026-08-21): 8 curated channels + curated
-              // event-ID set — the Live-tier counterpart to windows.artifacts, same STANDARD
-              // placement (Q1: user-approved split, curated Live tier is on-scene-appropriate per the
-              // gateway's own §3 cost measurement).
-              "windows.eventlogs",
-              // macos.artifacts (Gateway #15 phase-2a): persistence/execution-usage/TCC/recent-MRU/
-              // shell-history/install-Gatekeeper — the macOS Live-tier counterpart to
-              // windows.artifacts, same STANDARD placement per §6 Q6.
-              "macos.artifacts",
-              // linux.artifacts (Gateway #15 phase-3a): auth/logons (wtmp/btmp/utmp/lastlog/auth.log)
-              // + shell history + persistence (systemd/cron/rc.local/autostart) + SSH + package
-              // history (dpkg/apt/dnf/rpm) + recent/mount (xbel/fstab/passwd) — the Linux Live-tier
-              // counterpart to windows.artifacts/macos.artifacts, same STANDARD placement per §6 Q6.
-              "linux.artifacts",
-              // linux.containers (Gateway #21): container inventory (Docker + podman rootful/
-              // rootless) — same STANDARD Live-tier placement as linux.artifacts.
-              "linux.containers" };
-        // crossplatform.contentextraction (Gateway #9): a Lab-Mode-only, explicit-opt-in heavy
-        // module (document parsing + OCR) — same FULL-tier-only placement as RAM acquisition.
-        // crossplatform.carving (Gateway #12): Lab-Mode-only, explicit-opt-in deep signature carving —
-        // same FULL-tier-only placement as RAM acquisition and content extraction.
-        // windows.artifacts.lab (Gateway #15 phase-1c): the full $MFT super-timeline + $UsnJrnl walk —
-        // Lab-Mode-gated heavy/whole-artifact parsers per §6.6, same FULL-tier placement as the other
-        // Lab-only modules above (distinct from windows.artifacts' STANDARD Live-tier subset).
-        // macos.artifacts.lab (Gateway #15 phase-2b): the FSEvents directory parse — Lab-Mode-gated,
-        // same FULL-tier placement as windows.artifacts.lab (its macOS counterpart).
-        // linux.artifacts.lab (Gateway #15 phase-3b): journald (uncompressed-object path) +
-        // syslog/messages + audit.log — Lab-Mode-gated, same FULL-tier placement as
-        // windows.artifacts.lab/macos.artifacts.lab (this suite's third and final OS Lab tier).
-        var full = new List<string>(standard)
-            { "crossplatform.ramacquisition", "crossplatform.contentextraction", "crossplatform.carving",
-              "windows.artifacts.lab", "macos.artifacts.lab", "linux.artifacts.lab",
-              // windows.eventlogs.lab (Gateway #20): every channel present, every record — the
-              // Lab-tier deep-parse counterpart to windows.eventlogs, same FULL-tier placement as
-              // windows.artifacts.lab (its sibling in this module family).
-              "windows.eventlogs.lab",
-              // linux.containers.lab (Gateway #21): full podman layer walk + whiteouts + hashing —
-              // same FULL-tier Lab placement as linux.artifacts.lab.
-              "linux.containers.lab" };
-        return new EntitlementTable(
-            new Dictionary<string, List<string>>
-            {
-                ["BASIC"] = basic,
-                ["STANDARD"] = standard,
-                ["FULL"] = full,
-            },
-            LeOnlyModules: new List<string>());
+        // Everything Live Triage runs on scene — RAM capture included, because memory is volatile and
+        // exists only until the machine is powered off.
+        var live = new List<string>
+        {
+            "crossplatform.osmetrics", "crossplatform.filecategory", "crossplatform.browser",
+            "crossplatform.encryption", "crossplatform.liveioc", "crossplatform.deletedfiles",
+            "crossplatform.ramacquisition",
+            "windows.artifacts", "windows.eventlogs", "macos.artifacts", "linux.artifacts", "linux.containers",
+        };
+        // Lab Mode's heavy, HQ-only modules on top of LIVE.
+        var lab = new List<string>(live)
+        {
+            "crossplatform.contentextraction", "crossplatform.carving",
+            "windows.artifacts.lab", "windows.eventlogs.lab", "macos.artifacts.lab", "linux.artifacts.lab",
+            "linux.containers.lab",
+        };
+        return new EntitlementTable(new Dictionary<string, List<string>>
+        {
+            ["LIVE"] = live,
+            ["LAB"] = lab,
+            ["STANDARD"] = live, // legacy alias
+            ["FULL"] = lab,      // legacy alias — every licence issued so far is FULL
+        });
     }
 
     /// <summary>Generate the TWO provisioning bundles (§17.0(a): a licence keypair and a separate release
@@ -139,7 +107,7 @@ internal static class DevProvisioning
     /// <summary>Mint a signed licence bound to <paramref name="fingerprint"/> (Q8: wrap the bundle's
     /// content key under the KEK derived from this fingerprint + fresh per-licence key material).</summary>
     public static string IssueLicense(
-        Bundle bundle, string tier, bool leVerified, string licensee, int validityDays,
+        Bundle bundle, string tier, string licensee, int validityDays,
         string fingerprint, byte[] fingerprintBytes, DateTimeOffset? issuedAt = null)
     {
         var seed = Convert.FromBase64String(bundle.SeedB64);
@@ -153,7 +121,6 @@ internal static class DevProvisioning
         var payload = new LicensePayload(
             Licensee: licensee,
             FeatureTier: tier,
-            LeVerified: leVerified,
             IssueUtc: now,
             ExpiryUtc: now.AddDays(validityDays),
             BoundFingerprint: fingerprint,

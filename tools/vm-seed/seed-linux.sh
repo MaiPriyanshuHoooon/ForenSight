@@ -348,6 +348,6 @@ cat <<'MANUAL'
 
 === NEXT ===
   ./triage license keygen-dev --out-dir ~/lic --acquirers-dir .
-  ./triage license issue-dev --provisioning ~/lic/dev-provisioning.json --output ~/vm.lic --tier FULL --le-verified
+  ./triage license issue-dev --provisioning ~/lic/dev-provisioning.json --output ~/vm.lic --tier LAB
   ./triage scan -m linux.artifacts -t / -o ~/out --license ~/vm.lic --case-number VM-P2
 MANUAL

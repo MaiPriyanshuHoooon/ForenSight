@@ -22,8 +22,8 @@
                            DevSha256="80fb99af82c872197d6743d5a0fb2951b454a1361bf4f219f6285c2e0590727c"
                            ReleaseSha256="83c3e60ba92c950f51bb3c074b8da590ec580a3755f7d7ffeb91375b4721e1da" />
     <ForenSightTrustAnchor Include="$(MSBuildThisFileDirectory)src/ForenSight.Modules/Resources/entitlements.bin"
-                           DevSha256="c7785cd2f17359111d18c1d8708a638e0a944123a5f26ae1f8e69fa217434966"
-                           ReleaseSha256="1722838a3c8c72a8114967c44e3f2f6cf2e8051ef84367ec84bbb98f149ec773" />
+                           DevSha256="72a61a67b9a9401b01180562afd82d613d94772a786a4bbf42f621d7746ae6eb"
+                           ReleaseSha256="94916b461f86c3521e2225506bd8b36166051d5d8e6fb26bccb9d6ba1c8e6b01" />
     <!-- DenylistExempt: this file is {acquirer name -> sha256 of that binary}, so it is byte-identical in
          dev and production whenever the pinned acquirers are unchanged. There is no private half to a list
          of public hashes; its integrity comes from the .sig, which is NOT exempt. -->

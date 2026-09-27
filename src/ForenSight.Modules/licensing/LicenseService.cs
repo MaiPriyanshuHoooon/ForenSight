@@ -135,7 +135,7 @@ public static class LicenseService
 
     /// <summary>Feature tiers a licence may be issued at — read back from the sealed entitlement table
     /// rather than a second hardcoded list that could drift out of step with it.</summary>
-    public static IReadOnlyCollection<string> KnownTiers => DevProvisioning.DefaultTable().Tiers.Keys;
+    public static IReadOnlyCollection<string> KnownTiers => DevProvisioning.IssuableTiers;
 
     /// <summary>L1: identify the medium the running binary sits on — the one a licence would bind to.
     /// Read-only device query; writes nothing.</summary>
@@ -174,20 +174,20 @@ public static class LicenseService
     /// fingerprint differs. Rejects a fingerprint that is not 64 lowercase hex, so a malformed value
     /// can never reach the payload.</summary>
     public static string IssueForFingerprint(
-        string bundlePath, string fingerprint, string tier, bool leVerified, string licensee, int validityDays)
+        string bundlePath, string fingerprint, string tier, string licensee, int validityDays)
     {
         if (!LicenseRequestCodec.IsFingerprint(fingerprint))
             throw new ArgumentException("fingerprint must be 64 lowercase hex characters", nameof(fingerprint));
         var bundle = DevProvisioning.LoadBundle(bundlePath);
         return DevProvisioning.IssueLicense(
-            bundle, tier, leVerified, licensee, validityDays, fingerprint, Convert.FromHexString(fingerprint));
+            bundle, tier, licensee, validityDays, fingerprint, Convert.FromHexString(fingerprint));
     }
 
     /// <summary>L3: append one row to the vendor's append-only issuance ledger.</summary>
     public static void AppendLedger(
-        string ledgerPath, string licensee, string tier, bool leVerified, string fingerprint,
+        string ledgerPath, string licensee, string tier, string fingerprint,
         string medium, DateTimeOffset expiryUtc, string toolVersion) =>
-        IssuanceLedger.Append(ledgerPath, DateTimeOffset.UtcNow, licensee, tier, leVerified,
+        IssuanceLedger.Append(ledgerPath, DateTimeOffset.UtcNow, licensee, tier,
             fingerprint, medium, expiryUtc, toolVersion);
 
     /// <summary>The ledger that sits beside an output licence when the operator names no other.</summary>
@@ -198,7 +198,7 @@ public static class LicenseService
     /// <summary>DEV/LAB provisioning: mint a signed licence bound to THIS host's live tool-media
     /// fingerprint. Returns the licence JSON, or null if the serial is unreadable (Q5 — cannot bind).</summary>
     public static async Task<string?> IssueDevAsync(
-        string bundlePath, string tier, bool leVerified, string licensee, int validityDays,
+        string bundlePath, string tier, string licensee, int validityDays,
         FootprintLog footprint, CancellationToken ct)
     {
         var serial = await DeviceFingerprint.ReadToolMediaSerialAsync(footprint, ct);
@@ -206,7 +206,7 @@ public static class LicenseService
             return null;
         var bundle = DevProvisioning.LoadBundle(bundlePath);
         return DevProvisioning.IssueLicense(
-            bundle, tier, leVerified, licensee, validityDays,
+            bundle, tier, licensee, validityDays,
             DeviceFingerprint.Compute(serial.Serial!), DeviceFingerprint.ComputeBytes(serial.Serial!));
     }
 }

@@ -195,7 +195,7 @@ internal sealed class LicenseGate : ILicenseGate
             "determined reverse-engineer. Never marketed as tamper-proof.");
 
         var decision = new LicenseDecision(
-            LicenseStatus.Valid, payload.Licensee, payload.FeatureTier, payload.LeVerified,
+            LicenseStatus.Valid, payload.Licensee, payload.FeatureTier,
             payload.IssueUtc, payload.ExpiryUtc, payload.BoundFingerprint, allowed,
             rollback, FailureReason: "", disclosures);
         return new LicenseGate(decision, anchor, payload, fingerprintBytes);
@@ -264,7 +264,7 @@ internal sealed class LicenseGate : ILicenseGate
                 return null;
             }
             reason = "";
-            return table.Resolve(payload.FeatureTier, payload.LeVerified);
+            return table.Resolve(payload.FeatureTier);
         }
         catch (System.Text.Json.JsonException)
         {
@@ -363,7 +363,7 @@ internal sealed class LicenseGate : ILicenseGate
     {
         var decision = payload is null
             ? LicenseDecision.Fail(status, reason, disclosures)
-            : new LicenseDecision(status, payload.Licensee, payload.FeatureTier, payload.LeVerified,
+            : new LicenseDecision(status, payload.Licensee, payload.FeatureTier,
                 payload.IssueUtc, payload.ExpiryUtc, payload.BoundFingerprint, new HashSet<string>(),
                 rollback, reason, disclosures);
         return new LicenseGate(decision, null, null, null);

@@ -61,7 +61,7 @@ scp out/win/forensight.exe user@win-vm:C:/Users/user/forensight.exe
 
 ```bash
 ssh user@linux-vm './triage license keygen-dev --out-dir ~/lic --acquirers-dir .'
-ssh user@linux-vm './triage license issue-dev --provisioning ~/lic/dev-provisioning.json --output ~/vm.lic --tier FULL --le-verified'
+ssh user@linux-vm './triage license issue-dev --provisioning ~/lic/dev-provisioning.json --output ~/vm.lic --tier LAB'
 ```
 
 Then scan, and paste the output (or `facts.json`) back into Claude Code here — the fix goes into the

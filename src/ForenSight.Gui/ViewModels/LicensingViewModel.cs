@@ -33,7 +33,6 @@ public sealed partial class LicensingViewModel : ViewModelBase
     [ObservableProperty] private string _expiryLabel = "—";
     [ObservableProperty] private string _deviceFingerprint = "reading device serial…";
     [ObservableProperty] private string _boundFingerprint = "—";
-    [ObservableProperty] private bool _leVerified;
     [ObservableProperty] private string _licensePath;
     [ObservableProperty] private string _gateNotice =
         "Your licence is tied to the drive this tool runs from. Use Import licence… to pick the file from this " +
@@ -146,7 +145,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
         var licensePath = _session.EffectiveLicensePath;
         var footprint = new FootprintLog();
         string statusLabel, tier = "—", expiry = "—", deviceFp, boundFp = "—";
-        bool isActive = false, le = false;
+        bool isActive = false;
         LicenseService.MediumIdentity? medium = null;
 
         try
@@ -176,7 +175,6 @@ public sealed partial class LicensingViewModel : ViewModelBase
                 tier = d.Tier ?? "—";
                 expiry = d.ExpiryUtc?.ToString("u") ?? "—";
                 boundFp = d.BoundFingerprint ?? "—";
-                le = d.LeVerified;
             }
         }
         catch (Exception ex)
@@ -195,7 +193,6 @@ public sealed partial class LicensingViewModel : ViewModelBase
             ExpiryLabel = expiry;
             DeviceFingerprint = deviceFp;
             BoundFingerprint = boundFp;
-            LeVerified = le;
 
             RequestMedium = medium?.Medium ?? "not reported by this device";
             RequestMediumSource = medium?.Source ?? "unavailable";

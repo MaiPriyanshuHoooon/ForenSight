@@ -125,10 +125,10 @@ internal static class IssuanceLedger
     public const string DefaultFileName = "issuance-ledger.csv";
 
     private const string Header =
-        "issued_utc,licensee,tier,le_verified,bound_fingerprint,medium,expiry_utc,tool_version";
+        "issued_utc,licensee,tier,bound_fingerprint,medium,expiry_utc,tool_version";
 
     public static void Append(
-        string ledgerPath, DateTimeOffset issuedUtc, string licensee, string tier, bool leVerified,
+        string ledgerPath, DateTimeOffset issuedUtc, string licensee, string tier,
         string fingerprint, string medium, DateTimeOffset expiryUtc, string toolVersion)
     {
         var dir = Path.GetDirectoryName(Path.GetFullPath(ledgerPath));
@@ -143,7 +143,6 @@ internal static class IssuanceLedger
             Csv(issuedUtc.ToUniversalTime().ToString("u", CultureInfo.InvariantCulture)),
             Csv(licensee),
             Csv(tier),
-            Csv(leVerified ? "yes" : "no"),
             Csv(fingerprint),
             Csv(medium),
             Csv(expiryUtc.ToUniversalTime().ToString("u", CultureInfo.InvariantCulture)),

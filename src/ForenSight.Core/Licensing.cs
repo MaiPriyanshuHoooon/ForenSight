@@ -46,17 +46,11 @@ public enum LicenseStatus
 }
 
 /// <summary>What the Module Registry consults to decide which modules are enabled (Q6, LOCKED).
-/// The single authority — an LE-only module set is gated by <see cref="LeVerified"/> here, never a
-/// second ad-hoc check. Implemented by <see cref="LicenseDecision"/>.</summary>
+/// The single authority. Implemented by <see cref="LicenseDecision"/>.</summary>
 public interface IModuleEntitlement
 {
     /// <summary>True iff the verified licence entitles this exact module id to run.</summary>
     bool Allows(string moduleId);
-
-    /// <summary>The LE-verified flag from the signed entitlement (Q6). It unlocks the sealed
-    /// le_only_modules set, which currently names nothing — the flag is part of the signed licence
-    /// wire format and stays regardless.</summary>
-    bool LeVerified { get; }
 }
 
 /// <summary>
@@ -68,7 +62,6 @@ public sealed record LicenseDecision(
     LicenseStatus Status,
     string? Licensee,
     string? Tier,
-    bool LeVerified,
     DateTimeOffset? IssueUtc,
     DateTimeOffset? ExpiryUtc,
     string? BoundFingerprint,
@@ -85,7 +78,7 @@ public sealed record LicenseDecision(
 
     /// <summary>A fatal decision carrying only a status + reason (no entitlements).</summary>
     public static LicenseDecision Fail(LicenseStatus status, string reason, IReadOnlyList<string>? disclosures = null) =>
-        new(status, null, null, false, null, null, null,
+        new(status, null, null, null, null, null,
             new HashSet<string>(), ClockRollbackSuspected: false, reason,
             disclosures ?? Array.Empty<string>());
 }
@@ -129,12 +122,11 @@ public sealed class UnenforcedLicenseGate : ILicenseGate, IModuleEntitlement
     private UnenforcedLicenseGate() { }
 
     public LicenseDecision Decision { get; } = new(
-        LicenseStatus.Valid, "UNENFORCED (in-process test harness)", "UNENFORCED", LeVerified: true,
+        LicenseStatus.Valid, "UNENFORCED (in-process test harness)", "UNENFORCED",
         IssueUtc: null, ExpiryUtc: null, BoundFingerprint: null, new HashSet<string>(),
         ClockRollbackSuspected: false, FailureReason: "",
         new[] { "LICENCE ENFORCEMENT DISABLED — explicit in-process test-harness sentinel, never a field path." });
 
     public bool ReVerifyEntitled(string moduleId) => true;
     public bool Allows(string moduleId) => true;
-    public bool LeVerified => true;
 }

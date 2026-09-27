@@ -366,6 +366,6 @@ else { $script:Skipped | ForEach-Object { Write-Host "  skipped: $_" } }
 
 === NEXT ===
   .\forensight.exe license keygen-dev --out-dir C:\lic --acquirers-dir .
-  .\forensight.exe license issue-dev --provisioning C:\lic\dev-provisioning.json --output C:\vm.lic --tier FULL --le-verified
+  .\forensight.exe license issue-dev --provisioning C:\lic\dev-provisioning.json --output C:\vm.lic --tier LAB
   .\forensight.exe scan -m windows.artifacts -t C: -o C:\out --license C:\vm.lic --case-number VM-P1
 '@ | Write-Host

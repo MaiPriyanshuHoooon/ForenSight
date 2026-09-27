@@ -18,12 +18,12 @@ internal static class DevLicense
     /// <summary>The §17.0(a) RELEASE bundle — signs update-bundle manifests and the acquirer manifest.</summary>
     public static string ReleaseBundlePath => Path.Combine(AppContext.BaseDirectory, "Resources", "dev-release-provisioning.json");
 
-    /// <summary>Issue a valid licence to <paramref name="licensePath"/>. Default FULL tier so every
+    /// <summary>Issue a valid licence to <paramref name="licensePath"/>. Default LAB tier so every
     /// module is entitled. Returns the path for convenience.</summary>
-    public static async Task<string> IssueAsync(string licensePath, string tier = "FULL", bool leVerified = false)
+    public static async Task<string> IssueAsync(string licensePath, string tier = "LAB")
     {
         var json = await LicenseService.IssueDevAsync(
-            BundlePath, tier, leVerified, licensee: "integration-test", validityDays: 365,
+            BundlePath, tier, licensee: "integration-test", validityDays: 365,
             new FootprintLog(), CancellationToken.None);
         if (json is null)
             throw new InvalidOperationException(

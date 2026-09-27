@@ -32,13 +32,13 @@ public sealed class LicensingTests
     }
 
     private static string IssueLicenseJson(
-        byte[] seed, byte[] contentKey, string fingerprint, string tier = "FULL", bool le = false, int days = 365,
+        byte[] seed, byte[] contentKey, string fingerprint, string tier = "LAB", int days = 365,
         DateTimeOffset? issuedAt = null)
     {
         var bundle = new DevProvisioning.Bundle(
             Convert.ToBase64String(seed), Convert.ToBase64String(Ed25519Signing.PublicFromSeed(seed)),
             Convert.ToBase64String(contentKey));
-        return DevProvisioning.IssueLicense(bundle, tier, le, "unit-test", days,
+        return DevProvisioning.IssueLicense(bundle, tier, "unit-test", days,
             fingerprint, DeviceFingerprint.ComputeBytes(SerialFor(fingerprint)), issuedAt);
     }
 
@@ -213,32 +213,39 @@ public sealed class LicensingTests
         var bogusFp = DeviceFingerprint.Compute("bogus-device");
         var bundle = new DevProvisioning.Bundle(
             Convert.ToBase64String(seed), Convert.ToBase64String(Ed25519Signing.PublicFromSeed(seed)), Convert.ToBase64String(contentKey));
-        var json = DevProvisioning.IssueLicense(bundle, "FULL", false, "unit-test", 365, bogusFp, DeviceFingerprint.ComputeBytes("bogus-device"));
+        var json = DevProvisioning.IssueLicense(bundle, "FULL", "unit-test", 365, bogusFp, DeviceFingerprint.ComputeBytes("bogus-device"));
 
         var d = await Evaluate(json, anchor, Reads(Serial)); // live device is Serial, not "bogus-device"
         Assert.Equal(LicenseStatus.SerialMismatch, d.Status);
     }
 
     [Fact]
-    public async Task Tier_gate_resolves_only_the_tier_modules_and_le_flag_gates_le_only_modules()
+    public async Task Live_tier_carries_ram_capture_but_no_lab_module_and_lab_carries_everything()
     {
-        // The shipped table's le_only_modules set is empty — nothing is LE-gated today — so the gate
-        // itself is exercised against a synthetic entry. The MECHANISM is what must keep working;
-        // no particular module id is part of the guarantee.
-        Assert.Empty(DevProvisioning.DefaultTable().LeOnlyModules);
+        var (anchor, seed, contentKey) = NewAnchor();
 
-        var table = DevProvisioning.DefaultTable() with { LeOnlyModules = new List<string> { "test.leonly" } };
-        var (anchor, seed, contentKey) = NewAnchor(table);
+        var live = await Evaluate(IssueLicenseJson(seed, contentKey, Fingerprint, tier: "LIVE"), anchor, Reads(Serial));
+        Assert.True(live.IsValid);
+        Assert.Contains("crossplatform.ramacquisition", live.AllowedModuleIds); // volatile: captured on scene
+        Assert.Contains("crossplatform.deletedfiles", live.AllowedModuleIds);
+        Assert.DoesNotContain("crossplatform.carving", live.AllowedModuleIds);
+        Assert.DoesNotContain(live.AllowedModuleIds, m => m.EndsWith(".lab", StringComparison.Ordinal));
 
-        var basic = await Evaluate(IssueLicenseJson(seed, contentKey, Fingerprint, tier: "BASIC"), anchor, Reads(Serial));
-        Assert.True(basic.IsValid);
-        Assert.Contains("crossplatform.osmetrics", basic.AllowedModuleIds);
-        Assert.DoesNotContain("crossplatform.ramacquisition", basic.AllowedModuleIds);
-        Assert.DoesNotContain("test.leonly", basic.AllowedModuleIds); // le flag not set
+        var lab = await Evaluate(IssueLicenseJson(seed, contentKey, Fingerprint, tier: "LAB"), anchor, Reads(Serial));
+        Assert.Superset(live.AllowedModuleIds.ToHashSet(), lab.AllowedModuleIds.ToHashSet());
+        Assert.Contains("crossplatform.contentextraction", lab.AllowedModuleIds);
+    }
 
-        var leFull = await Evaluate(IssueLicenseJson(seed, contentKey, Fingerprint, tier: "FULL", le: true), anchor, Reads(Serial));
-        Assert.True(leFull.LeVerified);
-        Assert.Contains("test.leonly", leFull.AllowedModuleIds); // le_only_modules unlocked by the flag (Q6)
+    [Fact]
+    public async Task Licences_issued_as_FULL_or_STANDARD_keep_their_modules()
+    {
+        var (anchor, seed, contentKey) = NewAnchor();
+        async Task<IReadOnlySet<string>> Mods(string tier) =>
+            (await Evaluate(IssueLicenseJson(seed, contentKey, Fingerprint, tier: tier), anchor, Reads(Serial))).AllowedModuleIds;
+
+        Assert.Equal((await Mods("LAB")).Order(), (await Mods("FULL")).Order());
+        Assert.Equal((await Mods("LIVE")).Order(), (await Mods("STANDARD")).Order());
+        Assert.Equal(new[] { "LIVE", "LAB" }, LicenseService.KnownTiers); // only the new names can be issued
     }
 
     [Fact]
@@ -247,12 +254,12 @@ public sealed class LicensingTests
         var (anchor, seed, contentKey) = NewAnchor();
         using var dir = new TempDirectory();
         var path = Path.Combine(dir.Path, "test.forensight");
-        await File.WriteAllTextAsync(path, IssueLicenseJson(seed, contentKey, Fingerprint, tier: "BASIC"));
+        await File.WriteAllTextAsync(path, IssueLicenseJson(seed, contentKey, Fingerprint, tier: "LIVE"));
 
         var gate = await LicenseGate.CreateAsync(path, new FootprintLog(), anchor, CancellationToken.None, Reads(Serial));
         Assert.True(gate.Decision.IsValid);
-        Assert.True(gate.ReVerifyEntitled("crossplatform.osmetrics"));   // in BASIC
-        Assert.False(gate.ReVerifyEntitled("crossplatform.ramacquisition")); // FULL-only
+        Assert.True(gate.ReVerifyEntitled("crossplatform.osmetrics"));   // in LIVE
+        Assert.False(gate.ReVerifyEntitled("crossplatform.carving"));   // LAB-only
         Assert.False(gate.ReVerifyEntitled("nonsense.module"));
     }
 
@@ -346,7 +353,7 @@ public sealed class LicensingTests
         var bundle = new DevProvisioning.Bundle(
             Convert.ToBase64String(seed), Convert.ToBase64String(Ed25519Signing.PublicFromSeed(seed)),
             Convert.ToBase64String(contentKey));
-        var json = DevProvisioning.IssueLicense(bundle, "FULL", false, "unit-test", 365, fingerprint, fingerprintBytes);
+        var json = DevProvisioning.IssueLicense(bundle, "FULL", "unit-test", 365, fingerprint, fingerprintBytes);
 
         void AssertNoLeak(FootprintLog footprint, LicenseDecision d)
         {

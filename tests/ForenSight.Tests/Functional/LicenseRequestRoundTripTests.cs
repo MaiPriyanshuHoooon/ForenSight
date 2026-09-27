@@ -138,7 +138,7 @@ public sealed class LicenseRequestRoundTripTests
     }
 
     [Fact]
-    public void A_request_may_not_choose_its_own_tier_expiry_or_le_flag()
+    public void A_request_may_not_choose_its_own_tier_or_expiry()
     {
         // A hostile request that tries to smuggle entitlements: the extra keys are ignored outright,
         // and the issued licence carries only what the VENDOR'S flags said.
@@ -152,10 +152,10 @@ public sealed class LicenseRequestRoundTripTests
         Assert.NotNull(parsed);
 
         var bundle = DevLicense.BundlePath;
-        var json = LicenseService.IssueForFingerprint(bundle, parsed!.Fingerprint, "BASIC", false, "Cust", 30);
+        var json = LicenseService.IssueForFingerprint(bundle, parsed!.Fingerprint, "LIVE", "Cust", 30);
         var payload = PayloadOf(json);
-        Assert.Equal("BASIC", payload.GetProperty("feature_tier").GetString());
-        Assert.False(payload.GetProperty("le_verified").GetBoolean());
+        Assert.Equal("LIVE", payload.GetProperty("feature_tier").GetString());
+        Assert.False(payload.TryGetProperty("le_verified", out _));
         Assert.True(payload.GetProperty("expiry_utc").GetDateTimeOffset() < DateTimeOffset.UtcNow.AddDays(31));
     }
 
@@ -163,7 +163,7 @@ public sealed class LicenseRequestRoundTripTests
     public void Issuing_binds_to_the_fingerprint_in_the_request_not_this_host()
     {
         var json = LicenseService.IssueForFingerprint(
-            DevLicense.BundlePath, OtherFingerprint, "FULL", true, "Delhi Police Cyber Cell", 365);
+            DevLicense.BundlePath, OtherFingerprint, "LAB", "Delhi Police Cyber Cell", 365);
         Assert.Equal(OtherFingerprint, PayloadOf(json).GetProperty("bound_fingerprint").GetString());
     }
 
@@ -173,13 +173,14 @@ public sealed class LicenseRequestRoundTripTests
         // Defence in depth: ParseRequest already filters these, but IssueForFingerprint is public and
         // must not sign a malformed binding for any caller.
         Assert.Throws<ArgumentException>(() =>
-            LicenseService.IssueForFingerprint(DevLicense.BundlePath, "nope", "FULL", false, "X", 30));
+            LicenseService.IssueForFingerprint(DevLicense.BundlePath, "nope", "LAB", "X", 30));
     }
 
     [Fact]
-    public void Known_tiers_come_from_the_sealed_entitlement_table()
+    public void Only_LIVE_and_LAB_can_be_issued_and_both_are_in_the_sealed_table()
     {
-        Assert.Equal(new[] { "BASIC", "STANDARD", "FULL" }, LicenseService.KnownTiers.ToArray());
+        Assert.Equal(new[] { "LIVE", "LAB" }, LicenseService.KnownTiers.ToArray());
+        Assert.All(LicenseService.KnownTiers, t => Assert.Contains(t, DevProvisioning.DefaultTable().Tiers.Keys));
     }
 
     // ---- L3: the issuance ledger ----
@@ -191,18 +192,18 @@ public sealed class LicenseRequestRoundTripTests
         try
         {
             var ledger = Path.Combine(dir, "issuance-ledger.csv");
-            LicenseService.AppendLedger(ledger, "Customer A", "FULL", true, Fingerprint,
+            LicenseService.AppendLedger(ledger, "Customer A", "LAB", Fingerprint,
                 "Samsung PSSD T7, 500.11 GB, USB", DateTimeOffset.UtcNow.AddDays(365), "0.9.0");
             var afterFirst = File.ReadAllText(ledger);
 
-            LicenseService.AppendLedger(ledger, "Customer B", "BASIC", false, OtherFingerprint,
+            LicenseService.AppendLedger(ledger, "Customer B", "LIVE", OtherFingerprint,
                 "SanDisk Cruzer, 61.5 GB, removable", DateTimeOffset.UtcNow.AddDays(30), "0.9.1");
             var afterSecond = File.ReadAllText(ledger);
 
             Assert.StartsWith(afterFirst, afterSecond, StringComparison.Ordinal); // strictly appended
             var lines = afterSecond.Split('\n', StringSplitOptions.RemoveEmptyEntries);
             Assert.Equal(3, lines.Length); // header + two rows
-            Assert.StartsWith("issued_utc,licensee,tier,le_verified,bound_fingerprint,medium,expiry_utc,tool_version", lines[0], StringComparison.Ordinal);
+            Assert.StartsWith("issued_utc,licensee,tier,bound_fingerprint,medium,expiry_utc,tool_version", lines[0], StringComparison.Ordinal);
             Assert.Contains("Customer A", lines[1], StringComparison.Ordinal);
             Assert.Contains(Fingerprint, lines[1], StringComparison.Ordinal);
             Assert.Contains("Customer B", lines[2], StringComparison.Ordinal);
@@ -221,7 +222,7 @@ public sealed class LicenseRequestRoundTripTests
         try
         {
             var ledger = Path.Combine(dir, "l.csv");
-            LicenseService.AppendLedger(ledger, "=SUM(1)", "FULL", false, Fingerprint,
+            LicenseService.AppendLedger(ledger, "=SUM(1)", "LAB", Fingerprint,
                 "=cmd|'/c calc'!A1", DateTimeOffset.UtcNow, "0.9.0");
             var row = File.ReadAllText(ledger).Split('\n')[1];
             Assert.Contains("\"'=cmd|'/c calc'!A1\"", row, StringComparison.Ordinal);
