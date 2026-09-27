@@ -117,7 +117,12 @@ internal static class MftDeletedCollector
         try
         {
             using var vol = new FileStream(volumePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            ReadMft(moduleId, vol, context, facts, ct);
+            // wip/mft-bulk-read round 3: content-hashing's cluster reads can run in parallel across
+            // records — unlike the sequential FILE-record walk, different deleted files' clusters are
+            // unrelated reads with no ordering to preserve. Each parallel worker needs its OWN handle
+            // (FileStream is not thread-safe); read-only, same share flags as `vol` above.
+            ReadMft(moduleId, vol, context, facts, ct,
+                openHashWorkerStream: () => new FileStream(volumePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -134,9 +139,13 @@ internal static class MftDeletedCollector
 
     /// <summary>internal (not private), and takes an optional <paramref name="statsOut"/>, so a
     /// benchmark can drive this walk directly against a synthetic volume and read the exact
-    /// read/parse/hash split back out — see <see cref="MftWalkStats"/>.</summary>
+    /// read/parse/hash split back out — see <see cref="MftWalkStats"/>. <paramref name="openHashWorkerStream"/>
+    /// is optional too: when supplied, content hashing (see <see cref="RunPendingHashes"/> inline
+    /// below) opens up to 4 extra independent handles from it for BOUNDED PARALLEL hashing; when null,
+    /// hashing runs fully sequential on <paramref name="vol"/> itself (the safe default — this is what
+    /// every existing test and the synthetic-volume equivalence tests use).</summary>
     internal static void ReadMft(string moduleId, Stream vol, CollectionContext context, List<Fact> facts,
-        CancellationToken ct, MftWalkStats? statsOut = null)
+        CancellationToken ct, MftWalkStats? statsOut = null, Func<Stream>? openHashWorkerStream = null)
     {
         var stats = statsOut ?? new MftWalkStats();
         var totalSw = Stopwatch.StartNew();
@@ -193,6 +202,12 @@ internal static class MftDeletedCollector
         // record's CURRENT incarnation — see ResolveDirectory.
         var directories = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)>();
         var firstFact = facts.Count;
+        // wip/mft-bulk-read round 3: a deleted record whose $DATA is NON-RESIDENT needs its clusters
+        // read back off the platter to hash — unlike parsing, DIFFERENT records' hash reads are
+        // unrelated I/O with no ordering to preserve, so they are deferred here and hashed in a
+        // BOUNDED-PARALLEL batch after the sequential walk (see RunPendingHashes), instead of inline.
+        // Resident content needs no I/O at all and is still hashed immediately, sequentially, below.
+        var pendingHashes = new List<(int FactIndex, MftRecord Record)>();
 
         // What a deleted record needs done to it ONCE IT IS ALREADY PARSED — factored out so the
         // bulk-chunked walk below and its "record straddled a chunk boundary" completion path share
@@ -248,21 +263,89 @@ internal static class MftDeletedCollector
             // "kept unless an analyzer scored it Medium or above" clause its own noise stamp
             // promises is unconditionally empty for this artifact — the row is removed whatever
             // it contained. This is what makes that clause reachable.
-            var hashStart = Stopwatch.GetTimestamp();
-            var digest = TryHashContent(vol, geometry.BytesPerCluster, rec, ref hashTally);
-            stats.HashElapsed += Stopwatch.GetElapsedTime(hashStart);
-            if (digest is not null)
+            //
+            // Resident content needs no I/O — hash it immediately, in place. Non-resident content
+            // is DEFERRED to the bounded-parallel batch below (RunPendingHashes): unlike parsing or
+            // the sequential bookkeeping above, one record's hash read has nothing to do with
+            // another's, so there is no ordering reason to force it inline here.
+            switch (ClassifyHash(rec))
             {
-                var withHash = new Dictionary<string, string?>(fact.Fields)
+                case HashPlan.Resident:
                 {
-                    ["sha256"] = digest.Value.Sha256,
-                    ["md5"] = digest.Value.Md5,
-                    ["hashed_bytes"] = digest.Value.Bytes.ToString(),
-                    ["hash_source"] = digest.Value.Source,
-                };
-                fact = fact with { Fields = withHash };
+                    var hashStart = Stopwatch.GetTimestamp();
+                    var digest = HashResident(rec.ResidentContent!);
+                    stats.HashElapsed += Stopwatch.GetElapsedTime(hashStart);
+                    hashTally.Resident++;
+                    fact = WithHash(fact, digest, "resident $DATA inside the MFT record");
+                    facts.Add(fact);
+                    break;
+                }
+                case HashPlan.NonResidentPending:
+                    facts.Add(fact);
+                    pendingHashes.Add((facts.Count - 1, rec));
+                    break;
+                case HashPlan.NoContent:
+                    hashTally.NoContent++;
+                    facts.Add(fact);
+                    break;
+                case HashPlan.Sparse:
+                    hashTally.Sparse++;
+                    facts.Add(fact);
+                    break;
+                case HashPlan.OverCap:
+                    hashTally.OverCap++;
+                    facts.Add(fact);
+                    break;
             }
-            facts.Add(fact);
+        }
+
+        // Hash every deferred non-resident record's content in a BOUNDED-PARALLEL batch (degree 4 when
+        // openHashWorkerStream is available, otherwise fully sequential on `vol` — see the class-level
+        // doc), then apply each result back onto its ORIGINAL fact by index, so `facts`' order never
+        // changes and stays deterministic regardless of hashing order. Called from BOTH exits below —
+        // including the cap-hit early return — so a record already added to `facts` before the cap
+        // tripped still gets its hash, exactly as the old fully-inline walk always gave it one.
+        void RunPendingHashes()
+        {
+            if (pendingHashes.Count == 0)
+                return;
+            var hashStart = Stopwatch.GetTimestamp();
+            var results = new (string Sha256, string Md5, long Bytes)?[pendingHashes.Count];
+            const int MaxHashDegree = 4;
+            var degree = openHashWorkerStream is not null ? Math.Min(MaxHashDegree, pendingHashes.Count) : 1;
+            using (var pool = new ThreadLocal<Stream>(() => openHashWorkerStream?.Invoke() ?? vol, trackAllValues: true))
+            {
+                try
+                {
+                    Parallel.For(0, pendingHashes.Count,
+                        new ParallelOptions { MaxDegreeOfParallelism = degree, CancellationToken = ct },
+                        i => results[i] = HashNonResident(pool.Value!, bytesPerCluster, pendingHashes[i].Record));
+                }
+                finally
+                {
+                    // Every value came from openHashWorkerStream when it is non-null (the `?? vol`
+                    // fallback only ever fires when it's null, in which case there is nothing extra to
+                    // close — `vol` belongs to the caller). Dispose only what THIS pass opened.
+                    if (openHashWorkerStream is not null)
+                        foreach (var s in pool.Values)
+                            s.Dispose();
+                }
+            }
+            stats.HashElapsed += Stopwatch.GetElapsedTime(hashStart);
+
+            foreach (var ((factIndex, _), result) in pendingHashes.Zip(results))
+            {
+                if (result is { } digest)
+                {
+                    hashTally.NonResident++;
+                    facts[factIndex] = WithHash(facts[factIndex], digest, "read back through the record's cluster runs");
+                }
+                else
+                {
+                    hashTally.ReadFailed++;
+                }
+            }
+            pendingHashes.Clear();
         }
 
         long scanned = 0;
@@ -275,12 +358,17 @@ internal static class MftDeletedCollector
             if (!ScanRunChunked(vol, runByteStart, runByteLen, recordSize, ChunkReadBytes, ct,
                     ref scanned, facts, ApplyParsedRecord, stats))
             {
+                // Every fact already added (before the cap tripped) still gets its hash attempt here —
+                // the OLD fully-inline walk always hashed a record the moment it was added, regardless
+                // of whether a LATER record went on to hit the cap.
+                RunPendingHashes();
                 stats.RecordsScanned = scanned;
                 stats.TotalElapsed = totalSw.Elapsed;
                 context.Footprint.Record(FootprintKind.Other, moduleId, DescribeWalkStats(stats));
                 return; // RecordScanCap or FactCap reached mid-run
             }
         }
+        RunPendingHashes();
         stats.RecordsScanned = scanned;
         stats.TotalElapsed = totalSw.Elapsed;
         context.Footprint.Record(FootprintKind.Other, moduleId, DescribeWalkStats(stats));
@@ -840,57 +928,98 @@ internal static class MftDeletedCollector
         public int Resident, NonResident, NoContent, Sparse, OverCap, ReadFailed;
     }
 
-    /// <summary>W-FINDING-2 item 1 — the digest of a deleted file's body, from the MFT record when the
-    /// $DATA is resident, or read back through the cluster runs when it is not. Returns null when the
-    /// body cannot be reconstructed IN FULL, and says which of the five reasons applied via
-    /// <paramref name="tally"/>. Never partial: see <see cref="ContentHashCapBytes"/>.</summary>
-    private static (string Sha256, string Md5, long Bytes, string Source)? TryHashContent(
-        Stream vol, long bytesPerCluster, MftRecord rec, ref HashTally tally)
-    {
-        if (rec.IsDirectory) { tally.NoContent++; return null; }
+    /// <summary>Which of the five buckets in <see cref="HashTally"/> a record's content falls into —
+    /// pure classification, no I/O, so it is safe to call from the sequential walk BEFORE deciding
+    /// whether to hash immediately (resident) or defer to the parallel batch (non-resident). Mirrors
+    /// the check order the old single-function <c>TryHashContent</c> used, so classification is
+    /// byte-for-byte identical to before.</summary>
+    private enum HashPlan { Resident, NonResidentPending, NoContent, Sparse, OverCap }
 
-        if (rec.ResidentContent is { Length: > 0 } resident)
-        {
-            tally.Resident++;
-            return (Convert.ToHexString(SHA256.HashData(resident)).ToLowerInvariant(),
-                    Convert.ToHexString(MD5.HashData(resident)).ToLowerInvariant(),
-                    resident.Length, "resident $DATA inside the MFT record");
-        }
+    private static HashPlan ClassifyHash(MftRecord rec)
+    {
+        if (rec.IsDirectory) return HashPlan.NoContent;
+        if (rec.ResidentContent is { Length: > 0 }) return HashPlan.Resident;
 
         var size = rec.RealSize ?? 0;
-        if (size <= 0 || rec.DataRuns.Count == 0) { tally.NoContent++; return null; }
-        if (size > ContentHashCapBytes) { tally.OverCap++; return null; }
+        if (size <= 0 || rec.DataRuns.Count == 0) return HashPlan.NoContent;
+        if (size > ContentHashCapBytes) return HashPlan.OverCap;
         // A sparse hole has no bytes on the platter. Substituting zeros would digest a body that never
         // existed, and the result would look exactly like a real hash to everything downstream.
-        if (rec.DataRuns.Any(r => r.StartLcn < 0)) { tally.Sparse++; return null; }
+        if (rec.DataRuns.Any(r => r.StartLcn < 0)) return HashPlan.Sparse;
+        return HashPlan.NonResidentPending;
+    }
 
+    /// <summary>Resident $DATA needs no I/O — hash it in place, immediately, on the sequential walk.</summary>
+    private static (string Sha256, string Md5, long Bytes) HashResident(byte[] resident) =>
+        (Convert.ToHexString(SHA256.HashData(resident)).ToLowerInvariant(),
+         Convert.ToHexString(MD5.HashData(resident)).ToLowerInvariant(),
+         resident.Length);
+
+    private static Fact WithHash(Fact fact, (string Sha256, string Md5, long Bytes) digest, string source)
+    {
+        var withHash = new Dictionary<string, string?>(fact.Fields)
+        {
+            ["sha256"] = digest.Sha256,
+            ["md5"] = digest.Md5,
+            ["hashed_bytes"] = digest.Bytes.ToString(),
+            ["hash_source"] = source,
+        };
+        return fact with { Fields = withHash };
+    }
+
+    /// <summary>wip/mft-bulk-read round 3: bulk-read chunk size for content hashing's cluster-run walk.
+    /// This used to call <c>RawVolume.ReadAt</c> — a fresh Seek + a FRESH ARRAY ALLOCATION — once per
+    /// CLUSTER (4 KiB), the exact per-record-table pathology already fixed for the FILE-record walk,
+    /// recurring here. Measured on the real Windows 11 ARM VM (908 MB $MFT, 887k records, 578 kept
+    /// facts): content-hash was 18.43s of a 23.26s walk (80%) even AFTER the record-table read/parse
+    /// fixes landed. Large aligned reads into ONE REUSED buffer fix both problems at once.</summary>
+    private const int HashReadChunkBytes = 4 * 1024 * 1024;
+
+    /// <summary>W-FINDING-2 item 1 — the digest of a deleted file's NON-RESIDENT body, read back
+    /// through its cluster runs. Returns null when the body cannot be reconstructed IN FULL (a short
+    /// read at the true end of the volume, or the runs didn't cover the declared size) — never
+    /// partial: see <see cref="ContentHashCapBytes"/>. Pure with respect to shared state — touches only
+    /// <paramref name="vol"/> and a buffer it allocates itself — so multiple calls can run
+    /// concurrently on DIFFERENT <paramref name="vol"/> instances (see <c>RunPendingHashes</c>,
+    /// inline in <see cref="ReadMft"/>): it does not touch <see cref="HashTally"/> or <c>facts</c>
+    /// itself, so the caller decides tally bucketing and application order, sequentially, afterwards.
+    /// </summary>
+    private static (string Sha256, string Md5, long Bytes)? HashNonResident(
+        Stream vol, long bytesPerCluster, MftRecord rec)
+    {
+        var size = rec.RealSize ?? 0;
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         var remaining = size;
+        // One buffer, reused across every chunk AND every run this call reads — sized to the smaller
+        // of the chunk cap or the whole file, so a small deleted file doesn't over-allocate. A fresh
+        // call per record (rather than one buffer shared across ALL records) keeps this function free
+        // of shared mutable state, which is what makes it safe to run in parallel.
+        var buffer = new byte[(int)Math.Min(HashReadChunkBytes, Math.Max(size, 1))];
         foreach (var run in rec.DataRuns)
         {
             if (remaining <= 0) break;
             var runBytes = run.LengthClusters * bytesPerCluster;
-            var offset = run.StartLcn * bytesPerCluster;
-            for (long done = 0; done < runBytes && remaining > 0;)
+            var runOffset = run.StartLcn * bytesPerCluster;
+            var runRemaining = Math.Min(runBytes, remaining);
+            for (long done = 0; done < runRemaining;)
             {
-                // Read a cluster at a time: bounded memory regardless of how big the body is, and a
-                // single unreadable cluster fails this record rather than the walk.
-                var want = (int)Math.Min(bytesPerCluster, remaining);
-                var chunk = RawVolume.ReadAt(vol, offset + done, (int)bytesPerCluster);
-                if (chunk is null || chunk.Length < want) { tally.ReadFailed++; return null; }
-                sha.AppendData(chunk, 0, want);
-                md5.AppendData(chunk, 0, want);
-                done += bytesPerCluster;
+                var want = (int)Math.Min(buffer.Length, runRemaining - done);
+                var got = RawVolume.ReadInto(vol, runOffset + done, buffer.AsSpan(0, want));
+                if (got < want)
+                    return null; // short read (true end of volume, or an I/O error) — caller counts ReadFailed
+                sha.AppendData(buffer, 0, want);
+                md5.AppendData(buffer, 0, want);
+                done += want;
                 remaining -= want;
             }
         }
-        if (remaining > 0) { tally.ReadFailed++; return null; } // runs did not cover the stated size
+        if (remaining > 0)
+            return null; // runs did not cover the stated size
 
-        tally.NonResident++;
         return (Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant(),
                 Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant(),
-                size, "read back through the record's cluster runs");
+                size);
     }
 
     /// <summary>Depth bound for the parent-chain walk — a real path is nowhere near this deep, so any

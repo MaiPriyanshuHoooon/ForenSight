@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
@@ -261,5 +262,133 @@ public sealed class MftBulkReadBenchmarkTests
 
         Assert.Equal(recordCount, stats.RecordsScanned);
         Assert.True(stats.BytesRead >= mftBytes);
+    }
+
+    // ---- wip/mft-bulk-read round 3: content-hash read shape ---------------------------------------
+
+    private static CollectionContext NewContext() => new()
+    {
+        TargetPath = "C:",
+        OutputDirectory = Path.GetTempPath(),
+        Progress = new ProgressBroadcaster(),
+        Footprint = new FootprintLog(),
+        HostOs = HostOs.Windows,
+    };
+
+    /// <summary>A minimal volume: $MFT's own record (entry 0) plus ONE deleted, NON-RESIDENT file
+    /// record (entry 1) whose content lives in a separate region filled with known deterministic
+    /// bytes, so the produced hash can be checked against an independently-computed digest and the
+    /// read pattern that produced it can be inspected via a counting stream.</summary>
+    private static (byte[] Volume, byte[] Content) BuildSingleNonResidentFileVolume(long contentClusters)
+    {
+        const int recordCount = 2; // record 0 ($MFT) + record 1 (the deleted file)
+        var mftBytes = (long)recordCount * RecordSize;
+        var mftClusters = (mftBytes + BytesPerCluster - 1) / BytesPerCluster;
+        const long contentLcn = 200; // comfortably clear of the tiny (1-cluster) $MFT region here
+
+        var volume = new byte[(contentLcn + contentClusters + 10) * BytesPerCluster];
+        BuildBootSector(MftLcn).CopyTo(volume, 0);
+        WriteMftSelfRecord(volume.AsSpan((int)(MftLcn * BytesPerCluster), RecordSize), mftClusters, MftLcn);
+
+        var content = new byte[contentClusters * BytesPerCluster];
+        new Random(777).NextBytes(content);
+        Array.Copy(content, 0, volume, (int)(contentLcn * BytesPerCluster), content.Length);
+
+        var fileRecOffset = (int)(MftLcn * BytesPerCluster + RecordSize); // entry 1
+        WriteRecord(volume.AsSpan(fileRecOffset, RecordSize), 1, "deleted_evidence.bin", parentRecord: 5,
+            inUse: false, residentBody: null, contentClusters, contentLcn);
+
+        return (volume, content);
+    }
+
+    private sealed class CountingStream : Stream
+    {
+        private readonly Stream _inner;
+        public readonly List<int> ReadSizes = new();
+        public CountingStream(Stream inner) => _inner = inner;
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => _inner.Length;
+        public override long Position { get => _inner.Position; set => _inner.Position = value; }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var n = _inner.Read(buffer, offset, count);
+            lock (ReadSizes) ReadSizes.Add(n); // hash workers may run on separate streams/threads
+            return n;
+        }
+        public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
+        public override void Flush() => _inner.Flush();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>wip/mft-bulk-read round 3, "do not change what is hashed or the hash values": the
+    /// digest a deleted non-resident file produces through the new large-aligned-read path must be
+    /// EXACTLY what SHA256/MD5 over the known content bytes gives directly — proving the read-shape
+    /// rewrite (RawVolume.ReadInto, one reused buffer, up to 4 MiB per call) moved the same bytes it
+    /// always did, just faster.</summary>
+    [Fact]
+    public void NonResidentHash_MatchesIndependentlyComputedDigest()
+    {
+        var (volume, content) = BuildSingleNonResidentFileVolume(contentClusters: 50); // ~200 KiB
+        using var vol = new MemoryStream(volume);
+        var facts = new List<Fact>();
+
+        MftDeletedCollector.ReadMft("hashtest", vol, NewContext(), facts, CancellationToken.None);
+
+        var expectedSha = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
+        var expectedMd5 = Convert.ToHexString(MD5.HashData(content)).ToLowerInvariant();
+
+        var fact = Assert.Single(facts, f => f.Fields["file_name"] == "deleted_evidence.bin");
+        Assert.Equal(expectedSha, fact.Fields["sha256"]);
+        Assert.Equal(expectedMd5, fact.Fields["md5"]);
+        Assert.Equal(content.Length.ToString(), fact.Fields["hashed_bytes"]);
+        Assert.Equal("read back through the record's cluster runs", fact.Fields["hash_source"]);
+    }
+
+    /// <summary>The actual defect this round fixes: 578 kept facts on the real host cost 18.43s of a
+    /// 23.26s walk (80%) because content hashing read ONE 4 KiB CLUSTER at a time via
+    /// <c>RawVolume.ReadAt</c> — a fresh Seek plus a fresh array allocation per cluster, exactly the
+    /// per-record-table pathology already fixed for the FILE-record walk, recurring here. This proves
+    /// the fix: a content run spanning several MiB (2 hash-read chunks at the 4 MiB cap) moves through
+    /// reads that are overwhelmingly &gt;=64 KiB, not 4 KiB.</summary>
+    [Fact]
+    public void NonResidentHash_ReadsInLargeAlignedChunks_ForAMultiClusterRun()
+    {
+        var (volume, content) = BuildSingleNonResidentFileVolume(contentClusters: 1500); // ~6 MiB, 2 hash-read chunks
+        var counting = new CountingStream(new MemoryStream(volume));
+        var facts = new List<Fact>();
+
+        MftDeletedCollector.ReadMft("hashtest", counting, NewContext(), facts, CancellationToken.None);
+
+        var fact = Assert.Single(facts, f => f.Fields["file_name"] == "deleted_evidence.bin");
+        Assert.NotNull(fact.Fields["sha256"]); // the hash actually succeeded, not silently skipped
+
+        var largeReads = counting.ReadSizes.Where(n => n >= 64 * 1024).ToList();
+        Assert.NotEmpty(largeReads);
+        Assert.True(largeReads.Sum() >= content.Length,
+            $"expected the hash pass to move the full {content.Length:N0}-byte content through >=64 KiB " +
+            $"reads, got {largeReads.Sum():N0} across [{string.Join(", ", largeReads)}]");
+    }
+
+    /// <summary>Bounded-parallel hashing (degree 4, one independent read-only stream per worker) must
+    /// produce the SAME digest as the fully sequential path — parallelism changes WHEN a record's
+    /// content is read, never the bytes hashed. Each "worker" here is a fresh MemoryStream over the
+    /// SAME backing array (read-only, independent Position per instance — the same safety property a
+    /// real FileStream opened read-only on the same volume path has).</summary>
+    [Fact]
+    public void NonResidentHash_ParallelPath_MatchesSequentialDigest()
+    {
+        var (volume, content) = BuildSingleNonResidentFileVolume(contentClusters: 50);
+        var expectedSha = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
+
+        using var vol = new MemoryStream(volume);
+        var facts = new List<Fact>();
+        MftDeletedCollector.ReadMft("hashtest", vol, NewContext(), facts, CancellationToken.None,
+            openHashWorkerStream: () => new MemoryStream(volume));
+
+        var fact = Assert.Single(facts, f => f.Fields["file_name"] == "deleted_evidence.bin");
+        Assert.Equal(expectedSha, fact.Fields["sha256"]);
     }
 }

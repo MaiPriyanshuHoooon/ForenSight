@@ -31,6 +31,30 @@ internal static class RawVolume
         catch (Exception ex) when (ex is IOException or ArgumentException) { return null; }
     }
 
+    /// <summary>Like <see cref="ReadAt"/>, but reads into a caller-supplied buffer instead of
+    /// allocating a fresh array every call — for a hot loop that reads many times in a row (content
+    /// hashing's cluster-run walk, wip/mft-bulk-read round 3). Returns the number of bytes actually
+    /// placed at the start of <paramref name="buffer"/>; less than <c>buffer.Length</c> means a short
+    /// read at the end of the volume (the caller decides whether that is a failure), 0 means nothing
+    /// could be read at all. Never throws.</summary>
+    public static int ReadInto(Stream s, long offset, Span<byte> buffer)
+    {
+        try
+        {
+            s.Seek(offset, SeekOrigin.Begin);
+            var read = 0;
+            while (read < buffer.Length)
+            {
+                var n = s.Read(buffer.Slice(read));
+                if (n == 0)
+                    break; // short/no read at end of volume
+                read += n;
+            }
+            return read;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException) { return 0; }
+    }
+
     /// <summary>The raw DEVICE path to open for the volume actually holding <paramref name="target"/>, or
     /// null when it has no local volume (a UNC path). Prefers the volume GUID device over the drive letter:
     /// NTFS lets a whole separate volume be mounted as a DIRECTORY, so 'C:\evidence-mnt' spells "C:" while
