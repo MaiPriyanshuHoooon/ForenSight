@@ -261,3 +261,47 @@ local run before a tag is now the only place these execute.** §13.4 of the manu
 - Windows job is ~16 min (others 3–6), all of it the nine real-volume classes now in
   `[Collection("RealWindowsVolume")]` building their own index serially. The `$I30` fix above is
   what shortens it.
+
+---
+
+## 9. Addendum — v0.9.2 / v0.9.3, six RIDs, full bundle, stick updated (2026-09-27)
+
+**v0.9.3 is the current release.** Six RIDs (win-arm64 and linux-arm64 added, built and tested on
+native ARM runners); macOS ships `.dmg` only; plus **`ForenSight-0.9.3.zip`**, laid out exactly like a
+drive (six OS folders, one copy of each README, empty `cases/`, no sidecar, no licence).
+
+**The operator's stick is on 0.9.3**, updated from that zip after a checksum check. Licence,
+`.forensight-hwm`, `sidecar/` (217 files) and `cases/` byte-identical before and after. The new CLI
+reads the existing licence `Valid (RUNNABLE)` — tool files replace freely; the licence binds the drive.
+
+### Fixed this round
+
+- **"Damaged", no Open Anyway** — the SDK ad-hoc signs the bare binary, then the .app was built around it
+  and never re-sealed. `make-macos-app.sh` now `codesign --force --deep --sign -`. Verified on the CI DMG.
+- **Designed DMG window** (`tools/brand/dmg-settings.py`, dmgbuild 1.6.7): Applications for local
+  analysis, USB for field triage, and the licence-per-drive consequence on the art.
+- **Linux elevation silently failed on Wayland** — XWayland refuses root clients. GParted's supported
+  fix: `xhost +SI:localuser:root` around pkexec, revoked in a `finally`. **Still unverified on a real
+  Linux desktop.**
+- **Stray licence inside the .app became the "root"** — measured on the real stick; v0.9.1's resolver
+  would have survived the update. Now tiered markers, never inside a `.app`.
+- `license issue` told the vendor "beside the binary". Fixed.
+- A GIF test timed itself with a stopwatch; now counts frames. Every other wall-clock bound measured at
+  ≥5x headroom on win-x64.
+
+### Operator-facing
+
+- README §2 "First run" covers macOS Open Anyway, Windows Unblock/SmartScreen/UAC, and Linux (exec bit,
+  remount, pkexec + Wayland), and says why not AppImage/Snap/Flatpak (researched).
+- **Issuing a licence**: `ForenSight-cli license issue --request … --provisioning
+  production-anchors/production-provisioning.json --ledger production-anchors/issuance-ledger.csv
+  --licensee … --out license.forensight`. Flow verified end to end with the dev key.
+
+### Open
+
+- ⚠ **The production private seed is plaintext on the networked dev Mac**
+  (`production-anchors/production-provisioning.json`). The tool's own help says it never should be.
+  Operator's call; not touched.
+- **The dev Mac's boot disk has ~2 GB free.** Stage large work on the SSD.
+- The `$I30` directory-walk path lookup (the real fix for Windows index cost) — not started.
+- OpenMcdf 2.3.0 advisories; no `global.json`; ubuntu-latest → 26 on 2026-10-19.
