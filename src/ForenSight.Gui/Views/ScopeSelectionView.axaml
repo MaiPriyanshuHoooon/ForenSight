@@ -63,44 +63,6 @@
                 HorizontalAlignment="Left" />
       </StackPanel>
 
-      <!-- Narrowing the Lab-only folder walkers (malware search, Document Text). Ticking nothing
-           means the whole volume, the complete and slow answer; ticking is how the operator buys time
-           back, never how they make the result more relevant. Each summary names what was left OUT. -->
-      <StackPanel Spacing="10" IsVisible="{Binding ShowFolderScopes}">
-        <StackPanel.DataTemplates>
-          <DataTemplate x:DataType="vm:FolderScope">
-            <Expander IsExpanded="{Binding IsExpanded}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-              <Expander.Header>
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Grid.Column="0" Text="{Binding Title}" Classes="cardHeading" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="1" Text="{Binding Headline}" Classes="caption" VerticalAlignment="Center" Margin="12,0,0,0" />
-                </Grid>
-              </Expander.Header>
-              <StackPanel Spacing="10">
-                <Button Classes="ghost" Content="{Binding SelectAllLabel}" Command="{Binding ToggleAllCommand}"
-                        HorizontalAlignment="Left" />
-                <ItemsControl ItemsSource="{Binding Roots}">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <WrapPanel Orientation="Horizontal" />
-                    </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:HashRootItem">
-                      <CheckBox IsChecked="{Binding IsSelected}" Margin="0,0,18,4">
-                        <TextBlock Text="{Binding Name}" Classes="mono" VerticalAlignment="Center" />
-                      </CheckBox>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <SelectableTextBlock Text="{Binding Summary}" Classes="caption" TextWrapping="Wrap" />
-              </StackPanel>
-            </Expander>
-          </DataTemplate>
-        </StackPanel.DataTemplates>
-        <ContentControl Content="{Binding MalwareScope}" />
-        <ContentControl Content="{Binding DocumentScope}" />
-      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

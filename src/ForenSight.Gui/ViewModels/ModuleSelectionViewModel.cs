@@ -20,7 +20,13 @@ public sealed partial class ModuleToggleItem : ObservableObject
     public bool LabOnly => Module.LabOnly;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowFolders))]
     private bool _isEnabled;
+
+    /// <summary>This module's own "search in" folder dropdown, for the big folder-walking modules only.</summary>
+    public FolderScope? Folders { get; init; }
+
+    public bool ShowFolders => Folders is not null && IsEnabled;
 
     /// <summary>This module's own scan options, shown in a drawer under the row rather than as a
     /// separate screen or a global list at the bottom. Every option in the product already belongs
@@ -198,6 +204,37 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     /// <summary>Lab-only. The pipeline reads and fingerprints file bodies wherever the operator
     /// points it — that is the deep work Live Triage exists to avoid on-scene.</summary>
     public bool ShowMalwareDetection => IsLabMode;
+
+    // ---- per-module folder dropdowns ----------------------------------------------------------------
+
+    /// <summary>--hash-scope: the widened malware sweep, on the Malware detection card.</summary>
+    public FolderScope MalwareScope { get; } = new("Search in", "Malware search");
+
+    /// <summary>--content-scope: Document Text, whose output keyword search reads.</summary>
+    public FolderScope DocumentScope { get; } = new("Search in", "Document Text");
+
+    /// <summary>--deleted-scope: a REPORTING filter — recovery still reads the whole volume.</summary>
+    public FolderScope DeletedScope { get; } = new("Show deleted files that were in", "The deleted-files report",
+        "will NOT be reported — recovery still reads the whole volume, and deleted files from there remain in the evidence");
+
+    public IReadOnlyList<string> SelectedHashRoots => IsLabMode && MalwareDetection ? MalwareScope.Selected : Array.Empty<string>();
+
+    public IReadOnlyList<string> SelectedContentRoots => IsLabMode ? DocumentScope.Selected : Array.Empty<string>();
+
+    public IReadOnlyList<string> SelectedDeletedRoots => DeletedScope.Selected;
+
+    /// <summary>Called on entering this step with the volumes ticked on the Scope step. User folders lead
+    /// for the modules that read people's files; malware keeps the top-level list, system folders included,
+    /// because that is where a planted binary blends in best.</summary>
+    public void SetScanRoots(IReadOnlyList<string> roots)
+    {
+        var top = roots.SelectMany(FolderScope.TopLevelFolders).ToList();
+        var user = roots.SelectMany(FolderScope.UserFolders).ToList();
+        var userFirst = user.Concat(top.Select(d => (d, Path.GetFileName(d.TrimEnd('/', '\\')) is { Length: > 0 } n ? n : d))).ToList();
+        MalwareScope.Rebuild(top);
+        DocumentScope.Rebuild(userFirst);
+        DeletedScope.Rebuild(userFirst);
+    }
 
     partial void OnMalwareDetectionChanged(bool value)
     {
@@ -546,7 +583,16 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     {
         foreach (var module in registry.ForHost())
         {
-            var item = new ModuleToggleItem { Module = module };
+            var item = new ModuleToggleItem
+            {
+                Module = module,
+                Folders = module.Id switch
+                {
+                    "crossplatform.contentextraction" => DocumentScope,
+                    "crossplatform.deletedfiles" => DeletedScope,
+                    _ => null,
+                },
+            };
             foreach (var option in OptionsFor(module.Id))
                 item.Options.Add(option);
             item.PropertyChanged += (_, e) =>

@@ -36,11 +36,8 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     /// is exactly the "runtime OS gating, never build-time assumptions" rule.</summary>
     public HostOs DetectedOs { get; } = HostOsDetector.Current;
 
-    /// <summary>Set by the shell from the Template step, same as the Modules step's own SetLabMode.
-    /// The folder pickers narrow Lab-only modules, so outside Lab Mode there is nothing for them to
-    /// narrow and showing them would offer a control that changes nothing.</summary>
+    /// <summary>Set by the shell from the Template step, same as the Modules step's own SetLabMode.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowFolderScopes))]
     private bool _isLabMode;
 
     /// <summary>Every ready volume, primary-first. The view binds to <see cref="VisibleDrives"/>.</summary>
@@ -70,7 +67,7 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     /// <summary>OS-internal mount prefixes, checked at RUNTIME against the detected host OS.
     /// These are OS constants (never user paths), so they are matched literally rather than
     /// resolved via SpecialFolder — there is no SpecialFolder for "/proc".</summary>
-    private static bool IsSystemMount(string root, HostOs os) => os switch
+    internal static bool IsSystemMount(string root, HostOs os) => os switch
     {
         HostOs.MacOS => root.StartsWith("/System/", StringComparison.Ordinal)
             || root is "/dev" or "/net" or "/home"
@@ -194,7 +191,6 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
         if (!Drives.Any(d => d.IsPrimary))
             ShowAllVolumes = true;
 
-        RebuildFolderScopes();
 
         foreach (var d in Drives)
             d.PropertyChanged += (_, e) =>
@@ -202,8 +198,7 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
                 if (e.PropertyName != nameof(DriveItem.IsSelected))
                     return;
                 OnPropertyChanged(nameof(IsValid));
-                RebuildFolderScopes();
-            };
+                    };
     }
 
     [RelayCommand]
@@ -226,50 +221,8 @@ public sealed partial class ScopeSelectionViewModel : ViewModelBase
     /// the summary below states exactly what is and is not covered.</summary>
     public string? PrimaryTargetPath => Drives.FirstOrDefault(d => d.IsSelected)?.RootPath;
 
-    // ---- folders the Lab-only folder-walking modules may be narrowed to --------------------------
-
-    /// <summary>--hash-scope: the widened malware sweep.</summary>
-    public FolderScope MalwareScope { get; } = new("Folders to search for malware", "Malware search");
-
-    /// <summary>--content-scope: Document Text (content extraction), whose output keyword search reads.</summary>
-    public FolderScope DocumentScope { get; } = new("Folders to read documents from (Document Text)", "Document Text");
-
-    /// <summary>Lab-only, matching the modules they scope.</summary>
-    public bool ShowFolderScopes => IsLabMode && MalwareScope.HasRoots;
-
-    /// <summary>What reaches <c>CollectionContext.HashScopeRoots</c>. Empty means every selected volume in full.</summary>
-    public IReadOnlyList<string> SelectedHashRoots => IsLabMode ? MalwareScope.Selected : Array.Empty<string>();
-
-    /// <summary>What reaches <c>CollectionContext.ContentScopeRoots</c>. Empty means every selected volume in full.</summary>
-    public IReadOnlyList<string> SelectedContentRoots => IsLabMode ? DocumentScope.Selected : Array.Empty<string>();
-
-    private void RebuildFolderScopes()
-    {
-        var folders = Drives.Where(d => d.IsSelected).SelectMany(d => TopLevelFolders(d.RootPath)).ToList();
-        MalwareScope.Rebuild(folders);
-        DocumentScope.Rebuild(folders);
-        OnPropertyChanged(nameof(ShowFolderScopes));
-    }
-
-    /// <summary>The folders a person would actually reason about, in the order they would think of
-    /// them — user data first. Kernel pseudo-filesystems and volume re-entry points are left out
-    /// because they are not files on the target; every stock system folder stays, deliberately,
-    /// since that is where a planted binary blends in best.</summary>
-    private static IEnumerable<string> TopLevelFolders(string root)
-    {
-        string[] dirs;
-        try { dirs = Directory.GetDirectories(root); }
-        catch (Exception) { return Array.Empty<string>(); }
-
-        var preferred = new[] { "Users", "home", "Applications", "Library", "Program Files", "ProgramData", "opt", "usr", "etc", "var", "Windows", "System" };
-        return dirs
-            .Where(d => !IsSystemMount(d.TrimEnd('/', '\\'), HostOsDetector.Current))
-            .Where(d => !Path.GetFileName(d).StartsWith('.'))
-            .OrderBy(d => Array.IndexOf(preferred, Path.GetFileName(d)) is var i && i >= 0 ? i : int.MaxValue)
-            .ThenBy(d => Path.GetFileName(d), StringComparer.OrdinalIgnoreCase)
-            .Take(14)
-            .ToList();
-    }
+    /// <summary>The roots of every ticked volume — what the Modules step offers folder choices from.</summary>
+    public IReadOnlyList<string> SelectedRoots => Drives.Where(d => d.IsSelected).Select(d => d.RootPath).ToList();
 }
 
 /// <summary>One folder a folder-walking module may be narrowed to.</summary>

@@ -318,6 +318,14 @@ var hashScopeOption = new Option<string[]>("--hash-scope")
                   "is never read as a clean result. Inert without --hash-all.",
     AllowMultipleArgumentsPerToken = true,
 };
+var deletedScopeOption = new Option<string[]>("--deleted-scope")
+{
+    Description = "Repeatable. Report only deleted files whose ORIGINAL location was under the named folder(s), " +
+                  "e.g. --deleted-scope /Users/alice/Desktop --deleted-scope /Users/alice/Downloads. An output filter, " +
+                  "not a speed control: recovery still reads the whole volume. Files whose original location was " +
+                  "never recorded are kept, and the footprint log counts what was filtered out.",
+    AllowMultipleArgumentsPerToken = true,
+};
 var contentScopeOption = new Option<string[]>("--content-scope")
 {
     Description = "Repeatable. Narrows Document Text (--content-extraction) to the named folder(s) instead of " +
@@ -438,6 +446,7 @@ scanCommand.Options.Add(contentExtractionOption);
 scanCommand.Options.Add(hashAllOption);
 scanCommand.Options.Add(hashScopeOption);
 scanCommand.Options.Add(contentScopeOption);
+scanCommand.Options.Add(deletedScopeOption);
 scanCommand.Options.Add(keepServicingOption);
 scanCommand.Options.Add(allFilesystemRecordsOption);
 scanCommand.Options.Add(includeSystemDeletionsOption);
@@ -480,6 +489,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var hashAll = parseResult.GetValue(hashAllOption);
         var hashScopeRoots = parseResult.GetValue(hashScopeOption) ?? Array.Empty<string>();
         var contentScopeRoots = parseResult.GetValue(contentScopeOption) ?? Array.Empty<string>();
+        var deletedScopeRoots = parseResult.GetValue(deletedScopeOption) ?? Array.Empty<string>();
         var keepServicing = parseResult.GetValue(keepServicingOption);
         var allFilesystemRecords = parseResult.GetValue(allFilesystemRecordsOption);
         var includeSystemDeletions = parseResult.GetValue(includeSystemDeletionsOption);
@@ -756,7 +766,8 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             allLogRecords: allLogRecords,
             reverseDns: reverseDns,
             hashScopeRoots: hashScopeRoots,
-            contentScopeRoots: contentScopeRoots);
+            contentScopeRoots: contentScopeRoots,
+            deletedScopeRoots: deletedScopeRoots);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

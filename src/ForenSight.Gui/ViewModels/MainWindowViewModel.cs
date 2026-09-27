@@ -208,6 +208,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             // so ApplyTemplate's own Lab-only-flag clamp sees the right mode for this application.
             ModuleStep.SetLabMode(TemplateStep.IsLabMode);
             ModuleStep.ApplyTemplate(TemplateStep.Selected.Template);
+            ModuleStep.SetScanRoots(ScopeStep.SelectedRoots);
         }
 
         if (target == WizardStep.LiveScan)
@@ -239,8 +240,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.ActiveNetworkSweep = ModuleStep.ActiveNetworkSweep;
             _session.ReverseDns = ModuleStep.ReverseDns;
             _session.ExternalIp = ModuleStep.ExternalIp;
-            _session.HashScopeRoots = ScopeStep.SelectedHashRoots;
-            _session.ContentScopeRoots = ScopeStep.SelectedContentRoots;
+            _session.HashScopeRoots = ModuleStep.SelectedHashRoots;
+            _session.ContentScopeRoots = ModuleStep.SelectedContentRoots;
+            _session.DeletedScopeRoots = ModuleStep.SelectedDeletedRoots;
             _session.IndexPassphrase = ModuleStep.EffectiveIndexPassphrase;
             _session.IndexLicenceBound = ModuleStep.WantsLicenceBoundIndex;
             _session.Analyzers = _registry.Analyzers;

@@ -3,6 +3,39 @@
              xmlns:vm="using:ForenSight.Gui.ViewModels"
              x:Class="ForenSight.Gui.Views.ModuleSelectionView"
              x:DataType="vm:ModuleSelectionViewModel">
+  <!-- The "Search in" dropdown each big folder-walking module carries. Collapsed by default; the header
+       says "All folders" or "N of M folders" so the choice is visible without opening it. Ticking
+       nothing means the whole volume. The summary always names what was left out. -->
+  <UserControl.DataTemplates>
+    <DataTemplate x:DataType="vm:FolderScope">
+      <Expander IsExpanded="{Binding IsExpanded}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+        <Expander.Header>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding Headline}" Classes="caption" VerticalAlignment="Center" Margin="12,0,0,0" />
+          </Grid>
+        </Expander.Header>
+        <StackPanel Spacing="10">
+          <Button Classes="ghost" Content="{Binding SelectAllLabel}" Command="{Binding ToggleAllCommand}" HorizontalAlignment="Left" />
+          <ItemsControl ItemsSource="{Binding Roots}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:HashRootItem">
+                <CheckBox IsChecked="{Binding IsSelected}" Margin="0,0,18,4">
+                  <TextBlock Text="{Binding Name}" Classes="mono" VerticalAlignment="Center" />
+                </CheckBox>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="{Binding Summary}" Classes="caption" TextWrapping="Wrap" />
+        </StackPanel>
+      </Expander>
+    </DataTemplate>
+  </UserControl.DataTemplates>
   <UserControl.Resources>
     <!-- ONE template for both lists. A module's own options live in a drawer under its row, not on
          a separate screen and not in a global list at the bottom: every option in the product
@@ -54,6 +87,9 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </Border>
+
+          <ContentControl Content="{Binding Folders}" IsVisible="{Binding ShowFolders}" Margin="0,12,0,0"
+                          Tapped="OnCheckBoxTapped" />
         </StackPanel>
       </Border>
     </DataTemplate>
@@ -151,6 +187,9 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </Border>
+
+          <ContentControl Content="{Binding MalwareScope}" IsVisible="{Binding MalwareDetection}"
+                          Tapped="OnCheckBoxTapped" />
         </StackPanel>
       </Border>
 

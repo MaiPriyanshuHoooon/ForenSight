@@ -192,6 +192,11 @@ public sealed class CollectionContext
     /// filter — the module names what it left out in the footprint log.</summary>
     public IReadOnlyList<string> ContentScopeRoots { get; init; } = Array.Empty<string>();
 
+    /// <summary>CLI <c>--deleted-scope</c>: report only deleted files whose ORIGINAL location lay under these
+    /// folders. An output filter, not a speed control — recovery still reads the whole volume; files whose
+    /// original location was never recorded are kept, and every filtered count is disclosed.</summary>
+    public IReadOnlyList<string> DeletedScopeRoots { get; init; } = Array.Empty<string>();
+
     /// <summary>Opt-OUT for the name-based machine-generated-file suppression the three whole-volume
     /// NTFS walks apply — Windows component-store/servicing artifacts
     /// (<c>ForenSight.Modules.Common.ServicingArtifactFilter</c>) plus framework/build payload and

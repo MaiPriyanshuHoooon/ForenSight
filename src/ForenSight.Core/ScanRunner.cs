@@ -80,6 +80,7 @@ public static class ScanRunner
         bool reverseDns = false,
         IReadOnlyList<string>? hashScopeRoots = null,
         IReadOnlyList<string>? contentScopeRoots = null,
+        IReadOnlyList<string>? deletedScopeRoots = null,
         bool recoverMemorySwapFiles = false,
         ModuleSkipControl? skipControl = null,
         // When the operator's wait actually began. The GUI passes the instant the scan screen opened;
@@ -91,7 +92,7 @@ public static class ScanRunner
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, recoverMemorySwapFiles, skipControl, scanStartedAt);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, recoverMemorySwapFiles, skipControl, scanStartedAt);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -138,6 +139,7 @@ public static class ScanRunner
         bool reverseDns = false,
         IReadOnlyList<string>? hashScopeRoots = null,
         IReadOnlyList<string>? contentScopeRoots = null,
+        IReadOnlyList<string>? deletedScopeRoots = null,
         // Gateway #15 amendment W8 (docs/gateways/filesystem-system-artifacts-page-hibernation-
         // amendment.md §8.1): opt-in raw export of pagefile.sys/hiberfil.sys/swapfile.sys. Needs
         // labMode too — mirrors recoverFileVaultSnapshots's shape exactly.
@@ -297,6 +299,7 @@ public static class ScanRunner
                 HashAllOptIn = hashAll,
                 HashScopeRoots = hashScopeRoots ?? Array.Empty<string>(),
                 ContentScopeRoots = contentScopeRoots ?? Array.Empty<string>(),
+                DeletedScopeRoots = deletedScopeRoots ?? Array.Empty<string>(),
                 KeepServicingArtifactsOptIn = keepServicingArtifacts,
                 AllFilesystemRecordsOptIn = allFilesystemRecords,
                 IncludeSystemDeletionsOptIn = includeSystemDeletions,

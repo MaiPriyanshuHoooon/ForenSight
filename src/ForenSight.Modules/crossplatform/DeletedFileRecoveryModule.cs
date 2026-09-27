@@ -40,6 +40,24 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         // so all are called unconditionally — same routing pattern as OsMetricsModule. On any one host
         // only its OS's raw tier does work; the others return empty + a one-line "wrong OS" disclosure.
         var facts = new List<Fact>();
+        int outOfScope = 0, unknownLocation = 0;
+
+        // --deleted-scope: drop, before anything is published, a file whose recorded original location lay
+        // outside the chosen folders. No recorded location = cannot be shown to be outside, so it is kept.
+        List<Fact> Scoped(IEnumerable<Fact> recovered)
+        {
+            if (context.DeletedScopeRoots.Count == 0)
+                return recovered.ToList();
+            var kept = new List<Fact>();
+            foreach (var f in recovered)
+                switch (InDeletedScope(f, context.DeletedScopeRoots))
+                {
+                    case true: kept.Add(f); break;
+                    case null: kept.Add(f); unknownLocation++; break;
+                    default: outOfScope++; break;
+                }
+            return kept;
+        }
 
         // Isolate each tier: a malformed/hostile on-disk structure in one filesystem's parser must not
         // discard the facts the other tiers already recovered. ScanRunner still contains anything above
@@ -52,7 +70,7 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
             context.Progress.SetActivity(tier);
             try
             {
-                var recovered = collect().ToList();
+                var recovered = Scoped(collect());
                 facts.AddRange(recovered);
                 if (recovered.Count > 0)
                 {
@@ -80,7 +98,7 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
         try
         {
             context.Progress.SetActivity("APFS snapshots");
-            var apfs = await MacDeletedCollector.CollectAsync(Id, context, cancellationToken);
+            var apfs = Scoped(await MacDeletedCollector.CollectAsync(Id, context, cancellationToken));
             facts.AddRange(apfs);
             if (apfs.Count > 0)
             {
@@ -95,6 +113,39 @@ public sealed class DeletedFileRecoveryModule : ICollectorModule
                 $"Deleted-file recovery: APFS snapshots tier aborted on a malformed/hostile artifact ({ex.GetType().Name}) — isolated; other tiers unaffected.");
         }
 
+        if (context.DeletedScopeRoots.Count > 0)
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Deleted-file recovery: filtered by the operator (--deleted-scope) to files originally under " +
+                $"{string.Join(", ", context.DeletedScopeRoots)}. {outOfScope} recovered deleted file(s) whose original " +
+                "location lay elsewhere were NOT reported — recovery still read the whole volume; this is a reporting " +
+                $"filter, and those files exist in the evidence. {unknownLocation} file(s) with no recorded original " +
+                "location were kept, because they cannot be shown to be outside the chosen folders.");
+
         return facts;
+    }
+
+    /// <summary>True when any recorded original location lies under a chosen folder, false when every
+    /// recorded location lies elsewhere, null when no location was recorded at all.</summary>
+    internal static bool? InDeletedScope(Fact fact, IReadOnlyList<string> roots)
+    {
+        var paths = new[] { "original_path", "macos_original_path", "full_path", "path" }
+            .Select(k => fact.Fields.GetValueOrDefault(k))
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => Normalise(p!))
+            .ToList();
+        if (paths.Count == 0)
+            return null;
+        var normalisedRoots = roots.Select(Normalise).ToList();
+        return paths.Any(p => normalisedRoots.Any(r =>
+            p.Equals(r, StringComparison.OrdinalIgnoreCase) || p.StartsWith(r + "/", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    // One spelling for every tier: forward slashes, no trailing slash, and macOS's Data-volume prefix
+    // removed so /System/Volumes/Data/Users/x and /Users/x (the same firmlinked folder) compare equal.
+    private static string Normalise(string path)
+    {
+        var p = path.Trim().Replace('\\', '/').TrimEnd('/');
+        const string data = "/System/Volumes/Data";
+        return p.StartsWith(data + "/", StringComparison.OrdinalIgnoreCase) ? p[data.Length..] : p;
     }
 }

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ForenSight.Core;
 
 namespace ForenSight.Gui.ViewModels;
 
@@ -13,10 +14,15 @@ namespace ForenSight.Gui.ViewModels;
 public sealed partial class FolderScope : ObservableObject
 {
     private readonly string _what;
+    private readonly string _omitted;
 
     /// <param name="title">The dropdown's heading.</param>
     /// <param name="what">What walks these folders, as the summary names it ("Malware search").</param>
-    public FolderScope(string title, string what) => (Title, _what) = (title, what);
+    /// <param name="omitted">What happens to the folders left out — "not examined" for a scope, "not
+    /// reported" for a reporting filter; the two are different claims and must not be conflated.</param>
+    public FolderScope(string title, string what,
+        string omitted = "will NOT be examined — this scan will say nothing about them, which is not the same as finding them clean")
+        => (Title, _what, _omitted) = (title, what, omitted);
 
     public string Title { get; }
 
@@ -47,7 +53,7 @@ public sealed partial class FolderScope : ObservableObject
             if (chosen.Count == 0 || omitted.Count == 0)
                 return "Every folder on the selected volumes will be searched. This is the most complete option and the slowest.";
             return $"{_what} will cover {chosen.Count} folder{(chosen.Count == 1 ? "" : "s")}: {string.Join(", ", chosen)}. " +
-                   $"{string.Join(", ", omitted)} will NOT be examined — this scan will say nothing about them, which is not the same as finding them clean.";
+                   $"{string.Join(", ", omitted)} {_omitted}.";
         }
     }
 
@@ -59,12 +65,15 @@ public sealed partial class FolderScope : ObservableObject
             root.IsSelected = turnOn;
     }
 
-    public void Rebuild(IEnumerable<string> folders)
+    public void Rebuild(IEnumerable<string> folders) =>
+        Rebuild(folders.Select(d => (d, Path.GetFileName(d.TrimEnd('/', '\\')) is { Length: > 0 } n ? n : d)));
+
+    public void Rebuild(IEnumerable<(string Path, string Name)> folders)
     {
         Roots.Clear();
-        foreach (var dir in folders)
+        foreach (var (dir, name) in folders)
         {
-            var item = new HashRootItem { Path = dir, Name = Path.GetFileName(dir.TrimEnd('/', '\\')) is { Length: > 0 } n ? n : dir };
+            var item = new HashRootItem { Path = dir, Name = name };
             item.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(HashRootItem.IsSelected))
@@ -83,5 +92,47 @@ public sealed partial class FolderScope : ObservableObject
         OnPropertyChanged(nameof(Selected));
         OnPropertyChanged(nameof(AllSelected));
         OnPropertyChanged(nameof(SelectAllLabel));
+    }
+
+    // ---- the folders offered ----------------------------------------------------------------------
+
+    /// <summary>Each user's Desktop, Documents, Downloads and Pictures under a volume root — where people
+    /// keep documents — named "alice › Desktop" so two users' folders are told apart.</summary>
+    public static IEnumerable<(string Path, string Name)> UserFolders(string root)
+    {
+        var parent = Path.Combine(root, OperatingSystem.IsLinux() ? "home" : "Users");
+        string[] homes;
+        try { homes = Directory.GetDirectories(parent); }
+        catch (Exception) { yield break; }
+
+        var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Shared", "Public", "Default", "Default User", "All Users", "Guest" };
+        foreach (var home in homes.Order(StringComparer.OrdinalIgnoreCase))
+        {
+            var user = Path.GetFileName(home);
+            if (skip.Contains(user) || user.StartsWith('.'))
+                continue;
+            foreach (var sub in new[] { "Desktop", "Documents", "Downloads", "Pictures" })
+                if (Directory.Exists(Path.Combine(home, sub)))
+                    yield return (Path.Combine(home, sub), $"{user} › {sub}");
+        }
+    }
+
+    /// <summary>The top-level folders a person would reason about, user data first. Kernel
+    /// pseudo-filesystems and volume re-entry points are left out because they are not files on the
+    /// target; stock system folders stay, deliberately, since a planted binary blends in best there.</summary>
+    public static IEnumerable<string> TopLevelFolders(string root)
+    {
+        string[] dirs;
+        try { dirs = Directory.GetDirectories(root); }
+        catch (Exception) { return Array.Empty<string>(); }
+
+        var preferred = new[] { "Users", "home", "Applications", "Library", "Program Files", "ProgramData", "opt", "usr", "etc", "var", "Windows", "System" };
+        return dirs
+            .Where(d => !ScopeSelectionViewModel.IsSystemMount(d.TrimEnd('/', '\\'), HostOsDetector.Current))
+            .Where(d => !Path.GetFileName(d).StartsWith('.'))
+            .OrderBy(d => Array.IndexOf(preferred, Path.GetFileName(d)) is var i && i >= 0 ? i : int.MaxValue)
+            .ThenBy(d => Path.GetFileName(d), StringComparer.OrdinalIgnoreCase)
+            .Take(14)
+            .ToList();
     }
 }

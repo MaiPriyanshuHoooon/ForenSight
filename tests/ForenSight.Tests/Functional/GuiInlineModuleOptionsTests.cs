@@ -223,11 +223,42 @@ public sealed class GuiInlineModuleOptionsTests
     }
 
     [Fact]
-    public void Folder_scopes_reach_the_scan_only_in_Lab_Mode()
+    public void Each_big_module_carries_its_own_folder_dropdown_and_only_shows_it_when_ticked()
     {
-        var scope = new ScopeSelectionViewModel { IsLabMode = false };
-        Assert.Empty(scope.SelectedHashRoots);
-        Assert.Empty(scope.SelectedContentRoots);
-        Assert.False(scope.ShowFolderScopes);
+        var vm = new ModuleSelectionViewModel(ModuleRegistry.CreateDefault().RegisterDefaults());
+        var docs = vm.Modules.Single(m => m.Id == "crossplatform.contentextraction");
+        var deleted = vm.Modules.Single(m => m.Id == "crossplatform.deletedfiles");
+        Assert.Same(vm.DocumentScope, docs.Folders);
+        Assert.Same(vm.DeletedScope, deleted.Folders);
+        Assert.Null(vm.Modules.Single(m => m.Id == "crossplatform.browser").Folders);
+
+        deleted.IsEnabled = false;
+        Assert.False(deleted.ShowFolders);
+        deleted.IsEnabled = true;
+        Assert.True(deleted.ShowFolders);
+    }
+
+    [Fact]
+    public void Document_and_deleted_dropdowns_list_user_folders_first_malware_keeps_top_level()
+    {
+        using var dir = new TempDirectory();
+        var home = Path.Combine(dir.Path, OperatingSystem.IsLinux() ? "home" : "Users", "alice");
+        Directory.CreateDirectory(Path.Combine(home, "Desktop"));
+        Directory.CreateDirectory(Path.Combine(home, "Downloads"));
+        Directory.CreateDirectory(Path.Combine(dir.Path, "Library"));
+        var vm = new ModuleSelectionViewModel(ModuleRegistry.CreateDefault().RegisterDefaults());
+
+        vm.SetScanRoots(new[] { dir.Path });
+
+        Assert.Equal(new[] { "alice › Desktop", "alice › Downloads" }, vm.DocumentScope.Roots.Take(2).Select(r => r.Name));
+        Assert.Equal(vm.DocumentScope.Roots.Select(r => r.Name), vm.DeletedScope.Roots.Select(r => r.Name));
+        Assert.DoesNotContain(vm.MalwareScope.Roots, r => r.Name.Contains('›'));
+        Assert.Contains("will NOT be reported", DeletedSummaryWithOneTicked(vm), StringComparison.Ordinal);
+    }
+
+    private static string DeletedSummaryWithOneTicked(ModuleSelectionViewModel vm)
+    {
+        vm.DeletedScope.Roots[0].IsSelected = true;
+        return vm.DeletedScope.Summary;
     }
 }
