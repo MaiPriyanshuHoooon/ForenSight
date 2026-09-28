@@ -74,3 +74,13 @@ Integrity checks: Linux O_NOATIME verified — `~/.bitcoin/wallet.dat` signature
 pre-scan value (ext4, relatime). A probe PDF in `~/Documents` had its atime changed with NO scan running
 (GNOME indexer) — use a hidden-folder file for this test. macOS: reported accessed_utc is the pre-read value;
 the target's atime does move (disclosed).
+
+Raw volume read throughput on the Windows 11 ARM VM (`\\.\C:`, FileStream, 64 MiB per size, 2026-09-27) —
+the measurement behind every read-shape fix above:
+
+| Read size | Throughput |
+|---|---|
+| 1 KiB | 12.4 MB/s |
+| 64 KiB | 193.7 MB/s |
+| 1 MiB | 394.3 MB/s |
+| 8 MiB | 308.1 MB/s |
