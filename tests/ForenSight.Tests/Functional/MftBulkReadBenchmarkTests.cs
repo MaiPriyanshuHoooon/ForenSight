@@ -50,7 +50,8 @@ public sealed class MftBulkReadBenchmarkTests
     /// clusters). Deliberately minimal — this benchmark is about the WALK's own CPU cost, not about
     /// exercising every attribute shape (the equivalence tests in MftBulkReadTests.cs already do that).</summary>
     private static void WriteRecord(Span<byte> rec, uint entryNumber, string fileName, long parentRecord,
-        bool inUse, byte[]? residentBody, long nonResidentClusters, long nonResidentLcn)
+        bool inUse, byte[]? residentBody, long nonResidentClusters, long nonResidentLcn,
+        long? realSizeOverride = null)
     {
         "FILE"u8.CopyTo(rec);
         BinaryPrimitives.WriteUInt16LittleEndian(rec.Slice(0x04), 0x30);
@@ -107,10 +108,11 @@ public sealed class MftBulkReadBenchmarkTests
             BinaryPrimitives.WriteUInt32LittleEndian(rec.Slice(dataOff), 0x80);
             BinaryPrimitives.WriteUInt32LittleEndian(rec.Slice(dataOff + 4), (uint)dataLen);
             rec[dataOff + 8] = 1; // non-resident
-            var actualSize = nonResidentClusters * BytesPerCluster;
+            var allocatedSize = nonResidentClusters * BytesPerCluster; // always whole clusters
+            var realSize = realSizeOverride ?? allocatedSize; // the TRUE byte count — may be < allocatedSize
             BinaryPrimitives.WriteUInt16LittleEndian(rec.Slice(dataOff + 0x20), headerLen); // run offset
-            BinaryPrimitives.WriteInt64LittleEndian(rec.Slice(dataOff + 0x28), actualSize);
-            BinaryPrimitives.WriteInt64LittleEndian(rec.Slice(dataOff + 0x30), actualSize);
+            BinaryPrimitives.WriteInt64LittleEndian(rec.Slice(dataOff + 0x28), allocatedSize);
+            BinaryPrimitives.WriteInt64LittleEndian(rec.Slice(dataOff + 0x30), realSize);
             runField.CopyTo(rec.Slice(dataOff + headerLen));
         }
         else
@@ -390,5 +392,143 @@ public sealed class MftBulkReadBenchmarkTests
 
         var fact = Assert.Single(facts, f => f.Fields["file_name"] == "deleted_evidence.bin");
         Assert.Equal(expectedSha, fact.Fields["sha256"]);
+    }
+
+    // ---- regression: 2026-09-28 real-host VM — unaligned reads on odd-sized files -----------------
+
+    /// <summary>Simulates a raw Windows volume handle's alignment requirement: every read's OFFSET and
+    /// LENGTH must be a multiple of the sector size, or the real device fails it with
+    /// ERROR_INVALID_PARAMETER. `RawVolume.ReadAt`/`ReadInto` both catch `IOException` and degrade to
+    /// null/short-read rather than propagate it, so this doesn't crash a test — it makes any unaligned
+    /// read silently become a "could not read" failure, which then surfaces as a missing/incorrect hash
+    /// the test's own assertions catch. That is deliberate: it exercises the SAME failure path the real
+    /// bug took, instead of a synthetic-only exception a real host would never actually throw.</summary>
+    private sealed class SectorAlignmentEnforcingStream : Stream
+    {
+        private readonly Stream _inner;
+        private const int SectorSize = 512;
+        public SectorAlignmentEnforcingStream(Stream inner) => _inner = inner;
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => _inner.Length;
+        public override long Position { get => _inner.Position; set => _inner.Position = value; }
+        public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_inner.Position % SectorSize != 0)
+                throw new IOException($"unaligned read OFFSET {_inner.Position} (not a multiple of {SectorSize}) " +
+                    "— a real raw volume handle fails this with ERROR_INVALID_PARAMETER");
+            if (count % SectorSize != 0)
+                throw new IOException($"unaligned read LENGTH {count} (not a multiple of {SectorSize}) " +
+                    "— a real raw volume handle fails this with ERROR_INVALID_PARAMETER");
+            return _inner.Read(buffer, offset, count);
+        }
+        public override void Flush() => _inner.Flush();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>A volume with TWO deleted, non-resident files at the exact odd sizes the real-host
+    /// regression named (`appsglobals.txt` 80,787 B, `settingsglobals.txt` 14,750 B — neither a
+    /// multiple of the 512-byte sector size), so their content lands in a cluster whose tail is
+    /// declared-but-unused padding, exactly like the ones that stopped hashing on the real VM.</summary>
+    private static (byte[] Volume, byte[] SmallFileContent, byte[] BigFileContent) BuildVolumeWithOddSizedFiles()
+    {
+        const int recordCount = 3; // record 0 ($MFT) + 2 deleted files
+        var mftBytes = (long)recordCount * RecordSize;
+        var mftClusters = (mftBytes + BytesPerCluster - 1) / BytesPerCluster;
+        const long smallLcn = 200, bigLcn = 400;
+        const int smallSize = 14_750;  // settingsglobals.txt, real-host regression example
+        const int bigSize = 80_787;    // appsglobals.txt, real-host regression example
+        var smallClusters = (smallSize + BytesPerCluster - 1) / BytesPerCluster;
+        var bigClusters = (bigSize + BytesPerCluster - 1) / BytesPerCluster;
+
+        var volume = new byte[(bigLcn + bigClusters + 10) * BytesPerCluster];
+        BuildBootSector(MftLcn).CopyTo(volume, 0);
+        WriteMftSelfRecord(volume.AsSpan((int)(MftLcn * BytesPerCluster), RecordSize), mftClusters, MftLcn);
+
+        var smallContent = new byte[smallSize];
+        new Random(111).NextBytes(smallContent);
+        Array.Copy(smallContent, 0, volume, (int)(smallLcn * BytesPerCluster), smallContent.Length);
+
+        var bigContent = new byte[bigSize];
+        new Random(222).NextBytes(bigContent);
+        Array.Copy(bigContent, 0, volume, (int)(bigLcn * BytesPerCluster), bigContent.Length);
+
+        WriteRecord(volume.AsSpan((int)(MftLcn * BytesPerCluster + RecordSize), RecordSize), 1,
+            "settingsglobals.txt", parentRecord: 5, inUse: false, residentBody: null,
+            smallClusters, smallLcn, realSizeOverride: smallSize);
+        WriteRecord(volume.AsSpan((int)(MftLcn * BytesPerCluster + 2 * RecordSize), RecordSize), 2,
+            "appsglobals.txt", parentRecord: 5, inUse: false, residentBody: null,
+            bigClusters, bigLcn, realSizeOverride: bigSize);
+
+        return (volume, smallContent, bigContent);
+    }
+
+    /// <summary>The regression itself: on the real host, a read shaped by `min(4 MiB, bytes remaining)`
+    /// asked for exactly the file's own (odd) byte count on its last chunk — unaligned, and the raw
+    /// volume handle rejected it. Wrapping the SAME synthetic volume this suite already trusts in
+    /// <see cref="SectorAlignmentEnforcingStream"/> means any future regression of this exact class
+    /// (an unaligned offset OR length reaching the volume) turns into a failed/missing hash here,
+    /// exactly as it did on the real host — not a theoretical concern, a reproduction.</summary>
+    [Fact]
+    public void NonResidentHash_OddSizedFiles_HashCorrectly_ThroughASectorAlignmentEnforcingVolume()
+    {
+        var (volume, smallContent, bigContent) = BuildVolumeWithOddSizedFiles();
+        using var vol = new SectorAlignmentEnforcingStream(new MemoryStream(volume));
+        var facts = new List<Fact>();
+
+        MftDeletedCollector.ReadMft("hashtest", vol, NewContext(), facts, CancellationToken.None);
+
+        var smallFact = Assert.Single(facts, f => f.Fields["file_name"] == "settingsglobals.txt");
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(smallContent)).ToLowerInvariant(), smallFact.Fields["sha256"]);
+        Assert.Equal(Convert.ToHexString(MD5.HashData(smallContent)).ToLowerInvariant(), smallFact.Fields["md5"]);
+        Assert.Equal(smallContent.Length.ToString(), smallFact.Fields["hashed_bytes"]);
+
+        var bigFact = Assert.Single(facts, f => f.Fields["file_name"] == "appsglobals.txt");
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(bigContent)).ToLowerInvariant(), bigFact.Fields["sha256"]);
+        Assert.Equal(Convert.ToHexString(MD5.HashData(bigContent)).ToLowerInvariant(), bigFact.Fields["md5"]);
+        Assert.Equal(bigContent.Length.ToString(), bigFact.Fields["hashed_bytes"]);
+    }
+
+    /// <summary>Same regression, through the BOUNDED-PARALLEL hash path — each of the 4 workers gets
+    /// its own <see cref="SectorAlignmentEnforcingStream"/>-wrapped view, so an alignment bug reachable
+    /// only from a worker's stream (as opposed to the main sequential one) is caught too.</summary>
+    [Fact]
+    public void NonResidentHash_OddSizedFiles_HashCorrectly_ThroughTheParallelPath_WithSectorAlignmentEnforced()
+    {
+        var (volume, smallContent, bigContent) = BuildVolumeWithOddSizedFiles();
+        using var vol = new SectorAlignmentEnforcingStream(new MemoryStream(volume));
+        var facts = new List<Fact>();
+
+        MftDeletedCollector.ReadMft("hashtest", vol, NewContext(), facts, CancellationToken.None,
+            openHashWorkerStream: () => new SectorAlignmentEnforcingStream(new MemoryStream(volume)));
+
+        var smallFact = Assert.Single(facts, f => f.Fields["file_name"] == "settingsglobals.txt");
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(smallContent)).ToLowerInvariant(), smallFact.Fields["sha256"]);
+
+        var bigFact = Assert.Single(facts, f => f.Fields["file_name"] == "appsglobals.txt");
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(bigContent)).ToLowerInvariant(), bigFact.Fields["sha256"]);
+    }
+
+    /// <summary>The $MFT FILE-record table walk itself (<c>ScanRunChunked</c>) was ALREADY safe —
+    /// record size and <c>ChunkReadBytes</c> are both sector-size multiples by construction — but the
+    /// coordinator asked for this to be verified, not assumed. A larger record count here forces
+    /// several real chunk reads (not just the single-chunk fast path), all through the same
+    /// alignment-enforcing stream the hash-path regression tests use.</summary>
+    [Fact]
+    public void ScanRunChunked_FileRecordTableReads_AreSectorAligned()
+    {
+        var (volume, mftBytes) = BuildSyntheticVolume(recordCount: 20_000);
+        using var vol = new SectorAlignmentEnforcingStream(new MemoryStream(volume));
+        var facts = new List<Fact>();
+        var stats = new MftDeletedCollector.MftWalkStats();
+
+        MftDeletedCollector.ReadMft("hashtest", vol, NewContext(), facts, CancellationToken.None, stats);
+
+        Assert.Equal(20_000, stats.RecordsScanned);
+        Assert.True(stats.ChunkReadCount > 1, "expected more than one chunk read for 20,000 records");
+        Assert.NotEmpty(facts); // the walk actually found and kept the deleted-with-content records
     }
 }

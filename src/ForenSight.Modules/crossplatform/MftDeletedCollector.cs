@@ -983,7 +983,20 @@ internal static class MftDeletedCollector
     /// concurrently on DIFFERENT <paramref name="vol"/> instances (see <c>RunPendingHashes</c>,
     /// inline in <see cref="ReadMft"/>): it does not touch <see cref="HashTally"/> or <c>facts</c>
     /// itself, so the caller decides tally bucketing and application order, sequentially, afterwards.
-    /// </summary>
+    ///
+    /// REGRESSION FIXED (2026-09-28, real-host VM): a raw volume handle (unbuffered device I/O, and
+    /// apparently a plain-buffered one too once a single read exceeds its internal buffer — verified
+    /// on the real host, not merely in the docs) requires BOTH the offset and the LENGTH of every read
+    /// to be a multiple of the sector size. The first cut of this fix requested exactly
+    /// `min(chunk cap, bytes remaining)` per read, which is only sector-aligned by ACCIDENT — the tail
+    /// read of any file whose size (or whose per-chunk remainder) isn't itself a sector multiple asked
+    /// for an unaligned length and failed (`appsglobals.txt` 80,787 B, `settingsglobals.txt` 14,750 B,
+    /// among others on the real host — hash tally went from 5,270 hashed/0 failed to 2,622/2,648).
+    /// Every read below now requests a WHOLE NUMBER OF CLUSTERS (cluster size is itself a sector
+    /// multiple, so this is always sector-aligned) at a cluster-aligned offset (runs are LCN-based,
+    /// already cluster-aligned); a read is "complete" once it returns at least the bytes the FILE
+    /// actually needs from it, not the full rounded-up length — the file's last cluster, or the
+    /// volume's very last cluster, legitimately contains fewer real bytes than a whole cluster.</summary>
     private static (string Sha256, string Md5, long Bytes)? HashNonResident(
         Stream vol, long bytesPerCluster, MftRecord rec)
     {
@@ -991,27 +1004,42 @@ internal static class MftDeletedCollector
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         var remaining = size;
-        // One buffer, reused across every chunk AND every run this call reads — sized to the smaller
-        // of the chunk cap or the whole file, so a small deleted file doesn't over-allocate. A fresh
-        // call per record (rather than one buffer shared across ALL records) keeps this function free
-        // of shared mutable state, which is what makes it safe to run in parallel.
-        var buffer = new byte[(int)Math.Min(HashReadChunkBytes, Math.Max(size, 1))];
+
+        var clusterSize = (int)bytesPerCluster;
+        // How many whole clusters this record could EVER need, so a small deleted file's buffer stays
+        // small instead of always paying for the full 4 MiB cap — but never less than one cluster, and
+        // never more than the cap. A fresh call per record (rather than one buffer shared across ALL
+        // records) keeps this function free of shared mutable state, which is what makes it safe to
+        // run in parallel.
+        var neededClusters = (size + clusterSize - 1) / clusterSize; // ceil
+        var maxChunkClusters = Math.Max(1L, Math.Min(HashReadChunkBytes / clusterSize, neededClusters));
+        var buffer = new byte[maxChunkClusters * clusterSize];
+
         foreach (var run in rec.DataRuns)
         {
             if (remaining <= 0) break;
-            var runBytes = run.LengthClusters * bytesPerCluster;
-            var runOffset = run.StartLcn * bytesPerCluster;
-            var runRemaining = Math.Min(runBytes, remaining);
-            for (long done = 0; done < runRemaining;)
+            var runOffset = run.StartLcn * bytesPerCluster; // cluster-aligned: LCN * cluster size
+
+            for (long doneClusters = 0; doneClusters < run.LengthClusters && remaining > 0;)
             {
-                var want = (int)Math.Min(buffer.Length, runRemaining - done);
-                var got = RawVolume.ReadInto(vol, runOffset + done, buffer.AsSpan(0, want));
-                if (got < want)
-                    return null; // short read (true end of volume, or an I/O error) — caller counts ReadFailed
-                sha.AppendData(buffer, 0, want);
-                md5.AppendData(buffer, 0, want);
-                done += want;
-                remaining -= want;
+                var chunkClusters = Math.Min(maxChunkClusters, run.LengthClusters - doneClusters);
+                var readLen = (int)(chunkClusters * clusterSize); // whole clusters -> sector-aligned length
+                var readOffset = runOffset + doneClusters * clusterSize; // whole clusters -> sector-aligned offset
+
+                var got = RawVolume.ReadInto(vol, readOffset, buffer.AsSpan(0, readLen));
+
+                // How many of THESE bytes the file actually needs — the rest is padding inside the
+                // final cluster past the file's declared size, which must never be hashed. A read is
+                // "complete" once it covers this many bytes, even if `got < readLen`: the file's last
+                // cluster (or the volume's very last cluster) can legitimately end there.
+                var neededHere = (int)Math.Min(readLen, remaining);
+                if (got < neededHere)
+                    return null; // short of what the FILE needs — a genuine failure, caller counts ReadFailed
+
+                sha.AppendData(buffer, 0, neededHere);
+                md5.AppendData(buffer, 0, neededHere);
+                remaining -= neededHere;
+                doneClusters += chunkClusters;
             }
         }
         if (remaining > 0)
