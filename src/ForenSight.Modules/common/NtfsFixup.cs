@@ -24,7 +24,7 @@ internal static class NtfsFixup
     /// 512-byte span, plus the USN slot itself) — a mismatched count is a structural doubt, not
     /// something to trust past. Returns false (buffer left partially fixed up — callers must not use it
     /// on a false return) on any bounds or count failure.</summary>
-    public static bool Apply(byte[] buf, int usaOffset, int usaCount)
+    public static bool Apply(Span<byte> buf, int usaOffset, int usaCount)
     {
         var expectedUsaCount = buf.Length / UsaStride + 1;
         if (usaCount != expectedUsaCount)
@@ -32,15 +32,15 @@ internal static class NtfsFixup
         if (usaCount < 1 || usaOffset < 0 || usaOffset + usaCount * 2 > buf.Length)
             return false;
 
-        var usn = BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan(usaOffset, 2));
+        var usn = BinaryPrimitives.ReadUInt16LittleEndian(buf.Slice(usaOffset, 2));
         for (var s = 0; s < usaCount - 1; s++)
         {
             var sectorEnd = (s + 1) * UsaStride - 2;
             if (sectorEnd + 2 > buf.Length)
                 return false;
-            if (BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan(sectorEnd, 2)) != usn)
+            if (BinaryPrimitives.ReadUInt16LittleEndian(buf.Slice(sectorEnd, 2)) != usn)
                 return false; // fixup mismatch -> torn buffer
-            buf.AsSpan(usaOffset + (s + 1) * 2, 2).CopyTo(buf.AsSpan(sectorEnd, 2));
+            buf.Slice(usaOffset + (s + 1) * 2, 2).CopyTo(buf.Slice(sectorEnd, 2));
         }
         return true;
     }

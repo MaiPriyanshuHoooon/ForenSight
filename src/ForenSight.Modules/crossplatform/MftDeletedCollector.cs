@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Threading.Tasks;
 using ForenSight.Core;
 using ForenSight.Modules.Analyzers;
 using ForenSight.Modules.Common;
@@ -33,6 +35,44 @@ internal static class MftDeletedCollector
     private const long ContentHashCapBytes = 64L * 1024 * 1024;
     private const long RecordScanCap = 4_000_000; // bound the FILE-record walk (triage, not forensic image)
     private const int FactCap = 200_000;
+
+    /// <summary>wip/mft-bulk-read: bulk-read chunk size for the FILE-record table walk. Measured
+    /// 2026-09-27 on a real Windows 11 ARM VM (118 GB volume, 353k records, 1 KiB records, 4 KiB
+    /// clusters): raw sequential reads at 1 KiB hit 12.4 MB/s, at 64 KiB 194 MB/s, at 1 MiB 394 MB/s —
+    /// the old per-record `RawVolume.ReadAt(..., recordSize)` loop cost one seek+read PER 1 KiB record
+    /// (29s for deletedfiles). 4 MiB lands in the fast tier while keeping memory bounded regardless of
+    /// $MFT size.</summary>
+    internal const int ChunkReadBytes = 4 * 1024 * 1024;
+
+    /// <summary>wip/mft-bulk-read round 2: a real-host VM run (908 MB $MFT, ~887k record slots) still
+    /// showed a 29s gap after the chunked read landed, when 908 MB at the measured 394 MB/s tier should
+    /// cost ~2-3s — i.e. the walk moved from I/O-bound to CPU-bound and nobody could SEE that split
+    /// without re-instrumenting. This is the permanent disclosure: cheap <see cref="Stopwatch"/>
+    /// accumulators (GetTimestamp diffs, not Start/Stop toggling) around the phases every scan goes
+    /// through — device reads, PARALLEL parse, sequential filter+fact-build, content-hash — plus the
+    /// raw counts, so the NEXT regression is visible in the footprint log instead of needing a bespoke
+    /// probe again. Also the benchmark's read/write surface (see <c>MftBulkReadBenchmarkTests</c>):
+    /// passing the SAME object through <see cref="ReadMft"/> and <see cref="ScanRunChunked"/> makes the
+    /// numbers directly readable from a test without parsing footprint text.</summary>
+    internal sealed class MftWalkStats
+    {
+        public long RecordsScanned;
+        public long BytesRead;
+        public long ChunkReadCount;
+        public TimeSpan ReadElapsed;
+        /// <summary>Wall time of <see cref="ParseRecord"/> across every chunk's batch — PARALLELIZED
+        /// (see <see cref="ScanRunChunked"/>), so this is wall-clock, not summed CPU time; on a
+        /// multi-core host it should shrink well below the sum of what a single-threaded parse would
+        /// cost, which is the whole point of round 2.</summary>
+        public TimeSpan ParseElapsed;
+        /// <summary>The SEQUENTIAL, in-order bookkeeping a parsed record still needs — directory-index
+        /// insert, the servicing/scratch-directory filters, and <see cref="ToFact"/> — everything in
+        /// <see cref="ReadMft"/>'s apply step except the hash. Necessarily sequential: the directory
+        /// dictionary and the fact list's order are shared state.</summary>
+        public TimeSpan FilterElapsed;
+        public TimeSpan HashElapsed;
+        public TimeSpan TotalElapsed;
+    }
 
     public static IReadOnlyList<Fact> Collect(string moduleId, CollectionContext context, CancellationToken ct)
     {
@@ -77,7 +117,12 @@ internal static class MftDeletedCollector
         try
         {
             using var vol = new FileStream(volumePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            ReadMft(moduleId, vol, context, facts, ct);
+            // wip/mft-bulk-read round 3: content-hashing's cluster reads can run in parallel across
+            // records — unlike the sequential FILE-record walk, different deleted files' clusters are
+            // unrelated reads with no ordering to preserve. Each parallel worker needs its OWN handle
+            // (FileStream is not thread-safe); read-only, same share flags as `vol` above.
+            ReadMft(moduleId, vol, context, facts, ct,
+                openHashWorkerStream: () => new FileStream(volumePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -92,8 +137,18 @@ internal static class MftDeletedCollector
 
     // ---- raw read: $Boot geometry → $MFT own data runs → walk FILE records ----------------------
 
-    private static void ReadMft(string moduleId, Stream vol, CollectionContext context, List<Fact> facts, CancellationToken ct)
+    /// <summary>internal (not private), and takes an optional <paramref name="statsOut"/>, so a
+    /// benchmark can drive this walk directly against a synthetic volume and read the exact
+    /// read/parse/hash split back out — see <see cref="MftWalkStats"/>. <paramref name="openHashWorkerStream"/>
+    /// is optional too: when supplied, content hashing (see <see cref="RunPendingHashes"/> inline
+    /// below) opens up to 4 extra independent handles from it for BOUNDED PARALLEL hashing; when null,
+    /// hashing runs fully sequential on <paramref name="vol"/> itself (the safe default — this is what
+    /// every existing test and the synthetic-volume equivalence tests use).</summary>
+    internal static void ReadMft(string moduleId, Stream vol, CollectionContext context, List<Fact> facts,
+        CancellationToken ct, MftWalkStats? statsOut = null, Func<Stream>? openHashWorkerStream = null)
     {
+        var stats = statsOut ?? new MftWalkStats();
+        var totalSw = Stopwatch.StartNew();
         var tally = new ServicingArtifactFilter.Tally();
         var hashTally = new HashTally();
         var filterServicing = !context.KeepServicingArtifactsOptIn;
@@ -147,6 +202,151 @@ internal static class MftDeletedCollector
         // record's CURRENT incarnation — see ResolveDirectory.
         var directories = new Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)>();
         var firstFact = facts.Count;
+        // wip/mft-bulk-read round 3: a deleted record whose $DATA is NON-RESIDENT needs its clusters
+        // read back off the platter to hash — unlike parsing, DIFFERENT records' hash reads are
+        // unrelated I/O with no ordering to preserve, so they are deferred here and hashed in a
+        // BOUNDED-PARALLEL batch after the sequential walk (see RunPendingHashes), instead of inline.
+        // Resident content needs no I/O at all and is still hashed immediately, sequentially, below.
+        var pendingHashes = new List<(int FactIndex, MftRecord Record)>();
+
+        // What a deleted record needs done to it ONCE IT IS ALREADY PARSED — factored out so the
+        // bulk-chunked walk below and its "record straddled a chunk boundary" completion path share
+        // identical logic instead of drifting apart.
+        //
+        // wip/mft-bulk-read round 2: ParseRecord itself is now called from INSIDE ScanRunChunked,
+        // batched and PARALLELIZED per chunk (records are independent to parse) — this function is
+        // the STATEFUL remainder applied SEQUENTIALLY, in record order, afterwards: the directory
+        // dictionary, the suppression tally and the fact list's order are shared state that a
+        // parallel apply would race on or reorder. See MftWalkStats for why the timing split moved.
+        void ApplyParsedRecord(MftRecord rec, long recordNumber)
+        {
+            var filterStart = Stopwatch.GetTimestamp();
+            // Directories are indexed BEFORE the in-use filter: a deleted file's parent is
+            // usually a live directory, so filtering first would discard exactly the records the
+            // parent chain needs.
+            if (rec.IsDirectory && rec.FileName is not null)
+                directories.TryAdd(rec.RecordNumber,
+                    (rec.FileName, rec.ParentRecord, rec.SequenceNumber, rec.ParentSequence));
+
+            if (rec.InUse || rec.FileName is null)
+            {
+                stats.FilterElapsed += Stopwatch.GetElapsedTime(filterStart);
+                return; // only DELETED records with a name are reported here
+            }
+
+            // This module exists to recover deleted USER content. Measured on the 2026-09-01
+            // Windows sweep, 199,945 of the 200,000 records it reported were Windows
+            // component-store churn (.cat/.manifest/.mum), which consumed the entire FactCap
+            // before the walk reached a single user document — so suppressing them here is what
+            // makes the cap reach real evidence at all. See ServicingArtifactFilter for why this
+            // is a known-good/vendor-artifact judgement rather than the path denylist Gateway #19
+            // rejected. Suppressed counts are disclosed below; --keep-servicing-artifacts opts out.
+            if (tally.ShouldSuppress(rec.FileName, filterServicing))
+            {
+                stats.FilterElapsed += Stopwatch.GetElapsedTime(filterStart);
+                return;
+            }
+            // Directory flag and size are only available here, so this walk is the only one that can
+            // ask it — an empty machine-made directory has no content to recover and no name to read.
+            if (tally.ShouldSuppressScratchDirectory(rec.FileName, rec.IsDirectory, rec.RealSize, filterServicing))
+            {
+                stats.FilterElapsed += Stopwatch.GetElapsedTime(filterStart);
+                return;
+            }
+
+            var fact = ToFact(moduleId, rec);
+            stats.FilterElapsed += Stopwatch.GetElapsedTime(filterStart);
+
+            // W-FINDING-2 item 1: hash the content while the volume handle is open and the runs
+            // are in hand. Without this a deleted record carries NO hash field, so
+            // KeywordHashAnalyzer can never match it, nothing can ever promote it, and the
+            // "kept unless an analyzer scored it Medium or above" clause its own noise stamp
+            // promises is unconditionally empty for this artifact — the row is removed whatever
+            // it contained. This is what makes that clause reachable.
+            //
+            // Resident content needs no I/O — hash it immediately, in place. Non-resident content
+            // is DEFERRED to the bounded-parallel batch below (RunPendingHashes): unlike parsing or
+            // the sequential bookkeeping above, one record's hash read has nothing to do with
+            // another's, so there is no ordering reason to force it inline here.
+            switch (ClassifyHash(rec))
+            {
+                case HashPlan.Resident:
+                {
+                    var hashStart = Stopwatch.GetTimestamp();
+                    var digest = HashResident(rec.ResidentContent!);
+                    stats.HashElapsed += Stopwatch.GetElapsedTime(hashStart);
+                    hashTally.Resident++;
+                    fact = WithHash(fact, digest, "resident $DATA inside the MFT record");
+                    facts.Add(fact);
+                    break;
+                }
+                case HashPlan.NonResidentPending:
+                    facts.Add(fact);
+                    pendingHashes.Add((facts.Count - 1, rec));
+                    break;
+                case HashPlan.NoContent:
+                    hashTally.NoContent++;
+                    facts.Add(fact);
+                    break;
+                case HashPlan.Sparse:
+                    hashTally.Sparse++;
+                    facts.Add(fact);
+                    break;
+                case HashPlan.OverCap:
+                    hashTally.OverCap++;
+                    facts.Add(fact);
+                    break;
+            }
+        }
+
+        // Hash every deferred non-resident record's content in a BOUNDED-PARALLEL batch (degree 4 when
+        // openHashWorkerStream is available, otherwise fully sequential on `vol` — see the class-level
+        // doc), then apply each result back onto its ORIGINAL fact by index, so `facts`' order never
+        // changes and stays deterministic regardless of hashing order. Called from BOTH exits below —
+        // including the cap-hit early return — so a record already added to `facts` before the cap
+        // tripped still gets its hash, exactly as the old fully-inline walk always gave it one.
+        void RunPendingHashes()
+        {
+            if (pendingHashes.Count == 0)
+                return;
+            var hashStart = Stopwatch.GetTimestamp();
+            var results = new (string Sha256, string Md5, long Bytes)?[pendingHashes.Count];
+            const int MaxHashDegree = 4;
+            var degree = openHashWorkerStream is not null ? Math.Min(MaxHashDegree, pendingHashes.Count) : 1;
+            using (var pool = new ThreadLocal<Stream>(() => openHashWorkerStream?.Invoke() ?? vol, trackAllValues: true))
+            {
+                try
+                {
+                    Parallel.For(0, pendingHashes.Count,
+                        new ParallelOptions { MaxDegreeOfParallelism = degree, CancellationToken = ct },
+                        i => results[i] = HashNonResident(pool.Value!, bytesPerCluster, pendingHashes[i].Record));
+                }
+                finally
+                {
+                    // Every value came from openHashWorkerStream when it is non-null (the `?? vol`
+                    // fallback only ever fires when it's null, in which case there is nothing extra to
+                    // close — `vol` belongs to the caller). Dispose only what THIS pass opened.
+                    if (openHashWorkerStream is not null)
+                        foreach (var s in pool.Values)
+                            s.Dispose();
+                }
+            }
+            stats.HashElapsed += Stopwatch.GetElapsedTime(hashStart);
+
+            foreach (var ((factIndex, _), result) in pendingHashes.Zip(results))
+            {
+                if (result is { } digest)
+                {
+                    hashTally.NonResident++;
+                    facts[factIndex] = WithHash(facts[factIndex], digest, "read back through the record's cluster runs");
+                }
+                else
+                {
+                    hashTally.ReadFailed++;
+                }
+            }
+            pendingHashes.Clear();
+        }
 
         long scanned = 0;
         foreach (var (lengthClusters, startLcn) in runs)
@@ -155,65 +355,23 @@ internal static class MftDeletedCollector
                 continue;
             var runByteStart = startLcn * bytesPerCluster;
             var runByteLen = lengthClusters * bytesPerCluster;
-            for (long off = 0; off + recordSize <= runByteLen; off += recordSize)
+            if (!ScanRunChunked(vol, runByteStart, runByteLen, recordSize, ChunkReadBytes, ct,
+                    ref scanned, facts, ApplyParsedRecord, stats))
             {
-                ct.ThrowIfCancellationRequested();
-                if (scanned++ >= RecordScanCap || facts.Count >= FactCap)
-                    return;
-
-                var raw = RawVolume.ReadAt(vol, runByteStart + off, recordSize);
-                if (raw is null)
-                    break; // read past end of volume for this run
-                var rec = ParseRecord(raw, scanned - 1);
-                if (rec is null)
-                    continue;
-
-                // Directories are indexed BEFORE the in-use filter: a deleted file's parent is
-                // usually a live directory, so filtering first would discard exactly the records the
-                // parent chain needs.
-                if (rec.IsDirectory && rec.FileName is not null)
-                    directories.TryAdd(rec.RecordNumber,
-                        (rec.FileName, rec.ParentRecord, rec.SequenceNumber, rec.ParentSequence));
-
-                if (rec.InUse || rec.FileName is null)
-                    continue; // only DELETED records with a name are reported here
-
-                // This module exists to recover deleted USER content. Measured on the 2026-09-01
-                // Windows sweep, 199,945 of the 200,000 records it reported were Windows
-                // component-store churn (.cat/.manifest/.mum), which consumed the entire FactCap
-                // before the walk reached a single user document — so suppressing them here is what
-                // makes the cap reach real evidence at all. See ServicingArtifactFilter for why this
-                // is a known-good/vendor-artifact judgement rather than the path denylist Gateway #19
-                // rejected. Suppressed counts are disclosed below; --keep-servicing-artifacts opts out.
-                if (tally.ShouldSuppress(rec.FileName, filterServicing))
-                    continue;
-                // Directory flag and size are only available here, so this walk is the only one that can
-                // ask it — an empty machine-made directory has no content to recover and no name to read.
-                if (tally.ShouldSuppressScratchDirectory(rec.FileName, rec.IsDirectory, rec.RealSize, filterServicing))
-                    continue;
-
-                var fact = ToFact(moduleId, rec);
-                // W-FINDING-2 item 1: hash the content while the volume handle is open and the runs
-                // are in hand. Without this a deleted record carries NO hash field, so
-                // KeywordHashAnalyzer can never match it, nothing can ever promote it, and the
-                // "kept unless an analyzer scored it Medium or above" clause its own noise stamp
-                // promises is unconditionally empty for this artifact — the row is removed whatever
-                // it contained. This is what makes that clause reachable.
-                var digest = TryHashContent(vol, geometry.BytesPerCluster, rec, ref hashTally);
-                if (digest is not null)
-                {
-                    var withHash = new Dictionary<string, string?>(fact.Fields)
-                    {
-                        ["sha256"] = digest.Value.Sha256,
-                        ["md5"] = digest.Value.Md5,
-                        ["hashed_bytes"] = digest.Value.Bytes.ToString(),
-                        ["hash_source"] = digest.Value.Source,
-                    };
-                    fact = fact with { Fields = withHash };
-                }
-                facts.Add(fact);
+                // Every fact already added (before the cap tripped) still gets its hash attempt here —
+                // the OLD fully-inline walk always hashed a record the moment it was added, regardless
+                // of whether a LATER record went on to hit the cap.
+                RunPendingHashes();
+                stats.RecordsScanned = scanned;
+                stats.TotalElapsed = totalSw.Elapsed;
+                context.Footprint.Record(FootprintKind.Other, moduleId, DescribeWalkStats(stats));
+                return; // RecordScanCap or FactCap reached mid-run
             }
         }
+        RunPendingHashes();
+        stats.RecordsScanned = scanned;
+        stats.TotalElapsed = totalSw.Elapsed;
+        context.Footprint.Record(FootprintKind.Other, moduleId, DescribeWalkStats(stats));
 
         context.Footprint.Record(FootprintKind.Other, moduleId,
             $"{Sub}: content HASHING — {hashTally.Resident:N0} record(s) hashed from $DATA resident inside " +
@@ -244,6 +402,170 @@ internal static class MftDeletedCollector
         if (disclosure is not null)
             context.Footprint.Record(FootprintKind.Other, moduleId, disclosure);
     }
+
+    /// <summary>Walk one $MFT data run in <paramref name="chunkBytes"/>-sized sequential reads instead
+    /// of one seek+read per <paramref name="recordSize"/>-byte record. Each chunk's complete record
+    /// slots are PARSED IN PARALLEL (<see cref="ParseRecord"/> is a pure function over independent
+    /// bytes — nothing about one record's parse depends on another's), then <paramref name="applyRecord"/>
+    /// is invoked SEQUENTIALLY, in the SAME global record-number order the old per-record loop used, on
+    /// every non-null result — <paramref name="scanned"/> is the shared counter across every run in the
+    /// $MFT, exactly as before. wip/mft-bulk-read round 2: a real-host VM (908 MB $MFT, ~887k records)
+    /// showed the read fix alone wasn't enough — the walk was CPU-bound on <c>ParseRecord</c>, called
+    /// once per record slot regardless of in-use status. Parsing is the one part of this walk with NO
+    /// shared state (the directory dictionary, suppression tally and fact list are all touched only by
+    /// the sequential apply step), so it is the only part safe to parallelize without changing output
+    /// order or determinism — <c>MftBulkReadTests</c> proves the parallel path yields byte-identical,
+    /// order-identical facts to both the single-threaded reference walk and to itself run twice.
+    ///
+    /// A record whose bytes straddle a chunk boundary is completed from the head of the next chunk.
+    /// Returns false the moment <c>RecordScanCap</c>/<c>FactCap</c> is hit (caller must stop the whole
+    /// walk, matching the old loop's bare <c>return</c>), true once the run is exhausted normally.
+    /// ponytail: <c>RecordScanCap</c> is still checked exactly per-slot (unchanged). <c>FactCap</c> is
+    /// now checked against the count as of the START of the current chunk's batch, not after every
+    /// individual record within it (batching the apply step is the whole point) — so a single chunk
+    /// can overshoot FactCap by, at most, however many of ITS OWN records turn out to be kept. Bounded
+    /// by <see cref="ChunkReadBytes"/>/<paramref name="recordSize"/> (≤4096 slots), and FactCap is a
+    /// hostile-input backstop already, not a promise callers rely on being exact — upgrade path if that
+    /// ever matters: re-check facts.Count inside the apply loop and stop applying mid-chunk too.
+    /// <paramref name="chunkBytes"/> is a parameter, not the constant, so a test can force a chunk size
+    /// that does NOT divide <paramref name="recordSize"/> evenly and exercise the straddle path — in
+    /// production every real NTFS record size (1024/4096) divides <see cref="ChunkReadBytes"/> exactly,
+    /// so straddling never actually happens there, but the general path is what ships and is what gets
+    /// tested.</summary>
+    internal static bool ScanRunChunked(Stream vol, long runByteStart, long runByteLen, int recordSize,
+        long chunkBytes, CancellationToken ct, ref long scanned, List<Fact> facts,
+        Action<MftRecord, long> applyRecord, MftWalkStats? stats = null)
+    {
+        chunkBytes = Math.Max(chunkBytes, recordSize); // a chunk must fit at least one record
+        byte[]? carry = null; // a record's leading bytes read in the PREVIOUS chunk, completed by this one
+        // Reused per chunk to avoid a fresh List/array allocation on every one of potentially
+        // thousands of chunks — the point of this whole round is fewer allocations, not more.
+        var slotBuffers = new List<byte[]>();
+        var slotOffsets = new List<int>();
+        var slotNumbers = new List<long>();
+
+        for (long chunkStart = 0; chunkStart < runByteLen; chunkStart += chunkBytes)
+        {
+            ct.ThrowIfCancellationRequested();
+            var wantLen = (int)Math.Min(chunkBytes, runByteLen - chunkStart);
+            var readStart = Stopwatch.GetTimestamp();
+            var chunk = RawVolume.ReadAt(vol, runByteStart + chunkStart, wantLen);
+            if (stats is not null)
+            {
+                stats.ReadElapsed += Stopwatch.GetElapsedTime(readStart);
+                stats.ChunkReadCount++;
+                if (chunk is not null)
+                    stats.BytesRead += chunk.Length;
+            }
+            if (chunk is null)
+                return true; // read past end of volume for this run — same as the old per-record break
+
+            slotBuffers.Clear();
+            slotOffsets.Clear();
+            slotNumbers.Clear();
+            var capHit = false;
+
+            int pos = 0;
+            if (carry is { Length: > 0 })
+            {
+                var need = recordSize - carry.Length;
+                if (chunk.Length >= need)
+                {
+                    // Still needs an actual copy: the record's bytes are split across two SEPARATE
+                    // physical buffers (the previous chunk, now gone, and this one), so there is no
+                    // buffer to slice a Span from. Rare in production — see the class doc — so this
+                    // allocation is not the one wip/mft-bulk-read round 2 is chasing.
+                    var whole = new byte[recordSize];
+                    carry.CopyTo(whole, 0);
+                    Array.Copy(chunk, 0, whole, carry.Length, need);
+                    if (scanned++ >= RecordScanCap || facts.Count >= FactCap)
+                        capHit = true;
+                    else
+                    {
+                        slotBuffers.Add(whole);
+                        slotOffsets.Add(0);
+                        slotNumbers.Add(scanned - 1);
+                    }
+                    pos = need;
+                }
+                // else: the run ended mid-record (shorter than one more record past the carry) — drop
+                // it, matching the old loop's own tail rule that a partial trailing record was never
+                // scanned at all.
+                carry = null;
+            }
+
+            while (!capHit && pos + recordSize <= chunk.Length)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (scanned++ >= RecordScanCap || facts.Count >= FactCap)
+                {
+                    capHit = true;
+                    break;
+                }
+                slotBuffers.Add(chunk); // sliced from `chunk` in place at parse time — no per-record copy
+                slotOffsets.Add(pos);
+                slotNumbers.Add(scanned - 1);
+                pos += recordSize;
+            }
+
+            ApplyChunkSlots(slotBuffers, slotOffsets, slotNumbers, recordSize, stats, applyRecord);
+            if (capHit)
+                return false;
+
+            // Leftover bytes at the tail of this chunk that aren't a whole record: carry them into the
+            // next chunk UNLESS this was the run's last chunk, in which case they're a genuinely short
+            // trailing tail — never scanned, exactly like the old `off + recordSize <= runByteLen` guard.
+            if (chunk.Length - pos > 0 && chunkStart + chunkBytes < runByteLen)
+                carry = chunk.AsSpan(pos, chunk.Length - pos).ToArray();
+        }
+        return true;
+    }
+
+    /// <summary>Parse this chunk's queued record slots in PARALLEL, then apply every non-null result
+    /// SEQUENTIALLY in slot order — see <see cref="ScanRunChunked"/>'s doc for why the split is safe.
+    /// A single slot skips <see cref="Parallel.For(int,int,Action{int})"/> entirely (the straddle
+    /// completion case, and any tiny test chunk): the synchronization overhead would outweigh parsing
+    /// one record.</summary>
+    private static void ApplyChunkSlots(List<byte[]> buffers, List<int> offsets, List<long> numbers,
+        int recordSize, MftWalkStats? stats, Action<MftRecord, long> applyRecord)
+    {
+        var count = buffers.Count;
+        if (count == 0)
+            return;
+        var parsed = new MftRecord?[count];
+        var parseStart = Stopwatch.GetTimestamp();
+        if (count == 1)
+        {
+            parsed[0] = ParseRecord(buffers[0].AsSpan(offsets[0], recordSize), numbers[0]);
+        }
+        else
+        {
+            Parallel.For(0, count, i => parsed[i] = ParseRecord(buffers[i].AsSpan(offsets[i], recordSize), numbers[i]));
+        }
+        if (stats is not null)
+            stats.ParseElapsed += Stopwatch.GetElapsedTime(parseStart);
+
+        for (var i = 0; i < count; i++)
+            if (parsed[i] is { } rec)
+                applyRecord(rec, numbers[i]);
+    }
+
+    /// <summary>The permanent disclosure wip/mft-bulk-read round 2 asked for: records scanned, bytes
+    /// read, and the wall-time split across read / PARALLEL parse / sequential filter+fact-build /
+    /// content-hash, so a future regression (or a real-host run that is still slow after a read-shape
+    /// fix) is visible without a bespoke probe. Read and parse time come from
+    /// <see cref="ScanRunChunked"/>; filter and hash come from <see cref="ReadMft"/>'s sequential apply
+    /// step — the four should roughly sum to <see cref="MftWalkStats.TotalElapsed"/>, with the
+    /// remainder being loop/dictionary overhead the per-phase timers don't individually charge for.
+    /// </summary>
+    private static string DescribeWalkStats(MftWalkStats stats) =>
+        $"{Sub}: bulk-read walk stats — {stats.RecordsScanned:N0} record slot(s) scanned, " +
+        $"{stats.BytesRead:N0} byte(s) read across {stats.ChunkReadCount:N0} chunk read(s). " +
+        $"Wall time split: read {stats.ReadElapsed.TotalSeconds:N2}s / parse (parallel) " +
+        $"{stats.ParseElapsed.TotalSeconds:N2}s / filter+fact-build (sequential) " +
+        $"{stats.FilterElapsed.TotalSeconds:N2}s / content-hash {stats.HashElapsed.TotalSeconds:N2}s " +
+        $"(walk total {stats.TotalElapsed.TotalSeconds:N2}s). If read is small relative to the total, the " +
+        "walk is CPU-bound, not I/O-bound — re-chunking the read further will not help.";
 
     /// <summary>Fill each recovered record's <c>path</c> from the directory index built during the
     /// walk. Rewrites only the facts this walk added (<paramref name="firstFact"/> onward), never the
@@ -606,57 +928,126 @@ internal static class MftDeletedCollector
         public int Resident, NonResident, NoContent, Sparse, OverCap, ReadFailed;
     }
 
-    /// <summary>W-FINDING-2 item 1 — the digest of a deleted file's body, from the MFT record when the
-    /// $DATA is resident, or read back through the cluster runs when it is not. Returns null when the
-    /// body cannot be reconstructed IN FULL, and says which of the five reasons applied via
-    /// <paramref name="tally"/>. Never partial: see <see cref="ContentHashCapBytes"/>.</summary>
-    private static (string Sha256, string Md5, long Bytes, string Source)? TryHashContent(
-        Stream vol, long bytesPerCluster, MftRecord rec, ref HashTally tally)
-    {
-        if (rec.IsDirectory) { tally.NoContent++; return null; }
+    /// <summary>Which of the five buckets in <see cref="HashTally"/> a record's content falls into —
+    /// pure classification, no I/O, so it is safe to call from the sequential walk BEFORE deciding
+    /// whether to hash immediately (resident) or defer to the parallel batch (non-resident). Mirrors
+    /// the check order the old single-function <c>TryHashContent</c> used, so classification is
+    /// byte-for-byte identical to before.</summary>
+    private enum HashPlan { Resident, NonResidentPending, NoContent, Sparse, OverCap }
 
-        if (rec.ResidentContent is { Length: > 0 } resident)
-        {
-            tally.Resident++;
-            return (Convert.ToHexString(SHA256.HashData(resident)).ToLowerInvariant(),
-                    Convert.ToHexString(MD5.HashData(resident)).ToLowerInvariant(),
-                    resident.Length, "resident $DATA inside the MFT record");
-        }
+    private static HashPlan ClassifyHash(MftRecord rec)
+    {
+        if (rec.IsDirectory) return HashPlan.NoContent;
+        if (rec.ResidentContent is { Length: > 0 }) return HashPlan.Resident;
 
         var size = rec.RealSize ?? 0;
-        if (size <= 0 || rec.DataRuns.Count == 0) { tally.NoContent++; return null; }
-        if (size > ContentHashCapBytes) { tally.OverCap++; return null; }
+        if (size <= 0 || rec.DataRuns.Count == 0) return HashPlan.NoContent;
+        if (size > ContentHashCapBytes) return HashPlan.OverCap;
         // A sparse hole has no bytes on the platter. Substituting zeros would digest a body that never
         // existed, and the result would look exactly like a real hash to everything downstream.
-        if (rec.DataRuns.Any(r => r.StartLcn < 0)) { tally.Sparse++; return null; }
+        if (rec.DataRuns.Any(r => r.StartLcn < 0)) return HashPlan.Sparse;
+        return HashPlan.NonResidentPending;
+    }
 
+    /// <summary>Resident $DATA needs no I/O — hash it in place, immediately, on the sequential walk.</summary>
+    private static (string Sha256, string Md5, long Bytes) HashResident(byte[] resident) =>
+        (Convert.ToHexString(SHA256.HashData(resident)).ToLowerInvariant(),
+         Convert.ToHexString(MD5.HashData(resident)).ToLowerInvariant(),
+         resident.Length);
+
+    private static Fact WithHash(Fact fact, (string Sha256, string Md5, long Bytes) digest, string source)
+    {
+        var withHash = new Dictionary<string, string?>(fact.Fields)
+        {
+            ["sha256"] = digest.Sha256,
+            ["md5"] = digest.Md5,
+            ["hashed_bytes"] = digest.Bytes.ToString(),
+            ["hash_source"] = source,
+        };
+        return fact with { Fields = withHash };
+    }
+
+    /// <summary>wip/mft-bulk-read round 3: bulk-read chunk size for content hashing's cluster-run walk.
+    /// This used to call <c>RawVolume.ReadAt</c> — a fresh Seek + a FRESH ARRAY ALLOCATION — once per
+    /// CLUSTER (4 KiB), the exact per-record-table pathology already fixed for the FILE-record walk,
+    /// recurring here. Measured on the real Windows 11 ARM VM (908 MB $MFT, 887k records, 578 kept
+    /// facts): content-hash was 18.43s of a 23.26s walk (80%) even AFTER the record-table read/parse
+    /// fixes landed. Large aligned reads into ONE REUSED buffer fix both problems at once.</summary>
+    private const int HashReadChunkBytes = 4 * 1024 * 1024;
+
+    /// <summary>W-FINDING-2 item 1 — the digest of a deleted file's NON-RESIDENT body, read back
+    /// through its cluster runs. Returns null when the body cannot be reconstructed IN FULL (a short
+    /// read at the true end of the volume, or the runs didn't cover the declared size) — never
+    /// partial: see <see cref="ContentHashCapBytes"/>. Pure with respect to shared state — touches only
+    /// <paramref name="vol"/> and a buffer it allocates itself — so multiple calls can run
+    /// concurrently on DIFFERENT <paramref name="vol"/> instances (see <c>RunPendingHashes</c>,
+    /// inline in <see cref="ReadMft"/>): it does not touch <see cref="HashTally"/> or <c>facts</c>
+    /// itself, so the caller decides tally bucketing and application order, sequentially, afterwards.
+    ///
+    /// REGRESSION FIXED (2026-09-28, real-host VM): a raw volume handle (unbuffered device I/O, and
+    /// apparently a plain-buffered one too once a single read exceeds its internal buffer — verified
+    /// on the real host, not merely in the docs) requires BOTH the offset and the LENGTH of every read
+    /// to be a multiple of the sector size. The first cut of this fix requested exactly
+    /// `min(chunk cap, bytes remaining)` per read, which is only sector-aligned by ACCIDENT — the tail
+    /// read of any file whose size (or whose per-chunk remainder) isn't itself a sector multiple asked
+    /// for an unaligned length and failed (`appsglobals.txt` 80,787 B, `settingsglobals.txt` 14,750 B,
+    /// among others on the real host — hash tally went from 5,270 hashed/0 failed to 2,622/2,648).
+    /// Every read below now requests a WHOLE NUMBER OF CLUSTERS (cluster size is itself a sector
+    /// multiple, so this is always sector-aligned) at a cluster-aligned offset (runs are LCN-based,
+    /// already cluster-aligned); a read is "complete" once it returns at least the bytes the FILE
+    /// actually needs from it, not the full rounded-up length — the file's last cluster, or the
+    /// volume's very last cluster, legitimately contains fewer real bytes than a whole cluster.</summary>
+    private static (string Sha256, string Md5, long Bytes)? HashNonResident(
+        Stream vol, long bytesPerCluster, MftRecord rec)
+    {
+        var size = rec.RealSize ?? 0;
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         var remaining = size;
+
+        var clusterSize = (int)bytesPerCluster;
+        // How many whole clusters this record could EVER need, so a small deleted file's buffer stays
+        // small instead of always paying for the full 4 MiB cap — but never less than one cluster, and
+        // never more than the cap. A fresh call per record (rather than one buffer shared across ALL
+        // records) keeps this function free of shared mutable state, which is what makes it safe to
+        // run in parallel.
+        var neededClusters = (size + clusterSize - 1) / clusterSize; // ceil
+        var maxChunkClusters = Math.Max(1L, Math.Min(HashReadChunkBytes / clusterSize, neededClusters));
+        var buffer = new byte[maxChunkClusters * clusterSize];
+
         foreach (var run in rec.DataRuns)
         {
             if (remaining <= 0) break;
-            var runBytes = run.LengthClusters * bytesPerCluster;
-            var offset = run.StartLcn * bytesPerCluster;
-            for (long done = 0; done < runBytes && remaining > 0;)
+            var runOffset = run.StartLcn * bytesPerCluster; // cluster-aligned: LCN * cluster size
+
+            for (long doneClusters = 0; doneClusters < run.LengthClusters && remaining > 0;)
             {
-                // Read a cluster at a time: bounded memory regardless of how big the body is, and a
-                // single unreadable cluster fails this record rather than the walk.
-                var want = (int)Math.Min(bytesPerCluster, remaining);
-                var chunk = RawVolume.ReadAt(vol, offset + done, (int)bytesPerCluster);
-                if (chunk is null || chunk.Length < want) { tally.ReadFailed++; return null; }
-                sha.AppendData(chunk, 0, want);
-                md5.AppendData(chunk, 0, want);
-                done += bytesPerCluster;
-                remaining -= want;
+                var chunkClusters = Math.Min(maxChunkClusters, run.LengthClusters - doneClusters);
+                var readLen = (int)(chunkClusters * clusterSize); // whole clusters -> sector-aligned length
+                var readOffset = runOffset + doneClusters * clusterSize; // whole clusters -> sector-aligned offset
+
+                var got = RawVolume.ReadInto(vol, readOffset, buffer.AsSpan(0, readLen));
+
+                // How many of THESE bytes the file actually needs — the rest is padding inside the
+                // final cluster past the file's declared size, which must never be hashed. A read is
+                // "complete" once it covers this many bytes, even if `got < readLen`: the file's last
+                // cluster (or the volume's very last cluster) can legitimately end there.
+                var neededHere = (int)Math.Min(readLen, remaining);
+                if (got < neededHere)
+                    return null; // short of what the FILE needs — a genuine failure, caller counts ReadFailed
+
+                sha.AppendData(buffer, 0, neededHere);
+                md5.AppendData(buffer, 0, neededHere);
+                remaining -= neededHere;
+                doneClusters += chunkClusters;
             }
         }
-        if (remaining > 0) { tally.ReadFailed++; return null; } // runs did not cover the stated size
+        if (remaining > 0)
+            return null; // runs did not cover the stated size
 
-        tally.NonResident++;
         return (Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant(),
                 Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant(),
-                size, "read back through the record's cluster runs");
+                size);
     }
 
     /// <summary>Depth bound for the parent-chain walk — a real path is nowhere near this deep, so any
@@ -734,23 +1125,29 @@ internal static class MftDeletedCollector
     }
 
     /// <summary>Parse one FILE record (fixup-corrected in place). Returns null if it isn't a "FILE"
-    /// record or the update-sequence fixup fails (corrupt/torn record).</summary>
-    internal static MftRecord? ParseRecord(byte[] rec, long recordNumber)
+    /// record or the update-sequence fixup fails (corrupt/torn record).
+    /// <paramref name="rec"/> is a <see cref="Span{T}"/>, not a <c>byte[]</c> — wip/mft-bulk-read:
+    /// the chunked walk used to <c>.ToArray()</c> a fresh 1-4 KiB copy out of the chunk buffer for
+    /// EVERY record slot (887k times on the real 908 MB host $MFT) just to hand ParseRecord an array.
+    /// A <c>byte[]</c> converts implicitly to <see cref="Span{T}"/>, so every existing caller (tests
+    /// included) is unaffected; the chunked walk below now slices the chunk buffer in place instead —
+    /// ApplyFixup's in-place mutation still lands on the right bytes either way.</summary>
+    internal static MftRecord? ParseRecord(Span<byte> rec, long recordNumber)
     {
         if (rec.Length < 0x30 || rec[0] != (byte)'F' || rec[1] != (byte)'I' || rec[2] != (byte)'L' || rec[3] != (byte)'E')
             return null;
 
-        int usaOffset = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x04));
-        int usaCount = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x06));
+        int usaOffset = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(0x04));
+        int usaCount = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(0x06));
         if (!NtfsFixup.Apply(rec, usaOffset, usaCount))
             return null;
 
-        int firstAttr = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x14));
-        ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x16));
+        int firstAttr = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(0x14));
+        ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(0x16));
         // NTFS bumps this every time the record is REUSED for a different file. Comparing it against
         // the sequence a child's $FILE_NAME recorded for its parent is the filesystem's own way of
         // telling a live parent from a recycled one — see ResolveDirectory.
-        ushort sequence = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x10));
+        ushort sequence = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(0x10));
 
         var result = new MftRecord
         {
@@ -763,16 +1160,16 @@ internal static class MftDeletedCollector
         int pos = firstAttr;
         while (pos + 8 <= rec.Length)
         {
-            uint type = BinaryPrimitives.ReadUInt32LittleEndian(rec.AsSpan(pos));
+            uint type = BinaryPrimitives.ReadUInt32LittleEndian(rec.Slice(pos));
             if (type == 0xFFFFFFFF)
                 break;
-            int attrLen = (int)BinaryPrimitives.ReadUInt32LittleEndian(rec.AsSpan(pos + 4));
+            int attrLen = (int)BinaryPrimitives.ReadUInt32LittleEndian(rec.Slice(pos + 4));
             if (attrLen <= 0 || pos + attrLen > rec.Length)
                 break;
 
             byte nonResident = rec[pos + 8];
-            int contentOffset = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(pos + 0x14));
-            var attr = rec.AsSpan(pos, attrLen);
+            int contentOffset = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(pos + 0x14));
+            var attr = rec.Slice(pos, attrLen);
 
             switch (type)
             {

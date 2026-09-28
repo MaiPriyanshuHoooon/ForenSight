@@ -2748,9 +2748,26 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             set => _position = value < 0 ? throw new ArgumentOutOfRangeException(nameof(value)) : value;
         }
 
-        // ponytail: linear scan over the run list per Read. Real $MFT/hive run lists are tens of
-        // entries, so this is nothing; if a pathologically fragmented volume ever shows up in a
-        // profile, swap in a cumulative-offset array + binary search.
+        // ponytail: linear scan over the run list per Read (now once per RUN visited within a call,
+        // not once per call). Real $MFT/hive run lists are tens to low thousands of entries, so this
+        // is nothing; if a pathologically fragmented volume ever shows up in a profile, swap in a
+        // cumulative-offset array + binary search.
+        //
+        // FIX (2026-09-27, wip/mft-bulk-read): this used to return after the FIRST run boundary,
+        // capping every call to min(count, runBytes-intra) — harmless for a single contiguous run
+        // (the common case this class was written and measured against), but on a FRAGMENTED $MFT it
+        // silently defeated OpenMftStream's outer BufferedStream(1 MiB): BufferedStream asks this
+        // stream for a 1 MiB fill, gets back only one run's worth (as little as one cluster), and has
+        // to come back for the NEXT run on the NEXT logical read — one raw-device Seek+Read PER RUN
+        // instead of per ~1 MiB window. Root cause of the ~5 MB/s $MFT read measured on the real
+        // Windows 11 ARM VM (118 GB volume, 353k records): confirmed by instrumenting a counting
+        // Stream in place of the volume handle — a single-run synthetic $MFT already got clean 1 MiB
+        // reads through BufferedStream, so the defect is specifically the per-run cap, not the
+        // buffering layer. Now loops across consecutive runs (and sparse holes) within ONE call until
+        // `count` bytes are assembled or the stream truly runs out, so a fragmented $MFT still gets
+        // large fills — each run/hole segment costs its own device read (unavoidable: separate
+        // physical runs are not contiguous on disk), but the CALLER (BufferedStream) only comes back
+        // once per ~1 MiB of logical data instead of once per run.
         public override int Read(byte[] buffer, int offset, int count)
         {
             ValidateBufferArguments(buffer, offset, count);
@@ -2759,27 +2776,34 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 return 0;
             count = (int)Math.Min(count, remaining);
 
-            long walked = 0;
-            for (int i = 0; i < _runByteLength.Length; i++)
+            int total = 0;
+            while (total < count)
             {
-                long runBytes = _runByteLength[i];
-                if (_position >= walked + runBytes)
+                long walked = 0;
+                int i = 0;
+                for (; i < _runByteLength.Length; i++)
                 {
-                    walked += runBytes;
-                    continue;
+                    if (_position < walked + _runByteLength[i])
+                        break;
+                    walked += _runByteLength[i];
                 }
+                if (i == _runByteLength.Length)
+                    break; // run list exhausted before `remaining` did — inconsistent, stop here
+
                 long intra = _position - walked;
-                int n = (int)Math.Min(count, runBytes - intra);
+                int want = (int)Math.Min(count - total, _runByteLength[i] - intra);
+                int n;
                 if (_runSparse[i])
                 {
-                    buffer.AsSpan(offset, n).Clear(); // genuine sparse hole → zeros, no volume read
+                    buffer.AsSpan(offset + total, want).Clear(); // genuine sparse hole → zeros, no volume read
+                    n = want;
                 }
                 else
                 {
                     // Throw rather than return 0: CopyTo/ReadAllBytesCapped treat 0 as clean EOF, so
                     // returning it here would silently produce a SHORT body that looks complete.
                     // TryReadFile catches IOException and discloses the fallback.
-                    n = ReadSectorAligned(_runVolumeOffset[i] + intra, buffer, offset, n);
+                    n = ReadSectorAligned(_runVolumeOffset[i] + intra, buffer, offset + total, want);
                     if (n <= 0)
                         throw new IOException(
                             $"raw volume read returned no data at offset {_runVolumeOffset[i] + intra} — " +
@@ -2787,17 +2811,22 @@ internal sealed class WindowsRawVolumeReader : IDisposable
                 }
                 // Zero anything at or past the initialized size — see _initialized.
                 if (_position >= _initialized)
-                    buffer.AsSpan(offset, n).Clear();
+                    buffer.AsSpan(offset + total, n).Clear();
                 else if (_position + n > _initialized)
                 {
                     var keep = (int)(_initialized - _position);
-                    buffer.AsSpan(offset + keep, n - keep).Clear();
+                    buffer.AsSpan(offset + total + keep, n - keep).Clear();
                 }
 
                 _position += n;
-                return n;
+                total += n;
+                // A short device read (true end of volume mid-run) or a short sparse fill means the
+                // caller asked for more than this segment could give — stop rather than looping back
+                // into the same exhausted spot, matching the original single-segment contract.
+                if (n < want)
+                    break;
             }
-            return 0;
+            return total;
         }
 
         /// <summary>Reads <paramref name="count"/> bytes from <paramref name="volumeOffset"/> by
