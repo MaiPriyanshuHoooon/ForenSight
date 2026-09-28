@@ -33,6 +33,9 @@ namespace ForenSight.Modules.Crossplatform;
 /// </summary>
 public sealed class ContentExtractionModule : ICollectorModule
 {
+    // Whole-target walk plus OCR.
+    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.VolumeScan;
+
     public string Id => "crossplatform.contentextraction";
     public string DisplayName => "Document Text";
 
@@ -159,11 +162,12 @@ public sealed class ContentExtractionModule : ICollectorModule
             // or the report destination itself) — never walked, so the tool never indexes its own
             // inputs/output against itself.
             var excludedRoots = new List<string> { context.SidecarBaseDirectory, context.OutputDirectory };
+            var ownPaths = OwnRunPaths.For(context); // --output by real path, plus our own temp scratch dirs
 
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var candidates = new List<string>();
             foreach (var root in sweepRoots)
-                foreach (var candidate in EnumerateCandidates(root, context.Footprint, Id, context.HostOs, excludedRoots: excludedRoots))
+                foreach (var candidate in EnumerateCandidates(root, context.Footprint, Id, context.HostOs, excludedRoots: excludedRoots, ownPaths: ownPaths))
                     if (seen.Add(candidate))
                         candidates.Add(candidate);
 
@@ -622,7 +626,8 @@ public sealed class ContentExtractionModule : ICollectorModule
         string targetPath, FootprintLog footprint, string moduleId, HostOs hostOs,
         Func<string, IEnumerable<string>>? enumerateFiles = null,
         Func<string, IEnumerable<string>>? enumerateDirectories = null,
-        IReadOnlyList<string>? excludedRoots = null)
+        IReadOnlyList<string>? excludedRoots = null,
+        OwnRunPaths? ownPaths = null)
     {
         enumerateFiles ??= dir => Directory.EnumerateFiles(dir, "*", PerDirectoryEnumOptions);
         enumerateDirectories ??= dir => Directory.EnumerateDirectories(dir, "*", PerDirectoryEnumOptions);
@@ -688,9 +693,10 @@ public sealed class ContentExtractionModule : ICollectorModule
                 $"Content Extraction: {prunedSelfExclusion.Count} director" +
                 (prunedSelfExclusion.Count == 1 ? "y" : "ies") +
                 $" under '{targetPath}' were NOT traversed — {string.Join(", ", prunedSelfExclusion)} — because " +
-                "each is the resolved sidecar base directory or the --output report folder for this very run. " +
-                "Both can legitimately sit inside --target on-scene (the examiner's own USB, or the report " +
-                "destination, mounted on the target being swept); reading them back would index the tool's own " +
+                "each is the resolved sidecar base directory, the --output report folder for this very run, or one of " +
+                "ForenSight's own temporary forensight-*-scratch-* working directories. " +
+                "Each can legitimately sit inside --target on-scene (the examiner's own USB, the report " +
+                "destination, or a live-triage temp folder on the target being swept); reading them back would index the tool's own " +
                 "keyword/regex/PII lists and its own report against itself, not evidence.");
 
         if (failedSubtrees.Count > 0)
@@ -723,7 +729,8 @@ public sealed class ContentExtractionModule : ICollectorModule
             // D-C1: never walk into the sidecar base directory or the --output folder, wherever
             // they happen to sit under --target.
             var normalizedDir = NormalizeRootForComparison(dir);
-            if (normalizedDir is not null && normalizedExcludedRoots.Any(root => IsUnderOrEqual(normalizedDir, root)))
+            if (normalizedDir is not null && (normalizedExcludedRoots.Any(root => IsUnderOrEqual(normalizedDir, root))
+                                              || ownPaths?.IsOwn(normalizedDir) == true))
             {
                 prunedSelfExclusion.Add(dir);
                 return;

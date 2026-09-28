@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ForenSight.Gui.ViewModels"
              xmlns:facts="using:ForenSight.Gui.Converters"
+             xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="ForenSight.Gui.Views.LiveScanView"
              x:DataType="vm:LiveScanViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -18,25 +19,55 @@
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
       <SelectableTextBlock Grid.Column="0" Text="{Binding StatusHeadline}" Classes="cardHeading" Foreground="{StaticResource AccentCyanBrush}" />
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsRunning}">
-        <!-- Only meaningful mid-module (SkipModuleCommand's CanExecute) — greyed out, not hidden,
-             between modules (Initialization/Analysis/Report Generation) so it doesn't pop in and out
-             next to Cancel. Which module it would skip is already named on the StatusHeadline line
-             above ("Collecting: X — ..."), so the button itself doesn't repeat it. -->
-        <!-- Both are COOPERATIVE: the collector mid-file only notices at its next check, which can be
-             seconds. Without a live indicator a click that HAS registered is indistinguishable from a
-             dead button, so the same comet ring the scan itself uses spins here at 14px — reused, not
-             a second animation. Each button also disables itself and StatusHeadline says which state
-             it is in; the ring is what makes it read as still in progress rather than stuck. -->
-        <Ellipse Classes="spinnerRing" Width="14" Height="14" StrokeThickness="2"
-                 VerticalAlignment="Center" IsVisible="{Binding IsSkippingModule}" />
-        <Button Classes="ghost" Content="Skip module" Command="{Binding SkipModuleCommand}" />
+        <!-- Per-module Skip now lives on each RunningNow row below (docs/PLAN-PARALLEL-SCAN.md §4) —
+             several modules can be collecting at once, so there is no longer one running module for a
+             single header button to name. Cancel is scan-wide and stays here. -->
         <Ellipse Classes="spinnerRing" Width="14" Height="14" StrokeThickness="2"
                  VerticalAlignment="Center" IsVisible="{Binding IsCancelling}" />
         <Button Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" />
       </StackPanel>
     </Grid>
 
-    <Border Grid.Row="2" CornerRadius="10" Background="rgba(244,63,94,0.10)" BorderBrush="{StaticResource HighRoseBrush}"
+    <!-- "Running now" strip — one row per module currently collecting (docs/PLAN-PARALLEL-SCAN.md §4).
+         LIVE-updating surface: solid fill, explicitly NO blur (UI.md §3/§10 perf rule) — same liveSurface
+         class the log stream and facts panel already use. No per-row spinner/progress bar and no "3 of
+         8"/percentage — the ring above stays the one indeterminate indicator. -->
+    <Border Grid.Row="2" Classes="liveSurface" Padding="14,10" Margin="0,0,0,16"
+            IsVisible="{Binding RunningNow.Count}">
+      <ItemsControl ItemsSource="{Binding RunningNow}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Spacing="8" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ModuleChecklistItem">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Spacing="2">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <SelectableTextBlock Text="{Binding DisplayName}" Classes="body" Foreground="{StaticResource AccentCyanBrush}" />
+                  <SelectableTextBlock Text="{Binding Count, StringFormat='{}{0} collected'}" Classes="mono caption" Foreground="{StaticResource TextMutedBrush}" />
+                </StackPanel>
+                <SelectableTextBlock Text="{Binding Activity}" Classes="caption" Foreground="{StaticResource TextSecondaryBrush}"
+                                     TextTrimming="CharacterEllipsis" IsVisible="{Binding Activity, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+              <!-- Text swap, not a disabled button: "Skipping" is a state the row is IN, not a
+                   temporarily-unavailable action — same reasoning as IsCancelling's ring elsewhere,
+                   just without a second animation crowding a per-row control. Click, not Command: the
+                   item is a ModuleChecklistItem, not the view model, so this routes through the
+                   code-behind the same way ModuleSelectionView's per-row option toggles already do. -->
+              <Button Grid.Column="1" Classes="ghost" VerticalAlignment="Center"
+                      Content="Skip" Click="OnSkipRowClicked" IsVisible="{Binding !IsSkipping}" />
+              <SelectableTextBlock Grid.Column="1" Text="Skipping — waiting for it to stop" Classes="caption"
+                                   Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"
+                                   IsVisible="{Binding IsSkipping}" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Border>
+
+    <Border Grid.Row="3" CornerRadius="10" Background="rgba(244,63,94,0.10)" BorderBrush="{StaticResource HighRoseBrush}"
             BorderThickness="1" Padding="16" Margin="0,0,0,16" IsVisible="{Binding LicenceRefused}">
       <StackPanel Spacing="8">
         <SelectableTextBlock Text="{Binding LicenceRefusalHeadline}" Classes="cardHeading" Foreground="{StaticResource HighRoseBrush}" />
@@ -57,7 +88,7 @@
          attached) applies, so a completed/cancelled/failed scan shows a plain static ring instead
          of one still spinning as if live. The glow is hidden outright rather than given its own
          static variant — a frozen pulsing-glow-shaped decoration reads as more "off" than "done". -->
-    <Border Grid.Row="3" Classes="liveSurface" Padding="18" Margin="0,0,0,16">
+    <Border Grid.Row="4" Classes="liveSurface" Padding="18" Margin="0,0,0,16">
       <StackPanel Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center">
         <Panel Width="220" Height="220" HorizontalAlignment="Center">
           <Ellipse Classes="spinnerGlow" Width="220" Height="220" IsVisible="{Binding IsRunning}" />
@@ -78,7 +109,7 @@
     <!-- Show/Hide details toggle — facts grid + log stream (Row 4) collapse behind this, default
          SHOWN (the ring is the at-a-glance surface, but the detail is what's actually read).
          Reuses the existing "ghost" button style (same as Cancel above), no new class. -->
-    <Button Grid.Row="4" Classes="ghost" HorizontalAlignment="Left" Margin="0,0,0,12" Command="{Binding ToggleDetailsCommand}">
+    <Button Grid.Row="5" Classes="ghost" HorizontalAlignment="Left" Margin="0,0,0,12" Command="{Binding ToggleDetailsCommand}">
       <StackPanel Orientation="Horizontal" Spacing="6">
         <TextBlock Text="▾ Show details" IsVisible="{Binding !ShowDetails}" />
         <TextBlock Text="▴ Hide details" IsVisible="{Binding ShowDetails}" />
@@ -90,7 +121,7 @@
          rather than Star sizing, which has no meaning inside an Auto-sized parent row. Collapses to
          zero height for free when IsVisible flips false (Auto rows measure collapsed children as
          zero), no converter needed. -->
-    <Grid Grid.Row="5" RowDefinitions="Auto,Auto" IsVisible="{Binding ShowDetails}">
+    <Grid Grid.Row="6" RowDefinitions="Auto,Auto" IsVisible="{Binding ShowDetails}">
       <!-- Live facts grid (Gateway #17, docs/gateways/gui-live-scan-facts-grid.md §5.2) — the
            structured, sortable-by-severity equivalent of the log stream below: bulk-replaced from the
            ephemeral fact store on a ~400ms poll while IsRunning, never per-item. LIVE-updating surface:

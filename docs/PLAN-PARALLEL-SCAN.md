@@ -1,6 +1,6 @@
 # PLAN — Parallel collector scheduling
 
-> Status: **PROPOSAL, awaiting operator approval (2026-09-27).** No code written. Scheduling change to
+> Status: **APPROVED 2026-09-27 (Option A, cap 4 + HDD auto-detect, liveioc in the parallel wave); steps 1-4 built on `wip/parallel-scan`.** Scheduling change to
 > existing, gateway-approved modules — no new artifact family, no Gateway Review needed. It touches
 > forensic-soundness posture (RAM timing, footprint ordering), so the operator decisions in §10 come first.
 > Written by the Plan agent from the measured v0.9.4 timings in `docs/HANDOFF-SESSION-2026-09-27.md` §2.
@@ -84,7 +84,7 @@ Everything else stays `None` (osmetrics and windows.artifacts read targeted file
 2. **`RunCollectorsAsync`** dispatcher on the runner's thread: wave 0 runs `VolatileFirst` modules one at a time alone; wave 1 greedily starts pending modules in registry order while `running.Count < cap` and the candidate's load doesn't overlap the running union on `VolumeScan|BulkOutput`; licence re-verify stays at dispatch, single-threaded; `Task.Run(() => CollectOneAsync(...))` (sync-bodied collectors must not block the loop); phase = "Collecting: A · B · C"; `await Task.WhenAny`, store result by registry index.
    - **Cancel:** if a completed task throws (only a scan-wide cancel escapes), `await Task.WhenAll(running)` ignoring results, then rethrow — the termination disclosure (`ScanRunner.cs:685`) lands only after every collector stopped touching the target.
    - **Determinism:** `ModuleRun?[] slots` by registry position → `modulesRun` in order (keeps `KeywordHashPipelineTests.cs:123`).
-   - **Default cap 4, a constant.** No rotational-media auto-detection (not portable across three OSes); `--parallel-modules 1` for slow media; the cap used goes in a footprint line and `ScanSettings.Describe`.
+   - **Default cap 4.** *Superseded by operator decision 2026-09-27:* when `--parallel-modules` is not passed, a read-only media probe (`StorageMediaProbe`, injected as `RotationalMediaProbe`) gives a rotational target disk cap 1; SSD or undetectable → 4. The cap used and why goes in a footprint line and `ScanSettings.Describe`.
    - New `RunAsync` parameter on both overloads (`ScanRunner.cs:44-96, 98-154`): `int maxParallelModules = 4`; CLI flag in `Program.cs`; GUI uses the default.
 
 ### 3.3 Fact order

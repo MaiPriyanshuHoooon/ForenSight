@@ -29,6 +29,9 @@ public sealed class CarvingModule : ICollectorModule
     private const long MaxTotalBytes = 5L * 1024 * 1024 * 1024;  // 5 GB carved-output ceiling
     private const int CopyChunkBytes = 1024 * 1024;              // extraction granularity — bodies never materialize whole
 
+    // Raw surface read plus carved/ bodies written into --output.
+    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.VolumeScan | ModuleLoad.BulkOutput;
+
     public string Id => "crossplatform.carving";
     public string DisplayName => "Carved Files";
 

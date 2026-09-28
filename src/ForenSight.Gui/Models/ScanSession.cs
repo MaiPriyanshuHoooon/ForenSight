@@ -105,6 +105,12 @@ public sealed class ScanSession
 
     public string? TemplateId { get; set; }
 
+    /// <summary>Test-only override of <see cref="ScanRunner.RunAsync"/>'s <c>maxParallelModules</c> —
+    /// null (every real wizard path) leaves the auto rotational-media probe in charge, exactly as
+    /// before parallel collection existed. Not surfaced anywhere in the UI; it exists so a GUI-level
+    /// test can force a deterministic cap instead of depending on the test host's disk type.</summary>
+    public int? MaxParallelModules { get; set; }
+
     /// <summary>Opt-in §8 RAM capture (docs/gateways/ram-acquisition.md §6 Q6) — the GUI mirror of
     /// the CLI <c>--capture-ram</c> flag, threaded to <see cref="ScanRunner.RunAsync"/>.</summary>
     public bool CaptureRam { get; set; }
@@ -169,6 +175,10 @@ public sealed class ScanSession
     /// <summary>GUI mirror of <c>--deleted-scope</c>: report only deleted files originally under these folders.</summary>
     public IReadOnlyList<string> DeletedScopeRoots { get; set; } = Array.Empty<string>();
 
+    /// <summary>GUI mirror of <c>--hide-unknown-deleted</c>: drop deleted-file records with no resolved
+    /// original folder instead of keeping them. OFF by default.</summary>
+    public bool HideUnknownLocationDeleted { get; set; }
+
     /// <summary>Passphrase for a saved search index, or null for no passphrase-keyed index. The
     /// index lands in <see cref="OutputDirectory"/> beside report.html so the Search screen can
     /// open it from the folder the operator already has.</summary>
@@ -197,6 +207,7 @@ public sealed class ScanSession
         SelectedModules = Array.Empty<ICollectorModule>();
         CaseNumber = "";
         TemplateId = null;
+        MaxParallelModules = null;
         CaptureRam = false;
         ContentExtraction = false;
         CarveUnallocated = false;
@@ -221,6 +232,7 @@ public sealed class ScanSession
         HashScopeRoots = Array.Empty<string>();
         ContentScopeRoots = Array.Empty<string>();
         DeletedScopeRoots = Array.Empty<string>();
+        HideUnknownLocationDeleted = false;
         IndexPassphrase = null;
         IndexLicenceBound = false;
         Result = null;

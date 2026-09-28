@@ -22,7 +22,7 @@ public static class ScanSettings
         var mac = os == HostOs.MacOS;
         var windows = os == HostOs.Windows;
 
-        return new List<ScanSetting>
+        var settings = new List<ScanSetting>
         {
             context.LabMode
                 ? On("Lab Mode (heavy analysis)",
@@ -132,6 +132,15 @@ public static class ScanSettings
                     "Not set. Had carving been enabled it would have covered the whole target surface rather than free extents alone."),
             },
 
+            context.HideUnknownLocationDeleted
+                ? On("Hide deleted files whose original location is unknown",
+                    "Deleted-file records no recovery tier could resolve an original folder for were dropped from the " +
+                    "report rather than kept alongside the ones it could. The exact count hidden is in the footprint log. " +
+                    "Recovery still read the whole volume; a record dropped here still exists in the evidence.")
+                : Off("Hide deleted files whose original location is unknown",
+                    "NOT hidden. Deleted-file records with no recorded original folder were kept in the report " +
+                    "alongside the ones with a known location, so nothing recovered was withheld for this reason."),
+
             On("Preview thumbnail and camera/EXIF attribution on flagged files",
                 "Always on, and deliberately NARROW: a preview thumbnail and the EXIF Make/Model/Owner/" +
                 "Serial tags are read ONLY from facts an analyzer already scored High or Critical AND " +
@@ -165,5 +174,20 @@ public static class ScanSettings
                     $"NOT exported, and not applicable on {os}: this export is a Windows-only capability."),
             },
         };
+
+        if (context.ParallelModules is { } parallel)
+        {
+            // Claim a RAM capture ran first only when a physical one was actually requested on a capable host.
+            var ram = context.CaptureRamOptIn && os != HostOs.MacOS && context.ModuleIdsInRun.Contains("crossplatform.ramacquisition")
+                ? "the physical RAM capture ran first and alone"
+                : "any physical RAM capture would have run first and alone (none was taken in this run)";
+            settings.Add(parallel.Cap > 1
+                ? On("Parallel module collection",
+                    $"Up to {parallel.Cap} collector modules ran at the same time — cap {parallel.Reason}. Whole-volume walks never overlapped each other, bulk writers to the output folder never overlapped each other, and {ram}. What each module collects does not depend on this; the per-module start and finish times in the footprint log record exactly which modules overlapped.")
+                : Off("Parallel module collection",
+                    $"Collector modules ran one at a time, in registry order — cap {parallel.Reason}; {ram}."));
+        }
+
+        return settings;
     }
 }

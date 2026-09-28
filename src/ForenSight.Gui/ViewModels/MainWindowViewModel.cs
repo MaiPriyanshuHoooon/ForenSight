@@ -243,6 +243,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.HashScopeRoots = ModuleStep.SelectedHashRoots;
             _session.ContentScopeRoots = ModuleStep.SelectedContentRoots;
             _session.DeletedScopeRoots = ModuleStep.SelectedDeletedRoots;
+            _session.HideUnknownLocationDeleted = ModuleStep.HideUnknownLocationDeleted;
             _session.IndexPassphrase = ModuleStep.EffectiveIndexPassphrase;
             _session.IndexLicenceBound = ModuleStep.WantsLicenceBoundIndex;
             _session.Analyzers = _registry.Analyzers;

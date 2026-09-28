@@ -76,7 +76,7 @@ public sealed class ScanRunnerModuleSkipTests
 
         Assert.True(skippable.Published.Wait(TimeSpan.FromSeconds(15)), "the skippable module never ran");
 
-        Assert.True(skipControl.RequestSkip(), "RequestSkip() found nothing running to skip");
+        Assert.True(skipControl.RequestSkip(skippable.Id), "RequestSkip() found nothing running to skip");
 
         var result = await runTask; // must NOT throw — a skip is contained, never a scan-wide cancel
 
@@ -108,6 +108,6 @@ public sealed class ScanRunnerModuleSkipTests
     public async Task Requesting_skip_with_nothing_running_is_a_no_op()
     {
         var skipControl = new ModuleSkipControl();
-        Assert.False(skipControl.RequestSkip());
+        Assert.False(skipControl.RequestSkip("crossplatform.osmetrics"));
     }
 }

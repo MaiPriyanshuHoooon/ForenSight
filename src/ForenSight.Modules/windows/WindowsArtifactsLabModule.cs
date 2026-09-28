@@ -49,6 +49,10 @@ namespace ForenSight.Modules.Windows;
 /// </summary>
 public sealed class WindowsArtifactsLabModule : ICollectorModule
 {
+    // $MFT timeline walk; the pagefile/hiberfil export also writes GBs into --output.
+    public ModuleLoad LoadFor(CollectionContext context) =>
+        ModuleLoad.VolumeScan | (context.RecoverMemorySwapFilesOptIn ? ModuleLoad.BulkOutput : ModuleLoad.None);
+
     public string Id => "windows.artifacts.lab";
     public string DisplayName => "Windows Lab";
 

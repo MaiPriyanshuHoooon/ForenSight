@@ -119,6 +119,71 @@ public sealed class MultiCollectorCliIntegrityTests : IClassFixture<MultiCollect
         Assert.Equal(_f.StdErrUnknownSingle.Trim(), _f.StdErrUnknownCommaList.Trim());
     }
 
+    // ---- test 13: parallel collection changes timing, never what is collected -------------------
+
+    [Fact]
+    public void Default_parallel_run_and_parallel_modules_1_collect_the_same_facts_for_non_volatile_modules()
+    {
+        if (_f.Skipped) return;
+
+        Assert.True(_f.ExitCodeAllSequential == 0, "`--parallel-modules 1` run failed.");
+        // osmetrics/encryption read live host state (uptime, memory, mounts) and legitimately differ run to run.
+        static List<string> Stable(string jsonl)
+        {
+            using var doc = FactsJsonl.Parse(jsonl);
+            return doc.RootElement.EnumerateArray()
+                .Where(f => f.GetProperty("ModuleId").GetString() is "crossplatform.browser" or "crossplatform.filecategory")
+                .Select(f => f.GetProperty("ModuleId").GetString() + "|" + f.GetProperty("SubArtifact").GetString() + "|" +
+                             string.Join(";", f.GetProperty("Fields").EnumerateObject()
+                                 .Where(p => p.Name is not ("accessed_utc" or "modified_utc")) // live files (a running VM disk) and header reads move these between runs
+                                 .OrderBy(p => p.Name, StringComparer.Ordinal)
+                                 .Select(p => p.Name + "=" + p.Value)))
+                .OrderBy(x => x, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        var parallel = Stable(_f.FactsJsonAll);
+        Assert.NotEmpty(parallel); // the seeded vmdk guarantees at least one row, so equality is not vacuous
+        var sequential = Stable(_f.FactsJsonAllSequential);
+        var onlyParallel = parallel.Except(sequential).ToList();
+        var onlySequential = sequential.Except(parallel).ToList();
+        Assert.True(onlyParallel.Count == 0 && onlySequential.Count == 0 && parallel.Count == sequential.Count,
+            $"only in parallel:\n{string.Join("\n", onlyParallel)}\nonly in sequential:\n{string.Join("\n", onlySequential)}");
+    }
+
+    [Fact]
+    public void Both_runs_disclose_the_cap_and_only_the_parallel_run_logs_per_module_start_and_finish()
+    {
+        if (_f.Skipped) return;
+
+        static List<string> Details(string json) =>
+            JsonSerializer.Deserialize(json, ForenSight.Core.ForenSightJsonContext.Default.ListFootprintEntry)!
+                .Select(e => e.Detail).ToList();
+        var sequential = Details(_f.FootprintJsonAllSequential);
+        var parallel = Details(_f.FootprintJsonAll);
+
+        Assert.Contains(sequential, d => d.StartsWith("Parallel module collection: cap = 1 (operator --parallel-modules)", StringComparison.Ordinal));
+        Assert.DoesNotContain(sequential, d => d.Contains("' started at ", StringComparison.Ordinal));
+
+        Assert.Single(parallel, d => d.StartsWith("Parallel module collection: cap = ", StringComparison.Ordinal));
+        Assert.Contains(parallel, d => d.StartsWith("Collector 'File Types' started at ", StringComparison.Ordinal));
+        Assert.Contains(parallel, d => d.StartsWith("Collector 'File Types' finished at ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Default_parallel_run_writes_facts_in_registry_order()
+    {
+        if (_f.Skipped) return;
+
+        using var doc = FactsJsonl.Parse(_f.FactsJsonAll);
+        var order = new[] { "crossplatform.osmetrics", "crossplatform.browser", "crossplatform.filecategory", "crossplatform.encryption" };
+        var ranks = doc.RootElement.EnumerateArray()
+            .Select(f => Array.IndexOf(order, f.GetProperty("ModuleId").GetString()))
+            .Where(r => r >= 0)
+            .ToList();
+        Assert.Equal(ranks.OrderBy(r => r), ranks);
+    }
+
     // ---- M1: a duplicate id in the comma-list is deduped — the collector runs ONCE ---------------
 
     [Fact]

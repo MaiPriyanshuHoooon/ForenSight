@@ -326,6 +326,14 @@ var deletedScopeOption = new Option<string[]>("--deleted-scope")
                   "never recorded are kept, and the footprint log counts what was filtered out.",
     AllowMultipleArgumentsPerToken = true,
 };
+var hideUnknownDeletedOption = new Option<bool>("--hide-unknown-deleted")
+{
+    Description = "OPT-IN: drop deleted-file records no recovery tier could resolve an original folder for, " +
+                  "instead of reporting them alongside the ones it could. OFF by default — on a busy Windows " +
+                  "volume these can run to thousands of rows. Independent of --deleted-scope: a " +
+                  "known location outside the chosen folders is still dropped by that filter instead. The " +
+                  "hidden count is disclosed in the footprint log either way.",
+};
 var contentScopeOption = new Option<string[]>("--content-scope")
 {
     Description = "Repeatable. Narrows Document Text (--content-extraction) to the named folder(s) instead of " +
@@ -379,6 +387,13 @@ var recoverMemorySwapFilesOption = new Option<bool>("--recover-memory-swap-files
                   "exported STILL Xpress-Huffman COMPRESSED (not decompressed in-process). A genuinely " +
                   "large, evidentially sensitive export of every process's paged/hibernated memory " +
                   "content; off by default, never runs in the default pass.",
+};
+var parallelModulesOption = new Option<int?>("--parallel-modules")
+{
+    Description = "How many collector modules may run at the same time (default 4). 1 runs them one at a " +
+                  "time in registry order (a physical RAM capture always runs first, alone). When omitted, " +
+                  "a target disk that reports itself as rotational (an HDD) gets 1 automatically; the cap " +
+                  "used and why is stated in the footprint log and the report's scan settings.",
 };
 var caseNumberOption = new Option<string?>("--case-number")
 {
@@ -447,6 +462,7 @@ scanCommand.Options.Add(hashAllOption);
 scanCommand.Options.Add(hashScopeOption);
 scanCommand.Options.Add(contentScopeOption);
 scanCommand.Options.Add(deletedScopeOption);
+scanCommand.Options.Add(hideUnknownDeletedOption);
 scanCommand.Options.Add(keepServicingOption);
 scanCommand.Options.Add(allFilesystemRecordsOption);
 scanCommand.Options.Add(includeSystemDeletionsOption);
@@ -458,6 +474,7 @@ scanCommand.Options.Add(noCarveOption);
 scanCommand.Options.Add(carveFreeSpaceOnlyOption);
 scanCommand.Options.Add(recoverFileVaultSnapshotsOption);
 scanCommand.Options.Add(recoverMemorySwapFilesOption);
+scanCommand.Options.Add(parallelModulesOption);
 scanCommand.Options.Add(caseNumberOption);
 scanCommand.Options.Add(licenseOption);
 scanCommand.Options.Add(exportIndexOption);
@@ -490,6 +507,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var hashScopeRoots = parseResult.GetValue(hashScopeOption) ?? Array.Empty<string>();
         var contentScopeRoots = parseResult.GetValue(contentScopeOption) ?? Array.Empty<string>();
         var deletedScopeRoots = parseResult.GetValue(deletedScopeOption) ?? Array.Empty<string>();
+        var hideUnknownDeleted = parseResult.GetValue(hideUnknownDeletedOption);
         var keepServicing = parseResult.GetValue(keepServicingOption);
         var allFilesystemRecords = parseResult.GetValue(allFilesystemRecordsOption);
         var includeSystemDeletions = parseResult.GetValue(includeSystemDeletionsOption);
@@ -508,6 +526,13 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         if (ForenSight.Core.CaseNumber.Validate(caseNumber) is { } caseNumberError)
         {
             Console.Error.WriteLine($"--case-number: {caseNumberError}");
+            return 1;
+        }
+
+        var parallelModules = parseResult.GetValue(parallelModulesOption);
+        if (parallelModules is < 1)
+        {
+            Console.Error.WriteLine("--parallel-modules: must be 1 or more.");
             return 1;
         }
 
@@ -767,7 +792,10 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             reverseDns: reverseDns,
             hashScopeRoots: hashScopeRoots,
             contentScopeRoots: contentScopeRoots,
-            deletedScopeRoots: deletedScopeRoots);
+            deletedScopeRoots: deletedScopeRoots,
+            hideUnknownLocationDeleted: hideUnknownDeleted,
+            maxParallelModules: parallelModules,
+            rotationalMediaProbe: ForenSight.Modules.Common.StorageMediaProbe.ProbeAsync);
 
         Console.WriteLine($"Done: {result.Facts.Count} fact(s), {progress.Snapshot.Hits} hit(s).");
         Console.WriteLine($"  {result.FactsPath}");

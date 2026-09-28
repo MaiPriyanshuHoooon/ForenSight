@@ -20,6 +20,9 @@ namespace ForenSight.Modules.Crossplatform;
 /// </summary>
 public sealed class FileCategoryModule : ICollectorModule
 {
+    // Lab can mean --hash-all whole-volume walks; Live Triage stays a targeted, parallel-safe walk.
+    public ModuleLoad LoadFor(CollectionContext context) => context.LabMode ? ModuleLoad.VolumeScan : ModuleLoad.None;
+
     public string Id => "crossplatform.filecategory";
     public string DisplayName => "File Types";
 

@@ -67,6 +67,14 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
     public string StdOutAll { get; private set; } = "";
     public string StdErrAll { get; private set; } = "";
     public string ReportHtmlAll { get; private set; } = "";
+    public string FactsJsonAll { get; private set; } = "";
+    public string FootprintJsonAll { get; private set; } = "";
+
+    // Test 13 (docs/PLAN-PARALLEL-SCAN.md §7): the same `all` run at --parallel-modules 1.
+    public string OutputDirAllSequential { get; private set; } = null!;
+    public int ExitCodeAllSequential { get; private set; }
+    public string FactsJsonAllSequential { get; private set; } = "";
+    public string FootprintJsonAllSequential { get; private set; } = "";
 
     public int ExitCodeUnknownSingle { get; private set; }
     public string StdErrUnknownSingle { get; private set; } = "";
@@ -98,6 +106,7 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
         TargetDir = Path.Combine(_scratchRoot, "target");
         SidecarDir = Path.Combine(_scratchRoot, "sidecar"); // exists, nothing provisioned in it
         OutputDirAll = CaseOutput.Folder(_scratchRoot, "output-all");
+        OutputDirAllSequential = CaseOutput.Folder(_scratchRoot, "output-all-sequential");
         OutputDirUnknownSingle = CaseOutput.Folder(_scratchRoot, "output-unknown-single");
         OutputDirUnknownCommaList = CaseOutput.Folder(_scratchRoot, "output-unknown-comma");
         OutputDirDupFileCategory = CaseOutput.Folder(_scratchRoot, "output-dup-filecategory");
@@ -132,6 +141,8 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
         WorkingDirBefore = SnapshotTopLevel(WorkingDir);
 
         (ExitCodeAll, StdOutAll, StdErrAll) = await RunCliAsync(triageDllPath, "all", OutputDirAll, injectHome: true);
+        (ExitCodeAllSequential, _, _) = await RunCliAsync(triageDllPath, "all", OutputDirAllSequential, injectHome: true,
+            "--parallel-modules", "1");
         (ExitCodeUnknownSingle, _, StdErrUnknownSingle) =
             await RunCliAsync(triageDllPath, "doesnotexist", OutputDirUnknownSingle, injectHome: false);
         (ExitCodeUnknownCommaList, _, StdErrUnknownCommaList) =
@@ -151,6 +162,12 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
 
         var reportPath = Path.Combine(OutputDirAll, "report.html");
         ReportHtmlAll = File.Exists(reportPath) ? await File.ReadAllTextAsync(reportPath) : "";
+
+        static string ReadIfExists(string path) => File.Exists(path) ? File.ReadAllText(path) : "";
+        FactsJsonAll = ReadIfExists(Path.Combine(OutputDirAll, "facts.json"));
+        FootprintJsonAll = ReadIfExists(Path.Combine(OutputDirAll, "footprint.json"));
+        FactsJsonAllSequential = ReadIfExists(Path.Combine(OutputDirAllSequential, "facts.json"));
+        FootprintJsonAllSequential = ReadIfExists(Path.Combine(OutputDirAllSequential, "footprint.json"));
 
         var dupFactsPath = Path.Combine(OutputDirDupFileCategory, "facts.json");
         FactsJsonDupFileCategory = File.Exists(dupFactsPath) ? await File.ReadAllTextAsync(dupFactsPath) : "";
@@ -204,7 +221,7 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
     private string? _licensePath;
 
     private async Task<(int ExitCode, string StdOut, string StdErr)> RunCliAsync(
-        string triageDllPath, string moduleSpec, string outputDir, bool injectHome)
+        string triageDllPath, string moduleSpec, string outputDir, bool injectHome, params string[] extraArgs)
     {
         _licensePath ??= await DevLicense.IssueAsync(Path.Combine(_scratchRoot, "test.forensight"));
         var psi = new ProcessStartInfo("dotnet")
@@ -231,6 +248,8 @@ public sealed class MultiCollectorCliIntegrityFixture : IAsyncLifetime
         psi.ArgumentList.Add(_licensePath!);
         psi.ArgumentList.Add("--sidecar");
         psi.ArgumentList.Add(SidecarDir);
+        foreach (var arg in extraArgs)
+            psi.ArgumentList.Add(arg);
         psi.Environment["DOTNET_ROLL_FORWARD"] = "LatestMajor";
         // Injection seam scoped to THIS child process only, never the test host process — same
         // technique as KeywordHashCliIntegrityFixture/FileCategoryCliIntegrityFixture. Only used

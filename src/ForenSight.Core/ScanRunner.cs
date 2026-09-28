@@ -15,6 +15,14 @@ public delegate IReadOnlyList<Fact> NoiseClassifierDelegate(
     IReadOnlyList<Fact> facts, HostOs hostOs, DateTimeOffset? staleBefore,
     string sidecarBaseDirectory, FootprintLog footprint);
 
+/// <summary>
+/// Is the disk backing <c>target</c> rotational (an HDD)? True / false / null = could not tell, with a
+/// one-line reason for the footprint. Lives in Modules (per-OS probes), injected like
+/// <see cref="NoiseClassifierDelegate"/>. Must be read-only and offline; a throw is recorded as "undetectable".
+/// </summary>
+public delegate Task<(bool? Rotational, string Detail)> RotationalMediaProbe(
+    string target, FootprintLog footprint, CancellationToken cancellationToken);
+
 /// <summary>Everything a caller (CLI stdout, GUI result-handoff screen) needs after a scan finishes.</summary>
 public sealed record ScanRunResult(
     IReadOnlyList<Fact> Facts,
@@ -81,18 +89,21 @@ public static class ScanRunner
         IReadOnlyList<string>? hashScopeRoots = null,
         IReadOnlyList<string>? contentScopeRoots = null,
         IReadOnlyList<string>? deletedScopeRoots = null,
+        bool hideUnknownLocationDeleted = false,
         bool recoverMemorySwapFiles = false,
         ModuleSkipControl? skipControl = null,
         // When the operator's wait actually began. The GUI passes the instant the scan screen opened;
         // every CLI path leaves it null and the clock starts here, exactly as before.
-        DateTimeOffset? scanStartedAt = null)
+        DateTimeOffset? scanStartedAt = null,
+        int? maxParallelModules = null,
+        RotationalMediaProbe? rotationalMediaProbe = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
             carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
-            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, recoverMemorySwapFiles, skipControl, scanStartedAt);
+            externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe);
     }
 
     public static async Task<ScanRunResult> RunAsync(
@@ -140,6 +151,9 @@ public static class ScanRunner
         IReadOnlyList<string>? hashScopeRoots = null,
         IReadOnlyList<string>? contentScopeRoots = null,
         IReadOnlyList<string>? deletedScopeRoots = null,
+        // CLI --hide-unknown-deleted: drop deleted-file rows no tier could resolve an original folder
+        // for, rather than reporting them. OFF by default (they are kept and disclosed as before).
+        bool hideUnknownLocationDeleted = false,
         // Gateway #15 amendment W8 (docs/gateways/filesystem-system-artifacts-page-hibernation-
         // amendment.md §8.1): opt-in raw export of pagefile.sys/hiberfil.sys/swapfile.sys. Needs
         // labMode too — mirrors recoverFileVaultSnapshots's shape exactly.
@@ -151,7 +165,12 @@ public static class ScanRunner
         ModuleSkipControl? skipControl = null,
         // When the operator's wait actually began. The GUI passes the instant the scan screen opened;
         // every CLI path leaves it null and the clock starts here, exactly as before.
-        DateTimeOffset? scanStartedAt = null)
+        DateTimeOffset? scanStartedAt = null,
+        // Collectors allowed at once. Null = auto: 1 when the probe says the target disk is rotational,
+        // otherwise DefaultParallelModules. 1 = the legacy one-at-a-time loop, exactly.
+        int? maxParallelModules = null,
+        // Media-type probe (lives in Modules; Core must not reference it). Null = media type unknown.
+        RotationalMediaProbe? rotationalMediaProbe = null)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -259,27 +278,27 @@ public static class ScanRunner
 
         try
         {
-            // Live fact publication (see CollectionContext.PublishFacts). Reference identity, not
-            // value equality: two genuinely distinct facts can compare equal — a record with the same
-            // fields — and dropping one of those would lose evidence. The set is per-module, cleared
-            // below, so it never grows past one collector's output.
-            var publishedThisModule = new HashSet<Fact>(ReferenceEqualityComparer.Instance);
-            var publishGate = new object();
+            // How many collectors may run at once, and why — decided once, disclosed once (§3.2).
+            var parallel = await ResolveParallelCapAsync(maxParallelModules, rotationalMediaProbe, target, footprint, cancellationToken);
+            footprint.Record(FootprintKind.Other, "scan",
+                $"Parallel module collection: cap = {parallel.Reason}. Up to that many collector modules run at the same " +
+                "time; two whole-volume walks never overlap, two bulk writers to the output folder never overlap, and a " +
+                "physical RAM capture (when requested) runs first and alone at every cap. --parallel-modules 1 runs the rest " +
+                "one at a time in registry order, as before parallel collection existed.");
+            if (parallel.Cap > 1)
+                footprint.Record(FootprintKind.Other, "scan",
+                    "Live-state tables and parallel collection: because other modules collect at the same time, the live " +
+                    "process, network-socket and open-file tables in this report (crossplatform.liveioc and any other " +
+                    "live-state collector) may list ForenSight's OWN child processes — system_profiler, diskutil, lsof, " +
+                    "vmmap, netsh and the like — spawned concurrently by sibling modules. That is truthful: they were " +
+                    "running on the host at that moment. Every such spawn is recorded with its PID in this footprint log, " +
+                    "so any process row can be told apart from the host's own by matching its PID here. Run with " +
+                    "--parallel-modules 1 to collect the live tables with no sibling module running.");
 
+            // Each collector gets its own copy with its own publish set and progress child (CollectOneAsync).
             var context = new CollectionContext
             {
                 TargetPath = target,
-                PublishFacts = batch =>
-                {
-                    // Collectors publish from worker threads (Parallel.ForEachAsync walks), and both
-                    // the set and the store have to see a consistent view of what is already in.
-                    lock (publishGate)
-                    {
-                        var fresh = batch.Where(publishedThisModule.Add).ToList();
-                        if (fresh.Count > 0)
-                            factStore.AddRange(fresh);
-                    }
-                },
                 OutputDirectory = output,
                 LabMode = labMode,
                 Progress = progress,
@@ -302,6 +321,7 @@ public static class ScanRunner
                 HashScopeRoots = hashScopeRoots ?? Array.Empty<string>(),
                 ContentScopeRoots = contentScopeRoots ?? Array.Empty<string>(),
                 DeletedScopeRoots = deletedScopeRoots ?? Array.Empty<string>(),
+                HideUnknownLocationDeleted = hideUnknownLocationDeleted,
                 KeepServicingArtifactsOptIn = keepServicingArtifacts,
                 AllFilesystemRecordsOptIn = allFilesystemRecords,
                 IncludeSystemDeletionsOptIn = includeSystemDeletions,
@@ -310,6 +330,7 @@ public static class ScanRunner
                 AllLogRecordsOptIn = allLogRecords,
                 RecoverFileVaultSnapshotsOptIn = recoverFileVaultSnapshots,
                 RecoverMemorySwapFilesOptIn = recoverMemorySwapFiles,
+                ParallelModules = parallel,
             };
 
             progress.SetPhase("Initialization");
@@ -344,138 +365,11 @@ public static class ScanRunner
                     $"this report in full. Run '{module.Id}' on its own to collect it as its own module.");
             modules = modules.Except(superseded).ToList();
 
-            var modulesRun = new List<ModuleRun>();
-            foreach (var module in modules)
-            {
-                // Q8 REDUNDANT re-verification at module dispatch (docs/gateways/licensing.md §7 Q8): not
-                // the launch site, a SECOND crypto check — the gate re-derives the entitlement key from the
-                // licence + live fingerprint and re-runs the AES-256-GCM decryption for THIS module id.
-                // There is no cached "isEntitled" boolean to patch; a jump that skips the launch gate still
-                // hits this per-module crypto gate. A non-entitled/failed module is skipped + disclosed,
-                // never a hard-crash of the whole run.
-                if (!licenseGate.ReVerifyEntitled(module.Id))
-                {
-                    footprint.Record(FootprintKind.Other, module.Id,
-                        $"Licence gate: module '{module.Id}' is not entitled by the current licence (tier/LE gate, " +
-                        "re-verified at dispatch) — skipped. Its facts are absent from this report.");
-                    continue;
-                }
+            var modulesRun = await RunCollectorsAsync(
+                modules, context, factStore, progress, footprint, licenseGate, skipControl, parallel.Cap, cancellationToken);
 
-                progress.SetPhase($"Collecting: {module.DisplayName}");
-                // A fresh linked token per module: either the scan-wide cancellationToken cancels it
-                // (whole-run Cancel — the outer `when` clause below still wins that race) or the
-                // operator's "Skip module" click cancels it alone (skipControl.RequestSkip()), and
-                // ONLY the module running at that moment, by construction of Begin/End.
-                // Not `using` — ModuleSkipControl.End() (finally, below) disposes it; End is the one
-                // place allowed to, since Begin/End is also what keeps the control's "current module"
-                // pointer from outliving this iteration.
-                var moduleCts = skipControl?.Begin(cancellationToken);
-                try
-                {
-                    var moduleToken = moduleCts?.Token ?? cancellationToken;
-                    IReadOnlyList<Fact>? facts = await module.CollectAsync(context, moduleToken);
-                    // Whatever the collector already published live is in the store; add only the rest,
-                    // so a module may publish, return, or both without ever double-storing a fact.
-                    int collectedByThisModule;
-                    lock (publishGate)
-                    {
-                        var unpublished = facts.Where(f => !publishedThisModule.Contains(f)).ToList();
-                        factStore.AddRange(unpublished);
-                        // Counted HERE, from the two sources a module can produce facts by, rather than
-                        // by diffing the store: EphemeralFactStore has no cheap Count and All() would
-                        // materialise every fact in the run (760 MB at the $MFT walk) once per module.
-                        collectedByThisModule = publishedThisModule.Count + unpublished.Count;
-                    }
-                    // Drop the collector's own list the moment it is stored. RunAsync is async, so
-                    // every local that lives across an await is hoisted into the state machine as a
-                    // FIELD — and fields are not liveness-tracked, so without this the previous
-                    // collector's output stays rooted while the NEXT collector runs (the $MFT timeline
-                    // walk alone is 310k facts, ~760 MB) and again through report generation.
-                    facts = null;
-
-                    // FINDING-SILENT-ZERO (2026-09-21). A collector that FAILS is disclosed below, and
-                    // one the operator SKIPS is disclosed above — but until now a collector that ran
-                    // clean and produced NOTHING was credited as a normal run and said nothing at all.
-                    // That is the one outcome an investigator cannot tell apart from a broken module,
-                    // and this codebase's own rule (degrade to empty, never throw) guarantees a broken
-                    // module lands exactly here. It is the runtime half of the Real-Host Verification
-                    // Gate: tests cannot catch it because a synthetic fixture never touches the real OS
-                    // path. Found when macos.artifacts.lab's Spotlight sub-artifact went from 38,127
-                    // records to ONE between two sweeps and nothing in the product remarked on it --
-                    // a person remembering the old number is not a control.
-                    // Absence of a section is invisible; a stated zero is not.
-                    if (collectedByThisModule == 0)
-                        footprint.Record(FootprintKind.Other, module.Id,
-                            $"Collector '{module.DisplayName}' ran to completion successfully and produced " +
-                            "ZERO facts. This is disclosed rather than left silent because an empty result and " +
-                            "a broken collector are indistinguishable from the outside: both finish without " +
-                            "error and both report nothing. Treat it as a result to be explained, not as a " +
-                            "clean bill of health -- confirm the artifact this module reads genuinely does not " +
-                            "exist on this host (the module's own per-artifact entries above say which paths it " +
-                            "tried and whether each was absent, denied, or empty) before concluding there is " +
-                            "nothing here to find.");
-
-                    modulesRun.Add(new(module.Id, module.DisplayName));
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (OperationCanceledException) when (moduleCts is not null && moduleCts.IsCancellationRequested)
-                {
-                    // The operator's Skip click, not a scan-wide cancel (that filter already ran and
-                    // lost above) and not a collector failure — contained exactly like one, reusing
-                    // the same IncompleteReason mechanism, but disclosed as what it actually was: an
-                    // exhibit must never look quietly incomplete. Credited UNCONDITIONALLY (unlike a
-                    // failure with zero facts, below) — the operator deliberately cut a module they
-                    // watched running short of zero results is still something the report must say.
-                    int published;
-                    lock (publishGate)
-                        published = publishedThisModule.Count;
-                    var skippedAt = DateTimeOffset.UtcNow;
-                    footprint.Record(FootprintKind.Other, module.Id,
-                        $"Collector '{module.DisplayName}' was SKIPPED by the operator at {skippedAt:O} while it " +
-                        $"was still running. {published:N0} fact(s) it had already collected before the skip are " +
-                        "kept in this report; the scan continued with the remaining modules. Anything this module " +
-                        "had not reached when it was skipped is absent from both this report and facts.json.");
-                    modulesRun.Add(new(module.Id, module.DisplayName,
-                        $"Operator skipped this module while it was running, at {skippedAt:O} — {published:N0} " +
-                        "fact(s) collected before the skip are in this report; anything not yet reached is absent."));
-                }
-                catch (Exception ex)
-                {
-                    // Facts it published live (Gateway #17) are already in the store, so the module MUST
-                    // still be credited — the report builds its module list from ModulesRun, and a module
-                    // missing from that list takes every one of its collected facts out of the exhibit
-                    // while they sit in facts.json. Credited as INCOMPLETE, never as a clean run; a module
-                    // that published nothing is not credited at all.
-                    int published;
-                    lock (publishGate)
-                        published = publishedThisModule.Count;
-                    footprint.Record(FootprintKind.Other, module.Id,
-                        $"Collector '{module.DisplayName}' failed and was skipped for the rest of this run — " +
-                        $"{ex.GetType().Name}: {ex.Message}. Facts from other collectors are unaffected; " +
-                        "the report still generates. Anything it had already PUBLISHED live is kept — " +
-                        "partial evidence from a failed collector is still evidence. " +
-                        (published > 0
-                            ? $"{published:N0} fact(s) it had already collected are in this report, which marks the " +
-                              "module INCOMPLETE; whatever it had not reached when it failed is absent."
-                            : "It had published nothing, so it is not listed as a module that ran."));
-                    if (published > 0)
-                        modulesRun.Add(new(module.Id, module.DisplayName,
-                            $"Collection stopped early — {ex.GetType().Name}: {ex.Message}. {published:N0} fact(s) " +
-                            "collected before the failure are in this report; anything this module had not reached " +
-                            "is absent from BOTH this report and facts.json."));
-                }
-                finally
-                {
-                    if (moduleCts is not null)
-                        skipControl!.End(moduleCts);
-                    // Per-module, so the identity set never accumulates across the whole run.
-                    lock (publishGate)
-                        publishedThisModule.Clear();
-                }
-            }
+            // Facts land in the store in completion order; restore registry order so output never depends on timing.
+            var moduleOrder = modules.Select(m => m.Id).Concat(analyzers.Select(a => a.Id)).ToList();
 
             // Phase 2 — analyzers over the collected facts. Deliberately a plain "collectors then
             // analyzers" sequence, not a DAG: every analyzer sees the same immutable snapshot of
@@ -496,7 +390,7 @@ public static class ScanRunner
                 AnalysisContext? analysisContext = new()
                 {
                     // All() already returns a freshly built List; .ToList() only bought a second one.
-                    Facts = factStore.All(),
+                    Facts = OrderByModule(factStore.All(), moduleOrder),
                     LabMode = labMode,
                     Progress = progress,
                     Footprint = footprint,
@@ -565,7 +459,7 @@ public static class ScanRunner
                 InstalledVersion: installedVersion,
                 VersionPointerState: ToolMedium.VersionPointerState(BuildInfo.ToolVersion, installedVersion));
 
-            var allFacts = factStore.All();
+            var allFacts = OrderByModule(factStore.All(), moduleOrder);
 
             // Gateway #10 content-index export (docs/gateways/content-search-index.md §6). Runs BEFORE
             // footprint.json/report.html are written so its footprint disclosures (index path, size, its
@@ -695,6 +589,302 @@ public static class ScanRunner
                     "any network emissions, are recorded nowhere.", ex, writeEx);
             }
             throw;
+        }
+    }
+
+    /// <summary>Collectors allowed at once when nothing says otherwise (docs/PLAN-PARALLEL-SCAN.md §10).</summary>
+    public const int DefaultParallelModules = 4;
+
+    /// <summary>The cap and its disclosed reason. An explicit request wins; otherwise a rotational target
+    /// disk gets 1 (seeks would thrash) and anything else — including "could not tell" — gets the default.
+    /// Never throws: a probe failure is just an undetectable media type.</summary>
+    public static async Task<(int Cap, string Reason)> ResolveParallelCapAsync(
+        int? requested, RotationalMediaProbe? probe, string target, FootprintLog footprint, CancellationToken cancellationToken)
+    {
+        if (requested is { } n)
+        {
+            var cap = Math.Max(1, n);
+            return (cap, $"{cap} (operator --parallel-modules)");
+        }
+        if (probe is null)
+            return (DefaultParallelModules, $"{DefaultParallelModules} (default; media type undetectable: no media probe was supplied)");
+
+        (bool? Rotational, string Detail) media;
+        try
+        {
+            media = await probe(target, footprint, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            media = (null, $"{ex.GetType().Name}: {ex.Message}");
+        }
+        return media.Rotational switch
+        {
+            true => (1, $"1 (auto: target disk is rotational — HDD; {media.Detail})"),
+            false => (DefaultParallelModules, $"{DefaultParallelModules} (default; target disk reported non-rotational — {media.Detail})"),
+            null => (DefaultParallelModules, $"{DefaultParallelModules} (default; media type undetectable: {media.Detail})"),
+        };
+    }
+
+    /// <summary>Stable re-sort of the store's completion-ordered facts into registry order (collectors,
+    /// then analyzers). Exact id match only — a prefix rule would rank "x.lab" with "x" and let completion
+    /// order leak back in; anything unrecognised goes last, relative order kept.</summary>
+    internal static IReadOnlyList<Fact> OrderByModule(IReadOnlyList<Fact> facts, IReadOnlyList<string> moduleOrder)
+    {
+        var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < moduleOrder.Count; i++)
+            rank.TryAdd(moduleOrder[i], i);
+        return facts.OrderBy(f => rank.TryGetValue(f.ModuleId, out var r) ? r : moduleOrder.Count).ToList();
+    }
+
+    /// <summary>The collection phase (docs/PLAN-PARALLEL-SCAN.md §3.2). VolatileFirst modules run first and
+    /// alone at every cap; then up to <paramref name="cap"/> modules at once in registry order, never two
+    /// VolumeScan or two BulkOutput holders together. Cap 1 is otherwise the legacy one-at-a-time loop.
+    /// ModulesRun always comes back in registry order, whatever order modules finished in.</summary>
+    private static async Task<List<ModuleRun>> RunCollectorsAsync(
+        IReadOnlyList<ICollectorModule> modules, CollectionContext context, EphemeralFactStore factStore,
+        ProgressBroadcaster progress, FootprintLog footprint, ILicenseGate licenseGate, ModuleSkipControl? skipControl,
+        int cap, CancellationToken cancellationToken)
+    {
+        var slots = new ModuleRun?[modules.Count];
+        var loads = modules.Select(m => m.LoadFor(context)).ToArray();
+        var pending = Enumerable.Range(0, modules.Count).ToList();
+        var running = new Dictionary<Task<ModuleRun?>, int>();
+        const ModuleLoad exclusive = ModuleLoad.VolumeScan | ModuleLoad.BulkOutput;
+
+        // Q8 REDUNDANT re-verification at module dispatch (docs/gateways/licensing.md §7 Q8): not the launch
+        // site, a SECOND crypto check — the gate re-derives the entitlement key from the licence + live
+        // fingerprint and re-runs the AES-256-GCM decryption for THIS module id. There is no cached
+        // "isEntitled" boolean to patch; a jump that skips the launch gate still hits this per-module crypto
+        // gate. A non-entitled/failed module is skipped + disclosed, never a hard-crash of the whole run.
+        // Always on this dispatcher thread, never inside a concurrently running collector's task.
+        bool Entitled(ICollectorModule module)
+        {
+            if (licenseGate.ReVerifyEntitled(module.Id))
+                return true;
+            footprint.Record(FootprintKind.Other, module.Id,
+                $"Licence gate: module '{module.Id}' is not entitled by the current licence (tier/LE gate, " +
+                "re-verified at dispatch) — skipped. Its facts are absent from this report.");
+            return false;
+        }
+
+        void SetPhase() => progress.SetPhase("Collecting: " + string.Join(" · ",
+            running.Values.OrderBy(i => i).Select(i => modules[i].DisplayName)));
+
+        void Start(int index)
+        {
+            // A scan-wide cancel never starts another module; the catch below drains the running ones.
+            cancellationToken.ThrowIfCancellationRequested();
+            var module = modules[index];
+            if (cap > 1)
+            {
+                var others = running.Values.OrderBy(i => i).Select(i => modules[i].DisplayName).ToList();
+                footprint.Record(FootprintKind.Other, module.Id,
+                    $"Collector '{module.DisplayName}' started at {DateTimeOffset.UtcNow:O}" +
+                    (others.Count > 0 ? $" (running concurrently with: {string.Join(", ", others)})." : " (no other module running)."));
+            }
+            // Task.Run: some collectors do their work synchronously inside CollectAsync and must not block dispatch.
+            running[Task.Run(() => CollectOneAsync(module, context, factStore, progress, footprint, skipControl, cancellationToken))] = index;
+            SetPhase();
+        }
+
+        async Task AwaitOneAsync()
+        {
+            var done = await Task.WhenAny(running.Keys);
+            var index = running[done];
+            running.Remove(done);
+            slots[index] = await done; // only a scan-wide cancel escapes CollectOneAsync
+            if (cap > 1)
+                footprint.Record(FootprintKind.Other, modules[index].Id,
+                    $"Collector '{modules[index].DisplayName}' finished at {DateTimeOffset.UtcNow:O}.");
+            if (running.Count > 0)
+                SetPhase();
+        }
+
+        try
+        {
+            // Wave 0, at every cap — order of volatility: a physical RAM capture goes first, alone, before
+            // siblings allocate heap, churn the page cache or spawn processes into the image.
+            foreach (var index in pending.Where(i => loads[i].HasFlag(ModuleLoad.VolatileFirst)).ToList())
+            {
+                pending.Remove(index);
+                if (!Entitled(modules[index]))
+                    continue;
+                Start(index);
+                await AwaitOneAsync();
+            }
+
+            while (pending.Count > 0 || running.Count > 0)
+            {
+                var held = running.Values.Aggregate(ModuleLoad.None, (acc, i) => acc | (loads[i] & exclusive));
+                for (var p = 0; p < pending.Count && running.Count < Math.Max(1, cap);)
+                {
+                    var index = pending[p];
+                    if ((loads[index] & exclusive & held) != 0)
+                    {
+                        p++;
+                        continue;
+                    }
+                    pending.RemoveAt(p);
+                    if (!Entitled(modules[index]))
+                        continue;
+                    Start(index);
+                    held |= loads[index] & exclusive;
+                }
+                if (running.Count > 0)
+                    await AwaitOneAsync();
+            }
+        }
+        catch
+        {
+            // Every sibling stops touching the target before the exception leaves, so the termination
+            // disclosure is the last thing that happens; their own outcomes are irrelevant now.
+            try { await Task.WhenAll(running.Keys); }
+            catch { /* the run is already ending with the first exception */ }
+            throw;
+        }
+
+        return slots.Where(r => r is not null).Select(r => r!).ToList();
+    }
+
+    /// <summary>One collector, start to finish — the former loop body. Its own publish set and lock and its
+    /// own context copy, so modules running at once can never clear or double-store each other's facts.
+    /// Returns its ModuleRun credit, or null when it failed having published nothing.</summary>
+    private static async Task<ModuleRun?> CollectOneAsync(
+        ICollectorModule module, CollectionContext baseContext, EphemeralFactStore factStore,
+        ProgressBroadcaster progress, FootprintLog footprint, ModuleSkipControl? skipControl,
+        CancellationToken cancellationToken)
+    {
+        // Live fact publication (see CollectionContext.PublishFacts). Reference identity, not
+        // value equality: two genuinely distinct facts can compare equal — a record with the same
+        // fields — and dropping one of those would lose evidence. Per module, so it never grows
+        // past one collector's output and no sibling can touch it.
+        var publishedThisModule = new HashSet<Fact>(ReferenceEqualityComparer.Instance);
+        var publishGate = new object();
+        var context = baseContext with
+        {
+            PublishFacts = batch =>
+            {
+                // Collectors publish from worker threads (Parallel.ForEachAsync walks), and both
+                // the set and the store have to see a consistent view of what is already in.
+                lock (publishGate)
+                {
+                    var fresh = batch.Where(publishedThisModule.Add).ToList();
+                    if (fresh.Count > 0)
+                        factStore.AddRange(fresh);
+                }
+            },
+            Progress = progress.ForModule(module.Id, module.DisplayName),
+        };
+
+        var moduleCts = skipControl?.Begin(module.Id, cancellationToken);
+        try
+        {
+            var moduleToken = moduleCts?.Token ?? cancellationToken;
+            IReadOnlyList<Fact>? facts = await module.CollectAsync(context, moduleToken);
+            // Whatever the collector already published live is in the store; add only the rest,
+            // so a module may publish, return, or both without ever double-storing a fact.
+            int collectedByThisModule;
+            lock (publishGate)
+            {
+                var unpublished = facts.Where(f => !publishedThisModule.Contains(f)).ToList();
+                factStore.AddRange(unpublished);
+                // Counted HERE, from the two sources a module can produce facts by, rather than
+                // by diffing the store: EphemeralFactStore has no cheap Count and All() would
+                // materialise every fact in the run (760 MB at the $MFT walk) once per module.
+                collectedByThisModule = publishedThisModule.Count + unpublished.Count;
+            }
+            // Drop the collector's own list the moment it is stored. RunAsync is async, so
+            // every local that lives across an await is hoisted into the state machine as a
+            // FIELD — and fields are not liveness-tracked, so without this the previous
+            // collector's output stays rooted while the NEXT collector runs (the $MFT timeline
+            // walk alone is 310k facts, ~760 MB) and again through report generation.
+            facts = null;
+
+            // FINDING-SILENT-ZERO (2026-09-21). A collector that FAILS is disclosed below, and
+            // one the operator SKIPS is disclosed above — but until now a collector that ran
+            // clean and produced NOTHING was credited as a normal run and said nothing at all.
+            // That is the one outcome an investigator cannot tell apart from a broken module,
+            // and this codebase's own rule (degrade to empty, never throw) guarantees a broken
+            // module lands exactly here. It is the runtime half of the Real-Host Verification
+            // Gate: tests cannot catch it because a synthetic fixture never touches the real OS
+            // path. Found when macos.artifacts.lab's Spotlight sub-artifact went from 38,127
+            // records to ONE between two sweeps and nothing in the product remarked on it --
+            // a person remembering the old number is not a control.
+            // Absence of a section is invisible; a stated zero is not.
+            if (collectedByThisModule == 0)
+                footprint.Record(FootprintKind.Other, module.Id,
+                    $"Collector '{module.DisplayName}' ran to completion successfully and produced " +
+                    "ZERO facts. This is disclosed rather than left silent because an empty result and " +
+                    "a broken collector are indistinguishable from the outside: both finish without " +
+                    "error and both report nothing. Treat it as a result to be explained, not as a " +
+                    "clean bill of health -- confirm the artifact this module reads genuinely does not " +
+                    "exist on this host (the module's own per-artifact entries above say which paths it " +
+                    "tried and whether each was absent, denied, or empty) before concluding there is " +
+                    "nothing here to find.");
+
+            return new(module.Id, module.DisplayName);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException) when (moduleCts is not null && moduleCts.IsCancellationRequested)
+        {
+            // The operator's Skip click, not a scan-wide cancel (that filter already ran and
+            // lost above) and not a collector failure — contained exactly like one, reusing
+            // the same IncompleteReason mechanism, but disclosed as what it actually was: an
+            // exhibit must never look quietly incomplete. Credited UNCONDITIONALLY (unlike a
+            // failure with zero facts, below) — the operator deliberately cut a module they
+            // watched running short of zero results is still something the report must say.
+            int published;
+            lock (publishGate)
+                published = publishedThisModule.Count;
+            var skippedAt = DateTimeOffset.UtcNow;
+            footprint.Record(FootprintKind.Other, module.Id,
+                $"Collector '{module.DisplayName}' was SKIPPED by the operator at {skippedAt:O} while it " +
+                $"was still running. {published:N0} fact(s) it had already collected before the skip are " +
+                "kept in this report; the scan continued with the remaining modules. Anything this module " +
+                "had not reached when it was skipped is absent from both this report and facts.json.");
+            return new(module.Id, module.DisplayName,
+                $"Operator skipped this module while it was running, at {skippedAt:O} — {published:N0} " +
+                "fact(s) collected before the skip are in this report; anything not yet reached is absent.");
+        }
+        catch (Exception ex)
+        {
+            // Facts it published live (Gateway #17) are already in the store, so the module MUST
+            // still be credited — the report builds its module list from ModulesRun, and a module
+            // missing from that list takes every one of its collected facts out of the exhibit
+            // while they sit in facts.json. Credited as INCOMPLETE, never as a clean run; a module
+            // that published nothing is not credited at all.
+            int published;
+            lock (publishGate)
+                published = publishedThisModule.Count;
+            footprint.Record(FootprintKind.Other, module.Id,
+                $"Collector '{module.DisplayName}' failed and was skipped for the rest of this run — " +
+                $"{ex.GetType().Name}: {ex.Message}. Facts from other collectors are unaffected; " +
+                "the report still generates. Anything it had already PUBLISHED live is kept — " +
+                "partial evidence from a failed collector is still evidence. " +
+                (published > 0
+                    ? $"{published:N0} fact(s) it had already collected are in this report, which marks the " +
+                      "module INCOMPLETE; whatever it had not reached when it failed is absent."
+                    : "It had published nothing, so it is not listed as a module that ran."));
+            return published > 0
+                ? new(module.Id, module.DisplayName,
+                    $"Collection stopped early — {ex.GetType().Name}: {ex.Message}. {published:N0} fact(s) " +
+                    "collected before the failure are in this report; anything this module had not reached " +
+                    "is absent from BOTH this report and facts.json.")
+                : null;
+        }
+        finally
+        {
+            if (moduleCts is not null)
+                skipControl!.End(module.Id, moduleCts);
+            progress.EndModule(module.Id);
         }
     }
 

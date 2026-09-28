@@ -44,6 +44,9 @@ namespace ForenSight.Modules.MacOS;
 /// </summary>
 public sealed class MacArtifactsLabModule : ICollectorModule
 {
+    // Conservative until measured: treated as a whole-volume walk.
+    public ModuleLoad LoadFor(CollectionContext context) => ModuleLoad.VolumeScan;
+
     public string Id => "macos.artifacts.lab";
     public string DisplayName => "macOS Lab";
 

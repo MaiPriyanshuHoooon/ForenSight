@@ -30,8 +30,9 @@ public sealed partial class ScanActivityItem : ObservableObject
 public enum ModuleChecklistState { Pending, Running, Complete, Skipped }
 
 /// <summary>One MODULES checklist row — one per <c>ScanSession.SelectedModules</c> entry, in the same
-/// order <see cref="ScanRunner"/> itself iterates them (so phase-text matching in
-/// <see cref="LiveScanViewModel"/> never has to search out of order).</summary>
+/// order <see cref="ScanRunner"/> itself iterates them. State is driven off
+/// <see cref="ProgressBroadcaster.RunningModules"/> each poll tick (docs/PLAN-PARALLEL-SCAN.md §4),
+/// never off phase text — several modules can be Running at once.</summary>
 public sealed partial class ModuleChecklistItem : ObservableObject
 {
     public required string Id { get; init; }
@@ -43,6 +44,17 @@ public sealed partial class ModuleChecklistItem : ObservableObject
 
     [ObservableProperty]
     private long _count;
+
+    /// <summary>This module's own current activity line — the "Running now" strip's per-row detail.
+    /// Empty once the module leaves the running set.</summary>
+    [ObservableProperty]
+    private string _activity = "";
+
+    /// <summary>True from the moment this row's Skip is pressed until it actually leaves the running
+    /// set — same cooperative-cancellation acknowledgement problem <c>IsCancelling</c> solves for the
+    /// whole-scan Cancel button, scoped to one row instead.</summary>
+    [ObservableProperty]
+    private bool _isSkipping;
 
     // Pre-computed bool properties (same alternative-to-a-converter pattern
     // ContentSearchViewModel.SearchHitItem already uses for its IsSeverityLow-style flags) — the view
@@ -133,17 +145,13 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// UI-freeze risk by construction — this is the backstop that keeps that impossible.</summary>
     private const int MaxLogLines = 500;
 
-    /// <summary>Id of the <see cref="ModuleChecklist"/> row currently in <c>Running</c> state, tracked
-    /// so the NEXT phase transition (to another "Collecting: X" or on past collecting entirely) knows
-    /// which single row to flip to <c>Complete</c> — see <see cref="UpdateModuleChecklistPhase"/>.</summary>
-    private string? _runningModuleId;
+    /// <summary>Module ids seen running as of the last poll tick — compared against the fresh
+    /// <see cref="ProgressBroadcaster.RunningModules"/> snapshot each tick so a module that just left
+    /// the set (and only that one) flips to Complete. Several ids can be present at once.</summary>
+    private readonly HashSet<string> _previousRunning = new(StringComparer.Ordinal);
 
-    private const string CollectingPhasePrefix = "Collecting: ";
-
-    /// <summary>The raw in-progress phase text ("Collecting: Browser Data", "Analysis", …).
-    /// <see cref="StatusHeadline"/> is what the view actually displays — this stays the module
-    /// checklist's own string-matching input (<see cref="UpdateModuleChecklistPhase"/>), untouched
-    /// by what happens once the scan stops.</summary>
+    /// <summary>The raw in-progress phase text ("Collecting: Browser Data", "Collecting: A · B", …),
+    /// owned by ScanRunner alone. <see cref="StatusHeadline"/> is what the view actually displays.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusHeadline))]
     private string _phase = "Idle";
@@ -205,14 +213,11 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     /// IsComplete and without an error is, by elimination, a cancelled run.</summary>
     public string StatusHeadline => (IsRunning, IsComplete, LicenceRefused, ErrorMessage) switch
     {
+        // "N running module(s)" rather than naming one: several can be mid-collection at once under
+        // parallel scheduling, and a per-row Skip button (not this headline) is what an operator waits
+        // on for any ONE of them — see RunningNow in LiveScanView.axaml.
         (true, _, _, _) when IsCancelling =>
-            ActivityDetail.Length > 0
-                ? $"Cancelling — waiting for {Phase} to stop ({ActivityDetail})"
-                : $"Cancelling — waiting for {Phase} to stop",
-        (true, _, _, _) when IsSkippingModule =>
-            ActivityDetail.Length > 0
-                ? $"Skipping — waiting for {Phase} to stop ({ActivityDetail})"
-                : $"Skipping — waiting for {Phase} to stop",
+            $"Cancelling — waiting for {RunningNow.Count} running module{(RunningNow.Count == 1 ? "" : "s")} to stop",
         (true, _, _, _) => ActivityDetail.Length > 0 ? $"{Phase} — {ActivityDetail}" : Phase,
         (false, true, _, _) => "Scan complete",
         (false, _, true, _) => LicenceRefusalHeadline,
@@ -240,10 +245,17 @@ public sealed partial class LiveScanViewModel : ViewModelBase
     public ObservableCollection<ScanActivityItem> Activity { get; } = new();
 
     /// <summary>The circular-spinner companion's MODULES checklist — one row per module in THIS run,
-    /// seeded Pending in <see cref="Start"/>, ticked Running/Complete off phase transitions
-    /// (<see cref="UpdateModuleChecklistPhase"/>), reconciled to Complete/Skipped once against the
-    /// final <c>ScanRunResult.Metadata.ModulesRun</c> when the scan finishes.</summary>
+    /// seeded Pending in <see cref="Start"/>, ticked Running/Complete off <see cref="RefreshRunningModules"/>,
+    /// reconciled to Complete/Skipped once against the final <c>ScanRunResult.Metadata.ModulesRun</c>
+    /// when the scan finishes.</summary>
     public ObservableCollection<ModuleChecklistItem> ModuleChecklist { get; } = new();
+
+    /// <summary>docs/PLAN-PARALLEL-SCAN.md §4 "Running now" strip — the SAME <see cref="ModuleChecklistItem"/>
+    /// instances as <see cref="ModuleChecklist"/>, filtered to whichever are Running right now, so a
+    /// row's Count/Activity/IsSkipping stay one object no matter which collection displays it. Rows are
+    /// added/removed by membership, never cleared and rebuilt, so scroll position and per-row state
+    /// survive a tick — same pattern <see cref="ApplyActivity"/> already uses for <see cref="Activity"/>.</summary>
+    public ObservableCollection<ModuleChecklistItem> RunningNow { get; } = new();
 
     /// <summary>Raised once the scan finishes successfully so the shell can advance to the
     /// Result step — this VM doesn't know about wizard navigation itself.</summary>
@@ -288,7 +300,6 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         LicenceRefused = false;
         IsComplete = false;
         IsCancelling = false;
-        IsSkippingModule = false;
         IsRunning = true;
 
         // Gateway #17: fresh store + LiveFacts per run, same reset spot as LogLines above. A leftover
@@ -307,8 +318,9 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             throw new InvalidOperationException("No modules selected — the wizard should not allow reaching Live Scan without at least one.");
 
         // Seed the MODULES checklist, one row per module, same order ScanRunner.RunAsync itself
-        // iterates modules in (registry order == SelectedModules order) — see UpdateModuleChecklistPhase.
-        _runningModuleId = null;
+        // iterates modules in (registry order == SelectedModules order) — see RefreshRunningModules.
+        _previousRunning.Clear();
+        RunningNow.Clear();
         ModuleChecklist.Clear();
         _moduleNames.Clear();
         foreach (var module in modules)
@@ -375,7 +387,6 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                 {
                     IsRunning = false;
                     IsCancelling = false;
-                    IsSkippingModule = false;
                     LicenceRefusalHeadline = gate.Decision.Status == LicenseStatus.Missing ? "No licence found" : "Licence refused";
                     LicenceRefusalDetail = $"{gate.Decision.Status}: {gate.Decision.FailureReason} (checked '{licensePath}')";
                     LicenceRefused = true;
@@ -423,10 +434,14 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     // The same post-analysis pass the CLI runs. Omitting it here was a real defect: a
                     // GUI-run scan produced a report with no noise classification at all.
                     noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
+                    // Same media probe as the CLI: an HDD target collects one module at a time.
+                    rotationalMediaProbe: ForenSight.Modules.Common.StorageMediaProbe.ProbeAsync,
+                    maxParallelModules: _session.MaxParallelModules,
                     hashAll: _session.HashAll,
                     hashScopeRoots: _session.HashScopeRoots,
                     contentScopeRoots: _session.ContentScopeRoots,
                     deletedScopeRoots: _session.DeletedScopeRoots,
+                    hideUnknownLocationDeleted: _session.HideUnknownLocationDeleted,
                     wifiPasswords: _session.WifiPasswords,
                     allEventIds: _session.AllEventIds,
                     allLogRecords: _session.AllLogRecords,
@@ -453,7 +468,6 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             {
                 IsRunning = false;
                 IsCancelling = false;
-                IsSkippingModule = false;
                 IsComplete = true;
                 ReconcileModuleChecklist(result);
                 Completed?.Invoke();
@@ -467,7 +481,6 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             {
                 IsRunning = false;
                 IsCancelling = false;
-                IsSkippingModule = false;
                 LogLines.Add("Scan cancelled by operator — no report was generated for this run.");
                 if (footprintWritten)
                     LogLines.Add($"PARTIAL footprint log written to {partialFootprint} — it discloses every side " +
@@ -481,7 +494,6 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             {
                 IsRunning = false;
                 IsCancelling = false;
-                IsSkippingModule = false;
                 ErrorMessage = $"{ex.GetType().Name}: {ex.Message}";
                 LogLines.Add($"ERROR: {ErrorMessage}");
             });
@@ -520,50 +532,48 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             item.State = ranIds.Contains(item.Id) ? ModuleChecklistState.Complete : ModuleChecklistState.Skipped;
     }
 
-    /// <summary>Phase strings ScanRunner.RunAsync sets AFTER the collection loop is done — the only
-    /// non-"Collecting: "-prefixed phases that mean "the previously-running module boundary has
-    /// passed."
-    ///
-    /// Collectors can no longer reach this at all: what a module is doing mid-collection now goes to
-    /// <c>Progress.SetActivity</c>, a separate field. They used to call <c>SetPhase</c> with their own
-    /// label, so this set existed partly to stop a module flipping to Complete the instant it started
-    /// real work — and three of them announcing "Artifact Carving" meant the header lied about which
-    /// module was running.</summary>
-    private static readonly HashSet<string> TerminalPhases = new(StringComparer.Ordinal)
+    /// <summary>Drives <see cref="ModuleChecklist"/> and <see cref="RunningNow"/> off a real snapshot of
+    /// which modules are running RIGHT NOW (docs/PLAN-PARALLEL-SCAN.md §4) — up to
+    /// <c>--parallel-modules</c> of them at once, so this can never assume a single running id the way
+    /// phase-text matching used to. In the set → Running (+ its live activity line); left the set →
+    /// Complete. Skipped is decided ONLY at scan end by <see cref="ReconcileModuleChecklist"/>.</summary>
+    private void RefreshRunningModules(IReadOnlyDictionary<string, string> running, IReadOnlyCollection<string> finished)
     {
-        "Analysis", "Content Index Export", "Report Generation", "Complete",
-    };
+        // A module that started and ended between two ticks was never seen running: flip it straight to Complete.
+        foreach (var id in finished)
+            if (!running.ContainsKey(id) && ModuleChecklist.FirstOrDefault(m => m.Id == id) is { State: ModuleChecklistState.Pending } fast)
+                fast.State = ModuleChecklistState.Complete;
 
-    /// <summary>Drives <see cref="ModuleChecklist"/> Pending→Running→Complete off real phase text —
-    /// ScanRunner.RunAsync sets the phase to exactly <c>$"Collecting: {module.DisplayName}"</c> per
-    /// module, in registry order (the same order <see cref="ModuleChecklist"/> was seeded in). A row
-    /// only completes at a genuine module boundary — the NEXT "Collecting: " phase, or one of
-    /// <see cref="TerminalPhases"/> once every collector has run — never on an in-module sub-phase.</summary>
-    private void UpdateModuleChecklistPhase(string phase)
-    {
-        var isModuleBoundary = phase.StartsWith(CollectingPhasePrefix, StringComparison.Ordinal) || TerminalPhases.Contains(phase);
-
-        if (isModuleBoundary && _runningModuleId is not null)
+        foreach (var (id, activity) in running)
         {
-            var prior = ModuleChecklist.FirstOrDefault(m => m.Id == _runningModuleId);
-            if (prior is not null && prior.State == ModuleChecklistState.Running)
-                prior.State = ModuleChecklistState.Complete;
-            _runningModuleId = null;
-            // The module Skip was waiting on (if any) has now actually stopped — never wait for the
-            // whole scan to finish, unlike Cancel, since the scan is continuing past this boundary.
-            IsSkippingModule = false;
-            SkipModuleCommand.NotifyCanExecuteChanged();
+            var item = ModuleChecklist.FirstOrDefault(m => m.Id == id);
+            if (item is null)
+                continue;
+            item.State = ModuleChecklistState.Running;
+            item.Activity = activity;
+            if (_previousRunning.Add(id))
+                RunningNow.Add(item);
         }
 
-        if (!phase.StartsWith(CollectingPhasePrefix, StringComparison.Ordinal))
-            return;
+        // Anything that WAS running last tick but is absent from this fresh snapshot just finished.
+        // RemoveWhere both finds those ids AND drops them from _previousRunning in one pass.
+        _previousRunning.RemoveWhere(id =>
+        {
+            if (running.ContainsKey(id))
+                return false;
+            var item = ModuleChecklist.FirstOrDefault(m => m.Id == id);
+            if (item is not null)
+            {
+                if (item.State == ModuleChecklistState.Running)
+                    item.State = ModuleChecklistState.Complete;
+                item.Activity = "";
+                item.IsSkipping = false;
+                RunningNow.Remove(item);
+            }
+            return true;
+        });
 
-        var displayName = phase[CollectingPhasePrefix.Length..];
-        var item = ModuleChecklist.FirstOrDefault(m => m.DisplayName == displayName);
-        if (item is null)
-            return;
-        item.State = ModuleChecklistState.Running;
-        _runningModuleId = item.Id;
+        OnPropertyChanged(nameof(StatusHeadline));
         SkipModuleCommand.NotifyCanExecuteChanged();
     }
 
@@ -650,13 +660,11 @@ public sealed partial class LiveScanViewModel : ViewModelBase
             ActivityDetail = snapshot.Activity;
             ItemsProcessed = snapshot.ItemsProcessed;
             Hits = snapshot.Hits;
+            RefreshRunningModules(progress.RunningModules, progress.FinishedModules);
         }
 
         while (_pendingPhases.TryDequeue(out var phase))
-        {
-            UpdateModuleChecklistPhase(phase);
             AppendLog($"[{DateTime.Now:HH:mm:ss}] {phase}");
-        }
 
         // Rationed to one line per ActivityLogInterval, and the queue is DRAINED either way, so a
         // content sweep changing activity once per file cannot flood the log or let a backlog build.
@@ -864,39 +872,27 @@ public sealed partial class LiveScanViewModel : ViewModelBase
         _cts.Cancel();
     }
 
-    /// <summary>True from the moment Skip module is pressed until that ONE module actually stops —
-    /// same acknowledgement problem and the same fix as <see cref="IsCancelling"/> above: cancellation
-    /// is cooperative, so without this the screen would keep showing the same live phase for however
-    /// long the collector takes to next check its token, and a skip that HAD registered would be
-    /// indistinguishable from a dead button. Cleared the moment the module boundary passes
-    /// (<see cref="UpdateModuleChecklistPhase"/>) — never waits for the whole scan to finish, since the
-    /// point of Skip (unlike Cancel) is that the scan keeps going.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusHeadline))]
-    [NotifyCanExecuteChangedFor(nameof(SkipModuleCommand))]
-    private bool _isSkippingModule;
+    /// <summary>Per-row Skip (docs/PLAN-PARALLEL-SCAN.md §4) — several modules can be running at once,
+    /// so the button lives on each <see cref="RunningNow"/> row (<c>CommandParameter="{Binding Id}"</c>)
+    /// rather than one global header button. <see cref="ModuleChecklistItem.IsSkipping"/> is the same
+    /// per-row acknowledgement <see cref="IsCancelling"/> gives the whole scan, scoped to one row.</summary>
+    private bool CanSkip(string id) =>
+        IsRunning && !IsCancelling && ModuleChecklist.FirstOrDefault(m => m.Id == id) is { IsRunning: true, IsSkipping: false };
 
-    /// <summary>Only meaningful while a module is actually collecting — <see cref="_runningModuleId"/>
-    /// is null between modules (Initialization/Analysis/Report Generation) and while nothing has
-    /// started yet, exactly the same signal <see cref="UpdateModuleChecklistPhase"/> already tracks for
-    /// the MODULES checklist.</summary>
-    private bool CanSkipModule => IsRunning && !IsCancelling && !IsSkippingModule && _runningModuleId is not null;
-
-    [RelayCommand(CanExecute = nameof(CanSkipModule))]
-    private void SkipModule()
+    [RelayCommand(CanExecute = nameof(CanSkip))]
+    private void SkipModule(string id)
     {
-        if (_skipControl is null || !CanSkipModule)
-            return;
-
-        var displayName = _runningModuleId is { } id && _moduleNames.TryGetValue(id, out var name) ? name : "the running module";
+        var item = ModuleChecklist.FirstOrDefault(m => m.Id == id);
         // A stale click — the module finished on its own in the gap between the click reaching here
         // and this call — is not an error, just a no-op; nothing to acknowledge or log.
-        if (!_skipControl.RequestSkip())
+        if (_skipControl is null || item is null || !CanSkip(id) || !_skipControl.RequestSkip(id))
             return;
 
-        IsSkippingModule = true;
+        item.IsSkipping = true;
+        var displayName = _moduleNames.TryGetValue(id, out var name) ? name : id;
         AppendLog($"[{DateTime.Now:HH:mm:ss}] Skip requested for '{displayName}' — waiting for it to stop. " +
                   "The scan will continue with the remaining modules; facts it already collected are kept.");
+        SkipModuleCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>Called once by the shell on window close (mirrors <c>ContentSearchViewModel.Shutdown</c>)
