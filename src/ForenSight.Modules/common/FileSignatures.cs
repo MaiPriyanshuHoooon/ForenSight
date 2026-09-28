@@ -69,7 +69,7 @@ internal static class FileSignatures
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
             var buffer = new byte[HeaderReadBytes];
             // A6: a single Stream.Read is only guaranteed to return AT LEAST 1 byte, not up to
             // HeaderReadBytes — a legal short read (buffering, a slow/virtual filesystem) would

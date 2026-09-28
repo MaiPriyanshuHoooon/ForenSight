@@ -139,7 +139,7 @@ internal static class EncryptionFileTriage
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadOnlyOpen.Open(path);
             var buffer = new byte[SampleBytes];
             int total = 0;
             int n;

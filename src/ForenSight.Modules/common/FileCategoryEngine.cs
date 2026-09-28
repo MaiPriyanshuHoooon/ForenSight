@@ -564,35 +564,43 @@ internal static class FileCategoryEngine
     // possibility) is the fuller fix — EnumerationOptions doesn't expose a callback for this,
     // so it would need a hand-rolled recursive walk instead of Directory.EnumerateFiles/
     // EnumerateDirectories. Upgrade path if per-directory denial provenance becomes a real need.
-    private static void RecordDisclosure(string moduleId, CollectionContext context) =>
+    private static void RecordDisclosure(string moduleId, CollectionContext context)
+    {
+        var fallbacks = ReadOnlyOpen.NoAtimeFallbackCount;
         context.Footprint.Record(FootprintKind.Other, moduleId,
             "File Categories: Stage-1 name/path matching enumerates directory entries only " +
             "(filename, size, timestamps read from directory metadata) and never opens a file " +
-            "body — atime is never touched by Stage-1. Stage-2 magic-number confirmation opens " +
-            "only the small set of Stage-1 candidates whose catalog rule declares a signature, " +
-            "reading a capped 32-byte header. No raw-volume/$MFT reader exists yet in this " +
-            "codebase (the same unbuilt-machinery gap the Browser " +
-            "Artifacts module already discloses), so on Windows this Stage-2 read goes through " +
-            "the standard file API and may update atime unless NtfsDisableLastAccessUpdate is " +
-            "set on the host; on macOS/Linux it uses a read-only shared handle and atime is " +
-            "preserved under the default relatime/noatime mount policy, with a possible touch " +
-            "only on a strictatime-mounted volume. Disclosed here rather than hidden. " +
-            "Additionally: recursive walks use " +
+            "body — atime is never touched by Stage-1, and this module always reads a candidate's " +
+            "accessed_utc from directory metadata BEFORE Stage-2 opens it, so a reported accessed_utc " +
+            "is the file's pre-scan value even where the read below changes it. Stage-2 magic-number " +
+            "confirmation opens only the small set of Stage-1 candidates whose catalog rule declares a " +
+            "signature, reading a capped 32-byte header. No raw-volume/$MFT reader exists yet in this " +
+            "codebase (the same unbuilt-machinery gap the Browser Artifacts module already discloses), " +
+            "so this Stage-2 read (and the ZIP central-directory read below) goes through a standard " +
+            "file-open, with the following MEASURED per-OS effect on atime: on WINDOWS it may update " +
+            "atime unless NtfsDisableLastAccessUpdate is set on the host; on LINUX it opens with " +
+            "O_NOATIME so atime is NOT updated by this read, " +
+            $"except {fallbacks:N0} file(s) this run that fell back to a normal open because the " +
+            "process lacked ownership/CAP_FOWNER on that file and may have had atime updated under " +
+            "relatime; on macOS (APFS/HFS+) there is no O_NOATIME equivalent, and a read updates the " +
+            "access time whenever it is older than the modification time — this module records each " +
+            "file's access time BEFORE reading it, so the reported value is the pre-scan one, but the " +
+            "target's on-disk atime may change as a result of this scan. Disclosed here rather than " +
+            "hidden. Additionally: recursive walks use " +
             "EnumerationOptions.IgnoreInaccessible=true, so any subdirectory this process cannot " +
             "read is silently skipped by the .NET enumerator during the walk — it is NOT " +
             "individually named in this footprint log, so this report cannot claim exhaustive " +
             "coverage of every subdirectory under a walked root. Additionally: every '.zip' file " +
             "this walk touches (matched or not) has its ZIP CENTRAL DIRECTORY read to list entry " +
             "filenames only — no entry is ever extracted or decompressed. That read opens the " +
-            "archive with a read-only shared handle, so mtime/ctime cannot move, but it IS a real " +
-            "file-body read and MAY update the archive's last-access time depending on OS/mount " +
-            "policy (relatime/strictatime/noatime) — there is no O_NOATIME-equivalent on this read " +
-            "path, the same posture already disclosed for Stage-2 signature reads. A single scan " +
-            "reads at " +
+            "archive with the same read-only handle described above (O_NOATIME on Linux, a plain " +
+            "open elsewhere), so mtime/ctime cannot move, and it IS a real file-body read subject to " +
+            "the same per-OS atime effect just disclosed. A single scan reads at " +
             $"most {ZipEntryScanner.MaxArchivesPerScan} archives this way (logged once, if hit); an " +
             "archive above the source-size ceiling is skipped silently and never opened; an archive " +
             "whose end-of-central-directory record is unreadable or declares more entries than the " +
             "hard ceiling is skipped without being opened and IS logged individually; and a single " +
             "archive's own entry-count/filename-length caps are logged individually, per archive, when " +
             "they truncate its listed entries.");
+    }
 }

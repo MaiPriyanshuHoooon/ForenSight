@@ -118,12 +118,17 @@ public sealed class ContentExtractionModule : ICollectorModule
         // spill and is purged on exit. A per-file line would flood the log across up to
         // every candidate file, so this is the blanket-posture disclosure (FileCategoryModule
         // precedent) rather than one line per open.
+        var fallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
         context.Footprint.Record(FootprintKind.Other, Id,
             $"Content Extraction: opening supported document/image bodies under '{context.TargetPath}' with " +
-            "read-only shared handles (FileAccess.Read) — reads touch atime on accessed artifacts (same " +
-            "posture as File Category/File Hash reads); mtime/ctime never mutated. Decoded attachment bytes " +
-            $"and rasterized page images spill ONLY to the off-target ephemeral scratch dir '{scratchDir}', " +
-            "purged (recursive) on exit regardless of outcome.");
+            "read-only shared handles (FileAccess.Read); mtime/ctime never mutated. Per-OS atime effect " +
+            "(measured, same posture as File Category/File Hash reads): on LINUX these opens use O_NOATIME " +
+            "so atime is NOT updated (a per-run fallback count for the rare ownership/CAP_FOWNER exception " +
+            "is logged below); on WINDOWS atime may update unless NtfsDisableLastAccessUpdate is set on the " +
+            "host; on macOS (APFS/HFS+) there is no O_NOATIME equivalent and a read updates access time " +
+            "whenever it is older than modification time — the target's on-disk atime may change as a " +
+            $"result of this scan. Decoded attachment bytes and rasterized page images spill ONLY to the " +
+            $"off-target ephemeral scratch dir '{scratchDir}', purged (recursive) on exit regardless of outcome.");
 
         try
         {
@@ -264,6 +269,13 @@ public sealed class ContentExtractionModule : ICollectorModule
             // "path" is an absolute OS path, not the volume-relative form the timeline/journal
             // collectors use, so both are re-applied here rather than assumed already covered.
             windowsRules?.Disclose(context, Id);
+            var fallbacksThisRun = ReadOnlyOpen.NoAtimeFallbackCount - fallbacksBefore;
+            if (OperatingSystem.IsLinux() && fallbacksThisRun > 0)
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Content Extraction: {fallbacksThisRun:N0} file(s) this run fell back to a normal open " +
+                    "(atime NOT protected) because the process lacked ownership/CAP_FOWNER on that file — " +
+                    "O_NOATIME was refused (EPERM), and each such file may have had its access time updated " +
+                    "under relatime.");
             return kept;
         }
         finally

@@ -88,24 +88,30 @@ internal static class ProcessRunner
             var stdErr = await stdErrTask;
             return (proc.ExitCode, stdOut, stdErr);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            // Either the timeout fired or a read hit the capture cap (which cancels
-            // timeoutCts). Either way we forcibly kill the child tree — a real action on the
-            // host, so record it to the footprint BEFORE the kill.
-            var reason = capExceeded
-                ? $"stdout/stderr exceeded the {MaxCaptureChars / (1024 * 1024)} MB capture cap"
-                : $"timed out after {timeout}";
+            // Any cancellation path (caller token, timeout, or a read hitting the capture cap)
+            // must kill the child tree — an orphaned elevated child (e.g. a RAM acquirer) is a
+            // forensic-integrity bug, not just a leaked handle. Record BEFORE the kill since the
+            // kill is the real action on the host.
+            var reason = ct.IsCancellationRequested
+                ? "operator cancel/skip"
+                : capExceeded
+                    ? $"stdout/stderr exceeded the {MaxCaptureChars / (1024 * 1024)} MB capture cap"
+                    : $"timed out after {timeout}";
             footprint.Record(
                 FootprintKind.CliChild,
                 moduleId,
                 $"{subArtifact}: forcibly killed pid {proc.Id} (entire process tree) — {reason}.");
             TryKill(proc);
+            await TryWaitForExitAsync(proc);
             // Observe the read tasks after the kill so their cancellation/cap faults aren't
             // left unobserved.
             await ObserveAsync(stdOutTask);
             await ObserveAsync(stdErrTask);
 
+            if (ct.IsCancellationRequested)
+                throw new OperationCanceledException(ct);
             if (capExceeded)
                 throw new InvalidOperationException(
                     $"'{fileName}' output exceeded the {MaxCaptureChars / (1024 * 1024)} MB capture cap.");
@@ -142,5 +148,17 @@ internal static class ProcessRunner
     {
         try { proc.Kill(entireProcessTree: true); }
         catch { /* best-effort cleanup; process may have already exited */ }
+    }
+
+    /// <summary>Waits briefly for the killed tree to actually exit, so a caller that deletes a
+    /// partial output file or stops a driver right after does not race a still-exiting child.</summary>
+    private static async Task TryWaitForExitAsync(Process proc)
+    {
+        try
+        {
+            using var waitCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await proc.WaitForExitAsync(waitCts.Token);
+        }
+        catch { /* best-effort; caller proceeds regardless */ }
     }
 }
