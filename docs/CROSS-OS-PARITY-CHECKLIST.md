@@ -47,3 +47,30 @@ needs the operator's password to start). No x64 Windows/Linux hardware.
 Open: why Windows OS metrics takes ~90 s (0 s on Linux); why a one-file Document Text run takes ~46 s on
 the Windows CI runner (it is NOT the $MFT index — content extraction never calls the raw reader). Both need
 the Windows VM to profile.
+
+## Real-host results, 2026-09-28 (release/0.9.5, Debug builds, ARM64 hosts)
+
+Parallel collectors (`--parallel-modules 1` vs default/auto vs `4`), quick-triage template. Per-sub-artifact
+fact counts identical across caps except live-changing rows noted.
+
+| Host | Cap 1 | Cap 4 | Auto-detected cap | Only differences |
+|---|---|---|---|---|
+| macOS (NVMe) | 20 s | 15 s | 4 — `diskutil … SolidState = True` | none (23,574 facts both) |
+| Windows 11 ARM VM | 80 s | 63 s | 4 — `PhysicalDrive0: IncursSeekPenalty = False` | Prefetch/BAM (our own runs), 1 deleted $MFT record |
+| Ubuntu ARM VM | 30 s | 22 s | 4 — `/sys/block/nvme0n1/queue/rotational = 0` | journald auth +2 per run (our own sudo) |
+
+Per-module wins (Windows VM unless noted):
+
+| Module | v0.9.4 | 0.9.5 | Change |
+|---|---|---|---|
+| crossplatform.osmetrics | 97 s | ~20 s | $I30 directory walk instead of full $MFT index |
+| one-file Document Text (Lab) | 66 s | 12 s | same |
+| crossplatform.deletedfiles | 49 s | ~9-13 s | 4 MiB $MFT reads (3 s for 908 MB), parallel parse, cluster-aligned parallel content hashing (18.4 s → 3.7 s); hashes identical (5,270 read back) |
+| windows.artifacts.lab | 306 s | 173 s | RunStream no longer stops reads at run boundaries |
+| windows.artifacts | 74 s | ~45 s | PageHibernationFilesCollector no longer forces the full $MFT index |
+| macOS RAM module (vmmap ×5) | 19 s | 2.5 s | vmmap spawns in parallel |
+
+Integrity checks: Linux O_NOATIME verified — `~/.bitcoin/wallet.dat` signature read, atime stayed at its
+pre-scan value (ext4, relatime). A probe PDF in `~/Documents` had its atime changed with NO scan running
+(GNOME indexer) — use a hidden-folder file for this test. macOS: reported accessed_utc is the pre-read value;
+the target's atime does move (disclosed).
