@@ -108,9 +108,16 @@ public sealed class ScanRunnerConcurrencyTests
     {
         using var run = new Run();
         var bDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var first = new Fake("t.first", body: async (self, _, _) =>
+        var first = new Fake("t.first", body: async (self, ctx, _) =>
         {
             await bDone.Task.WaitAsync(Bound);
+            // Wait for the scheduler to record t.second's finish, so the footprint order below is deterministic.
+            var deadline = DateTime.UtcNow + Bound;
+            while (!ctx.Footprint.Snapshot().Any(e => e.Detail.StartsWith("Collector 'Fake t.second' finished", StringComparison.Ordinal)))
+            {
+                if (DateTime.UtcNow > deadline) throw new TimeoutException("t.second never recorded its finish");
+                await Task.Delay(10);
+            }
             return new[] { One(self.Id, 1), One(self.Id, 2) };
         });
         var second = new Fake("t.second", body: (self, _, _) =>
