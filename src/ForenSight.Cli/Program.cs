@@ -329,8 +329,8 @@ var deletedScopeOption = new Option<string[]>("--deleted-scope")
 var hideUnknownDeletedOption = new Option<bool>("--hide-unknown-deleted")
 {
     Description = "OPT-IN: drop deleted-file records no recovery tier could resolve an original folder for, " +
-                  "instead of reporting them alongside the ones it could. OFF by default — a real Windows VM " +
-                  "sweep kept 5,619 such rows alongside --deleted-scope. Independent of --deleted-scope: a " +
+                  "instead of reporting them alongside the ones it could. OFF by default — on a busy Windows " +
+                  "volume these can run to thousands of rows. Independent of --deleted-scope: a " +
                   "known location outside the chosen folders is still dropped by that filter instead. The " +
                   "hidden count is disclosed in the footprint log either way.",
 };
