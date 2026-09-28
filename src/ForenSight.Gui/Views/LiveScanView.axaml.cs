@@ -144,7 +144,7 @@ public partial class LiveScanView : UserControl
         if (DataContext is not LiveScanViewModel vm)
             return;
 
-        if (await LicenseFilePicker.PickLicenceAsync(this) is { } path)
+        if (await OperatorPicker.PickLicenceAsync(this) is { } path)
             vm.RetryWithLicensePath(path);
     }
 

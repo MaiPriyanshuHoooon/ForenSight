@@ -12,7 +12,7 @@ public partial class LicensingView : UserControl
         if (DataContext is not LicensingViewModel vm)
             return;
 
-        if (await LicenseFilePicker.PickLicenceAsync(this) is { } path)
+        if (await OperatorPicker.PickLicenceAsync(this) is { } path)
             await vm.ImportLicenseAsync(path);
     }
 }

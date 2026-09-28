@@ -13,22 +13,8 @@ public partial class ContentSearchView : UserControl
         if (DataContext is not ContentSearchViewModel vm)
             return;
 
-        var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel is null)
-            return;
-
-        var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "Choose a content-search index (.fts.db)",
-            AllowMultiple = false,
-            FileTypeFilter = new[]
-            {
-                new FilePickerFileType("Content-search index (*.fts.db)") { Patterns = new[] { "*.fts.db" } },
-                FilePickerFileTypes.All,
-            },
-        });
-
-        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path)
+        if (await OperatorPicker.PickFileAsync(this, "Choose a content-search index (.fts.db)",
+                new FilePickerFileType("Content-search index (*.fts.db)") { Patterns = new[] { "*.fts.db" } }) is { } path)
             vm.IndexPath = path;
     }
 
@@ -37,7 +23,7 @@ public partial class ContentSearchView : UserControl
         if (DataContext is not ContentSearchViewModel vm)
             return;
 
-        if (await LicenseFilePicker.PickLicenceAsync(this) is { } path)
+        if (await OperatorPicker.PickLicenceAsync(this) is { } path)
             vm.LicensePath = path;
     }
 
@@ -48,17 +34,7 @@ public partial class ContentSearchView : UserControl
         if (DataContext is not ContentSearchViewModel vm)
             return;
 
-        var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel is null)
-            return;
-
-        var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-        {
-            Title = "Choose the mounted evidence root to verify hits against",
-            AllowMultiple = false,
-        });
-
-        if (folders.Count > 0 && folders[0].TryGetLocalPath() is { } path)
+        if (await OperatorPicker.PickFolderAsync(this, "Choose the mounted evidence root to verify hits against") is { } path)
             await vm.VerifyAgainstEvidenceAsync(path);
     }
 }
