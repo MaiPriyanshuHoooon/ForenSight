@@ -60,6 +60,9 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// hand the caller <see cref="OpenRunStream"/> and let it stream instead of raising this number.</summary>
     public const long MaxFileBytes = 256L * 1024 * 1024;
 
+    // The ScanMemo key every module sharing one volume's full $MFT index memoizes under.
+    private const string ScanMemoIndexKeyPrefix = "ntfs-mft-index|";
+
     // Stream, not FileStream: the only reason this was ever FileStream is that TryOpen's real route
     // constructs one — every actual use (RawVolume.ReadAt, RunStream's ctor, Dispose) is plain Stream
     // API. Widened so ForTesting below can hand in a MemoryStream-backed synthetic volume.
@@ -81,6 +84,11 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     // The 16-cluster compression-unit assumption is disclosed once per scan, not once per artifact.
     private bool _compressionUnitDisclosed;
 
+    // Directory-index walk (see ResolveRecord/TryWalkDirectoryIndex): each disclosed once per reader,
+    // not once per lookup — a scan can probe dozens of optional paths through the same reader.
+    private bool _walkUsedDisclosed;
+    private bool _walkFallbackDisclosed;
+
     private WindowsRawVolumeReader(Stream volume, NtfsBootSector geometry, string volumePath, bool shareIndexAcrossScan = false)
     {
         _volume = volume;
@@ -92,6 +100,28 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     // Only real volumes share: every ForTesting volume is named "test-volume", so sharing by name
     // would hand one synthetic volume's index to another within the same test context.
     private readonly bool _shareIndexAcrossScan;
+
+    /// <summary>Test-only observability: true once this reader has built the full $MFT index (via
+    /// <see cref="PathIndex"/>/<see cref="BuildIndexes"/>). Lets a test prove the directory-index walk
+    /// resolved or missed a lookup WITHOUT forcing that expensive build — the entire point of the
+    /// walk. Not read by any non-test code.</summary>
+    internal bool DebugFullIndexBuilt => _indexAttempted;
+
+    /// <summary>Test-only: resolve a path via ONLY the directory-index walk, bypassing
+    /// <see cref="ResolveRecord"/>'s "full index already built, don't bother walking" shortcut — used
+    /// by the real-host equivalence test to compare the walk's answer against the full index's,
+    /// independent of whichever one <see cref="ResolveRecord"/> would actually pick. Returns the FULL
+    /// outcome (Resolved/NotFound/StructuralFailure + reason), not just a nullable record — a caller
+    /// that collapses NotFound and StructuralFailure into the same "null" can't tell a genuine
+    /// correctness miss from a safe, disclosed fallback, which is exactly the distinction the real-host
+    /// test needs to fail on the first and merely report the second.</summary>
+    internal DirectoryWalkResult DebugResolveViaWalkOnly(string windowsAbsolutePath) =>
+        TryWalkDirectoryIndex(windowsAbsolutePath);
+
+    /// <summary>Test-only: resolve a path via ONLY the full $MFT index (building it if not already
+    /// built), for the same real-host comparison as <see cref="DebugResolveViaWalkOnly"/>.</summary>
+    internal FileRecord? DebugResolveViaFullIndexOnly(string moduleId, CollectionContext context, string windowsAbsolutePath) =>
+        LookupInPathIndex(moduleId, context, windowsAbsolutePath, out _);
 
     /// <summary>Test-only construction that bypasses the whole <see cref="TryOpen"/> degrade ladder
     /// (OS gate, elevation, volume resolution, $Boot parse) so a unit test can drive
@@ -237,12 +267,10 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// </remarks>
     public byte[]? TryReadFile(string moduleId, CollectionContext context, string windowsAbsolutePath)
     {
-        var index = PathIndex(moduleId, context);
-        if (index is null)
+        var record = ResolveRecord(moduleId, context, windowsAbsolutePath, out var indexUnavailable);
+        if (indexUnavailable)
             return null; // already disclosed once by PathIndex
-
-        var key = NormalizePath(windowsAbsolutePath);
-        if (key is null || !index.TryGetValue(key, out var record))
+        if (record is null)
         {
             RecordFallback(moduleId, context, windowsAbsolutePath,
                 "no allocated $MFT record resolves to that path on this volume (the file does not exist, " +
@@ -399,12 +427,10 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// </summary>
     public byte[]? TryReadFilePrefix(string moduleId, CollectionContext context, string windowsAbsolutePath, int maxBytes)
     {
-        var index = PathIndex(moduleId, context);
-        if (index is null)
+        var record = ResolveRecord(moduleId, context, windowsAbsolutePath, out var indexUnavailable);
+        if (indexUnavailable)
             return null; // already disclosed once by PathIndex
-
-        var key = NormalizePath(windowsAbsolutePath);
-        if (key is null || !index.TryGetValue(key, out var record))
+        if (record is null)
         {
             RecordFallback(moduleId, context, windowsAbsolutePath,
                 "no allocated $MFT record resolves to that path on this volume");
@@ -491,9 +517,8 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// no such gap by definition — the record only ever holds exactly what was written).</summary>
     internal long? TryGetInitializedSize(string moduleId, CollectionContext context, string windowsAbsolutePath)
     {
-        var index = PathIndex(moduleId, context);
-        var key = NormalizePath(windowsAbsolutePath);
-        if (index is null || key is null || !index.TryGetValue(key, out var record))
+        var record = ResolveRecord(moduleId, context, windowsAbsolutePath, out _);
+        if (record is null)
             return null;
         var data = record.Attributes.OfType<Data>().FirstOrDefault(a => string.IsNullOrEmpty(a.Name));
         return data?.NonResidentData is { } nr ? (long)nr.InitializedSize : null;
@@ -569,12 +594,10 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// </remarks>
     public Stream? OpenFileStream(string moduleId, CollectionContext context, string windowsAbsolutePath)
     {
-        var index = PathIndex(moduleId, context);
-        if (index is null)
+        var record = ResolveRecord(moduleId, context, windowsAbsolutePath, out var indexUnavailable);
+        if (indexUnavailable)
             return null; // already disclosed once by PathIndex
-
-        var key = NormalizePath(windowsAbsolutePath);
-        if (key is null || !index.TryGetValue(key, out var record))
+        if (record is null)
         {
             RecordFallback(moduleId, context, windowsAbsolutePath,
                 "no allocated $MFT record resolves to that path on this volume");
@@ -663,15 +686,11 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// already knows which via <see cref="PathIndex"/>'s own disclosure/<see cref="EntryIndex"/>).</summary>
     public FileRecordMetadata? TryResolveMetadata(string moduleId, CollectionContext context, string windowsAbsolutePath)
     {
-        var index = PathIndex(moduleId, context);
-        if (index is null)
-            return null; // raw route unavailable this run — already disclosed by PathIndex
-
-        var key = NormalizePath(windowsAbsolutePath);
-        if (key is null || !index.TryGetValue(key, out var record))
-            return null; // no $MFT record resolves to that path — genuinely absent on this volume
-
-        return ToFileRecordMetadata(record);
+        // Either outcome of ResolveRecord — no route at all, or a clean miss — is null here, and both
+        // mean the same thing to this caller: no metadata. Only TryReadFile's caller needs to tell them
+        // apart (to know whether to disclose a per-artifact fallback message).
+        var record = ResolveRecord(moduleId, context, windowsAbsolutePath, out _);
+        return record is null ? null : ToFileRecordMetadata(record);
     }
 
     /// <summary>The record → metadata mapping <see cref="TryResolveMetadata"/> applies, split out so
@@ -754,12 +773,10 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     /// </remarks>
     public NamedStreamHandle? OpenNamedStream(string moduleId, CollectionContext context, string windowsAbsolutePath, string streamName)
     {
-        var index = PathIndex(moduleId, context);
-        if (index is null)
+        var record = ResolveRecord(moduleId, context, windowsAbsolutePath, out var indexUnavailable);
+        if (indexUnavailable)
             return null; // already disclosed once by PathIndex
-
-        var key = NormalizePath(windowsAbsolutePath);
-        if (key is null || !index.TryGetValue(key, out var record))
+        if (record is null)
         {
             RecordFallback(moduleId, context, windowsAbsolutePath,
                 "no allocated $MFT record resolves to that path on this volume");
@@ -1012,19 +1029,14 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     private List<Data>? ResolveFragmentsFromEntries(string moduleId, CollectionContext context,
         string windowsAbsolutePath, string streamName, IEnumerable<uint> entryNumbers)
     {
-        if (_entryIndex is null)
-        {
-            RecordFallback(moduleId, context, windowsAbsolutePath,
-                "its $ATTRIBUTE_LIST names extension records but this volume's FILE-record index is unavailable");
-            return null;
-        }
         var fragments = new List<Data>();
         var seen = new HashSet<uint>();
         foreach (var entryNumber in entryNumbers)
         {
             if (!seen.Add(entryNumber))
                 continue; // one entry may legitimately point back at the base record itself
-            if (!_entryIndex.TryGetValue(entryNumber, out var extRecord))
+            var extRecord = ResolveExtensionRecord(entryNumber);
+            if (extRecord is null)
             {
                 RecordFallback(moduleId, context, windowsAbsolutePath,
                     $"its $ATTRIBUTE_LIST references FILE record {entryNumber} for the {StreamLabel(streamName)} " +
@@ -1042,6 +1054,25 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             fragments.Add(extData);
         }
         return fragments;
+    }
+
+    /// <summary>Resolve one $MFT entry number to its FILE record without requiring the whole
+    /// <see cref="_entryIndex"/> to have been built — the directory-index walk's $ATTRIBUTE_LIST
+    /// sibling needs exactly one extension record, not the whole table. Prefers
+    /// <see cref="_entryIndex"/> when it already exists (e.g. another lookup forced the full build);
+    /// otherwise reads and fixup-corrects that one record directly off the raw volume. Never throws —
+    /// any parse failure degrades to null, same as a genuinely missing entry.</summary>
+    private FileRecord? ResolveExtensionRecord(uint entryNumber)
+    {
+        if (_entryIndex is not null)
+            return _entryIndex.TryGetValue(entryNumber, out var indexed) ? indexed : null;
+
+        var raw = ReadRawFileRecord(entryNumber);
+        if (raw is null || !TryFixupRecord(raw, out _) || !IsRecordInUse(raw))
+            return null;
+        try { return new FileRecord(raw, (int)((long)entryNumber * _geometry.RecordSize), recoverFromSlack: false); }
+        catch (OperationCanceledException) { throw; }
+        catch { return null; }
     }
 
     /// <summary>Read raw FILE record <paramref name="entryNumber"/> off the reassembled $MFT stream —
@@ -1119,9 +1150,12 @@ internal sealed class WindowsRawVolumeReader : IDisposable
     }
 
     /// <summary>One decoded $ATTRIBUTE_LIST entry: which attribute type, its name (empty for unnamed
-    /// attributes like $STANDARD_INFORMATION), and the low-48-bit MFT entry number of the FILE record
-    /// actually holding that attribute instance.</summary>
-    internal readonly record struct AttributeListEntry(uint AttributeType, string Name, uint MftEntryNumber);
+    /// attributes like $STANDARD_INFORMATION), the low-48-bit MFT entry number of the FILE record
+    /// actually holding that attribute instance, and that record's SEQUENCE at the time the list entry
+    /// was written (the base file reference's top 16 bits) — needed to tell a still-valid extension
+    /// record from one whose slot was reused since (the directory-attribute-list walk's own version of
+    /// the $I30 index's stale-entry check).</summary>
+    internal readonly record struct AttributeListEntry(uint AttributeType, string Name, uint MftEntryNumber, ushort BaseSequence);
 
     /// <summary>Hand-parse a $ATTRIBUTE_LIST attribute's CONTENT bytes into its entries, per the
     /// documented ATTRIBUTE_LIST_ENTRY layout: type(4) @0x00, entry length(2) @0x04, name length in
@@ -1144,10 +1178,11 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             byte nameOffset = content[pos + 7];
             ulong baseRef = BinaryPrimitives.ReadUInt64LittleEndian(content.Slice(pos + 0x10, 8));
             uint mftEntryNumber = (uint)(baseRef & 0x0000_FFFF_FFFF_FFFF); // low 48 bits, same convention used throughout this suite
+            ushort baseSequence = (ushort)(baseRef >> 48);
             string name = string.Empty;
             if (nameLenChars > 0 && pos + nameOffset + nameLenChars * 2 <= pos + entryLength)
                 name = Encoding.Unicode.GetString(content.Slice(pos + nameOffset, nameLenChars * 2));
-            entries.Add(new AttributeListEntry(attrType, name, mftEntryNumber));
+            entries.Add(new AttributeListEntry(attrType, name, mftEntryNumber, baseSequence));
             pos += entryLength;
         }
         return entries;
@@ -1205,6 +1240,706 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         return merged;
     }
 
+    // ---- single-path resolution: directory-index walk before the whole-$MFT parse -----------------
+    //
+    // Measured on a real Windows 11 ARM64 host (118 GB NTFS, 353k FILE records): resolving ONE hive
+    // path via PathIndex/BuildIndexes cost 66.5s reading $MFT + 26.4s parsing it — 93s so that OS
+    // Metrics or Document Text Home Discovery could open 3-4 registry hives. Every module paid that
+    // once per scan (ScanMemo memoizes it for the REST of the scan, not the first caller), and every
+    // xUnit test that builds a fresh CollectionContext paid it again — the Windows CI job's slowest
+    // tests were exactly this.
+    //
+    // The fix walks $I30 from the volume root one path component at a time, the same way `dir` would,
+    // instead of parsing every FILE record on the volume up front. It is strictly a SPEED change:
+    // every structural uncertainty (a directory shape this walk does not parse, a corrupt block, a
+    // stale index entry) falls back to the untouched full-index route, so correctness never regresses
+    // — see TryWalkDirectoryIndex's remarks for exactly which shapes those are.
+
+    /// <summary>Resolve one absolute Windows path to its $MFT FILE record — the single choke point
+    /// every targeted read in this class routes through instead of touching <see cref="PathIndex"/>
+    /// directly. Tries <see cref="TryWalkDirectoryIndex"/> first; only builds the full index when the
+    /// walk cannot answer for certain, or when the full index already exists (this instance already
+    /// built it, or a shared scan memo did) and reusing it is strictly cheaper than walking again.
+    /// </summary>
+    /// <param name="indexUnavailable">True when there is no route to this path at all — the full
+    /// index was needed and could not be built. Already disclosed by <see cref="PathIndex"/>; the
+    /// caller returns null without a further disclosure. False for every other outcome, including a
+    /// clean "not found" — most callers here probe several optional paths, and a miss is not a
+    /// failure.</param>
+    private FileRecord? ResolveRecord(string moduleId, CollectionContext context, string windowsAbsolutePath, out bool indexUnavailable)
+    {
+        // The full index already exists (this reader already built it, or another module sharing this
+        // scan's volume did) — PathIndex returns it without reparsing, so just use it. Walking again
+        // would only cost more for no benefit once the whole table is already in memory.
+        if (_indexAttempted || (_shareIndexAcrossScan && context.ScanMemo.TryGetValue(ScanMemoIndexKeyPrefix + _volumePath, out var memo) && memo.IsValueCreated))
+            return LookupInPathIndex(moduleId, context, windowsAbsolutePath, out indexUnavailable);
+
+        DirectoryWalkResult walk;
+        try
+        {
+            walk = TryWalkDirectoryIndex(windowsAbsolutePath);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            // Attacker-controlled data off a seized volume drives this walk — a hostile/corrupt
+            // directory must degrade to the full-index fallback, never throw out of this reader.
+            walk = new DirectoryWalkResult(DirectoryWalkOutcome.StructuralFailure, null,
+                $"the walk raised {ex.GetType().Name}: {ex.Message}");
+        }
+
+        if (walk.Outcome != DirectoryWalkOutcome.StructuralFailure)
+        {
+            if (!_walkUsedDisclosed)
+            {
+                _walkUsedDisclosed = true;
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Raw-volume reader: resolving single paths on '{_volumePath}' by walking the NTFS " +
+                    "directory index ($I30) from the volume root, one path component at a time, instead " +
+                    "of parsing every FILE record on the volume up front. The full $MFT index is built " +
+                    "only if a lookup hits a directory shape this walk does not handle.");
+            }
+            indexUnavailable = false;
+            return walk.Record; // Resolved -> the record; NotFound -> null, no index build needed
+        }
+
+        if (!_walkFallbackDisclosed)
+        {
+            _walkFallbackDisclosed = true;
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"Raw-volume reader: the directory-index walk on '{_volumePath}' fell back to building the " +
+                $"full $MFT index ({walk.Reason}). Every single-path lookup this run pays the full parse " +
+                "from here on; correctness is unaffected, only the speed benefit of the targeted walk is " +
+                "lost for this volume.");
+        }
+        return LookupInPathIndex(moduleId, context, windowsAbsolutePath, out indexUnavailable);
+    }
+
+    /// <summary>The pre-existing whole-index lookup, unchanged: build (or reuse) the full $MFT index
+    /// via <see cref="PathIndex"/> and look the path up in it.</summary>
+    private FileRecord? LookupInPathIndex(string moduleId, CollectionContext context, string windowsAbsolutePath, out bool indexUnavailable)
+    {
+        var index = PathIndex(moduleId, context);
+        if (index is null)
+        {
+            indexUnavailable = true;
+            return null;
+        }
+        indexUnavailable = false;
+        var key = NormalizePath(windowsAbsolutePath);
+        return key is not null && index.TryGetValue(key, out var record) ? record : null;
+    }
+
+    /// <summary>internal, not private: <see cref="DebugResolveViaWalkOnly"/> hands the whole outcome to
+    /// the real-host equivalence test, which must distinguish a genuine miss from a disclosed, safe
+    /// fallback.</summary>
+    internal enum DirectoryWalkOutcome { Resolved, NotFound, StructuralFailure }
+
+    internal readonly record struct DirectoryWalkResult(DirectoryWalkOutcome Outcome, FileRecord? Record, string? Reason);
+
+    /// <summary>
+    /// Resolve one absolute path by walking the NTFS directory index ($I30) from the volume root
+    /// (FILE record 5), one path component at a time — the targeted alternative to
+    /// <see cref="BuildIndexes"/>'s whole-$MFT parse. A LINEAR SCAN of every LIVE INDX block in a
+    /// directory's $INDEX_ALLOCATION, rather than a proper B+-tree descent by collation order, is
+    /// deliberate: every directory this suite reads is small enough that the difference is noise.
+    /// </summary>
+    /// <remarks>
+    /// Returns <see cref="DirectoryWalkOutcome.StructuralFailure"/> the moment anything is outside what
+    /// this walk parses — a compressed/encrypted $INDEX_ALLOCATION, a missing/non-decodable
+    /// $BITMAP:$I30, a non-resident directory $ATTRIBUTE_LIST, an "INDX"-signed block whose
+    /// update-sequence fixup fails, two live candidates both genuinely naming this directory as their
+    /// parent, or a candidate whose own $FILE_NAME could not be verified because ITS $FILE_NAME lives in
+    /// an extension record this safety check does not chase — so the caller falls back to the full index
+    /// rather than silently under-resolving or misattributing. A directory whose $INDEX_ROOT/
+    /// $INDEX_ALLOCATION/$BITMAP are split across extension records via its OWN resident
+    /// $ATTRIBUTE_LIST is followed, not refused (real-host C:\Windows\System32-shaped directories do
+    /// this). A directory that parses CLEANLY with the wanted name simply absent returns
+    /// <see cref="DirectoryWalkOutcome.NotFound"/> instead: most callers here probe several optional
+    /// paths, and forcing the full build on every miss would erase the entire saving this exists for.
+    /// </remarks>
+    private DirectoryWalkResult TryWalkDirectoryIndex(string windowsAbsolutePath)
+    {
+        var components = SplitComponents(windowsAbsolutePath);
+        if (components is null || components.Length == 0)
+            return new DirectoryWalkResult(DirectoryWalkOutcome.NotFound, null, null); // the volume root itself is never a lookup target
+
+        var dirEntry = RootDirectoryEntry;
+        var dirRaw = ReadRawFileRecord(dirEntry);
+        if (dirRaw is null)
+            return Structural($"could not read the root directory's FILE record ({RootDirectoryEntry})");
+        if (!TryFixupRecord(dirRaw, out var rootFixupReason))
+            return Structural(rootFixupReason!);
+
+        for (var i = 0; i < components.Length; i++)
+        {
+            var name = components[i];
+            var candidates = TryFindChildInDirectory(dirRaw, dirEntry, name, out var structuralReason);
+            if (structuralReason is not null)
+                return Structural(structuralReason);
+
+            FileRecord? accepted = null;
+            byte[]? acceptedRaw = null;
+            var acceptedEntry = 0u;
+
+            // B1/B2 safety net: every candidate this directory's index names for `name` is tried, not
+            // just the first — a stale entry (freed block ahead of the live one, or a slot since reused
+            // for something else) does not end the search while later candidates remain. Only a
+            // completed scan with no valid match is a clean miss.
+            foreach (var candidate in candidates)
+            {
+                var rawOriginal = ReadRawFileRecord(candidate.EntryNumber);
+                if (rawOriginal is null)
+                    return Structural($"the directory index names FILE record {candidate.EntryNumber} for " +
+                        $"'{name}' but it could not be read off the volume");
+
+                // M1: EZ's FileRecord constructor applies its OWN fixup, so it needs the UNFIXED bytes —
+                // handing it the already-fixed buffer re-applies the fixup and reports FixupOk=false.
+                var unfixed = (byte[])rawOriginal.Clone();
+                if (!TryFixupRecord(rawOriginal, out var childFixupReason))
+                    return Structural(childFixupReason!);
+                var fixedRaw = rawOriginal;
+
+                if (ReadRecordSequence(fixedRaw) != candidate.SequenceNumber || !IsRecordInUse(fixedRaw))
+                    continue; // stale index entry (reused slot, or no longer in use) — try the next candidate
+
+                FileRecord ezRecord;
+                try { ezRecord = new FileRecord(unfixed, (int)((long)candidate.EntryNumber * _geometry.RecordSize), recoverFromSlack: false); }
+                catch (OperationCanceledException) { throw; }
+                catch { continue; } // would not parse — treat as stale rather than trust an unreadable candidate
+
+                // The safety net that makes B2 impossible even with a wrong/absent $BITMAP: only accept
+                // a candidate whose OWN $FILE_NAME actually names THIS directory as its parent and
+                // carries THIS name. A stale entry pointing at a record since reused (same slot, same
+                // sequence — rename/move keeps both) fails this and is skipped, never misattributed.
+                var namesThisChild = NameAttributes(ezRecord).Any(fi =>
+                    fi.ParentMftRecord is { } parent && parent.MftEntryNumber == dirEntry &&
+                    string.Equals(fi.FileName, name, StringComparison.OrdinalIgnoreCase));
+                if (!namesThisChild)
+                {
+                    // A candidate that carries its OWN $ATTRIBUTE_LIST may keep its $FILE_NAME in an
+                    // extension record this check never reads (EZ's FileRecord only sees the base
+                    // record's own attributes) — "no match" there is INCONCLUSIVE, not stale, and
+                    // treating it as stale would turn a real file into a false NotFound (the class of
+                    // bug the real-host equivalence test exists to catch). Bail to the full index rather
+                    // than guess.
+                    if (ezRecord.Attributes.OfType<AttributeList>().Any())
+                        return Structural($"FILE record {candidate.EntryNumber} for '{name}' carries its own " +
+                            "$ATTRIBUTE_LIST and none of its BASE record's $FILE_NAME attributes verify it — " +
+                            "its real name may live in an extension record this safety check does not follow");
+                    continue; // genuinely stale: this record's own $FILE_NAME set doesn't name this child
+                }
+
+                if (accepted is not null)
+                    return Structural($"'{name}' names more than one live FILE record in this directory " +
+                        $"({acceptedEntry} and {candidate.EntryNumber}) — ambiguous, not walked");
+
+                accepted = ezRecord;
+                acceptedRaw = fixedRaw;
+                acceptedEntry = candidate.EntryNumber;
+            }
+
+            if (accepted is null)
+                return new DirectoryWalkResult(DirectoryWalkOutcome.NotFound, null, null);
+
+            var isLastComponent = i == components.Length - 1;
+            if (isLastComponent)
+            {
+                // M2: BuildPathIndex (the full-index route) never keys a directory under its own path —
+                // only files — so the walk must agree: a last component that IS a directory is a clean
+                // miss here too, not a resolve of the directory's own FILE record.
+                if (accepted.IsDirectory())
+                    return new DirectoryWalkResult(DirectoryWalkOutcome.NotFound, null, null);
+                return new DirectoryWalkResult(DirectoryWalkOutcome.Resolved, accepted, null);
+            }
+
+            if (!accepted.IsDirectory())
+                return new DirectoryWalkResult(DirectoryWalkOutcome.NotFound, null, null); // the path treats a file as a directory
+
+            dirEntry = acceptedEntry;
+            dirRaw = acceptedRaw!;
+        }
+
+        return Structural("unreachable — components.Length > 0 always returns from inside the loop");
+
+        static DirectoryWalkResult Structural(string reason) => new(DirectoryWalkOutcome.StructuralFailure, null, reason);
+    }
+
+    /// <summary>The $I30-named index attributes found on ONE FILE record (base or extension): the
+    /// $INDEX_ROOT content, the raw (still-attribute-headered) $INDEX_ALLOCATION bytes, the $BITMAP
+    /// content if resident or its raw attribute bytes if not, and whether this record ALSO carries its
+    /// own $ATTRIBUTE_LIST (an extension record with a nested list is a shape this walk refuses, not
+    /// something it chases further).</summary>
+    private readonly record struct I30ScanResult(
+        byte[]? IndexRootContent, byte[]? IndexAllocationAttribute,
+        byte[]? BitmapResidentContent, byte[]? BitmapNonResidentAttribute, bool HasAttributeList);
+
+    /// <summary>Hand-scan one fixup-corrected FILE record's attributes for every $I30-named
+    /// $INDEX_ROOT/$INDEX_ALLOCATION/$BITMAP instance IT carries directly (never follows an
+    /// $ATTRIBUTE_LIST itself — the caller does that, over possibly several records). Hand-parsed
+    /// rather than via MFT.Attributes.IndexRoot: that class's own IndexEntries decode discards each
+    /// entry's OWN file reference (the child this walk needs) and keeps only the $FILE_NAME key's
+    /// PARENT reference instead — fine for what it was written for, useless here. $INDEX_ALLOCATION's
+    /// and $BITMAP's non-resident headers ARE trusted from the library (via their own raw-bytes
+    /// constructors below) — that part is the same generic non-resident-attribute parse every other
+    /// attribute in this file already relies on, not the specialized (and here, wrong-fit) index-entry
+    /// decode.</summary>
+    private static I30ScanResult ScanI30Attributes(byte[] fixedUpRecord)
+    {
+        byte[]? indexRootContent = null;
+        byte[]? indexAllocationAttribute = null;
+        byte[]? bitmapResidentContent = null;
+        byte[]? bitmapNonResidentAttribute = null;
+        var hasAttributeList = false;
+
+        var firstAttr = BinaryPrimitives.ReadUInt16LittleEndian(fixedUpRecord.AsSpan(0x14, 2));
+        var pos = (int)firstAttr;
+        while (pos + 8 <= fixedUpRecord.Length)
+        {
+            var type = BinaryPrimitives.ReadUInt32LittleEndian(fixedUpRecord.AsSpan(pos, 4));
+            if (type == 0xFFFFFFFF)
+                break;
+            var attrLen = (int)BinaryPrimitives.ReadUInt32LittleEndian(fixedUpRecord.AsSpan(pos + 4, 4));
+            if (attrLen <= 0 || pos + attrLen > fixedUpRecord.Length)
+                break;
+
+            if (type == 0x20) // $ATTRIBUTE_LIST — the caller decides whether/how to follow it
+            {
+                hasAttributeList = true;
+            }
+            else if ((type == 0x90 || type == 0xA0 || type == 0xB0) && attrLen > 0x0C)
+            {
+                var nonResident = fixedUpRecord[pos + 8];
+                var nameLenChars = fixedUpRecord[pos + 9];
+                var nameOffset = BinaryPrimitives.ReadUInt16LittleEndian(fixedUpRecord.AsSpan(pos + 0x0A, 2));
+                var attrName = nameLenChars > 0 && pos + nameOffset + nameLenChars * 2 <= pos + attrLen
+                    ? Encoding.Unicode.GetString(fixedUpRecord.AsSpan(pos + nameOffset, nameLenChars * 2))
+                    : string.Empty;
+                if (string.Equals(attrName, "$I30", StringComparison.Ordinal))
+                {
+                    if (type == 0xA0) // $INDEX_ALLOCATION is always non-resident by NTFS's own design
+                    {
+                        indexAllocationAttribute = fixedUpRecord.AsSpan(pos, attrLen).ToArray();
+                    }
+                    else if (nonResident == 0) // resident $INDEX_ROOT / resident $BITMAP (the common case)
+                    {
+                        var contentOffset = BinaryPrimitives.ReadUInt16LittleEndian(fixedUpRecord.AsSpan(pos + 0x14, 2));
+                        var contentLen = (int)BinaryPrimitives.ReadUInt32LittleEndian(fixedUpRecord.AsSpan(pos + 0x10, 4));
+                        if (contentOffset >= 0 && contentLen >= 0 && contentOffset + contentLen <= attrLen)
+                        {
+                            var content = fixedUpRecord.AsSpan(pos + contentOffset, contentLen).ToArray();
+                            if (type == 0x90) indexRootContent = content;
+                            else bitmapResidentContent = content; // 0xB0
+                        }
+                    }
+                    else // type == 0xB0, non-resident: a big directory's $BITMAP can spill off-record
+                    {
+                        bitmapNonResidentAttribute = fixedUpRecord.AsSpan(pos, attrLen).ToArray();
+                    }
+                }
+            }
+            pos += attrLen;
+        }
+        return new I30ScanResult(indexRootContent, indexAllocationAttribute, bitmapResidentContent, bitmapNonResidentAttribute, hasAttributeList);
+    }
+
+    /// <summary>Read a non-resident $BITMAP:$I30's actual content bytes off the volume via its own
+    /// cluster runs — the bitmap is tiny (one bit per INDX block) even for a huge directory, so this is
+    /// a bounded, single small read, the same shape as every other non-resident-attribute reconstruction
+    /// in this file.</summary>
+    private byte[]? ReadNonResidentBitmapContent(byte[] bitmapAttribute, out string? structuralReason)
+    {
+        structuralReason = null;
+        MFT.Attributes.Bitmap bitmap;
+        try { bitmap = new MFT.Attributes.Bitmap(bitmapAttribute); }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { structuralReason = $"$BITMAP:$I30 would not parse ({ex.GetType().Name})"; return null; }
+
+        var nonResident = bitmap.NonResidentData;
+        if (nonResident is null)
+        {
+            structuralReason = "$BITMAP:$I30 has no non-resident data (unexpected NTFS shape)";
+            return null;
+        }
+        var runs = AccumulateRuns(nonResident.DataRuns);
+        if (runs.Count == 0)
+        {
+            structuralReason = "$BITMAP:$I30's cluster-run list is empty or corrupt";
+            return null;
+        }
+        var actualSize = (long)nonResident.ActualSize;
+        if (actualSize <= 0 || actualSize > MaxFileBytes)
+        {
+            structuralReason = $"$BITMAP:$I30 declares an implausible size ({actualSize:N0} bytes)";
+            return null;
+        }
+        using var stream = OpenRunStream(runs, actualSize, long.MaxValue);
+        if (stream.Length < actualSize)
+        {
+            structuralReason = "$BITMAP:$I30's cluster runs do not cover its declared size";
+            return null;
+        }
+        var content = new byte[actualSize];
+        var read = 0;
+        while (read < content.Length)
+        {
+            var n = stream.Read(content, read, content.Length - read);
+            if (n <= 0)
+                break;
+            read += n;
+        }
+        if (read != content.Length)
+        {
+            structuralReason = "a short read reconstructing $BITMAP:$I30's content off its cluster runs";
+            return null;
+        }
+        return content;
+    }
+
+    /// <summary>Find every child index entry named <paramref name="name"/> within a directory's $I30
+    /// index: its $INDEX_ROOT entries, then — if present — every LIVE INDX block of its
+    /// $INDEX_ALLOCATION, in file order (a linear scan, not a B+-tree descent; see
+    /// <see cref="TryWalkDirectoryIndex"/>'s remarks). If the base record ALSO carries an
+    /// $ATTRIBUTE_LIST, every $I30-named instance it names in EXTENSION records is gathered too — a
+    /// large/heavily-fragmented directory (a busy real-host C:\Windows\System32, not a fresh VM's) can
+    /// split $INDEX_ROOT/$INDEX_ALLOCATION/$BITMAP off the base record entirely, and a
+    /// $INDEX_ALLOCATION whose own mapping pairs don't fit one FILE record can itself be split across
+    /// several attribute instances at different starting VCNs, chained by the list. Returns EVERY
+    /// index-entry match, not just the first — a freed block can carry a case-insensitively-matching
+    /// stale entry ahead of the live one (B1/B2), and the caller, not this method, decides which
+    /// candidate (if any) is actually live. An empty list with no <paramref name="structuralReason"/> is
+    /// a clean miss; a non-null reason means this directory's shape is outside what this walk parses and
+    /// the caller should fall back to the full index.</summary>
+    private List<(uint EntryNumber, ushort SequenceNumber)> TryFindChildInDirectory(
+        byte[] dirRaw, uint dirEntryNumber, string name, out string? structuralReason)
+    {
+        var candidates = new List<(uint EntryNumber, ushort SequenceNumber)>();
+        structuralReason = null;
+        if (!IsRecordDirectory(dirRaw))
+        {
+            structuralReason = "expected a directory FILE record but its flags say otherwise";
+            return candidates;
+        }
+
+        var baseAttrs = ScanI30Attributes(dirRaw);
+        var indexRootContent = baseAttrs.IndexRootContent;
+        var bitmapResidentContent = baseAttrs.BitmapResidentContent;
+        var bitmapNonResidentAttribute = baseAttrs.BitmapNonResidentAttribute;
+        var indexAllocationInstances = new List<byte[]>();
+        if (baseAttrs.IndexAllocationAttribute is not null)
+            indexAllocationInstances.Add(baseAttrs.IndexAllocationAttribute);
+
+        if (baseAttrs.HasAttributeList)
+        {
+            var listContent = FindAttributeListContent(dirRaw, out _, out _);
+            if (listContent is null)
+            {
+                structuralReason = "directory record carries a NON-RESIDENT $ATTRIBUTE_LIST — its index " +
+                    "attributes may be split across extension records via a list this walk does not decode";
+                return candidates;
+            }
+
+            var seenEntries = new HashSet<uint> { dirEntryNumber }; // already scanned, above
+            foreach (var entry in ParseAttributeListEntries(listContent))
+            {
+                if (entry.AttributeType is not (0x90 or 0xA0 or 0xB0) || !string.Equals(entry.Name, "$I30", StringComparison.Ordinal))
+                    continue;
+                if (!seenEntries.Add(entry.MftEntryNumber))
+                    continue; // duplicate list entry, or one that (unusually) names the base record again
+
+                var extRaw = ReadRawFileRecord(entry.MftEntryNumber);
+                if (extRaw is null)
+                {
+                    structuralReason = $"the directory's $ATTRIBUTE_LIST names FILE record {entry.MftEntryNumber} " +
+                        "for $I30 but it could not be read off the volume";
+                    return candidates;
+                }
+                if (!TryFixupRecord(extRaw, out var extFixupReason))
+                {
+                    structuralReason = extFixupReason;
+                    return candidates;
+                }
+                // The list's own version of the $I30 stale-entry check: a slot the list still points at
+                // may since have been reused for something unrelated.
+                if (ReadRecordSequence(extRaw) != entry.BaseSequence)
+                {
+                    structuralReason = $"the directory's $ATTRIBUTE_LIST references FILE record " +
+                        $"{entry.MftEntryNumber} for $I30, but that record's sequence has since changed — the slot was reused";
+                    return candidates;
+                }
+
+                var extAttrs = ScanI30Attributes(extRaw);
+                if (extAttrs.HasAttributeList)
+                {
+                    structuralReason = $"extension FILE record {entry.MftEntryNumber} itself carries a nested " +
+                        "$ATTRIBUTE_LIST — not followed";
+                    return candidates;
+                }
+                indexRootContent ??= extAttrs.IndexRootContent;
+                if (extAttrs.IndexAllocationAttribute is not null)
+                    indexAllocationInstances.Add(extAttrs.IndexAllocationAttribute);
+                bitmapResidentContent ??= extAttrs.BitmapResidentContent;
+                bitmapNonResidentAttribute ??= extAttrs.BitmapNonResidentAttribute;
+            }
+        }
+
+        if (indexRootContent is null)
+        {
+            structuralReason = "directory record has no $INDEX_ROOT:$I30 attribute (including via its $ATTRIBUTE_LIST)";
+            return candidates;
+        }
+        if (indexRootContent.Length < 32)
+        {
+            structuralReason = "$INDEX_ROOT content is too short to hold its own header";
+            return candidates;
+        }
+
+        // $INDEX_ROOT content layout: IndexedAttributeType(4) CollationType(4) IndexBlockSize(4)
+        // ClustersPerBlock(4) [16 bytes], then the INDEX_HEADER: OffsetToFirstEntry(4)
+        // TotalSizeOfEntries(4) AllocatedSize(4) Flags(1)+pad(3), both offsets below relative to that
+        // INDEX_HEADER's own start.
+        var indexBlockSize = BinaryPrimitives.ReadInt32LittleEndian(indexRootContent.AsSpan(8, 4));
+        const int headerStart = 16;
+        var offsetToFirst = BinaryPrimitives.ReadInt32LittleEndian(indexRootContent.AsSpan(headerStart, 4));
+        var totalSize = BinaryPrimitives.ReadInt32LittleEndian(indexRootContent.AsSpan(headerStart + 4, 4));
+        var entriesStart = headerStart + offsetToFirst;
+        var entriesEnd = headerStart + totalSize;
+        if (entriesStart < 0 || entriesEnd > indexRootContent.Length || entriesStart > entriesEnd)
+        {
+            structuralReason = "$INDEX_ROOT header declares an out-of-bounds index-entry range";
+            return candidates;
+        }
+
+        if (!CollectIndexEntries(indexRootContent, entriesStart, entriesEnd, name, candidates, out structuralReason))
+            return candidates;
+
+        if (indexAllocationInstances.Count == 0)
+            return candidates; // complete: everything this directory has fit inside $INDEX_ROOT alone
+
+        if (indexBlockSize <= 0 || indexBlockSize > 1024 * 1024)
+        {
+            structuralReason = $"$INDEX_ROOT declares an implausible index-record size ({indexBlockSize:N0} bytes)";
+            return candidates;
+        }
+
+        // Usually exactly one $INDEX_ALLOCATION instance. On a directory large/fragmented enough that
+        // its own mapping-pairs list doesn't fit one FILE record, NTFS splits it into several instances
+        // at different StartingVCNs, chained by the $ATTRIBUTE_LIST gathered above — merge them back into
+        // one ordered run list the same way ResolveStreamFragments already does for a split $DATA.
+        var fragments = new List<(ulong StartVcn, ulong EndVcn, IReadOnlyList<DataRun> DataRuns)>();
+        var declaredActualSize = 0L;
+        foreach (var attrBytes in indexAllocationInstances)
+        {
+            IndexAllocation instance;
+            try { instance = new IndexAllocation(attrBytes); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { structuralReason = $"$INDEX_ALLOCATION would not parse ({ex.GetType().Name})"; return candidates; }
+
+            if ((instance.AttributeDataFlag & (AttributeDataFlag.Compressed | AttributeDataFlag.Encrypted)) != 0)
+            {
+                structuralReason = $"$INDEX_ALLOCATION is {instance.AttributeDataFlag} — this walk does not decode that";
+                return candidates;
+            }
+            var nonResidentInstance = instance.NonResidentData;
+            if (nonResidentInstance is null)
+            {
+                structuralReason = "$INDEX_ALLOCATION has no non-resident data (unexpected NTFS shape)";
+                return candidates;
+            }
+            fragments.Add((nonResidentInstance.StartingVirtualClusterNumber, nonResidentInstance.EndingVirtualClusterNumber, nonResidentInstance.DataRuns));
+            declaredActualSize = Math.Max(declaredActualSize, (long)nonResidentInstance.ActualSize); // every fragment repeats the whole stream's own size
+        }
+
+        fragments.Sort((a, b) => a.StartVcn.CompareTo(b.StartVcn));
+        var runs = MergeOrderedFragments(fragments, out var gapAtVcn);
+        if (runs is null)
+        {
+            structuralReason = $"$INDEX_ALLOCATION's fragments do not cover a contiguous VCN range (gap at VCN {gapAtVcn})";
+            return candidates;
+        }
+        if (runs.Count == 0)
+        {
+            structuralReason = "$INDEX_ALLOCATION's cluster-run list is empty or corrupt";
+            return candidates;
+        }
+
+        // B1/B2: NTFS reuses a freed INDX block lazily, and the freed block keeps both its "INDX"
+        // signature and its stale entries until overwritten. $BITMAP:$I30 is the ONLY authoritative
+        // "is this block still live" signal — without it, a stale entry in a freed block is
+        // indistinguishable from a live one by signature alone, so this bails to the full index rather
+        // than risk exactly that. Resident is the common case; non-resident (a big directory) is read
+        // off its own runs instead of being treated as absent.
+        var bitmapContent = bitmapResidentContent;
+        if (bitmapContent is null && bitmapNonResidentAttribute is not null)
+        {
+            bitmapContent = ReadNonResidentBitmapContent(bitmapNonResidentAttribute, out var bitmapReadReason);
+            if (bitmapContent is null)
+            {
+                structuralReason = bitmapReadReason;
+                return candidates;
+            }
+        }
+        if (bitmapContent is null)
+        {
+            structuralReason = "$INDEX_ALLOCATION is present but $BITMAP:$I30 is missing — cannot tell a live INDX block from a freed one";
+            return candidates;
+        }
+
+        var actualSize = declaredActualSize;
+        if (actualSize <= 0 || actualSize > MaxFileBytes)
+        {
+            structuralReason = $"$INDEX_ALLOCATION declares an implausible size ({actualSize:N0} bytes)";
+            return candidates;
+        }
+
+        using var stream = OpenRunStream(runs, actualSize, long.MaxValue);
+        if (stream.Length < actualSize)
+        {
+            structuralReason = "$INDEX_ALLOCATION's cluster runs do not cover its declared size";
+            return candidates;
+        }
+
+        var block = new byte[indexBlockSize];
+        for (long offset = 0; offset + indexBlockSize <= stream.Length; offset += indexBlockSize)
+        {
+            var blockIndex = offset / indexBlockSize;
+            var byteIndex = (int)(blockIndex / 8);
+            var bitIndex = (int)(blockIndex % 8);
+            if (byteIndex >= bitmapContent.Length || (bitmapContent[byteIndex] & (1 << bitIndex)) == 0)
+                continue; // $BITMAP says this block is FREE — skip it, stale entries and all (B1/B2)
+
+            stream.Position = offset;
+            var read = 0;
+            while (read < indexBlockSize)
+            {
+                var n = stream.Read(block, read, indexBlockSize - read);
+                if (n <= 0)
+                    break;
+                read += n;
+            }
+            if (read != indexBlockSize)
+            {
+                structuralReason = $"a short read at INDX block offset {offset:N0} in $INDEX_ALLOCATION";
+                return candidates;
+            }
+
+            // $BITMAP already excluded every freed block above; a LIVE block missing the "INDX"
+            // signature is unexpected but still tolerated as empty rather than treated as corruption.
+            if (block[0] != (byte)'I' || block[1] != (byte)'N' || block[2] != (byte)'D' || block[3] != (byte)'X')
+                continue;
+
+            var usaOffset = BinaryPrimitives.ReadUInt16LittleEndian(block.AsSpan(4, 2));
+            var usaCount = BinaryPrimitives.ReadUInt16LittleEndian(block.AsSpan(6, 2));
+            if (!NtfsFixup.Apply(block, usaOffset, usaCount))
+            {
+                structuralReason = $"INDX block at offset {offset:N0} has a valid signature but a failed " +
+                    "update-sequence fixup — the volume's copy is torn or corrupt";
+                return candidates;
+            }
+
+            // Block header: "INDX"(4) UsaOffset/Count(4) LogFileSequenceNumber(8) ThisBlockVcn(8) = 0x18,
+            // then the same INDEX_HEADER shape as $INDEX_ROOT's, relative to ITS OWN start at 0x18.
+            const int blockHeaderStart = 0x18;
+            var blockOffsetToFirst = BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(blockHeaderStart, 4));
+            var blockTotalSize = BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(blockHeaderStart + 4, 4));
+            var blockEntriesStart = blockHeaderStart + blockOffsetToFirst;
+            var blockEntriesEnd = blockHeaderStart + blockTotalSize;
+            if (blockEntriesStart < 0 || blockEntriesEnd > block.Length || blockEntriesStart > blockEntriesEnd)
+            {
+                structuralReason = $"INDX block at offset {offset:N0} declares an out-of-bounds index-entry range";
+                return candidates;
+            }
+
+            if (!CollectIndexEntries(block, blockEntriesStart, blockEntriesEnd, name, candidates, out structuralReason))
+                return candidates;
+        }
+
+        return candidates; // scanned every live block; `candidates` holds every match found (maybe none)
+    }
+
+    /// <summary>Walk one node's (either $INDEX_ROOT's or one INDX block's) INDEX_ENTRY list, appending
+    /// every entry whose $FILE_NAME key matches <paramref name="wantedName"/> (case-insensitively,
+    /// against ANY namespace — Win32, DOS, Win32&amp;DOS, POSIX — same as NTFS itself resolves a path)
+    /// to <paramref name="candidates"/>. Stops at the first corrupt entry length rather than looping
+    /// past it; whatever was appended before that point still stands. Returns false (structural
+    /// failure) only for a file reference this reader cannot represent (M3): a real entry's MFT number
+    /// never sets bits 32-47, so a set bit there means a full 48-bit reference this reader would
+    /// otherwise silently truncate into the wrong 32-bit entry number.</summary>
+    private static bool CollectIndexEntries(
+        ReadOnlySpan<byte> buf, int start, int end, string wantedName,
+        List<(uint EntryNumber, ushort SequenceNumber)> candidates, out string? structuralReason)
+    {
+        structuralReason = null;
+        var pos = start;
+        while (pos + 16 <= end && pos + 16 <= buf.Length)
+        {
+            var fileRef = BinaryPrimitives.ReadUInt64LittleEndian(buf.Slice(pos, 8));
+            var entryLength = BinaryPrimitives.ReadUInt16LittleEndian(buf.Slice(pos + 8, 2));
+            var keyLength = BinaryPrimitives.ReadUInt16LittleEndian(buf.Slice(pos + 10, 2));
+            var entryFlags = BinaryPrimitives.ReadUInt16LittleEndian(buf.Slice(pos + 12, 2));
+            if (entryLength < 16 || pos + entryLength > end || pos + entryLength > buf.Length)
+                break; // corrupt/short entry length — stop scanning this node
+
+            var isLastEntry = (entryFlags & 0x0002) != 0; // INDEX_ENTRY_END: no key, terminates the node
+            if (!isLastEntry && keyLength >= 66)
+            {
+                var keyStart = pos + 16;
+                if (keyStart + 66 <= buf.Length)
+                {
+                    var nameLenChars = buf[keyStart + 64];
+                    var nameBytes = nameLenChars * 2;
+                    if (nameLenChars > 0 && 66 + nameBytes <= keyLength && keyStart + 66 + nameBytes <= buf.Length)
+                    {
+                        var candidateName = Encoding.Unicode.GetString(buf.Slice(keyStart + 66, nameBytes));
+                        if (string.Equals(candidateName, wantedName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if ((fileRef & 0xFFFF_0000_0000UL) != 0)
+                            {
+                                structuralReason = "an INDEX_ENTRY's file reference sets bits above the " +
+                                    "32-bit entry number this reader represents — refusing to truncate it";
+                                return false;
+                            }
+                            candidates.Add(((uint)(fileRef & 0x0000_FFFF_FFFF_FFFFUL), (ushort)(fileRef >> 48)));
+                        }
+                    }
+                }
+            }
+            pos += entryLength;
+        }
+        return true;
+    }
+
+    /// <summary>Split a Windows path into its walkable components, reusing <see cref="NormalizePath"/>
+    /// for the drive-letter/relative-root handling so the walk and the index agree on what a path
+    /// means. Null for the volume root itself (nothing to walk).</summary>
+    private static string[]? SplitComponents(string path) =>
+        NormalizePath(path)?.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>Apply the update-sequence fixup to a raw FILE record buffer in place and sanity-check
+    /// its "FILE" signature, via the shared <see cref="NtfsFixup"/> helper (also used for INDX blocks,
+    /// below, and by <c>MftDeletedCollector</c> — one fixup implementation, not three).</summary>
+    private static bool TryFixupRecord(byte[] rec, out string? failureReason)
+    {
+        failureReason = null;
+        if (rec.Length < 0x30 || rec[0] != (byte)'F' || rec[1] != (byte)'I' || rec[2] != (byte)'L' || rec[3] != (byte)'E')
+        {
+            failureReason = "the record's signature is not 'FILE'";
+            return false;
+        }
+        var usaOffset = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x04, 2));
+        var usaCount = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x06, 2));
+        if (!NtfsFixup.Apply(rec, usaOffset, usaCount))
+        {
+            failureReason = "its update-sequence fixup failed — the record is torn or corrupt";
+            return false;
+        }
+        return true;
+    }
+
+    private static ushort ReadRecordSequence(byte[] rec) => BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x10, 2));
+    private static bool IsRecordInUse(byte[] rec) => (BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x16, 2)) & 0x0001) != 0;
+    private static bool IsRecordDirectory(byte[] rec) => (BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x16, 2)) & 0x0002) != 0;
+
     /// <summary>The absolute-path → FILE-record index, built once per instance from a single $MFT
     /// parse. Null (disclosed once) if the $MFT cannot be read or parsed.</summary>
     private Dictionary<string, FileRecord>? PathIndex(string moduleId, CollectionContext context)
@@ -1219,7 +1954,7 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             // Set only if THIS call's factory is the one that ran — exact even when two modules race,
             // where IsValueCreated would read false for both.
             var builtHere = false;
-            var memo = context.ScanMemo.GetOrAdd("ntfs-mft-index|" + _volumePath,
+            var memo = context.ScanMemo.GetOrAdd(ScanMemoIndexKeyPrefix + _volumePath,
                 _ => new Lazy<object>(() => { builtHere = true; return BuildIndexes(moduleId, context); }));
             built = (MftIndexes)memo.Value;
             if (!builtHere && built.Path is not null)
@@ -1691,17 +2426,26 @@ internal sealed class WindowsRawVolumeReader : IDisposable
             "files and may update the artifact's atime unless NtfsDisableLastAccessUpdate is set on the " +
             "host. The artifact is NOT silently skipped; only its evidence route changed.");
 
+    // Cached after the first call: FILE record 0 never moves mid-scan, and the directory-index walk
+    // calls ReadRawFileRecord (and so MftDataRuns) once per path component — re-reading and re-parsing
+    // record 0 every time was pure waste.
+    private IReadOnlyList<(long LengthClusters, long StartLcn)>? _mftDataRuns;
+    private bool _mftDataRunsAttempted;
+
     /// <summary>FILE record 0 is <c>$MFT</c> itself; its unnamed <c>$DATA</c> runs describe where the
     /// whole (possibly fragmented) table lives. This bootstrap parse cannot be delegated to the EZ
     /// library — that library needs the $MFT stream this method exists to produce. Reuses the record
     /// parser <c>MftDeletedCollector</c> already ships and tests rather than duplicating it.</summary>
     private IReadOnlyList<(long LengthClusters, long StartLcn)>? MftDataRuns()
     {
+        if (_mftDataRunsAttempted)
+            return _mftDataRuns;
+        _mftDataRunsAttempted = true;
+
         var record0 = RawVolume.ReadAt(_volume, _geometry.MftLcn * _geometry.BytesPerCluster, _geometry.RecordSize);
-        if (record0 is null)
-            return null;
-        var parsed = MftDeletedCollector.ParseRecord(record0, 0);
-        return parsed?.DataRuns is { Count: > 0 } runs ? runs : null;
+        var parsed = record0 is null ? null : MftDeletedCollector.ParseRecord(record0, 0);
+        _mftDataRuns = parsed?.DataRuns is { Count: > 0 } runs ? runs : null;
+        return _mftDataRuns;
     }
 
     // ---- compressed $DATA ------------------------------------------------------------------------
