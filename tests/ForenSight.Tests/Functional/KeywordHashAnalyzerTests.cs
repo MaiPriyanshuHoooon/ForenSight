@@ -66,6 +66,10 @@ public sealed class KeywordHashAnalyzerTests
         // A real bech32 native-SegWit address and a same-length tampered variant.
         Assert.True(Checksums.Bech32Checksum("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"));
         Assert.False(Checksums.Bech32Checksum("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5"));
+        // BIP-350 vectors: Taproot (v1) needs bech32m; a v1 address carrying a bech32 checksum is invalid.
+        Assert.True(Checksums.Bech32Checksum("bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"));
+        Assert.True(Checksums.Bech32Checksum("bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kt5nd6y"));
+        Assert.False(Checksums.Bech32Checksum("bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7k7grplx"));
 
         // EIP-55 canonical example address from the spec (mixed-case checksum) vs. an all-lower
         // rendering of the same address (present but not eligible for promotion) and a corrupted

@@ -293,8 +293,8 @@ internal static class Checksums
 
     private const string Bech32Alphabet = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 
-    /// <summary>BIP-0173 bech32 checksum verification for native SegWit Bitcoin addresses
-    /// ("bc1..."). Only checks the polymod checksum (address validity), not that it is
+    /// <summary>SegWit address checksum: BIP-0173 bech32 for witness v0 ("bc1q…"), BIP-0350 bech32m for
+    /// v1+ ("bc1p…" Taproot). Only checks the polymod checksum (address validity), not that it is
     /// specifically a "bc" mainnet address beyond the caller's own regex prefix match.</summary>
     public static bool Bech32Checksum(string address)
     {
@@ -318,10 +318,14 @@ internal static class Checksums
             values[i] = idx;
         }
 
-        return VerifyPolymod(hrp, values);
+        // Witness v0 uses the bech32 constant 1; v1-v16 must use bech32m (BIP-350), never bech32.
+        var expectedConstant = values[0] == 0 ? 1 : Bech32mConstant;
+        return HrpPolymod(hrp, values) == expectedConstant;
     }
 
-    private static bool VerifyPolymod(string hrp, int[] data)
+    private const int Bech32mConstant = 0x2bc830a3;
+
+    private static int HrpPolymod(string hrp, int[] data)
     {
         var expanded = new List<int>();
         foreach (var c in hrp)
@@ -331,7 +335,7 @@ internal static class Checksums
             expanded.Add(c & 31);
         expanded.AddRange(data);
 
-        return Polymod(expanded) == 1;
+        return Polymod(expanded);
     }
 
     private static readonly int[] Generator = { 0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3 };
