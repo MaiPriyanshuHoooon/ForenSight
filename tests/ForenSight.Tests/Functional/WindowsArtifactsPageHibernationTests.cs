@@ -715,7 +715,12 @@ public sealed class WindowsArtifactsPageHibernationTests
         using var reader = BrokenIndexReader();
         var ctx = NewContext(HostOs.Windows);
 
-        var facts = PageHibernationFilesCollector.Collect("windows.artifacts", ctx, reader, CancellationToken.None);
+        // An explicit-drive candidate override (same seam ExportCollector's tests already use): on this
+        // suite's own non-Windows test host, IsTargetHostBootVolume always answers false, so a real
+        // boot-anchored candidate would never reach TryResolveMetadata at all and this regression
+        // wouldn't be exercised. The override sidesteps that host limitation, not the collector's logic.
+        var facts = PageHibernationFilesCollector.Collect(
+            "windows.artifacts", ctx, reader, CancellationToken.None, SingleExplicitDriveCandidate("pagefile.sys"));
 
         Assert.Empty(facts);
         Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("$MFT index is unavailable", StringComparison.Ordinal));

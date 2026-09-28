@@ -9,14 +9,15 @@ namespace ForenSight.Modules.Windows;
 /// filesystem-system-artifacts-page-hibernation-amendment.md §8.1/§8.2, Option B): presence/size/
 /// $STANDARD_INFORMATION create-modify MACB for <c>pagefile.sys</c>, <c>hiberfil.sys</c> and
 /// <c>swapfile.sys</c>. NO CONTENT IS READ (§Q2) — every field comes from
-/// <see cref="WindowsRawVolumeReader.TryResolveMetadata"/>, which resolves the $MFT path/entry index
-/// only.
+/// <see cref="WindowsRawVolumeReader.TryResolveMetadata(string,CollectionContext,string,out bool)"/>,
+/// which resolves the $MFT path/entry index only (walk-first — see that reader's own remarks; never
+/// forces a full $MFT parse just to check whether one is possible).
 ///
 /// These three files are NOT one artifact (§0 of the amendment) — they differ in location/on-disk
 /// form — but they share the exact same raw-route-only, no-standard-API-fallback posture: they are
 /// locked while Windows runs, and there is no legitimate fallback that would not either fail or touch
-/// atime. A null <see cref="WindowsRawVolumeReader"/> OR a $MFT index that failed to build (checked via
-/// <see cref="WindowsRawVolumeReader.EntryIndex"/>) means the presence of all three is UNKNOWN this
+/// atime. A null <see cref="WindowsRawVolumeReader"/> OR a $MFT index that failed to build (surfaced via
+/// that method's <c>indexUnavailable</c> out param) means the presence of all three is UNKNOWN this
 /// run, not "absent" — this collector returns an empty result set in either case rather than fabricate
 /// a false-negative "not present" fact, mirroring every other phase-1a/1c sub-collector's convention.
 /// </summary>
@@ -243,8 +244,14 @@ internal static class PageHibernationFilesCollector
         "If live RAM acquisition is unavailable on this host (e.g. Gateway #7's Windows acquirer is " +
         "blocklisted), this file may be the only obtainable memory evidence on this host.";
 
+    /// <param name="resolutionOverride">Test-only seam, same purpose as
+    /// <see cref="PageHibernationExportCollector.Collect"/>'s identical parameter: skips
+    /// <see cref="ResolveCandidates"/> (which needs a real SYSTEM hive) so the walk-first metadata path
+    /// is testable against a synthetic volume without also synthesizing a registry hive. Always null in
+    /// production — the real caller (<c>WindowsArtifactsModule</c>) omits it.</param>
     public static IReadOnlyList<Fact> Collect(
-        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, CancellationToken ct)
+        string moduleId, CollectionContext context, WindowsRawVolumeReader? raw, CancellationToken ct,
+        CandidateResolution? resolutionOverride = null)
     {
         if (context.HostOs != HostOs.Windows)
             return Array.Empty<Fact>();
@@ -260,21 +267,7 @@ internal static class PageHibernationFilesCollector
             return Array.Empty<Fact>();
         }
 
-        // Finding 2: a null EntryIndex means the $MFT parse itself failed AFTER the reader opened
-        // successfully (a damaged/malformed table) — a DIFFERENT failure than `raw is null` above, but
-        // the same UNKNOWN-not-absent consequence. Checked ONCE before the loop so a broken index
-        // cannot silently present as three confident "present=false" facts (already disclosed by
-        // WindowsRawVolumeReader's own PathIndex/EntryIndex on the way to returning null here).
-        if (raw.EntryIndex(moduleId, context) is null)
-        {
-            context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: skipped — this volume's $MFT index is unavailable (see the raw-volume reader's " +
-                "own disclosed reason above, e.g. a damaged table). Presence of all three files is " +
-                "UNKNOWN this run, not absent — no fact is fabricated.");
-            return Array.Empty<Fact>();
-        }
-
-        var resolution = ResolveCandidates(moduleId, context, raw);
+        var resolution = resolutionOverride ?? ResolveCandidates(moduleId, context, raw);
         var hostWindowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var isBootVolumeScanned = WindowsHiveAccess.IsTargetHostBootVolume(context.TargetPath, hostWindowsDir);
         var scannedDrive = RawVolume.DriveLetter(context.TargetPath);
@@ -285,7 +278,23 @@ internal static class PageHibernationFilesCollector
             ct.ThrowIfCancellationRequested();
 
             var (sameVolume, notCheckedReason) = EvaluateVolumeMatch(candidate, isBootVolumeScanned, scannedDrive);
-            var metadata = sameVolume ? raw.TryResolveMetadata(moduleId, context, candidate.AbsolutePath) : null;
+            WindowsRawVolumeReader.FileRecordMetadata? metadata = null;
+            if (sameVolume)
+            {
+                // Walk-first via ResolveRecord (§ WindowsRawVolumeReader) — the full $MFT index is only
+                // built if the walk itself needs it, never proactively just to check index health.
+                metadata = raw.TryResolveMetadata(moduleId, context, candidate.AbsolutePath, out var indexUnavailable);
+                if (indexUnavailable)
+                {
+                    // Finding 2 (unchanged intent): a broken $MFT index means presence of all three files
+                    // is UNKNOWN this run, not absent — discard any facts already built and disclose once.
+                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                        $"{Sub}: skipped — this volume's $MFT index is unavailable (see the raw-volume reader's " +
+                        "own disclosed reason above, e.g. a damaged table). Presence of all three files is " +
+                        "UNKNOWN this run, not absent — no fact is fabricated.");
+                    return Array.Empty<Fact>();
+                }
+            }
 
             var fields = new Dictionary<string, string?>
             {

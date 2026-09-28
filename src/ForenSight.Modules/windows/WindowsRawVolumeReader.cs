@@ -693,6 +693,16 @@ internal sealed class WindowsRawVolumeReader : IDisposable
         return record is null ? null : ToFileRecordMetadata(record);
     }
 
+    /// <summary>Same as <see cref="TryResolveMetadata(string,CollectionContext,string)"/> but surfaces
+    /// <c>indexUnavailable</c> — for a caller (e.g. <c>PageHibernationFilesCollector</c>) that must tell
+    /// "confirmed absent" apart from "the $MFT index could not be built" WITHOUT forcing that build
+    /// itself just to ask; ResolveRecord's own walk-first route answers that for free in the common case.</summary>
+    public FileRecordMetadata? TryResolveMetadata(string moduleId, CollectionContext context, string windowsAbsolutePath, out bool indexUnavailable)
+    {
+        var record = ResolveRecord(moduleId, context, windowsAbsolutePath, out indexUnavailable);
+        return record is null ? null : ToFileRecordMetadata(record);
+    }
+
     /// <summary>The record → metadata mapping <see cref="TryResolveMetadata"/> applies, split out so
     /// it is directly unit-testable against a synthetic <see cref="FileRecord"/> without a live volume
     /// (mirrors <c>MftTimelineCollector.ToFact</c>'s identical testability rationale).</summary>

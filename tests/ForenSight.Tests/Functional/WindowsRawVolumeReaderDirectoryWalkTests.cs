@@ -425,6 +425,37 @@ public sealed class WindowsRawVolumeReaderDirectoryWalkTests
         Assert.False(reader.DebugFullIndexBuilt, "a resident $INDEX_ROOT hit must not force the full $MFT index build");
     }
 
+    // Regression for the windows.artifacts critical-path bug: PageHibernationFilesCollector used to call
+    // EntryIndex() up front just to check the $MFT index's health, which — unlike every other targeted
+    // read in this class — always forces BuildIndexes regardless of whether the walk could have answered.
+    // TryResolveMetadata (what that collector actually resolves pagefile.sys/hiberfil.sys/swapfile.sys
+    // through) must walk first, same as every other ResolveRecord caller, and agree with the full-index
+    // route when both are asked.
+    [Fact]
+    public void TryResolveMetadata_ViaResidentIndexRoot_MatchesFullIndexRoute_WithoutBuildingFullIndex()
+    {
+        using var ms = new MemoryStream();
+        ms.Write(BuildIndexEntry("SOFTWARE", FileEntry, sequence: 1));
+        ms.Write(LastEntryMarker());
+        var indexRoot = BuildIndexRootAttribute(ms.ToArray());
+        var ctx = NewContext();
+
+        using var reader = BuildVolume(indexRoot, rootIndexAllocationAttribute: null, indxBlockRegion: null);
+        var metadata = reader.TryResolveMetadata("test", ctx, @"C:\SOFTWARE");
+
+        Assert.NotNull(metadata);
+        Assert.Equal(10, metadata!.Value.SizeBytes); // BuildVolume's fixed "0123456789" resident body
+        Assert.False(reader.DebugFullIndexBuilt,
+            "TryResolveMetadata must resolve via the walk, never force the full $MFT index build just to check its own health");
+
+        // A fresh reader over the identical bytes, forced through the full-index route, must agree.
+        using var indexReader = BuildVolume(indexRoot, rootIndexAllocationAttribute: null, indxBlockRegion: null);
+        var indexRecord = indexReader.DebugResolveViaFullIndexOnly("test", ctx, @"C:\SOFTWARE");
+        Assert.NotNull(indexRecord);
+        Assert.True(indexReader.DebugFullIndexBuilt);
+        Assert.Equal(metadata!.Value.SizeBytes, WindowsRawVolumeReader.ToFileRecordMetadata(indexRecord!).SizeBytes);
+    }
+
     [Fact]
     public void Walk_FindsFileViaIndexAllocationBlock_WhenIndexRootHasNoMatch()
     {
