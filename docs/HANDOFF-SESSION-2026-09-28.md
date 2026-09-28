@@ -44,4 +44,4 @@ Read `CLAUDE.md` first, then this file. Earlier context: `docs/HANDOFF-SESSION-2
 - The GNOME indexer updates atime on new files in `~/Documents` within a minute — use a hidden-folder file for atime tests.
 
 ## 5. The course
-`docs/course/` — 16 chapters + glossary (~134k words), written for the operator's self-study. `STYLE-GUIDE.md` holds the chapter template; the glossary is generated from each chapter's Terms table (re-run the script in the git history of this file's commit if chapters change).
+`docs/course/` — 16 chapters + glossary (~134k words), written for the operator's self-study. `STYLE-GUIDE.md` holds the chapter template; the glossary is generated from each chapter's Terms table (re-run `python3 tools/course/build-glossary.py` whenever chapters change).
