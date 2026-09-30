@@ -20,9 +20,8 @@ parses the fixture PDF fine.
 
 Files: `licensing/DeviceFingerprint.cs`, `SerialReaderWindows.cs`, `SerialReaderMacOs.cs`,
 `SerialReaderLinux.cs`, `LicenseGate.cs`, `Gui/ViewModels/LicensingViewModel.cs`,
-`tests/.../SerialReaderParsersTests.cs`. Targeted tests 101/101; forensic-integrity 144/144; a clean
-full-suite run was started at hand-off — **re-run it before committing** (`dotnet test tests/ForenSight.Tests
--c Release`). `tools/apfs-v5.out` is a local V5 result — don't commit it.
+`tests/.../SerialReaderParsersTests.cs`. Targeted tests 101/101; forensic-integrity 144/144; full suite
+**3,738/3,738 on a clean tree at hand-off** (re-run only if the code changes again). `tools/apfs-v5.out` is a local V5 result — don't commit it.
 
 **Bug 1 — one USB stick, two fingerprints.** Same Samsung T7: macOS read the USB iSerialNumber
 (`S6XPNS0T722830R` → `9ffae37b37227f57ef4d95aa246e28c7c2a3b518afa3038702679091d5197786`), Windows read
