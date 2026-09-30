@@ -37,53 +37,144 @@ public sealed class DeletedDisclosureSplitTests
             NtfsCollectionScope.For(NewContext(new FootprintLog()), null), new ServicingArtifactFilter.Tally());
 
     [Fact]
-    public void Two_unlocated_drops_sharing_a_parent_and_extension_become_one_summary_row()
+    public void Unlocated_drops_are_not_rows_and_the_footprint_names_and_reconciles_them()
     {
         var footprint = new FootprintLog();
         var (facts, dirs, scope, tally) = Rig(
             UnlocatedDropCandidate("cache1.dat", 999),
-            UnlocatedDropCandidate("cache2.dat", 999));
-
-        MftDeletedCollector.ResolvePaths("crossplatform.deletedfiles", NewContext(footprint), facts, 0,
-            dirs, scope, tally, filterServicing: false, userDeletionsOnly: true);
-
-        var summary = Assert.Single(facts, f => f.Fields.GetValueOrDefault("summary_type") == "unlocated_deletion_dropped");
-        Assert.Equal("2", summary.Fields["dropped_record_count"]);
-        Assert.Equal("999", summary.Fields["parent_record"]);
-        Assert.Equal(".dat", summary.Fields["extension_class"]);
-        Assert.Contains("cache1.dat", summary.Fields["file_names"]);
-        Assert.Contains("cache2.dat", summary.Fields["file_names"]);
-    }
-
-    [Fact]
-    public void Different_extension_classes_under_the_same_parent_stay_separate_rows()
-    {
-        var footprint = new FootprintLog();
-        var (facts, dirs, scope, tally) = Rig(
-            UnlocatedDropCandidate("a.dat", 999),
+            UnlocatedDropCandidate("cache2.dat", 999),
             UnlocatedDropCandidate("b.tmp", 999));
 
         MftDeletedCollector.ResolvePaths("crossplatform.deletedfiles", NewContext(footprint), facts, 0,
             dirs, scope, tally, filterServicing: false, userDeletionsOnly: true);
 
-        var summaries = facts.FindAll(f => f.Fields.GetValueOrDefault("summary_type") == "unlocated_deletion_dropped");
-        Assert.Equal(2, summaries.Count);
-        Assert.Contains(summaries, s => s.Fields["extension_class"] == ".dat");
-        Assert.Contains(summaries, s => s.Fields["extension_class"] == ".tmp");
+        Assert.Empty(facts);
+        var entry = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("3 unlocated deleted record(s) were dropped", StringComparison.Ordinal));
+        Assert.Contains(".dat=2", entry.Detail);
+        Assert.Contains(".tmp=1", entry.Detail);
+        Assert.Contains("(sums to 3)", entry.Detail);
+        Assert.Contains("cache1.dat; cache2.dat", entry.Detail);
+        Assert.Contains("3 of 3 listed", entry.Detail);
     }
 
     [Fact]
-    public void No_row_is_silently_gone_the_footprint_discloses_the_unlocated_summary()
+    public void Name_listing_is_capped_but_every_record_is_still_counted()
     {
         var footprint = new FootprintLog();
-        var (facts, dirs, scope, tally) = Rig(UnlocatedDropCandidate("a.dat", 999));
+        var (facts, dirs, scope, tally) = Rig(Enumerable.Range(0, 2005).Select(i => UnlocatedDropCandidate($"f{i}.dat", 999)).ToArray());
 
         MftDeletedCollector.ResolvePaths("crossplatform.deletedfiles", NewContext(footprint), facts, 0,
             dirs, scope, tally, filterServicing: false, userDeletionsOnly: true);
 
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("summary row", StringComparison.Ordinal));
-        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("extension class", StringComparison.Ordinal)
-            && e.Detail.Contains(".dat=1", StringComparison.Ordinal));
+        var entry = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("unlocated deleted record(s) were dropped", StringComparison.Ordinal));
+        Assert.Contains("2,005 unlocated", entry.Detail);
+        Assert.Contains("2,000 of 2,005 listed", entry.Detail);
+    }
+
+    [Fact]
+    public void Kept_orphans_get_a_placeholder_path_a_status_and_sort_by_lost_parent()
+    {
+        var kept = new Dictionary<string, string?> { ["file_name"] = "notes.docx", ["parent_record"] = "777", ["size_bytes"] = "10" };
+        var kept2 = new Dictionary<string, string?> { ["file_name"] = "a.docx", ["parent_record"] = "123", ["size_bytes"] = "10" };
+        var kept3 = new Dictionary<string, string?> { ["file_name"] = "b.docx", ["parent_record"] = "777", ["size_bytes"] = "10" };
+        var located = new Dictionary<string, string?> { ["file_name"] = "r.docx", ["parent_record"] = "40", ["size_bytes"] = "10" };
+        var facts = new[] { kept, located, kept2, kept3 }.Select(f =>
+            new Fact("crossplatform.deletedfiles", "NTFS $MFT (Deleted)", FactClassification.SystemContextMetric, f)).ToList();
+        var dirs = new Dictionary<long, (string, long?, ushort, ushort)> { [40] = ("Work", 5, 1, 1) };
+
+        MftDeletedCollector.ResolvePaths("crossplatform.deletedfiles", NewContext(new FootprintLog()), facts, 0, dirs,
+            NtfsCollectionScope.For(NewContext(new FootprintLog()), null), new ServicingArtifactFilter.Tally(),
+            filterServicing: false, userDeletionsOnly: true);
+
+        Assert.Equal(new[] { "Work\\r.docx", "Path unknown (parent record 123)\\a.docx",
+            "Path unknown (parent record 777)\\notes.docx", "Path unknown (parent record 777)\\b.docx" },
+            facts.Select(f => f.Fields["path"]).ToArray());
+        Assert.Equal("resolved", facts[0].Fields["path_status"]);
+        Assert.All(facts.Skip(1), f => Assert.Equal("parent unknown", f.Fields["path_status"]));
+        Assert.False(DeletedFileRecoveryModule.HasRecordedLocation(facts[1]));
+    }
+
+    [Theory]
+    [InlineData("chart.js.396de8d9.js.LICENSE_4bd2e1.txt", true)]
+    [InlineData("main.js.LICENSE.txt", true)]
+    [InlineData("LICENSE-skia.txt", true)]
+    [InlineData("nanosvg_LICENSE.txt", true)]
+    [InlineData("directui_license.txt", true)]
+    [InlineData("Third Party Notices.txt", true)]
+    [InlineData("ThirdPartyNotices_x.txt", true)]
+    [InlineData("LICENCE", true)]
+    [InlineData("NOTICE", true)]
+    [InlineData("COPYING", true)]
+    [InlineData("license.txt", true)]
+    [InlineData("my_notes.txt", false)]
+    [InlineData("licensing plan.docx", false)]
+    public void Licence_notice_names(string name, bool expected) =>
+        Assert.Equal(expected, MftDeletedCollector.IsLicenceNotice(name));
+
+    [Fact]
+    public void Licence_notices_are_dropped_when_unlocated_or_in_vendor_trees_but_kept_in_user_folders()
+    {
+        var footprint = new FootprintLog();
+        Fact F(string name, long parent) => new("crossplatform.deletedfiles", "NTFS $MFT (Deleted)", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?> { ["file_name"] = name, ["parent_record"] = parent.ToString(), ["size_bytes"] = "5" });
+        var dirs = new Dictionary<long, (string, long?, ushort, ushort)>
+        {
+            [10] = ("Users", 5, 1, 1), [11] = ("bob", 10, 1, 1), [12] = ("Documents", 11, 1, 1), [13] = ("AppData", 11, 1, 1),
+        };
+        var facts = new List<Fact> { F("LICENSE.txt", 999), F("LICENSE.txt", 12), F("LICENSE.txt", 13) };
+
+        MftDeletedCollector.ResolvePaths("crossplatform.deletedfiles", NewContext(footprint), facts, 0, dirs,
+            NtfsCollectionScope.For(NewContext(new FootprintLog()), null), new ServicingArtifactFilter.Tally(),
+            filterServicing: false, userDeletionsOnly: true);
+
+        var only = Assert.Single(facts);
+        Assert.Equal("Users\\bob\\Documents\\LICENSE.txt", only.Fields["path"]);
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("2 deleted third-party licence", StringComparison.Ordinal)
+            && e.Detail.Contains("1 unlocated", StringComparison.Ordinal));
+    }
+
+    private static readonly AllocationMap.FreeSpace Map = new(true, "t",
+        new (long, long)[] { (4096 * 100, 4096 * 50) }, 4096); // clusters 100..149 free
+
+    private static Dictionary<string, string?> Body(string? clusters, string? sha = null, string size = "8192", string resident = "false") => new()
+    {
+        ["size_bytes"] = size, ["resident_data"] = resident, ["content_clusters"] = clusters, ["sha256"] = sha, ["is_directory"] = "false",
+    };
+
+    [Theory]
+    [InlineData("LCN 100 x2", "abc", "8192", "false", "intact (hashed)", false)]
+    [InlineData("LCN 100 x2; LCN 400 x1", "abc", "8192", "false", "overwritten — clusters now allocated to another file", true)]
+    [InlineData("LCN 149 x2", "abc", "8192", "false", "overwritten — clusters now allocated to another file", true)]
+    [InlineData(null, "abc", "50", "true", "resident in the MFT record", false)]
+    [InlineData("LCN 100 x2", null, "0", "false", "empty (zero length)", false)]
+    [InlineData("LCN 100 x2; sparse x4", null, "8192", "false", "not recoverable (sparse)", false)]
+    [InlineData("LCN 100 x2", null, "99999999999", "false", "too large to hash (>64 MB)", false)]
+    public void Content_state(string? clusters, string? sha, string size, string resident, string expected, bool overwritten)
+    {
+        Assert.Equal(expected, MftDeletedCollector.ContentState(Body(clusters, sha, size, resident), Map, 4096, out var ow));
+        Assert.Equal(overwritten, ow);
+    }
+
+    [Fact]
+    public void Overwritten_record_loses_its_hash_and_the_footprint_says_so()
+    {
+        var footprint = new FootprintLog();
+        var f = new Fact("crossplatform.deletedfiles", "NTFS $MFT (Deleted)", FactClassification.SystemContextMetric,
+            new Dictionary<string, string?>
+            {
+                ["file_name"] = "x.docx", ["parent_record"] = "999", ["size_bytes"] = "8192", ["resident_data"] = "false",
+                ["content_clusters"] = "LCN 400 x2", ["sha256"] = "abc", ["md5"] = "def", ["hashed_bytes"] = "8192", ["hash_source"] = "read back",
+            });
+        var facts = new List<Fact> { f };
+
+        MftDeletedCollector.ResolvePaths("crossplatform.deletedfiles", NewContext(footprint), facts, 0,
+            new Dictionary<long, (string, long?, ushort, ushort)>(), NtfsCollectionScope.For(NewContext(new FootprintLog()), null),
+            new ServicingArtifactFilter.Tally(), filterServicing: false, userDeletionsOnly: true, Map, 4096);
+
+        var row = Assert.Single(facts).Fields;
+        Assert.StartsWith("overwritten", row["content_state"]);
+        Assert.False(row.ContainsKey("sha256") || row.ContainsKey("md5") || row.ContainsKey("hashed_bytes"));
+        Assert.Contains(footprint.Snapshot(), e => e.Detail.Contains("1 content hash(es) were REMOVED", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -192,6 +192,21 @@ internal static partial class AllocationMap
         return new FreeSpace(true, label, extents, bytesPerCluster);
     }
 
+    /// <summary>True when every byte of [start, start+length) lies inside ONE free extent; extents are merged, so a range spanning two is never wholly free.</summary>
+    internal static bool RangeIsFree(IReadOnlyList<(long Offset, long Length)> extents, long start, long length)
+    {
+        int lo = 0, hi = extents.Count - 1;
+        while (lo <= hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            var (offset, len) = extents[mid];
+            if (start < offset) hi = mid - 1;
+            else if (start >= offset + len) lo = mid + 1;
+            else return start + length <= offset + len;
+        }
+        return false;
+    }
+
     /// <summary>True if <paramref name="byteOffset"/> falls inside one of the (sorted, non-overlapping)
     /// free extents <see cref="FreeRunBuilder.Finish"/> produces. Binary search: an NTFS map can legitimately
     /// hold up to <c>MaxExtents</c> entries and this is called from a hot-enough path (once per sanity check,

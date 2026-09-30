@@ -395,8 +395,16 @@ internal static class MftDeletedCollector
         // chain needs the directory index the scan itself builds — but only records resolving INSIDE
         // the declared scope survive into the fact set.
         var scope = NtfsCollectionScope.For(context, RawVolume.DriveLetter(context.TargetPath) is { } d ? d + ":\\" : null);
+        // One $Bitmap read per volume, for the Content State overwrite test.
+        AllocationMap.FreeSpace? allocation = null;
+        if (geometry.TotalSectors > 0)
+        {
+            try { allocation = AllocationMap.Read(vol, geometry.TotalSectors * geometry.BytesPerSector + geometry.BytesPerSector); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            { allocation = AllocationMap.FreeSpace.Unrecognised($"{ex.GetType().Name} reading $Bitmap"); }
+        }
         ResolvePaths(moduleId, context, facts, firstFact, directories, scope, tally, filterServicing,
-            userDeletionsOnly: !context.IncludeSystemDeletionsOptIn);
+            userDeletionsOnly: !context.IncludeSystemDeletionsOptIn, allocation, bytesPerCluster);
 
         var disclosure = tally.Describe(Sub, facts.Count);
         if (disclosure is not null)
@@ -573,9 +581,15 @@ internal static class MftDeletedCollector
     internal static void ResolvePaths(string moduleId, CollectionContext context, List<Fact> facts,
         int firstFact, Dictionary<long, (string Name, long? Parent, ushort Sequence, ushort ParentSequence)> directories,
         NtfsCollectionScope scope,
-        ServicingArtifactFilter.Tally tally, bool filterServicing, bool userDeletionsOnly)
+        ServicingArtifactFilter.Tally tally, bool filterServicing, bool userDeletionsOnly,
+        AllocationMap.FreeSpace? allocation = null, long clusterBytes = 0)
     {
         var systemDeletions = 0;
+        var licenceNotices = 0;      // third-party licence text dropped as machinery (§1a)
+        var licenceUnlocated = 0;
+        var hashesSuppressed = 0;    // overwritten bodies whose digest described another file's bytes
+        var stateCounts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var namesStored = 0;         // names kept for the footprint listing, capped at DroppedNameListCap
         // D-DELETED-DISCLOSURE item 1: Hide and Drop-but-addressable were counted together as
         // "hiddenSystem" — both get the SAME stamp-as-noise treatment, but they are different
         // verdicts and the next sweep needs to see which one is eating a record.
@@ -612,6 +626,13 @@ internal static class MftDeletedCollector
             // the parent chain is resolved. An unlocated record has no path and is therefore kept.
             if (tally.ShouldSuppressAsset(fields.GetValueOrDefault("file_name"), path, filterServicing))
                 continue;
+            // Third-party licence text is machinery; one under a user's own folder is kept (saved on purpose).
+            if (IsLicenceNotice(fields.GetValueOrDefault("file_name")) && (path is null || IsVendorTreePath(path)))
+            {
+                licenceNotices++;
+                if (path is null) licenceUnlocated++;
+                continue;
+            }
             // The user-deleted-only posture (operator decision 2026-09-05): report what a PERSON
             // deleted, not what the OS deleted while maintaining itself. Off with
             // --include-system-deletions; the dropped count is disclosed below either way.
@@ -657,8 +678,10 @@ internal static class MftDeletedCollector
                         var key = (parent, ExtensionClass(fields.GetValueOrDefault("file_name")));
                         if (!unlocatedDrops.TryGetValue(key, out var group))
                             unlocatedDrops[key] = group = new UnlocatedDropGroup();
+                        var storeName = namesStored < DroppedNameListCap;
+                        if (storeName) namesStored++;
                         group.Add(fields.GetValueOrDefault("file_name"),
-                            fields.GetValueOrDefault("si_mft_changed_utc"));
+                            fields.GetValueOrDefault("si_mft_changed_utc"), storeName);
                     }
                     continue;
                 }
@@ -672,12 +695,27 @@ internal static class MftDeletedCollector
                 else
                     parentGone++;
             }
-            fields["path"] = path;
+            // Tier-one shape for an orphan (Autopsy $OrphanFiles, X-Ways "Path unknown"): name the lost parent.
+            fields["path"] = path ?? $"Path unknown ({(hasParent ? $"parent record {parent}" : "no parent record")})\\{fields.GetValueOrDefault("file_name")}";
+            fields["path_status"] = path is null ? "parent unknown" : "resolved";
+            var state = ContentState(fields, allocation, clusterBytes, out var overwritten);
+            fields["content_state"] = state;
+            if (state is not null) stateCounts[state] = stateCounts.GetValueOrDefault(state) + 1;
+            if (overwritten && fields.Remove("sha256"))
+            {
+                // The digest is of whoever owns those clusters now — it must not match a hashset against this name.
+                fields.Remove("md5"); fields.Remove("hashed_bytes"); fields.Remove("hash_source");
+                hashesSuppressed++;
+            }
             kept.Add(facts[i] with { Fields = fields });
         }
         PairRecycleBinRecords(kept);
-        foreach (var ((parentRecord, extClass), group) in unlocatedDrops)
-            kept.Add(BuildUnlocatedDropSummaryFact(moduleId, parentRecord, extClass, group));
+        // Orphans sort after resolved rows, grouped by lost parent record (stable, so record order holds within).
+        var ordered = kept.Where(f => f.Fields.GetValueOrDefault("path_status") != "parent unknown")
+            .Concat(kept.Where(f => f.Fields.GetValueOrDefault("path_status") == "parent unknown")
+                .OrderBy(f => long.TryParse(f.Fields.GetValueOrDefault("parent_record"), out var pr) ? pr : long.MaxValue))
+            .ToList();
+        kept = ordered;
 
         facts.RemoveRange(firstFact, facts.Count - firstFact);
         facts.AddRange(kept);
@@ -697,9 +735,8 @@ internal static class MftDeletedCollector
                 "scope, including one at the volume root such as \\Work or \\cases — the mode drops the " +
                 "five named vendor trees, it does not keep only a blessed list. Re-run with " +
                 "--include-system-deletions to report every deleted record regardless of who deleted it. " +
-                $"D-DELETED-DISCLOSURE item 3: the {unlocatedCount:N0} unlocated record(s) among these are NOT " +
-                $"silently gone — they survive as {unlocatedDrops.Count:N0} summary row(s) below, one per " +
-                "(parent record, extension class), each naming every file it stands for.");
+                $"The {unlocatedCount:N0} unlocated record(s) among these are NOT silently gone — they are " +
+                "counted and named in the dropped-record disclosure that follows, not emitted as rows.");
         }
 
         if (hideCount + dropAddressableCount > 0)
@@ -735,12 +772,39 @@ internal static class MftDeletedCollector
                 .GroupBy(kv => kv.Key.ExtClass)
                 .Select(g => (Ext: g.Key, Count: g.Sum(kv => kv.Value.Count)))
                 .OrderByDescending(x => x.Count);
+            var totalDropped = unlocatedDrops.Values.Sum(g => g.Count);
+            var listed = unlocatedDrops.Values.Sum(g => g.Names.Count);
+            var listing = string.Join(" | ", unlocatedDrops.OrderBy(kv => kv.Key.ParentRecord).ThenBy(kv => kv.Key.ExtClass)
+                .Where(kv => kv.Value.Names.Count > 0)
+                .Select(kv => $"[parent record {kv.Key.ParentRecord}, {kv.Key.ExtClass}, {kv.Value.Count:N0} record(s)] " +
+                    string.Join("; ", kv.Value.Names)));
             context.Footprint.Record(FootprintKind.Other, moduleId,
-                $"{Sub}: unlocated-and-dropped record(s), by extension class — " +
-                $"{string.Join(", ", byExtClass.Select(x => $"{x.Ext}={x.Count:N0}"))} — so the next sweep can " +
-                "measure what the name test eats. An unlocated record's extension is the ONLY signal it " +
-                "carries; this is exactly the breakdown the D-DELETED-DISCLOSURE finding asked for.");
+                $"{Sub}: {totalDropped:N0} unlocated deleted record(s) were dropped (parent directory gone, name " +
+                "not a user document/script/archive type) and are NOT rows. By extension class: " +
+                $"{string.Join(", ", byExtClass.Select(x => $"{x.Ext}={x.Count:N0}"))} " +
+                $"(sums to {byExtClass.Sum(x => x.Count):N0}). An unlocated record's extension is the only signal it " +
+                $"carries. File names they stood for, grouped by lost parent record — {listed:N0} of {totalDropped:N0} " +
+                $"listed (cap {DroppedNameListCap:N0} names in total; the rest are counted above but not named): {listing}");
         }
+
+        if (licenceNotices > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: {licenceNotices:N0} deleted third-party licence/notice file(s) were dropped as software " +
+                $"machinery ({licenceUnlocated:N0} unlocated, {licenceNotices - licenceUnlocated:N0} under AppData, " +
+                "Program Files or ProgramData). A licence file under a user's own Documents, Desktop or Downloads " +
+                "is kept — a person may have saved it on purpose.");
+
+        if (stateCounts.Count > 0)
+            context.Footprint.Record(FootprintKind.Other, moduleId,
+                $"{Sub}: Content State of the {kept.Count:N0} collected record(s) — " +
+                string.Join(", ", stateCounts.Select(kv => $"{kv.Key}={kv.Value:N0}")) + ". " +
+                (allocation is { Recognised: true }
+                    ? "Allocation read from the raw volume's $Bitmap (on a mounted volume it can lag clusters freed moments earlier). "
+                    : "The volume's $Bitmap could not be read, so no record could be tested for overwrite" +
+                      (allocation is null ? "" : $" ({allocation.Reason})") + ". ") +
+                $"{hashesSuppressed:N0} content hash(es) were REMOVED from overwritten records: the digest was of the " +
+                "bytes now occupying those clusters, another file's, and would have matched a hashset against the " +
+                "deleted name.");
 
         if (parentGone + ancestryBroken > 0)
             context.Footprint.Record(FootprintKind.Other, moduleId,
@@ -813,10 +877,10 @@ internal static class MftDeletedCollector
         public string? EarliestUtc { get; private set; }
         public string? LatestUtc { get; private set; }
 
-        public void Add(string? name, string? whenUtc)
+        public void Add(string? name, string? whenUtc, bool storeName)
         {
             Count++;
-            if (name is { Length: > 0 })
+            if (storeName && name is { Length: > 0 })
                 Names.Add(name);
             if (whenUtc is { Length: > 0 })
             {
@@ -837,28 +901,62 @@ internal static class MftDeletedCollector
         return dot < 0 ? "(no extension)" : fileName[dot..].ToLowerInvariant();
     }
 
-    /// <summary>D-DELETED-DISCLOSURE item 3 — the Linux R1 pattern (5f786b7): one consolidated row
-    /// replaces every unlocated record this group's name test dropped, naming every file so 100% of
-    /// the record survives the merge (CLAUDE.md §2c) at a fraction of the row count.</summary>
-    private static Fact BuildUnlocatedDropSummaryFact(
-        string moduleId, long parentRecord, string extClass, UnlocatedDropGroup group) =>
-        new(moduleId, Sub, FactClassification.SystemContextMetric,
-            new Dictionary<string, string?>
-            {
-                ["summary_type"] = "unlocated_deletion_dropped",
-                ["parent_record"] = parentRecord.ToString(),
-                ["extension_class"] = extClass,
-                ["dropped_record_count"] = group.Count.ToString(),
-                ["earliest_utc"] = group.EarliestUtc,
-                ["latest_utc"] = group.LatestUtc,
-                ["file_names"] = string.Join("; ", group.Names),
-                ["note"] = $"summarises {group.Count:N0} unlocated deleted record(s) sharing this parent " +
-                    "record number and extension class, none of which resolved to a full path (the parent " +
-                    "directory's own record is gone or its chain is broken) and whose name is not a user " +
-                    "document/script/archive type — the USER-DELETED-ONLY posture's default for that shape " +
-                    "is Drop. Every file name this group stands for is listed in file_names rather than " +
-                    "lost with the individual rows.",
-            });
+    private const int DroppedNameListCap = 2000;
+
+    /// <summary>Webpack/vendor licence text: machinery, not a person's document (CLAUDE.md §1a).</summary>
+    internal static bool IsLicenceNotice(string? fileName)
+    {
+        if (string.IsNullOrEmpty(fileName)) return false;
+        var n = fileName.ToLowerInvariant();
+        var txt = n.EndsWith(".txt", StringComparison.Ordinal);
+        return n is "license" or "notice" or "notice.txt" or "copying"
+            || n.StartsWith("licence", StringComparison.Ordinal)
+            || (txt && (n.Contains(".license") || n.StartsWith("license-", StringComparison.Ordinal)
+                || n.EndsWith("_license.txt", StringComparison.Ordinal) || n == "license.txt"
+                || n.StartsWith("third party notices", StringComparison.Ordinal)
+                || n.StartsWith("thirdpartynotices", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A located path under AppData, Program Files or ProgramData (volume-relative, backslash form).</summary>
+    private static bool IsVendorTreePath(string path)
+    {
+        var p = path.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        if (p.Length == 0) return false;
+        return p[0].Equals("Program Files", StringComparison.OrdinalIgnoreCase)
+            || p[0].Equals("Program Files (x86)", StringComparison.OrdinalIgnoreCase)
+            || p[0].Equals("ProgramData", StringComparison.OrdinalIgnoreCase)
+            || (p.Length > 2 && p[0].Equals("Users", StringComparison.OrdinalIgnoreCase)
+                && p[2].Equals("AppData", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ClusterRun =
+        new(@"LCN (\d+) x(\d+)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>Decoded fact (never a severity) on whether the deleted body can still be trusted. "Overwritten"
+    /// wins over "intact": a hash of clusters another file now owns describes that file, not this one.</summary>
+    internal static string? ContentState(IReadOnlyDictionary<string, string?> f, AllocationMap.FreeSpace? allocation,
+        long clusterBytes, out bool overwritten)
+    {
+        overwritten = false;
+        if (f.GetValueOrDefault("is_directory") == "true") return null;
+        long.TryParse(f.GetValueOrDefault("size_bytes"), out var size);
+        if (size == 0) return "empty (zero length)";
+        if (f.GetValueOrDefault("resident_data") == "true") return "resident in the MFT record";
+        var runs = f.GetValueOrDefault("content_clusters") ?? string.Empty;
+        if (allocation is { Recognised: true } && clusterBytes > 0)
+            foreach (System.Text.RegularExpressions.Match m in ClusterRun.Matches(runs))
+                if (long.TryParse(m.Groups[1].Value, out var lcn) && long.TryParse(m.Groups[2].Value, out var len)
+                    && !AllocationMap.RangeIsFree(allocation.Extents, lcn * clusterBytes, len * clusterBytes))
+                {
+                    overwritten = true;
+                    return "overwritten — clusters now allocated to another file";
+                }
+        if (runs.Contains("sparse", StringComparison.Ordinal)) return "not recoverable (sparse)";
+        if (!string.IsNullOrEmpty(f.GetValueOrDefault("sha256")))
+            return allocation is { Recognised: true } ? "intact (hashed)" : "hashed (allocation map unavailable)";
+        if (size > ContentHashCapBytes) return $"too large to hash (>{ContentHashCapBytes / (1024 * 1024)} MB)";
+        return "not hashed (clusters could not be read)";
+    }
 
     /// <summary>Entry number of the NTFS volume root directory.</summary>
     private const long RootDirectoryEntry = 5;

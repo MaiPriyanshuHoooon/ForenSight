@@ -52,6 +52,8 @@ const FIELD_LABELS = {
   resident_data: "Content In Record",
   resident_content_base64: "Recovered Content",
   content_clusters: "Content Location",
+  content_state: "Content State",
+  path_status: "Path Status",
   si_created_utc: "Created",
   si_modified_utc: "Modified",
   si_mft_changed_utc: "Record Changed",

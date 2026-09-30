@@ -56,6 +56,10 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
     /// <summary>One deleted record's claim on a stretch of the volume.</summary>
     private sealed record Extent(long StartByte, long LengthBytes, Fact Record);
 
+    // A "Path unknown (parent record N)" placeholder is a display string, never an original location.
+    private static string? RealPath(IReadOnlyDictionary<string, string?> f) =>
+        f.GetValueOrDefault("path_status") == "parent unknown" ? null : f.GetValueOrDefault("path");
+
     public Task<IReadOnlyList<Fact>> AnalyzeAsync(AnalysisContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -168,7 +172,7 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
                     ["carved_object"] = carve.Fields.GetValueOrDefault("relative_path"),
                     ["carve_offset"] = $"0x{offset:x}",
                     ["recovered_file_name"] = fields.GetValueOrDefault("file_name"),
-                    ["original_path"] = fields.GetValueOrDefault("path") ?? fields.GetValueOrDefault("original_path"),
+                    ["original_path"] = RealPath(fields) ?? fields.GetValueOrDefault("original_path"),
                     ["user_account"] = fields.GetValueOrDefault("user_account"),
                     ["deleted_utc"] = fields.GetValueOrDefault("deleted_utc") ?? fields.GetValueOrDefault("si_mft_changed_utc"),
                     ["carved_size_bytes"] = carveSize.ToString(CultureInfo.InvariantCulture),
@@ -261,7 +265,7 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
                     var rec = records[0];
                     fields[NoiseClassifier.NoiseClassField] = SystemNamedClass;
                     fields[NoiseClassifier.NoiseReasonField] =
-                        $"carved body is the deleted file '{rec.Fields.GetValueOrDefault("path") ?? name}', which is system noise ({rec.Fields.GetValueOrDefault(NoiseClassifier.NoiseReasonField)})";
+                        $"carved body is the deleted file '{RealPath(rec.Fields) ?? name}', which is system noise ({rec.Fields.GetValueOrDefault(NoiseClassifier.NoiseReasonField)})";
                     namedSystem++;
                 }
                 else
