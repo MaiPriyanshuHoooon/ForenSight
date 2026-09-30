@@ -81,13 +81,9 @@ Mac internal (must now report "encrypted surface" and emit ~0). Pass = every emi
 the operator sees real recovered content.
 
 **Also pending:**
-- **Licensing commit** — uncommitted fix (MSFT30 strip, audit's 4 fail-closed fixes, GUI async) is verified on
-  real Windows (T7 → `9ffae37b…`, internal → `c4eda39e…`, GUI responsive). Last gate: operator plugs T7 into
-  the laptop, runs `E:\ForenSight\win-x64-fixtest\Gui\ForenSight.Gui.exe`, imports
-  `win-x64-fixtest\license-dev-T7.forensight` → expect Valid. Then commit + push `main` (no tag), delete
-  `win-x64-fixtest` + the dev licence from the T7. Real licence backup:
-  `ForenSight\license.production-backup-2026-09-30.forensight` — import overwrites `license.forensight`;
-  restore it from the backup after the test.
+- **Licensing — DONE, committed `5af3b88`** (T7 import verified Valid on Windows 2026-09-30; dates now show
+  local time + offset only). T7 cleanup left to the operator: restore `ForenSight\license.forensight` from
+  `license.production-backup-2026-09-30.forensight`, then delete `win-x64-fixtest\` and the dev licence.
 - **Linux licence on real USB**: pass the T7 through to the VM (Fusion → USB), run `license request` from a
   linux-arm64 build on the T7 → expect `9ffae37b…`.
 - Leftovers on the laptop (operator said keep): `C:\ForenSight-verify\` (bin, dev licence, carve-out).
