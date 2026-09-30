@@ -116,8 +116,8 @@ public sealed class CarvingModule : ICollectorModule
             $"Carving: streaming {(length > 0 ? $"{length:N0} bytes (length via {lengthSource})" : $"the full surface (size {lengthSource})")} " +
             $"of '{opened}'{(opened == context.TargetPath ? "" : $" (resolved from --target '{context.TargetPath}')")}" +
             (elevatedRaw ? "; raw device read (elevated) — read-only, no atime mutation" : "") +
-            ". Sliding-window scan with header-length overlap and targeted forward footer search, so objects " +
-            "spanning window boundaries are carved whole. " +
+            ". Sliding-window scan; every candidate is accepted only after a full structural decode, so objects " +
+            "spanning window boundaries are validated whole. " +
             (scanExtents is not null
                 ? $"SCOPE: free space ONLY (--carve-unallocated) — allocation map read as {freeSpace!.Reason}, " +
                   $"{scanExtents.Count:N0} free extent(s) totalling {freeSpace.TotalBytes:N0} bytes " +
@@ -163,34 +163,24 @@ public sealed class CarvingModule : ICollectorModule
                 ? $"scanning 0x{offset:x} — {100.0 * offset / length:F1}% of the surface, {carvedSoFar:N0} object(s) carved"
                 : $"scanning 0x{offset:x} — {carvedSoFar:N0} object(s) carved");
 
+        // Probe only at cluster starts inside free extents; with no map (or a whole-disk sweep) 512-byte sectors.
+        var stats = new SignatureCarver.CarveStats();
+        long strideBytes = scanExtents is not null && freeSpace.ClusterBytes > 0 ? freeSpace.ClusterBytes : SignatureCarver.SectorBytes;
         var hits = scanExtents is not null
             ? SignatureCarver.Carve(stream, scanExtents, SignatureCarver.DefaultSignatures(), MaxFiles, MaxTotalBytes,
-                                    reassembly: reassembly, onScanned: OnScanned, ct: cancellationToken)
+                                    reassembly: reassembly, onScanned: OnScanned, ct: cancellationToken,
+                                    strideBytes: strideBytes, stats: stats)
             : SignatureCarver.Carve(stream, length, SignatureCarver.DefaultSignatures(), MaxFiles, MaxTotalBytes,
-                                    reassembly: reassembly, onScanned: OnScanned, ct: cancellationToken);
+                                    reassembly: reassembly, onScanned: OnScanned, ct: cancellationToken,
+                                    strideBytes: strideBytes, stats: stats);
 
         int reassembled = 0;
-        // L5-R2 (measured 2026-09-13: 65 of 1,354 carves, 3.66 GB): a format with no structural
-        // validator whose determined length lands EXACTLY on that format's size cap is the carver
-        // saying "found a header, never found a footer, gave up at the wall" — not a recovered file.
-        // Dropped BEFORE any byte is written, so the output folder never grows for it (L-FINDING-2:
-        // a prior run filled a VM's 1.7 GB /tmp and lost its footprint log doing exactly this write).
-        long uncappedDropped = 0, uncappedDroppedBytes = 0;
-        var uncappedDroppedByFormat = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var hit in hits)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (IsUnvalidatedAtCap(hit))
-            {
-                uncappedDropped++;
-                uncappedDroppedBytes += hit.Length;
-                uncappedDroppedByFormat[hit.Signature.Name] = uncappedDroppedByFormat.GetValueOrDefault(hit.Signature.Name) + 1;
-                continue; // not written, not hashed, not reported — see the footprint disclosure below
-            }
-
             var fileName = $"{hit.Offset:x}_{hit.Signature.Name.Replace(' ', '_').Replace('/', '-')}" +
-                           (hit.IsReassembled ? "_reassembled" : "") + $".{hit.Signature.Extension}";
+                           (hit.IsReassembled ? "_reassembled" : "") + $".{hit.Verdict.Extension ?? hit.Signature.Extension}";
             var outPath = Path.Combine(carvedDir, fileName);
             var fragments = hit.Fragments ?? new[] { (hit.Offset, (long)hit.Length) };
             var (sha, md5, written) = await ExtractAsync(stream, fragments, outPath, cancellationToken);
@@ -218,12 +208,12 @@ public sealed class CarvingModule : ICollectorModule
                 new Dictionary<string, string?>
                 {
                     ["format"] = hit.Signature.Name,
-                    ["extension"] = hit.Signature.Extension,
+                    ["extension"] = hit.Verdict.Extension ?? hit.Signature.Extension,
                     ["offset"] = "0x" + hit.Offset.ToString("x"),
                     ["size_bytes"] = written.ToString(),
                     ["sha256"] = sha,
                     ["md5"] = md5,
-                    ["validated"] = hit.Signature.IsValidated ? "true" : "false",
+                    ["validated"] = "true",
                     ["relative_path"] = Path.GetRelativePath(context.OutputDirectory, outPath),
                     // A reassembled body is NOT the same class of evidence as a contiguous one, and the
                     // report must never let the two blur together. Both fields are always present so
@@ -246,15 +236,14 @@ public sealed class CarvingModule : ICollectorModule
             context.PublishFacts(new[] { carvedFact });
         }
 
-        var uncappedBreakdown = string.Join("; ", uncappedDroppedByFormat.OrderByDescending(e => e.Value).Select(e => $"{e.Key}={e.Value}"));
+        foreach (var (fmt, fc) in stats.Formats.OrderByDescending(e => e.Value.Found))
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"{Sub}: {fmt}: {fc.Found:N0} cluster-aligned header(s) found → {fc.Validated:N0} passed full structural validation" +
+                (fc.Dropped > 0 ? "; rejected: " + string.Join(", ", fc.Drops.OrderByDescending(d => d.Value).Select(d => $"{d.Value:N0} {DropLabel(d.Key)}")) : "") + ".");
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"{Sub}: {uncappedDropped:N0} unvalidated carve(s) totalling {uncappedDroppedBytes:N0} byte(s) were " +
-            "DROPPED before a single byte was written to '--output/carved/' and are NOT in facts.json. Test: the " +
-            "format carries no structural validator (validated=false) AND the carve's determined length is " +
-            "EXACTLY that format's size cap — a header was found, no footer ever was, and the carve ran to the " +
-            "wall rather than recovering a real, bounded object. An unvalidated carve that stops SHORT of its " +
-            "cap is KEPT (a truncated real file is still evidence); only one that hit the cap exactly is dropped." +
-            (uncappedDropped > 0 ? $" Breakdown: {uncappedBreakdown}." : ""));
+            $"{Sub}: headers are probed ONLY at {strideBytes:N0}-byte steps ({(strideBytes == SignatureCarver.SectorBytes ? "sector" : "cluster")} starts); an object that does not " +
+            "start on such a boundary is never probed (X-Ways / PhotoRec / Garfinkel practice — unaligned hits are overwhelmingly false). " +
+            "Formats NOT carved (no sound structural validator): " + string.Join("; ", SignatureCarver.DroppedFormats) + ".");
 
         // W-CARVE-BUDGET (measured on W11, 2026-09-21): this used to be the ONLY early-stop signal, and it
         // is computed from POST-DROP numbers — so when 85 discarded candidates spent the byte budget and
@@ -275,8 +264,7 @@ public sealed class CarvingModule : ICollectorModule
                   "Every reassembly was confirmed by the format's own CRC-32 before being emitted; candidates " +
                   "that only looked plausible were discarded, never written."
                 : ". No object required reassembly.") +
-            " Formats carrying no checksum able to CONFIRM a join (JPEG, GIF, PDF, ZIP, TIFF, SQLite, WAV and " +
-            "the archive families) are NEVER stitched — for those a fragmented file still recovers only its " +
+            " Formats carrying no checksum able to CONFIRM a join (everything except PNG) are NEVER stitched — for those a fragmented file still recovers only its " +
             "first fragment, which is a deliberate refusal to fabricate, not a gap in coverage." +
             $" SURFACE SWEPT: {coverage}." +
             (cappedOut ? $" RUN STOPPED AT A CAP ({MaxFiles:N0} objects / {MaxTotalBytes:N0} bytes)." : "") +
@@ -376,13 +364,15 @@ public sealed class CarvingModule : ICollectorModule
         }
     }
 
-    /// <summary>L5-R2: the exact "header found, footer never found, ran to the wall" test — a format
-    /// with no structural validator whose determined length lands exactly on that format's size cap.
-    /// Pure and unit-tested; production calls this same function, so a test against it fails if the
-    /// real drop rule ever regresses. Deliberately NOT true for a validated format run to its cap (a
-    /// validator/footer confirmed the length independently) nor for an unvalidated carve that stopped
-    /// SHORT of the cap (a truncated real file, still evidence).</summary>
-    internal static bool IsUnvalidatedAtCap(SignatureCarver.CarveHit hit) => hit.IsUnvalidatedAtCap;
+    private static string DropLabel(FormatStructure.DropReason r) => r switch
+    {
+        FormatStructure.DropReason.NotThisFormat => "not this format",
+        FormatStructure.DropReason.Truncated => "truncated",
+        FormatStructure.DropReason.Corrupt => "corrupt",
+        FormatStructure.DropReason.BombCap => "decompression-bomb cap",
+        FormatStructure.DropReason.Unsupported => "unsupported variant",
+        _ => "other",
+    };
 
     // internal: the carve-1 tripwire test asserts a real host's own volume root resolves to a device.
     internal static bool IsRawDevicePath(string p) =>

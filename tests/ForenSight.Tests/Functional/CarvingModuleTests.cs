@@ -60,7 +60,7 @@ public sealed class CarvingModuleTests
         using var output = new TempDirectory();
         var targetFile = Path.Combine(target.Path, "evidence.img");
         var jpeg = MakeJpeg();
-        var content = Concat(Noise(32), jpeg, Noise(32));
+        var content = Concat(Noise(512), jpeg, Noise(32));
         await File.WriteAllBytesAsync(targetFile, content);
 
         await Task.Delay(1100); // let filesystem timestamp granularity settle before the "before" snapshot
@@ -226,66 +226,25 @@ public sealed class CarvingModuleTests
         Assert.DoesNotContain("refuses raw reads EVEN AS ROOT", detail);
     }
 
-    // ---- L5-R2: an unvalidated carve that ran to its format's size cap is dropped, never written ---
+    // ---- magic-only headers are never carved (chunk 1: no length guessing) -----------------------------
 
+    /// <summary>A bare GZIP header with nothing valid behind it must never be written or reported — the old
+    /// "kept when short of its cap" behaviour was a length guess, and it is gone.</summary>
     [Fact]
-    public void IsUnvalidatedAtCap_is_true_only_for_an_unvalidated_hit_whose_length_equals_the_cap()
-    {
-        var noValidator = new SignatureCarver.CarveSignature("Test", "bin", new byte[] { 0xAB }, null, MaxBytes: 100);
-        var withValidator = noValidator with { Validator = (_, _) => true };
-
-        Assert.True(CarvingModule.IsUnvalidatedAtCap(new SignatureCarver.CarveHit(noValidator, 0, 100)));
-        Assert.False(CarvingModule.IsUnvalidatedAtCap(new SignatureCarver.CarveHit(noValidator, 0, 99))); // short of the cap — a truncated real file
-        Assert.False(CarvingModule.IsUnvalidatedAtCap(new SignatureCarver.CarveHit(withValidator, 0, 100))); // validated — the length was confirmed, not guessed
-    }
-
-    /// <summary>End to end via the real module: a bare GZIP header (no footer, no validator — the exact
-    /// measured shape) with nothing but zero bytes after it out to EXACTLY the format's real 50,000,000-byte
-    /// cap must never be written to '--output/carved/' and must never appear in facts.json. The sparse file
-    /// costs no real disk (matches the existing >2GiB test's technique) despite the 50MB nominal size.</summary>
-    [Fact]
-    public async Task Unvalidated_carve_that_hits_its_format_cap_is_dropped_before_a_byte_is_written()
+    public async Task A_magic_only_header_is_never_written_or_reported_and_is_disclosed_as_a_rejection()
     {
         using var target = new TempDirectory();
         using var output = new TempDirectory();
         var targetFile = Path.Combine(target.Path, "evidence.img");
-        const long gzipCap = 50_000_000; // SignatureCarver's real "GZIP archive" MaxBytes
-
-        await using (var fs = new FileStream(targetFile, FileMode.Create, FileAccess.Write))
-        {
-            fs.Write(new byte[] { 0x1F, 0x8B, 0x08 }); // GZIP magic, no footer/LengthFromHeader/validator
-            fs.SetLength(gzipCap); // sparse — the rest reads as zero, never a candidate first byte
-        }
+        await File.WriteAllBytesAsync(targetFile, Concat(new byte[] { 0x1F, 0x8B, 0x08 }, Noise(1000)));
 
         var ctx = NewContext(targetFile, output.Path, labMode: true, carveOptIn: true);
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
 
-        Assert.Empty(facts); // not reported
-        Assert.False(Directory.Exists(Path.Combine(output.Path, "carved"))
-            && Directory.EnumerateFileSystemEntries(Path.Combine(output.Path, "carved")).Any()); // not written
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.StartsWith("Carved File:")
-            && e.Detail.Contains("1 unvalidated carve") && e.Detail.Contains(gzipCap.ToString("N0")));
-    }
-
-    /// <summary>The other half of the rule: an unvalidated carve that stops SHORT of its format's cap
-    /// (the surface simply ended, or a genuinely short object) is a truncated real file and is KEPT.</summary>
-    [Fact]
-    public async Task Unvalidated_carve_short_of_its_format_cap_is_kept()
-    {
-        using var target = new TempDirectory();
-        using var output = new TempDirectory();
-        var targetFile = Path.Combine(target.Path, "evidence.img");
-        var content = Concat(new byte[] { 0x1F, 0x8B, 0x08 }, Noise(1000)); // far under the 50,000,000-byte cap
-        await File.WriteAllBytesAsync(targetFile, content);
-
-        var ctx = NewContext(targetFile, output.Path, labMode: true, carveOptIn: true);
-        var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
-
-        var fact = Assert.Single(facts);
-        Assert.Equal("GZIP archive", fact.Fields["format"]);
-        Assert.Equal("false", fact.Fields["validated"]);
-        Assert.True(Directory.Exists(Path.Combine(output.Path, "carved")));
-        Assert.Single(Directory.GetFiles(Path.Combine(output.Path, "carved")));
+        Assert.Empty(facts);
+        Assert.Empty(Directory.GetFiles(Path.Combine(output.Path, "carved")));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("GZIP archive: 1 cluster-aligned header(s) found → 0 passed"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Formats NOT carved") && e.Detail.Contains("TIFF") && e.Detail.Contains("RAR"));
     }
 
     // ---- fail-open (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §1.6): an unreadable allocation map must ----
@@ -303,7 +262,7 @@ public sealed class CarvingModuleTests
         // anywhere, so AllocationMap.Read must return Unrecognised. If free-space-only silently narrowed
         // the scan to "nothing" (or to a wrong/empty guess) instead of falling open, this object — sitting
         // in what would, on a real disk, be ordinary allocated space — would never be found.
-        var jpeg = CarveFixtures.Jpeg(200);
+        var jpeg = CarveFixtures.Jpeg(48);
         var content = Concat(Noise(64 * 1024), jpeg, Noise(4096));
         await File.WriteAllBytesAsync(targetFile, content);
 
@@ -454,7 +413,7 @@ public sealed class CarvingModuleTests
             fs.Seek(reservedSectors * sectorBytes, SeekOrigin.Begin);
             fs.Write(fat);
 
-            jpeg = CarveFixtures.Jpeg(200);
+            jpeg = CarveFixtures.Jpeg(48);
             long dataStart = (reservedSectors + fatSectors) * sectorBytes;
             long plantOffset = dataStart + (long)plantCluster * sectorBytes; // default: inside the free run, clear of its edges
             fs.Seek(plantOffset, SeekOrigin.Begin);
@@ -478,7 +437,7 @@ public sealed class CarvingModuleTests
     };
 
     // Structurally REAL, because the carver walks the format's own markers now — see CarveFixtures.
-    private static byte[] MakeJpeg() => CarveFixtures.Jpeg(200);
+    private static byte[] MakeJpeg() => CarveFixtures.Jpeg(48);
     private static byte[] Noise(int n) => CarveFixtures.Noise(n);
     private static byte[] Concat(params byte[][] parts) => CarveFixtures.Concat(parts);
 }

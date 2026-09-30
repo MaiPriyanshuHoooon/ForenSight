@@ -72,8 +72,8 @@ public sealed class ApfsHdiutilFixtureTests
         if (!OperatingSystem.IsMacOS()) return;
 
         await using var fixture = await ApfsFixture.CreateAsync(sizeMb: 96);
-        var jpeg = CarveFixtures.Jpeg(4096);
-        var png = CarveFixtures.Png(4096);
+        var jpeg = CarveFixtures.Jpeg(96);
+        var png = CarveFixtures.Png(64);
         var jpegPath = await fixture.WriteFileAsync("photo.jpg", jpeg);
         var pngPath = await fixture.WriteFileAsync("image.png", png);
         File.Delete(jpegPath);
@@ -102,7 +102,7 @@ public sealed class ApfsHdiutilFixtureTests
         if (!OperatingSystem.IsMacOS()) return;
 
         await using var fixture = await ApfsFixture.CreateAsync(sizeMb: 64);
-        var jpeg = CarveFixtures.Jpeg(64 * 1024);
+        var jpeg = CarveFixtures.Jpeg(160);
         await fixture.WriteFileAsync("live.jpg", jpeg); // NOT deleted — this data is still allocated
         await fixture.SyncAsync();
         long notAllocated = await fixture.ContainerNotAllocatedBytesAsync();

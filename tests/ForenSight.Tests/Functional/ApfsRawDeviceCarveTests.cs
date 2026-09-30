@@ -43,8 +43,8 @@ public sealed class ApfsRawDeviceCarveTests
 
             // Phase 1: mounted, to plant and delete real files through the OS exactly as a suspect would.
             await RunAsync("/usr/bin/hdiutil", "attach", "-nobrowse", "-mountpoint", mountPoint, dmgPath);
-            var jpeg = CarveFixtures.Jpeg(entropyBytes: 60_000);   // a length NOT a clean multiple of 4096 —
-            var png = CarveFixtures.Png(idatBytes: 60_000);        // exactly the class of size the bug missed
+            var jpeg = CarveFixtures.Jpeg(160);   // a length NOT a clean multiple of 4096 —
+            var png = CarveFixtures.Png(120);     // exactly the class of size the bug missed
             var jpegPath = Path.Combine(mountPoint, "photo.jpg");
             var pngPath = Path.Combine(mountPoint, "image.png");
             await File.WriteAllBytesAsync(jpegPath, jpeg);

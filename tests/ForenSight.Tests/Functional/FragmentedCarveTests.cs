@@ -37,7 +37,7 @@ public sealed class FragmentedCarveTests
     [Fact]
     public void Reassembles_a_split_png_and_the_bytes_are_identical_to_the_original()
     {
-        var png = CarveFixtures.Png(4000);
+        var png = CarveFixtures.Png(48);
         var surface = Fragment(png, firstLength: 1024, gapBytes: 2048, leadIn: 512);
 
         var hit = Assert.Single(SignatureCarver.Carve(
@@ -57,8 +57,8 @@ public sealed class FragmentedCarveTests
     [Fact]
     public void A_contiguous_png_is_never_reported_as_reassembled()
     {
-        var png = CarveFixtures.Png(2000);
-        var surface = CarveFixtures.Concat(CarveFixtures.Noise(256), png, CarveFixtures.Noise(256));
+        var png = CarveFixtures.Png(40);
+        var surface = CarveFixtures.Concat(CarveFixtures.Noise(512), png, CarveFixtures.Noise(256));
 
         var hit = Assert.Single(SignatureCarver.Carve(
             surface, SignatureCarver.DefaultSignatures(), 100, long.MaxValue, reassembly: Opts));
@@ -74,15 +74,16 @@ public sealed class FragmentedCarveTests
         // Fragment 2 can be far downstream — 22 MB away on the real FAT32 host image — and the space
         // between the fragments is ordinary unallocated data that may hold other deleted files. Jumping
         // to the end of fragment 2 skipped all of it silently: no error, no warning, just fewer results.
-        var png = CarveFixtures.Png(4000);
-        var buried = CarveFixtures.Jpeg(300);
+        var png = CarveFixtures.Png(48);
+        var buried = CarveFixtures.Jpeg(24);
 
         var surface = CarveFixtures.Concat(
             CarveFixtures.Noise(512),
             png[..1024],                    // fragment 1
-            CarveFixtures.Noise(400),
+            CarveFixtures.Noise(512),
             buried,                         // a whole separate file, living in the gap
-            CarveFixtures.Noise(400),
+            CarveFixtures.PadTo(buried.Length, 512),
+            CarveFixtures.Noise(512),
             png[1024..],                    // fragment 2
             CarveFixtures.Noise(600));
 
@@ -102,7 +103,7 @@ public sealed class FragmentedCarveTests
         // Everything is in place for a reassembly — header, a plausible split, and a real IEND at the end
         // — except that one byte of the payload is wrong. The CRC-32 is the only thing that can notice.
         // If this test ever fails, the carver is fabricating evidence.
-        var png = CarveFixtures.Png(4000);
+        var png = CarveFixtures.Png(48);
         var surface = Fragment(png, firstLength: 1024, gapBytes: 2048, leadIn: 512);
 
         int secondFragmentStart = 512 + 1024 + 2048;
@@ -117,7 +118,7 @@ public sealed class FragmentedCarveTests
     {
         // JPEG carries no checksum over its payload, so a reassembly could only ever be a guess that
         // happens to parse. The engine must decline rather than produce a plausible-looking image.
-        var jpeg = CarveFixtures.Jpeg(4000);
+        var jpeg = CarveFixtures.Jpeg(96);
         var surface = Fragment(jpeg, firstLength: 1024, gapBytes: 2048, leadIn: 512);
 
         var hits = SignatureCarver.Carve(
@@ -132,7 +133,7 @@ public sealed class FragmentedCarveTests
     public void Reassembly_is_not_attempted_at_all_unless_the_caller_supplies_options()
     {
         // Reassembly is a deliberate, bounded extra pass — never something a plain carve wanders into.
-        var png = CarveFixtures.Png(4000);
+        var png = CarveFixtures.Png(48);
         var surface = Fragment(png, firstLength: 1024, gapBytes: 2048, leadIn: 512);
 
         Assert.Empty(SignatureCarver.Carve(
@@ -147,8 +148,8 @@ public sealed class FragmentedCarveTests
         var parts = new List<byte[]>();
         for (int i = 0; i < 40; i++)
         {
-            parts.Add(CarveFixtures.Png(200)[..60]); // header + a truncated chunk chain, never completed
-            parts.Add(CarveFixtures.Noise(400));
+            parts.Add(CarveFixtures.Png(16)[..60]); // header + a truncated chunk chain, never completed
+            parts.Add(CarveFixtures.Noise(452));
         }
         var surface = CarveFixtures.Concat(parts.ToArray());
 
@@ -172,7 +173,7 @@ public sealed class FragmentedCarveTests
         // is what makes the reassembly search one-dimensional. Regression: this used to be reported on
         // only ONE of the two truncation branches, so whichever check happened to trip first decided
         // whether reassembly was possible at all.
-        var png = CarveFixtures.Png(4000);
+        var png = CarveFixtures.Png(48);
         var surface = Fragment(png, firstLength: 1024, gapBytes: 2048, leadIn: 512);
 
         var v = FormatStructure.PngSkeleton(new MemoryStream(surface), 512, surface.Length - 512);
@@ -181,37 +182,44 @@ public sealed class FragmentedCarveTests
     }
 
     [Fact]
-    public void Png_crc_check_accepts_the_real_file_and_rejects_a_one_byte_change()
+    public void Png_confirmation_accepts_the_real_file_and_rejects_a_one_byte_change()
     {
-        var png = CarveFixtures.Png(1000);
-        Assert.True(FormatStructure.VerifyPngCrcs(png));
+        var png = CarveFixtures.Png(32);
+        Assert.True(FormatStructure.ConfirmPng(png));
 
         var tampered = (byte[])png.Clone();
         tampered[^20] ^= 0x01;
-        Assert.False(FormatStructure.VerifyPngCrcs(tampered));
+        Assert.False(FormatStructure.ConfirmPng(tampered));
     }
 
     [Fact]
-    public void Jpeg_skeleton_completes_at_EOI_even_when_the_file_ends_exactly_at_the_range_edge()
+    public void A_reassembly_whose_crcs_pass_but_whose_deflate_fails_is_rejected()
     {
-        // REGRESSION: the marker loop required four readable bytes, but EOI is two — so a JPEG ending
-        // flush with the end of its extent was reported truncated and dropped.
-        var jpeg = CarveFixtures.Jpeg(300);
-        var v = FormatStructure.JpegSkeleton(new MemoryStream(jpeg), 0, jpeg.Length);
+        // Every chunk CRC is correct, so a CRC-only check would accept the join; the inflate check must not.
+        var png = CarveFixtures.PngWithBadDeflate(w: 8, h: 8, idatBytes: 3000);
+        var surface = Fragment(png, firstLength: 1024, gapBytes: 2048, leadIn: 512);
+
+        Assert.Empty(SignatureCarver.Carve(
+            surface, SignatureCarver.DefaultSignatures(), 100, long.MaxValue, reassembly: Opts));
+    }
+
+    [Fact]
+    public void Jpeg_validator_completes_at_EOI_even_when_the_file_ends_exactly_at_the_range_edge()
+    {
+        var jpeg = CarveFixtures.Jpeg(32);
+        var v = FormatStructure.Jpeg(new MemoryStream(jpeg), 0, jpeg.Length);
 
         Assert.True(v.Complete, v.Note);
         Assert.Equal(jpeg.Length, v.TotalBytes);
     }
 
     [Fact]
-    public async Task Jpeg_skeleton_terminates_on_a_truncated_scan_instead_of_looping_forever()
+    public async Task Jpeg_validator_terminates_on_a_truncated_scan_instead_of_looping_forever()
     {
-        // REGRESSION: with exactly one byte left the entropy scan advanced by `n - 1` == 0 and span, so a
-        // truncated JPEG hung the whole carve — a denial of service reachable from any seized image.
-        var jpeg = CarveFixtures.Jpeg(400);
-        var truncated = jpeg[..100];
+        var jpeg = CarveFixtures.Jpeg(48);
+        var truncated = jpeg[..(jpeg.Length / 2)];
 
-        var walk = Task.Run(() => FormatStructure.JpegSkeleton(new MemoryStream(truncated), 0, truncated.Length));
+        var walk = Task.Run(() => FormatStructure.Jpeg(new MemoryStream(truncated), 0, truncated.Length));
         var finished = await Task.WhenAny(walk, Task.Delay(TimeSpan.FromSeconds(5)));
 
         Assert.Same(walk, finished); // a timeout here means the parser is spinning on hostile input

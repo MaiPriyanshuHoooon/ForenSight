@@ -147,6 +147,9 @@
          entry points (this ContentExtraction path AND the JumpList path) are now time-bounded rather
          than relying on the unfixed library alone. -->
     <PackageReference Include="OpenMcdf" Version="2.3.0" />
+    <!-- SharpZipLib (MIT): the carver's GZIP validator needs a raw-deflate Inflater that reports exactly how much input it consumed
+         (.NET DeflateStream cannot). Already shipped transitively through NPOI; pinned explicitly so it cannot silently vanish. -->
+    <PackageReference Include="SharpZipLib" Version="1.4.2" />
   </ItemGroup>
 
   <!-- Gateway #15 (docs/gateways/filesystem-system-artifacts.md §6.3, LOCKED): "reuse vetted external
