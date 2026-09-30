@@ -53,7 +53,7 @@ internal static class SignatureCarver
         int MaxBytes,
         Func<Stream, long, long, FormatStructure.Verdict> Structure,
         byte[]? Footer = null,
-        Func<ReadOnlyMemory<byte>, bool>? ConfirmAssembled = null)
+        Func<ReadOnlyMemory<byte>, FormatStructure.Verdict>? ConfirmAssembled = null)
     {
         /// <summary>True when this format carries a check strong enough to CONFIRM a reassembly.</summary>
         public bool CanConfirmReassembly => ConfirmAssembled is not null && Footer is not null;
@@ -100,7 +100,7 @@ internal static class SignatureCarver
     {
         new("JPEG image", "jpg", new byte[] { 0xFF, 0xD8, 0xFF }, 30_000_000, FormatStructure.Jpeg),
         new("PNG image", "png", new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }, 50_000_000, FormatStructure.PngFull,
-            Footer: new byte[] { 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82 }, ConfirmAssembled: FormatStructure.ConfirmPng),
+            Footer: new byte[] { 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82 }, ConfirmAssembled: FormatStructure.ConfirmPngVerdict),
         new("GIF image", "gif", System.Text.Encoding.ASCII.GetBytes("GIF89a"), 10_000_000, FormatStructure.Gif),
         new("GIF image", "gif", System.Text.Encoding.ASCII.GetBytes("GIF87a"), 10_000_000, FormatStructure.Gif),
         new("Bitmap image", "bmp", System.Text.Encoding.ASCII.GetBytes("BM"), 20_000_000, FormatStructure.Bmp),
@@ -244,11 +244,8 @@ internal static class SignatureCarver
                     {
                         var stitched = TryReassemble(source, pos, verdict, length, sig, reassembly, ref attempts);
                         if (stitched is null) { Drop(fc, verdict.Reason); continue; }
-                        using var spliced = new SplicedStream(source, stitched.ToArray());
-                        var rv = sig.Structure(spliced, 0, spliced.Length);
-                        if (!rv.Complete) { Drop(fc, rv.Reason); continue; }
-                        verdict = rv; fragments = stitched;
-                        len = (int)stitched.Sum(f => f.Item2);
+                        verdict = stitched.Value.Verdict; fragments = stitched.Value.Fragments;   // the confirming validator already ran once
+                        len = (int)fragments.Sum(f => f.Item2);
                     }
                     else
                     {
@@ -287,7 +284,7 @@ internal static class SignatureCarver
         if (blk <= 0) return;
         stats.TotalBlocks++;
         if (buf.AsSpan(i, blk).IndexOfAnyExcept((byte)0) < 0) { stats.ZeroBlocks++; return; }
-        stats.NonZeroBytes += blk;
+        stats.NonZeroBytes += Math.Min(stride, filled - i);   // the whole stride step, not just the 4 KiB sampled
         if ((stats.TotalBlocks - stats.ZeroBlocks) % 16 != 1 || filled - i < 4096) return;
         Span<int> hist = stackalloc int[256];
         foreach (var b in buf.AsSpan(i, 4096)) hist[b]++;
@@ -311,10 +308,10 @@ internal static class SignatureCarver
     ///
     /// The search is cluster-aligned because a fragment boundary is an allocation-unit boundary, and
     /// bounded on both gap distance and total attempts so a surface full of false headers cannot stall
-    /// the scan. Candidates are screened with a structure walk over a <see cref="SplicedStream"/> (no
-    /// copying); only a candidate that walks to completion is materialised for the checksum test.
+    /// the scan. Every candidate is spliced into one reused buffer and must pass the format's FULL
+    /// validator (<see cref="CarveSignature.ConfirmAssembled"/>); there is no cheaper pre-screen.
     /// </summary>
-    private static IReadOnlyList<(long, long)>? TryReassemble(
+    private static (IReadOnlyList<(long, long)> Fragments, FormatStructure.Verdict Verdict)? TryReassemble(
         Stream source, long headerOffset, FormatStructure.Verdict verdict, long surfaceEnd,
         CarveSignature sig, ReassemblyOptions options, ref int attempts)
     {
@@ -338,8 +335,9 @@ internal static class SignatureCarver
         // candidate would churn up to MaxAttempts x 64 MB through the GC for no reason.
         var body = new byte[total];
 
-        foreach (var end in FooterEnds(source, headerOffset, scanLimit, sig.Footer))
+        foreach (var footerAt in FormatStructure.FindAll(source, headerOffset, scanLimit, sig.Footer))
         {
+            var end = footerAt + sig.Footer.Length;
             // Fragment 1 is a whole number of allocation units, because a file starts on a cluster
             // boundary and occupies whole clusters.
             for (long firstLength = cluster; firstLength < total; firstLength += cluster)
@@ -356,41 +354,13 @@ internal static class SignatureCarver
                 if (!ReadFully(spliced, body)) continue;
 
                 // The checksum is the whole verdict. Nothing is emitted on "it parsed" alone.
-                if (!sig.ConfirmAssembled!(body)) continue;
+                var confirmed = sig.ConfirmAssembled!(body);
+                if (!confirmed.Complete) continue;
 
-                return new[] { (headerOffset, firstLength), (second, secondLength) };
+                return (new[] { (headerOffset, firstLength), (second, secondLength) }, confirmed);
             }
         }
         return null;
-    }
-
-    /// <summary>Absolute end-offsets of every occurrence of the format's end marker in (start, limit) —
-    /// the only positions a complete file could finish at.</summary>
-    private static IEnumerable<long> FooterEnds(Stream source, long start, long limit, byte[] footer)
-    {
-        var buf = new byte[DefaultWindowBytes];
-        long pos = start;
-        int carry = 0;
-        while (pos < limit)
-        {
-            int want = (int)Math.Min(buf.Length - carry, limit - pos);
-            if (want <= 0) yield break;
-            int n = ReadInto(source, pos, buf.AsSpan(carry, want));
-            if (n == 0) yield break;
-
-            int have = carry + n;
-            int from = 0;
-            while (true)
-            {
-                int idx = buf.AsSpan(from, have - from).IndexOf(footer);
-                if (idx < 0) break;
-                yield return pos - carry + from + idx + footer.Length;
-                from += idx + 1;
-            }
-            pos += n;
-            carry = Math.Min(footer.Length - 1, have);
-            Array.Copy(buf, have - carry, buf, 0, carry);
-        }
     }
 
     private static bool ReadFully(Stream s, byte[] dest)

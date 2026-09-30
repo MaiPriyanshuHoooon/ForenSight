@@ -350,4 +350,29 @@ public sealed class CarveValidatorTests
 
         Assert.False(Run(Wav, CarveFixtures.Concat("RIFF"u8.ToArray(), Noise(200))).Complete);
     }
+
+    [Fact]
+    public void Pdf_eof_flood_finishes_fast_and_discloses_the_candidate_cap()
+    {
+        // 4 MiB of back-to-back %%EOF used to cost a full-buffer scan per marker (quadratic).
+        var flood = new byte[4 << 20];
+        for (int i = 0; i + 5 <= flood.Length; i += 5) "%%EOF"u8.CopyTo(flood.AsSpan(i));
+        var data = CarveFixtures.Concat("%PDF-1.4\n"u8.ToArray(), flood);
+        var sw = Stopwatch.StartNew();
+        var v = Run(Pdf, data);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"took {sw.Elapsed}");
+        Assert.False(v.Complete);
+        Assert.Contains("4,096", v.Note);
+    }
+
+    [Fact]
+    public void Jpeg_height_zero_is_unsupported_not_a_bomb()
+    {
+        var jpeg = CarveFixtures.Jpeg(48);
+        int sof = jpeg.AsSpan().IndexOf(new byte[] { 0xFF, 0xC0 }) + 1;
+        BinaryPrimitives.WriteUInt16BigEndian(jpeg.AsSpan(sof + 4), 0);
+        var v = Run(Jpeg, jpeg);
+        Assert.Equal(DropReason.Unsupported, v.Reason);
+        Assert.Contains("DNL", v.Note);
+    }
 }

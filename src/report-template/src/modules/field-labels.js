@@ -75,8 +75,7 @@ const FIELD_LABELS = {
   modified_utc: "Modified",
   accessed_utc: "Accessed",
   changed_utc: "Record Changed",
-  // Carving (Gateway #12; `format`/`offset` are shared with other modules so carved-files.js labels those itself): `Recovered *` groups and `Carving Summary`.
-  relative_path: "Recovered File",
+  // Carving (Gateway #12; `format`/`offset`/`relative_path` are shared with other modules so carved-files.js labels those itself): `Recovered *` groups and `Carving Summary`.
   dimensions: "Dimensions",
   camera: "Camera (EXIF)",
   taken: "Photo Taken (EXIF)",

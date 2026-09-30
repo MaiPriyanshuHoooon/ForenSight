@@ -56,8 +56,8 @@ internal sealed class HashMatcher : IDisposable
         // in HashsetLoader because they have no in-memory Entries list to return.
         foreach (var (knownGood, dir) in new[]
                  {
-                     (true, Path.Combine(sidecarBaseDirectory, "hashsets", "known-good")),
-                     (false, Path.Combine(sidecarBaseDirectory, "hashsets", "known-bad")),
+                     (true, Path.Combine(SidecarPaths.HashsetsDir(sidecarBaseDirectory), "known-good")),
+                     (false, Path.Combine(SidecarPaths.HashsetsDir(sidecarBaseDirectory), "known-bad")),
                  })
         {
             foreach (var file in SidecarPaths.ListFiles(dir))

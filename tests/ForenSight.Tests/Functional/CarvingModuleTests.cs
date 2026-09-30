@@ -378,6 +378,22 @@ public sealed class CarvingModuleTests
         Assert.Contains(carved, f => File.ReadAllBytes(f).AsSpan().SequenceEqual(jpeg));
     }
 
+    [Fact]
+    public async Task Free_space_mode_reports_coverage_of_the_free_space_not_of_the_device()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        var targetFile = BuildFat16WithPlantedFile(target.Path, out _);
+        var ctx = NewContext(targetFile, output.Path, labMode: true, carveOptIn: true);
+        var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
+
+        var surface = facts.Single(f => f.SubArtifact == "Carving Summary" && f.Fields.ContainsKey("surface_verdict"));
+        Assert.True(double.Parse(surface.Fields["swept_percent"]!, System.Globalization.CultureInfo.InvariantCulture) >= 99.0, surface.Fields["swept_percent"]);
+        var text = string.Join("\n", ctx.Footprint.Snapshot().Select(e => e.Detail));
+        Assert.DoesNotContain("DID NOT REACH THE END", text);
+        Assert.Contains("of the free space", text);
+    }
+
     /// <summary>A minimal, portable FAT16 image (no external tool, no OS mount) with clusters 0..3999
     /// marked allocated and 4000..4999 free in the FAT — mirroring AllocationMapTests' own fixture shape
     /// so <see cref="AllocationMap.Read"/> genuinely recognises it — with a JPEG written directly into the

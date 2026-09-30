@@ -33,7 +33,7 @@ internal static class CarveGuard
     {
         try
         {
-            var output = ExistingAncestor(Path.GetFullPath(context.OutputDirectory));
+            var output = CanonicalPath(ExistingAncestor(Path.GetFullPath(context.OutputDirectory)));   // a symlinked --output must be judged by where it lands
             return context.HostOs switch
             {
                 HostOs.Linux => Linux(surfacePath, output),
@@ -56,6 +56,29 @@ internal static class CarveGuard
         return p;
     }
 
+    /// <summary>The path with every symlink / junction resolved component by component, so --output is judged by the device it really lands on.</summary>
+    internal static string CanonicalPath(string path, int depth = 0)
+    {
+        if (depth > 40) throw new IOException("too many symbolic links while resolving --output");
+        var full = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(full) ?? "";
+        var parts = full[root.Length..].Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+        var cur = root;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var next = Path.Combine(cur, parts[i]);
+            FileSystemInfo fi = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
+            if (fi.LinkTarget is { } target)
+            {
+                var resolved = Path.GetFullPath(target, cur);
+                var rest = string.Join(Path.DirectorySeparatorChar, parts[(i + 1)..]);
+                return CanonicalPath(rest.Length > 0 ? Path.Combine(resolved, rest) : resolved, depth + 1);
+            }
+            cur = next;
+        }
+        return cur;
+    }
+
     // ---- Linux ----------------------------------------------------------------------------------
 
     private static Result Linux(string surface, string output)
@@ -63,24 +86,40 @@ internal static class CarveGuard
         var mount = LinuxDeletedCollector.ResolveMount(output);
         return mount is null
             ? new Result(true, $"could not prove --output is on a different device than the carve surface (no mountinfo row holds '{output}')")
-            : LinuxDecide(surface, mount.Value.Source, mount.Value.FsType, "/sys/class/block");
+            : LinuxDecide(surface, mount.Value.Source, mount.Value.FsType, mount.Value.MajMin, "/sys");
     }
 
-    internal static Result LinuxDecide(string surfaceNode, string source, string fsType, string sysClassBlock)
+    /// <param name="majMin">mountinfo's major:minor of the output's filesystem; /sys/dev/block/MAJ:MIN names the real device even for /dev/root.</param>
+    /// <param name="sysRoot">"/sys" on a host; a fake tree in tests.</param>
+    internal static Result LinuxDecide(string surfaceNode, string source, string fsType, string majMin, string sysRoot)
     {
         if (fsType is "tmpfs" or "ramfs") return Evaluate(new HashSet<string>(), null, true, surfaceNode, $"{fsType} '{source}'");
         var surfaceName = NodeName(surfaceNode);
-        if (!source.StartsWith("/dev/", StringComparison.Ordinal))
-            return new(true, $"could not prove --output is on a different device than the carve surface ('{source}' [{fsType}] is not a local block device)");
-        return Evaluate(new HashSet<string> { surfaceName }, Ancestry(NodeName(source), sysClassBlock), false, surfaceNode, $"{source} [{fsType}]");
+        var classBlock = Path.Combine(sysRoot, "class", "block");
+        var name = NameFromMajMin(sysRoot, majMin)
+                   ?? (source.StartsWith("/dev/", StringComparison.Ordinal) && Directory.Exists(Path.Combine(classBlock, NodeName(source))) ? NodeName(source) : null);
+        if (name is null)   // FAIL CLOSED: no sysfs entry means the device cannot be tied to the surface
+            return new(true, $"could not prove --output is on a different device than the carve surface ('{source}' [{fsType}, {majMin}] has no entry in sysfs)");
+        return Evaluate(new HashSet<string> { surfaceName }, Ancestry(name, classBlock), false, surfaceNode, $"{source} [{fsType}] ({name})");
+    }
+
+    private static string? NameFromMajMin(string sysRoot, string majMin)
+    {
+        if (string.IsNullOrEmpty(majMin) || majMin.Any(c => !(char.IsDigit(c) || c == ':'))) return null;
+        var link = Path.Combine(sysRoot, "dev", "block", majMin);
+        if (!Directory.Exists(link)) return null;
+        var real = Directory.ResolveLinkTarget(link, true)?.FullName ?? link;
+        return Path.GetFileName(real.TrimEnd(Path.DirectorySeparatorChar));
     }
 
     private static string NodeName(string node) => (File.Exists(node) ? File.ResolveLinkTarget(node, true)?.Name : null) ?? Path.GetFileName(node);
 
-    /// <summary>The device, its partition's parent disk, and (recursively) everything it is stacked on (LVM, dm-crypt, md).</summary>
+    /// <summary>The device, its partition's parent disk, and (recursively) everything it is stacked on (LVM, dm-crypt, md).
+    /// Empty when the device has no sysfs entry, which the caller treats as "cannot prove".</summary>
     internal static HashSet<string> Ancestry(string name, string sysClassBlock)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        if (!Directory.Exists(Path.Combine(sysClassBlock, name))) return seen;
         var todo = new Stack<string>();
         todo.Push(name);
         while (todo.Count > 0 && seen.Count < 64)
@@ -117,37 +156,57 @@ internal static class CarveGuard
         return n.StartsWith("rdisk", StringComparison.Ordinal) ? n[1..] : n;
     }
 
-    // The surface equals the output's container, its volume, the container's physical store, or that store's whole disk.
+    // The surface equals the output's container, its volume, the container's physical store, or that store's whole disk;
+    // a surface APFS volume (diskNsM) is also widened to its container diskN, which is what the output volume lives in.
     internal static Result MacDecide(string surfaceNode, string containerRawDevice, string? volumeDevice, string? physicalStore)
     {
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var d in new[] { MacNorm(containerRawDevice), volumeDevice, physicalStore })
+        foreach (var d in new[] { MacNorm(containerRawDevice), volumeDevice })
         {
             if (string.IsNullOrEmpty(d)) continue;
             ids.Add(d);
             if (WholeDisk.Match(d) is { Success: true } m) ids.Add(m.Value);
         }
-        return Evaluate(new HashSet<string> { MacNorm(surfaceNode) }, ids, false, surfaceNode, $"{volumeDevice ?? containerRawDevice} (container {MacNorm(containerRawDevice)}, store {physicalStore ?? "n/a"})");
+        if (!string.IsNullOrEmpty(physicalStore)) ids.Add(physicalStore);
+        var label = $"{volumeDevice ?? containerRawDevice} (container {MacNorm(containerRawDevice)}, store {physicalStore ?? "n/a"})";
+        var surface = MacNorm(surfaceNode);
+
+        var withStoreDisk = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);   // the store's whole disk only matches the surface as named, never a widened one
+        if (physicalStore is not null && WholeDisk.Match(physicalStore) is { Success: true } sm) withStoreDisk.Add(sm.Value);
+        var direct = Evaluate(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { surface }, withStoreDisk, false, surfaceNode, label);
+        if (direct.Refuse) return direct;
+        return WholeDisk.Match(surface) is { Success: true } w && w.Value != surface
+            ? Evaluate(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { w.Value }, ids, false, surfaceNode, label)
+            : direct;
     }
 
     // ---- Windows --------------------------------------------------------------------------------
 
     private static readonly Regex PhysicalDrive = new(@"^\\\\[.?]\\PhysicalDrive(\d+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
+    private static readonly Regex VolumeGuid = new(@"^\\\\[.?]\\(Volume\{[0-9a-fA-F-]+\})\\?$", RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+
+    /// <summary>Ids of a surface we can name (drive letter, volume GUID, PhysicalDriveN); null for anything else, which the guard refuses.</summary>
+    internal static HashSet<string>? WindowsSurfaceIds(string surface, Func<string, string?> volumeGuidOfLetter)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (PhysicalDrive.Match(surface) is { Success: true } pd) { ids.Add("disk:" + pd.Groups[1].Value); return ids; }
+        if (VolumeGuid.Match(surface) is { Success: true } vg) { ids.Add(@"\\?\" + vg.Groups[1].Value); return ids; }
+        var bare = surface.StartsWith(@"\\.\", StringComparison.Ordinal) || surface.StartsWith(@"\\?\", StringComparison.Ordinal) ? surface[4..] : surface;
+        if (bare.TrimEnd('\\') is { Length: 2 } drive && RawVolume.DriveLetter(drive) is { } letter)
+        {
+            ids.Add(letter + ":");
+            if (volumeGuidOfLetter(letter) is { } g) ids.Add(g.TrimEnd('\\'));
+            return ids;
+        }
+        return null;   // e.g. \\.\HarddiskVolume3 or \\?\GLOBALROOT\Device\...: cannot be tied to an output volume, so over-refuse
+    }
+
     private static Result Windows(string surface, string output)
     {
-        var surfaceIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (PhysicalDrive.Match(surface) is { Success: true } pd) surfaceIds.Add("disk:" + pd.Groups[1].Value);
-        else
-        {
-            var letter = RawVolume.DriveLetter(surface.StartsWith(@"\\.\", StringComparison.Ordinal) ? surface[4..] : "");
-            if (letter is not null)
-            {
-                surfaceIds.Add(letter + ":");
-                if (WindowsVolumeIdentity.TryGetVolumeGuidPath($"{letter}:\\") is { } g) surfaceIds.Add(g.TrimEnd('\\'));
-            }
-            else surfaceIds.Add(surface.TrimEnd('\\'));
-        }
+        var surfaceIds = WindowsSurfaceIds(surface, l => WindowsVolumeIdentity.TryGetVolumeGuidPath($"{l}:\\"));
+        if (surfaceIds is null)
+            return new(true, $"could not prove --output is on a different device than the carve surface ('{surface}' is not a drive letter, volume GUID or PhysicalDriveN)");
 
         var outGuid = WindowsVolumeIdentity.TryGetVolumeGuidPath(output)?.TrimEnd('\\');
         var outIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -159,9 +218,6 @@ internal static class CarveGuard
             if (disks is null) return new(true, $"could not prove --output is on a different device than the carve surface (disk extents of {outGuid} unreadable)");
             foreach (var d in disks) outIds.Add("disk:" + d);
         }
-        return WindowsDecide(surfaceIds, outIds, surface, outGuid ?? output);
+        return Evaluate(surfaceIds, outIds, false, surface, outGuid ?? output);
     }
-
-    internal static Result WindowsDecide(IReadOnlySet<string> surfaceIds, IReadOnlySet<string> outputIds, string surfaceLabel, string outputLabel)
-        => Evaluate(surfaceIds, outputIds, false, surfaceLabel, outputLabel);
 }

@@ -211,6 +211,11 @@ Headers are probed only at cluster starts (512-byte steps when no allocation map
 | 7-Zip | Start-header CRC and next-header CRC |
 | WAV | Chunk walk lands exactly on the RIFF end |
 
+**Disclosed recall ceilings (precision over recall):**
+- **SQLite:** a deleted database whose freelist pages have since been reused can fail the sampled page-type check and is then not carved; the check is deliberately not widened, because a looser one lets garbage through.
+- **BMP:** compression types 1, 2, 4 and 5 (RLE, JPEG, PNG-in-BMP) are accepted on the header and declared sizes only — their pixel data is not decoded. Those rows say so in Contents ("compressed BMP type N: header checked, pixel data not decoded").
+- **PDF:** at most 4,096 `%%EOF` markers are examined per candidate; if the cap is hit the row (or drop) says so.
+
 **Not carved (disclosed in the footprint):** TIFF, RAR, progressive/arithmetic JPEG — no sound cheap structural validator.
 
 ### Logic and algorithm

@@ -1,5 +1,6 @@
 import { el } from "./dom.js";
 import { fieldLabelFor } from "./field-labels.js";
+import { relativeHref } from "./ram-manifest.js";
 
 /** Gateway #12 carving overhaul (docs/PLAN-CARVING-PRECISION.md rule 8) — the five `Recovered *` groups.
  * Every row here passed a full structural validator, so every Open link opens. The `Carving Summary`
@@ -10,11 +11,6 @@ const PAGE = 120; // rows drawn per "Show more" click — a 50k-row carve must n
 
 export function isCarvedRecoverySubArtifact(moduleId, subArtifact) {
   return moduleId === MODULE_ID && typeof subArtifact === "string" && subArtifact.startsWith("Recovered ");
-}
-
-/** Same discipline as ram-manifest.js: `\` -> `/`, every segment percent-encoded, relative so it works offline. */
-export function relativeHref(relativePath) {
-  return "./" + String(relativePath).split(/[\\/]/).map(encodeURIComponent).join("/");
 }
 
 export function fmtSize(value) {
@@ -71,7 +67,7 @@ function moreBlock(f) {
     line("MD5", f.md5, true),
     line(fieldLabelFor("other_offsets"), f.other_offsets, true),
     line(fieldLabelFor("fragment_offsets"), f.fragment_offsets, true),
-    line(fieldLabelFor("relative_path"), f.relative_path, true),
+    line("Recovered File", f.relative_path, true),
     line(fieldLabelFor("name_ceiling"), f.name_ceiling),
   ].filter(Boolean);
   if (rows.length === 0) return null;

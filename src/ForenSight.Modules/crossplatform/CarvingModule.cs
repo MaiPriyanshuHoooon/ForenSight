@@ -216,6 +216,7 @@ public sealed class CarvingModule : ICollectorModule
 
         int reassembled = 0;
         bool cappedOut = false;
+        string? writeFailure = null;
         try
         {
             foreach (var hit in hits)
@@ -236,7 +237,7 @@ public sealed class CarvingModule : ICollectorModule
                 bool knownBad = verdict.Outcome == HashMatchOutcome.KnownBad;
                 if (verdict.Outcome == HashMatchOutcome.Suppressed) { Drop(fmt, $"known-good hash ({verdict.SetName})"); continue; }
 
-                var group = GroupFor(ext, fmt);
+                var group = GroupFor(ext);
                 bool picture = group == "Recovered Pictures" && hit.Verdict.Width > 0 && hit.Verdict.Height > 0;
                 if (!knownBad && picture && PictureDropReason(fmt, hit.Verdict) is { } pictureDrop) { Drop(fmt, pictureDrop); continue; }
 
@@ -254,7 +255,15 @@ public sealed class CarvingModule : ICollectorModule
                 // Kept: write the body, then the fact.
                 var fileName = $"{hit.Offset:x}_{fmt.Replace(' ', '_').Replace('/', '-')}" + (hit.IsReassembled ? "_reassembled" : "") + $".{ext}";
                 var outPath = Path.Combine(carvedDir, fileName);
-                var (wSha, wMd5, written) = await ExtractAsync(stream, fragments, outPath, cancellationToken);
+                string wSha, wMd5; long written;
+                try { (wSha, wMd5, written) = await ExtractAsync(stream, fragments, outPath, cancellationToken); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+                {
+                    try { File.Delete(outPath); } catch (Exception del) when (del is IOException or UnauthorizedAccessException) { }   // never leave a partial body no fact lists
+                    if (ex is OperationCanceledException) throw;
+                    writeFailure = $"{ex.GetType().Name}: {ex.Message}";
+                    break;
+                }
                 if (hit.IsReassembled) reassembled++;
                 if (written < hit.Length)
                     context.Footprint.Record(FootprintKind.Other, Id,
@@ -311,16 +320,26 @@ public sealed class CarvingModule : ICollectorModule
         // ---- verdict on the surface itself (rule 6) --------------------------------------------------------
         double zeroPct = stats.TotalBlocks > 0 ? 100.0 * stats.ZeroBlocks / stats.TotalBlocks : 0;
         double highPct = stats.EntropySamples > 0 ? 100.0 * stats.HighEntropySamples / stats.EntropySamples : 0;
-        bool sweptToEnd = length <= 0 || scannedTo >= length - SignatureCarver.DefaultWindowBytes;
+        // Free-space mode sweeps extents, so offsets say nothing about coverage: use the bytes actually stepped over and "enumeration finished".
+        bool extentMode = scanExtents is not null;
+        bool sweptToEnd = writeFailure is null && (extentMode ? !cappedOut && !stats.StoppedAsEncrypted
+                                                              : length <= 0 || scannedTo >= length - SignatureCarver.DefaultWindowBytes);
         string surfaceVerdict =
             stats.StoppedAsEncrypted || (stats.LooksEncrypted && stats.TotalValidated == 0) ? "encrypted"
             : zeroPct >= 50 ? "mostly zeros"
             : stats.EntropySamples < stats.MinSamples ? "insufficient sample"
             : "readable";
-        var coverage = length > 0
-            ? $"{100.0 * Math.Min(scannedTo, length) / length:F2}% of the surface ({scannedTo:N0} of {length:N0} byte(s))"
-            : $"{scannedTo:N0} byte(s) (the device reported no length, so coverage is unknowable)";
-        double sweptPct = length > 0 ? 100.0 * Math.Min(scannedTo, length) / length : 0;
+        double sweptPct = extentMode ? (freeSpace.TotalBytes > 0 ? Math.Min(100.0, 100.0 * stats.BytesSwept / freeSpace.TotalBytes) : 100.0)
+                        : length > 0 ? 100.0 * Math.Min(scannedTo, length) / length : 0;
+        var coverage = extentMode
+            ? $"{sweptPct:F2}% of the free space ({Math.Min(stats.BytesSwept, freeSpace.TotalBytes):N0} of {freeSpace.TotalBytes:N0} byte(s) stepped over)"
+            : length > 0
+                ? $"{sweptPct:F2}% of the surface ({scannedTo:N0} of {length:N0} byte(s))"
+                : $"{scannedTo:N0} byte(s) (the device reported no length, so coverage is unknowable)";
+        if (writeFailure is not null)
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Carving STOPPED: output write failed ({writeFailure}) — the partial body was deleted, the {rows.Count:N0} object(s) already kept are listed, " +
+                "and the rest of the surface was NOT carved. Free space on --output (or a read error on the surface) is the usual cause; re-run with more room.");
 
         if (surfaceVerdict == "encrypted")
             context.Footprint.Record(FootprintKind.Other, Id,
@@ -364,14 +383,16 @@ public sealed class CarvingModule : ICollectorModule
                 ["why_dropped"] = why.Count == 0 ? "nothing dropped" : Reasons(why),
             });
         }
-        summary.Add(new Dictionary<string, string?>
+        var surfaceRow = new Dictionary<string, string?>
         {
             ["surface_verdict"] = surfaceVerdict,
             ["zero_percent"] = zeroPct.ToString("F1"),
             ["high_entropy_percent"] = highPct.ToString("F1"),
             ["swept_percent"] = sweptPct.ToString("F1"),
             ["stride_bytes"] = strideBytes.ToString(),
-        });
+        };
+        if (writeFailure is not null) surfaceRow["detail"] = $"stopped: output write failed ({writeFailure})";
+        summary.Add(surfaceRow);
 
         context.Footprint.Record(FootprintKind.Other, Id,
             $"{FootprintLabel}: headers are probed ONLY at {strideBytes:N0}-byte steps ({(strideBytes == SignatureCarver.SectorBytes ? "sector" : "cluster")} starts); an object that does not " +
@@ -433,7 +454,7 @@ public sealed class CarvingModule : ICollectorModule
     }
 
     // Sub-artifact group by what an investigator opens the file as, not by the carve signature.
-    internal static string GroupFor(string ext, string format) => ext switch
+    internal static string GroupFor(string ext) => ext switch
     {
         "jpg" or "png" or "gif" or "bmp" => "Recovered Pictures",
         "pdf" or "docx" or "xlsx" or "pptx" or "odt" or "ods" or "odp" or "epub" => "Recovered Documents",

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isCarvedRecoverySubArtifact, relativeHref, fmtSize } from "../src/modules/carved-files.js";
+import { isCarvedRecoverySubArtifact, fmtSize } from "../src/modules/carved-files.js";
+import { relativeHref } from "../src/modules/ram-manifest.js";
 
 test("only crossplatform.carving Recovered * groups take the carved view", () => {
   assert.equal(isCarvedRecoverySubArtifact("crossplatform.carving", "Recovered Pictures"), true);

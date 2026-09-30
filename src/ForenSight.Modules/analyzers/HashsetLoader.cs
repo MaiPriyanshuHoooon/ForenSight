@@ -65,7 +65,7 @@ internal static class HashsetLoader
     /// <summary>Collector-side entry: a collector has no <see cref="AnalysisContext"/>, only the sidecar directory.</summary>
     public static IReadOnlyList<LoadedHashset> LoadAll(string sidecarBaseDirectory, FootprintLog footprint, SidecarDigests? digests, string moduleId)
     {
-        var baseDir = Path.Combine(sidecarBaseDirectory, "hashsets");
+        var baseDir = SidecarPaths.HashsetsDir(sidecarBaseDirectory);
         var results = new List<LoadedHashset>();
         results.AddRange(LoadFolder(Path.Combine(baseDir, "known-good"), knownGood: true, footprint, digests, moduleId));
         results.AddRange(LoadFolder(Path.Combine(baseDir, "known-bad"), knownGood: false, footprint, digests, moduleId));
@@ -86,11 +86,11 @@ internal static class HashsetLoader
     /// tell "nothing was hashed" apart from "nothing matched" in the footprint — it never changes
     /// what gets read.</summary>
     public static bool AnyKnownGoodSetPresent(string sidecarBaseDirectory) =>
-        SidecarPaths.ListFiles(Path.Combine(sidecarBaseDirectory, "hashsets", "known-good")).Count > 0;
+        SidecarPaths.ListFiles(Path.Combine(SidecarPaths.HashsetsDir(sidecarBaseDirectory), "known-good")).Count > 0;
 
     public static KnownBadSizeIndexResult LoadKnownBadSizeIndex(string sidecarBaseDirectory, string moduleId, FootprintLog footprint)
     {
-        var dir = Path.Combine(sidecarBaseDirectory, "hashsets", "known-bad");
+        var dir = Path.Combine(SidecarPaths.HashsetsDir(sidecarBaseDirectory), "known-bad");
         var sizes = new HashSet<long>();
         var hasSizeless = false;
 

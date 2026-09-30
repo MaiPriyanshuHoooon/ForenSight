@@ -25,27 +25,25 @@ internal static partial class FormatStructure
     internal enum DropReason { None, NotThisFormat, Truncated, Corrupt, BombCap, Unsupported }
 
     /// <summary>Outcome of a structure walk. <see cref="Complete"/> means the walk reached the format's
-    /// own end marker AND every integrity check the format offers passed; <see cref="ValidPrefixBytes"/>
-    /// is how far the structure parsed cleanly either way (for an incomplete PNG walk, the candidate end
-    /// of fragment 1). The trailing fields describe an ACCEPTED object for the module's later stages.</summary>
+    /// own end marker AND every integrity check the format offers passed. The trailing fields describe an ACCEPTED object for the module's later stages.</summary>
     /// <param name="DeclaredTotalBytes">What the file's OWN length fields say its full size is, even
     /// though the bytes on disk stop making sense before then. This is what makes bifragment search
     /// tractable: knowing the total means fragment 2's length follows from fragment 1's, so the search
     /// is one-dimensional instead of two. 0 when the format cannot say.</param>
     internal readonly record struct Verdict(
-        bool Complete, long TotalBytes, long ValidPrefixBytes, string Note, long DeclaredTotalBytes = 0,
+        bool Complete, long TotalBytes, string Note, long DeclaredTotalBytes = 0,
         DropReason Reason = DropReason.None, int Width = 0, int Height = 0, bool Alpha = false,
         string? Detail = null, string? Extension = null, string? OriginalName = null, DateTime? ModifiedUtc = null)
     {
-        public static Verdict Invalid(string note) => new(false, 0, 0, note, Reason: DropReason.NotThisFormat);
-        public static Verdict Corrupt(string note) => new(false, 0, 0, note, Reason: DropReason.Corrupt);
-        public static Verdict Bomb(string note) => new(false, 0, 0, note, Reason: DropReason.BombCap);
-        public static Verdict Unsupported(string note) => new(false, 0, 0, note, Reason: DropReason.Unsupported);
+        public static Verdict Invalid(string note) => new(false, 0, note, Reason: DropReason.NotThisFormat);
+        public static Verdict Corrupt(string note) => new(false, 0, note, Reason: DropReason.Corrupt);
+        public static Verdict Bomb(string note) => new(false, 0, note, Reason: DropReason.BombCap);
+        public static Verdict Unsupported(string note) => new(false, 0, note, Reason: DropReason.Unsupported);
         public static Verdict Truncated(long validPrefix, string note, long declaredTotal = 0)
-            => new(false, 0, validPrefix, note, declaredTotal, DropReason.Truncated);
+            => new(false, 0, validPrefix > 0 ? $"{note} (structure parsed cleanly to byte {validPrefix:N0})" : note, declaredTotal, DropReason.Truncated);
         public static Verdict Ok(long total, string note, int w = 0, int h = 0, bool alpha = false,
             string? detail = null, string? ext = null, string? name = null, DateTime? modified = null)
-            => new(true, total, total, note, 0, DropReason.None, w, h, alpha, detail, ext, name, modified);
+            => new(true, total, note, 0, DropReason.None, w, h, alpha, detail, ext, name, modified);
     }
 
     /// <summary>Decoded-pixel ceiling shared by every image validator (decompression-bomb guard).</summary>
@@ -89,7 +87,7 @@ internal static partial class FormatStructure
             sawIhdr = true;
 
             if (type.SequenceEqual("IEND"u8))
-                return new Verdict(true, pos + 12 + len, pos + 12 + len, "chunk chain ends at IEND");
+                return new Verdict(true, pos + 12 + len, "chunk chain ends at IEND");
             pos += 12 + len;
         }
         return Verdict.Truncated(pos, "no IEND within the bounded search");

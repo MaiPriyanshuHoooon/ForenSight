@@ -131,6 +131,28 @@ public sealed class CarvingPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task An_output_write_failure_publishes_what_was_kept_and_leaves_no_partial_body()
+    {
+        using var output = new TempDirectory();
+        var jpeg = CarveFixtures.Jpeg(300, 31);
+        var png = CarveFixtures.Png(300, alpha: true, seed: 32);
+        // Block the PNG's output name with a directory so the write throws; the JPEG (earlier) is written fine.
+        long pngOffset = 512 + (jpeg.Length + 511) / 512 * 512 + 512;
+        var blocker = Path.Combine(output.Path, "carved", $"{pngOffset:x}_PNG_image.png");
+        Directory.CreateDirectory(blocker);
+
+        var (facts, ctx, outDir) = await RunAsync(Lay(jpeg, png), output);
+
+        var kept = Assert.Single(Kept(facts));
+        Assert.Equal("JPEG image", kept.Fields["format"]);
+        var surface = facts.Single(f => f.SubArtifact == "Carving Summary" && f.Fields.ContainsKey("surface_verdict"));
+        Assert.Contains("output write failed", surface.Fields["detail"]);
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Carving STOPPED: output write failed"));
+        Assert.Equal(new[] { kept.Fields["relative_path"] }, Directory.GetFileSystemEntries(Path.Combine(outDir, "carved")).Where(p => File.Exists(p))
+            .Select(p => Path.GetRelativePath(outDir, p)).ToArray());
+    }
+
+    [Fact]
     public async Task Random_surface_is_reported_encrypted_with_zero_carves_and_an_early_stop()
     {
         CarvingModule.EncryptedStopAfterBytes = 1 << 20;
@@ -206,5 +228,5 @@ public sealed class CarvingPipelineTests : IDisposable
     [InlineData("7z", "Recovered Archives")]
     [InlineData("sqlite", "Recovered Databases")]
     [InlineData("wav", "Recovered Media")]
-    public void Formats_map_to_the_investigator_groups(string ext, string group) => Assert.Equal(group, CarvingModule.GroupFor(ext, ""));
+    public void Formats_map_to_the_investigator_groups(string ext, string group) => Assert.Equal(group, CarvingModule.GroupFor(ext));
 }

@@ -124,7 +124,9 @@ internal static partial class FormatStructure
                     int prec = w.Next(); height = w.U16BE(); width = w.U16BE(); int nf = w.Next();
                     if (nf < 0) return Verdict.Truncated(w.Pos, "SOF cut off");
                     if (prec != 8) return Verdict.Unsupported("non-8-bit JPEG");
-                    if (width < 1 || height < 1 || (long)width * height > MaxPixels) return Verdict.Bomb("JPEG dimensions out of range");
+                    if (height == 0) return Verdict.Unsupported("JPEG height 0 (height defined by a DNL segment is not supported)");
+                    if (width < 1) return Verdict.Corrupt("JPEG width is zero");
+                    if ((long)width * height > MaxPixels) return Verdict.Bomb("JPEG dimensions exceed the pixel cap");
                     if (nf is < 1 or > 4 || len != 8 + 3 * nf) return Verdict.Corrupt("bad component count");
                     comps = new JpegComp[nf];
                     for (int i = 0; i < nf; i++)
@@ -389,12 +391,14 @@ internal static partial class FormatStructure
     }
 
     /// <summary>Plan reassembly check: the stitched body must pass the full PNG validator.</summary>
-    public static bool ConfirmPng(ReadOnlyMemory<byte> body)
+    public static Verdict ConfirmPngVerdict(ReadOnlyMemory<byte> body)
     {
-        if (!System.Runtime.InteropServices.MemoryMarshal.TryGetArray(body, out var seg)) return false;
+        if (!System.Runtime.InteropServices.MemoryMarshal.TryGetArray(body, out var seg)) return Verdict.Invalid("body is not array-backed");
         using var ms = new MemoryStream(seg.Array!, seg.Offset, seg.Count, writable: false);
-        return PngFull(ms, 0, seg.Count).Complete;
+        return PngFull(ms, 0, seg.Count);
     }
+
+    public static bool ConfirmPng(ReadOnlyMemory<byte> body) => ConfirmPngVerdict(body).Complete;
 
     private static bool ValidPngDepth(int ctype, int depth) => ctype switch
     {
@@ -550,6 +554,7 @@ internal static partial class FormatStructure
             if (hdr >= 56) alpha = BinaryPrimitives.ReadUInt32LittleEndian(hd.AsSpan(14 + 52)) != 0;
             else if (hdr == 40 && comp == 6 && got >= 14 + 40 + 16) alpha = BinaryPrimitives.ReadUInt32LittleEndian(hd.AsSpan(14 + 40 + 12)) != 0;
         }
-        return Verdict.Ok(size, "DIB header and size are self-consistent", (int)wd, (int)aht, alpha, $"{wd} × {aht}");
+        return Verdict.Ok(size, "DIB header and size are self-consistent", (int)wd, (int)aht, alpha,
+            comp is 0 or 3 or 6 ? $"{wd} × {aht}" : $"{wd} × {aht} (compressed BMP type {comp}: header checked, pixel data not decoded)");
     }
 }

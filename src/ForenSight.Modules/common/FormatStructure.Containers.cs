@@ -11,7 +11,7 @@ internal static partial class FormatStructure
     private const long MaxExpand = 512L << 20;
 
     /// <summary>Absolute offsets of every occurrence of <paramref name="needle"/> in [start, limit).</summary>
-    private static IEnumerable<long> FindAll(Stream s, long start, long limit, byte[] needle)
+    internal static IEnumerable<long> FindAll(Stream s, long start, long limit, byte[] needle)
     {
         var buf = new byte[1 << 20];
         long pos = start;
@@ -50,7 +50,8 @@ internal static partial class FormatStructure
         if (hd is null || !hd.AsSpan(0, 5).SequenceEqual(PdfMagic) || hd[5] is not ((byte)'1' or (byte)'2') || hd[6] != (byte)'.' || hd[7] is < (byte)'0' or > (byte)'9')
             return Verdict.Invalid("not a %PDF-1.x / 2.x header");
         long limit = Math.Min(maxBytes, window);
-        long best = -1; bool sawEof = false;
+        long best = -1; bool sawEof = false, capHit = false;
+        int eofSeen = 0;
         long rel = 1;                       // relative start of buf[0]; byte 0 is our own header
         var buf = new byte[(1 << 20) + 8];
         int carry = 0;
@@ -61,15 +62,22 @@ internal static partial class FormatStructure
             int n = ReadSpan(s, offset + rel + carry, buf.AsSpan(carry, want));
             if (n <= 0) break;
             int have = carry + n, from = 0;
+            int nextMagic = buf.AsSpan(0, have).IndexOf(PdfMagic);   // found once per buffer, refreshed only after we pass it
             while (from < have)
             {
-                var span = buf.AsSpan(from, have - from);
-                int ie = span.IndexOf(PdfEof), ih = span.IndexOf(PdfMagic);
-                if (ie < 0 && ih < 0) break;
-                if (ih >= 0 && (ie < 0 || ih < ie)) { stop = true; break; }   // the next file's header: stop here
+                if (nextMagic >= 0 && nextMagic < from)
+                {
+                    int again = buf.AsSpan(from, have - from).IndexOf(PdfMagic);
+                    nextMagic = again < 0 ? -1 : from + again;
+                }
+                int ie = buf.AsSpan(from, have - from).IndexOf(PdfEof);
+                if (ie < 0) { stop = nextMagic >= 0; break; }   // no EOF left here: a header ahead ends the file, else refill
+                if (nextMagic >= 0 && nextMagic - from < ie) { stop = true; break; }   // the next file's header: stop here
                 long e = rel + from + ie;
                 from += ie + 1;
-                var peek = Read(s, offset + e + 5, 2) ?? Array.Empty<byte>();
+                if (++eofSeen > MaxPdfEofCandidates) { capHit = true; stop = true; break; }
+                long peekLen = Math.Min(2, limit - (e + 5));
+                var peek = peekLen > 0 ? Read(s, offset + e + 5, (int)peekLen) ?? Array.Empty<byte>() : Array.Empty<byte>();
                 long end = e + 5 + (peek.Length >= 2 && peek[0] == '\r' && peek[1] == '\n' ? 2 : peek.Length >= 1 && peek[0] is (byte)'\r' or (byte)'\n' ? 1 : 0);
                 if (end > limit) { stop = true; break; }
                 sawEof = true;
@@ -81,9 +89,12 @@ internal static partial class FormatStructure
             carry = Math.Min(4, have);
             Array.Copy(buf, have - carry, buf, 0, carry);
         }
-        if (best < 0) return sawEof ? Verdict.Corrupt("no %%EOF has a startxref that resolves to an xref") : Verdict.Truncated(0, "no %%EOF before the end of the range");
-        return Verdict.Ok(best, "last %%EOF with a resolving startxref", detail: $"PDF {(char)hd[5]}.{(char)hd[7]}");
+        var capNote = capHit ? $" (stopped after {MaxPdfEofCandidates:N0} %%EOF candidates)" : "";
+        if (best < 0) return sawEof || capHit ? Verdict.Corrupt("no %%EOF has a startxref that resolves to an xref" + capNote) : Verdict.Truncated(0, "no %%EOF before the end of the range");
+        return Verdict.Ok(best, "last %%EOF with a resolving startxref" + capNote, detail: $"PDF {(char)hd[5]}.{(char)hd[7]}" + (capHit ? $", {MaxPdfEofCandidates:N0}-candidate %%EOF cap hit" : ""));
     }
+
+    private const int MaxPdfEofCandidates = 4096;
 
     private static bool StartXrefResolves(Stream s, long offset, long eof)
     {
@@ -208,7 +219,8 @@ internal static partial class FormatStructure
             try
             {
                 using var part = new SplicedStream(s, (offset + dataAt, en.CSize));
-                Stream src = en.Method == 8 ? new DeflateStream(part, CompressionMode.Decompress) : part;
+                using var inflated = en.Method == 8 ? new DeflateStream(part, CompressionMode.Decompress) : null;
+                Stream src = inflated ?? (Stream)part;
                 uint crc = 0; long got = 0;
                 while (got <= en.USize)
                 {

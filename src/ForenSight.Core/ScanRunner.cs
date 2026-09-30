@@ -1181,7 +1181,8 @@ public static class ScanRunner
         static bool RescuableStamp(Fact f) =>
             !(f.Fields.TryGetValue("noise_reason", out var reason)
               && reason is not null
-              && reason.Contains("vendor-pay", StringComparison.OrdinalIgnoreCase));
+              && reason.Contains("vendor-pay", StringComparison.OrdinalIgnoreCase))
+            && !(f.Fields.TryGetValue(noiseClassField, out var cls) && cls == "merged-into-carve");   // a merged naming row must go: its carve row already carries it (one object, one row)
 
         bool ScoredByPath(Fact f) =>
             f.Fields.TryGetValue("path", out var p) && !string.IsNullOrWhiteSpace(p) && scoredPaths.Contains(p);

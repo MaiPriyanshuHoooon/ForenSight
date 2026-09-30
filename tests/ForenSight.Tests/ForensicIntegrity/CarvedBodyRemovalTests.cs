@@ -84,4 +84,16 @@ public sealed class CarvedBodyRemovalTests : IDisposable
         }
         finally { File.Delete(outside); }
     }
+
+    [Fact]
+    public void A_merged_naming_row_is_not_rescued_by_a_scored_finding_sharing_its_hash()
+    {
+        var carve = Carve("hit", 1000 * Cluster);
+        var finding = new Fact("analyzers.keywordhash", "Hash Matches", FactClassification.ThreatAnomaly,
+            new Dictionary<string, string?> { ["sha256"] = "hit" }, Severity.High);
+        var kept = Run(carve, Record("hit", 1000, noise: false), finding);
+
+        Assert.DoesNotContain(kept, f => f.SubArtifact == "Carved File Naming");
+        Assert.Single(kept, f => f.SubArtifact == "Recovered Pictures");
+    }
 }

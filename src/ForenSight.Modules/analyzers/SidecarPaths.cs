@@ -15,7 +15,8 @@ internal static class SidecarPaths
 {
     public static string KeywordsDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "keywords");
     public static string KeywordsRegexDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "keywords-regex");
-    public static string HashsetsDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "hashsets");
+    public static string HashsetsDir(string sidecarBaseDirectory) => Path.Combine(sidecarBaseDirectory, "hashsets");
+    public static string HashsetsDir(AnalysisContext context) => HashsetsDir(context.SidecarBaseDirectory);
     public static string YaraRulesDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "yara-rules");
     public static string YaraBinaryDir(AnalysisContext context) => Path.Combine(context.SidecarBaseDirectory, "yara");
 
