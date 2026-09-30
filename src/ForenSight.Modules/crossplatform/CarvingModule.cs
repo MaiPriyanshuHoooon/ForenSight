@@ -259,6 +259,7 @@ public sealed class CarvingModule : ICollectorModule
                 var group = GroupFor(ext);
                 bool picture = group == "Recovered Pictures" && hit.Verdict.Width > 0 && hit.Verdict.Height > 0;
                 if (!knownBad && picture && PictureDropReason(fmt, hit.Verdict) is { } pictureDrop) { Drop(fmt, pictureDrop); continue; }
+                if (!knownBad && ContentDropReason(hit.Verdict) is { } contentDrop) { Drop(fmt, contentDrop); continue; }
                 if (!knownBad && picture && MonogramColour(stream, fragments, hit.Verdict) is { } bg)
                 {
                     Drop(fmt, MonogramReason);
@@ -314,6 +315,7 @@ public sealed class CarvingModule : ICollectorModule
                     if (taken is not null) row["taken"] = taken;
                 }
                 if (hit.Verdict.Detail is not null) row["contents"] = hit.Verdict.Detail;
+                if (hit.Verdict.Executables is not null) row["executables_inside"] = hit.Verdict.Executables;
                 if (hit.Verdict.OriginalName is not null) row["name_inside_file"] = hit.Verdict.OriginalName;
                 if (hit.Verdict.ModifiedUtc is { } mod) row["compressed_on"] = mod.ToString("yyyy-MM-dd HH:mm:ss") + " UTC";
                 if (hit.IsReassembled)
@@ -556,6 +558,12 @@ public sealed class CarvingModule : ICollectorModule
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { return null; }   // untrusted bytes: never drop on a failure
     }
+
+    /// <summary>Why a gzip/zip/wav is machinery rather than a person's file, or null (validator-decoded facts only; executable-bearing archives never qualify).</summary>
+    internal static string? ContentDropReason(FormatStructure.Verdict v) =>
+        v.WebCache ? "web response / script cache (gzip, no stored name)"
+        : v.AppPackage ? "application component package"
+        : v.Seconds is < 3 ? "UI sound (under 3 s)" : null;
 
     /// <summary>Why a picture is machinery rather than a person's photo, or null. By pixel size, never byte size.</summary>
     internal static string? PictureDropReason(string format, FormatStructure.Verdict v)

@@ -129,6 +129,64 @@ public sealed class CarvingPipelineTests : IDisposable
         Assert.Equal(2, Kept(facts).Count);
     }
 
+    private static byte[] Txt(string t) => System.Text.Encoding.UTF8.GetBytes(t);
+
+    [Fact]
+    public async Task Gzip_web_cache_is_dropped_but_named_or_binary_gzip_is_kept()
+    {
+        using var output = new TempDirectory();
+        var (facts, ctx, _) = await RunAsync(Lay(
+            CarveFixtures.Gzip(Txt("{\"a\":" + string.Concat(Enumerable.Repeat("1,", 300)) + "0}")),   // no FNAME, JSON: dropped
+            CarveFixtures.Gzip(Array.Empty<byte>()),                                                     // no FNAME, empty: dropped
+            CarveFixtures.Gzip(CarveFixtures.Jpeg(64, 5)),                                               // no FNAME, binary: kept
+            CarveFixtures.Gzip(Txt(string.Concat(Enumerable.Repeat("notes ", 200))), fname: "notes.txt")), output);   // FNAME: kept
+        var kept = Kept(facts);
+        Assert.Equal(2, kept.Count);
+        Assert.Contains(kept, f => f.Fields.GetValueOrDefault("name_inside_file") == "notes.txt");
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("2 web response / script cache (gzip, no stored name)"));
+    }
+
+    [Fact]
+    public async Task Zip_component_packages_are_dropped_but_executables_documents_and_user_zips_are_kept()
+    {
+        using var output = new TempDirectory();
+        var (facts, ctx, _) = await RunAsync(Lay(
+            CarveFixtures.Zip(new[] { ("manifest.json", Txt("{\"name\":\"x\"}")), ("a.json", Txt("{\"k\":1}")), ("icon.png", CarveFixtures.Png(32, seed: 61)) }),   // dropped
+            CarveFixtures.Zip(new[] { ("skin.wms", Txt("<theme/>")), ("a.bmp", CarveFixtures.Bmp(16, 62)) }),                                           // dropped
+            CarveFixtures.Zip(new[] { ("manifest.json", Txt("{\"name\":\"y\"}")), ("bin/run.exe", Txt("MZ payload one")) }),                          // exe: kept
+            CarveFixtures.Zip(new[] { ("source/AresInst.cmd", Txt("@echo off")), ("source/wlanBroker.exe", Txt("MZ payload two")) }),                    // exe: kept
+            CarveFixtures.Docx(),                                                                                                                        // kept
+            CarveFixtures.Zip(new[] { ("holiday/a.jpg", CarveFixtures.Jpeg(64, 63)), ("holiday/b.jpg", CarveFixtures.Jpeg(64, 64)) }, stored: true)), output);   // kept
+        var kept = Kept(facts);
+        Assert.Equal(4, kept.Count);
+        Assert.Contains(kept, f => f.Fields.GetValueOrDefault("executables_inside") == "source/AresInst.cmd, source/wlanBroker.exe");
+        Assert.Contains(kept, f => f.Fields.GetValueOrDefault("executables_inside") == "bin/run.exe");
+        Assert.Contains(kept, f => f.Fields["contents"]!.StartsWith("Word document"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("2 application component package"));
+        Assert.All(kept, f => Assert.Null(f.Severity));
+    }
+
+    [Fact]
+    public async Task Wav_under_three_seconds_is_dropped_and_five_seconds_kept()
+    {
+        using var output = new TempDirectory();
+        var (facts, ctx, _) = await RunAsync(Lay(CarveFixtures.Wav(16000), CarveFixtures.Wav(80000)), output);
+        Assert.Single(Kept(facts));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("1 UI sound (under 3 s)"));
+    }
+
+    [Fact]
+    public async Task Known_bad_hash_keeps_a_component_zip()
+    {
+        using var output = new TempDirectory();
+        using var sidecar = new TempDirectory();
+        var pkg = CarveFixtures.Zip(new[] { ("manifest.json", Txt("{\"name\":\"z\"}")), ("a.json", Txt("{}")) });
+        Directory.CreateDirectory(Path.Combine(sidecar.Path, "hashsets", "known-bad"));
+        File.WriteAllText(Path.Combine(sidecar.Path, "hashsets", "known-bad", "vic-test.txt"), Hex(pkg) + "\n");
+        var (facts, _, _) = await RunAsync(Lay(pkg), output, sidecar.Path);
+        Assert.Single(Kept(facts));
+    }
+
     [Fact]
     public async Task Known_good_hash_is_dropped_unwritten_and_known_bad_overrides_the_icon_rule()
     {

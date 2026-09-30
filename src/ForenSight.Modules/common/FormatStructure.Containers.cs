@@ -150,6 +150,9 @@ internal static partial class FormatStructure
 
     private sealed record ZipEntry(string Name, int Flags, int Method, uint Crc, long CSize, long USize, long LhOff);
 
+    private static readonly HashSet<string> ExecExts = new(StringComparer.Ordinal)
+        { ".exe", ".dll", ".sys", ".scr", ".com", ".msi", ".cmd", ".bat", ".ps1", ".psm1", ".vbs", ".vbe", ".wsf", ".hta", ".jar", ".apk", ".sh", ".lnk" };
+
     public static Verdict Zip(Stream s, long offset, long maxBytes)
     {
         var sig = Read(s, offset, 4);
@@ -265,8 +268,11 @@ internal static partial class FormatStructure
                 _ => (kind, ext),
             };
         }
+        var exes = list.Where(x => ExecExts.Contains(Path.GetExtension(x.Name).ToLowerInvariant())).Select(x => x.Name).ToList();
+        string? exeText = exes.Count == 0 ? null : string.Join(", ", exes.Take(20)) + (exes.Count > 20 ? $", …+{exes.Count - 20} more" : "");
+        bool rootPkg = names.Contains("manifest.json") || list.Any(x => !x.Name.Contains('/') && x.Name.EndsWith(".wms", StringComparison.OrdinalIgnoreCase));   // Chrome/VSIX/Firefox component or WMP skin
         return Verdict.Ok(total, "directory, headers and every entry CRC verified", detail:
-            $"{kind}, {entries} entries" + (encrypted > 0 ? $" ({encrypted} encrypted)" : ""), ext: ext);
+            $"{kind}, {entries} entries" + (encrypted > 0 ? $" ({encrypted} encrypted)" : ""), ext: ext, executables: exeText, appPackage: rootPkg && exeText is null);
     }
 
     // ---- GZIP: full inflate + CRC32 + ISIZE ---------------------------------------------------------
@@ -278,7 +284,7 @@ internal static partial class FormatStructure
         string? name = null; DateTime? mtime = null; string contents = "binary";
         var inBuf = new byte[64 << 10];
         var outBuf = new byte[64 << 10];
-        var head = new byte[512]; int headLen = 0;
+        var head = new byte[4096]; int headLen = 0;
         long totalOut = 0, totalIn = 0;
 
         while (true)
@@ -327,10 +333,20 @@ internal static partial class FormatStructure
             if (next is null || next[0] != 0x1F || next[1] != 0x8B || next[2] != 8) break;
         }
 
-        var h = head.AsSpan(0, headLen);
+        var h = head.AsSpan(0, Math.Min(headLen, 512));
+        bool webCache = name is null && GzPayloadEmptyOrText(head.AsSpan(0, headLen), headLen == head.Length);
         if (headLen >= 262 && h.Slice(257, 5).SequenceEqual("ustar"u8)) contents = "tar archive";
         else if (headLen > 0 && !h.ToArray().Any(b => b == 0x7F || (b < 32 && b is not (9 or 10 or 13)))) contents = "text";
-        return Verdict.Ok(pos, "inflated to the end; CRC-32 and size match", detail: contents, name: name, modified: mtime);
+        return Verdict.Ok(pos, "inflated to the end; CRC-32 and size match", detail: contents, name: name, modified: mtime, webCache: webCache);
+    }
+
+    /// <summary>True for an empty payload, or one with no NUL that is valid UTF-8 (a cut multibyte tail is tolerated when the sample was capped).</summary>
+    private static bool GzPayloadEmptyOrText(ReadOnlySpan<byte> p, bool capped)
+    {
+        if (p.IsEmpty) return true;
+        if (p.Contains((byte)0)) return false;
+        if (capped) { int cut = 0; while (cut < 3 && cut < p.Length && (p[^(cut + 1)] & 0xC0) == 0x80) cut++; if (cut < p.Length && p[^(cut + 1)] >= 0xC0) p = p[..^(cut + 1)]; }
+        return System.Text.Unicode.Utf8.IsValid(p);
     }
 
     /// <summary>Parses one gzip member header at <paramref name="pos"/>; a non-null result is the rejection.</summary>
@@ -479,6 +495,6 @@ internal static partial class FormatStructure
         if (pos != total && pos - 1 != total) return Verdict.Corrupt("chunk walk does not land on the RIFF end");
         if (Read(s, offset + total - 1, 1) is null) return Verdict.Truncated(0, "file ends before its declared size");
         long secs = byteRate > 0 ? dataLen / byteRate : 0;
-        return Verdict.Ok(total, "RIFF chunk walk lands on the declared end", detail: $"{rate:N0} Hz, {ch} ch, {secs / 60} m {secs % 60} s");
+        return Verdict.Ok(total, "RIFF chunk walk lands on the declared end", detail: $"{rate:N0} Hz, {ch} ch, {secs / 60} m {secs % 60} s", seconds: byteRate > 0 ? (double)dataLen / byteRate : null);
     }
 }

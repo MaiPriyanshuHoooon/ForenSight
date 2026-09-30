@@ -52,6 +52,7 @@ function detailLines(f) {
     line(fieldLabelFor("name_inside_file"), f.name_inside_file),
     line(fieldLabelFor("compressed_on"), f.compressed_on),
     line(fieldLabelFor("contents"), f.contents),
+    line(fieldLabelFor("executables_inside"), f.executables_inside),
     line(fieldLabelFor("camera"), f.camera),
     line(fieldLabelFor("taken"), f.taken),
     line(fieldLabelFor("hash_match"), f.hash_match),

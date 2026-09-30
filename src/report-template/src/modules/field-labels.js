@@ -82,6 +82,7 @@ const FIELD_LABELS = {
   contents: "Contents",
   name_inside_file: "Name Inside File",
   compressed_on: "Compressed On",
+  executables_inside: "Executables Inside",
   occurrence_count: "Copies Found",
   other_offsets: "Other Offsets",
   reassembled: "Reassembled",
