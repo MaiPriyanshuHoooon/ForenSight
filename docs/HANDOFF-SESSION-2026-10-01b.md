@@ -12,7 +12,6 @@ Written for the next session picking this up cold. Read `CLAUDE.md`, then `docs/
   via Windows ioctl (IOCTL_DISK_GET_LENGTH_INFO))`, volume slack 3,584 B, was 1.44 GB). `b545647` research + plan doc.
 - **Baseline "before" carve on the T7:** `E:\ForenSight-devlen-carve\VERIFY-DEVLEN-20260930\` — 6,641 facts from `C:` free
   space with the OLD carver. Use it for the NTFS icon-rule measurement (plan §4 real-host steps).
-- `tools/apfs-v5.out` — never commit.
 
 ## 1. Operator decisions this session (don't re-litigate)
 
