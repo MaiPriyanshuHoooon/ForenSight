@@ -523,7 +523,7 @@ public static class ScanRunner
             // planted artifact that any rule recognised is never dropped for its address alone.
             // Every drop is counted per sub-artifact in the footprint log, so the omission is
             // documented and reproducible rather than silent.
-            allFacts = DropSystemNoise(allFacts, footprint);
+            allFacts = DropSystemNoise(allFacts, footprint, output);
 
             var factsPath = Path.Combine(output, "facts.json");
             var footprintPath = Path.Combine(output, "footprint.json");
@@ -1108,7 +1108,7 @@ public static class ScanRunner
 
     /// <summary>Removes classifier-tagged system noise from the run's output, keeping anything an
     /// analyzer scored. Returns the survivors and discloses what went, per sub-artifact.</summary>
-    private static List<Fact> DropSystemNoise(IReadOnlyList<Fact> facts, FootprintLog footprint)
+    internal static List<Fact> DropSystemNoise(IReadOnlyList<Fact> facts, FootprintLog footprint, string? outputDirectory = null)
     {
         const string noiseClassField = "noise_class";
         static bool Scored(Fact f) =>
@@ -1197,6 +1197,7 @@ public static class ScanRunner
         bool ScoredElsewhere(Fact f) => RescuableStamp(f) && (ScoredByPath(f) || ScoredByHash(f));
 
         var kept = new List<Fact>(facts.Count);
+        var droppedCarves = new List<Fact>();
         var dropped = new Dictionary<(string Module, string Sub), int>();
         var rescued = 0;
         foreach (var fact in facts)
@@ -1211,10 +1212,15 @@ public static class ScanRunner
                 }
                 var key = (fact.ModuleId, fact.SubArtifact);
                 dropped[key] = dropped.GetValueOrDefault(key) + 1;
+                if (fact.ModuleId == "crossplatform.carving" && fact.SubArtifact.StartsWith("Recovered ", StringComparison.Ordinal))
+                    droppedCarves.Add(fact);
                 continue;
             }
             kept.Add(fact);
         }
+
+        if (outputDirectory is not null && droppedCarves.Count > 0)
+            RemoveOrphanedCarvedBodies(droppedCarves, kept, outputDirectory, footprint);
 
         if (rescued > 0)
             footprint.Record(FootprintKind.Other, "report",
@@ -1250,5 +1256,51 @@ public static class ScanRunner
             string.Join("; ", dropped.OrderByDescending(kv => kv.Value)
                 .Select(kv => $"{kv.Key.Module}/{kv.Key.Sub} {kv.Value:N0}")));
         return kept;
+    }
+
+    /// <summary>Deletes the carved/ body of each dropped Recovered * row that no surviving fact references.
+    /// Only a regular file directly inside the canonical <c>&lt;output&gt;/carved</c> is ever deleted; relative_path is untrusted-shaped.</summary>
+    private static void RemoveOrphanedCarvedBodies(List<Fact> droppedCarves, List<Fact> kept, string outputDirectory, FootprintLog footprint)
+    {
+        var carvedRoot = Path.GetFullPath(Path.Combine(outputDirectory, "carved"));
+        string? Resolve(Fact f)
+        {
+            var rel = f.Fields.GetValueOrDefault("relative_path");
+            if (string.IsNullOrWhiteSpace(rel) || rel.IndexOf('\0') >= 0 || Path.IsPathRooted(rel)) return null;
+            var full = Path.GetFullPath(Path.Combine(outputDirectory, rel));
+            return string.Equals(Path.GetDirectoryName(full), carvedRoot, StringComparison.Ordinal) ? full : null;
+        }
+
+        var referenced = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var f in kept)
+            if (f.ModuleId == "crossplatform.carving" && f.SubArtifact.StartsWith("Recovered ", StringComparison.Ordinal) && Resolve(f) is { } p)
+                referenced.Add(p);
+
+        int removed = 0, refused = 0;
+        try
+        {
+            if (new DirectoryInfo(carvedRoot).LinkTarget is not null) { refused = droppedCarves.Count; droppedCarves.Clear(); }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { refused = droppedCarves.Count; droppedCarves.Clear(); }
+
+        foreach (var f in droppedCarves)
+        {
+            var path = Resolve(f);
+            if (path is null) { refused++; continue; }
+            if (referenced.Contains(path)) continue;
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists) continue;
+                if (info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint)) { refused++; continue; }
+                info.Delete();
+                removed++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { refused++; }
+        }
+
+        footprint.Record(FootprintKind.Other, "report",
+            $"Carved Files: {removed:N0} recovered bodies removed with their system-file rows (files inside <output>/carved that no remaining fact references; " +
+            "the target was never touched)." + (refused > 0 ? $" {refused:N0} body path(s) were NOT deleted because they were outside carved/, a link, unreadable or missing a usable path." : ""));
     }
 }
