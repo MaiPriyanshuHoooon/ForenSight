@@ -23,6 +23,13 @@ first (.NET `Stream.Length` on a volume handle returned the whole DISK, 256,060,
 `license.REAL-backup.forensight` back over `E:\ForenSight\license.forensight`, verify hash `BCD33474…`, stop
 any process running from `win-x64-fixtest`, delete the folder, confirm no `license-dev*` remains.
 
+
+**IN FLIGHT at hand-off — carving flag rename (§2.2 rule 9).** An agent was mid-way through it when the chat
+ended, so the working tree may hold a PARTIAL change. First thing: `git status` + `git diff --stat`. If the
+rename is incomplete or broken, finish it with the brief "Carving flag rename" in §4 (it is self-contained);
+then targeted tests, full suite once, commit + push. `DeviceLength.cs` is a separate uncommitted change —
+don't mix it into that commit.
+
 ## 1. Access
 
 - **Windows laptop** (Manisha's; operator-authorised; Manisha OK'd carving its C:): `172.20.10.2` on the
@@ -94,6 +101,12 @@ must not reach `carved/`, facts.json or the report.
 8. **Report shape.** Group carved results the way an investigator reads them: pictures (with thumbnail),
    documents, archives, databases, media — each row openable. Nothing unopenable is ever listed.
 
+9. **Scope (operator decision 2026-09-30, being implemented this session — check it landed):**
+   `--carve-unallocated` = free space only (the default carve); `--carve-whole-disk` = allocated + free
+   (explicit opt-in, turns carving on by itself); `--carve-free-space-only` removed. Carving allocated space
+   only re-finds live files without names/dates. Recommended additions for the overhaul: file slack, volume
+   slack, and targeted carving of pagefile/hiberfil/swapfile and SQLite freelist pages.
+
 ### 2.3 Answers already given to the operator (don't re-litigate)
 
 - The Windows PNGs were real bytes, not made up or test output — but machinery: 3,211 ≤64 px, 2,198 at
@@ -133,6 +146,20 @@ linux-arm64 build on the T7 → expect `9ffae37b…`). Laptop leftovers the oper
 Workflow: research → planner (Fable 5) → collector-dev → test-engineer → code-reviewer → security-auditor;
 agents run targeted tests only; one-line code comments; commit + push, no tag.
 
+- **Carving flag rename (core-backend):** "Read CLAUDE.md. Operator decision: `--carve-unallocated` = carve
+  FREE SPACE ONLY (the default carve); NEW `--carve-whole-disk` = allocated + unallocated, turns carving on by
+  itself, same Lab gating; REMOVE `--carve-free-space-only` (no alias). Map unreadable → free-space carve
+  falls back to full surface, disclosed. `--no-carve` vetoes both. Replace CollectionContext.CarveFreeSpaceOnly
+  with CarveWholeDisk (default false); thread through ScanRunner (both overloads), ScanSettings rows,
+  CarvingModule scope + every footprint string naming a flag, PageHibernationExportCollector (mirrors the
+  gate), CLI Program.cs, scan-templates.json (carveFreeSpaceOnly → carveWholeDisk, keep each template's
+  intended scope, sweep templates default to free space), GUI (ModuleSelectionViewModel, ScanSession,
+  MainWindowViewModel, LiveScanViewModel: toggles 'Recover deleted files from free space' and 'Carve the whole
+  disk (allocated + free space)'), every test using the old names, and docs/manual + FEATURES-* +
+  FEATURE-MATRIX + dist/README-CLI.txt + site/forensight-guide.html + course/00-orientation.md + gateways
+  (dated amendment line). Don't edit dated HANDOFF/ANALYSIS/PLAN/PROGRESS docs. One-line comments, targeted
+  tests only, don't touch DeviceLength.cs or tools/apfs-v5.out, don't rebuild apps, don't commit. Report
+  files, each template's scope, GUI toggle behaviour, test results."
 - **Research (general-purpose):** "Repo /Users/priyanshu/Desktop/Forensic Tool/ForenSight. Read CLAUDE.md and
   docs/HANDOFF-SESSION-2026-10-01.md §2–§3. Web-research how Magnet AXIOM/OUTRIDER, X-Ways, EnCase, FTK,
   PhotoRec (read testdisk's src/file_*.c validators), bulk_extractor and Garfinkel 2007 keep carving output to
