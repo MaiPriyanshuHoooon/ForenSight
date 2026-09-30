@@ -53,6 +53,7 @@ public sealed partial class LicensingViewModel : ViewModelBase
 
     // ---- Import a licence (ship plan §2.2 L5) -------------------------------------------------
     [ObservableProperty] private string? _importStatusMessage;
+    private string? _importedFrom; // the file the operator picked; the canonical copy is only where it is kept
 
     public LicensingViewModel(ScanSession session)
     {
@@ -77,13 +78,15 @@ public sealed partial class LicensingViewModel : ViewModelBase
                     Directory.CreateDirectory(ScanSession.LicenseHome);
                     File.Copy(sourcePath, dest, overwrite: true);
                 });
-            ImportStatusMessage = $"Licence installed at {dest}.";
+            _importedFrom = Path.GetFullPath(sourcePath);
+            ImportStatusMessage = $"Imported {_importedFrom} — installed as {dest}.";
             SetLicensePath(dest);
         }
         catch (Exception ex)
         {
             // Copy failed (read-only media, permissions) — still show status from where it sits.
             ImportStatusMessage = $"Could not copy licence into {ScanSession.LicenseHome} ({ex.Message}); showing status from {sourcePath} instead.";
+            _importedFrom = null;
             SetLicensePath(sourcePath);
         }
     }
@@ -146,9 +149,15 @@ public sealed partial class LicensingViewModel : ViewModelBase
 
     private void OnSessionLicensePathChanged()
     {
-        LicensePath = _session.EffectiveLicensePath;
+        LicensePath = DisplayPath(_session.EffectiveLicensePath, _importedFrom, ScanSession.CanonicalLicensePath);
         _ = Task.Run(LoadAsync);
     }
+
+    // The file the operator actually picked, with where ForenSight keeps its copy — never a fixed name alone.
+    internal static string DisplayPath(string effective, string? importedFrom, string canonical) =>
+        importedFrom is not null && effective == canonical && importedFrom != canonical
+            ? $"{importedFrom}  (copied to {canonical})"
+            : effective;
 
     private async Task LoadAsync()
     {

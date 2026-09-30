@@ -469,6 +469,16 @@ public sealed class SerialReaderParsersTests
     }
 
     [Fact]
+    public void Licence_path_names_the_file_the_operator_imported_not_only_the_canonical_copy()
+    {
+        const string canonical = @"E:\ForenSight\license.forensight";
+        Assert.Equal(@"E:\ForenSight\license1.forensight  (copied to E:\ForenSight\license.forensight)",
+            ForenSight.Gui.ViewModels.LicensingViewModel.DisplayPath(canonical, @"E:\ForenSight\license1.forensight", canonical));
+        Assert.Equal(canonical, ForenSight.Gui.ViewModels.LicensingViewModel.DisplayPath(canonical, null, canonical)); // fresh launch
+        Assert.Equal(canonical, ForenSight.Gui.ViewModels.LicensingViewModel.DisplayPath(canonical, canonical, canonical)); // re-import of the copy itself
+    }
+
+    [Fact]
     public void Licence_dates_show_local_time_with_its_offset()
     {
         var ist = TimeZoneInfo.CreateCustomTimeZone("IST", TimeSpan.FromHours(5.5), "IST", "IST");
