@@ -54,6 +54,7 @@ const FIELD_LABELS = {
   content_clusters: "Content Location",
   content_state: "Content State",
   path_status: "Path Status",
+  path_source: "Path Source",
   si_created_utc: "Created",
   si_modified_utc: "Modified",
   si_mft_changed_utc: "Record Changed",

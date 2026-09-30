@@ -31,9 +31,9 @@ public sealed class DeletedDisclosureSplitTests
             ["si_mft_changed_utc"] = "2026-09-13T14:00:00Z",
         });
 
-    private static (List<Fact> Facts, Dictionary<long, (string, long?, ushort, ushort)> Dirs,
+    private static (List<Fact> Facts, Dictionary<long, (string, long?, ushort, ushort, bool)> Dirs,
         NtfsCollectionScope Scope, ServicingArtifactFilter.Tally Tally) Rig(params Fact[] facts) =>
-        (new List<Fact>(facts), new Dictionary<long, (string, long?, ushort, ushort)>(),
+        (new List<Fact>(facts), new Dictionary<long, (string, long?, ushort, ushort, bool)>(),
             NtfsCollectionScope.For(NewContext(new FootprintLog()), null), new ServicingArtifactFilter.Tally());
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class DeletedDisclosureSplitTests
         var located = new Dictionary<string, string?> { ["file_name"] = "r.docx", ["parent_record"] = "40", ["size_bytes"] = "10" };
         var facts = new[] { kept, located, kept2, kept3 }.Select(f =>
             new Fact("crossplatform.deletedfiles", "NTFS $MFT (Deleted)", FactClassification.SystemContextMetric, f)).ToList();
-        var dirs = new Dictionary<long, (string, long?, ushort, ushort)> { [40] = ("Work", 5, 1, 1) };
+        var dirs = new Dictionary<long, (string, long?, ushort, ushort, bool)> { [40] = ("Work", 5, 1, 1, true) };
 
         MftDeletedCollector.ResolvePaths("crossplatform.deletedfiles", NewContext(new FootprintLog()), facts, 0, dirs,
             NtfsCollectionScope.For(NewContext(new FootprintLog()), null), new ServicingArtifactFilter.Tally(),
@@ -118,9 +118,9 @@ public sealed class DeletedDisclosureSplitTests
         var footprint = new FootprintLog();
         Fact F(string name, long parent) => new("crossplatform.deletedfiles", "NTFS $MFT (Deleted)", FactClassification.SystemContextMetric,
             new Dictionary<string, string?> { ["file_name"] = name, ["parent_record"] = parent.ToString(), ["size_bytes"] = "5" });
-        var dirs = new Dictionary<long, (string, long?, ushort, ushort)>
+        var dirs = new Dictionary<long, (string, long?, ushort, ushort, bool)>
         {
-            [10] = ("Users", 5, 1, 1), [11] = ("bob", 10, 1, 1), [12] = ("Documents", 11, 1, 1), [13] = ("AppData", 11, 1, 1),
+            [10] = ("Users", 5, 1, 1, true), [11] = ("bob", 10, 1, 1, true), [12] = ("Documents", 11, 1, 1, true), [13] = ("AppData", 11, 1, 1, true),
         };
         var facts = new List<Fact> { F("LICENSE.txt", 999), F("LICENSE.txt", 12), F("LICENSE.txt", 13) };
 
@@ -143,17 +143,27 @@ public sealed class DeletedDisclosureSplitTests
     };
 
     [Theory]
-    [InlineData("LCN 100 x2", "abc", "8192", "false", "intact (hashed)", false)]
+    [InlineData("LCN 100 x2", "abc", "8192", "false", "hashed from free clusters (unverified)", false)]
     [InlineData("LCN 100 x2; LCN 400 x1", "abc", "8192", "false", "overwritten — clusters now allocated to another file", true)]
     [InlineData("LCN 149 x2", "abc", "8192", "false", "overwritten — clusters now allocated to another file", true)]
     [InlineData(null, "abc", "50", "true", "resident in the MFT record", false)]
     [InlineData("LCN 100 x2", null, "0", "false", "empty (zero length)", false)]
+    [InlineData("LCN 100 x2", null, "8192", "false", "not hashed (clusters could not be read)", false)]
     [InlineData("LCN 100 x2; sparse x4", null, "8192", "false", "not recoverable (sparse)", false)]
     [InlineData("LCN 100 x2", null, "99999999999", "false", "too large to hash (>64 MB)", false)]
     public void Content_state(string? clusters, string? sha, string size, string resident, string expected, bool overwritten)
     {
         Assert.Equal(expected, MftDeletedCollector.ContentState(Body(clusters, sha, size, resident), Map, 4096, out var ow));
         Assert.Equal(overwritten, ow);
+    }
+
+    [Fact]
+    public void A_zeroed_body_reports_zeroed_state()
+    {
+        var f = Body("LCN 100 x2");
+        f["_body_zeroed"] = "true";
+        Assert.Equal("zeroed (TRIM or wiped)", MftDeletedCollector.ContentState(f, Map, 4096, out var ow));
+        Assert.False(ow);
     }
 
     [Fact]
@@ -169,7 +179,7 @@ public sealed class DeletedDisclosureSplitTests
         var facts = new List<Fact> { f };
 
         MftDeletedCollector.ResolvePaths("crossplatform.deletedfiles", NewContext(footprint), facts, 0,
-            new Dictionary<long, (string, long?, ushort, ushort)>(), NtfsCollectionScope.For(NewContext(new FootprintLog()), null),
+            new Dictionary<long, (string, long?, ushort, ushort, bool)>(), NtfsCollectionScope.For(NewContext(new FootprintLog()), null),
             new ServicingArtifactFilter.Tally(), filterServicing: false, userDeletionsOnly: true, Map, 4096);
 
         var row = Assert.Single(facts).Fields;
@@ -192,7 +202,7 @@ public sealed class DeletedDisclosureSplitTests
                 ["parent_record"] = "40",
                 ["resident_content_base64"] = "AAAA",
             });
-        var dirs = new Dictionary<long, (string, long?, ushort, ushort)> { [40] = ("Windows", 5, 1, 1) };
+        var dirs = new Dictionary<long, (string, long?, ushort, ushort, bool)> { [40] = ("Windows", 5, 1, 1, true) };
 
         var facts = new List<Fact> { hideRecord, addressableRecord };
         MftDeletedCollector.ResolvePaths("crossplatform.deletedfiles", NewContext(footprint), facts, 0,
