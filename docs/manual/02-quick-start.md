@@ -85,7 +85,8 @@ triage scan --module all --lab \
   --export-index --index-passphrase "<passphrase>"
 ```
 
-Full document parsing, OCR, carving and an encrypted searchable index.
+Full document parsing, OCR, free-space carving and an encrypted searchable index. Swap
+`--carve-unallocated` for `--carve-whole-disk` to carve allocated space too.
 
 ---
 

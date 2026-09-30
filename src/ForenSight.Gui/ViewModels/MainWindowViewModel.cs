@@ -233,7 +233,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _session.KeepServicingArtifacts = ModuleStep.KeepServicingArtifacts;
             _session.IncludeSystemDeletions = ModuleStep.IncludeSystemDeletions;
             _session.AllFilesystemRecords = ModuleStep.AllFilesystemRecords;
-            _session.CarveFreeSpaceOnly = ModuleStep.CarveFreeSpaceOnly;
+            _session.CarveWholeDisk = ModuleStep.CarveWholeDisk;
             _session.StaleAfterDays = ModuleStep.EffectiveStaleAfterDays;
             _session.ReportFactCap = ModuleStep.EffectiveReportFactCap;
             _session.Screenshot = ModuleStep.Screenshot;

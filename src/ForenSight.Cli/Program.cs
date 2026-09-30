@@ -346,14 +346,23 @@ var contentScopeOption = new Option<string[]>("--content-scope")
 };
 var carveUnallocatedOption = new Option<bool>("--carve-unallocated")
 {
-    Description = "OPT-IN: Lab-Mode Unallocated-Space Signature Carving. " +
-                  "Requires --lab too. FS-agnostic deep recovery — scans the target (disk image, " +
-                  "block device, or file) for file signatures and carves bodies (no filenames) into " +
-                  "--output/carved/, each hashed. Slow + false-positive-heavy; off by default.",
+    Description = "OPT-IN, Lab Mode only (needs --lab): recover deleted files from FREE SPACE. Reads the " +
+                  "volume's allocation map (FAT16/FAT32/exFAT, NTFS, ext4, APFS; bare, MBR or GPT) and scans " +
+                  "only the unallocated clusters for file signatures, carving bodies (no filenames) into " +
+                  "--output/carved/, each hashed. File slack and allocated space are NOT scanned -- use " +
+                  "--carve-whole-disk for that. If the allocation map cannot be read, the carve falls back " +
+                  "to the whole disk and the footprint log says so. Slow; off by default.",
+};
+var carveWholeDiskOption = new Option<bool>("--carve-whole-disk")
+{
+    Description = "OPT-IN, Lab Mode only (needs --lab): carve the WHOLE disk -- allocated space, file slack " +
+                  "and volume slack as well as free space. Turns carving on by itself; --carve-unallocated " +
+                  "is not needed too. Much slower than the free-space carve and re-finds live files, but " +
+                  "nothing on the surface is skipped.",
 };
 var noCarveOption = new Option<bool>("--no-carve")
 {
-    Description = "Turn unallocated-space carving OFF even when the chosen --template asks for it. " +
+    Description = "Turn carving OFF -- both --carve-unallocated and --carve-whole-disk -- even when the chosen --template asks for it. " +
                   "Template flags are otherwise OR-ed with the command line, so before this there was " +
                   "no way to decline the carve in full-forensic-sweep: an operator wanting the sweep's " +
                   "module set on-scene was forced into a multi-hour pass over every unallocated cluster " +
@@ -362,16 +371,6 @@ var noCarveOption = new Option<bool>("--no-carve")
                   "the volatile evidence that cannot be collected later, so it stays non-negotiable. " +
                   "The footprint records that carving was declined, so a report with no Carved File " +
                   "rows can never be mistaken for a carve that found nothing.",
-};
-var carveFreeSpaceOnlyOption = new Option<bool>("--carve-free-space-only")
-{
-    Description = "OPT-IN: restrict carving to the filesystem's FREE extents (allocation-map guided) " +
-                  "instead of the whole surface. Requires --carve-unallocated too. Much faster, but it " +
-                  "scans LESS — file slack, volume slack and partially-overwritten allocated regions are " +
-                  "skipped — which is why it is not the default. Recognises FAT16/FAT32/exFAT, bare or " +
-                  "MBR-partitioned; on any volume whose map cannot be read (GPT, NTFS, ext4, APFS) the " +
-                  "carve FALLS BACK to the full surface and says so in the footprint log, never silently " +
-                  "scanning a subset.",
 };
 var recoverFileVaultSnapshotsOption = new Option<bool>("--recover-filevault-snapshots")
 {
@@ -473,7 +472,7 @@ scanCommand.Options.Add(allEventIdsOption);
 scanCommand.Options.Add(allLogRecordsOption);
 scanCommand.Options.Add(carveUnallocatedOption);
 scanCommand.Options.Add(noCarveOption);
-scanCommand.Options.Add(carveFreeSpaceOnlyOption);
+scanCommand.Options.Add(carveWholeDiskOption);
 scanCommand.Options.Add(recoverFileVaultSnapshotsOption);
 scanCommand.Options.Add(recoverMemorySwapFilesOption);
 scanCommand.Options.Add(parallelModulesOption);
@@ -518,7 +517,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
         var allLogRecords = parseResult.GetValue(allLogRecordsOption);
         var carveUnallocated = parseResult.GetValue(carveUnallocatedOption);
         var noCarve = parseResult.GetValue(noCarveOption);
-        var carveFreeSpaceOnly = parseResult.GetValue(carveFreeSpaceOnlyOption);
+        var carveWholeDisk = parseResult.GetValue(carveWholeDiskOption);
         var recoverFileVaultSnapshots = parseResult.GetValue(recoverFileVaultSnapshotsOption);
         var recoverMemorySwapFiles = parseResult.GetValue(recoverMemorySwapFilesOption);
         var caseNumber = parseResult.GetValue(caseNumberOption);
@@ -626,6 +625,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             contentExtraction = contentExtraction || resolvedTemplate.Flag("contentExtraction");
             hashAll = hashAll || resolvedTemplate.Flag("hashAll");
             carveUnallocated = carveUnallocated || resolvedTemplate.Flag("carveUnallocated");
+            carveWholeDisk = carveWholeDisk || resolvedTemplate.Flag("carveWholeDisk");
             recoverFileVaultSnapshots = recoverFileVaultSnapshots || resolvedTemplate.Flag("recoverFileVaultSnapshots");
             recoverMemorySwapFiles = recoverMemorySwapFiles || resolvedTemplate.Flag("recoverMemorySwapFiles");
             exportIndex = exportIndex || resolvedTemplate.Flag("exportIndex");
@@ -755,19 +755,19 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             }
         }
 
-        // --no-carve VETOES the carve, whether it came from a template or from --carve-unallocated.
+        // --no-carve VETOES the carve, whether it came from a template, --carve-unallocated or --carve-whole-disk.
         // Every other flag merges by OR (a template never turns off what the operator asked for), but
         // carving is the one with an open-ended runtime -- a full-forensic-sweep on a large volume
         // spends hours on unallocated clusters, and before this there was no way to decline it without
         // abandoning the template's whole module set. Applied here rather than inside the template
         // block so it holds even when no template was named.
-        if (noCarve && carveUnallocated)
+        if (noCarve && (carveUnallocated || carveWholeDisk))
         {
-            carveUnallocated = false;
+            carveUnallocated = carveWholeDisk = false;
             footprint.Record(FootprintKind.Other, "scan",
-                "Carving: DECLINED by --no-carve. Unallocated-space signature carving was requested (by " +
-                "--carve-unallocated or by the chosen template) and deliberately turned off for this run, so " +
-                "NO unallocated space was examined and no Carved File rows can appear. An absent Carved File " +
+                "Carving: DECLINED by --no-carve. Signature carving was requested (by --carve-unallocated, " +
+                "--carve-whole-disk or the chosen template) and deliberately turned off for this run, so " +
+                "NO part of the disk was carved and no Carved File rows can appear. An absent Carved File " +
                 "section in this report therefore means the carve was never run, NOT that it ran and recovered " +
                 "nothing. RAM capture is unaffected: volatile memory cannot be collected after the fact.");
         }
@@ -780,7 +780,7 @@ scanCommand.SetAction(async (parseResult, cancellationToken) =>
             encryptionFileTriage, bitlockerKey, wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, gate,
             indexExporter, carveUnallocated, caseNumber: caseNumber, recoverFileVaultSnapshots: recoverFileVaultSnapshots,
             recoverMemorySwapFiles: recoverMemorySwapFiles,
-            carveFreeSpaceOnly: carveFreeSpaceOnly, templateId: resolvedTemplate?.Id, externalIp: externalIp,
+            carveWholeDisk: carveWholeDisk, templateId: resolvedTemplate?.Id, externalIp: externalIp,
             noiseClassifier: ForenSight.Modules.Analyzers.AnalysisPostPass.Apply,
             staleBefore: sinceDays is > 0 ? DateTimeOffset.UtcNow.AddDays(-sinceDays.Value) : null,
             reportFactCap: reportFactCap,

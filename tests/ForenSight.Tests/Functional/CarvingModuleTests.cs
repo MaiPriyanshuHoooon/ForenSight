@@ -49,7 +49,7 @@ public sealed class CarvingModuleTests
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
 
         Assert.Empty(facts);
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("--carve-unallocated was not set"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("neither --carve-unallocated (free space) nor --carve-whole-disk"));
         Assert.False(Directory.Exists(Path.Combine(output.Path, "carved")));
     }
 
@@ -291,7 +291,7 @@ public sealed class CarvingModuleTests
     // ---- fail-open (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §1.6): an unreadable allocation map must ----
     // NEVER shrink the carve surface silently. AllocationMapTests/Apfs.../Ext4.../Ntfs... prove AllocationMap
     // itself returns Unrecognised with a reason; this proves CarvingModule actually acts on that by
-    // scanning EVERYTHING when --carve-free-space-only was requested but the map could not be read.
+    // scanning EVERYTHING when the default free-space scope was requested but the map could not be read.
 
     [Fact]
     public async Task Free_space_only_on_an_unrecognisable_image_falls_open_to_the_full_surface_and_still_carves()
@@ -316,7 +316,6 @@ public sealed class CarvingModuleTests
             HostOs = HostOs.Linux,
             LabMode = true,
             CarveUnallocatedOptIn = true,
-            CarveFreeSpaceOnly = true,
         };
 
         var facts = await new CarvingModule().CollectAsync(ctxFreeOnly, CancellationToken.None);
@@ -326,13 +325,13 @@ public sealed class CarvingModuleTests
 
         var scopeLine = Assert.Single(ctxFreeOnly.Footprint.Snapshot(), e => e.Detail.Contains("SCOPE:")).Detail;
         Assert.Contains("SCOPE: FULL surface", scopeLine);
-        Assert.Contains("--carve-free-space-only was requested but the allocation map could", scopeLine);
+        Assert.Contains("--carve-unallocated asks for free space only, but the allocation map", scopeLine);
         Assert.Contains("NOT be read", scopeLine);
         Assert.Contains("Nothing was skipped", scopeLine);
         Assert.DoesNotContain("SCOPE: free space ONLY", scopeLine);
     }
 
-    // ---- forensic integrity of the --carve-free-space-only path itself (Planning.md §19) --------------
+    // ---- forensic integrity of the default free-space carve path itself (Planning.md §19) --------------
     // The general write/timestamp integrity of CarvingModule is already covered above for the default
     // (full-surface) path; this proves the SAME guarantees hold when free-space-only is requested and the
     // map genuinely IS recognised (not the fail-open case above) — i.e. AllocationMap.Read's extra reads
@@ -358,7 +357,6 @@ public sealed class CarvingModuleTests
             HostOs = HostOs.Linux,
             LabMode = true,
             CarveUnallocatedOptIn = true,
-            CarveFreeSpaceOnly = true,
         };
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
 
@@ -385,12 +383,48 @@ public sealed class CarvingModuleTests
         Assert.Single(Directory.GetFiles(Path.Combine(output.Path, "carved")));
     }
 
+    // ---- scope selection: free space is the default, --carve-whole-disk widens it -----------------------
+
+    [Fact]
+    public async Task Default_carve_scans_free_space_only_and_misses_an_object_in_allocated_space()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        var targetFile = BuildFat16WithPlantedFile(target.Path, out _, plantCluster: 100); // allocated
+
+        var ctx = NewContext(targetFile, output.Path, labMode: true, carveOptIn: true);
+        var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
+
+        Assert.Empty(facts);
+        var scopeLine = Assert.Single(ctx.Footprint.Snapshot(), e => e.Detail.Contains("SCOPE:")).Detail;
+        Assert.Contains("SCOPE: free space ONLY (--carve-unallocated)", scopeLine);
+    }
+
+    [Fact]
+    public async Task Whole_disk_alone_turns_carving_on_and_finds_an_object_in_allocated_space()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        var targetFile = BuildFat16WithPlantedFile(target.Path, out var jpeg, plantCluster: 100); // allocated
+        var footprint = new FootprintLog();
+
+        // Through ScanRunner, so the "--carve-whole-disk turns carving on by itself" fold is what's tested.
+        await ScanRunner.RunAsync(new CarvingModule(), Array.Empty<IAnalyzerModule>(), targetFile,
+            output.Path, labMode: true, new ProgressBroadcaster(), footprint,
+            CancellationToken.None, licenseGate: UnenforcedLicenseGate.Instance, carveWholeDisk: true);
+
+        var scopeLine = Assert.Single(footprint.Snapshot(), e => e.Detail.Contains("SCOPE:")).Detail;
+        Assert.Contains("SCOPE: full surface (--carve-whole-disk)", scopeLine);
+        var carved = Directory.GetFiles(Path.Combine(output.Path, "carved"));
+        Assert.Contains(carved, f => File.ReadAllBytes(f).AsSpan().SequenceEqual(jpeg));
+    }
+
     /// <summary>A minimal, portable FAT16 image (no external tool, no OS mount) with clusters 0..3999
     /// marked allocated and 4000..4999 free in the FAT — mirroring AllocationMapTests' own fixture shape
     /// so <see cref="AllocationMap.Read"/> genuinely recognises it — with a JPEG written directly into the
     /// free region's raw bytes (AllocationMap.Fat has no notion of directory entries; free space is
     /// whatever a zero FAT entry says it is).</summary>
-    private static string BuildFat16WithPlantedFile(string dir, out byte[] jpeg)
+    private static string BuildFat16WithPlantedFile(string dir, out byte[] jpeg, int plantCluster = 4001)
     {
         const int sectorBytes = 512, reservedSectors = 32, clusters = 5000;
         long fatSectors = ((clusters + 2L) * 2 + sectorBytes - 1) / sectorBytes;
@@ -422,7 +456,7 @@ public sealed class CarvingModuleTests
 
             jpeg = CarveFixtures.Jpeg(200);
             long dataStart = (reservedSectors + fatSectors) * sectorBytes;
-            long plantOffset = dataStart + 4001L * sectorBytes; // inside the free run, clear of its edges
+            long plantOffset = dataStart + (long)plantCluster * sectorBytes; // default: inside the free run, clear of its edges
             fs.Seek(plantOffset, SeekOrigin.Begin);
             fs.Write(jpeg);
         }

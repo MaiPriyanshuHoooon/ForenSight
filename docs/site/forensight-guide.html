@@ -616,8 +616,8 @@ footer{border-top:1px solid var(--border-rest); margin-top:60px; padding:26px 40
   <div class="tblwrap"><table class="ref">
     <tr><th>Capability</th><th>Gate 1</th><th>Gate 2</th></tr>
     <tr><td>Document + OCR extraction</td><td><code>--lab</code></td><td><code>--content-extraction</code></td></tr>
-    <tr><td>Unallocated-space carving</td><td><code>--lab</code></td><td><code>--carve-unallocated</code></td></tr>
-    <tr><td>Free-space-only carving</td><td><code>--carve-unallocated</code></td><td><code>--carve-free-space-only</code></td></tr>
+    <tr><td>Carving (free space)</td><td><code>--lab</code></td><td><code>--carve-unallocated</code></td></tr>
+    <tr><td>Carving (whole disk)</td><td><code>--lab</code></td><td><code>--carve-whole-disk</code></td></tr>
     <tr><td>Persistent search index</td><td><code>--lab</code></td><td><code>--export-index</code> + a key mode</td></tr>
     <tr><td>FileVault snapshot mount</td><td>—</td><td><code>--recover-filevault-snapshots</code></td></tr>
     <tr><td>RAM capture</td><td>—</td><td><code>--capture-ram</code></td></tr>
@@ -780,7 +780,7 @@ footer{border-top:1px solid var(--border-rest); margin-top:60px; padding:26px 40
       <dl class="refspec">
         <dt>Reads</dt><dd><ul><li>12 signature families &mdash; JPEG, PNG, GIF, BMP, PDF, ZIP/OOXML, GZIP, TIFF, SQLite, WAV, RAR, 7-Zip, each with a structural validation (PNG per-chunk CRC-32; SQLite length = page_size&times;page_count)</li></ul></dd>
         <dt>Answers</dt><dd>What a file&rsquo;s own bytes still say, once its filesystem record is gone entirely.</dd>
-        <dt>Requires</dt><dd><code>--lab</code> plus <code>--carve-unallocated</code>. Elevation for a raw block-device target; a file or image target needs none.</dd>
+        <dt>Requires</dt><dd><code>--lab</code> plus <code>--carve-unallocated</code> (free space only) or <code>--carve-whole-disk</code> (allocated space too). Elevation for a raw block-device target; a file or image target needs none.</dd>
         <dt>Ceilings</dt><dd class="ceilings"><ul><li>You get the content, not the name, path or any timestamp.</li><li>Reassembly is only attempted where a checksum can prove the result &mdash; PNG via CRC-32. JPEG is never stitched: a valid marker chain proves well-formedness, not originality.</li></ul></dd>
       </dl>
     </div>

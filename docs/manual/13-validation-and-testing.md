@@ -178,7 +178,7 @@ Then check each folder's `_EXPECTED.md` against the report — both directions.
 `--target` must be the **image**, not the folder:
 
 ```bash
-triage scan --module crossplatform.carving --lab --carve-unallocated \
+triage scan --module crossplatform.carving --lab --carve-whole-disk \
   --target "$HOME/Desktop/ForenSight-Test-Corpus/24_crossplatform.carving__Carved-File/unallocated-surface.raw" \
   --output "$HOME/Desktop/ForenSight-Sample-Reports" \
   --case-number "VALIDATION-CARVE" \
@@ -187,6 +187,9 @@ triage scan --module crossplatform.carving --lab --carve-unallocated \
 
 `_GROUND-TRUTH.json` lists every embedded object's offset, length and SHA-256. Compare against the
 hashes in `--output/.../carved/` — an **exact-match** check, not an eyeball.
+`--carve-whole-disk` is used because the ground truth covers the whole surface; the default
+`--carve-unallocated` would scan free space only (this surface has no filesystem, so it would fall back
+to the whole disk anyway, and say so).
 
 ---
 

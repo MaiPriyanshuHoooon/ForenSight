@@ -63,8 +63,8 @@ The heaviest and most invasive capabilities require **two** switches:
 | Capability | Gate 1 | Gate 2 |
 |---|---|---|
 | Document + OCR extraction | `--lab` | `--content-extraction` |
-| Unallocated carving | `--lab` | `--carve-unallocated` |
-| Free-space-only carving | `--carve-unallocated` | `--carve-free-space-only` |
+| Carving (free space) | `--lab` | `--carve-unallocated` |
+| Carving (whole disk) | `--lab` | `--carve-whole-disk` (turns carving on by itself) |
 | Persistent search index | `--lab` | `--export-index` + a key mode |
 | FileVault snapshot mount | — | `--recover-filevault-snapshots` |
 | RAM capture | — | `--capture-ram` |
@@ -172,7 +172,7 @@ a PDF was already undecodable on every platform and is unchanged by this.
 
 ## 2. Carved Files — `crossplatform.carving`
 
-> Gateway Review #12 · `docs/gateways/unallocated-carving.md` · **`--lab` + `--carve-unallocated`** · every OS
+> Gateway Review #12 · `docs/gateways/unallocated-carving.md` · **`--lab` + `--carve-unallocated` (free space) or `--carve-whole-disk`** · every OS
 
 **Sub-artifact:** `Carved File`
 
@@ -210,7 +210,7 @@ file — and scans bytes for signatures. Nothing about NTFS, APFS or ext4 is use
 
 ### Logic and algorithm
 
-1. **Stream** the whole target. No in-memory cap — multi-hundred-GB devices are carved end to end.
+1. **Stream** the free extents (default) or the whole target (`--carve-whole-disk`). No in-memory cap — multi-hundred-GB devices are carved end to end.
 2. **First-byte dispatch table** — a 256-entry array indexed by the first byte, so most positions are
    rejected with a single comparison rather than tested against every signature.
 3. **Determine length** three ways, in order of reliability: from the header (BMP, SQLite, WAV), by
@@ -223,11 +223,14 @@ file — and scans bytes for signatures. Nothing about NTFS, APFS or ext4 is use
    original bytes, and a forensic tool must not present a plausible reconstruction as a recovery.
 6. **Write** each body to `--output/carved/`, hash it (SHA-256 + MD5), emit one neutral fact.
 
-### `--carve-free-space-only`
+### Scope: free space (default) vs. `--carve-whole-disk`
 
-Restricts carving to the filesystem's **free extents**, guided by the allocation map. Much faster,
-but it scans **less**: file slack, volume slack and partially-overwritten allocated regions are
-skipped. That is why it is not the default.
+**`--carve-unallocated` carves the filesystem's free extents only**, guided by the allocation map
+(operator decision 2026-09-30 — it was previously the whole surface, with `--carve-free-space-only` to
+narrow it; that flag is gone). Much faster, and free space is where deleted bodies live, but it scans
+**less**: file slack, volume slack and partially-overwritten allocated regions are skipped.
+**`--carve-whole-disk` carves everything** — allocated space too — and turns carving on by itself.
+`--no-carve` vetoes both.
 
 Recognises FAT16/FAT32/exFAT, ext4, NTFS and APFS, bare, MBR- or GPT-partitioned (4Kn GPT disks too).
 APFS additionally unions the space manager's **free queue** — blocks freed within the last few

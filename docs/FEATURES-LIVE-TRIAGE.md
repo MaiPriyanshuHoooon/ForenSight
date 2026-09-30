@@ -1363,7 +1363,7 @@ rather than a source of tens of thousands of phantom findings.
 |---|---|---|
 | Read document/image bodies for text | Lab + `--content-extraction` | Minutes-budget; parsing is slow |
 | OCR images and scanned PDFs | Lab + `--content-extraction` | Same |
-| Carve unallocated space | Lab + `--carve-unallocated` | Slow and false-positive-heavy |
+| Carve free space (or the whole disk) | Lab + `--carve-unallocated` (or `--carve-whole-disk`) | Slow and false-positive-heavy |
 | Recover deleted SQLite records | Lab | Deep-recovery pass over freelists and WAL frames |
 | Full `$MFT` super-timeline | `windows.artifacts.lab` | Millions of records |
 | journald / syslog | `linux.artifacts.lab` | Binary journal decode |

@@ -14,6 +14,10 @@
 > (NTFS `$Bitmap` / ext4 block bitmap / APFS space-manager), streaming/mmap carving of multi-hundred-GB raw
 > devices (round 1 reads a capped in-memory window), and a broader signature set toward the PhotoRec ~80–120.
 >
+> **Amendment 2026-09-30 (operator decision):** `--carve-unallocated` now carves FREE SPACE ONLY by
+> default (fails open to the full surface when the allocation map is unreadable); new `--carve-whole-disk`
+> carves the whole surface and turns carving on by itself; `--carve-free-space-only` is removed.
+>
 > Inherits every locked pillar of Gateways #1–#11 and does not re-argue them: **collectors-emit-facts /
 > analyzers-score**, **read-only + no-timestamp-mutation** (raw reads, §3–4), **runtime-OS gating** (empty
 > set on the wrong platform, never throw), **elevation-gated raw volume access**, **argument-array-only

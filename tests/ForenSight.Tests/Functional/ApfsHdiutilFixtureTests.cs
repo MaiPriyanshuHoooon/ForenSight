@@ -137,7 +137,7 @@ public sealed class ApfsHdiutilFixtureTests
             HostOs = HostOs.MacOS,
             LabMode = true,
             CarveUnallocatedOptIn = true,
-            CarveFreeSpaceOnly = freeSpaceOnly,
+            CarveWholeDisk = !freeSpaceOnly,
         };
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
         return facts.Select(f => f.Fields["sha256"]!).ToHashSet();

@@ -30,15 +30,21 @@ public sealed class NoCarveVetoTests
         return t!;
     }
 
-    /// <summary>Mirrors Program.cs exactly: template flags OR with the CLI, then --no-carve vetoes.</summary>
-    private static bool Resolve(bool cliCarve, bool noCarve, ScanTemplate? template)
+    /// <summary>Mirrors Program.cs exactly: template flags OR with the CLI, then --no-carve vetoes BOTH
+    /// carve flags. Returns (carving runs, whole-disk scope) as ScanRunner folds them.</summary>
+    private static (bool Carve, bool WholeDisk) Resolve(bool cliCarve, bool noCarve, ScanTemplate? template,
+        bool cliWholeDisk = false)
     {
         var carve = cliCarve;
+        var wholeDisk = cliWholeDisk;
         if (template is not null)
+        {
             carve = carve || template.Flag("carveUnallocated");
-        if (noCarve && carve)
-            carve = false;
-        return carve;
+            wholeDisk = wholeDisk || template.Flag("carveWholeDisk");
+        }
+        if (noCarve && (carve || wholeDisk))
+            carve = wholeDisk = false;
+        return (carve || wholeDisk, wholeDisk);
     }
 
     [Fact]
@@ -52,8 +58,8 @@ public sealed class NoCarveVetoTests
     public void No_carve_overrides_the_template_that_asks_for_carving()
     {
         var full = Template("full-forensic-sweep");
-        Assert.True(Resolve(cliCarve: false, noCarve: false, full));   // the old, only behaviour
-        Assert.False(Resolve(cliCarve: false, noCarve: true, full));   // what --no-carve buys
+        Assert.True(Resolve(cliCarve: false, noCarve: false, full).Carve);   // the old, only behaviour
+        Assert.False(Resolve(cliCarve: false, noCarve: true, full).Carve);   // what --no-carve buys
     }
 
     /// <summary>The veto has to hold with NO template too. A first implementation applied it inside
@@ -61,15 +67,31 @@ public sealed class NoCarveVetoTests
     [Fact]
     public void No_carve_overrides_an_explicit_carve_flag_with_no_template()
     {
-        Assert.True(Resolve(cliCarve: true, noCarve: false, template: null));
-        Assert.False(Resolve(cliCarve: true, noCarve: true, template: null));
+        Assert.True(Resolve(cliCarve: true, noCarve: false, template: null).Carve);
+        Assert.False(Resolve(cliCarve: true, noCarve: true, template: null).Carve);
     }
 
     [Fact]
     public void No_carve_is_inert_when_nothing_asked_to_carve()
     {
-        Assert.False(Resolve(cliCarve: false, noCarve: true, Template("quick-triage")));
-        Assert.False(Resolve(cliCarve: false, noCarve: false, Template("quick-triage")));
+        Assert.False(Resolve(cliCarve: false, noCarve: true, Template("quick-triage")).Carve);
+        Assert.False(Resolve(cliCarve: false, noCarve: false, Template("quick-triage")).Carve);
+    }
+
+    /// <summary>--carve-whole-disk turns carving on by itself, and --no-carve vetoes it too.</summary>
+    [Fact]
+    public void Whole_disk_alone_carves_and_no_carve_vetoes_it()
+    {
+        Assert.Equal((true, true), Resolve(cliCarve: false, noCarve: false, template: null, cliWholeDisk: true));
+        Assert.Equal((false, false), Resolve(cliCarve: false, noCarve: true, template: null, cliWholeDisk: true));
+        Assert.Equal((false, false), Resolve(cliCarve: true, noCarve: true, template: null, cliWholeDisk: true));
+    }
+
+    /// <summary>The full sweep now carves FREE SPACE by default (operator decision 2026-09-30).</summary>
+    [Fact]
+    public void The_full_sweep_template_carves_free_space_not_the_whole_disk()
+    {
+        Assert.Equal((true, false), Resolve(cliCarve: false, noCarve: false, Template("full-forensic-sweep")));
     }
 
     /// <summary>RAM capture stays non-negotiable: bounded cost, and the one artifact that is gone

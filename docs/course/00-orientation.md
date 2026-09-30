@@ -168,7 +168,7 @@ ForenSight has two operating modes, set by the `--lab` / `-l` flag (`Planning.md
 Lab is **additive**, so it runs everything Live runs and then more. Lab capabilities are **separate module
 ids** (`windows.artifacts.lab`, `linux.artifacts.lab`, …), not flags inside Live modules. The reason is
 licensing: the registry can then filter them by tier in one place. The heaviest Lab capabilities are
-**double-gated**. They need `--lab` *and* their own explicit flag (`--carve-unallocated`, `--export-index`,
+**double-gated**. They need `--lab` *and* their own explicit flag (`--carve-unallocated` or `--carve-whole-disk`, `--export-index`,
 `--hash-all`).
 
 ### 1.7 Advanced: what "done" means here

@@ -72,7 +72,7 @@ public static class ScanRunner
         EphemeralFactStore? store = null,
         string? caseNumber = null,
         bool recoverFileVaultSnapshots = false,
-        bool carveFreeSpaceOnly = false,
+        bool carveWholeDisk = false,
         string? templateId = null,
         bool externalIp = false,
         NoiseClassifierDelegate? noiseClassifier = null,
@@ -102,7 +102,7 @@ public static class ScanRunner
         return RunAsync(new[] { module }, analyzers, target, output, labMode, progress, footprint,
             cancellationToken, sidecarBaseDirectory, encryptionFileTriage, bitLockerRecoveryKey,
             wifiPasswords, activeNetworkSweep, screenshot, captureRam, contentExtraction, licenseGate, indexExporter,
-            carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveFreeSpaceOnly, templateId,
+            carveUnallocated, store, caseNumber, recoverFileVaultSnapshots, carveWholeDisk, templateId,
             externalIp, noiseClassifier, staleBefore, reportFactCap, hashAll, keepServicingArtifacts, allFilesystemRecords, includeSystemDeletions, allContainerLogs, allEventIds, allLogRecords, reverseDns, hashScopeRoots, contentScopeRoots, deletedScopeRoots, hideUnknownLocationDeleted, recoverMemorySwapFiles, skipControl, scanStartedAt, maxParallelModules, rotationalMediaProbe);
     }
 
@@ -129,7 +129,7 @@ public static class ScanRunner
         EphemeralFactStore? store = null,
         string? caseNumber = null,
         bool recoverFileVaultSnapshots = false,
-        bool carveFreeSpaceOnly = false,
+        bool carveWholeDisk = false,
         string? templateId = null,
         bool externalIp = false,
         // Gateway #19: the noise classifier lives in Modules (it loads a rule file), and Core must not
@@ -315,8 +315,9 @@ public static class ScanRunner
                 ScreenshotOptIn = screenshot,
                 CaptureRamOptIn = captureRam,
                 ContentExtractionEnabled = contentExtraction,
-                CarveUnallocatedOptIn = carveUnallocated,
-                CarveFreeSpaceOnly = carveFreeSpaceOnly,
+                // Whole-disk carving turns carving on by itself; --no-carve vetoes both upstream.
+                CarveUnallocatedOptIn = carveUnallocated || carveWholeDisk,
+                CarveWholeDisk = carveWholeDisk,
                 HashAllOptIn = hashAll,
                 HashScopeRoots = hashScopeRoots ?? Array.Empty<string>(),
                 ContentScopeRoots = contentScopeRoots ?? Array.Empty<string>(),

@@ -11,6 +11,9 @@
 > items: **#16 Critical Hits UI + Thumbnails** and **#17 GUI Live-Scan Facts Grid** (see §0 for the one
 > GUI dependency note; neither sibling is designed here).
 
+> **Amendment 2026-09-30:** a template may set `carveWholeDisk` (whole-surface carve). `full-forensic-sweep`
+> sets only `carveUnallocated`, so it now carves FREE SPACE by default, not the whole surface.
+
 ---
 
 ## 0. What this is (and what it is NOT)

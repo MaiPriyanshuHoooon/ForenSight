@@ -435,7 +435,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
     private bool _allFilesystemRecords;
 
     [ObservableProperty]
-    private bool _carveFreeSpaceOnly;
+    private bool _carveWholeDisk;
 
     [ObservableProperty]
     private bool _screenshot;
@@ -696,12 +696,12 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         {
             new ModuleOptionItem(
                 "Recover deleted files from free space", "--carve-unallocated",
-                "Searches the parts of the disk marked empty for files that were deleted but not yet overwritten. The slowest operation in the product — intended for lab work, not the scene.",
+                "Searches the parts of the disk marked empty for files that were deleted but not yet overwritten. Slow — intended for lab work, not the scene.",
                 () => CarveUnallocated, v => CarveUnallocated = v, OptionTone.Slow),
             new ModuleOptionItem(
-                "Free space only", "--carve-free-space-only",
-                "Skips space still in use, so nothing already recoverable by name is carved a second time.",
-                () => CarveFreeSpaceOnly, v => CarveFreeSpaceOnly = v),
+                "Carve the whole disk (allocated + free space)", "--carve-whole-disk",
+                "Also searches space still in use, file slack and volume slack. Starts the carve on its own. The slowest operation in the product, and it re-finds files that still exist by name.",
+                () => CarveWholeDisk, v => CarveWholeDisk = v, OptionTone.Slow),
         },
         "crossplatform.contentextraction" => new[]
         {
@@ -774,7 +774,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
             // must not survive a flip back to Live just because its controls got hidden.
             SaveSearchIndex = IndexLicenceBound = false;
             IndexPassphrase = "";
-            CarveFreeSpaceOnly = false;
+            CarveWholeDisk = false;
             MalwareDetection = false;
         }
 
@@ -821,7 +821,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         IncludeSystemDeletions = template.Flag("includeSystemDeletions");
         HideUnknownLocationDeleted = template.Flag("hideUnknownLocationDeleted");
         AllFilesystemRecords = template.Flag("allFilesystemRecords");
-        CarveFreeSpaceOnly = IsLabMode && template.Flag("carveFreeSpaceOnly");
+        CarveWholeDisk = IsLabMode && template.Flag("carveWholeDisk");
         Screenshot = template.Flag("screenshot");
         // The three off-host flags are deliberately NOT template-driven. A template is a saved
         // preset; network traffic leaving a seized machine is a decision an operator makes in front
@@ -843,7 +843,7 @@ public sealed partial class ModuleSelectionViewModel : ViewModelBase
         SaveSearchIndex = IndexLicenceBound = false;
         IndexPassphrase = "";
         AllEventIds = AllLogRecords = AllContainerLogs = AllFilesystemRecords = false;
-        KeepServicingArtifacts = IncludeSystemDeletions = CarveFreeSpaceOnly = false;
+        KeepServicingArtifacts = IncludeSystemDeletions = CarveWholeDisk = false;
         HideUnknownLocationDeleted = false;
         StaleAfterDays = "";
         ReportFactCap = "";

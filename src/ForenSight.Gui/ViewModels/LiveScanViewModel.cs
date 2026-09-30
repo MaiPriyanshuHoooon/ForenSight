@@ -449,7 +449,7 @@ public sealed partial class LiveScanViewModel : ViewModelBase
                     keepServicingArtifacts: _session.KeepServicingArtifacts,
                     includeSystemDeletions: _session.IncludeSystemDeletions,
                     allFilesystemRecords: _session.AllFilesystemRecords,
-                    carveFreeSpaceOnly: _session.CarveFreeSpaceOnly,
+                    carveWholeDisk: _session.CarveWholeDisk,
                     staleBefore: _session.StaleAfterDays is > 0 ? DateTimeOffset.UtcNow.AddDays(-_session.StaleAfterDays.Value) : null,
                     reportFactCap: _session.ReportFactCap ?? ForenSight.Core.ReportBudget.DefaultPerSubArtifactCap,
                     screenshot: _session.Screenshot,

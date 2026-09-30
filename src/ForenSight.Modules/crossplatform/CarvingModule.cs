@@ -18,8 +18,9 @@ namespace ForenSight.Modules.Crossplatform;
 /// Scope (disclosed): the <see cref="SignatureCarver"/> validated-signature engine STREAMED over the
 /// target — no in-memory cap, so multi-hundred-GB devices are carved end to end. Gap-aware fragment
 /// reassembly and allocation-map-guided free-space-only scanning were both listed as deferred in
-/// round 2 and have since SHIPPED (<see cref="SignatureCarver.ReassemblyOptions"/>; --carve-free-space-only,
-/// which fails open to the full surface when the allocation map is unreadable). Still deferred: carving
+/// round 2 and have since SHIPPED (<see cref="SignatureCarver.ReassemblyOptions"/>). Free space is the DEFAULT
+/// scope (--carve-unallocated), failing open to the full surface when the allocation map is unreadable;
+/// --carve-whole-disk widens it to allocated space too. Still deferred: carving
 /// a fragmented object whose fragments are out of order, which no signature-only engine can resolve.
 /// </summary>
 public sealed class CarvingModule : ICollectorModule
@@ -58,7 +59,8 @@ public sealed class CarvingModule : ICollectorModule
         if (!context.CarveUnallocatedOptIn)
         {
             context.Footprint.Record(FootprintKind.Other, Id,
-                "Carving: available but NOT run — --carve-unallocated was not set. Opt-in only (slow, heavy).");
+                "Carving: available but NOT run — neither --carve-unallocated (free space) nor --carve-whole-disk " +
+                "was set. Opt-in only (slow, heavy).");
             return Array.Empty<Fact>();
         }
 
@@ -93,13 +95,13 @@ public sealed class CarvingModule : ICollectorModule
         await using var _ = stream;
 
 
-        // Free-space-only is OPT-IN and FAILS OPEN to the full surface: an unreadable allocation map must
+        // Free space is the DEFAULT scope and FAILS OPEN to the full surface: an unreadable allocation map must
         // never quietly shrink the recovery surface, because a partial scan and a clean scan produce the
         // same "N objects carved" line.
         // The map is read either way: even in full-surface mode its CLUSTER SIZE is what lets fragment
-        // reassembly step on real allocation boundaries instead of a guess. Only the SCOPE is opt-in.
+        // reassembly step on real allocation boundaries instead of a guess. Whole-disk scope is opt-in.
         var freeSpace = AllocationMap.Read(stream, length);
-        var scanExtents = context.CarveFreeSpaceOnly && freeSpace.Recognised ? freeSpace.Extents : null;
+        var scanExtents = !context.CarveWholeDisk && freeSpace.Recognised ? freeSpace.Extents : null;
 
         // A caveat is a statement about the SURFACE, not a refusal — it holds in full-surface scope too
         // (e.g. the APFS "this container's free space may be ciphertext" disclosure), so it is recorded
@@ -117,17 +119,17 @@ public sealed class CarvingModule : ICollectorModule
             ". Sliding-window scan with header-length overlap and targeted forward footer search, so objects " +
             "spanning window boundaries are carved whole. " +
             (scanExtents is not null
-                ? $"SCOPE: free space ONLY (--carve-free-space-only) — allocation map read as {freeSpace!.Reason}, " +
+                ? $"SCOPE: free space ONLY (--carve-unallocated) — allocation map read as {freeSpace!.Reason}, " +
                   $"{scanExtents.Count:N0} free extent(s) totalling {freeSpace.TotalBytes:N0} bytes " +
                   $"({(length > 0 ? 100.0 * freeSpace.TotalBytes / length : 0):F1}% of the surface). Allocated " +
                   "clusters, file slack and volume slack were NOT scanned; an object spanning two free extents " +
-                  "recovers only its first fragment."
-                : context.CarveFreeSpaceOnly
-                    ? $"SCOPE: FULL surface — --carve-free-space-only was requested but the allocation map could " +
-                      $"NOT be read ({freeSpace!.Reason}), so the carve fell back to scanning everything rather " +
-                      "than guessing at a subset. Nothing was skipped."
-                    : "SCOPE: full surface (allocation-aware free-space-only prioritisation is available via " +
-                      "--carve-free-space-only).") +
+                  "recovers only its first fragment. Use --carve-whole-disk to scan allocated space too."
+                : !context.CarveWholeDisk
+                    ? $"SCOPE: FULL surface — --carve-unallocated asks for free space only, but the allocation map " +
+                      $"could NOT be read ({freeSpace!.Reason}), so the carve fell back to scanning the whole disk " +
+                      "rather than guessing at a subset. Nothing was skipped; allocated files will be re-found too."
+                    : "SCOPE: full surface (--carve-whole-disk) — allocated clusters, file slack and volume slack " +
+                      "were scanned as well as free space.") +
             $" The volume's allocation map was read either way, for its cluster size ({(freeSpace.ClusterBytes > 0 ? $"{freeSpace.ClusterBytes:N0} bytes" : "unavailable — a 4,096-byte default is assumed")}), " +
             "which is the step size fragment reassembly searches on. Carved bodies + SHA-256/MD5 written " +
             "ONLY to --output/carved/, never the target.");

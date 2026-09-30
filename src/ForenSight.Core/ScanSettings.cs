@@ -112,24 +112,24 @@ public static class ScanSettings
 
             (context.CarveUnallocatedOptIn, context.LabMode) switch
             {
-                (true, true) => On("Unallocated-space signature carving",
-                    "Enabled: the target surface was scanned for file signatures, and every matching body the carver could reach was written to the output folder and hashed. Whether the raw surface was readable at all (carving needs elevation and a readable block device) is stated in the footprint log — this row records that the option was ON, not that anything was recovered."),
-                (true, false) => Inert("Unallocated-space signature carving",
+                (true, true) => On("Signature carving of deleted files",
+                    "Enabled: the target was scanned for file signatures, and every matching body the carver could reach was written to the output folder and hashed. Which part of the disk was scanned is the next row. Whether the raw surface was readable at all (carving needs elevation and a readable block device) is stated in the footprint log — this row records that the option was ON, not that anything was recovered."),
+                (true, false) => Inert("Signature carving of deleted files",
                     "The flag was accepted but is inert without Lab Mode, which is off for this run. Nothing was carved."),
-                (false, _) => Off("Unallocated-space signature carving",
-                    "NOT looked for. Unallocated space was not carved, so no deleted file body was recovered by signature in this scan."),
+                (false, _) => Off("Signature carving of deleted files",
+                    "NOT looked for. The disk was not carved, so no deleted file body was recovered by signature in this scan."),
             },
 
-            (context.CarveFreeSpaceOnly, context.CarveUnallocatedOptIn) switch
+            (context.CarveWholeDisk, context.CarveUnallocatedOptIn) switch
             {
-                (true, true) => On("Carving restricted to free space only",
-                    "Carving covered the filesystem's free extents ONLY. File slack, volume slack and partially overwritten allocated regions were deliberately NOT scanned. If the allocation map could not be read the carver fell back to the full surface and said so in the footprint log."),
-                (true, false) => Inert("Carving restricted to free space only",
-                    "The flag was accepted but is inert: it only narrows unallocated-space carving, which is off for this run."),
-                (false, true) => Off("Carving restricted to free space only",
-                    "Not restricted. Carving covered the whole target surface, including file slack and volume slack."),
-                (false, false) => Off("Carving restricted to free space only",
-                    "Not set. Had carving been enabled it would have covered the whole target surface rather than free extents alone."),
+                (true, true) => On("Carve the whole disk (allocated + free space)",
+                    "Carving covered the WHOLE surface: free space plus allocated clusters, file slack and volume slack (--carve-whole-disk). Slower than the default free-space carve and it re-finds many live files, but nothing on the surface was skipped."),
+                (true, false) => Inert("Carve the whole disk (allocated + free space)",
+                    "The flag was accepted but is inert: carving is off for this run."),
+                (false, true) => Off("Carve the whole disk (allocated + free space)",
+                    "Not set. Carving covered the filesystem's FREE SPACE only (--carve-unallocated): file slack, volume slack and partially overwritten allocated regions were NOT scanned. If the allocation map could not be read the carver fell back to the whole surface and said so in the footprint log."),
+                (false, false) => Off("Carve the whole disk (allocated + free space)",
+                    "Not set. Had carving been enabled it would have covered free space only."),
             },
 
             context.HideUnknownLocationDeleted

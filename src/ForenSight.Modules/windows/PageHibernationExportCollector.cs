@@ -11,7 +11,7 @@ namespace ForenSight.Modules.Windows;
 /// <c>--output/memory-artifacts/</c> via <see cref="WindowsRawVolumeReader.OpenFileStream"/> — the ONE
 /// raw-route-only path, since a locked system file has no legitimate standard-API fallback.
 ///
-/// Double-gated (mirrors <c>CarvingModule</c>'s <c>CarveFreeSpaceOnly</c>/<c>CarveUnallocatedOptIn</c>
+/// Double-gated (mirrors <c>CarvingModule</c>'s <c>LabMode</c>/<c>CarveUnallocatedOptIn</c>
 /// shape): needs BOTH <see cref="CollectionContext.LabMode"/> AND
 /// <see cref="CollectionContext.RecoverMemorySwapFilesOptIn"/> — this is a genuinely large (up to
 /// full-RAM-size), evidentially sensitive export of every process's paged/hibernated memory content,

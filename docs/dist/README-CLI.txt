@@ -163,6 +163,8 @@
 
        --content-extraction   Read document text; OCR images and scanned PDFs
        --carve-unallocated    Recover deleted file bodies from free space
+       --carve-whole-disk     Carve the whole disk (allocated + free space);
+                              turns carving on by itself
        --hash-all             Hash every readable file, not just likely ones
 
  4.3 OPT-IN FLAGS THAT DO SOMETHING VISIBLE OR SENSITIVE

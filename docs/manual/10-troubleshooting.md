@@ -85,7 +85,7 @@ Run as **root** for `/var/log/audit`, raw block devices, other users' homes and 
 | Is it entitled? | `triage license status` → `entitled modules` |
 | Is it supported here? | `triage list-modules` |
 | Is it Lab-only? | `crossplatform.carving`, `crossplatform.contentextraction`, `*.artifacts.lab` need `--lab` |
-| Does it need a second flag? | Content extraction needs `--content-extraction`; carving needs `--carve-unallocated` |
+| Does it need a second flag? | Content extraction needs `--content-extraction`; carving needs `--carve-unallocated` (free space) or `--carve-whole-disk` (everything) |
 | Does it read `--target` at all? | **Most modules do not** — see below |
 | Permissions? | §10.2 |
 | Does the artefact exist? | Verify by hand at its documented location |

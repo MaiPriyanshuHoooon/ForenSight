@@ -310,6 +310,6 @@ public sealed class AllocationMapExt4RealFsTests
         HostOs = HostOs.Linux,
         LabMode = true,
         CarveUnallocatedOptIn = true,
-        CarveFreeSpaceOnly = freeSpaceOnly,
+        CarveWholeDisk = !freeSpaceOnly,
     };
 }

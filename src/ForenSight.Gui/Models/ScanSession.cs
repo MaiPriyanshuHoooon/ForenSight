@@ -151,7 +151,7 @@ public sealed class ScanSession
     public bool KeepServicingArtifacts { get; set; }
     public bool IncludeSystemDeletions { get; set; }
     public bool AllFilesystemRecords { get; set; }
-    public bool CarveFreeSpaceOnly { get; set; }
+    public bool CarveWholeDisk { get; set; }
 
     /// <summary>Days after which a fact is classified stale (GUI mirror of <c>--since</c>), or null
     /// for no cutoff. Stale facts are hidden behind the report's noise toggle, never dropped.</summary>
@@ -222,7 +222,7 @@ public sealed class ScanSession
         KeepServicingArtifacts = false;
         IncludeSystemDeletions = false;
         AllFilesystemRecords = false;
-        CarveFreeSpaceOnly = false;
+        CarveWholeDisk = false;
         StaleAfterDays = null;
         ReportFactCap = null;
         Screenshot = false;

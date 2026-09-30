@@ -481,8 +481,8 @@ public sealed class ApfsAllocationMapTests
             HostOs = ForenSight.Core.HostOs.Linux,
             LabMode = true,
             CarveUnallocatedOptIn = true,
-            // CarveFreeSpaceOnly defaults to false — full surface — which is exactly the mode this test
-            // proves the caveat still reaches the footprint in, per §4.5's "computed in both scopes".
+            // Full surface is now opt-in; this test proves the caveat still reaches the footprint there (§4.5).
+            CarveWholeDisk = true,
         };
 
         await new ForenSight.Modules.Crossplatform.CarvingModule().CollectAsync(ctx, CancellationToken.None);

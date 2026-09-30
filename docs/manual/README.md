@@ -116,7 +116,7 @@ Each scan writes into `<--output>/<case-number>/`:
 | `report.html` | The exhibit. Self-contained; opens offline in any browser |
 | `facts.json` | **The complete record** — never truncated, never capped. JSON Lines: one fact per line, so `wc -l` is the fact count and `grep`/`jq -c` stream it |
 | `footprint.json` | Every side effect the run caused, including what it chose not to do |
-| `carved/` | Carved file bodies, if `--carve-unallocated` |
+| `carved/` | Carved file bodies, if `--carve-unallocated` or `--carve-whole-disk` |
 | `content-index.fts.db` | Encrypted searchable index, if `--export-index` |
 | `*.png` | Desktop screenshot, if `--screenshot` |
 | Memory image | If `--capture-ram` — written here or to external media, never the target |

@@ -131,7 +131,7 @@ counsel.
 | **`*.sfl2` bookmarks** | Full Apple-bookmark decode is out of Live-tier scope. Plain string objects are extracted; reduced fidelity is disclosed |
 | **Entropy container heuristic** | Labelled verbatim *"Potential Encrypted Container (heuristic — not confirmable)"*. Promotion to High needs a chi-squared discriminator that is not implemented |
 | **Carving reassembly** | Fragments are stitched **only** where a checksum can confirm the result (PNG CRC-32). **JPEG is never stitched** — a valid marker chain proves well-formedness, not originality |
-| **`--carve-free-space-only`** | Scans **less**: file slack, volume slack and partially-overwritten allocated regions are skipped. Falls back to the full surface on GPT/NTFS/ext4/APFS, and says so |
+| **Carving scope** | `--carve-unallocated` scans **free space only**: file slack, volume slack and partially-overwritten allocated regions are skipped. Where the allocation map cannot be read it falls back to the whole disk and says so. `--carve-whole-disk` scans everything |
 | **Windows / Linux Live IoC** | Fixture-tested real code behind runtime OS gates. macOS is the only hardware-verified path. **No claim of a real-hardware Windows or Linux run is made** |
 | **Licensing** | Detects clock rollback, does not prevent it. A licensed attacker can dump their own install. Never marketed as tamper-proof |
 

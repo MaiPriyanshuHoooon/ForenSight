@@ -128,16 +128,15 @@ public sealed record CollectionContext
     /// <summary>Opt-in for the §12 Unallocated-Space Carving module (docs/gateways/unallocated-carving.md
     /// Option D). OFF by default and Lab-Mode-ONLY: signature carving is slow, false-positive-heavy, and
     /// filename-free, so it never runs in the default fast pass — only under BOTH <see cref="LabMode"/> and
-    /// this flag (CLI <c>--carve-unallocated</c>). Writes carved bodies only to <c>--output/carved/</c>.</summary>
+    /// this flag (CLI <c>--carve-unallocated</c>, free space only, or <c>--carve-whole-disk</c>). Writes carved bodies only to <c>--output/carved/</c>.</summary>
     public bool CarveUnallocatedOptIn { get; init; }
 
-    /// <summary>Opt-in: carve ONLY the filesystem's free extents instead of the whole surface (Gateway #12
-    /// "allocation-map-guided free-space-only scanning"). OFF by default and deliberately so — it is much
-    /// faster but it scans LESS, skipping file slack, volume slack and partially-overwritten allocated
-    /// regions, so making it the default would silently shrink the recovery surface. When the volume's
-    /// allocation map cannot be read the carver FALLS BACK to the full surface and discloses why; it never
-    /// degrades to a partial scan. CLI <c>--carve-free-space-only</c>, needs <c>--carve-unallocated</c> too.</summary>
-    public bool CarveFreeSpaceOnly { get; init; }
+    /// <summary>Widen carving from free space (the default scope) to the WHOLE surface — allocated clusters,
+    /// file slack and volume slack as well as free extents. OFF by default: free space is where deleted
+    /// bodies live and is far faster to sweep. CLI <c>--carve-whole-disk</c>, which also turns carving on by
+    /// itself (ScanRunner folds it into <see cref="CarveUnallocatedOptIn"/>). With it off, an unreadable
+    /// allocation map still FAILS OPEN to the full surface and the footprint says so.</summary>
+    public bool CarveWholeDisk { get; init; }
 
     /// <summary>Opt-in for the Gateway #11 amendment's APFS FileVault snapshot mount-and-diff
     /// (docs/gateways/deleted-file-recovery-filevault-amendment.md §10). OFF by default, NOT folded

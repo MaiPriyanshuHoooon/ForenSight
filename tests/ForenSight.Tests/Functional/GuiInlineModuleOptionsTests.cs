@@ -169,7 +169,7 @@ public sealed class GuiInlineModuleOptionsTests
         var session = new ScanSession
         {
             AllEventIds = true, AllLogRecords = true, AllContainerLogs = true,
-            KeepServicingArtifacts = true, IncludeSystemDeletions = true, CarveFreeSpaceOnly = true,
+            KeepServicingArtifacts = true, IncludeSystemDeletions = true, CarveWholeDisk = true,
             Screenshot = true, ActiveNetworkSweep = true, ReverseDns = true, ExternalIp = true,
             HashScopeRoots = new[] { "/Users" },
         };
@@ -181,7 +181,7 @@ public sealed class GuiInlineModuleOptionsTests
         Assert.False(session.AllContainerLogs);
         Assert.False(session.KeepServicingArtifacts);
         Assert.False(session.IncludeSystemDeletions);
-        Assert.False(session.CarveFreeSpaceOnly);
+        Assert.False(session.CarveWholeDisk);
         Assert.False(session.Screenshot);
         Assert.False(session.ActiveNetworkSweep);
         Assert.False(session.ReverseDns);
