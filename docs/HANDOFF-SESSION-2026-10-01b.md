@@ -43,9 +43,28 @@ upgrade); rule 6 counters filled but no early stop.
 - Fixtures: `CarveFixtures.Jpeg/Png` take a pixel side length now, not bytes. PNG reassembly assumes single-IDAT.
 - Perf: whole-disk scan probes every 512 B (~500 M probes on 256 GB) — untimed on a real surface.
 
+## 3b. Chunk 2 (`20abc6e`) — what chunk 3 must know
+
+- Deviations: guard is its own file `crossplatform/CarveGuard.cs`; GZIP embedded name key is `name_inside_file` (rule 5 owns
+  `original_name`); EXIF time is `taken` ("… (camera clock, no timezone)"); known-bad never deduped; hash-read IOException →
+  drop "unreadable when hashed"; EXIF reads first 1 MiB only; Windows guard falls back to drive letter when no volume GUID.
+- Subs: `Recovered Pictures|Documents|Archives|Databases|Media`, `Carving Summary`. Picture keys: `format`, `relative_path`,
+  `size_bytes`, `offset`, `sha256`, `md5`, `dimensions`, `camera`, `taken`, `contents`; optional `name_inside_file`,
+  `compressed_on`, `occurrence_count`, `other_offsets` (≤100), `reassembled`, `fragment_offsets`, `hash_match`. Old
+  `extension/validated/source/fragments` gone — `field-labels.js` needs the new keys.
+- Summary: surface row (no `format`) `surface_verdict`, `zero_percent`, `high_entropy_percent`, `swept_percent`,
+  `stride_bytes` (+`detail` on refusal); per-format rows `format`, `headers_found`, `failed_validation`, `not_relevant`,
+  `duplicates`, `kept`, `why_dropped`.
+- Rule 5: `CarvedNameAnalyzer` consumes `Recovered *`; `MergeIntoCarves` not built; dedupe rows carry `occurrence_count`, so
+  never assume one fact per offset. Footprint prefix "Carved Files:", refusal "Carving REFUSED:".
+- Test seams (static, xUnit collection "CarvingSeams"): `MaxFiles`, `MaxTotalBytes`, `EncryptedStopAfterBytes`,
+  `EncryptedMinSamples`, `GuardOverride`.
+- Unverified: per-OS guard resolvers on real devices (only the Mac tripwire ran); perf untimed; early stop needs 1 GiB non-zero.
+- Targeted tests at commit: 228/228.
+
 ## 4. Remaining work, in order
 
-1. **Chunk 2** (collector-dev) — brief below.
+1. ~~Chunk 2~~ done `20abc6e`.
 2. **Chunk 3** (collector-dev; report part may go to report-frontend) — rule 5 NTFS deleted-record merge, report view
    (`Recovered *` groups + `Carving Summary`, relative `<img>` grid), gzip rotated-log rule only if measurement 1 supports it, docs.
 3. **test-engineer → code-reviewer → security-auditor** over the whole overhaul; fixes go back to the collector-dev that wrote
@@ -70,7 +89,7 @@ upgrade); rule 6 counters filled but no early stop.
 > targeted tests only (carving + anything touched), no full suite; do not commit. Report files changed, tests run with counts,
 > deviations, and what chunk 3 must know.
 
-**Chunk 3 (subagent_type: collector-dev):** same preamble, "Chunk 2 is committed (`<sha>`)", implement **Chunk 3 only** of §4.
+**Chunk 3 (subagent_type: collector-dev):** same preamble plus "and §3b", "Chunk 2 is committed (`20abc6e`)", implement **Chunk 3 only** of §4.
 
 **Test / review / audit (after chunk 3):** test-engineer — synthetic fixtures only per plan §4 test list (valid / truncated /
 corrupt / magic-only / non-aligned / icon / known-hash per format; random surface → encrypted disclosure + 0 carves;
