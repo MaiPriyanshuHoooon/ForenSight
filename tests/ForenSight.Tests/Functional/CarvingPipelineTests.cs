@@ -60,13 +60,13 @@ public sealed class CarvingPipelineTests : IDisposable
             CarveFixtures.Png(128, alpha: true, seed: 2), // transparent square icon
             CarveFixtures.Png(150, alpha: false, seed: 3),// Windows icon size
             CarveFixtures.Jpeg(256, 4),                   // JPEG is exempt from the icon rule: avatar, kept
-            CarveFixtures.Png(300, alpha: true, seed: 5));// not an icon size: kept
+            CarveFixtures.Png(301, alpha: true, seed: 5));// not an icon/tile size: kept
         var (facts, ctx, outDir) = await RunAsync(surface, output);
 
         var pics = Kept(facts);
         Assert.Equal(2, pics.Count);
         Assert.All(pics, f => Assert.Equal("Recovered Pictures", f.SubArtifact));
-        Assert.Equal(new[] { "256 × 256", "300 × 300" }, pics.Select(f => f.Fields["dimensions"]!).OrderBy(x => x).ToArray());
+        Assert.Equal(new[] { "256 × 256", "301 × 301" }, pics.Select(f => f.Fields["dimensions"]!).OrderBy(x => x).ToArray());
         Assert.Equal(2, Directory.GetFiles(Path.Combine(outDir, "carved")).Length);
 
         var fp = ctx.Footprint.Snapshot().Select(e => e.Detail).ToList();
@@ -81,6 +81,52 @@ public sealed class CarvingPipelineTests : IDisposable
         }
         Assert.All(facts, f => Assert.Null(f.Severity));
         Assert.All(pics, f => Assert.False(f.Fields.ContainsKey("validated") || f.Fields.ContainsKey("extension") || f.Fields.ContainsKey("source")));
+    }
+
+    [Fact]
+    public async Task App_tile_sizes_drop_only_when_transparent()
+    {
+        using var output = new TempDirectory();
+        var (facts, ctx, outDir) = await RunAsync(Lay(
+            CarveFixtures.PngRect(620, 300, true, 31),   // MSIX wide tile: dropped
+            CarveFixtures.PngRect(300, 300, true, 32),   // MSIX square: dropped
+            CarveFixtures.PngRect(300, 300, false, 33),  // opaque photo at a tile size: kept
+            CarveFixtures.PngRect(301, 300, true, 34))   // not a tile size: kept
+            , output);
+        Assert.Equal(new[] { "300 × 300", "301 × 300" }, Kept(facts).Select(f => f.Fields["dimensions"]!).OrderBy(x => x).ToArray());
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("PNG image:") && e.Detail.Contains("2 app tile/logo (Windows Store asset size)"));
+    }
+
+    [Fact]
+    public async Task Contact_monogram_tiles_are_dropped_and_listed_but_photos_and_logos_are_kept()
+    {
+        using var output = new TempDirectory();
+        var purple = CarveFixtures.TileJpeg(96, new(110, 50, 160, 255), new(255, 255, 255, 255));
+        var (facts, ctx, outDir) = await RunAsync(Lay(
+            purple,                                                                              // monogram: dropped
+            CarveFixtures.TileJpeg(96, new(255, 255, 255, 255), new(0, 0, 0, 255)),               // white backdrop logo: kept
+            CarveFixtures.Jpeg(96, 41),                                                          // noisy photo-like: kept
+            CarveFixtures.TileJpeg(300, new(110, 50, 160, 255), new(255, 255, 255, 255)))        // over 256: kept
+            , output);
+        Assert.Equal(new[] { "300 × 300", "96 × 96", "96 × 96" }, Kept(facts).Select(f => f.Fields["dimensions"]!).OrderBy(x => x).ToArray());
+        Assert.Equal(3, Directory.GetFiles(Path.Combine(outDir, "carved")).Length);
+        var fp = ctx.Footprint.Snapshot().Select(e => e.Detail).ToList();
+        Assert.Contains(fp, d => d.Contains("JPEG image:") && d.Contains("1 generated letter tile (contact monogram)"));
+        Assert.Contains(fp, d => d.Contains("1 generated letter tile(s)") && d.Contains("1 of 1 listed"));
+        Assert.Contains(fp, d => d.Contains("monogram tile at 0x") && d.Contains("96 × 96") && d.Contains("background #") && d.Contains("sha256 " + Hex(purple)));
+    }
+
+    [Fact]
+    public async Task Known_bad_hash_keeps_a_monogram_and_an_app_tile()
+    {
+        using var output = new TempDirectory();
+        using var sidecar = new TempDirectory();
+        var mono = CarveFixtures.TileJpeg(96, new(110, 50, 160, 255), new(255, 255, 255, 255));
+        var tile = CarveFixtures.PngRect(620, 300, true, 51);
+        Directory.CreateDirectory(Path.Combine(sidecar.Path, "hashsets", "known-bad"));
+        File.WriteAllText(Path.Combine(sidecar.Path, "hashsets", "known-bad", "vic-test.txt"), Hex(mono) + "\n" + Hex(tile) + "\n");
+        var (facts, _, _) = await RunAsync(Lay(mono, tile), output, sidecar.Path);
+        Assert.Equal(2, Kept(facts).Count);
     }
 
     [Fact]
@@ -108,7 +154,7 @@ public sealed class CarvingPipelineTests : IDisposable
     public async Task The_same_picture_at_three_offsets_is_one_fact_one_file_and_a_copy_count()
     {
         using var output = new TempDirectory();
-        var png = CarveFixtures.Png(300, alpha: true, seed: 21);
+        var png = CarveFixtures.Png(301, alpha: true, seed: 21);
         var (facts, ctx, outDir) = await RunAsync(Lay(png, png, png), output);
 
         var kept = Assert.Single(Kept(facts));

@@ -231,6 +231,7 @@ public sealed class CarvingModule : ICollectorModule
                                     reassembly: reassembly, onScanned: OnScanned, ct: cancellationToken,
                                     strideBytes: strideBytes, stats: stats);
 
+        var monograms = new List<(long Offset, int W, int H, string Hex, string Sha)>();   // metadata trail for dropped contact tiles
         int reassembled = 0;
         bool cappedOut = false;
         string? writeFailure = null, loopFailure = null;
@@ -258,6 +259,12 @@ public sealed class CarvingModule : ICollectorModule
                 var group = GroupFor(ext);
                 bool picture = group == "Recovered Pictures" && hit.Verdict.Width > 0 && hit.Verdict.Height > 0;
                 if (!knownBad && picture && PictureDropReason(fmt, hit.Verdict) is { } pictureDrop) { Drop(fmt, pictureDrop); continue; }
+                if (!knownBad && picture && MonogramColour(stream, fragments, hit.Verdict) is { } bg)
+                {
+                    Drop(fmt, MonogramReason);
+                    monograms.Add((hit.Offset, hit.Verdict.Width, hit.Verdict.Height, bg, sha));
+                    continue;
+                }
 
                 // Step 3: the same bytes seen again are one object — the first row carries the count and the other offsets.
                 if (!knownBad && firstBySha.TryGetValue(sha, out var first))
@@ -333,6 +340,16 @@ public sealed class CarvingModule : ICollectorModule
         catch (Exception ex) when (ex is not OperationCanceledException)   // any failure still takes the publish tail, so written bodies keep their facts
         {
             loopFailure = $"{ex.GetType().Name}: {ex.Message}";
+        }
+
+        if (monograms.Count > 0)
+        {
+            const int MaxListed = 500;
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Carving: {monograms.Count:N0} generated letter tile(s) (contact monogram) were removed from picture review and not written to carved/; " +
+                $"their metadata follows ({Math.Min(MaxListed, monograms.Count):N0} of {monograms.Count:N0} listed" + (monograms.Count > MaxListed ? ", the rest omitted" : "") + ").");
+            foreach (var m in monograms.Take(MaxListed))
+                context.Footprint.Record(FootprintKind.Other, Id, $"Carving: monogram tile at 0x{m.Offset:x}, {m.W} × {m.H}, background {m.Hex}, sha256 {m.Sha}.");
         }
 
         // ---- verdict on the surface itself (rule 6) --------------------------------------------------------
@@ -494,13 +511,60 @@ public sealed class CarvingModule : ICollectorModule
     // Windows shell icon edge lengths above the 80 px floor (Start/tile/asset sizes): a SQUARE non-JPEG at one of these is an icon.
     private static readonly HashSet<int> IconSizes = new() { 80, 88, 96, 100, 110, 120, 128, 132, 142, 150, 176, 180, 188, 200, 210, 225, 256 };
 
+    // MSIX asset sizes: bases 24/44/50/71/150/310 (+310x150, 620x300) at scales 1, 1.25, 1.5, 2, 4; a TRANSPARENT picture at one of these is an app tile/logo.
+    private static readonly HashSet<(int, int)> AppTileSizes = new[] { 24, 30, 36, 44, 48, 50, 55, 62, 66, 71, 75, 88, 89, 96, 100, 106, 142, 150, 176, 188, 200, 225, 284, 300, 310, 388, 465, 600, 620, 1240 }
+        .Select(n => (n, n)).Concat(new[] { (310, 150), (388, 188), (465, 225), (620, 300), (775, 375), (930, 450), (1240, 600), (2480, 1200) }).ToHashSet();
+
+    internal const string MonogramReason = "generated letter tile (contact monogram)";
+
+    /// <summary>Background hex when a square picture (side 80..256) is a generated letter tile: one saturated colour covers >= 85%. Any decode failure means null (keep).</summary>
+    internal static string? MonogramColour(Stream source, IReadOnlyList<(long, long)> fragments, FormatStructure.Verdict v)
+    {
+        if (v.Width != v.Height || v.Width > 256) return null;
+        try
+        {
+            long total = fragments.Sum(f => f.Item2);
+            if (total <= 0 || total > (1 << 20)) return null;
+            var buf = new byte[total];
+            int n = 0;
+            foreach (var (off, len) in fragments)
+            {
+                source.Seek(off, SeekOrigin.Begin);
+                int got = 0, r;
+                while (got < len && (r = source.Read(buf, n + got, (int)len - got)) > 0) got += r;
+                if (got < len) return null;
+                n += got;
+            }
+            using var img = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgb24>(buf);
+            var buckets = new int[4096];
+            img.ProcessPixelRows(acc =>
+            {
+                for (int y = 0; y < acc.Height; y++)
+                    foreach (var p in acc.GetRowSpan(y)) buckets[((p.R >> 4) << 8) | ((p.G >> 4) << 4) | (p.B >> 4)]++;
+            });
+            int best = Array.IndexOf(buckets, buckets.Max());
+            int cr = ((best >> 8) << 4) + 8, cg = (((best >> 4) & 15) << 4) + 8, cb = ((best & 15) << 4) + 8;
+            if (Math.Min(cr, Math.Min(cg, cb)) > 215 || Math.Max(cr, Math.Max(cg, cb)) < 40) return null;   // near-white / near-black backdrops are logos, not tiles
+            long near = 0;
+            img.ProcessPixelRows(acc =>
+            {
+                for (int y = 0; y < acc.Height; y++)
+                    foreach (var p in acc.GetRowSpan(y))
+                        if (Math.Abs(p.R - cr) <= 24 && Math.Abs(p.G - cg) <= 24 && Math.Abs(p.B - cb) <= 24) near++;
+            });
+            return near * 100 >= 85L * img.Width * img.Height ? $"#{cr:X2}{cg:X2}{cb:X2}" : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return null; }   // untrusted bytes: never drop on a failure
+    }
+
     /// <summary>Why a picture is machinery rather than a person's photo, or null. By pixel size, never byte size.</summary>
     internal static string? PictureDropReason(string format, FormatStructure.Verdict v)
     {
         if (Math.Min(v.Width, v.Height) < MinPicturePixels) return $"picture under {MinPicturePixels} px";
-        if (v.Width != v.Height || v.Width > 256 || format == "JPEG image") return null;   // JPEG exempt: square JPEGs are avatars/thumbcache
-        if (v.Alpha) return "icon (transparent square)";
-        return IconSizes.Contains(v.Width) ? "icon (Windows icon size)" : null;
+        bool iconCandidate = v.Width == v.Height && v.Width <= 256 && format != "JPEG image";   // JPEG exempt: square JPEGs are avatars/thumbcache
+        if (iconCandidate && v.Alpha) return "icon (transparent square)";
+        if (iconCandidate && IconSizes.Contains(v.Width)) return "icon (Windows icon size)";
+        return v.Alpha && AppTileSizes.Contains((v.Width, v.Height)) ? "app tile/logo (Windows Store asset size)" : null;
     }
 
     /// <summary>Camera make/model and capture time from the EXIF block alone (ImageSharp Identify — no pixel decode).</summary>

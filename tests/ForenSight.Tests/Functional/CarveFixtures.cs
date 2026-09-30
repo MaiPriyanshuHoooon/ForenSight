@@ -67,6 +67,26 @@ internal static class CarveFixtures
         return ms.ToArray();
     }
 
+    /// <summary>A noise PNG of any width × height (alpha is real random alpha).</summary>
+    public static byte[] PngRect(int w, int h, bool alpha, int seed = 1)
+    {
+        using var img = NoiseImage(w, h, seed);
+        var ms = new MemoryStream();
+        img.SaveAsPng(ms, new PngEncoder { ColorType = alpha ? PngColorType.RgbWithAlpha : PngColorType.Rgb, InterlaceMethod = PngInterlaceMode.None });
+        return ms.ToArray();
+    }
+
+    /// <summary>A JPEG of one solid background colour with a centred block standing in for a letter/logo.</summary>
+    public static byte[] TileJpeg(int side, Rgba32 bg, Rgba32 block)
+    {
+        using var img = new Image<Rgba32>(side, side, bg);
+        for (int y = side * 3 / 10; y < side * 7 / 10; y++)
+            for (int x = side * 4 / 10; x < side * 6 / 10; x++) img[x, y] = block;
+        var ms = new MemoryStream();
+        img.SaveAsJpeg(ms, new JpegEncoder { Quality = 90 });
+        return ms.ToArray();
+    }
+
     public static byte[] Gif(int side = 16, int seed = 1)
     {
         using var img = NoiseImage(side, side, seed);

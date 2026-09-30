@@ -31,8 +31,8 @@ public sealed class CarvingScanRunnerEndToEndTests
     [Fact]
     public async Task System_file_carve_loses_its_body_user_carve_is_named_and_dedupe_holds_end_to_end()
     {
-        var sys = CarveFixtures.Png(300, alpha: true, seed: 71);
-        var user = CarveFixtures.Png(300, alpha: true, seed: 72);
+        var sys = CarveFixtures.Png(301, alpha: true, seed: 71);
+        var user = CarveFixtures.Png(301, alpha: true, seed: 72);
         int Clusters(byte[] b) => (b.Length + Cluster - 1) / Cluster;
         int sysC = Clusters(sys), userC = Clusters(user);
         var surface = CarveFixtures.Concat(

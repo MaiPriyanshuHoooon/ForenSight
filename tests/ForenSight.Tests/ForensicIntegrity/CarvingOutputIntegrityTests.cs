@@ -20,7 +20,7 @@ public sealed class CarvingOutputIntegrityTests
     {
         using var target = new TempDirectory();
         using var output = new TempDirectory();
-        var keep = CarveFixtures.Png(300, alpha: true, seed: 1);
+        var keep = CarveFixtures.Png(301, alpha: true, seed: 1);
         var surface = CarveFixtures.Concat(CarveFixtures.Noise(512), CarveFixtures.Jpeg(32, 2), CarveFixtures.PadTo(CarveFixtures.Jpeg(32, 2).Length, 512),
             keep, CarveFixtures.PadTo(keep.Length, 512), keep, CarveFixtures.PadTo(keep.Length, 512));
         var img = Path.Combine(target.Path, "e.img");
