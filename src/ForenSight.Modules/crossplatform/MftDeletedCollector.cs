@@ -1122,6 +1122,10 @@ internal static class MftDeletedCollector
         public byte[]? ResidentContent { get; set; }
         public IReadOnlyList<(long LengthClusters, long StartLcn)> DataRuns { get; set; } =
             Array.Empty<(long, long)>();
+        /// <summary>True if an $ATTRIBUTE_LIST (type 0x20) attribute was seen — this record's OTHER
+        /// attributes may continue in extension records this parser does not follow (AllocationMap.Ntfs.cs
+        /// refuses rather than trust a $Bitmap it cannot see the whole of).</summary>
+        public bool HasAttributeList { get; set; }
     }
 
     /// <summary>Parse one FILE record (fixup-corrected in place). Returns null if it isn't a "FILE"
@@ -1191,6 +1195,10 @@ internal static class MftDeletedCollector
                 case 0x80: // $DATA — only the UNNAMED stream is the file body
                     if (rec[pos + 9] == 0) // name length 0 → unnamed
                         ReadData(attr, nonResident, contentOffset, result);
+                    break;
+
+                case 0x20: // $ATTRIBUTE_LIST — this record's attributes may continue elsewhere
+                    result.HasAttributeList = true;
                     break;
             }
             pos += attrLen;

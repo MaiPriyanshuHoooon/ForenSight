@@ -1,20 +1,12 @@
 namespace ForenSight.Modules.Common;
 
 /// <summary>
-/// Read-only, seekable view over a raw device whose reads MUST be block-aligned.
-///
-/// A macOS character device (<c>/dev/rdiskN</c>) rejects any read whose byte offset OR length is not a
-/// multiple of the device block size with EINVAL — measured on a real host (2026-09-12): offset 3 fails,
-/// and so does a 100-byte read at offset 512. A Windows raw volume handle behaves identically
-/// (<c>\\.\C:</c> → ERROR_INVALID_PARAMETER). Consumers that read at natural offsets — the signature
-/// carver's sliding window resuming just past a header, carved-body extraction, the allocation-map
-/// reader — therefore cannot address a raw device at all without this layer: the first unaligned read
-/// throws and takes the whole collector down mid-scan (which is exactly what the first real-host carve
-/// did, at offset 0x88800c).
-///
-/// Every read here is widened to block bounds through a scratch buffer and the wanted slice copied out.
-/// Same mechanism as <c>WindowsRawVolumeReader.RunStream.ReadSectorAligned</c>, which is private and
-/// NTFS-run-specific; this is the general form for whole-device readers.
+/// Read-only, seekable view over a raw device whose reads MUST be block-aligned (a macOS character
+/// device or a Windows raw volume handle both reject an unaligned offset/length outright — measured on
+/// real hosts; see docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4.11 for the block-size-probe bug this file
+/// once had and its fix). Every read here is widened to block bounds through a scratch buffer and the
+/// wanted slice copied out — the general form of <c>WindowsRawVolumeReader.RunStream.ReadSectorAligned</c>,
+/// which is private and NTFS-run-specific.
 /// </summary>
 internal sealed class AlignedDeviceStream : Stream
 {
@@ -22,6 +14,20 @@ internal sealed class AlignedDeviceStream : Stream
     private readonly int _block;
     private byte[] _scratch = Array.Empty<byte>();
     private long _position;
+
+    /// <summary>N5 (security audit 2026-09-29): count of chunk reads that only succeeded after
+    /// <see cref="ReadChunkWithRetry"/> halved the request at least once — a raw device refusing an
+    /// in-bounds-but-oversized read, recovered rather than lost.</summary>
+    public long RecoveredChunkCount { get; private set; }
+
+    /// <summary>Count of chunk reads that were abandoned entirely — the device refused even a single
+    /// block — which is exactly how a mid-disk I/O error ends the surface early rather than at its true
+    /// end; distinct from the ordinary "ran off the end of a shorter device" zero-length read.</summary>
+    public long AbandonedChunkCount { get; private set; }
+
+    /// <summary>The message of the most recent read failure that triggered a retry or an abandonment —
+    /// the CAUSE the footprint discloses alongside the counts above. Null until the first one happens.</summary>
+    public string? LastReadFailureReason { get; private set; }
 
     private AlignedDeviceStream(Stream inner, int block)
     {
@@ -33,13 +39,19 @@ internal sealed class AlignedDeviceStream : Stream
     /// common case but a 4Kn disk demands 4,096 and a hardcoded 512 would fail every read on one.</summary>
     public int BlockSize => _block;
 
-    /// <summary>Probe for an accepted block size (512…4096) and wrap. Returns null when even a
-    /// 4,096-byte aligned read at offset 0 fails — the device is not readable at all, which a caller
-    /// must DISCLOSE, never report as an empty surface.</summary>
+    /// <summary>The wrapped device's own file handle, for <see cref="DeviceLength"/>'s ioctl fallback —
+    /// this stream's own <see cref="Length"/> just forwards to the inner stream's (usually unreadable on
+    /// a raw device), so a caller that needs the OS-ioctl path must reach past this wrapper for it.</summary>
+    public Microsoft.Win32.SafeHandles.SafeFileHandle? SafeFileHandle => (_inner as FileStream)?.SafeFileHandle;
+
+    /// <summary>Probe for an accepted block size (4,096…512, LARGEST first — see §4.11 for why smallest-
+    /// first found the wrong answer on a real device) and wrap. Returns null when even a 512-byte aligned
+    /// read at offset 0 fails — the device is not readable at all, which a caller must DISCLOSE, never
+    /// report as an empty surface.</summary>
     public static AlignedDeviceStream? TryWrap(Stream inner)
     {
         var probe = new byte[4096];
-        for (int block = 512; block <= 4096; block *= 2)
+        for (int block = 4096; block >= 512; block /= 2)
         {
             try
             {
@@ -64,11 +76,7 @@ internal sealed class AlignedDeviceStream : Stream
         int filled = 0;
         while (filled < alignedCount)
         {
-            int n;
-            // The final block of a device can be short OR refuse the read outright; both mean
-            // end-of-surface here, which is a short read to the caller, never an exception.
-            try { n = _inner.Read(_scratch, filled, alignedCount - filled); }
-            catch (Exception ex) when (ex is IOException or ArgumentException) { break; }
+            int n = ReadChunkWithRetry(filled, alignedCount - filled);
             if (n <= 0) break;
             filled += n;
         }
@@ -78,6 +86,36 @@ internal sealed class AlignedDeviceStream : Stream
         _scratch.AsSpan(lead, usable).CopyTo(buffer.AsSpan(offset, usable));
         _position += usable;
         return usable;
+    }
+
+    /// <summary>Read up to <paramref name="wantBytes"/> (already a <see cref="_block"/> multiple) into
+    /// <see cref="_scratch"/> at <paramref name="scratchOffset"/>, halving the request (rounded back down
+    /// to a block multiple) and retrying if the device refuses it outright, down to one block before
+    /// giving up. A Windows raw volume can refuse a read that starts in-bounds but SPANS past the true
+    /// end — halving recovers the last real block instead of silently treating the whole chunk as
+    /// end-of-surface. 0 means genuinely no more surface, never an exception.</summary>
+    private int ReadChunkWithRetry(int scratchOffset, int wantBytes)
+    {
+        int originalWant = wantBytes;
+        bool failedAtLeastOnce = false;
+        while (wantBytes >= _block)
+        {
+            try
+            {
+                int n = _inner.Read(_scratch, scratchOffset, wantBytes);
+                if (wantBytes < originalWant) RecoveredChunkCount++; // succeeded only after at least one halving
+                return n;
+            }
+            catch (Exception ex) when (ex is IOException or ArgumentException)
+            {
+                LastReadFailureReason = ex.Message;
+                failedAtLeastOnce = true;
+                wantBytes /= 2;
+                wantBytes -= wantBytes % _block;
+            }
+        }
+        if (failedAtLeastOnce) AbandonedChunkCount++; // refused even a single block — not a natural short request
+        return 0;
     }
 
     public override long Seek(long offset, SeekOrigin origin)

@@ -22,12 +22,17 @@ namespace ForenSight.Modules.Common;
 /// <param name="BytesPerCluster">Product of the two above — the volume's allocation unit.</param>
 /// <param name="MftLcn">Logical cluster number where <c>$MFT</c> starts (offset 0x30).</param>
 /// <param name="RecordSize">Size in bytes of one FILE record (derived from offset 0x40).</param>
+/// <param name="TotalSectors">BPB total sectors (offset 0x28), 0 when absent/negative/unreadable. Parsed
+/// leniently (never fails the whole boot sector) because every pre-existing caller's synthetic fixture
+/// leaves this field zeroed; <see cref="ForenSight.Modules.Common.AllocationMap"/> is the only consumer
+/// that range-checks it, against the volume's own actual length.</param>
 internal sealed record NtfsBootSector(
     int BytesPerSector,
     int SectorsPerCluster,
     long BytesPerCluster,
     long MftLcn,
-    int RecordSize)
+    int RecordSize,
+    long TotalSectors = 0)
 {
     /// <summary>The OEM ID an NTFS $Boot carries at offset 0x03 — literally "NTFS" plus four spaces.</summary>
     private static ReadOnlySpan<byte> NtfsOemId => "NTFS    "u8;
@@ -70,6 +75,9 @@ internal sealed record NtfsBootSector(
         if (recordSize is < 256 or > (1 << 20))
             return null;
 
-        return new NtfsBootSector(bytesPerSector, sectorsPerCluster, bytesPerCluster, mftLcn, (int)recordSize);
+        long totalSectors = boot.Length >= 0x30 ? BinaryPrimitives.ReadInt64LittleEndian(boot[0x28..]) : 0;
+        if (totalSectors < 0) totalSectors = 0; // corrupt/negative — "unknown", not a reason to refuse the boot sector
+
+        return new NtfsBootSector(bytesPerSector, sectorsPerCluster, bytesPerCluster, mftLcn, (int)recordSize, totalSectors);
     }
 }

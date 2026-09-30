@@ -70,8 +70,12 @@ internal static class SignatureCarver
         Func<ReadOnlyMemory<byte>, long, bool>? Validator = null,
         Func<Stream, long, long, FormatStructure.Verdict>? Structure = null,
         Func<ReadOnlyMemory<byte>, bool>? ConfirmAssembled = null,
-        int FooterTrailerBytes = 0)
+        int FooterTrailerBytes = 0,
+        bool IncludeTrailingEol = false)
     {
+        // IncludeTrailingEol: includes a REAL \r\n/\n/\r right after the footer, never a guessed/fixed
+        // count (PDF; see docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4.11 for the real pdflatex hash-mismatch this fixed).
+
         /// <summary>True when this signature carries a validator (not just a magic-byte match).</summary>
         public bool IsValidated => Validator is not null || Structure is not null;
 
@@ -103,10 +107,12 @@ internal static class SignatureCarver
         new("Bitmap image", "bmp", System.Text.Encoding.ASCII.GetBytes("BM"), null, 20_000_000,
             LengthFromHeader: h => h.Length >= 6 ? (int)Math.Min(BinaryPrimitives.ReadUInt32LittleEndian(h.Span.Slice(2)), int.MaxValue) : 0,
             Validator: (_, len) => len >= 54),
-        // PDF: %PDF- … %%EOF
+        // PDF: %PDF- … %%EOF, optionally followed by the file's own trailing newline (real PDF writers
+        // always emit one — measured: a genuine pdflatex PDF ends "%%EOF\n", and stopping at the "F" cut
+        // it one byte short, so its hash never matched the original at all).
         new("PDF document", "pdf", System.Text.Encoding.ASCII.GetBytes("%PDF-"),
             System.Text.Encoding.ASCII.GetBytes("%%EOF"), 100_000_000,
-            Validator: (_, len) => len >= 8),
+            Validator: (_, len) => len >= 8, IncludeTrailingEol: true),
         // ZIP / OOXML (docx/xlsx/pptx): PK\x03\x04 … EOCD PK\x05\x06. The EOCD is a 22-BYTE RECORD, of
         // which the signature is only the first 4 — stopping at the signature cut every carved archive 18
         // bytes short and left it unopenable by any tool (measured on the first real-host carve, 12 Sep: a
@@ -455,6 +461,8 @@ internal static class SignatureCarver
             long fp = FindFooter(s, buf, windowStart, filled, offset + sig.Header.Length, offset + max, sig.Footer);
             if (fp < 0) return 0;
             long end = fp + sig.Footer.Length + sig.FooterTrailerBytes;
+            if (sig.IncludeTrailingEol)
+                end += EolBytesAt(Prefix(s, buf, windowStart, filled, end, 2));
             return end - offset <= max ? (int)(end - offset) : 0;
         }
         return (int)max; // headerless format — bounded chunk (over-carve, disclosed)
@@ -503,6 +511,17 @@ internal static class SignatureCarver
         var tmp = new byte[count];
         int n = ReadInto(s, offset, tmp);
         return new ReadOnlyMemory<byte>(tmp, 0, n);
+    }
+
+    /// <summary>0, 1 or 2 — the length of a REAL end-of-line sequence (\r\n, \n or \r) starting at
+    /// <paramref name="peek"/>, or 0 when what follows isn't one. Never guesses: a short/empty peek (the
+    /// footer was the last thing on the surface) is 0 bytes, exactly like "no EOL there".</summary>
+    private static int EolBytesAt(ReadOnlyMemory<byte> peek)
+    {
+        var span = peek.Span;
+        if (span.Length >= 2 && span[0] == (byte)'\r' && span[1] == (byte)'\n') return 2;
+        if (span.Length >= 1 && (span[0] == (byte)'\r' || span[0] == (byte)'\n')) return 1;
+        return 0;
     }
 
     private static int IndexOf(ReadOnlySpan<byte> haystack, ReadOnlySpan<byte> needle)

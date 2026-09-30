@@ -62,15 +62,32 @@ public sealed class CarvingModule : ICollectorModule
             return Array.Empty<Fact>();
         }
 
-        var (stream, length, elevatedRaw, opened) = await OpenTargetAsync(Id, context, cancellationToken);
+        var (stream, length, elevatedRaw, opened, lengthSource) = await OpenTargetAsync(Id, context, cancellationToken);
         if (stream is null)
         {
+            // A15 (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4.1): a MOUNTED APFS volume node (/dev/rdiskNsM)
+            // refuses a raw open with EPERM EVEN AS ROOT — verified on real hardware, but only while
+            // ALREADY elevated. When we are not, we genuinely don't know yet whether elevation alone would
+            // have fixed it, so "re-run elevated" stays the primary advice; the container-device note is
+            // added rather than substituted.
+            bool isMacVolumeNode = opened is not null && context.HostOs == HostOs.MacOS && IsMacVolumeNode(opened);
+            var openFailure = isMacVolumeNode && Environment.IsPrivilegedProcess
+                ? $" — it resolved to raw device '{opened}', but opening that device failed. On macOS a MOUNTED " +
+                  "APFS VOLUME node refuses raw reads EVEN AS ROOT (verified on real hardware) — this is not a " +
+                  "privilege problem, and re-running elevated will not fix it. Point --target at the CONTAINER " +
+                  "device instead (e.g. /dev/rdiskN, without the partition suffix). Skipped."
+                : isMacVolumeNode
+                    ? $" — it resolved to raw device '{opened}', but opening that device failed. A raw device " +
+                      "read needs an elevated process; re-run elevated. Note: on a mounted APFS volume node this " +
+                      "fails even elevated — point --target at the CONTAINER device instead (e.g. /dev/rdiskN, " +
+                      "without the partition suffix). Skipped."
+                    : opened is null
+                        ? " — it is neither a disk image/file, a raw device, nor a path whose holding volume could be " +
+                          "resolved to a device. Point --target at a disk image, a block device, or a mounted volume. Skipped."
+                        : $" — it resolved to raw device '{opened}', but opening that device failed. A raw device read " +
+                          "needs an elevated process; re-run elevated. Skipped.";
             context.Footprint.Record(FootprintKind.Other, Id,
-                $"Carving: target '{context.TargetPath}' could not be opened as a carve surface" + (opened is null
-                    ? " — it is neither a disk image/file, a raw device, nor a path whose holding volume could be " +
-                      "resolved to a device. Point --target at a disk image, a block device, or a mounted volume. Skipped."
-                    : $" — it resolved to raw device '{opened}', but opening that device failed. A raw device read " +
-                      "needs an elevated process; re-run elevated. Skipped.")); 
+                $"Carving: target '{context.TargetPath}' could not be opened as a carve surface" + openFailure);
             return Array.Empty<Fact>();
         }
         await using var _ = stream;
@@ -84,8 +101,17 @@ public sealed class CarvingModule : ICollectorModule
         var freeSpace = AllocationMap.Read(stream, length);
         var scanExtents = context.CarveFreeSpaceOnly && freeSpace.Recognised ? freeSpace.Extents : null;
 
+        // A caveat is a statement about the SURFACE, not a refusal — it holds in full-surface scope too
+        // (e.g. the APFS "this container's free space may be ciphertext" disclosure), so it is recorded
+        // unconditionally and separately from the scope line below.
+        if (!string.IsNullOrEmpty(freeSpace.Caveat))
+            context.Footprint.Record(FootprintKind.Other, Id, freeSpace.Caveat);
+
         context.Footprint.Record(elevatedRaw ? FootprintKind.Elevation : FootprintKind.Other, Id,
-            $"Carving: streaming {(length > 0 ? $"{length:N0} bytes" : "the full surface (size not reported by the device)")} " +
+            // N4 (security audit 2026-09-29): the surface length's SOURCE — Stream.Length, Seek(End), or
+            // an OS ioctl — is disclosed alongside the number itself, since a raw ioctl answer carries a
+            // different trust level than the filesystem simply reporting a file's own size.
+            $"Carving: streaming {(length > 0 ? $"{length:N0} bytes (length via {lengthSource})" : $"the full surface (size {lengthSource})")} " +
             $"of '{opened}'{(opened == context.TargetPath ? "" : $" (resolved from --target '{context.TargetPath}')")}" +
             (elevatedRaw ? "; raw device read (elevated) — read-only, no atime mutation" : "") +
             ". Sliding-window scan with header-length overlap and targeted forward footer search, so objects " +
@@ -257,6 +283,21 @@ public sealed class CarvingModule : ICollectorModule
                   "was NOT looked at, and absence of a result beyond it means NOTHING. Re-run against the " +
                   "unscanned remainder, or narrow the surface, before treating this carve as complete."
                 : ""));
+
+        // N5 (security audit 2026-09-29): a raw device's block-aligning layer silently retries and
+        // sometimes gives up — disclose both, and the cause, rather than let a mid-disk I/O error look
+        // identical to a clean scan that simply reached the end of a shorter device.
+        if (stream is AlignedDeviceStream ads && (ads.RecoveredChunkCount > 0 || ads.AbandonedChunkCount > 0))
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Carving: the raw-device read layer recovered {ads.RecoveredChunkCount:N0} chunk read(s) by " +
+                "halving an in-bounds-but-refused request, and abandoned " +
+                $"{ads.AbandonedChunkCount:N0} chunk read(s) entirely (refused even a single {ads.BlockSize:N0}-byte " +
+                "block)." +
+                (ads.AbandonedChunkCount > 0
+                    ? $" An abandoned chunk ends the surface EARLY at that offset, mid-disk — not necessarily at " +
+                      $"the device's true end — and is exactly the failure mode SURFACE SWEPT above would " +
+                      $"otherwise look identical to a clean scan for. Last I/O failure: \"{ads.LastReadFailureReason}\"."
+                    : ""));
         return facts;
     }
 
@@ -266,7 +307,7 @@ public sealed class CarvingModule : ICollectorModule
     /// unallocated carving had never once run. Returns (stream, surfaceLength or -1 when the device won't
     /// report one, usedRawElevatedRead, the path actually opened — null when nothing resolved at all, which
     /// is a different disclosure from "resolved but could not be opened").</summary>
-    private static async Task<(Stream? Stream, long Length, bool ElevatedRaw, string? Opened)> OpenTargetAsync(
+    private static async Task<(Stream? Stream, long Length, bool ElevatedRaw, string? Opened, string LengthSource)> OpenTargetAsync(
         string moduleId, CollectionContext context, CancellationToken ct)
     {
         var target = context.TargetPath;
@@ -277,12 +318,34 @@ public sealed class CarvingModule : ICollectorModule
         else { path = await ResolveDeviceAsync(moduleId, context, ct); raw = path is not null; }
 
         if (path is null)
-            return (null, 0, false, null);
+            return (null, 0, false, null, "not reported by the device");
         try
         {
-            var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            // N7 (security audit 2026-09-29): the same read-only, no-atime-mutation-WHERE-POSSIBLE open
+            // every other target-file read in this codebase uses — an image-file target used to get a
+            // plain FileStream here, the one place that still could have touched atime.
+            var fallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
+            var file = ReadOnlyOpen.Open(path);
             if (!raw)
-                return (file, ProbeLength(file), false, path);
+            {
+                // N7 follow-up (BLOCKING, re-audit 2026-09-29): routing through ReadOnlyOpen is not
+                // itself a guarantee — Linux protects atime only via O_NOATIME, and only when the
+                // process owns the file or has CAP_FOWNER; macOS/Windows have no O_NOATIME equivalent
+                // at all. Disclose the actual per-OS outcome of THIS open rather than let the N7 fix
+                // imply a promise it cannot keep on two of the three shipped OSes. Precedent:
+                // ContentExtractionModule.cs:121-131/272-278, FileCategoryEngine.cs:569-596.
+                bool fellBackToAtimeUpdatingOpen = ReadOnlyOpen.NoAtimeFallbackCount != fallbacksBefore;
+                string atimeNote = OperatingSystem.IsLinux()
+                    ? (fellBackToAtimeUpdatingOpen
+                        ? "O_NOATIME refused (EPERM) — atime may update"
+                        : "opened O_NOATIME")
+                    : "no O_NOATIME equivalent — the image file's atime may update; use a write-blocked/read-only mount";
+                context.Footprint.Record(FootprintKind.Other, moduleId,
+                    $"Carving: image file '{path}' opened read-only for streaming — {atimeNote}. mtime/ctime " +
+                    "are never mutated (this module never writes to the target).");
+                long len = DeviceLength.Probe(file, out var src);
+                return (file, len, false, path, src);
+            }
 
             // A raw device refuses every unaligned read (EINVAL / ERROR_INVALID_PARAMETER), and the scan
             // resumes at natural offsets — so the device is addressed through the aligning layer or not
@@ -295,18 +358,19 @@ public sealed class CarvingModule : ICollectorModule
                     $"Carving: '{path}' opened but would not serve a block-aligned read at offset 0 at any block " +
                     "size from 512 to 4,096 bytes — the device is not readable. This is a FAILURE to read the " +
                     "surface, NOT a finding that the surface holds nothing.");
-                return (null, 0, true, path);
+                return (null, 0, true, path, "not reported by the device");
             }
             context.Footprint.Record(FootprintKind.Other, moduleId,
                 $"Carving: reads to '{path}' are widened to its {aligned.BlockSize:N0}-byte device block size " +
                 "(probed, not assumed). A raw device rejects any read whose offset or length is not a block " +
                 "multiple, and the scan resumes at natural offsets — unwidened, the first such read aborts the " +
                 "whole carve mid-scan.");
-            return (aligned, ProbeLength(aligned), true, path);
+            long alignedLen = DeviceLength.Probe(aligned, out var alignedSrc);
+            return (aligned, alignedLen, true, path, alignedSrc);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (null, 0, raw, path);
+            return (null, 0, raw, path, "not reported by the device");
         }
     }
 
@@ -322,6 +386,20 @@ public sealed class CarvingModule : ICollectorModule
     internal static bool IsRawDevicePath(string p) =>
         p.StartsWith("/dev/", StringComparison.Ordinal) || p.StartsWith(@"\\.\", StringComparison.Ordinal)
         || p.StartsWith(@"\\?\", StringComparison.Ordinal);
+
+    // internal: lets a test pin the A15 volume-vs-container distinction without a real device. Reuses
+    // MacDeletedCollector's own container-ref validation rather than a second pattern for the same shape:
+    // strip "/dev/" and the raw-device "r" prefix, and whatever is left is a container ("diskN") only if
+    // MacDeletedCollector.IsValidContainerRef says so — a volume/partition node ("diskNsM") never does.
+    // Requires the "disk" prefix too (N2, code review 2026-09-29): without it, anything that isn't a
+    // container ref — "/dev/null", "/dev/fd/3", a typo'd path — reads as a "volume node" and gets the A15
+    // elevation message it has no business getting.
+    internal static bool IsMacVolumeNode(string devicePath)
+    {
+        var name = devicePath.StartsWith("/dev/", StringComparison.Ordinal) ? devicePath["/dev/".Length..] : devicePath;
+        if (name.StartsWith('r')) name = name[1..];
+        return name.StartsWith("disk", StringComparison.Ordinal) && !MacDeletedCollector.IsValidContainerRef(name);
+    }
 
     /// <summary>A mount point / path on a mounted volume → the raw device holding it, reusing the per-OS
     /// resolvers the deleted-file tiers already ship rather than parsing a device name off the path. On
@@ -347,14 +425,6 @@ public sealed class CarvingModule : ICollectorModule
                 "The WHOLE device is the carve surface: carving is signature-based and has no notion of a subtree, " +
                 "so pointing at a folder carves its entire volume, not that folder.");
         return device;
-    }
-
-    /// <summary>Surface size, or -1 when unknown — raw character devices often report neither.</summary>
-    private static long ProbeLength(Stream s)
-    {
-        try { if (s.Length > 0) return s.Length; } catch (Exception ex) when (ex is IOException or NotSupportedException) { }
-        try { long end = s.Seek(0, SeekOrigin.End); if (end > 0) return end; } catch (Exception ex) when (ex is IOException or NotSupportedException) { }
-        return -1;
     }
 
     /// <summary>Copy a carved object out chunk-by-chunk, hashing as it goes — a 500 MB body never lands in RAM.

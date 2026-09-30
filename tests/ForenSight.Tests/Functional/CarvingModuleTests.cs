@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using ForenSight.Core;
 using ForenSight.Modules.Common;
@@ -65,20 +66,35 @@ public sealed class CarvingModuleTests
         await Task.Delay(1100); // let filesystem timestamp granularity settle before the "before" snapshot
         var beforeStat = FileStat.Capture(targetFile);
         var beforeBytes = await File.ReadAllBytesAsync(targetFile);
+        var fallbacksBefore = ReadOnlyOpen.NoAtimeFallbackCount;
 
         var ctx = NewContext(targetFile, output.Path, labMode: true, carveOptIn: true);
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
 
         var afterStat = FileStat.Capture(targetFile);
         var afterBytes = await File.ReadAllBytesAsync(targetFile);
+        var fellBackToAtimeUpdatingOpen = ReadOnlyOpen.NoAtimeFallbackCount != fallbacksBefore;
 
         // (a) never writes to the target.
         Assert.Equal(beforeBytes, afterBytes);
         Assert.Equal(beforeStat.SizeBytes, afterStat.SizeBytes);
         Assert.Equal(beforeStat.MtimeEpoch, afterStat.MtimeEpoch);
         Assert.Equal(beforeStat.CtimeEpoch, afterStat.CtimeEpoch);
-        // atime is a raw FileStream read of the target — same disclosed-caveat posture as the
-        // browser-SQLite/file-category Stage-2 reads; not hard-asserted here.
+        // N7 (security audit 2026-09-29): the image-file open now routes through ReadOnlyOpen, same as
+        // every other target-file read in this codebase — on Linux that is O_NOATIME, a real guarantee,
+        // hard-asserted here UNLESS the process fell back to a plain (atime-updating) open (no
+        // CAP_FOWNER/ownership — disclosed via NoAtimeFallbackCount, not this codebase's problem to fix).
+        // macOS/Windows have no O_NOATIME equivalent (ReadOnlyOpen's own doc), same disclosed-caveat
+        // posture as the browser-SQLite/file-category Stage-2 reads — not hard-asserted there.
+        if (OperatingSystem.IsLinux() && !fellBackToAtimeUpdatingOpen)
+            Assert.Equal(beforeStat.AtimeEpoch, afterStat.AtimeEpoch);
+
+        // N7 follow-up (BLOCKING, re-audit 2026-09-29): the atime posture for THIS open is disclosed,
+        // not merely implied by "routed through ReadOnlyOpen" — assert the exact per-OS line fires.
+        string expectedAtimeNote = OperatingSystem.IsLinux()
+            ? (fellBackToAtimeUpdatingOpen ? "O_NOATIME refused (EPERM) — atime may update" : "opened O_NOATIME")
+            : "no O_NOATIME equivalent — the image file's atime may update; use a write-blocked/read-only mount";
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains($"'{targetFile}' opened read-only for streaming — {expectedAtimeNote}"));
 
         // (d) carved output goes ONLY to --output/carved/.
         var fact = Assert.Single(facts);
@@ -158,6 +174,58 @@ public sealed class CarvingModuleTests
             $"--target '{root}' resolved to '{device}', which is not a raw device path the carver can open.");
     }
 
+    // ---- A15: a mounted APFS volume node's raw-open failure must not say "re-run elevated" ---------
+    // Verified on real hardware (V2, 2026-09-29): /dev/rdiskNsM refuses a raw open with EPERM even as
+    // root — re-running elevated cannot fix it, and telling the operator to try anyway is actively wrong.
+
+    [Theory]
+    [InlineData("/dev/rdisk5s1", true)]   // a volume (partition) node
+    [InlineData("/dev/disk5s1", true)]    // the buffered form — same shape, same wrong advice otherwise
+    [InlineData("/dev/rdisk5", false)]    // a container/whole-disk node — the generic message still applies
+    [InlineData("/dev/null", false)]      // N2: not a disk ref at all — must not read as a "volume node"
+    [InlineData("/dev/fd/3", false)]      // N2: same — a non-disk path must never get the A15 wording
+    public void IsMacVolumeNode_recognises_the_partition_suffix(string path, bool expected) =>
+        Assert.Equal(expected, CarvingModule.IsMacVolumeNode(path));
+
+    [Fact]
+    public async Task Mac_volume_node_open_failure_names_the_real_cause_only_when_already_elevated()
+    {
+        using var output = new TempDirectory();
+        // Nonexistent device path: FileStream's open throws FileNotFoundException (an IOException), the
+        // same exception SHAPE a real EPERM-on-a-mounted-volume-node failure is caught alongside — this
+        // test is about the DISCLOSURE TEXT built from that failure, not about reproducing EPERM itself.
+        var ctx = NewContext("/dev/rdisk999999s1", output.Path, labMode: true, carveOptIn: true, hostOs: HostOs.MacOS);
+
+        var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
+
+        Assert.Empty(facts);
+        var detail = Assert.Single(ctx.Footprint.Snapshot(),
+            e => e.Detail.Contains("could not be opened as a carve surface")).Detail;
+        // The test process itself is never elevated, so this is the "re-run elevated" branch — the "EVEN
+        // AS ROOT" wording is only correct once we ALREADY know elevation didn't help, which needs a real
+        // elevated run to observe (see the class doc's manual command). Both branches must still name the
+        // CONTAINER-device fix, since that is true regardless of privilege.
+        Assert.False(Environment.IsPrivilegedProcess, "this test asserts the NON-elevated branch");
+        Assert.Contains("re-run elevated", detail);
+        Assert.Contains("CONTAINER device instead", detail);
+        Assert.DoesNotContain("EVEN AS ROOT", detail);
+    }
+
+    [Fact]
+    public async Task Mac_container_node_open_failure_keeps_the_generic_elevated_advice()
+    {
+        using var output = new TempDirectory();
+        var ctx = NewContext("/dev/rdisk999999", output.Path, labMode: true, carveOptIn: true, hostOs: HostOs.MacOS);
+
+        var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
+
+        Assert.Empty(facts);
+        var detail = Assert.Single(ctx.Footprint.Snapshot(),
+            e => e.Detail.Contains("could not be opened as a carve surface")).Detail;
+        Assert.Contains("re-run elevated", detail);
+        Assert.DoesNotContain("refuses raw reads EVEN AS ROOT", detail);
+    }
+
     // ---- L5-R2: an unvalidated carve that ran to its format's size cap is dropped, never written ---
 
     [Fact]
@@ -218,6 +286,147 @@ public sealed class CarvingModuleTests
         Assert.Equal("false", fact.Fields["validated"]);
         Assert.True(Directory.Exists(Path.Combine(output.Path, "carved")));
         Assert.Single(Directory.GetFiles(Path.Combine(output.Path, "carved")));
+    }
+
+    // ---- fail-open (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §1.6): an unreadable allocation map must ----
+    // NEVER shrink the carve surface silently. AllocationMapTests/Apfs.../Ext4.../Ntfs... prove AllocationMap
+    // itself returns Unrecognised with a reason; this proves CarvingModule actually acts on that by
+    // scanning EVERYTHING when --carve-free-space-only was requested but the map could not be read.
+
+    [Fact]
+    public async Task Free_space_only_on_an_unrecognisable_image_falls_open_to_the_full_surface_and_still_carves()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        var targetFile = Path.Combine(target.Path, "evidence.img");
+        // Plain random noise with a JPEG planted near the END — no FAT/exFAT/ext4/NTFS/APFS/GPT/MBR magic
+        // anywhere, so AllocationMap.Read must return Unrecognised. If free-space-only silently narrowed
+        // the scan to "nothing" (or to a wrong/empty guess) instead of falling open, this object — sitting
+        // in what would, on a real disk, be ordinary allocated space — would never be found.
+        var jpeg = CarveFixtures.Jpeg(200);
+        var content = Concat(Noise(64 * 1024), jpeg, Noise(4096));
+        await File.WriteAllBytesAsync(targetFile, content);
+
+        var ctxFreeOnly = new CollectionContext
+        {
+            TargetPath = targetFile,
+            OutputDirectory = output.Path,
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.Linux,
+            LabMode = true,
+            CarveUnallocatedOptIn = true,
+            CarveFreeSpaceOnly = true,
+        };
+
+        var facts = await new CarvingModule().CollectAsync(ctxFreeOnly, CancellationToken.None);
+
+        var fact = Assert.Single(facts);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(jpeg)).ToLowerInvariant(), fact.Fields["sha256"]);
+
+        var scopeLine = Assert.Single(ctxFreeOnly.Footprint.Snapshot(), e => e.Detail.Contains("SCOPE:")).Detail;
+        Assert.Contains("SCOPE: FULL surface", scopeLine);
+        Assert.Contains("--carve-free-space-only was requested but the allocation map could", scopeLine);
+        Assert.Contains("NOT be read", scopeLine);
+        Assert.Contains("Nothing was skipped", scopeLine);
+        Assert.DoesNotContain("SCOPE: free space ONLY", scopeLine);
+    }
+
+    // ---- forensic integrity of the --carve-free-space-only path itself (Planning.md §19) --------------
+    // The general write/timestamp integrity of CarvingModule is already covered above for the default
+    // (full-surface) path; this proves the SAME guarantees hold when free-space-only is requested and the
+    // map genuinely IS recognised (not the fail-open case above) — i.e. AllocationMap.Read's extra reads
+    // of the target, and the narrower SignatureCarver.Carve(extents) call, are exactly as read-only.
+
+    [Fact]
+    public async Task Free_space_only_carve_of_a_genuinely_recognised_map_leaves_the_target_untouched()
+    {
+        using var target = new TempDirectory();
+        using var output = new TempDirectory();
+        var targetFile = BuildFat16WithPlantedFile(target.Path, out var jpeg);
+
+        await Task.Delay(1100); // let filesystem timestamp granularity settle before the "before" snapshot
+        var beforeStat = FileStat.Capture(targetFile);
+        var beforeBytes = await File.ReadAllBytesAsync(targetFile);
+
+        var ctx = new CollectionContext
+        {
+            TargetPath = targetFile,
+            OutputDirectory = output.Path,
+            Progress = new ProgressBroadcaster(),
+            Footprint = new FootprintLog(),
+            HostOs = HostOs.Linux,
+            LabMode = true,
+            CarveUnallocatedOptIn = true,
+            CarveFreeSpaceOnly = true,
+        };
+        var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
+
+        var afterStat = FileStat.Capture(targetFile);
+        var afterBytes = await File.ReadAllBytesAsync(targetFile);
+
+        // Never writes to the target, even though this path reads it TWICE (once for AllocationMap.Read,
+        // once for the carve sweep).
+        Assert.Equal(beforeBytes, afterBytes);
+        Assert.Equal(beforeStat.SizeBytes, afterStat.SizeBytes);
+        Assert.Equal(beforeStat.MtimeEpoch, afterStat.MtimeEpoch);
+        Assert.Equal(beforeStat.CtimeEpoch, afterStat.CtimeEpoch);
+
+        // The map genuinely narrowed the scope (this is NOT the fail-open path).
+        var scopeLine = Assert.Single(ctx.Footprint.Snapshot(), e => e.Detail.Contains("SCOPE:")).Detail;
+        Assert.Contains("SCOPE: free space ONLY", scopeLine);
+        Assert.Contains("FAT16", scopeLine);
+
+        // Found the planted object, and carved output goes ONLY to --output/carved/ — nothing else was
+        // written anywhere, on the target's own volume or elsewhere in --output.
+        var fact = Assert.Single(facts);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(jpeg)).ToLowerInvariant(), fact.Fields["sha256"]);
+        Assert.Equal(new[] { "carved" }, Directory.GetFileSystemEntries(output.Path).Select(Path.GetFileName));
+        Assert.Single(Directory.GetFiles(Path.Combine(output.Path, "carved")));
+    }
+
+    /// <summary>A minimal, portable FAT16 image (no external tool, no OS mount) with clusters 0..3999
+    /// marked allocated and 4000..4999 free in the FAT — mirroring AllocationMapTests' own fixture shape
+    /// so <see cref="AllocationMap.Read"/> genuinely recognises it — with a JPEG written directly into the
+    /// free region's raw bytes (AllocationMap.Fat has no notion of directory entries; free space is
+    /// whatever a zero FAT entry says it is).</summary>
+    private static string BuildFat16WithPlantedFile(string dir, out byte[] jpeg)
+    {
+        const int sectorBytes = 512, reservedSectors = 32, clusters = 5000;
+        long fatSectors = ((clusters + 2L) * 2 + sectorBytes - 1) / sectorBytes;
+        long totalSectors = reservedSectors + fatSectors + clusters;
+        var path = Path.Combine(dir, "fat16.img");
+
+        using (var fs = new FileStream(path, FileMode.Create, FileAccess.ReadWrite))
+        {
+            fs.SetLength(totalSectors * sectorBytes);
+
+            var boot = new byte[sectorBytes];
+            BinaryPrimitives.WriteUInt16LittleEndian(boot.AsSpan(0x0B), sectorBytes);
+            boot[0x0D] = 1; // sectors per cluster
+            BinaryPrimitives.WriteUInt16LittleEndian(boot.AsSpan(0x0E), reservedSectors);
+            boot[0x10] = 1; // one FAT
+            BinaryPrimitives.WriteUInt16LittleEndian(boot.AsSpan(0x11), 0); // no fixed root dir
+            BinaryPrimitives.WriteUInt32LittleEndian(boot.AsSpan(0x20), (uint)totalSectors);
+            BinaryPrimitives.WriteUInt16LittleEndian(boot.AsSpan(0x16), (ushort)fatSectors);
+            fs.Write(boot);
+
+            var fat = new byte[fatSectors * sectorBytes];
+            for (int n = 0; n < clusters; n++)
+            {
+                if (n >= 4000) continue; // clusters 4000..4999 stay free
+                BinaryPrimitives.WriteUInt16LittleEndian(fat.AsSpan((n + 2) * 2), 0xFFF8);
+            }
+            fs.Seek(reservedSectors * sectorBytes, SeekOrigin.Begin);
+            fs.Write(fat);
+
+            jpeg = CarveFixtures.Jpeg(200);
+            long dataStart = (reservedSectors + fatSectors) * sectorBytes;
+            long plantOffset = dataStart + 4001L * sectorBytes; // inside the free run, clear of its edges
+            fs.Seek(plantOffset, SeekOrigin.Begin);
+            fs.Write(jpeg);
+        }
+        return path;
     }
 
     // ---- helpers --------------------------------------------------------------------------------

@@ -14,33 +14,42 @@ namespace ForenSight.Modules.Common;
 /// "N objects carved" with nothing to say it looked at 5% of the disk. That is this codebase's signature
 /// failure mode and the reason there is no "assume it's probably fine" branch anywhere below.
 ///
-/// Round scope: MBR-partitioned or bare volumes carrying FAT16 / FAT32 / exFAT. Deferred and DISCLOSED
-/// (never silently degraded): GPT, NTFS <c>$Bitmap</c>, ext4 block-group bitmaps, APFS space-manager.
+/// Round scope: MBR- or GPT-partitioned, or bare, volumes carrying FAT16 / FAT32 / exFAT, ext4
+/// (block-group bitmaps, <c>AllocationMap.Ext4.cs</c>), NTFS (<c>$Bitmap</c>, <c>AllocationMap.Ntfs.cs</c>)
+/// or APFS (space-manager, <c>AllocationMap.Apfs.cs</c>) — see docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4.
 /// </summary>
-internal static class AllocationMap
+internal static partial class AllocationMap
 {
     /// <summary>A parsed free-space map, or an explained refusal. <see cref="Extents"/> is empty when
     /// <see cref="Recognised"/> is false — the caller full-scans and quotes <see cref="Reason"/>.</summary>
     /// <param name="ClusterBytes">The volume's allocation unit, 0 when unknown. Useful even on an
     /// unrecognised map's sibling volume: fragment boundaries fall on cluster edges, so the carver's
     /// reassembly search steps by this.</param>
+    /// <param name="Caveat">An additive statement about the SURFACE (not itself a refusal) that holds in
+    /// both full-surface and free-only scope — e.g. the APFS per-volume encryption disclosure. Null when
+    /// there is nothing to add. Independent of <see cref="Recognised"/>: a container-level caveat (e.g.
+    /// "these volumes are encrypted") is known before the map itself succeeds or fails, so it can and
+    /// should survive onto an <see cref="Unrecognised"/> result too — CarvingModule records it either way.</param>
     internal sealed record FreeSpace(
         bool Recognised,
         string Reason,
         IReadOnlyList<(long Offset, long Length)> Extents,
-        long ClusterBytes = 0)
+        long ClusterBytes = 0,
+        string? Caveat = null)
     {
         public long TotalBytes => Extents.Sum(e => e.Length);
 
-        public static FreeSpace Unrecognised(string reason) => new(false, reason, Array.Empty<(long, long)>());
+        public static FreeSpace Unrecognised(string reason, string? caveat = null) =>
+            new(false, reason, Array.Empty<(long, long)>(), Caveat: caveat);
     }
 
     private const int SectorSize = 512;         // the sector the partition table itself is addressed in
     private const long MaxTableBytes = 64L << 20; // refuse absurd FAT/bitmap sizes rather than allocate them
     private const int MaxExtents = 2_000_000;   // a map this fragmented is not worth the bookkeeping
+    private static readonly int[] GptProbeSectorSizes = { 512, 4096 }; // 4Kn disks put the header at byte 4096
 
     /// <summary>Resolve every free extent on <paramref name="s"/>. Tries a bare volume first, then each
-    /// MBR partition. Byte offsets are absolute within the stream.</summary>
+    /// MBR or GPT partition. Byte offsets are absolute within the stream.</summary>
     public static FreeSpace Read(Stream s, long length)
     {
         if (length <= 0)
@@ -51,52 +60,171 @@ internal static class AllocationMap
         if (bare.Recognised)
             return bare;
 
-        var parts = MbrPartitions(s, length);
-        if (parts is null)
-            return bare; // keep the volume-level reason — it is the more specific of the two
-
-        var extents = new List<(long, long)>();
-        var found = new List<string>();
-        long cluster = 0;
-        foreach (var (start, size) in parts)
+        var mbr = ReadExact(s, 0, SectorSize);
+        bool signed = mbr is not null && mbr[0x1FE] == 0x55 && mbr[0x1FF] == 0xAA;
+        if (signed && !IsProtectiveMbr(mbr!))
         {
-            var vol = ReadVolume(s, start, size);
-            if (!vol.Recognised) continue;
-            extents.AddRange(vol.Extents);
-            found.Add($"{vol.Reason} @ 0x{start:x}");
-            if (cluster == 0) cluster = vol.ClusterBytes;
+            var (mbrParts, hasExtended, badMbrEntry) = ParseMbrEntries(mbr!, length);
+            // A USED entry whose own geometry runs past the image (e.g. a truncated acquisition) must
+            // refuse, not be dropped — dropping it turns real, possibly-allocated space into a reported
+            // "gap" that free-space-only carving then treats as free (N1, code review 2026-09-29).
+            if (badMbrEntry is not null)
+                return FreeSpace.Unrecognised(badMbrEntry);
+            // An extended partition (0x05/0x0F/0x85) holds further LOGICAL partitions this reader does
+            // not walk — treating its range as an unpartitioned "gap" (see ScanPartitionTable) would
+            // report real, possibly-allocated data inside it as free. Refuse rather than guess.
+            if (hasExtended)
+                return FreeSpace.Unrecognised(
+                    "the MBR contains an extended partition (type 0x05/0x0F/0x85) — logical partitions " +
+                    "inside it are not walked, so this reader cannot account for that region");
+            if (mbrParts.Count > 0)
+                return ScanPartitionTable(s, mbrParts, "MBR", length);
+            return bare; // a valid, non-protective MBR with no usable entries — keep the volume-level reason
         }
-        if (extents.Count == 0)
-            return FreeSpace.Unrecognised(
-                $"an MBR partition table was read ({parts.Count} entries) but no partition carried a " +
-                "FAT16/FAT32/exFAT allocation map this round recognises");
 
-        extents.Sort((a, b) => a.Item1.CompareTo(b.Item1));
-        return new FreeSpace(true, string.Join(" + ", found), extents, cluster);
+        // No MBR signature at all, or a protective one (the GPT convention) — either way, try GPT.
+        var (gptParts, badGptEntry) = GptPartitions(s, length);
+        if (badGptEntry is not null)
+            return FreeSpace.Unrecognised(badGptEntry);
+        if (gptParts is not null)
+            return ScanPartitionTable(s, gptParts, "GPT", length);
+
+        return bare; // keep the volume-level reason — it is the more specific of the two
     }
 
-    /// <summary>The four MBR primary partitions, or null when sector 0 is not an MBR we accept.</summary>
-    private static IReadOnlyList<(long Start, long Size)>? MbrPartitions(Stream s, long length)
+    private static bool IsProtectiveMbr(byte[] mbr)
     {
-        var mbr = ReadExact(s, 0, SectorSize);
-        if (mbr is null || mbr[0x1FE] != 0x55 || mbr[0x1FF] != 0xAA)
-            return null;
+        for (int i = 0; i < 4; i++)
+            if (mbr[0x1BE + i * 16 + 4] == 0xEE) return true;
+        return false;
+    }
 
+    /// <summary>The four MBR primary partitions carrying real (non-empty, non-protective) entries, plus
+    /// whether any slot is an extended partition (0x05/0x0F/0x85) — its logical partitions are not walked,
+    /// so the caller must refuse rather than treat that range as free. <c>BadEntry</c> is set (Parts stops
+    /// growing at that point) when a USED entry's own LBA+sectors run past <paramref name="length"/> — a
+    /// truncated image must refuse, not silently drop that range into the "unpartitioned gap" free space.</summary>
+    private static (List<(long Start, long Size)> Parts, bool HasExtended, string? BadEntry) ParseMbrEntries(byte[] mbr, long length)
+    {
         var list = new List<(long, long)>();
+        bool extended = false;
         for (int i = 0; i < 4; i++)
         {
             var e = mbr.AsSpan(0x1BE + i * 16, 16);
             byte type = e[4];
-            if (type == 0x00) continue;
-            if (type == 0xEE) return null; // protective MBR — the real table is GPT, which this round refuses
+            if (type is 0x00 or 0xEE) continue; // empty slot, or the protective entry — GPT handles that case
+            if (type is 0x05 or 0x0F or 0x85) { extended = true; continue; }
 
             long lba = BinaryPrimitives.ReadUInt32LittleEndian(e[8..]);
             long sectors = BinaryPrimitives.ReadUInt32LittleEndian(e[12..]);
+            if (lba == 0 || sectors == 0) continue; // a used slot with zero geometry carries nothing to refuse over
             long start = lba * SectorSize, size = sectors * SectorSize;
-            if (lba == 0 || sectors == 0 || start >= length || start + size > length) continue;
+            if (start >= length || start + size > length)
+                return (list, extended, $"MBR entry #{i + 1} (type 0x{type:x2}) declares LBA {lba:N0} + {sectors:N0} " +
+                    $"sectors, which runs past the {length:N0}-byte image");
             list.Add((start, size));
         }
-        return list.Count > 0 ? list : null;
+        return (list, extended, null);
+    }
+
+    /// <summary>GPT partition entries, probed at LBA 1 with 512-byte sectors first, then 4,096-byte sectors.
+    /// Header CRC32 is NOT checked — each partition's contents are validated by its own filesystem
+    /// magic/checksum in <see cref="ReadVolume"/>, so a corrupt header only ever costs a wasted read, never
+    /// a misread volume. Parts is null when neither probe finds "EFI PART" at LBA 1. Once a header's magic
+    /// AND geometry both validate, that sector size is committed to: a USED entry (non-zero type GUID)
+    /// whose own LBA range runs past <paramref name="length"/> sets <c>BadEntry</c> and stops rather than
+    /// being dropped — a truncated image must refuse, not report that range as free (N1, code review
+    /// 2026-09-29).</summary>
+    private static (List<(long Start, long Size)>? Parts, string? BadEntry) GptPartitions(Stream s, long length)
+    {
+        foreach (int sectorSize in GptProbeSectorSizes)
+        {
+            var hdr = ReadExact(s, sectorSize, 512);
+            if (hdr is null || !hdr.AsSpan(0, 8).SequenceEqual("EFI PART"u8))
+                continue;
+
+            long entryArrayLba = BinaryPrimitives.ReadInt64LittleEndian(hdr.AsSpan(0x48));
+            uint entryCount = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(0x50));
+            uint entrySize = BinaryPrimitives.ReadUInt32LittleEndian(hdr.AsSpan(0x54));
+            if (entryCount == 0 || entryCount > 256 || entrySize < 128 || entrySize > 4096)
+                continue; // the magic matched but the geometry did not — try the other sector size, then refuse
+
+            long tableStart = entryArrayLba * sectorSize;
+            long tableBytes = (long)entryCount * entrySize;
+            if (entryArrayLba <= 0 || tableBytes <= 0 || tableBytes > MaxTableBytes || tableStart + tableBytes > length)
+                continue;
+
+            var table = ReadExact(s, tableStart, (int)tableBytes);
+            if (table is null) continue;
+
+            var list = new List<(long, long)>();
+            for (int i = 0; i < entryCount; i++)
+            {
+                var e = table.AsSpan(i * (int)entrySize, (int)entrySize);
+                bool unused = true;
+                for (int k = 0; k < 16 && unused; k++) unused = e[k] == 0; // all-zero type GUID = unused slot
+                if (unused) continue;
+
+                long firstLba = BinaryPrimitives.ReadInt64LittleEndian(e.Slice(0x20));
+                long lastLba = BinaryPrimitives.ReadInt64LittleEndian(e.Slice(0x28)); // inclusive
+                if (firstLba < 0 || lastLba < firstLba)
+                    return (null, $"GPT entry #{i + 1} declares an invalid LBA range ({firstLba:N0}..{lastLba:N0})");
+                long start = firstLba * sectorSize;
+                long size = (lastLba - firstLba + 1) * sectorSize;
+                if (start < 0 || size <= 0 || start >= length || start + size > length)
+                    return (null, $"GPT entry #{i + 1} declares LBA {firstLba:N0}..{lastLba:N0}, which runs past the {length:N0}-byte image");
+                list.Add((start, size));
+            }
+            return (list, null);
+        }
+        return (null, null);
+    }
+
+    /// <summary>Read EVERY partition's volume — one unrecognised partition refuses the WHOLE map (a FAT
+    /// ESP next to a BitLocker/LUKS/refused-APFS main partition must not report "free space ONLY" while
+    /// silently never looking at the partition that actually holds the evidence). Unpartitioned space
+    /// (before the first partition, between, after the last) is free too, and is added as its own
+    /// extent(s) — omitting it used to under-report free space on every partitioned disk. The article in
+    /// the refusal message is the only reason MBR and GPT are not one string constant.</summary>
+    private static FreeSpace ScanPartitionTable(
+        Stream s, IReadOnlyList<(long Start, long Size)> parts, string kind, long surfaceLength)
+    {
+        string article = kind == "MBR" ? "an" : "a";
+        if (parts.Count == 0)
+            return FreeSpace.Unrecognised(
+                $"{article} {kind} partition table was read (0 entries) but no partition carried an " +
+                "allocation map this reader recognises (FAT16/FAT32/exFAT/ext4/NTFS/APFS)");
+
+        var extents = new List<(long, long)>();
+        var found = new List<string>();
+        long cluster = 0;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            var (start, size) = parts[i];
+            var vol = ReadVolume(s, start, size);
+            // ANY partition this reader cannot read refuses the ENTIRE map — a partial map that skips the
+            // one partition holding the evidence (BitLocker/LUKS/HFS+/an APFS case this round refuses)
+            // is worse than none, per §1.6: it reports "free space ONLY" while never scanning it.
+            if (!vol.Recognised)
+                return FreeSpace.Unrecognised($"{kind} partition #{i + 1} @ 0x{start:x}: {vol.Reason}");
+            extents.AddRange(vol.Extents);
+            found.Add($"{vol.Reason} @ 0x{start:x}");
+            if (cluster == 0) cluster = vol.ClusterBytes;
+        }
+
+        // Unpartitioned space is free space too: before the first partition, between, after the last.
+        long cursor = 0, gapBytes = 0;
+        foreach (var (start, size) in parts.OrderBy(p => p.Start))
+        {
+            if (start > cursor) { extents.Add((cursor, start - cursor)); gapBytes += start - cursor; }
+            cursor = Math.Max(cursor, start + size);
+        }
+        if (cursor < surfaceLength) { extents.Add((cursor, surfaceLength - cursor)); gapBytes += surfaceLength - cursor; }
+
+        extents.Sort((a, b) => a.Item1.CompareTo(b.Item1));
+        string label = string.Join(" + ", found);
+        if (gapBytes > 0) label += $" + {gapBytes:N0} unpartitioned gap byte(s)";
+        return new FreeSpace(true, label, extents, cluster);
     }
 
     /// <summary>Parse one volume whose boot sector sits at <paramref name="volumeOffset"/>.</summary>
@@ -108,7 +236,138 @@ internal static class AllocationMap
 
         if (boot.AsSpan(3, 8).SequenceEqual("EXFAT   "u8))
             return ExFat(s, volumeOffset, volumeLength, boot);
+        var ntfs = TryNtfs(s, volumeOffset, volumeLength, boot);
+        if (ntfs is not null)
+            return ntfs;
+        // APFS covers both its magics itself (NXSB = a container; APSB = a volume node, refused by name
+        // as A15 rather than misread as ext4/FAT).
+        if (boot.AsSpan(0x20, 4).SequenceEqual("NXSB"u8) || boot.AsSpan(0x20, 4).SequenceEqual("APSB"u8))
+            return Apfs(s, volumeOffset, volumeLength, boot);
+        var ext4 = TryExt4(s, volumeOffset, volumeLength);
+        if (ext4 is not null)
+            return ext4;
         return Fat(s, volumeOffset, volumeLength, boot);
+    }
+
+    // ---- shared plumbing (used by every filesystem's own AllocationMap.*.cs) ------------------------
+
+    /// <summary>Accumulates free byte ranges into merged extents. <see cref="Add"/> is the streaming path,
+    /// used while walking a bitmap in ascending order — it only ever needs to check the previous run.
+    /// <see cref="Union"/> takes a batch that may arrive OUT of order (the APFS free queue) and is folded
+    /// in, unsorted, until <see cref="Finish"/>. Peak memory is the extent list itself; the source bitmap
+    /// is never held in full, only the block/window currently being scanned.</summary>
+    internal sealed class FreeRunBuilder
+    {
+        private readonly List<(long Offset, long Length)> _runs = new();
+
+        /// <summary>True once the merged extent list has passed <see cref="MaxExtents"/> — the caller
+        /// should fail open rather than trust a map this fragmented.</summary>
+        public bool Overflowed { get; private set; }
+
+        public void Add(long byteOffset, long byteLength)
+        {
+            if (byteLength <= 0 || Overflowed) return;
+            if (_runs.Count > 0)
+            {
+                var last = _runs[^1];
+                if (byteOffset == last.Offset + last.Length)
+                {
+                    _runs[^1] = (last.Offset, last.Length + byteLength);
+                    return;
+                }
+            }
+            _runs.Add((byteOffset, byteLength));
+            if (_runs.Count > MaxExtents) Overflowed = true; // stop growing — a map this fragmented is refused anyway
+        }
+
+        public void Union(IEnumerable<(long Offset, long Length)> runs)
+        {
+            foreach (var r in runs)
+            {
+                if (Overflowed) return;
+                if (r.Length <= 0) continue;
+                _runs.Add(r);
+                if (_runs.Count > MaxExtents) Overflowed = true;
+            }
+        }
+
+        /// <summary>Sort by offset and coalesce every adjacent/overlapping pair. Once <see cref="Overflowed"/>
+        /// the caller is going to fail open regardless, so this returns empty rather than building a SECOND
+        /// full-size list from a run count already known to be too fragmented to use.</summary>
+        public IReadOnlyList<(long Offset, long Length)> Finish()
+        {
+            if (Overflowed) return Array.Empty<(long, long)>();
+            _runs.Sort((a, b) => a.Offset.CompareTo(b.Offset));
+            var result = new List<(long Offset, long Length)>(_runs.Count);
+            foreach (var r in _runs)
+            {
+                if (result.Count > 0 && r.Offset <= result[^1].Offset + result[^1].Length)
+                {
+                    var last = result[^1];
+                    result[^1] = (last.Offset, Math.Max(last.Offset + last.Length, r.Offset + r.Length) - last.Offset);
+                }
+                else
+                {
+                    result.Add(r);
+                }
+            }
+            return result;
+        }
+    }
+
+    /// <summary>Scan a bitmap where a SET bit means allocated (NTFS <c>$Bitmap</c>, ext4 block bitmap and
+    /// APFS chunk bitmap all agree on this polarity) and report every run of CLEAR (free) bits via
+    /// <paramref name="onFreeRun"/>, as (unit, count) in the SAME unit numbering as <paramref
+    /// name="firstUnit"/> — the caller multiplies by its own allocation-unit size to get bytes. LSB-first
+    /// within each byte (bit 0 of <c>bits[0]</c> is unit <paramref name="firstUnit"/>). A whole all-0 or
+    /// all-1 64-bit word is recognised without a per-bit test, so a mostly-contiguous multi-megabyte
+    /// bitmap costs microseconds, not a bit-by-bit walk. Bits past the end of <paramref name="bits"/> (a
+    /// short read) are treated as allocated, never as free.</summary>
+    internal static void BitRuns(ReadOnlySpan<byte> bits, long firstUnit, long unitCount, Action<long, long> onFreeRun)
+    {
+        long runStart = -1;
+        long consumed = 0;
+
+        while (consumed < unitCount)
+        {
+            long remaining = unitCount - consumed;
+            int byteIndex = (int)(consumed >> 3);
+
+            if ((consumed & 7) == 0 && remaining >= 64 && byteIndex + 8 <= bits.Length)
+            {
+                ulong word = BinaryPrimitives.ReadUInt64LittleEndian(bits.Slice(byteIndex, 8));
+                if (word == 0)
+                {
+                    if (runStart < 0) runStart = firstUnit + consumed;
+                }
+                else if (word == ulong.MaxValue)
+                {
+                    if (runStart >= 0) { onFreeRun(runStart, firstUnit + consumed - runStart); runStart = -1; }
+                }
+                else
+                {
+                    for (int bit = 0; bit < 64; bit++)
+                    {
+                        bool allocated = ((word >> bit) & 1) != 0;
+                        long u = firstUnit + consumed + bit;
+                        if (allocated) { if (runStart >= 0) { onFreeRun(runStart, u - runStart); runStart = -1; } }
+                        else if (runStart < 0) runStart = u;
+                    }
+                }
+                consumed += 64;
+                continue;
+            }
+
+            // The tail shorter than a word, or a byte-unaligned start — one bit at a time.
+            int bi = (int)(consumed >> 3), off = (int)(consumed & 7);
+            bool alloc = bi >= bits.Length || (bits[bi] & (1 << off)) != 0;
+            long unit = firstUnit + consumed;
+            if (alloc) { if (runStart >= 0) { onFreeRun(runStart, unit - runStart); runStart = -1; } }
+            else if (runStart < 0) runStart = unit;
+            consumed++;
+        }
+
+        if (runStart >= 0) onFreeRun(runStart, firstUnit + consumed - runStart);
     }
 
     // ---- FAT16 / FAT32 ------------------------------------------------------------------------------

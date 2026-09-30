@@ -391,8 +391,12 @@ internal static class MacDeletedCollector
 
     /// <summary>Resolve a virtual object id to its physical block via an object map: read the omap object
     /// → its B-tree root (fixed-KV) → find the (oid) key → return omap_val.paddr. Single-leaf omap (the
-    /// validated case); a multi-level omap returns 0 (disclosed).</summary>
-    private static long ResolveViaOmap(Stream dev, long omapObjOid, long targetOid, int bs)
+    /// validated case); a multi-level omap returns 0 (disclosed).
+    /// internal (not private): AllocationMap.Apfs.cs reuses this for the §4.5 per-volume encryption
+    /// caveat — pass a <see cref="SplicedStream"/> over (volumeOffset, volumeLength) as <paramref
+    /// name="dev"/> when the container is not at stream offset 0 (a GPT-embedded APFS partition),
+    /// since every read in here is an offset ABSOLUTE within <paramref name="dev"/>.</summary>
+    internal static long ResolveViaOmap(Stream dev, long omapObjOid, long targetOid, int bs)
     {
         var om = ReadBlockBytes(dev, omapObjOid, bs);
         if (om is null || om.Length < 0x38) return 0;
@@ -562,26 +566,66 @@ internal static class MacDeletedCollector
         Oid: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x08..]),
         Xid: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x10..]));
 
-    internal readonly record struct ContainerSuperblock(int BlockSize, long OmapOid, long FsOid0, long NextXid);
+    /// <param name="BlockCount">nx_block_count — total container blocks (AllocationMap.Apfs.cs A13).</param>
+    /// <param name="IncompatFeatures">nx_incompatible_features — bit 0x100 is Fusion (AllocationMap
+    /// A6).</param>
+    /// <param name="XpDescBlocks">nx_xp_desc_blocks — high bit set means the checkpoint descriptor area
+    /// is B-tree-mapped, not a flat ring (AllocationMap A2); low 31 bits are the ring's block count.</param>
+    /// <param name="XpDataBlocks">nx_xp_data_blocks — same high-bit convention, for the data area.</param>
+    /// <param name="XpDescBase">nx_xp_desc_base — first absolute block of the checkpoint descriptor ring.</param>
+    /// <param name="XpDataBase">nx_xp_data_base — first absolute block of the checkpoint data ring, where
+    /// ephemeral objects (the space manager, its free queues) live and WRAP within the ring.</param>
+    /// <param name="XpDescIndex">nx_xp_desc_index — this checkpoint's first descriptor-ring slot.</param>
+    /// <param name="XpDescLen">nx_xp_desc_len — this checkpoint's slot count (checkpoint-map block(s) then
+    /// this NXSB copy itself, last).</param>
+    /// <param name="SpacemanOid">nx_spaceman_oid — ephemeral oid, resolved via the checkpoint map.</param>
+    /// <param name="FsOids">nx_fs_oid[0..nx_max_file_systems) — every volume superblock's oid, for the
+    /// §4.5 per-volume encryption caveat (index 0 is also <see cref="FsOid0"/>, kept for existing
+    /// callers).</param>
+    internal readonly record struct ContainerSuperblock(
+        int BlockSize, long OmapOid, long FsOid0, long NextXid,
+        long BlockCount = 0, ulong IncompatFeatures = 0,
+        long XpDescBlocks = 0, long XpDataBlocks = 0, long XpDescBase = 0, long XpDataBase = 0,
+        long XpDescIndex = 0, long XpDescLen = 0, long SpacemanOid = 0,
+        IReadOnlyList<long>? FsOids = null);
 
-    /// <summary>Parse the APFS container superblock (nx_superblock_t). Returns null if the magic is wrong.</summary>
+    /// <summary>Parse the APFS container superblock (nx_superblock_t). Returns null if the magic is wrong.
+    /// Reused both by the existing raw-recovery tier (which only needs the first four fields) and by
+    /// AllocationMap.Apfs.cs's free-space traversal (which needs the rest) — one NXSB parser, not two
+    /// (docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md §4.3).</summary>
     internal static ContainerSuperblock? ParseContainerSuperblock(ReadOnlySpan<byte> b)
     {
-        if (b.Length < 0xC0 || BinaryPrimitives.ReadUInt32LittleEndian(b[0x20..]) != NxsbMagic)
+        if (b.Length < 0x620 || BinaryPrimitives.ReadUInt32LittleEndian(b[0x20..]) != NxsbMagic)
             return null;
         int blockSize = (int)BinaryPrimitives.ReadUInt32LittleEndian(b[0x24..]);
         if (blockSize is < 512 or > (1 << 20))
             return null;
+        int maxFs = (int)BinaryPrimitives.ReadUInt32LittleEndian(b[0xB4..]);
+        var fsOids = new List<long>(Math.Clamp(maxFs, 0, 100));
+        for (int i = 0; i < maxFs && i < 100; i++)
+            fsOids.Add((long)BinaryPrimitives.ReadUInt64LittleEndian(b[(0xB8 + i * 8)..]));
         return new ContainerSuperblock(
             BlockSize: blockSize,
             OmapOid: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0xA0..]),   // nx_omap_oid
             FsOid0: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0xB8..]),    // nx_fs_oid[0]
-            NextXid: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x60..]));  // nx_next_xid
+            NextXid: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x60..]),   // nx_next_xid
+            BlockCount: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x28..]),
+            IncompatFeatures: BinaryPrimitives.ReadUInt64LittleEndian(b[0x40..]),
+            XpDescBlocks: BinaryPrimitives.ReadUInt32LittleEndian(b[0x68..]),
+            XpDataBlocks: BinaryPrimitives.ReadUInt32LittleEndian(b[0x6C..]),
+            XpDescBase: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x70..]),
+            XpDataBase: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x78..]),
+            XpDescIndex: BinaryPrimitives.ReadUInt32LittleEndian(b[0x88..]),
+            XpDescLen: BinaryPrimitives.ReadUInt32LittleEndian(b[0x8C..]),
+            SpacemanOid: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x98..]),
+            FsOids: fsOids);
     }
 
+    /// <param name="FsFlags">apfs_fs_flags @0x108 — bit 0x1 is APFS_FS_UNENCRYPTED (AllocationMap.Apfs.cs
+    /// §4.5's per-volume encryption caveat).</param>
     internal readonly record struct VolumeSuperblock(
         string Name, long NumFiles, long NumDirectories, long NumSnapshots,
-        long SnapMetaTreeOid, long RootTreeOid, long VolOmapOid);
+        long SnapMetaTreeOid, long RootTreeOid, long VolOmapOid, ulong FsFlags = 0);
 
     /// <summary>Parse an APFS volume superblock (apfs_superblock_t). Offsets are pinned to Apple's layout
     /// AND empirically validated against a real hdiutil APFS image (meta_crypto = 20 bytes → omap_oid@0x80,
@@ -600,7 +644,8 @@ internal static class MacDeletedCollector
             NumSnapshots: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0xD8..]),    // apfs_num_snapshots
             SnapMetaTreeOid: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x98..]), // apfs_snap_meta_tree_oid
             RootTreeOid: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x88..]),     // apfs_root_tree_oid
-            VolOmapOid: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x80..]));     // apfs_omap_oid
+            VolOmapOid: (long)BinaryPrimitives.ReadUInt64LittleEndian(b[0x80..]),      // apfs_omap_oid
+            FsFlags: BinaryPrimitives.ReadUInt64LittleEndian(b[0x108..]));             // apfs_fs_flags
     }
 
     /// <summary>Iterate a FIXED-KV-size B-tree LEAF node (btn_flags &amp; BTNODE_FIXED_KV_SIZE). Object maps

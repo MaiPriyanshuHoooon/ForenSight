@@ -321,7 +321,12 @@ public sealed class SignatureCarverTests
         var device = new BlockAlignedOnlyStream(surface, 512);
         var s = AlignedDeviceStream.TryWrap(device);
         Assert.NotNull(s);
-        Assert.Equal(512, s!.BlockSize);
+        // TryWrap probes LARGEST-first (4,096 down to 512) since a real-host bug (2026-09-29) showed a
+        // smallest-first probe at offset 0 cannot tell "needs 512" apart from "needs 4,096 and offset 0
+        // happens to satisfy both" — see AlignedDeviceStream.TryWrap's own doc. A fake that only requires
+        // 512-alignment (this one) still gets 4,096 here, which is a correct, safe superset — 4,096 is
+        // itself a multiple of 512, so every read this test makes below is unaffected either way.
+        Assert.Equal(4096, s!.BlockSize);
 
         foreach (var (offset, count) in new[] { (3, 100), (511, 2), (1000, 1000), (8190, 10) })
         {
@@ -401,6 +406,31 @@ public sealed class SignatureCarverTests
 
         // 54 + 54 >= 100 ends the scan: two carved, the remaining two never reached.
         Assert.Equal(2, hits.Count);
+    }
+
+    // ---- PDF trailing EOL (real-host bug, 2026-09-29): a real PDF writer's own newline after "%%EOF"
+    // is part of the file — a pdflatex-produced PDF measured at 74,061 bytes ending "%%EOF\n" carved one
+    // byte short at 74,060, so its hash never matched the original. Must be included when genuinely
+    // present, and NEVER guessed/padded when it isn't (that would corrupt a file whose last byte really
+    // is "F", or swallow unrelated bytes after a two-EOL gap as if they were part of the object).
+
+    [Theory]
+    [InlineData("", 0)]        // no trailing EOL at all — the carve must not invent one
+    [InlineData("\n", 1)]
+    [InlineData("\r", 1)]
+    [InlineData("\r\n", 2)]
+    [InlineData("\n\n", 1)]    // only the FIRST newline is the file's own — the second is surface noise
+    public void Pdf_includes_a_genuine_trailing_eol_after_percent_percent_EOF_but_never_guesses_one(
+        string trailerText, int expectedExtraBytes)
+    {
+        var pdfBody = System.Text.Encoding.ASCII.GetBytes("%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF");
+        var trailer = System.Text.Encoding.ASCII.GetBytes(trailerText);
+        var data = Concat(Noise(16), pdfBody, trailer, Noise(16));
+
+        var hits = SignatureCarver.Carve(data, SignatureCarver.DefaultSignatures(), 100, long.MaxValue).ToList();
+
+        var hit = Assert.Single(hits, h => h.Signature.Extension == "pdf");
+        Assert.Equal(pdfBody.Length + expectedExtraBytes, hit.Length);
     }
 
     private static byte[] Noise(int n) => CarveFixtures.Noise(n);

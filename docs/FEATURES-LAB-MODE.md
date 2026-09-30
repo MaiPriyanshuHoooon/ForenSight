@@ -229,9 +229,48 @@ Restricts carving to the filesystem's **free extents**, guided by the allocation
 but it scans **less**: file slack, volume slack and partially-overwritten allocated regions are
 skipped. That is why it is not the default.
 
-Recognises FAT16/FAT32/exFAT, bare or MBR-partitioned. **On any volume whose map cannot be read
-(GPT, NTFS, ext4, APFS) the carve falls back to the full surface and says so in the footprint log** —
-it never silently scans a subset while implying it scanned everything.
+Recognises FAT16/FAT32/exFAT, ext4, NTFS and APFS, bare, MBR- or GPT-partitioned (4Kn GPT disks too).
+APFS additionally unions the space manager's **free queue** — blocks freed within the last few
+transactions but not yet folded into the bitmap — because that is exactly where the newest deletions
+live; a bitmap-only map would systematically miss them. **On any volume whose map cannot be read (an
+ext4 volume with META_BG group descriptors, an NTFS volume whose $Bitmap carries an $ATTRIBUTE_LIST or
+a sparse run, or an APFS container with a Fusion device or a non-contiguous checkpoint area) the carve
+falls back to the full surface and says so in the footprint log** — it never silently scans a subset
+while implying it scanned everything. On an APFS container where any volume is encrypted, the
+footprint additionally carries a disclosure that carved free space may be ciphertext (§4.5) — never a
+refusal, since container-level metadata still parses. A container whose volume superblocks aren't all
+reachable through a single-leaf object map does not refuse the map either; it makes that same
+disclosure say the encryption state is **unresolvable** rather than known, which is a weaker claim, not
+a failure.
+
+**A partitioned disk (MBR or GPT) is all-or-nothing: if ANY used partition's filesystem is not one this
+reader recognises (BitLocker, LUKS, HFS+, an APFS container this round refuses), the WHOLE map refuses,
+naming that partition by number and offset** — a FAT ESP next to an unreadable main partition must
+never report "free space ONLY" while silently never having looked at the partition the evidence is
+actually on. An MBR carrying an extended/logical partition (type 0x05/0x0F/0x85) also refuses outright,
+since this reader does not walk logical partitions and cannot vouch for what is inside one. When every
+partition IS recognised, the space **between** partitions — before the first, between two, after the
+last — is free too and is added as its own extent(s); a disk image is not obligated to have every byte
+claimed by a partition table entry.
+
+**NTFS verification status:** the reader cross-checks that MFT record 6 genuinely identifies itself as
+`$Bitmap` (in-use, correctly named, correctly sized) and that the derived map does not mark cluster 0 or
+the `$MFT`'s own start cluster as free, before trusting it — refusing by name otherwise. Validated
+against synthetic fixtures AND a real `mkntfs`-built, `ntfscp`-populated image (free-cluster count and
+the record-6 identity fields matched `ntfsinfo -m` exactly); Homebrew's `ntfs-3g` refuses to build on
+macOS (`depends_on :linux`) and every macOS NTFS mount driver needs a closed-source macFUSE kernel
+extension, so a populate-then-**delete** real-fs cross-check (ntfsprogs ships no delete utility outside
+a FUSE-mounted filesystem) and the actual Real-Host Verification Gate — a live or Windows-VM volume —
+remain outstanding.
+
+**These real-filesystem cross-checks skip silently, not as a failure, when their toolchain is absent**
+(`AllocationMapExt4RealFsTests` needs e2fsprogs — `mkfs.ext4`/`debugfs`/`dumpe2fs`/`e2freefrag`/`e2fsck`;
+`AllocationMapNtfsRealFsTests` needs a self-built ntfsprogs — `mkntfs`/`ntfscp`/`ntfsinfo`). Neither
+toolchain is installed on this project's CI runner, so **CI does not re-run the dumpe2fs/ntfsinfo
+cross-check on every commit** — it ran once, on a dev host with the tools present, at the time each test
+was written (results recorded in the class doc comments and `docs/PLAN-ALLOCATION-MAP-NTFS-EXT4.md`
+§4). A change to `AllocationMap.Ext4.cs`/`.Ntfs.cs` that regresses the real-fs match will pass CI green;
+it is only caught by re-running these tests by hand on a host with the toolchain installed.
 
 ### Elevation
 

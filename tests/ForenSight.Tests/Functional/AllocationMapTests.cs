@@ -119,16 +119,236 @@ public sealed class AllocationMapTests
     }
 
     [Fact]
-    public void A_GPT_protective_MBR_is_refused_rather_than_parsed_as_four_primary_partitions()
+    public void A_GPT_disk_with_no_recognised_partition_is_refused_with_a_reason()
     {
-        var data = new byte[1 << 20];
-        data[0x1FE] = 0x55; data[0x1FF] = 0xAA;
-        data[0x1BE + 4] = 0xEE;                                        // protective-MBR partition type
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(0x1BE + 8), 1);
-        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(0x1BE + 12), 2000);
+        // One used GPT entry (LBA 100..300) whose bytes are left zeroed — not any filesystem this round
+        // recognises. The protective MBR must route to the GPT parser, not to the old "four primary
+        // partitions" MBR path, and the GPT table itself must be read and then refused with a reason.
+        var disk = BuildGptDisk(sectorSize: 512, totalSectors: 400,
+            partitions: new (long, long, byte[]?)[] { (100, 300, null) });
 
-        var map = AllocationMap.Read(new MemoryStream(data), data.Length);
+        var map = AllocationMap.Read(new MemoryStream(disk), disk.Length);
+
         Assert.False(map.Recognised);
+        Assert.Contains("GPT", map.Reason);
+        Assert.Empty(map.Extents);
+    }
+
+    [Fact]
+    public void Finds_a_FAT_volume_inside_a_GPT_partition()
+    {
+        using var dir = new TempDirectory();
+        var inner = BuildFat(dir.Path, 5_000, 2, n => n >= 30);
+        var volume = File.ReadAllBytes(inner);
+
+        const int sectorSize = 512;
+        const long firstLba = 100;
+        long volumeSectors = (volume.Length + sectorSize - 1) / sectorSize;
+        long lastLba = firstLba + volumeSectors - 1;
+        long totalSectors = lastLba + 16;
+
+        var disk = BuildGptDisk(sectorSize, totalSectors,
+            new (long, long, byte[]?)[] { (firstLba, lastLba, volume) });
+
+        var map = AllocationMap.Read(new MemoryStream(disk), disk.Length);
+
+        Assert.True(map.Recognised, map.Reason);
+        // free clusters run [30,5000) inside the FAT volume; the pre-partition gap [0, firstLba*sectorSize)
+        // is now ALSO reported (B1 fix) — so the exact FAT extent is checked by value, not by index.
+        long expectedOffset = firstLba * sectorSize + DataStart(2, 5_000) + 30L * ClusterBytes;
+        long expectedLength = (5_000L - 30L) * ClusterBytes;
+        Assert.Contains((expectedOffset, expectedLength), map.Extents);
+        Assert.Contains((0L, firstLba * sectorSize), map.Extents); // the pre-partition gap
+    }
+
+    [Fact]
+    public void Finds_a_volume_inside_a_4Kn_GPT_disk()
+    {
+        using var dir = new TempDirectory();
+        var inner = BuildFat(dir.Path, 5_000, 2, n => n >= 30);
+        var volume = File.ReadAllBytes(inner);
+
+        const int sectorSize = 4096; // the header sits at byte 4096, not 512 — the second probe must find it
+        const long firstLba = 10;
+        long volumeSectors = (volume.Length + sectorSize - 1) / sectorSize;
+        long lastLba = firstLba + volumeSectors - 1;
+        long totalSectors = lastLba + 4;
+
+        var disk = BuildGptDisk(sectorSize, totalSectors,
+            new (long, long, byte[]?)[] { (firstLba, lastLba, volume) });
+
+        var map = AllocationMap.Read(new MemoryStream(disk), disk.Length);
+
+        Assert.True(map.Recognised, map.Reason);
+        long expectedOffset = firstLba * sectorSize + DataStart(2, 5_000) + 30L * ClusterBytes;
+        long expectedLength = (5_000L - 30L) * ClusterBytes;
+        Assert.Contains((expectedOffset, expectedLength), map.Extents);
+        Assert.Contains((0L, firstLba * sectorSize), map.Extents); // the pre-partition gap
+    }
+
+    /// <summary>A seized image's GPT entries are hostile input: <c>FirstLba</c>/<c>LastLba</c> are raw
+    /// signed 64-bit fields, and <c>firstLba * sectorSize</c> is unchecked arithmetic that can wrap. None
+    /// of these may throw or hang — every one must come back as a clean refusal (mirrors
+    /// <see cref="ApfsAllocationMapTests.Hostile_counts_and_addresses_never_throw_or_overflow"/> for the
+    /// GPT/MBR entry point, which had no equivalent fuzz coverage of its own).</summary>
+    [Theory]
+    [InlineData(long.MaxValue)]        // firstLba * 512 overflows a long
+    [InlineData(long.MaxValue / 2)]    // still overflows once (lastLba - firstLba + 1) * 512 is applied
+    [InlineData(-1)]                   // negative — must be rejected, not treated as "before the disk"
+    [InlineData(long.MinValue)]        // most negative signed value — arithmetic negation traps live here
+    public void Gpt_hostile_lba_values_never_throw_or_overflow(long firstLba)
+    {
+        var disk = BuildGptDisk(sectorSize: 512, totalSectors: 400,
+            partitions: new (long, long, byte[]?)[] { (firstLba, firstLba + 10, null) });
+
+        AllocationMap.FreeSpace? map = null;
+        var ex = Record.Exception(() => map = AllocationMap.Read(new MemoryStream(disk), disk.Length));
+
+        Assert.Null(ex);
+        Assert.False(map!.Recognised); // fail-open is the contract — a hostile entry must never be silently accepted
+    }
+
+    /// <summary>The GPT header's own entry-array geometry (LBA, count, size) is likewise hostile input —
+    /// checked BEFORE the table is even read, but the checks themselves must not throw on the values
+    /// they are rejecting.</summary>
+    [Fact]
+    public void Gpt_hostile_header_geometry_never_throws_or_overflows()
+    {
+        var disk = new byte[400 * 512];
+        disk[0x1FE] = 0x55; disk[0x1FF] = 0xAA;
+        disk[0x1BE + 4] = 0xEE; // protective MBR
+
+        var hdr = new byte[512];
+        "EFI PART"u8.CopyTo(hdr.AsSpan(0));
+        BinaryPrimitives.WriteInt64LittleEndian(hdr.AsSpan(0x48), long.MaxValue / 512); // entryArrayLba: overflows * sectorSize
+        BinaryPrimitives.WriteUInt32LittleEndian(hdr.AsSpan(0x50), uint.MaxValue);       // entryCount: far past the 256 cap
+        BinaryPrimitives.WriteUInt32LittleEndian(hdr.AsSpan(0x54), uint.MaxValue);       // entrySize: far past the 4096 cap
+        hdr.CopyTo(disk.AsSpan(512, 512));
+
+        AllocationMap.FreeSpace? map = null;
+        var ex = Record.Exception(() => map = AllocationMap.Read(new MemoryStream(disk), disk.Length));
+
+        Assert.Null(ex);
+        Assert.False(map!.Recognised);
+    }
+
+    [Fact]
+    public void One_unrecognised_partition_refuses_the_whole_map_naming_it()
+    {
+        using var dir = new TempDirectory();
+        var inner = BuildFat(dir.Path, 5_000, 2, n => n >= 30);
+        var volume = File.ReadAllBytes(inner);
+
+        const int sectorSize = 512;
+        const long firstLba = 100;
+        long volumeSectors = (volume.Length + sectorSize - 1) / sectorSize;
+        long lastLba = firstLba + volumeSectors - 1;
+        long secondFirstLba = lastLba + 50;   // zero-filled — no filesystem this reader recognises
+        long secondLastLba = secondFirstLba + 99;
+        long totalSectors = secondLastLba + 16;
+
+        var disk = BuildGptDisk(sectorSize, totalSectors, new (long, long, byte[]?)[]
+        {
+            (firstLba, lastLba, volume),
+            (secondFirstLba, secondLastLba, null),
+        });
+
+        var map = AllocationMap.Read(new MemoryStream(disk), disk.Length);
+
+        Assert.False(map.Recognised);
+        Assert.Contains("partition #2", map.Reason);
+        Assert.Empty(map.Extents);
+    }
+
+    [Fact]
+    public void Gap_between_two_partitions_is_reported_as_a_free_extent()
+    {
+        using var dir = new TempDirectory();
+        var inner = BuildFat(dir.Path, 5_000, 2, n => n >= 30);
+        var volume = File.ReadAllBytes(inner);
+
+        const int sectorSize = 512;
+        const long firstLba = 100;
+        long volumeSectors = (volume.Length + sectorSize - 1) / sectorSize;
+        long firstLastLba = firstLba + volumeSectors - 1;
+        const long gapSectors = 40;
+        long secondFirstLba = firstLastLba + 1 + gapSectors;
+        long secondLastLba = secondFirstLba + volumeSectors - 1;
+        long totalSectors = secondLastLba + 1;
+
+        var disk = BuildGptDisk(sectorSize, totalSectors, new (long, long, byte[]?)[]
+        {
+            (firstLba, firstLastLba, volume),
+            (secondFirstLba, secondLastLba, volume),
+        });
+
+        var map = AllocationMap.Read(new MemoryStream(disk), disk.Length);
+
+        Assert.True(map.Recognised, map.Reason);
+        long gapOffset = (firstLastLba + 1) * sectorSize;
+        long gapLength = gapSectors * sectorSize;
+        Assert.Contains((gapOffset, gapLength), map.Extents);
+    }
+
+    // ---- shared plumbing ------------------------------------------------------------------------------
+
+    [Fact]
+    public void FreeRunBuilder_merges_adjacent_runs_and_coalesces_an_unsorted_union()
+    {
+        var b = new AllocationMap.FreeRunBuilder();
+        b.Add(0, 100);
+        b.Add(100, 50);  // adjacent to the run Add() is building — merges without waiting for Finish()
+        b.Add(500, 20);  // not adjacent — a separate run
+        // Arrives out of order and overlaps/touches the [0,150) run built above — only Finish() can fix this up.
+        b.Union(new (long, long)[] { (200, 100), (150, 50) });
+
+        var extents = b.Finish();
+
+        Assert.Equal(new (long, long)[] { (0, 300), (500, 20) }, extents);
+        Assert.False(b.Overflowed);
+    }
+
+    [Theory]
+    [InlineData(1000, 8000)]   // exact whole 64-bit words
+    [InlineData(1000, 7997)]   // a unitCount short of a byte boundary — exercises the tail path
+    [InlineData(9, 61)]        // small enough to be all tail, no fast-path word ever taken
+    public void BitRuns_word_fast_path_matches_a_bit_by_bit_walk(int byteLength, long unitCount)
+    {
+        var bits = new byte[byteLength];
+        new Random(7).NextBytes(bits);
+
+        var fast = new List<(long, long)>();
+        AllocationMap.BitRuns(bits, firstUnit: 1000, unitCount, (u, n) => fast.Add((u, n)));
+
+        var naive = new List<(long, long)>();
+        long runStart = -1;
+        for (long i = 0; i < unitCount; i++)
+        {
+            bool allocated = (bits[(int)(i >> 3)] & (1 << (int)(i & 7))) != 0;
+            if (allocated)
+            {
+                if (runStart >= 0) { naive.Add((1000 + runStart, i - runStart)); runStart = -1; }
+            }
+            else if (runStart < 0) runStart = i;
+        }
+        if (runStart >= 0) naive.Add((1000 + runStart, unitCount - runStart));
+
+        Assert.Equal(naive, fast);
+    }
+
+    [Fact]
+    public void Magic_match_that_fails_validation_is_refused_not_misread_as_the_next_filesystem()
+    {
+        using var dir = new TempDirectory();
+        var path = BuildExFat(dir.Path, clusterCount: 100, allocated: n => n < 10);
+
+        var bytes = File.ReadAllBytes(path);
+        bytes[0x6C] = 0; // BytesPerSectorShift = 0 — invalid (must be 9..12) — but the "EXFAT   " magic still matches
+
+        var map = AllocationMap.Read(new MemoryStream(bytes), bytes.Length);
+
+        Assert.False(map.Recognised);
+        Assert.Contains("exFAT", map.Reason); // refused as a broken exFAT volume, never silently reparsed as FAT
     }
 
     [Fact]
@@ -149,11 +369,49 @@ public sealed class AllocationMapTests
         var map = AllocationMap.Read(new MemoryStream(disk), disk.Length);
 
         Assert.True(map.Recognised, map.Reason);
-        Assert.Single(map.Extents);
-        Assert.True(map.Extents[0].Offset > partOffset, "the extent must be offset by the partition start");
+        long expectedOffset = partOffset + DataStart(2, 5_000) + 30L * ClusterBytes;
+        long expectedLength = (5_000L - 30L) * ClusterBytes;
+        Assert.Contains((expectedOffset, expectedLength), map.Extents);
+        Assert.Contains((0L, (long)partOffset), map.Extents); // the pre-partition gap (B1 fix)
     }
 
     // ---- fixtures ----------------------------------------------------------------------------------
+
+    /// <summary>A GPT disk: protective MBR at LBA 0, header at LBA 1, a 128-entry/128-byte-entry table at
+    /// LBA 2, and each partition's bytes written at its own first LBA. CRC32 fields are left zero — the
+    /// reader under test does not check them (each partition validates itself via its own filesystem
+    /// magic/checksum instead).</summary>
+    private static byte[] BuildGptDisk(int sectorSize, long totalSectors, IReadOnlyList<(long FirstLba, long LastLba, byte[]? Data)> partitions)
+    {
+        const int entryArrayLba = 2;
+        const int entryCount = 128, entrySize = 128;
+        var disk = new byte[totalSectors * sectorSize];
+
+        disk[0x1FE] = 0x55; disk[0x1FF] = 0xAA;
+        disk[0x1BE + 4] = 0xEE; // protective MBR — the real table is GPT
+
+        var hdr = new byte[sectorSize];
+        "EFI PART"u8.CopyTo(hdr.AsSpan(0));
+        BinaryPrimitives.WriteInt64LittleEndian(hdr.AsSpan(0x48), entryArrayLba);
+        BinaryPrimitives.WriteUInt32LittleEndian(hdr.AsSpan(0x50), entryCount);
+        BinaryPrimitives.WriteUInt32LittleEndian(hdr.AsSpan(0x54), entrySize);
+        hdr.CopyTo(disk.AsSpan(sectorSize, sectorSize));
+
+        var table = new byte[entryCount * entrySize];
+        for (int i = 0; i < partitions.Count; i++)
+        {
+            var e = table.AsSpan(i * entrySize, entrySize);
+            e[0] = 0x01; // any non-zero type GUID byte marks the slot used
+            BinaryPrimitives.WriteInt64LittleEndian(e.Slice(0x20), partitions[i].FirstLba);
+            BinaryPrimitives.WriteInt64LittleEndian(e.Slice(0x28), partitions[i].LastLba);
+        }
+        table.CopyTo(disk.AsSpan(entryArrayLba * sectorSize, table.Length));
+
+        foreach (var p in partitions)
+            p.Data?.CopyTo(disk.AsSpan((int)(p.FirstLba * sectorSize), p.Data.Length));
+
+        return disk;
+    }
 
     private const int SectorBytes = 512;
     private const int ClusterBytes = SectorBytes;   // 1 sector/cluster keeps the arithmetic readable
