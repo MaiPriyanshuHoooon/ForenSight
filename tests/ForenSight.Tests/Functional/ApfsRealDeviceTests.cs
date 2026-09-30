@@ -148,7 +148,7 @@ public sealed class ApfsRealDeviceTests
             CarveWholeDisk = !freeSpaceOnly,
         };
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
-        return facts.Select(f => f.Fields["sha256"]!).ToHashSet();
+        return facts.Where(f => f.SubArtifact.StartsWith("Recovered ")).Select(f => f.Fields["sha256"]!).ToHashSet();
     }
 
     private static async Task<string> RunAsync(string exe, params string[] args)

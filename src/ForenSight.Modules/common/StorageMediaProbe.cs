@@ -128,6 +128,19 @@ public static partial class StorageMediaProbe
         return (rotational, $"{volume} → {string.Join("; ", answers)}");
     }
 
+    /// <summary>Physical disk numbers backing a volume device path (<c>\\.\C:</c> or a <c>\\?\Volume{guid}</c>, no
+    /// trailing separator); null when unreadable or off Windows. The carve self-output guard fails closed on null.</summary>
+    internal static int[]? DiskNumbersOf(string volumePath)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        using var handle = OpenNoAccess(volumePath.TrimEnd('\\'));
+        if (handle.IsInvalid) return null;
+        var extents = new byte[8 + 24 * 32];
+        if (!DeviceIoControl(handle, IoctlVolumeGetVolumeDiskExtents, null, 0, extents, extents.Length, out _, IntPtr.Zero)) return null;
+        var count = (int)Math.Min(BitConverter.ToUInt32(extents, 0), 32u);
+        return Enumerable.Range(0, count).Select(i => (int)BitConverter.ToUInt32(extents, 8 + 24 * i)).Distinct().ToArray();
+    }
+
     // Access 0 = query only: the device is never opened for reading, so nothing on it is touched.
     private static SafeFileHandle OpenNoAccess(string path) =>
         CreateFileW(path, 0, 0x1 | 0x2, IntPtr.Zero, 3, 0, IntPtr.Zero);

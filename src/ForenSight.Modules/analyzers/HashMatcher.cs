@@ -39,9 +39,13 @@ internal sealed class HashMatcher : IDisposable
     public bool HasAnySets => _knownGood.Count > 0 || _knownBad.Count > 0;
 
     public static HashMatcher Load(AnalysisContext context, string moduleId)
+        => Load(context.SidecarBaseDirectory, context.Footprint, context.SidecarDigests, moduleId);
+
+    /// <summary>Collector-side entry (the carving module hashes bodies itself): same sets, no AnalysisContext.</summary>
+    public static HashMatcher Load(string sidecarBaseDirectory, FootprintLog footprint, SidecarDigests? digests, string moduleId)
     {
         var matcher = new HashMatcher();
-        foreach (var set in HashsetLoader.LoadAll(context, moduleId))
+        foreach (var set in HashsetLoader.LoadAll(sidecarBaseDirectory, footprint, digests, moduleId))
         {
             var store = HashSetStoreFactory.Build(set);
             (set.KnownGood ? matcher._knownGood : matcher._knownBad).Add((set, store));
@@ -52,8 +56,8 @@ internal sealed class HashMatcher : IDisposable
         // in HashsetLoader because they have no in-memory Entries list to return.
         foreach (var (knownGood, dir) in new[]
                  {
-                     (true, Path.Combine(SidecarPaths.HashsetsDir(context), "known-good")),
-                     (false, Path.Combine(SidecarPaths.HashsetsDir(context), "known-bad")),
+                     (true, Path.Combine(sidecarBaseDirectory, "hashsets", "known-good")),
+                     (false, Path.Combine(sidecarBaseDirectory, "hashsets", "known-bad")),
                  })
         {
             foreach (var file in SidecarPaths.ListFiles(dir))
@@ -64,14 +68,14 @@ internal sealed class HashMatcher : IDisposable
                 var mapped = MappedFileHashSetStore.TryOpen(file, knownGood);
                 if (mapped is null)
                 {
-                    context.Footprint.Record(FootprintKind.Other, moduleId,
+                    footprint.Record(FootprintKind.Other, moduleId,
                         $"Keyword/Hash: {(knownGood ? "known-good" : "known-bad")} index '{Path.GetFileName(file)}' " +
                         "was REJECTED (bad magic/version, truncated, or size disagrees with its header) — NOT loaded. " +
                         "This set contributes nothing to this run; re-run tools/provision-sidecar.py to rebuild it.");
                     continue;
                 }
 
-                SidecarPaths.DisclosureLoad(context, moduleId,
+                SidecarPaths.DisclosureLoad(footprint, digests, moduleId,
                     knownGood ? "known-good mmap index" : "known-bad mmap index", file, checked((int)Math.Min(mapped.Count, int.MaxValue)));
 
                 var set = new LoadedHashset(mapped.Name, knownGood,

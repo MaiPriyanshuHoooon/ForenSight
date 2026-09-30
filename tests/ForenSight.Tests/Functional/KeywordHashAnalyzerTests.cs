@@ -487,7 +487,7 @@ public sealed class KeywordHashAnalyzerTests
         {
             Facts = new List<Fact>
             {
-                new("crossplatform.carving", "Carved File", FactClassification.SystemContextMetric,
+                new("crossplatform.carving", "Recovered Pictures", FactClassification.SystemContextMetric,
                     new Dictionary<string, string?> { ["md5"] = md5, ["sha256"] = new string('3', 64) }),
             },
             Progress = new ProgressBroadcaster(),

@@ -73,7 +73,7 @@ public sealed class ApfsHdiutilFixtureTests
 
         await using var fixture = await ApfsFixture.CreateAsync(sizeMb: 96);
         var jpeg = CarveFixtures.Jpeg(96);
-        var png = CarveFixtures.Png(64);
+        var png = CarveFixtures.Png(90);
         var jpegPath = await fixture.WriteFileAsync("photo.jpg", jpeg);
         var pngPath = await fixture.WriteFileAsync("image.png", png);
         File.Delete(jpegPath);
@@ -140,7 +140,7 @@ public sealed class ApfsHdiutilFixtureTests
             CarveWholeDisk = !freeSpaceOnly,
         };
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
-        return facts.Select(f => f.Fields["sha256"]!).ToHashSet();
+        return facts.Where(f => f.SubArtifact.StartsWith("Recovered ")).Select(f => f.Fields["sha256"]!).ToHashSet();
     }
 
     private static string Sha256(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();

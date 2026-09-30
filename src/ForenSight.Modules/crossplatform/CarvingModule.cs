@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using ForenSight.Core;
+using ForenSight.Modules.Analyzers;
 using ForenSight.Modules.Common;
 
 namespace ForenSight.Modules.Crossplatform;
@@ -25,9 +26,16 @@ namespace ForenSight.Modules.Crossplatform;
 /// </summary>
 public sealed class CarvingModule : ICollectorModule
 {
-    private const string Sub = "Carved File";
-    private const int MaxFiles = 50_000;
-    private const long MaxTotalBytes = 5L * 1024 * 1024 * 1024;  // 5 GB carved-output ceiling
+    private const string SummarySub = "Carving Summary";
+    private const int MinPicturePixels = 80;                     // X-Ways recommends ~80x80; 48x48 is its absolute floor
+    private const string FootprintLabel = "Carved Files";       // footprint prefix only — facts use the Recovered * sub-artifacts
+
+    // Test seams (internal static, the ThumbnailStage idiom): the caps bill KEPT objects only.
+    internal static int MaxFiles = 50_000;
+    internal static long MaxTotalBytes = 5L * 1024 * 1024 * 1024;  // 5 GB kept-output ceiling
+    internal static long EncryptedStopAfterBytes = 1L << 30;       // non-zero surface swept before the ciphertext early stop may fire
+    internal static int EncryptedMinSamples = 256;
+    internal static Func<CollectionContext, string, Task<CarveGuard.Result>>? GuardOverride;   // tests only: forces the guard verdict on an image target
     private const int CopyChunkBytes = 1024 * 1024;              // extraction granularity — bodies never materialize whole
 
     // Raw surface read plus carved/ bodies written into --output.
@@ -134,145 +142,261 @@ public sealed class CarvingModule : ICollectorModule
             "which is the step size fragment reassembly searches on. Carved bodies + SHA-256/MD5 written " +
             "ONLY to --output/carved/, never the target.");
 
+        // Rule 1: REFUSE before any directory exists. Only a raw device can be overwritten by writes to --output.
+        if (elevatedRaw || GuardOverride is not null)
+        {
+            var guard = GuardOverride is { } over ? await over(context, opened!) : await CarveGuard.CheckAsync(Id, context, opened!, cancellationToken);
+            if (guard.Refuse)
+            {
+                context.Footprint.Record(FootprintKind.Other, Id,
+                    $"Carving REFUSED: {guard.Reason}. Writing carved bodies to the evidence device would overwrite the free " +
+                    "space being recovered, and 30% of a measured Linux carve was the tool re-finding its own output. " +
+                    "Re-run with --output on other media (e.g. the ForenSight USB). Nothing was carved and no carved/ folder was created.");
+                var refused = new Fact(Id, SummarySub, FactClassification.SystemContextMetric, new Dictionary<string, string?>
+                {
+                    ["surface_verdict"] = "refused — output on the evidence device",
+                    ["detail"] = guard.Reason,
+                });
+                context.PublishFacts(new[] { refused });
+                return new[] { refused };
+            }
+            context.Footprint.Record(FootprintKind.Other, Id, $"Carving: output guard passed — {guard.Reason}.");
+        }
+        else
+            context.Footprint.Record(FootprintKind.Other, Id,
+                "Carving: output guard not applied — the target is an image file, which writes to --output cannot overwrite.");
+
         var carvedDir = Path.Combine(context.OutputDirectory, "carved");
         Directory.CreateDirectory(carvedDir);
 
-        var facts = new List<Fact>();
-        long carvedBytes = 0;
-        long budgetedBytes = 0;   // what the carver bills its own MaxTotalBytes budget — see below
+        // Known-good / known-bad sidecar sets, loaded once; a known-bad hash is the only thing any analyzer can score a carve on.
+        using var matcher = HashMatcher.Load(context.SidecarBaseDirectory, context.Footprint, null, Id);
+        matcher.DiscloseMemoryFootprint(context.Footprint, Id);
+        if (!matcher.HasAnySets)
+            context.Footprint.Record(FootprintKind.Other, Id,
+                "Carving: no known-good or known-bad hashset on the sidecar — known-file filtering was NOT applied; " +
+                "OS/application files re-found in free space are not removed by hash.");
+
+        var rows = new List<Dictionary<string, string?>>();                    // buffered: dedupe must update the first row
+        var firstBySha = new Dictionary<string, (Dictionary<string, string?> Row, List<long> Others)>(StringComparer.Ordinal);
+        var relevance = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);   // format -> reason -> count
+        var keptBy = new Dictionary<string, int>(StringComparer.Ordinal);
+        long keptBytes = 0;
         // Cluster size comes from the allocation map when we have one — fragment boundaries only ever
         // fall on an allocation unit, so a wrong guess just costs candidates, never correctness.
         var reassembly = freeSpace.ClusterBytes > 0
             ? SignatureCarver.ReassemblyOptions.Default with { ClusterSize = freeSpace.ClusterBytes }
             : SignatureCarver.ReassemblyOptions.Default;
 
-        // Surface position, reported as the scan sweeps rather than only when it finds something. A
-        // carve that goes ten minutes without a hit used to leave the status line on a stale offset,
-        // which is the same thing a stuck scan looks like.
-        var carvedSoFar = 0;
-        // W-CARVE-BUDGET: the furthest offset the sweep actually reached, kept so the footprint can state
-        // real coverage instead of inferring it from counts that are false exactly when it matters.
+        // W-CARVE-BUDGET: the furthest offset the sweep actually reached, kept so the footprint can state real coverage.
         long scannedTo = 0;
+        var stats = new SignatureCarver.CarveStats { EarlyStopMinNonZeroBytes = EncryptedStopAfterBytes, MinSamples = EncryptedMinSamples };
         void OnScanned(long offset)
         {
             scannedTo = Math.Max(scannedTo, offset);
-            SetScanActivity(offset);
+            var pct = length > 0 ? $" — {100.0 * offset / length:F1}% of the surface" : "";
+            context.Progress.SetActivity($"scanning 0x{offset:x}{pct}, {stats.TotalValidated:N0} validated, {rows.Count:N0} kept");
         }
-        void SetScanActivity(long offset) => context.Progress.SetActivity(
-            length > 0
-                ? $"scanning 0x{offset:x} — {100.0 * offset / length:F1}% of the surface, {carvedSoFar:N0} object(s) carved"
-                : $"scanning 0x{offset:x} — {carvedSoFar:N0} object(s) carved");
+        void Drop(string fmt, string reason)
+        {
+            if (!relevance.TryGetValue(fmt, out var d)) relevance[fmt] = d = new(StringComparer.Ordinal);
+            d[reason] = d.GetValueOrDefault(reason) + 1;
+        }
 
         // Probe only at cluster starts inside free extents; with no map (or a whole-disk sweep) 512-byte sectors.
-        var stats = new SignatureCarver.CarveStats();
         long strideBytes = scanExtents is not null && freeSpace.ClusterBytes > 0 ? freeSpace.ClusterBytes : SignatureCarver.SectorBytes;
+        // Caps bill KEPT objects only (the engine is uncapped), so icons and garbage can never spend the budget.
         var hits = scanExtents is not null
-            ? SignatureCarver.Carve(stream, scanExtents, SignatureCarver.DefaultSignatures(), MaxFiles, MaxTotalBytes,
+            ? SignatureCarver.Carve(stream, scanExtents, SignatureCarver.DefaultSignatures(), int.MaxValue, long.MaxValue,
                                     reassembly: reassembly, onScanned: OnScanned, ct: cancellationToken,
                                     strideBytes: strideBytes, stats: stats)
-            : SignatureCarver.Carve(stream, length, SignatureCarver.DefaultSignatures(), MaxFiles, MaxTotalBytes,
+            : SignatureCarver.Carve(stream, length, SignatureCarver.DefaultSignatures(), int.MaxValue, long.MaxValue,
                                     reassembly: reassembly, onScanned: OnScanned, ct: cancellationToken,
                                     strideBytes: strideBytes, stats: stats);
 
         int reassembled = 0;
-        foreach (var hit in hits)
+        bool cappedOut = false;
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var hit in hits)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var fmt = hit.Signature.Name;
+                var ext = hit.Verdict.Extension ?? hit.Signature.Extension;
+                var fragments = hit.Fragments ?? new[] { (hit.Offset, (long)hit.Length) };
 
-            var fileName = $"{hit.Offset:x}_{hit.Signature.Name.Replace(' ', '_').Replace('/', '-')}" +
-                           (hit.IsReassembled ? "_reassembled" : "") + $".{hit.Verdict.Extension ?? hit.Signature.Extension}";
-            var outPath = Path.Combine(carvedDir, fileName);
-            var fragments = hit.Fragments ?? new[] { (hit.Offset, (long)hit.Length) };
-            var (sha, md5, written) = await ExtractAsync(stream, fragments, outPath, cancellationToken);
-            carvedBytes += written;
-            // What the CARVER charges its own budget is the hit's length, not the bytes we manage to
-            // write — they differ when extraction is short. Track the carver's quantity too, or the
-            // cap disclosure below silently fails to fire on the run that actually hit the cap:
-            // measured on the real host, a 3.16% sweep ended on the carver's 5 GiB budget while
-            // `carvedBytes` was still under it, so `cappedOut` was false.
-            budgetedBytes += hit.Length;
-            if (hit.IsReassembled) reassembled++;
-            carvedSoFar++;
-            context.Progress.SetActivity(length > 0
-                ? $"carved {hit.Signature.Name} at 0x{hit.Offset:x} — {100.0 * hit.Offset / length:F1}% of the surface"
-                : $"carved {hit.Signature.Name} at 0x{hit.Offset:x}");
-            context.Progress.ReportItems();
+                // Step 1: hash the body read-only (nothing is written until it is known to be kept).
+                string sha, md5;
+                try { var h = await ExtractAsync(stream, fragments, null, cancellationToken); (sha, md5) = (h.Sha, h.Md5); }
+                catch (IOException) { Drop(fmt, "unreadable when hashed"); continue; }
 
-            if (written < hit.Length)
-                context.Footprint.Record(FootprintKind.Other, Id,
-                    $"Carving: object at 0x{hit.Offset:x} was cut short — {written:N0} of {hit.Length:N0} bytes " +
-                    "readable before the surface ended. The carved body is INCOMPLETE and its hashes cover only " +
-                    "the bytes actually recovered.");
+                // Step 2: known-bad overrides every relevance drop; known-good is dropped before anything is written.
+                var verdict = matcher.MatchFact(new Fact(Id, SummarySub, FactClassification.SystemContextMetric,
+                    new Dictionary<string, string?> { ["sha256"] = sha, ["md5"] = md5 }));
+                bool knownBad = verdict.Outcome == HashMatchOutcome.KnownBad;
+                if (verdict.Outcome == HashMatchOutcome.Suppressed) { Drop(fmt, $"known-good hash ({verdict.SetName})"); continue; }
 
-            var carvedFact = new Fact(Id, Sub, FactClassification.SystemContextMetric,
-                new Dictionary<string, string?>
+                var group = GroupFor(ext, fmt);
+                bool picture = group == "Recovered Pictures" && hit.Verdict.Width > 0 && hit.Verdict.Height > 0;
+                if (!knownBad && picture && PictureDropReason(fmt, hit.Verdict) is { } pictureDrop) { Drop(fmt, pictureDrop); continue; }
+
+                // Step 3: the same bytes seen again are one object — the first row carries the count and the other offsets.
+                if (!knownBad && firstBySha.TryGetValue(sha, out var first))
                 {
-                    ["format"] = hit.Signature.Name,
-                    ["extension"] = hit.Verdict.Extension ?? hit.Signature.Extension,
-                    ["offset"] = "0x" + hit.Offset.ToString("x"),
-                    ["size_bytes"] = written.ToString(),
-                    ["sha256"] = sha,
-                    ["md5"] = md5,
-                    ["validated"] = "true",
+                    Drop(fmt, "duplicate");
+                    first.Others.Add(hit.Offset);
+                    first.Row["occurrence_count"] = (first.Others.Count + 1).ToString();
+                    first.Row["other_offsets"] = string.Join(", ", first.Others.Take(100).Select(o => "0x" + o.ToString("x")))
+                                                 + (first.Others.Count > 100 ? $", …+{first.Others.Count - 100} more" : "");
+                    continue;
+                }
+
+                // Kept: write the body, then the fact.
+                var fileName = $"{hit.Offset:x}_{fmt.Replace(' ', '_').Replace('/', '-')}" + (hit.IsReassembled ? "_reassembled" : "") + $".{ext}";
+                var outPath = Path.Combine(carvedDir, fileName);
+                var (wSha, wMd5, written) = await ExtractAsync(stream, fragments, outPath, cancellationToken);
+                if (hit.IsReassembled) reassembled++;
+                if (written < hit.Length)
+                    context.Footprint.Record(FootprintKind.Other, Id,
+                        $"Carving: object at 0x{hit.Offset:x} was cut short — {written:N0} of {hit.Length:N0} bytes " +
+                        "readable before the surface ended. The carved body is INCOMPLETE and its hashes cover only " +
+                        "the bytes actually recovered.");
+
+                var row = new Dictionary<string, string?>
+                {
+                    ["format"] = fmt,
                     ["relative_path"] = Path.GetRelativePath(context.OutputDirectory, outPath),
-                    // A reassembled body is NOT the same class of evidence as a contiguous one, and the
-                    // report must never let the two blur together. Both fields are always present so
-                    // "contiguous" is an explicit statement rather than an absent field.
-                    ["reassembled"] = hit.IsReassembled ? "true" : "false",
-                    ["fragments"] = fragments.Count.ToString(),
-                    ["fragment_offsets"] = string.Join(" + ", fragments.Select(f => $"0x{f.Item1:x}[{f.Item2}]")),
-                    ["source"] = hit.IsReassembled
-                        ? "signature carve, REASSEMBLED from " + fragments.Count + " non-adjacent fragments " +
-                          "(metadata-free — no original name/timestamps). The join was CONFIRMED by the " +
-                          "format's own per-chunk CRC-32, not inferred: a wrong fragment fails that check with " +
-                          "probability ~1-2^-32. Fragment byte ranges are listed in fragment_offsets so the " +
-                          "join can be independently re-derived from the source image."
-                        : "signature carve of the target byte surface (metadata-free — no original " +
-                          "name/timestamps; recovered contiguously by header/footer signature)",
-                });
-            facts.Add(carvedFact);
-            // Straight to the store: a carve that finds one object every few minutes should show one
-            // more fact every few minutes, not nothing for an hour and then all of them.
-            context.PublishFacts(new[] { carvedFact });
+                    ["size_bytes"] = written.ToString(),
+                    ["offset"] = "0x" + hit.Offset.ToString("x"),
+                    ["sha256"] = wSha,
+                    ["md5"] = wMd5,
+                    ["_group"] = group,
+                };
+                if (picture) row["dimensions"] = $"{hit.Verdict.Width} × {hit.Verdict.Height}";
+                if (fmt == "JPEG image" && ExifSummary(stream, hit) is (var camera, var taken))
+                {
+                    if (camera is not null) row["camera"] = camera;
+                    if (taken is not null) row["taken"] = taken;
+                }
+                if (hit.Verdict.Detail is not null) row["contents"] = hit.Verdict.Detail;
+                if (hit.Verdict.OriginalName is not null) row["name_inside_file"] = hit.Verdict.OriginalName;
+                if (hit.Verdict.ModifiedUtc is { } mod) row["compressed_on"] = mod.ToString("yyyy-MM-dd HH:mm:ss") + " UTC";
+                if (hit.IsReassembled)
+                {
+                    // A reassembled body is NOT the same class of evidence as a contiguous one; the join was confirmed by the format's CRC-32.
+                    row["reassembled"] = "true";
+                    row["fragment_offsets"] = string.Join(" + ", fragments.Select(f => $"0x{f.Item1:x}[{f.Item2}]"));
+                }
+                if (knownBad) row["hash_match"] = verdict.SetName ?? verdict.Note ?? "known-bad";
+
+                rows.Add(row);
+                if (!knownBad) firstBySha[sha] = (row, new List<long>());
+                keptBy[fmt] = keptBy.GetValueOrDefault(fmt) + 1;
+                keptBytes += written;
+                context.Progress.SetActivity(length > 0
+                    ? $"kept {fmt} at 0x{hit.Offset:x} — {100.0 * hit.Offset / length:F1}% of the surface, {rows.Count:N0} kept"
+                    : $"kept {fmt} at 0x{hit.Offset:x}, {rows.Count:N0} kept");
+                context.Progress.ReportItems();
+
+                if (rows.Count >= MaxFiles || keptBytes >= MaxTotalBytes) { cappedOut = true; break; }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Bodies already written to carved/ must stay referenced by a fact, so publish the buffered rows before unwinding.
+            context.PublishFacts(BuildFacts(rows, Array.Empty<Dictionary<string, string?>>()));
+            throw;
         }
 
-        foreach (var (fmt, fc) in stats.Formats.OrderByDescending(e => e.Value.Found))
-            context.Footprint.Record(FootprintKind.Other, Id,
-                $"{Sub}: {fmt}: {fc.Found:N0} cluster-aligned header(s) found → {fc.Validated:N0} passed full structural validation" +
-                (fc.Dropped > 0 ? "; rejected: " + string.Join(", ", fc.Drops.OrderByDescending(d => d.Value).Select(d => $"{d.Value:N0} {DropLabel(d.Key)}")) : "") + ".");
-        context.Footprint.Record(FootprintKind.Other, Id,
-            $"{Sub}: headers are probed ONLY at {strideBytes:N0}-byte steps ({(strideBytes == SignatureCarver.SectorBytes ? "sector" : "cluster")} starts); an object that does not " +
-            "start on such a boundary is never probed (X-Ways / PhotoRec / Garfinkel practice — unaligned hits are overwhelmingly false). " +
-            "Formats NOT carved (no sound structural validator): " + string.Join("; ", SignatureCarver.DroppedFormats) + ".");
-
-        // W-CARVE-BUDGET (measured on W11, 2026-09-21): this used to be the ONLY early-stop signal, and it
-        // is computed from POST-DROP numbers — so when 85 discarded candidates spent the byte budget and
-        // ended the carve at 0.06% of a 256 GB volume, `facts.Count` was 281 against a 50,000 cap and
-        // `carvedBytes` 100 MB against 5 GiB. Both false; nothing was disclosed. Coverage is now stated
-        // unconditionally, from the offset the sweep actually reached, and the warning keys on THAT.
-        bool cappedOut = facts.Count >= MaxFiles || budgetedBytes >= MaxTotalBytes;
-        // One window of slack: OnScanned fires at each window START, so a completed scan's last report is
-        // up to a window short of the end.
+        // ---- verdict on the surface itself (rule 6) --------------------------------------------------------
+        double zeroPct = stats.TotalBlocks > 0 ? 100.0 * stats.ZeroBlocks / stats.TotalBlocks : 0;
+        double highPct = stats.EntropySamples > 0 ? 100.0 * stats.HighEntropySamples / stats.EntropySamples : 0;
         bool sweptToEnd = length <= 0 || scannedTo >= length - SignatureCarver.DefaultWindowBytes;
+        string surfaceVerdict =
+            stats.StoppedAsEncrypted || (stats.LooksEncrypted && stats.TotalValidated == 0) ? "encrypted"
+            : zeroPct >= 50 ? "mostly zeros"
+            : stats.EntropySamples < stats.MinSamples ? "insufficient sample"
+            : "readable";
         var coverage = length > 0
             ? $"{100.0 * Math.Min(scannedTo, length) / length:F2}% of the surface ({scannedTo:N0} of {length:N0} byte(s))"
             : $"{scannedTo:N0} byte(s) (the device reported no length, so coverage is unknowable)";
+        double sweptPct = length > 0 ? 100.0 * Math.Min(scannedTo, length) / length : 0;
+
+        if (surfaceVerdict == "encrypted")
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Carving: the free space reads as ciphertext: {highPct:F1}% of {stats.EntropySamples:N0} sampled non-zero blocks have >7.9 bits/byte " +
+                $"entropy and no header validated in the first {stats.BytesSwept / (double)(1L << 30):F2} GiB swept. This is what an encrypted volume looks like " +
+                "without its key (BitLocker, FileVault, and Apple-silicon/T2 APFS, which is encrypted even with FileVault off). Carving cannot recover " +
+                $"content from it. The scan {(stats.StoppedAsEncrypted ? $"stopped at {sweptPct:F1}% of the surface" : "covered the whole surface")}, and " +
+                $"{rows.Count:N0} object(s) were carved. That is a property of the surface, not evidence that nothing was deleted. " +
+                "Carve a decrypted image or the unlocked volume instead.");
+        else if (surfaceVerdict == "mostly zeros")
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"Carving: {zeroPct:F1}% of the free space reads as zeros. On an SSD this is consistent with TRIM (deleted blocks are erased and read back " +
+                "as zeros) or with a wiped volume. Deleted files whose blocks were zeroed cannot be recovered by any carving tool. The absence of " +
+                "recovered pictures here is expected, not a scan failure.");
+
+        // ---- found → validated → relevant → kept, per format; found = Σ drops + kept (rule 7) --------------------
+        var summary = new List<Dictionary<string, string?>>();
+        foreach (var (fmt, fc) in stats.Formats.OrderByDescending(e => e.Value.Found))
+        {
+            var rel = relevance.GetValueOrDefault(fmt) ?? new Dictionary<string, int>();
+            int dup = rel.GetValueOrDefault("duplicate");
+            int notRelevant = rel.Where(r => r.Key != "duplicate").Sum(r => r.Value);
+            int kept = keptBy.GetValueOrDefault(fmt);
+            int relevant = fc.Validated - notRelevant;
+            string Reasons(IEnumerable<KeyValuePair<string, int>> e) => string.Join(", ", e.OrderByDescending(d => d.Value).Select(d => $"{d.Value:N0} {d.Key}"));
+            var invalid = fc.Drops.Select(d => new KeyValuePair<string, int>(DropLabel(d.Key), d.Value)).ToList();
+            var why = invalid.Concat(rel).ToList();
+            context.Footprint.Record(FootprintKind.Other, Id,
+                $"{FootprintLabel}: {fmt}: {fc.Found:N0} cluster-aligned header(s) found → {fc.Validated:N0} validated" +
+                (invalid.Count > 0 ? $" ({Reasons(invalid)} dropped)" : "") +
+                $" → {relevant:N0} relevant" + (notRelevant > 0 ? $" ({Reasons(rel.Where(r => r.Key != "duplicate"))} dropped)" : "") +
+                $" → {kept:N0} kept" + (dup > 0 ? $" ({dup:N0} duplicate)" : "") + ".");
+            summary.Add(new Dictionary<string, string?>
+            {
+                ["format"] = fmt,
+                ["headers_found"] = fc.Found.ToString(),
+                ["failed_validation"] = fc.Dropped.ToString(),
+                ["not_relevant"] = notRelevant.ToString(),
+                ["duplicates"] = dup.ToString(),
+                ["kept"] = kept.ToString(),
+                ["why_dropped"] = why.Count == 0 ? "nothing dropped" : Reasons(why),
+            });
+        }
+        summary.Add(new Dictionary<string, string?>
+        {
+            ["surface_verdict"] = surfaceVerdict,
+            ["zero_percent"] = zeroPct.ToString("F1"),
+            ["high_entropy_percent"] = highPct.ToString("F1"),
+            ["swept_percent"] = sweptPct.ToString("F1"),
+            ["stride_bytes"] = strideBytes.ToString(),
+        });
+
         context.Footprint.Record(FootprintKind.Other, Id,
-            $"Carving: {facts.Count} object(s) carved to '{carvedDir}'" +
+            $"{FootprintLabel}: headers are probed ONLY at {strideBytes:N0}-byte steps ({(strideBytes == SignatureCarver.SectorBytes ? "sector" : "cluster")} starts); an object that does not " +
+            "start on such a boundary is never probed (X-Ways / PhotoRec / Garfinkel practice — unaligned hits are overwhelmingly false). " +
+            "Formats NOT carved (no sound structural validator): " + string.Join("; ", SignatureCarver.DroppedFormats) + ".");
+
+        context.Footprint.Record(FootprintKind.Other, Id,
+            $"Carving: {rows.Count:N0} object(s) kept and written to '{carvedDir}'" +
             (reassembled > 0
                 ? $", of which {reassembled} were REASSEMBLED from non-adjacent fragments (bifragment carve). " +
-                  "Every reassembly was confirmed by the format's own CRC-32 before being emitted; candidates " +
-                  "that only looked plausible were discarded, never written."
+                  "Every reassembly was confirmed by the format's own CRC-32 before being emitted."
                 : ". No object required reassembly.") +
             " Formats carrying no checksum able to CONFIRM a join (everything except PNG) are NEVER stitched — for those a fragmented file still recovers only its " +
             "first fragment, which is a deliberate refusal to fabricate, not a gap in coverage." +
             $" SURFACE SWEPT: {coverage}." +
-            (cappedOut ? $" RUN STOPPED AT A CAP ({MaxFiles:N0} objects / {MaxTotalBytes:N0} bytes)." : "") +
-            (!sweptToEnd
-                ? " THE SCAN DID NOT REACH THE END OF THE SURFACE — everything past the swept offset above " +
-                  "was NOT looked at, and absence of a result beyond it means NOTHING. Re-run against the " +
-                  "unscanned remainder, or narrow the surface, before treating this carve as complete."
-                : ""));
+            (cappedOut ? $" RUN STOPPED AT A CAP ({MaxFiles:N0} kept objects / {MaxTotalBytes:N0} kept bytes)." : "") +
+            (stats.StoppedAsEncrypted
+                ? " The sweep stopped EARLY on purpose: the surface read as ciphertext (see the encrypted-surface line above)."
+                : !sweptToEnd && !cappedOut
+                    ? " THE SCAN DID NOT REACH THE END OF THE SURFACE — everything past the swept offset above " +
+                      "was NOT looked at, and absence of a result beyond it means NOTHING. Re-run against the " +
+                      "unscanned remainder, or narrow the surface, before treating this carve as complete."
+                    : cappedOut
+                        ? " THE SCAN STOPPED AT THE CAP — everything past the swept offset above was NOT looked at."
+                        : ""));
 
         // N5 (security audit 2026-09-29): a raw device's block-aligning layer silently retries and
         // sometimes gives up — disclose both, and the cause, rather than let a mid-disk I/O error look
@@ -288,7 +412,74 @@ public sealed class CarvingModule : ICollectorModule
                       $"the device's true end — and is exactly the failure mode SURFACE SWEPT above would " +
                       $"otherwise look identical to a clean scan for. Last I/O failure: \"{ads.LastReadFailureReason}\"."
                     : ""));
+
+        // One publish at the end: dedupe updates the first row, so a row is final only once the sweep is over.
+        var facts = BuildFacts(rows, summary);
+        context.PublishFacts(facts);
         return facts;
+    }
+
+    private static List<Fact> BuildFacts(List<Dictionary<string, string?>> rows, IReadOnlyList<Dictionary<string, string?>> summary)
+    {
+        var facts = new List<Fact>(rows.Count + summary.Count);
+        foreach (var r in rows)
+        {
+            var group = r["_group"]!;
+            r.Remove("_group");
+            facts.Add(new Fact("crossplatform.carving", group, FactClassification.SystemContextMetric, r));
+        }
+        foreach (var r in summary) facts.Add(new Fact("crossplatform.carving", SummarySub, FactClassification.SystemContextMetric, r));
+        return facts;
+    }
+
+    // Sub-artifact group by what an investigator opens the file as, not by the carve signature.
+    internal static string GroupFor(string ext, string format) => ext switch
+    {
+        "jpg" or "png" or "gif" or "bmp" => "Recovered Pictures",
+        "pdf" or "docx" or "xlsx" or "pptx" or "odt" or "ods" or "odp" or "epub" => "Recovered Documents",
+        "sqlite" => "Recovered Databases",
+        "wav" => "Recovered Media",
+        _ => "Recovered Archives",
+    };
+
+    // Windows shell icon edge lengths above the 80 px floor (Start/tile/asset sizes): a SQUARE non-JPEG at one of these is an icon.
+    private static readonly HashSet<int> IconSizes = new() { 80, 88, 96, 100, 110, 120, 128, 132, 142, 150, 176, 180, 188, 200, 210, 225, 256 };
+
+    /// <summary>Why a picture is machinery rather than a person's photo, or null. By pixel size, never byte size.</summary>
+    internal static string? PictureDropReason(string format, FormatStructure.Verdict v)
+    {
+        if (Math.Min(v.Width, v.Height) < MinPicturePixels) return $"picture under {MinPicturePixels} px";
+        if (v.Width != v.Height || v.Width > 256 || format == "JPEG image") return null;   // JPEG exempt: square JPEGs are avatars/thumbcache
+        if (v.Alpha) return "icon (transparent square)";
+        return IconSizes.Contains(v.Width) ? "icon (Windows icon size)" : null;
+    }
+
+    /// <summary>Camera make/model and capture time from the EXIF block alone (ImageSharp Identify — no pixel decode).</summary>
+    private static (string? Camera, string? Taken)? ExifSummary(Stream source, SignatureCarver.CarveHit hit)
+    {
+        try
+        {
+            var buf = new byte[(int)Math.Min(hit.Length, 1 << 20)];
+            source.Seek(hit.Offset, SeekOrigin.Begin);
+            int n = 0, r;
+            while (n < buf.Length && (r = source.Read(buf, n, buf.Length - n)) > 0) n += r;
+            using var ms = new MemoryStream(buf, 0, n, writable: false);
+            var exif = SixLabors.ImageSharp.Image.Identify(ms).Metadata.ExifProfile;
+            if (exif is null) return null;
+            string? Text(SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifTag<string> tag) =>
+                exif.GetValue(tag)?.Value is { } v && !string.IsNullOrWhiteSpace(v) ? v.Trim('\0', ' ') : null;
+            var make = Text(SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifTag.Make);
+            var model = Text(SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifTag.Model);
+            var camera = make is null ? model : model is not null && model.StartsWith(make, StringComparison.OrdinalIgnoreCase) ? model : $"{make} {model}".Trim();
+            var when = Text(SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifTag.DateTimeOriginal);
+            if (when is not null && DateTime.TryParseExact(when, "yyyy:MM:dd HH:mm:ss", null, System.Globalization.DateTimeStyles.None, out var dt))
+                when = dt.ToString("yyyy-MM-dd HH:mm:ss") + " (camera clock, no timezone)";
+            return camera is null && when is null ? null : (camera, when);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;   // ImageSharp on untrusted bytes: any parse failure just means no EXIF
+        }
     }
 
     /// <summary>Open the target for streaming: a disk image/file opens directly, and a mount point (or any
@@ -422,14 +613,15 @@ public sealed class CarvingModule : ICollectorModule
     /// <summary>Copy a carved object out chunk-by-chunk, hashing as it goes — a 500 MB body never lands in RAM.
     /// Returns the hashes and the byte count actually recovered (short when the surface ended early).</summary>
     private static async Task<(string Sha, string Md5, long Written)> ExtractAsync(
-        Stream source, IReadOnlyList<(long Offset, long Length)> fragments, string outPath, CancellationToken ct)
+        Stream source, IReadOnlyList<(long Offset, long Length)> fragments, string? outPath, CancellationToken ct)
     {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         var buf = new byte[CopyChunkBytes];
         long written = 0;
 
-        await using (var outFs = new FileStream(outPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        // outPath null = hash-only pass: nothing is written until the object is known to be kept.
+        await using (var outFs = outPath is null ? null : new FileStream(outPath, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             foreach (var (offset, length) in fragments)
             {
@@ -442,7 +634,7 @@ public sealed class CarvingModule : ICollectorModule
                     if (n == 0) break;
                     sha.AppendData(buf, 0, n);
                     md5.AppendData(buf, 0, n);
-                    await outFs.WriteAsync(buf.AsMemory(0, n), ct);
+                    if (outFs is not null) await outFs.WriteAsync(buf.AsMemory(0, n), ct);
                     done += n;
                     written += n;
                 }

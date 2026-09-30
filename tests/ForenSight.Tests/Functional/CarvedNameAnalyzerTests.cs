@@ -17,7 +17,7 @@ public sealed class CarvedNameAnalyzerTests
     private const long Cluster = 4096;
 
     private static Fact Carved(long offset, long size, string name = "carved\\x.jpg") =>
-        new("crossplatform.carving", "Carved File", FactClassification.SystemContextMetric,
+        new("crossplatform.carving", "Recovered Pictures", FactClassification.SystemContextMetric,
             new Dictionary<string, string?>
             {
                 ["offset"] = $"0x{offset:x}",

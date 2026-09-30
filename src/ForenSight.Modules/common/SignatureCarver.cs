@@ -70,8 +70,18 @@ internal static class SignatureCarver
         }
 
         public readonly Dictionary<string, FormatCount> Formats = new(StringComparer.Ordinal);
-        public long BytesSwept, ZeroBlocks, TotalBlocks, EntropySamples, HighEntropySamples;
+        public long BytesSwept, ZeroBlocks, TotalBlocks, NonZeroBytes, EntropySamples, HighEntropySamples;
         public bool StoppedAsEncrypted;
+
+        // Early-stop thresholds (plan rule 6); fields rather than consts so the module's test seam can lower them.
+        public long EarlyStopMinNonZeroBytes = 1L << 30;
+        public int MinSamples = 256;
+        public const double HighEntropyShare = 0.95, HighEntropyBits = 7.9;
+
+        public int TotalValidated => Formats.Values.Sum(f => f.Validated);
+
+        /// <summary>Ciphertext-like: enough sampled non-zero blocks, nearly all above 7.9 bits/byte.</summary>
+        public bool LooksEncrypted => EntropySamples >= MinSamples && HighEntropySamples >= HighEntropyShare * EntropySamples;
 
         public FormatCount For(string name) => Formats.TryGetValue(name, out var f) ? f : Formats[name] = new FormatCount();
     }
@@ -147,6 +157,7 @@ internal static class SignatureCarver
                 total += hit.Length;
                 if (count >= maxFiles || total >= maxTotalBytes) yield break;
             }
+            if (stats is { StoppedAsEncrypted: true }) yield break;
         }
     }
 
@@ -189,6 +200,15 @@ internal static class SignatureCarver
             {
                 if (eof && pos >= windowEnd) yield break;
                 ct.ThrowIfCancellationRequested();
+                // Rule 6: a surface that is ciphertext and validated nothing is not worth sweeping further.
+                if (stats is { StoppedAsEncrypted: false } && stats.NonZeroBytes >= stats.EarlyStopMinNonZeroBytes
+                    && stats.LooksEncrypted && stats.TotalValidated == 0)
+                {
+                    stats.StoppedAsEncrypted = true;
+                    onScanned?.Invoke(pos);
+                    yield break;
+                }
+                if (stats is { StoppedAsEncrypted: true }) yield break;
                 onScanned?.Invoke(pos);
                 windowStart = pos;
                 filled = Fill(source, windowStart, buf);
@@ -267,13 +287,14 @@ internal static class SignatureCarver
         if (blk <= 0) return;
         stats.TotalBlocks++;
         if (buf.AsSpan(i, blk).IndexOfAnyExcept((byte)0) < 0) { stats.ZeroBlocks++; return; }
+        stats.NonZeroBytes += blk;
         if ((stats.TotalBlocks - stats.ZeroBlocks) % 16 != 1 || filled - i < 4096) return;
         Span<int> hist = stackalloc int[256];
         foreach (var b in buf.AsSpan(i, 4096)) hist[b]++;
         double h = 0;
         foreach (var c in hist) if (c > 0) { double p = c / 4096.0; h -= p * Math.Log2(p); }
         stats.EntropySamples++;
-        if (h > 7.9) stats.HighEntropySamples++;
+        if (h > CarveStats.HighEntropyBits) stats.HighEntropySamples++;
     }
 
     /// <summary>

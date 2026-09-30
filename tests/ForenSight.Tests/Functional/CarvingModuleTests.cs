@@ -97,7 +97,7 @@ public sealed class CarvingModuleTests
         Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains($"'{targetFile}' opened read-only for streaming — {expectedAtimeNote}"));
 
         // (d) carved output goes ONLY to --output/carved/.
-        var fact = Assert.Single(facts);
+        var fact = Assert.Single(Carved(facts));
         var carvedDir = Path.Combine(output.Path, "carved");
         Assert.True(Directory.Exists(carvedDir));
         var carvedFiles = Directory.GetFiles(carvedDir);
@@ -142,7 +142,7 @@ public sealed class CarvingModuleTests
         var ctx = NewContext(targetFile, output.Path, labMode: true, carveOptIn: true);
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
 
-        var fact = Assert.Single(facts);
+        var fact = Assert.Single(Carved(facts));
         Assert.Equal("0x" + plantAt.ToString("x"), fact.Fields["offset"]);
         var carvedFile = Assert.Single(Directory.GetFiles(Path.Combine(output.Path, "carved")));
         Assert.Equal(jpeg, await File.ReadAllBytesAsync(carvedFile));
@@ -241,9 +241,9 @@ public sealed class CarvingModuleTests
         var ctx = NewContext(targetFile, output.Path, labMode: true, carveOptIn: true);
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
 
-        Assert.Empty(facts);
+        Assert.Empty(Carved(facts));
         Assert.Empty(Directory.GetFiles(Path.Combine(output.Path, "carved")));
-        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("GZIP archive: 1 cluster-aligned header(s) found → 0 passed"));
+        Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("GZIP archive: 1 cluster-aligned header(s) found → 0 validated"));
         Assert.Contains(ctx.Footprint.Snapshot(), e => e.Detail.Contains("Formats NOT carved") && e.Detail.Contains("TIFF") && e.Detail.Contains("RAR"));
     }
 
@@ -262,7 +262,7 @@ public sealed class CarvingModuleTests
         // anywhere, so AllocationMap.Read must return Unrecognised. If free-space-only silently narrowed
         // the scan to "nothing" (or to a wrong/empty guess) instead of falling open, this object — sitting
         // in what would, on a real disk, be ordinary allocated space — would never be found.
-        var jpeg = CarveFixtures.Jpeg(48);
+        var jpeg = CarveFixtures.Jpeg(128);
         var content = Concat(Noise(64 * 1024), jpeg, Noise(4096));
         await File.WriteAllBytesAsync(targetFile, content);
 
@@ -279,7 +279,7 @@ public sealed class CarvingModuleTests
 
         var facts = await new CarvingModule().CollectAsync(ctxFreeOnly, CancellationToken.None);
 
-        var fact = Assert.Single(facts);
+        var fact = Assert.Single(Carved(facts));
         Assert.Equal(Convert.ToHexString(SHA256.HashData(jpeg)).ToLowerInvariant(), fact.Fields["sha256"]);
 
         var scopeLine = Assert.Single(ctxFreeOnly.Footprint.Snapshot(), e => e.Detail.Contains("SCOPE:")).Detail;
@@ -336,7 +336,7 @@ public sealed class CarvingModuleTests
 
         // Found the planted object, and carved output goes ONLY to --output/carved/ — nothing else was
         // written anywhere, on the target's own volume or elsewhere in --output.
-        var fact = Assert.Single(facts);
+        var fact = Assert.Single(Carved(facts));
         Assert.Equal(Convert.ToHexString(SHA256.HashData(jpeg)).ToLowerInvariant(), fact.Fields["sha256"]);
         Assert.Equal(new[] { "carved" }, Directory.GetFileSystemEntries(output.Path).Select(Path.GetFileName));
         Assert.Single(Directory.GetFiles(Path.Combine(output.Path, "carved")));
@@ -354,7 +354,7 @@ public sealed class CarvingModuleTests
         var ctx = NewContext(targetFile, output.Path, labMode: true, carveOptIn: true);
         var facts = await new CarvingModule().CollectAsync(ctx, CancellationToken.None);
 
-        Assert.Empty(facts);
+        Assert.Empty(Carved(facts));
         var scopeLine = Assert.Single(ctx.Footprint.Snapshot(), e => e.Detail.Contains("SCOPE:")).Detail;
         Assert.Contains("SCOPE: free space ONLY (--carve-unallocated)", scopeLine);
     }
@@ -413,7 +413,7 @@ public sealed class CarvingModuleTests
             fs.Seek(reservedSectors * sectorBytes, SeekOrigin.Begin);
             fs.Write(fat);
 
-            jpeg = CarveFixtures.Jpeg(48);
+            jpeg = CarveFixtures.Jpeg(128);
             long dataStart = (reservedSectors + fatSectors) * sectorBytes;
             long plantOffset = dataStart + (long)plantCluster * sectorBytes; // default: inside the free run, clear of its edges
             fs.Seek(plantOffset, SeekOrigin.Begin);
@@ -437,7 +437,8 @@ public sealed class CarvingModuleTests
     };
 
     // Structurally REAL, because the carver walks the format's own markers now — see CarveFixtures.
-    private static byte[] MakeJpeg() => CarveFixtures.Jpeg(48);
+    private static byte[] MakeJpeg() => CarveFixtures.Jpeg(128);
+    internal static List<Fact> Carved(IEnumerable<Fact> facts) => facts.Where(f => f.SubArtifact.StartsWith("Recovered ")).ToList();
     private static byte[] Noise(int n) => CarveFixtures.Noise(n);
     private static byte[] Concat(params byte[][] parts) => CarveFixtures.Concat(parts);
 }

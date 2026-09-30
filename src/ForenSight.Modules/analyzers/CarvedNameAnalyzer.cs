@@ -46,7 +46,8 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
     public string Id => "analyzers.carvedname";
     public string DisplayName => "Carved Names";
 
-    private const string CarvedSub = "Carved File";
+    private const string CarvingModuleId = "crossplatform.carving";
+    private const string CarvedSubPrefix = "Recovered ";   // Recovered Pictures / Documents / Archives / Databases / Media
     private const string DeletedSub = "NTFS $MFT (Deleted)";
 
     private static readonly Regex RunPattern =
@@ -59,7 +60,7 @@ public sealed class CarvedNameAnalyzer : IAnalyzerModule
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var carved = context.Facts.Where(f => f.SubArtifact == CarvedSub).ToList();
+        var carved = context.Facts.Where(f => f.ModuleId == CarvingModuleId && f.SubArtifact.StartsWith(CarvedSubPrefix, StringComparison.Ordinal)).ToList();
         var deleted = context.Facts
             .Where(f => f.SubArtifact == DeletedSub && !string.IsNullOrWhiteSpace(f.Fields.GetValueOrDefault("content_clusters")))
             .ToList();

@@ -1386,6 +1386,20 @@ internal static class LinuxDeletedCollector
         return best;
     }
 
+    /// <summary>The mount row holding <paramref name="path"/> (longest mountpoint, last row wins a tie), whatever its
+    /// source: tmpfs and network mounts are returned too, unlike <see cref="ResolveBlockDevice"/>. Null if unresolvable.</summary>
+    internal static (string Source, string FsType)? ResolveMount(string path)
+    {
+        string real;
+        try { real = Path.GetFullPath(path); }
+        catch { return null; }
+        (string, string)? best = null; int bestLen = -1;
+        foreach (var (mountPoint, fst, dev) in ParseMountinfo())
+            if ((real == mountPoint || real.StartsWith(mountPoint.TrimEnd('/') + "/", StringComparison.Ordinal)) && mountPoint.Length >= bestLen)
+            { best = (dev, fst); bestLen = mountPoint.Length; }
+        return best;
+    }
+
     /// <summary>Parse /proc/self/mountinfo rows as (mountpoint, fstype, device). Shared by
     /// <see cref="ResolveBlockDevice"/> and the live-tree path-completion mount-boundary check.</summary>
     private static List<(string MountPoint, string FsType, string Device)> ParseMountinfo()

@@ -35,6 +35,20 @@ internal static class CarveFixtures
         return ms.ToArray();
     }
 
+    /// <summary>A real baseline JPEG carrying an EXIF block (camera make/model and capture time).</summary>
+    public static byte[] JpegWithExif(int side, string make, string model, string taken, int seed = 9)
+    {
+        using var img = NoiseImage(side, side, seed);
+        var exif = new SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifProfile();
+        exif.SetValue(SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifTag.Make, make);
+        exif.SetValue(SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifTag.Model, model);
+        exif.SetValue(SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifTag.DateTimeOriginal, taken);
+        img.Metadata.ExifProfile = exif;
+        var ms = new MemoryStream();
+        img.SaveAsJpeg(ms, new JpegEncoder { Quality = 90 });
+        return ms.ToArray();
+    }
+
     /// <summary>The same JPEG with its SOF0 marker rewritten to SOF2 — a progressive-coded file to be dropped.</summary>
     public static byte[] ProgressiveJpeg(int side = 48)
     {
